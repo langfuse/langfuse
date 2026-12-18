@@ -8972,7 +8972,13 @@ describe("OTel Resource Span Mapping", () => {
       const makeSpan = (
         traceId: string,
         spanId: string,
-        reasoningTokens?: number,
+        opts: {
+          inputTokens?: number;
+          outputTokens?: number;
+          totalTokens?: number;
+          reasoningKey?: string;
+          reasoningTokens?: number;
+        } = {},
       ) => ({
         resource: {
           attributes: [
@@ -9015,19 +9021,47 @@ describe("OTel Resource Span Mapping", () => {
                   },
                   {
                     key: "gen_ai.usage.input_tokens",
-                    value: { intValue: { low: 120, high: 0, unsigned: false } },
+                    value: {
+                      intValue: {
+                        low: opts.inputTokens ?? 120,
+                        high: 0,
+                        unsigned: false,
+                      },
+                    },
                   },
                   {
                     key: "gen_ai.usage.output_tokens",
-                    value: { intValue: { low: 900, high: 0, unsigned: false } },
+                    value: {
+                      intValue: {
+                        low: opts.outputTokens ?? 900,
+                        high: 0,
+                        unsigned: false,
+                      },
+                    },
                   },
-                  ...(reasoningTokens !== undefined
+                  ...(opts.totalTokens !== undefined
                     ? [
                         {
-                          key: "gen_ai.usage.reasoning_tokens",
+                          key: "gen_ai.usage.total_tokens",
                           value: {
                             intValue: {
-                              low: reasoningTokens,
+                              low: opts.totalTokens,
+                              high: 0,
+                              unsigned: false,
+                            },
+                          },
+                        },
+                      ]
+                    : []),
+                  ...(opts.reasoningTokens !== undefined
+                    ? [
+                        {
+                          key:
+                            opts.reasoningKey ??
+                            "gen_ai.usage.reasoning_tokens",
+                          value: {
+                            intValue: {
+                              low: opts.reasoningTokens,
                               high: 0,
                               unsigned: false,
                             },
@@ -9046,10 +9080,10 @@ describe("OTel Resource Span Mapping", () => {
       const extractUsage = async (
         traceId: string,
         spanId: string,
-        reasoningTokens?: number,
+        opts?: Parameters<typeof makeSpan>[2],
       ) => {
         const events = await convertOtelSpanToIngestionEvent(
-          makeSpan(traceId, spanId, reasoningTokens),
+          makeSpan(traceId, spanId, opts),
           new Set(),
         );
         const observationEvent = events.find(
@@ -9062,7 +9096,7 @@ describe("OTel Resource Span Mapping", () => {
       const withReasoning = await extractUsage(
         "abcdef1234567890abcdef1234567898",
         "1234567890abcde7",
-        640,
+        { reasoningTokens: 640 },
       );
       expect(withReasoning.input).toBe(120);
       expect(withReasoning.output).toBe(260);
@@ -9076,7 +9110,7 @@ describe("OTel Resource Span Mapping", () => {
       const withZeroReasoning = await extractUsage(
         "abcdef1234567890abcdef1234567899",
         "1234567890abcde8",
-        0,
+        { reasoningTokens: 0 },
       );
       expect(withZeroReasoning.input).toBe(120);
       expect(withZeroReasoning.output).toBe(900);
@@ -9091,6 +9125,42 @@ describe("OTel Resource Span Mapping", () => {
       expect(withoutReasoning.output).toBe(900);
       expect(withoutReasoning.output_reasoning_tokens).toBeUndefined();
       expect(withoutReasoning["reasoning_tokens"]).toBeUndefined();
+
+      // OpenLLMetry-JS Gemini emits candidatesTokenCount as output_tokens
+      // (excluding thoughts) and totalTokenCount = input + output + reasoning.
+      const countedApart = await extractUsage(
+        "abcdef1234567890abcdef123456789b",
+        "1234567890abcdea",
+        {
+          inputTokens: 100,
+          outputTokens: 337,
+          totalTokens: 757,
+          reasoningTokens: 320,
+        },
+      );
+      expect(countedApart.input).toBe(100);
+      expect(countedApart.output).toBe(337);
+      expect(countedApart.output_reasoning_tokens).toBe(320);
+      expect(countedApart.total).toBe(757);
+      expect(countedApart["reasoning_tokens"]).toBeUndefined();
+
+      // Pydantic AI emits gen_ai.usage.details.reasoning_tokens alongside an
+      // inclusive output_tokens.
+      const detailsReasoning = await extractUsage(
+        "abcdef1234567890abcdef123456789c",
+        "1234567890abcdeb",
+        {
+          inputTokens: 31,
+          outputTokens: 96,
+          reasoningKey: "gen_ai.usage.details.reasoning_tokens",
+          reasoningTokens: 7,
+        },
+      );
+      expect(detailsReasoning.input).toBe(31);
+      expect(detailsReasoning.output).toBe(89);
+      expect(detailsReasoning.output_reasoning_tokens).toBe(7);
+      expect(detailsReasoning["reasoning_tokens"]).toBeUndefined();
+      expect(detailsReasoning["details.reasoning_tokens"]).toBeUndefined();
     });
 
     it("should clamp output at 0 when reasoning details exceed the emitted output count", async () => {

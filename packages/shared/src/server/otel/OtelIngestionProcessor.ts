@@ -3592,8 +3592,19 @@ export class OtelIngestionProcessor {
     const outputReasoningTokens =
       rawUsageDetails["reasoning.output_tokens"] ??
       rawUsageDetails["reasoning_tokens"] ??
+      rawUsageDetails["details.reasoning_tokens"] ??
       rawUsageDetails["completion_details.reasoning"];
     const outputAudioTokens = rawUsageDetails["completion_details.audio"];
+    // Some emitters (e.g. OpenLLMetry-JS Gemini) report output_tokens
+    // exclusively of reasoning_tokens while setting total_tokens to their sum.
+    const reasoningCountedApart =
+      outputReasoningTokens !== undefined &&
+      outputReasoningTokens > 0 &&
+      inputTokens !== undefined &&
+      outputTokens !== undefined &&
+      totalTokens !== undefined &&
+      Number.isFinite(totalTokens) &&
+      inputTokens + outputTokens + outputReasoningTokens === totalTokens;
 
     const normalizedUsageDetails = Object.entries(rawUsageDetails).reduce(
       (acc: Record<string, number>, [key, value]) => {
@@ -3626,6 +3637,7 @@ export class OtelIngestionProcessor {
             "cache_creation.1h_input_tokens",
             "reasoning.output_tokens",
             "reasoning_tokens",
+            "details.reasoning_tokens",
             "completion_details.reasoning",
             "completion_details.audio",
           ].includes(key)
@@ -3655,7 +3667,9 @@ export class OtelIngestionProcessor {
 
     if (outputTokens !== undefined) {
       normalizedUsageDetails.output = Math.max(
-        outputTokens - (outputReasoningTokens ?? 0) - (outputAudioTokens ?? 0),
+        outputTokens -
+          (reasoningCountedApart ? 0 : (outputReasoningTokens ?? 0)) -
+          (outputAudioTokens ?? 0),
         0,
       );
     }

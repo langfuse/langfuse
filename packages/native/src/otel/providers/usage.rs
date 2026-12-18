@@ -706,6 +706,7 @@ const GENERIC_USAGE: [UsageRule; 9] = [
         &[
             "reasoning.output_tokens",
             "reasoning_tokens",
+            "details.reasoning_tokens",
             "completion_details.reasoning",
         ],
     ),
@@ -726,17 +727,30 @@ const CLAUDE_CACHE_WRITE_TTL_ATTRIBUTES: [(&str, &str); 2] = [
 fn normalize_generic_usage(raw: Usage) -> Usage {
     let mut values =
         GENERIC_USAGE.map(|(_, sources)| sources.iter().find_map(|key| raw.get(*key)).copied());
-    let [input, output, _, cached, creation, five_minute, one_hour, reasoning, audio] = values;
+    let [input, output, total, cached, creation, five_minute, one_hour, reasoning, audio] = values;
     let breakdown = five_minute.unwrap_or(0.0) + one_hour.unwrap_or(0.0);
     let remainder = if creation.is_some() && (five_minute.is_some() || one_hour.is_some()) {
         (creation.unwrap_or(0.0) - breakdown).max(0.0)
     } else {
         creation.unwrap_or(0.0)
     };
+    // Some emitters (e.g. OpenLLMetry-JS Gemini) report output_tokens exclusively of
+    // reasoning_tokens while setting total_tokens to their sum.
+    let reasoning_counted_apart = matches!(
+        (input, output, total, reasoning),
+        (Some(input), Some(output), Some(total), Some(reasoning))
+            if reasoning > 0.0 && input + output + reasoning == total
+    );
     // Keep the arithmetic order: cache TTLs split the aggregate before reducing total input.
     values[0] = input.map(|value| (value - cached.unwrap_or(0.0) - remainder - breakdown).max(0.0));
-    values[1] =
-        output.map(|value| (value - reasoning.unwrap_or(0.0) - audio.unwrap_or(0.0)).max(0.0));
+    values[1] = output.map(|value| {
+        let reasoning_subtract = if reasoning_counted_apart {
+            0.0
+        } else {
+            reasoning.unwrap_or(0.0)
+        };
+        (value - reasoning_subtract - audio.unwrap_or(0.0)).max(0.0)
+    });
     values[4] = creation.map(|_| remainder);
     let mut result = raw
         .into_iter()
@@ -850,6 +864,42 @@ mod tests {
         );
         assert_eq!(absent_usage.get("output"), Some(&json!(900)));
         assert_eq!(absent_usage.get("output_reasoning_tokens"), None);
+
+        let counted_apart = json!({
+            "gen_ai.usage.input_tokens": 100,
+            "gen_ai.usage.output_tokens": 337,
+            "gen_ai.usage.reasoning_tokens": 320,
+            "gen_ai.usage.total_tokens": 757,
+        });
+        let apart_usage = extract_usage_details(
+            counted_apart.as_object().unwrap(),
+            "@traceloop/instrumentation-google-generativeai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(apart_usage.get("output"), Some(&json!(337)));
+        assert_eq!(
+            apart_usage.get("output_reasoning_tokens"),
+            Some(&json!(320))
+        );
+        assert_eq!(apart_usage.get("total"), Some(&json!(757)));
+        assert_eq!(apart_usage.get("reasoning_tokens"), None);
+
+        let details_reasoning = json!({
+            "gen_ai.usage.input_tokens": 31,
+            "gen_ai.usage.output_tokens": 96,
+            "gen_ai.usage.details.reasoning_tokens": 7,
+        });
+        let details_usage = extract_usage_details(
+            details_reasoning.as_object().unwrap(),
+            "pydantic-ai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(details_usage.get("output"), Some(&json!(89)));
+        assert_eq!(
+            details_usage.get("output_reasoning_tokens"),
+            Some(&json!(7))
+        );
+        assert_eq!(details_usage.get("reasoning_tokens"), None);
     }
 
     #[test]
