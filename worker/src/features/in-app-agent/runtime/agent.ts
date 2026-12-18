@@ -706,7 +706,6 @@ export async function createAgUiStream(params: {
               ? runInput.toolCallApproval.toolCallId
               : undefined;
           const pendingSyntheticEvents = [...runInput.syntheticEvents];
-          currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
 
           // Drop a one-off override after its call; standing grants remain in the policy.
           const oneOffApprovedToolNames =
@@ -776,7 +775,6 @@ export async function createAgUiStream(params: {
 
             cleanupAdapter = currentAdapter.cleanup;
             interruptAdapter = currentAdapter.interrupt;
-            currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
           }
 
           const handleAdapterError = (error: unknown) => {
@@ -1397,12 +1395,6 @@ async function createMastraAdapter(params: {
       params.options.model,
     );
 
-    // @ag-ui/mastra currently forwards only assistant, user, and tool
-    // messages. Keep approval outcomes as developer messages in the AG-UI
-    // transcript, while mirroring them through Mastra's model-facing
-    // instruction channel so the model receives the same higher-priority
-    // guidance on resumed runs.
-    let developerGuidance: string | undefined;
     const toolInputRetry = createToolInputRetry();
     const model = withModelTracing(languageModel, {
       onStart: params.onModelCallStart,
@@ -1419,10 +1411,9 @@ async function createMastraAdapter(params: {
     const agent = new Agent({
       id: "langfuse-in-app-assistant",
       name: ASSISTANT_TITLE,
-      instructions: () =>
-        [params.instructions, CONTEXT_TOOL_INSTRUCTION, developerGuidance]
-          .filter(Boolean)
-          .join("\n\n"),
+      instructions: [params.instructions, CONTEXT_TOOL_INSTRUCTION]
+        .filter(Boolean)
+        .join("\n\n"),
       model,
       tools,
       workspace,
@@ -1479,9 +1470,6 @@ async function createMastraAdapter(params: {
 
     return {
       adapter,
-      setDeveloperGuidance: (guidance: string | undefined) => {
-        developerGuidance = guidance;
-      },
       executeToolCall: async (
         approvalRequest: InAppAgentToolApprovalRequest,
         resumeData: ManualToolApprovalResumeData,

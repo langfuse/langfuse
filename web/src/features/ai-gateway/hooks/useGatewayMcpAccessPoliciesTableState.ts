@@ -26,7 +26,6 @@ export function useGatewayMcpAccessPoliciesTableState(organizationId: string) {
     clearSelection: controls.clearSelection,
     clampPageAfterDelete: (deletedCount: number) =>
       controls.clampPageAfterDelete(policies.data?.totalCount, deletedCount),
-    toggleRow: controls.toggleRow,
     search: controls.search,
     pagination: controls.pagination,
   };

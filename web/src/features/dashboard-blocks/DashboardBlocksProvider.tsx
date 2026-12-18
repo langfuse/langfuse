@@ -85,7 +85,7 @@ export function DashboardBlocksProvider({
       : null;
   const capabilitiesError =
     dashboardError ??
-    (capabilitiesQuery.isError
+    (capabilitiesQuery.isError && !capabilitiesQuery.data
       ? "Could not load widget permissions. Please try again."
       : null);
   const retryCapabilities =

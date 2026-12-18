@@ -214,7 +214,7 @@ export function SessionConversationTimelineTrace({
                 <button
                   {...getTriggerProps()}
                   type="button"
-                  className="bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors"
+                  className="bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground flex h-6 w-6 shrink-0 items-center justify-center rounded-sm transition-colors"
                   aria-label={`${hiddenThreadCount} nested ${hiddenThreadCount === 1 ? "thread" : "threads"} hidden`}
                 >
                   <GitBranch size="base" aria-hidden="true" />
@@ -228,7 +228,7 @@ export function SessionConversationTimelineTrace({
                 <button
                   {...getTriggerProps()}
                   type="button"
-                  className="bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors"
+                  className="bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground flex h-6 w-6 shrink-0 items-center justify-center rounded-sm transition-colors"
                   aria-label="Some messages may be missing"
                 >
                   <MessageSquareOff size="base" aria-hidden="true" />

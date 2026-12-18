@@ -13,7 +13,6 @@ export type GatewayModelAccessPoliciesTableProps = {
   multiSelect?: TableCardProps<GatewayModelAccessPolicyRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
-  onRowClick?: (row: GatewayModelAccessPolicyRow) => void;
   onEditPolicy: (policy: GatewayModelAccessPolicyRow) => void;
   onDeletePolicy: (policy: GatewayModelAccessPolicyRow) => void;
 };

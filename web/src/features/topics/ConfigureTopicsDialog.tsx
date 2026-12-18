@@ -422,7 +422,7 @@ function ModelSlot({
 
   return (
     <div className="flex flex-col items-start gap-2 sm:flex-row">
-      <p className="flex shrink-0 items-center text-sm font-bold sm:h-8 sm:w-36">
+      <p className="flex shrink-0 items-center text-sm font-bold sm:h-7 sm:w-36">
         {copy.label}
       </p>
       <div className="flex w-full min-w-0 flex-1 flex-col gap-1">

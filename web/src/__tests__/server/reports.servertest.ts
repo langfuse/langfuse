@@ -678,3 +678,74 @@ it("withholds resolved trace and skill names in view without traces:read and ski
     EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
   );
 });
+
+it("stores top-level cta@1 blocks and rejects cta@1 nested inside row@1", async () => {
+  const { projectId, save, caller } = await prepare();
+  const haloBlock = {
+    id: "cta-halo",
+    schema: "cta@1",
+    props: {
+      title: "Update the refund prompt",
+      description: "Handle missing order IDs without retrying.",
+      action: {
+        kind: "halo",
+        label: "Edit with Halo",
+        prompt: "Update support/refund-v2 to ask for order ID confirmation.",
+      },
+    },
+  };
+  const codingAgentBlock = {
+    id: "cta-coding-agent",
+    schema: "cta@1",
+    props: {
+      title: "Fix lookup_order retry mapping",
+      action: {
+        kind: "coding_agent",
+        prompt:
+          "Return not_found as a terminal result in the lookup_order adapter.",
+      },
+    },
+  };
+
+  const { reportId } = await save({
+    projectId,
+    title: "CTA banner report",
+    draft: {
+      layout: { kind: "default" },
+      documents: [
+        {
+          ...document,
+          jsonl: [haloBlock, codingAgentBlock]
+            .map((block) => JSON.stringify(block))
+            .join("\n"),
+        },
+      ],
+    },
+  });
+
+  const view = await caller.view({ projectId, reportId });
+  expect(
+    view.document?.jsonl.split("\n").map((line) => JSON.parse(line)),
+  ).toEqual([haloBlock, codingAgentBlock]);
+
+  await expect(
+    save({
+      projectId,
+      reportId,
+      baseRevision: 1,
+      draft: {
+        layout: { kind: "default" },
+        documents: [
+          {
+            ...document,
+            jsonl: JSON.stringify({
+              id: "row-with-cta",
+              schema: "row@1",
+              props: { children: [haloBlock] },
+            }),
+          },
+        ],
+      },
+    }),
+  ).rejects.toThrow(InvalidRequestError);
+});

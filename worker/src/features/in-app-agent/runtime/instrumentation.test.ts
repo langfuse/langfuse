@@ -486,16 +486,20 @@ describe("InAppAgentInstrumentation", () => {
       orderObservations([...observations, nextTurn]),
     );
     expect(transcript?.threads).toHaveLength(1);
+    const thread = transcript!.threads[0]!;
+    expect(thread.conversationHistory).toEqual([]);
+    expect(thread.currentTurn.messages.map(({ role }) => role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
     expect(
-      transcript?.threads[0]?.currentTurn.messages.map(({ role }) => role),
-    ).toEqual(["user", "assistant"]);
-    expect(
-      transcript?.threads[0]?.conversationHistory.filter(
-        ({ role }) => role === "tool",
+      JSON.stringify(
+        thread.currentTurn.messages.find(({ role }) => role === "tool"),
       ),
-    ).toHaveLength(1);
-    expect(
-      JSON.stringify(transcript?.threads[0]?.conversationHistory),
     ).toContain(toolOutput.value.data);
   });
 

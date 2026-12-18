@@ -4,13 +4,13 @@ import { ModelParameters } from "@/src/components/ModelParameters";
 import { CardContent, Card } from "@/src/components/ui/card";
 import { useModelParams } from "@/src/features/playground/page/hooks/useModelParams";
 import { Button } from "@/src/components/ui/button";
-import { api } from "@/src/utils/api";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import type { ToastOperation } from "@/src/features/notifications/toastAnalytics";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useEvaluationModel } from "@/src/features/evals/hooks/useEvaluationModel";
 import { DeleteEvaluationModelButton } from "@/src/components/deleteButton";
 import { ManageDefaultEvalModel } from "@/src/features/evals/components/ManageDefaultEvalModel";
-import { useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   DialogContent,
   DialogTitle,
@@ -21,23 +21,26 @@ import { getFinalModelParams } from "@/src/utils/getFinalModelParams";
 import { Pencil } from "@langfuse/icons";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 
-type DefaultEvalModelSuccessMessage = {
-  operation: ToastOperation;
-  title: string;
-  description: string;
-};
-
 function useDefaultEvalModelSetup({
   projectId,
   onSuccess,
-  successMessage,
+  surfaceSessionRef,
 }: {
   projectId: string;
-  onSuccess?: () => void;
-  successMessage: DefaultEvalModelSuccessMessage;
+  onSuccess?: (isCurrentSurface: boolean) => void;
+  surfaceSessionRef?: RefObject<number>;
 }) {
   const utils = api.useUtils();
   const [formError, setFormError] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+  const pendingSessionRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const hasWriteAccess = useHasProjectAccess({
     projectId,
@@ -62,18 +65,36 @@ function useDefaultEvalModelSetup({
   const { mutateAsync: upsertDefaultModel, isPending: isUpsertLoading } =
     api.defaultLlmModel.upsertDefaultModel.useMutation({
       onSuccess: () => {
-        showSuccessToast(successMessage);
-
         utils.defaultLlmModel.fetchDefaultModel.invalidate({ projectId });
-        setFormError(null);
-        onSuccess?.();
+        const isCurrentSurface = surfaceSessionRef
+          ? pendingSessionRef.current === surfaceSessionRef.current
+          : isMountedRef.current;
+        if (isCurrentSurface) {
+          setFormError(null);
+        }
+        onSuccess?.(isCurrentSurface);
       },
       onError: (error) => {
-        setFormError(error.message);
+        const isInlineVisible = surfaceSessionRef
+          ? pendingSessionRef.current === surfaceSessionRef.current
+          : isMountedRef.current;
+        reportTrpcError(error, "evals", { showToast: !isInlineVisible });
+        if (isInlineVisible) {
+          setFormError(
+            formatActionError(
+              error,
+              "Couldn't save default evaluation model. Try again.",
+            ),
+          );
+        }
       },
     });
 
   const executeUpsertMutation = async () => {
+    setFormError(null);
+    if (surfaceSessionRef) {
+      pendingSessionRef.current = surfaceSessionRef.current;
+    }
     await upsertDefaultModel({
       projectId,
       provider: modelParams.provider.value,
@@ -122,11 +143,9 @@ function DefaultEvalModelFields({
       <p className="text-muted-foreground text-xs">
         Select a model which supports function calling.
       </p>
-      {setup.formError ? (
-        <p className={errorClassName}>
-          <span className="font-bold">Error:</span> {setup.formError}
-        </p>
-      ) : null}
+      <div className={errorClassName}>
+        <FormError message={setup.formError} announce />
+      </div>
     </>
   );
 }
@@ -139,16 +158,23 @@ export function DefaultEvalModelSetup({
   onSuccess?: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
+  const editSessionRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      editSessionRef.current += 1;
+    };
+  }, []);
+
   const setup = useDefaultEvalModelSetup({
     projectId,
-    onSuccess: () => {
-      setIsEditing(false);
+    surfaceSessionRef: editSessionRef,
+    onSuccess: (isCurrentSurface) => {
+      if (isCurrentSurface) {
+        editSessionRef.current += 1;
+        setIsEditing(false);
+      }
       onSuccess?.();
-    },
-    successMessage: {
-      operation: "evaluation_model.update",
-      title: "Default evaluation model updated",
-      description: "All running evaluators will use the new model.",
     },
   });
 
@@ -199,6 +225,7 @@ export function DefaultEvalModelSetup({
           onOpenChange={(open) => {
             setIsEditing(open);
             if (!open) {
+              editSessionRef.current += 1;
               setup.setFormError(null);
             }
           }}
@@ -206,9 +233,7 @@ export function DefaultEvalModelSetup({
           <DialogTrigger asChild>
             <Button
               disabled={!setup.hasWriteAccess}
-              onClick={() => {
-                setIsEditing(true);
-              }}
+              onClick={() => setIsEditing(true)}
             >
               <Pencil size="base" __rawClassName="mr-2" />
               {setup.selectedModel ? "Edit" : "Set up"}
@@ -221,7 +246,14 @@ export function DefaultEvalModelSetup({
             <div className="flex flex-col gap-2">
               <DefaultEvalModelFields setup={setup} />
               <div className="mt-2 flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setIsEditing(false)}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    editSessionRef.current += 1;
+                    setup.setFormError(null);
+                    setIsEditing(false);
+                  }}
+                >
                   Cancel
                 </Button>
                 {setup.selectedModel ? (
@@ -229,6 +261,7 @@ export function DefaultEvalModelSetup({
                     projectId={projectId}
                     isLoading={setup.isUpsertLoading}
                     error={setup.formError ?? undefined}
+                    onBeforeOpen={() => setup.setFormError(null)}
                     executeUpsertMutation={setup.executeUpsertMutation}
                   />
                 ) : (
@@ -236,7 +269,11 @@ export function DefaultEvalModelSetup({
                     disabled={
                       !setup.hasWriteAccess || !setup.modelParams.provider.value
                     }
-                    onClick={setup.executeUpsertMutation}
+                    onClick={() => {
+                      setup.executeUpsertMutation().catch((error) => {
+                        reportNonTrpcError(error, "evals");
+                      });
+                    }}
                   >
                     Save
                   </Button>
@@ -260,11 +297,6 @@ export function InlineDefaultEvalModelSetup({
   const setup = useDefaultEvalModelSetup({
     projectId,
     onSuccess,
-    successMessage: {
-      operation: "evaluation_model.set",
-      title: "Default evaluation model set",
-      description: "LLM-as-a-judge evaluators can now use this model.",
-    },
   });
 
   if (setup.isDefaultModelLoading) {
@@ -283,7 +315,11 @@ export function InlineDefaultEvalModelSetup({
         <Button
           loading={setup.isUpsertLoading}
           disabled={!setup.hasWriteAccess || !setup.modelParams.provider.value}
-          onClick={setup.executeUpsertMutation}
+          onClick={() => {
+            setup.executeUpsertMutation().catch((error) => {
+              reportNonTrpcError(error, "evals");
+            });
+          }}
         >
           Save and continue
         </Button>
@@ -296,11 +332,13 @@ function UpdateButton({
   projectId,
   isLoading,
   error,
+  onBeforeOpen,
   executeUpsertMutation,
 }: {
   projectId: string;
   isLoading: boolean;
   error?: string;
+  onBeforeOpen: () => void;
   executeUpsertMutation: () => Promise<void>;
 }) {
   const hasWriteAccess = useHasProjectAccess({
@@ -324,6 +362,7 @@ function UpdateButton({
           disabled={!hasWriteAccess}
           onClick={(e) => {
             e.stopPropagation();
+            onBeforeOpen();
             openDialog();
           }}
         >

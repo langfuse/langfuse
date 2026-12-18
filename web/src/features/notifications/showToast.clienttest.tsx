@@ -73,7 +73,7 @@ describe("showToast", () => {
         {
           type,
           title: `PRIVATE-${type}-TITLE`,
-          analytics: { operation: "dashboard.create" },
+          analytics: { operation: "widget.create" },
         },
         options,
       );
@@ -90,7 +90,7 @@ describe("showToast", () => {
         expect(mocks.capture).toHaveBeenCalledWith("toast:shown", {
           toastType: type,
           source: "application",
-          operation: "dashboard.create",
+          operation: "widget.create",
           hasErrorId: false,
         });
       });
@@ -112,7 +112,7 @@ describe("showToast", () => {
         type,
         title: titleSentinel,
         analytics: {
-          operation: "dashboard.create",
+          operation: "widget.create",
           errorOrigin: "backend",
           errorCategory: "internal",
           trpcCode: "INTERNAL_SERVER_ERROR",
@@ -130,7 +130,7 @@ describe("showToast", () => {
         expect(mocks.capture).toHaveBeenCalledWith("toast:shown", {
           toastType: type,
           source: "application",
-          operation: "dashboard.create",
+          operation: "widget.create",
           errorOrigin: "backend",
           errorCategory: "internal",
           trpcCode: "INTERNAL_SERVER_ERROR",
@@ -150,7 +150,7 @@ describe("showToast", () => {
     showToast({
       type: "SUCCESS",
       title: "PRIVATE-QUEUED-TITLE",
-      analytics: { operation: "dashboard.create" },
+      analytics: { operation: "widget.create" },
     });
     const content = mocks.success.mock.calls[0]?.[0] as ReactNode;
 
@@ -168,7 +168,7 @@ describe("showToast", () => {
       {
         type: "LOADING",
         title: "Preparing",
-        analytics: { operation: "dashboard.create" },
+        analytics: { operation: "widget.create" },
       },
       options,
     );
@@ -179,7 +179,7 @@ describe("showToast", () => {
       {
         type: "SUCCESS",
         title: "Created",
-        analytics: { operation: "dashboard.create" },
+        analytics: { operation: "widget.create" },
       },
       options,
     );
@@ -198,7 +198,7 @@ describe("showToast", () => {
       (id) => <span>PRIVATE-CUSTOM-CONTENT {id}</span>,
       {
         type: "CUSTOM",
-        analytics: { operation: "dashboard.create" },
+        analytics: { operation: "widget.create" },
       },
       options,
     );
@@ -221,7 +221,7 @@ describe("showToast", () => {
     expect(mocks.capture).toHaveBeenCalledWith("toast:shown", {
       toastType: "CUSTOM",
       source: "application",
-      operation: "dashboard.create",
+      operation: "widget.create",
       hasErrorId: false,
     });
     expect(JSON.stringify(mocks.capture.mock.calls)).not.toContain(
@@ -244,7 +244,7 @@ if (false) {
   showToast({
     type: "ERROR",
     title: "Failed",
-    analytics: { operation: "dashboard.create", errorOrigin: "backend" },
+    analytics: { operation: "widget.create", errorOrigin: "backend" },
   });
   // @ts-expect-error custom rendering requires metadata too
   showCustomToast(() => "Rendered");

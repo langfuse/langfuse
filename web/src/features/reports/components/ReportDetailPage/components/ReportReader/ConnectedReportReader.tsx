@@ -1,10 +1,20 @@
 import { useRouter } from "next/router";
 import { type ComponentProps } from "react";
+import useLocalStorage from "@/src/components/useLocalStorage";
 import { env } from "@/src/env.mjs";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { ConnectedDeleteReportDialogController } from "../../../ConnectedDeleteReportDialogController/ConnectedDeleteReportDialogController";
+import {
+  useInAppAiAgent,
+  useIsInAppAgentLauncherVisible,
+} from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import {
+  isAgentTool,
+  type AgentTool,
+} from "@/src/components/design-system/OpenInAgentButton/OpenInAgentButton";
 import { ConnectedReportBlock } from "./components/ReportBlock/ConnectedReportBlock";
 import { ConnectedReportEntityPeek } from "./components/ConnectedReportEntityPeek/ConnectedReportEntityPeek";
+import { type ReportCtaConfig } from "./components/ReportDocument/components/ReportCtaBanner/ReportCtaBanner";
 import { useReportExport } from "./hooks/useReportExport";
 import { useReportReader } from "./hooks/useReportReader";
 import {
@@ -14,6 +24,8 @@ import {
 import { ReportReader } from "./ReportReader";
 import { reportSearch } from "../../../../fns/reportSearch";
 import { withReportSearch } from "../../../../fns/withReportSearch";
+
+const REMEMBERED_OPEN_IN_AGENT_TOOL_KEY = "langfuse-open-in-agent-tool";
 
 export function ConnectedReportReader({
   projectId,
@@ -59,6 +71,43 @@ export function ConnectedReportReader({
     projectId,
     isV4: readPath === "v4",
   });
+  const isHaloLauncherVisible = useIsInAppAgentLauncherVisible();
+  const { prefillAssistant } = useInAppAiAgent();
+  const [storedAgentTool, setStoredAgentTool] = useLocalStorage<string | null>(
+    REMEMBERED_OPEN_IN_AGENT_TOOL_KEY,
+    null,
+  );
+  const rememberedTool: AgentTool | null = isAgentTool(storedAgentTool)
+    ? storedAgentTool
+    : null;
+  const cta: ReportCtaConfig = {
+    halo: isHaloLauncherVisible
+      ? {
+          status: "ready",
+          onPrefill: (prompt) => {
+            prefillAssistant(prompt, "report_cta");
+          },
+        }
+      : {
+          status: "unavailable",
+          reason: "Halo is unavailable in this project.",
+        },
+    codingAgent: {
+      rememberedTool,
+      onOpenIn: (tool, href) => {
+        setStoredAgentTool(tool);
+        try {
+          localStorage.setItem(
+            REMEMBERED_OPEN_IN_AGENT_TOOL_KEY,
+            JSON.stringify(tool),
+          );
+        } catch {
+          // Storage unavailable; still hand off the deep link.
+        }
+        window.open(href, "_self");
+      },
+    },
+  };
 
   const state = ((): ComponentProps<typeof ReportReader>["state"] => {
     if (view.isPending) return { type: "loading" };
@@ -115,6 +164,7 @@ export function ConnectedReportReader({
             linkContext={linkContext}
             resolvedEntities={resolvedEntities}
             onPeekEntity={peek.openPeekEntity}
+            cta={cta}
             exportActions={exportActions}
             deleteAction={{
               disabled: deleteDisabled,

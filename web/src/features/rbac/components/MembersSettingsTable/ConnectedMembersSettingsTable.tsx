@@ -11,6 +11,7 @@ import { type Role } from "@langfuse/shared";
 import { organizationRoleAccessRights } from "@langfuse/shared/rbac";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { env } from "@/src/env.mjs";
@@ -19,6 +20,7 @@ import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hoo
 import { useIsGroupsUiEnabled } from "@/src/features/groups/hooks/useIsGroupsUiEnabled";
 import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { useDeleteOrgMembership } from "@/src/features/rbac/hooks/useDeleteOrgMembership";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
@@ -32,6 +34,7 @@ import {
   MembersSettingsTable,
   type MembersSettingsTableRow,
 } from "./MembersSettingsTable";
+import { RemoveMemberDialog } from "./RemoveMemberDialog";
 
 const EMPTY_ERROR_MAP: ReadonlyMap<string, string> = new Map();
 
@@ -152,13 +155,12 @@ export function ConnectedMembersSettingsTable({
   );
   const members = project ? membersViaProject : membersViaOrg;
 
-  const deleteMember = api.members.deleteMembership.useMutation({
-    onSuccess: (data) => {
-      if (data.userId === session.data?.user?.id) session.update();
-      utils.members.invalidate();
-    },
-    onError: (error) => reportTrpcErrorWithoutToast(error, "members"),
-  });
+  const {
+    deleteMembership,
+    isPending: isDeletingMember,
+    error: deleteMemberError,
+    handleDialogDismiss: handleDeleteDialogDismiss,
+  } = useDeleteOrgMembership({ orgId });
 
   const updateOrgRole = api.members.updateOrgMembership.useMutation({
     onSuccess: (data) => {
@@ -277,24 +279,6 @@ export function ConnectedMembersSettingsTable({
     }
   };
 
-  const handleDeleteMember = (member: MembersSettingsTableRow) => {
-    const isCurrentUser = member.meta.userId === session.data?.user?.id;
-    if (
-      !confirm(
-        isCurrentUser
-          ? "Are you sure you want to leave the organization?"
-          : "Are you sure you want to remove this member from the organization?",
-      )
-    ) {
-      return;
-    }
-    deleteMember.reset();
-    deleteMember.mutate({
-      orgId,
-      orgMembershipId: member.meta.orgMembershipId,
-    });
-  };
-
   const handleUpdateOrgRole = (member: MembersSettingsTableRow, role: Role) => {
     const membershipId = member.meta.orgMembershipId;
     return runRoleUpdate({
@@ -348,92 +332,112 @@ export function ConnectedMembersSettingsTable({
   }
 
   return (
-    <ConnectedCreateProjectMemberDialogController
-      target={{ orgId, project }}
-      surface="members_settings"
-    >
-      {({ hasAccess, hasOnlySingleProjectAccess, openInviteDialog }) => (
-        <div className="flex flex-col gap-4">
-          {deleteMember.error && (
-            <Banner variant="error" onDismiss={deleteMember.reset}>
-              {formatActionError(
-                deleteMember.error,
-                "Couldn't remove member. Try again.",
-              )}
-            </Banner>
-          )}
-          <MembersSettingsTable
-            orgId={orgId}
-            project={project}
-            currentUserId={session.data?.user?.id}
-            hasOrgCudAccess={hasOrgCudAccess}
-            canSeeOrgGroups={canSeeOrgGroups}
-            canSeeProjectGroups={canSeeProjectGroups}
-            hasProjectCudAccess={hasProjectCudAccess}
-            canManageOrgOwnership={canManageOrgOwnership}
-            canManageProjectOwnership={canManageProjectOwnership}
-            isAiGatewayEnabled={isAiGatewayEnabled}
-            isGroupsEnabled={isGroupsEnabled}
-            projectRolesEntitlement={projectRolesEntitlement}
-            showFeaturePreviews={
-              !project &&
-              hasOrgCudAccess &&
-              orgId !== env.NEXT_PUBLIC_DEMO_ORG_ID
-            }
-            updatingOrgRoleMembershipIds={updatingOrgRoleMembershipIds}
-            updatingProjectRoleMembershipIds={updatingProjectRoleMembershipIds}
-            orgRoleErrors={activeOrgRoleErrors}
-            projectRoleErrors={activeProjectRoleErrors}
-            onDelete={handleDeleteMember}
-            onUpdateOrgRole={handleUpdateOrgRole}
-            onUpdateProjectRole={handleUpdateProjectRole}
-            data={tableData}
-            loadingRowCount={paginationState.pageSize}
-            search={{
-              value: searchQuery ?? "",
-              onChange: (value) => setSearchQuery(value || null),
-            }}
-            roleFilter={{
-              value: roles,
-              onChange: (value) =>
-                setRolesParam(value.length > 0 ? value : null),
-            }}
-            toolbarActions={[
-              {
-                id: "add-member",
-                label: hasOnlySingleProjectAccess
-                  ? "Add project member"
-                  : "Add new member",
-                variant: "secondary",
-                hasAccess,
-                icon: <PlusIcon size="base" aria-hidden="true" />,
-                "aria-haspopup": "dialog",
-                onClick: (event) => openInviteDialog(event.currentTarget),
-              },
-              ...(isGroupsEnabled && project && hasOrgCudAccess
-                ? [
-                    {
-                      id: "org-members",
-                      label: "Organization members",
-                      variant: "outline" as const,
-                      href: `/organization/${orgId}/settings/members`,
-                    },
-                  ]
-                : []),
-            ]}
-            pagination={{
-              mode: "offset",
-              totalCount: members.data?.totalCount ?? null,
-              onChange: (state) => {
-                setPageIndex(state.pageIndex);
-                setPageSize(state.pageSize);
-              },
-              state: paginationState,
+    <DialogController<MembersSettingsTableRow>
+      onBeforeClose={() => !isDeletingMember}
+      onDismiss={handleDeleteDialogDismiss}
+      renderDialog={({ state: member, closeDialog }) => {
+        const isCurrentUser = member.meta.userId === session.data?.user?.id;
+        const memberLabel = member.user.name || member.email || "this member";
+
+        return (
+          <RemoveMemberDialog
+            memberLabel={memberLabel}
+            isCurrentUser={isCurrentUser}
+            isPending={isDeletingMember}
+            error={deleteMemberError}
+            onConfirm={() => {
+              deleteMembership({
+                orgMembershipId: member.meta.orgMembershipId,
+                isCurrentUser,
+                onSuccess: closeDialog,
+              });
             }}
           />
-        </div>
+        );
+      }}
+    >
+      {({ openDialog: openRemoveMemberDialog }) => (
+        <ConnectedCreateProjectMemberDialogController
+          target={{ orgId, project }}
+          surface="members_settings"
+        >
+          {({ hasAccess, hasOnlySingleProjectAccess, openInviteDialog }) => (
+            <MembersSettingsTable
+              orgId={orgId}
+              project={project}
+              currentUserId={session.data?.user?.id}
+              hasOrgCudAccess={hasOrgCudAccess}
+              canSeeOrgGroups={canSeeOrgGroups}
+              canSeeProjectGroups={canSeeProjectGroups}
+              hasProjectCudAccess={hasProjectCudAccess}
+              canManageOrgOwnership={canManageOrgOwnership}
+              canManageProjectOwnership={canManageProjectOwnership}
+              orgOwnerCount={members.data?.orgOwnerCount}
+              isAiGatewayEnabled={isAiGatewayEnabled}
+              isGroupsEnabled={isGroupsEnabled}
+              projectRolesEntitlement={projectRolesEntitlement}
+              showFeaturePreviews={
+                !project &&
+                hasOrgCudAccess &&
+                orgId !== env.NEXT_PUBLIC_DEMO_ORG_ID
+              }
+              updatingOrgRoleMembershipIds={updatingOrgRoleMembershipIds}
+              updatingProjectRoleMembershipIds={
+                updatingProjectRoleMembershipIds
+              }
+              orgRoleErrors={activeOrgRoleErrors}
+              projectRoleErrors={activeProjectRoleErrors}
+              onDelete={openRemoveMemberDialog}
+              onUpdateOrgRole={handleUpdateOrgRole}
+              onUpdateProjectRole={handleUpdateProjectRole}
+              data={tableData}
+              loadingRowCount={paginationState.pageSize}
+              search={{
+                value: searchQuery ?? "",
+                onChange: (value) => setSearchQuery(value || null),
+              }}
+              roleFilter={{
+                value: roles,
+                onChange: (value) =>
+                  setRolesParam(value.length > 0 ? value : null),
+              }}
+              toolbarActions={[
+                {
+                  id: "add-member",
+                  label: hasOnlySingleProjectAccess
+                    ? "Add project member"
+                    : "Add new member",
+                  variant: "secondary",
+                  hasAccess,
+                  icon: <PlusIcon size="base" aria-hidden="true" />,
+                  "aria-haspopup": "dialog",
+                  onClick: (event) => openInviteDialog(event.currentTarget),
+                },
+                ...(isGroupsEnabled && project && hasOrgCudAccess
+                  ? [
+                      {
+                        id: "org-members",
+                        label: "Organization members",
+                        variant: "outline" as const,
+                        href: `/organization/${orgId}/settings/members`,
+                      },
+                    ]
+                  : []),
+              ]}
+              pagination={{
+                mode: "offset",
+                totalCount: members.data?.totalCount ?? null,
+                onChange: (state) => {
+                  setPageIndex(state.pageIndex);
+                  setPageSize(state.pageSize);
+                },
+                state: paginationState,
+              }}
+            />
+          )}
+        </ConnectedCreateProjectMemberDialogController>
       )}
-    </ConnectedCreateProjectMemberDialogController>
+    </DialogController>
   );
 }
 
