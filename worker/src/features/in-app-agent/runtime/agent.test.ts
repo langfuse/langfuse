@@ -1746,6 +1746,7 @@ describe("createAgUiStream", () => {
         },
       }),
       model: "eu.anthropic.claude-opus-4-8",
+      agentName: "halo",
     });
     expect(
       instrumentationMocks.instrumentation.recordEvents.mock.calls.flatMap(

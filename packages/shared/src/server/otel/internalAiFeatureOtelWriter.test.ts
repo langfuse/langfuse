@@ -8,6 +8,7 @@ import {
 } from "./attributes";
 import type { ResourceSpan } from "./OtelIngestionProcessor";
 import { publishAiFeatureTraceViaOtelIngestion } from "./internalAiFeatureOtelWriter";
+import { flattenJsonToPathArrays } from "./utils";
 
 const publishToOtelIngestionQueue = vi.fn().mockResolvedValue(undefined);
 const processorConstructor = vi.fn();
@@ -218,6 +219,30 @@ describe("publishAiFeatureTraceViaOtelIngestion", () => {
       output: 5,
       total: 15,
     });
+  });
+
+  it("stores the agent name under attributes.gen_ai.agent.name", async () => {
+    const { eventInputs } = buildInternalTraceEventInputs({
+      processedEvents,
+      traceId: TRACE_ID,
+      projectId: "project-1",
+    });
+    await publishAiFeatureTraceViaOtelIngestion({
+      projectId: "project-1",
+      eventInputs: eventInputs.map((eventInput) => ({
+        ...eventInput,
+        agentName: "halo",
+      })),
+    });
+
+    const events = await processPublishedSpans();
+    expect(events).toHaveLength(4);
+    for (const event of events) {
+      const { names, values } = flattenJsonToPathArrays(event.metadata);
+      expect(values[names.indexOf("attributes.gen_ai.agent.name")]).toBe(
+        "halo",
+      );
+    }
   });
 
   it("does not infer a missing child trace name from other spans in the batch", async () => {
