@@ -512,13 +512,17 @@ fn parse_request_body(
         .stream
         .unique()?
         .is_some_and(|stream| stream.get() == "true");
-    // A duplicate is forwarded as sent, without opting into usage.
-    let stream_options = match members.stream_options {
-        Seen::Absent => StreamOptions::Absent,
-        Seen::Once(raw) => {
+    let stream_options = match members.stream_options.unique()? {
+        None => StreamOptions::Absent,
+        Some(raw) => {
+            if api_format == ApiFormat::OpenAiChatCompletions
+                && streaming
+                && !crate::providers::is_valid_stream_options(raw.get().as_bytes())
+            {
+                return Err(InferenceHttpError::InvalidBody);
+            }
             StreamOptions::At(value_range(&bytes, raw).ok_or(InferenceHttpError::InvalidBody)?)
         }
-        Seen::Duplicated => StreamOptions::Duplicated,
     };
     let mut scanned = ScannedMembers::new(seed.scanned);
     for (name, seen) in seed.scanned.iter().zip(members.scanned) {

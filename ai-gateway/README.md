@@ -342,9 +342,9 @@ for byte, so a client that did not request usage still receives OpenAI's final u
 chunk: an extra event with an empty `choices` array and a `usage` object, just before
 `data: [DONE]`. The other chunks of such a stream also carry `"usage":null`. Clients
 must tolerate a chunk without choices, as they already must when they request usage
-themselves. Requests that already ask for usage, content-encoded bodies, ambiguous
-bodies (duplicate `stream` or `stream_options` members) and non-streamed requests are
-forwarded unchanged.
+themselves. Requests that already ask for usage and non-streamed requests are forwarded unchanged;
+duplicate `stream`, `stream_options`, or `include_usage` members and non-object
+`stream_options` on streamed requests are rejected with `400`.
 
 ### Anthropic Messages and Claude Code
 

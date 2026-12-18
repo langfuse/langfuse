@@ -919,9 +919,11 @@ pub(super) fn split_upstream_body(
     if model_range.start > model_range.end || model_range.end > body.len() {
         return Err(ProviderError::Configuration);
     }
-    let extra = (matches!(route, Route::OpenAiChatCompletions) && streaming)
-        .then(|| chat_completions::stream_usage_edit(&body, stream_options))
-        .flatten();
+    let extra = if matches!(route, Route::OpenAiChatCompletions) && streaming {
+        chat_completions::stream_usage_edit(&body, stream_options)?
+    } else {
+        None
+    };
     if extra.is_none() && redactions.is_empty() {
         let prefix = body.slice(..model_range.start);
         let suffix = body.slice(model_range.end..);

@@ -3283,21 +3283,59 @@ fn the_parse_locates_stream_options_for_the_usage_rewrite() {
         panic!("stream_options not located");
     };
     assert_eq!(&body[range], br#"{"include_obfuscation":false}"#);
-    for (body, expected) in [
-        (r#"{"model":"m","stream":true}"#, StreamOptions::Absent),
-        (
-            r#"{"model":"m","stream_options":null,"stream_options":{}}"#,
-            StreamOptions::Duplicated,
-        ),
-    ] {
-        let request = parse_request_body(
-            Bytes::from_static(body.as_bytes()),
+    let absent = parse_request_body(
+        Bytes::from_static(br#"{"model":"m","stream":true}"#),
+        ApiFormat::OpenAiChatCompletions,
+    )
+    .ok()
+    .unwrap();
+    assert_eq!(absent.stream_options, StreamOptions::Absent);
+    assert!(
+        parse_request_body(
+            Bytes::from_static(br#"{"model":"m","stream_options":null,"stream_options":{}}"#),
             ApiFormat::OpenAiChatCompletions,
         )
-        .ok()
-        .unwrap();
-        assert_eq!(request.stream_options, expected, "{body}");
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn streamed_chat_completions_reject_ambiguous_or_malformed_stream_options() {
+    let web = FakeServer::start(|_| async {
+        resolution_response_for(ApiFormat::OpenAiChatCompletions, "provider-model")
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::from("{}")) }).await;
+    let gateway = Gateway::start(Some(InferenceService::for_test(
+        web.control_plane(),
+        ProviderTransport::for_test(format!("{}/v1", provider.url), ProviderLimits::default()),
+    )))
+    .await;
+    let client = reqwest::Client::new();
+
+    for body in [
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true},"stream_options":{"include_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true},"\u0073tream_options":{"include_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true,"include_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":{"include_usage":true,"\u0069nclude_usage":false}}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":"invalid"}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":false}"#,
+        r#"{"model":"Production key:gpt-4.1","stream":true,"messages":[],"stream_options":[]}"#,
+    ] {
+        let response = client
+            .post(format!("{}/openai/v1/chat/completions", gateway.url))
+            .bearer_auth("gateway-key")
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+        let error: serde_json::Value =
+            serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_body", "{body}");
     }
+    assert_eq!(web.calls(), 0);
+    assert_eq!(provider.calls(), 0);
 }
 
 #[tokio::test]
