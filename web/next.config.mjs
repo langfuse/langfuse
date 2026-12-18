@@ -136,6 +136,8 @@ const nextConfig = {
     "@opentelemetry/instrumentation-winston",
     "piscina",
     "@langfuse/ai-gateway-guardrail-rules",
+    "pdfkit",
+    "svg-to-pdfkit",
   ],
   poweredByHeader: false,
   basePath: env.NEXT_PUBLIC_BASE_PATH,
