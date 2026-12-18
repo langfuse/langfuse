@@ -53,21 +53,32 @@ import {
   TypeCompatibilityError,
   UnscopedRelationError,
 } from "./errors";
-import { selectRelations } from "./relations";
 import {
   DATETIME_MAX_SECONDS,
   NUMERIC_BIND_TYPES,
   TABLE_BIND_TYPES,
-  lookupTable,
 } from "./schema";
 import { assertTenancyStamped } from "./tenancy";
 import { cteName } from "./ctes";
 import { backtickQuoted } from "../clickhouse/clickhouseIdentifiers";
 import {
-  typePreservedOperand,
+  assertRelationsResolve,
   columnReference,
-  lambdaParams,
-  starSelection,
+  cteBodyFrame,
+  hasAlias,
+  innermostScope,
+  isLambdaParamInScope,
+  isRelationInScope,
+  lambdaFrame,
+  relationCount,
+  relationHasColumn,
+  resolveColumn,
+  selectFrame,
+  typePreservedOperand,
+  type Frame,
+  type OutputColumn,
+  type Resolution,
+  type Scope,
 } from "./scopes";
 
 const ARRAY_JOIN_SQL: Record<ArrayJoinNode["variant"], string> = {
@@ -276,29 +287,6 @@ function inferArrayElementType(values: readonly unknown[]): string {
 }
 
 /**
- * Bind types of the innermost CTE named like `table`, else of its registry
- * table. Any other name throws; `compileClickhouseQuery` rejects it earlier,
- * in `ctes.ts`.
- */
-function relationBindTypes(
-  table: TableNode,
-  scopes: readonly SelectScope[],
-): RelationBindTypes {
-  const name = table.table.identifier.name;
-  for (const scope of [...scopes].reverse()) {
-    const cte = scope.cte(name);
-    if (cte) return cte;
-  }
-  const columns = TABLE_BIND_TYPES[name];
-  if (!columns) {
-    throw new UnscopedRelationError(
-      `"${name}" is not a registry table or a CTE in scope; compile through compileClickhouseQuery(), whose CteNamePlugin (ctes.ts) rejects it.`,
-    );
-  }
-  return columns;
-}
-
-/**
  * `sum` and `avg` fail in ClickHouse on a String or Map argument, so the
  * compiler rejects one up front. Lower-case names only: the allowlist pass
  * (`functionGuard.ts`) rejects `SUM` before the compiler sees it.
@@ -319,26 +307,6 @@ function isRawDirection(node: OperationNode): boolean {
   const [text] = node.sqlFragments;
   return text === "asc" || text === "desc";
 }
-
-type SelectScope = {
-  /** Bind types of the output columns of the CTE `name` this SELECT's WITH declares, or undefined if it declares none. */
-  cte: (name: string) => RelationBindTypes | undefined;
-  /** FROM/JOIN names and aliases → the relation's column bind types. */
-  relations: Map<string, RelationBindTypes>;
-  /**
-   * This SELECT's output aliases → the expression each names, `null` for an
-   * ARRAY JOIN alias, whose element binds by value. ClickHouse resolves an
-   * unqualified name to an alias before a relation's column.
-   */
-  aliases: Map<string, OperationNode | null>;
-  /**
-   * The output alias whose own expression is being compiled. Inside it, that
-   * name reads the relations: `sumIf(total_cost, total_cost > 1) AS total_cost`.
-   */
-  compilingAlias?: string;
-  /** FROM items plus JOINs, subqueries and CTE reads included; ARRAY JOIN is not one. */
-  relationCount: number;
-};
 
 /** Opt-ins of one compile; every option is off by default. */
 export type ClickhouseCompileOptions = {
@@ -379,16 +347,12 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
    */
   private pendingBindType: OperandBindType | undefined;
   /**
-   * The SELECTs enclosing the node being compiled, innermost last. A column
-   * operand looks up its table here to pick its registry bind type.
+   * The selects, lambdas and CTE bodies enclosing the node being compiled,
+   * innermost first (`scopes.ts`). A column operand resolves here to pick its
+   * bind type. Each visit that enters one sets it and restores the previous
+   * frame after; a compile starts with none.
    */
-  private selectScopes: SelectScope[] = [];
-  /**
-   * Parameters of the `->` lambdas enclosing the node being compiled. `x` and
-   * `x.1` in `arrayExists(x -> x.1 = 'a', arr)` read the array element, which
-   * binds by value.
-   */
-  private lambdaParams: string[] = [];
+  private frame: Frame | undefined;
   /**
    * Set while visiting the column of a qualified reference, so
    * {@link visitColumn} does not check it as bare. Reset by that visit.
@@ -440,8 +404,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   compileQuery(node: RootOperationNode, queryId: QueryId) {
     this.namedParameters = {};
     this.intern = new Map();
-    this.selectScopes = [];
-    this.lambdaParams = [];
+    this.frame = undefined;
     this.outputAlias = undefined;
     assertTenancyStamped(node);
     return super.compileQuery(node, queryId);
@@ -482,11 +445,13 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     if (!node.where) {
       throw new QueryCompileError("compileCondition needs a WHERE clause.");
     }
-    this.selectScopes.push(this.selectScopeOf(node, []));
+    const frame = selectFrame(node, undefined);
+    assertRelationsResolve(frame);
+    this.frame = frame;
     try {
       this.visitNode(node.where.where);
     } finally {
-      this.selectScopes.pop();
+      this.frame = undefined;
     }
     return { sql: this.getSql(), params: { ...this.namedParameters } };
   }
@@ -622,11 +587,11 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   }
 
   private assertBareNameResolves(name: string): void {
-    const scope = this.selectScopes.at(-1);
-    if (!scope || scope.relationCount <= 1) return;
+    const scope = innermostScope(this.frame);
+    if (!scope || relationCount(scope) <= 1) return;
     if (this.resolvesToLambdaOrAlias(name, scope)) return;
     throw new QueryCompileError(
-      `Column "${name}" is unqualified in a SELECT that reads ${scope.relationCount} relations; ClickHouse would bind it to the left-most relation that has it. Qualify it with its relation's alias, e.g. "<alias>.${name}".`,
+      `Column "${name}" is unqualified in a SELECT that reads ${relationCount(scope)} relations; ClickHouse would bind it to the left-most relation that has it. Qualify it with its relation's alias, e.g. "<alias>.${name}".`,
     );
   }
 
@@ -638,32 +603,23 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
    * with several, ClickHouse reads it from the left-most relation that has `q`.
    */
   private assertQualifierResolves(qualifier: string): void {
-    const scope = this.selectScopes.at(-1);
-    if (!scope || scope.relationCount === 0) return;
-    if (this.selectScopes.some((s) => s.relations.has(qualifier))) return;
+    const scope = innermostScope(this.frame);
+    if (!scope || relationCount(scope) === 0) return;
+    if (isRelationInScope(qualifier, this.frame)) return;
     if (this.resolvesToLambdaOrAlias(qualifier, scope)) return;
-    if (scope.relationCount === 1) {
-      if (this.relationHasColumn(scope, qualifier)) return;
+    if (relationCount(scope) === 1) {
+      if (relationHasColumn(scope, qualifier)) return;
       throw new QueryCompileError(
         `Qualifier "${qualifier}" names no relation, registry column, lambda parameter or output alias of its SELECT. Qualify the column with an alias the query declares, join the relation it reads, or add the column to the registry in schema.ts.`,
       );
     }
     throw new QueryCompileError(
-      `Qualifier "${qualifier}" names no relation of a SELECT that reads ${scope.relationCount} relations; as a column, ClickHouse would read it from the left-most relation that has it. Qualify it with its relation's alias, e.g. "<alias>.${qualifier}".`,
+      `Qualifier "${qualifier}" names no relation of a SELECT that reads ${relationCount(scope)} relations; as a column, ClickHouse would read it from the left-most relation that has it. Qualify it with its relation's alias, e.g. "<alias>.${qualifier}".`,
     );
   }
 
-  /** An opaque relation counts as lacking the column, so the check fails closed. */
-  private relationHasColumn(scope: SelectScope, column: string): boolean {
-    return [...scope.relations.values()].some(
-      (columns) =>
-        !(columns instanceof OpaqueRelation) && Object.hasOwn(columns, column),
-    );
-  }
-
-  private resolvesToLambdaOrAlias(name: string, scope: SelectScope): boolean {
-    if (this.lambdaParams.includes(name)) return true;
-    return scope.aliases.has(name) && scope.compilingAlias !== name;
+  private resolvesToLambdaOrAlias(name: string, scope: Scope): boolean {
+    return isLambdaParamInScope(name, this.frame) || hasAlias(scope, name);
   }
 
   /**
@@ -766,20 +722,22 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
         `The ${node.operator.kind} in an operator slot is not an operator. Pass the operator as a string.`,
       );
     }
-    const params = lambdaParams(node);
-    if (params) this.lambdaParams.push(...params);
-    const columnType = params
+    const lambda = lambdaFrame(node, this.frame);
+    const columnType = lambda
       ? undefined
       : (this.bindTypeOfColumnOperand(node.leftOperand) ??
         this.bindTypeOfColumnOperand(node.rightOperand));
     const previous = this.pendingBindType;
+    const previousFrame = this.frame;
     // A lambda body's values are not compared to the enclosing operand.
-    if (params) this.pendingBindType = undefined;
-    else if (columnType) this.pendingBindType = columnType;
+    if (lambda) {
+      this.pendingBindType = undefined;
+      this.frame = lambda;
+    } else if (columnType) this.pendingBindType = columnType;
     try {
       super.visitBinaryOperation(node);
     } finally {
-      if (params) this.lambdaParams.length -= params.length;
+      this.frame = previousFrame;
       this.pendingBindType = previous;
     }
   }
@@ -860,37 +818,39 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     // clear the pending bind type across the (forked) body and restore it after.
     const previousBindType = this.pendingBindType;
     this.pendingBindType = undefined;
-    this.selectScopes.push(this.selectScopeOf(node, this.selectScopes));
+    const previousFrame = this.frame;
+    const frame = selectFrame(node, previousFrame);
+    assertRelationsResolve(frame);
+    this.frame = frame;
     try {
       this.visitSelectQueryBody(node);
     } finally {
-      this.selectScopes.pop();
+      this.frame = previousFrame;
       this.pendingBindType = previousBindType;
     }
   }
 
   protected override visitSelection(node: SelectionNode): void {
-    const scope = this.selectScopes.at(-1);
+    const scope = this.frame;
     const { selection } = node;
     if (
-      !scope ||
+      scope?.kind !== "select" ||
       !AliasNode.is(selection) ||
       !IdentifierNode.is(selection.alias)
     ) {
       super.visitSelection(node);
       return;
     }
-    scope.compilingAlias = selection.alias.name;
-    // The root SELECT is the only scope on the stack while its select list
-    // compiles; subqueries, CTE bodies and set-operation operands push their own.
+    // The root SELECT is the only one with no enclosing frame; subqueries,
+    // CTE bodies and set-operation operands sit inside another.
     const rootOutput =
-      this.options.quotedOutputAliases === true &&
-      this.selectScopes.length === 1;
+      this.options.quotedOutputAliases === true && scope.parent === undefined;
     if (rootOutput) this.outputAlias = selection;
+    this.frame = { ...scope, compilingAlias: selection.alias.name };
     try {
       super.visitSelection(node);
     } finally {
-      scope.compilingAlias = undefined;
+      this.frame = scope;
       if (rootOutput) this.outputAlias = undefined;
     }
   }
@@ -914,85 +874,6 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     this.append(` as ${quotedOutputAlias(node.alias.name)}`);
   }
 
-  /**
-   * What one SELECT makes visible to the columns compiled inside it: the CTEs
-   * its WITH declares, each FROM/JOIN name or alias mapped to the column bind
-   * types of the relation it reads, and its output aliases.
-   */
-  private selectScopeOf(
-    node: SelectQueryNode,
-    enclosing: readonly SelectScope[],
-  ): SelectScope {
-    const scope: SelectScope = {
-      cte: this.cteLookup(node, enclosing),
-      relations: new Map(),
-      aliases: new Map(),
-      relationCount: selectRelations(node).length,
-    };
-    for (const { selection } of node.selections ?? []) {
-      if (AliasNode.is(selection) && IdentifierNode.is(selection.alias)) {
-        scope.aliases.set(selection.alias.name, selection.node);
-      }
-    }
-    for (const arrayJoin of (node as ClickHouseSelectQueryNode).arrayJoins ??
-      []) {
-      for (const { alias } of arrayJoin.items) {
-        if (!scope.aliases.has(alias.name)) scope.aliases.set(alias.name, null);
-      }
-    }
-    const scopes = [...enclosing, scope];
-    for (const { source, table, alias } of selectRelations(node)) {
-      const columns = table
-        ? relationBindTypes(table, scopes)
-        : this.outputBindTypes(source, scopes);
-      // A table, aliased or not, is reachable by its name:
-      // `FROM traces` and `FROM traces AS t` both register `traces`.
-      if (table) {
-        scope.relations.set(table.table.identifier.name, columns);
-      }
-      // An aliased relation is also reachable by its alias: `FROM traces AS t`
-      // registers `t`, and `FROM (SELECT …) AS sub`, which has no name of
-      // its own, registers only `sub`.
-      if (alias) {
-        scope.relations.set(alias, columns);
-      }
-    }
-    return scope;
-  }
-
-  /**
-   * Lookup of the CTEs `node`'s WITH declares. A body is typed on its first
-   * read, against `enclosing` plus {@link cteBodyScope}. Typing a body
-   * recurses into the siblings it reads, which are all declared before it
-   * (`ctes.ts` rejects the rest before any pass runs), so the recursion ends.
-   */
-  private cteLookup(
-    node: SelectQueryNode,
-    enclosing: readonly SelectScope[],
-  ): SelectScope["cte"] {
-    const bodies = new Map(
-      (node.with?.expressions ?? []).map((cte) => [cteName(cte), cte]),
-    );
-    // `enclosing` may be the compiler's live scope stack; a body typed on a
-    // later read must not see the scopes pushed since this SELECT's own.
-    const outer = [...enclosing];
-    const typed = new Map<string, RelationBindTypes>();
-    const lookup = (name: string): RelationBindTypes | undefined => {
-      const cte = bodies.get(name);
-      if (!cte) return undefined;
-      const known = typed.get(name);
-      if (known) return known;
-      const bodyScope = cteBodyScope({ cte: lookup });
-      const columns = this.outputBindTypes(cte.expression, [
-        ...outer,
-        bodyScope,
-      ]);
-      typed.set(name, columns);
-      return columns;
-    };
-    return lookup;
-  }
-
   /** Written verbatim, so `"traces "` can't pass as a name other than `traces`. */
   protected override visitCommonTableExpressionName(
     node: CommonTableExpressionNameNode,
@@ -1014,17 +895,16 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
         `CTE "${cteName(node)}" has a body that is not a select query: ClickHouse reads it as a WITH alias, so FROM "${cteName(node)}" would read a table of that name. Write the body as a select.`,
       );
     }
-    const declaring = this.selectScopes.pop();
-    if (!declaring) {
+    const declaring = this.frame;
+    if (declaring?.kind !== "select") {
       super.visitCommonTableExpression(node);
       return;
     }
-    this.selectScopes.push(cteBodyScope(declaring));
+    this.frame = cteBodyFrame(declaring);
     try {
       super.visitCommonTableExpression(node);
     } finally {
-      this.selectScopes.pop();
-      this.selectScopes.push(declaring);
+      this.frame = declaring;
     }
   }
 
@@ -1039,81 +919,115 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   }
 
   /**
-   * Bind types of the columns a CTE body or FROM subquery outputs. A selected
-   * column keeps the type it has in its source relation, under its alias if it
-   * has one, also through a type-preserving aggregate such as `max(col)`.
-   * Other computed columns bind by value. A body that is not a select, or
-   * whose `*` expands an opaque relation, is opaque.
-   */
-  private outputBindTypes(
-    node: OperationNode,
-    enclosing: readonly SelectScope[],
-  ): RelationBindTypes {
-    if (!SelectQueryNode.is(node)) {
-      return new OpaqueRelation(
-        "It reads a relation that is neither a table nor a SELECT, so its columns are unknown.",
-      );
-    }
-    const scope = this.selectScopeOf(node, enclosing);
-    const scopes = [...enclosing, scope];
-    let columns = lookupTable<BindType | null>([]);
-    for (const { selection } of node.selections ?? []) {
-      const star = starSelection(selection);
-      if (star) {
-        const expanded = starBindTypes(star.qualifier, scope.relations);
-        if (expanded instanceof OpaqueRelation) return expanded;
-        columns = withMissingColumns(columns, expanded);
-        continue;
-      }
-      const aliased = AliasNode.is(selection) ? selection : undefined;
-      const ref = columnReference(
-        typePreservedOperand(aliased ? aliased.node : selection),
-      );
-      const name =
-        aliased && IdentifierNode.is(aliased.alias)
-          ? aliased.alias.name
-          : ref?.column;
-      const bindType =
-        ref && this.columnBindType(ref.column, ref.qualifier, scopes);
-      if (!name) continue;
-      columns[name] = bindType ?? null;
-    }
-    return columns;
-  }
-
-  /**
-   * Bind type of `column` in `scopes` (innermost last), or undefined to bind
-   * by value. An unqualified name that is an output alias of the innermost
-   * select takes the type of the column it names, through a type-preserving
-   * aggregate and through other aliases (`count() AS value, value AS v2`); a
-   * computed or ARRAY JOIN alias binds by value. An alias read inside its own
-   * expression reads the relations: `max(start_time) AS start_time`. An
-   * enclosing lambda's parameter, or a tuple element of it, binds by value:
-   * the parameter shadows any column or alias of the same name.
+   * Bind type of `column` read in `frame`, or undefined to bind by value:
+   * - a registry table column: its registry type;
+   * - a CTE or subquery output: the type of the item it names in the first
+   *   set-operation branch (README), through a type-preserving aggregate such
+   *   as `max(col)`; a computed item binds by value;
+   * - an unqualified select-list alias of the innermost select: the type of
+   *   the column it names, also through other aliases
+   *   (`count() AS value, value AS v2`); an ARRAY JOIN alias binds by value;
+   * - an unqualified name the innermost select does not resolve, a lambda
+   *   parameter, or a tuple element of either: by value;
+   * - a relation whose columns are unknown, or a qualifier naming no relation
+   *   in scope: an {@link UnknownBindType}, which throws once a value binds.
+   *
+   * @param resolving aliases being expanded, see `resolveColumn`.
    */
   private columnBindType(
     column: string,
     qualifier: string | undefined,
-    scopes: readonly SelectScope[] = this.selectScopes,
-    resolving: ReadonlySet<string> = new Set(),
+    frame: Frame | undefined = this.frame,
+    resolving: ReadonlySet<object> = new Set(),
   ): BindType | undefined {
-    if (this.lambdaParams.includes(qualifier ?? column)) return undefined;
-    if (qualifier) return qualifiedBindType(column, qualifier, scopes);
-    const scope = scopes.at(-1);
-    const aliased =
-      resolving.has(column) || scope?.compilingAlias === column
-        ? undefined
-        : scope?.aliases.get(column);
-    if (aliased === undefined) return unqualifiedBindType(column, scope);
-    if (aliased === null) return undefined;
-    const ref = columnReference(typePreservedOperand(aliased));
-    if (!ref) return undefined;
-    return this.columnBindType(
-      ref.column,
-      ref.qualifier,
-      scopes,
-      new Set(resolving).add(column),
-    );
+    const resolution = resolveColumn(column, qualifier, frame, resolving);
+    if (qualifier) return this.qualifiedBindType(resolution, column, qualifier);
+    if (
+      resolution.kind === "lambdaParam" ||
+      resolution.kind === "unresolved" ||
+      resolution.scope !== innermostScope(frame)
+    ) {
+      return undefined;
+    }
+    switch (resolution.kind) {
+      case "alias": {
+        const ref = columnReference(
+          typePreservedOperand(resolution.expression),
+        );
+        return (
+          ref &&
+          this.columnBindType(
+            ref.column,
+            ref.qualifier,
+            resolution.useSite,
+            new Set(resolving).add(resolution.node),
+          )
+        );
+      }
+      case "arrayJoinAlias":
+        return undefined;
+      case "opaque":
+        return {
+          reason: `Cannot type the value compared to ${column}: it may come from a relation whose columns are unknown. ${resolution.reason} Qualify the column with the alias of a registered relation.`,
+        };
+      default:
+        return this.outputBindType(resolution);
+    }
+  }
+
+  /**
+   * Bind type of one relation column or set-operation branch item: a table
+   * column's registry type, an output's first branch, an item's column type.
+   */
+  private outputBindType(column: OutputColumn): BindType | undefined {
+    switch (column.kind) {
+      case "tableColumn":
+        return TABLE_BIND_TYPES[column.table]?.[column.column];
+      case "output":
+        return this.outputBindType(column.branches[0]);
+      case "item": {
+        const ref = columnReference(typePreservedOperand(column.expression));
+        return (
+          ref && this.columnBindType(ref.column, ref.qualifier, column.frame)
+        );
+      }
+      case "opaque":
+        return { reason: column.reason };
+      case "missing":
+        return undefined;
+    }
+  }
+
+  /**
+   * Bind type of `qualifier.column` from its resolution: a relation column's
+   * type; by value for a lambda parameter's or alias's tuple element or
+   * subcolumn (`x.1` over `ARRAY JOIN … AS x`) and a column the relation
+   * lacks; unknown when the relation is opaque or no relation in scope has
+   * that name.
+   */
+  private qualifiedBindType(
+    resolution: Resolution,
+    column: string,
+    qualifier: string,
+  ): BindType | undefined {
+    switch (resolution.kind) {
+      case "lambdaParam":
+      case "alias":
+      case "arrayJoinAlias":
+      case "missing":
+        return undefined;
+      case "tableColumn":
+      case "output":
+        return this.outputBindType(resolution);
+      case "opaque":
+        return {
+          reason: `Cannot type the value compared to ${qualifier}.${column}: ${resolution.reason}`,
+        };
+      case "unresolved":
+        return {
+          reason: `Cannot type the value compared to ${qualifier}.${column}: "${qualifier}" names no relation in scope, so it is read as a column, whose subcolumns and tuple elements the registry does not type. Bind the value with typedValue(...).`,
+        };
+    }
   }
 
   /** Bind type of a comparison operand that is a column, or undefined. */
@@ -1287,16 +1201,18 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
   private visitArrayJoin(node: ArrayJoinNode): void {
     this.append(ARRAY_JOIN_SQL[node.variant]);
     this.append(" ");
-    const scope = this.selectScopes.at(-1);
+    const scope = this.frame;
     node.items.forEach((item, index) => {
       if (index > 0) this.append(", ");
       // `array join tags as tags`: inside its own expression, `tags` reads
       // the relations, as for a select alias.
-      if (scope) scope.compilingAlias = item.alias.name;
+      if (scope?.kind === "select") {
+        this.frame = { ...scope, compilingAlias: item.alias.name };
+      }
       try {
         this.visitNode(item.expression);
       } finally {
-        if (scope) scope.compilingAlias = undefined;
+        this.frame = scope;
       }
       this.append(" as ");
       this.visitNode(item.alias);
@@ -1341,20 +1257,6 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     this.namedParameters[name] = serializeParamValue(value, inferred);
     return `{${name}:${inferred}}`;
   }
-}
-
-/**
- * The scope a CTE body sees in place of its declaring SELECT: the sibling
- * CTEs, but not the declaring SELECT's FROM relations. A body reads only
- * earlier siblings (`ctes.ts`), so typing a body never reaches itself.
- */
-function cteBodyScope(scope: Pick<SelectScope, "cte">): SelectScope {
-  return {
-    cte: scope.cte,
-    relations: new Map(),
-    aliases: new Map(),
-    relationCount: 0,
-  };
 }
 
 /**
@@ -1431,75 +1333,6 @@ function isImmediateValue(node: OperationNode): boolean {
 }
 
 /**
- * Bind type of `qualifier.column`, from the innermost select that declares
- * `qualifier`. A qualifier that is an alias of that select (`x.1` over
- * `ARRAY JOIN … AS x`) reads a tuple element, which binds by value. Unknown
- * when no select declares it or its relation is opaque.
- */
-function qualifiedBindType(
-  column: string,
-  qualifier: string,
-  scopes: readonly SelectScope[],
-): BindType | undefined {
-  for (const scope of [...scopes].reverse()) {
-    const relation = scope.relations.get(qualifier);
-    if (relation === undefined) {
-      if (scope.aliases.has(qualifier)) return undefined;
-      continue;
-    }
-    if (relation instanceof OpaqueRelation) {
-      return {
-        reason: `Cannot type the value compared to ${qualifier}.${column}: ${relation.reason}`,
-      };
-    }
-    return relation[column] ?? undefined;
-  }
-  return {
-    reason: `Cannot type the value compared to ${qualifier}.${column}: "${qualifier}" names no relation in scope, so it is read as a column, whose subcolumns and tuple elements the registry does not type. Bind the value with typedValue(...).`,
-  };
-}
-
-/**
- * Bind type of an unqualified `column` in `scope`: its type in the relation
- * that has it, or undefined when none has it or it is computed. Unknown when
- * an opaque relation could provide it. A scope with several relations has
- * the type of the left-most one that has it, as ClickHouse reads; the
- * compiler rejects that column when it visits it ({@link
- * ClickHouseQueryCompiler.visitColumn}).
- */
-function unqualifiedBindType(
-  column: string,
-  scope: SelectScope | undefined,
-): BindType | undefined {
-  const relations = [...new Set(scope?.relations.values() ?? [])];
-  const opaque = relations.find(
-    (columns): columns is OpaqueRelation => columns instanceof OpaqueRelation,
-  );
-  if (opaque) {
-    return {
-      reason: `Cannot type the value compared to ${column}: it may come from a relation whose columns are unknown. ${opaque.reason} Qualify the column with the alias of a registered relation.`,
-    };
-  }
-  const known = relations.filter(
-    (columns): columns is ColumnBindTypes =>
-      !(columns instanceof OpaqueRelation),
-  );
-  const candidates = [
-    ...new Set(
-      known.flatMap((columns) =>
-        columns[column] === undefined ? [] : [columns[column]],
-      ),
-    ),
-  ];
-  // A CTE column read from an opaque relation keeps its unknown type.
-  const unknown = candidates.find(
-    (bindType): bindType is UnknownBindType =>
-      bindType !== null && typeof bindType !== "string",
-  );
-  return unknown ?? candidates[0] ?? undefined;
-}
-
-/**
  * The ClickHouse type `value` binds as against an operand of bind type
  * `type`: a {@link TypedParam}'s own type, else inferred from the value where
  * `type` names none, per element for a tuple. Throws where an unknown type
@@ -1543,56 +1376,10 @@ function assertTyped(type: OperandBindType | undefined): void {
   type.tuple.forEach(assertTyped);
 }
 
-/**
- * Columns a `t.*` (every column of `t`) or `*` (every column of every
- * FROM/JOIN relation) selection outputs. Opaque when a relation it expands is
- * opaque or `t` is undeclared.
- */
-function starBindTypes(
-  qualifier: string | undefined,
-  relations: ReadonlyMap<string, RelationBindTypes>,
-): RelationBindTypes {
-  if (qualifier) {
-    return (
-      relations.get(qualifier) ??
-      new OpaqueRelation(
-        `It selects ${qualifier}.* but no relation in that select is named "${qualifier}".`,
-      )
-    );
-  }
-  let columns: Record<string, BindType | null> = {};
-  for (const relation of relations.values()) {
-    if (relation instanceof OpaqueRelation) return relation;
-    columns = withMissingColumns(columns, relation);
-  }
-  return columns;
-}
-
-/**
- * `columns` plus the columns of `relation` it lacks. A star over a join keeps
- * the leftmost relation's column under a shared name; ClickHouse renames the
- * later one (`o.start_time`).
- */
-function withMissingColumns(
-  columns: ColumnBindTypes,
-  relation: ColumnBindTypes,
-): Record<string, BindType | null> {
-  return lookupTable([...Object.entries(relation), ...Object.entries(columns)]);
-}
-
 function isTupleBindType(
   type: OperandBindType | undefined,
 ): type is TupleBindType {
   return typeof type === "object" && "tuple" in type;
-}
-
-/**
- * A relation whose columns the compiler can't see: a table outside the
- * registry, a relation that is neither a table nor a SELECT, or a subquery or
- * CTE that expands one with `*`. `reason` names the cause for the compile error.
- */
-class OpaqueRelation {
-  constructor(readonly reason: string) {}
 }
 
 /**
@@ -1612,15 +1399,3 @@ type TupleBindType = { tuple: readonly (OperandBindType | undefined)[] };
 
 /** Bind type of a compared operand: one column, or a tuple of them. */
 type OperandBindType = BindType | TupleBindType;
-
-/**
- * Bind type per column name of one relation; `null` for a computed output
- * column, which binds by value.
- */
-type ColumnBindTypes = Readonly<Record<string, BindType | null>>;
-
-/**
- * A relation's column bind types, or an {@link OpaqueRelation} when the
- * compiler can't see its columns.
- */
-type RelationBindTypes = ColumnBindTypes | OpaqueRelation;

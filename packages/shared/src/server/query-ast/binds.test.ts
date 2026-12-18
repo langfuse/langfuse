@@ -794,6 +794,41 @@ describe("typed params from the column registry", () => {
     expect(sql).toMatch(/start_time -> start_time = \{p\d+:String\}/);
   });
 
+  // The subquery's own FROM resolves `value` before the enclosing lambda's parameter.
+  it("types a subquery column named like an enclosing lambda parameter from its relation", () => {
+    const db = getClickhouseKysely();
+    const param = ColumnNode.create("value");
+    const subquery = db
+      .selectFrom("scores")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .select("value")
+      .where("value", ">", 1)
+      .toOperationNode();
+    const lambda = BinaryOperationNode.create(
+      param,
+      OperatorNode.create("->"),
+      BinaryOperationNode.create(param, OperatorNode.create("in"), subquery),
+    );
+    const { sql } = compile(
+      db
+        .selectFrom("events as e")
+        .select("e.span_id")
+        .where((eb) =>
+          eb(
+            new ExpressionWrapper(
+              FunctionNode.create("arrayExists", [
+                lambda,
+                eb.ref("e.metadata_names").toOperationNode(),
+              ]),
+            ),
+            "=",
+            eb.lit(1),
+          ),
+        ),
+    );
+    expect(sql).toMatch(/value > \{p\d+:Float64\}/);
+  });
+
   describe("columns the compiler can't resolve to a relation", () => {
     const db = getClickhouseKysely();
 

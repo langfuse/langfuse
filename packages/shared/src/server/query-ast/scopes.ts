@@ -1,19 +1,40 @@
 /**
  * Name resolution for the query AST: what a column name means at one place
- * in a query, as ClickHouse resolves it.
+ * in a query, as ClickHouse resolves it. The compiler folds a resolution to a
+ * bind type; a pass can fold the same resolution to its own verdict.
+ *
+ * A place in a query is a {@link Frame} chain, innermost first, built from the
+ * AST alone: the selects, lambdas and CTE bodies around the name. One call to
+ * {@link resolveColumn} takes one hop, to a lambda parameter, a select-list or
+ * ARRAY JOIN alias, a registry table column, or a CTE's or subquery's output
+ * column; the caller follows an alias or output to the next name itself.
+ *
+ * It throws only for a FROM/JOIN table that is neither a registry table nor
+ * a CTE in scope, which `ctes.ts` rejects before any pass runs.
  */
 import {
   AggregateFunctionNode,
+  AliasNode,
   BinaryOperationNode,
   ColumnNode,
   FunctionNode,
   OperatorNode,
   ReferenceNode,
   SelectAllNode,
+  SelectQueryNode,
   TupleNode,
+  type CommonTableExpressionNode,
   type OperationNode,
 } from "kysely";
-import { isRawReference } from "./nodes";
+import { UnscopedRelationError } from "./errors";
+import {
+  isRawReference,
+  type ArrayJoinNode,
+  type ClickHouseSelectQueryNode,
+} from "./nodes";
+import { cteName } from "./ctes";
+import { isPlainAlias, selectRelations, type Relation } from "./relations";
+import { TABLE_BIND_TYPES } from "./schema";
 
 /**
  * Aggregates whose result has the type of their first argument. Others change
@@ -70,7 +91,7 @@ export function columnReference(
  * Parameter names of an `x -> body` or `(k, v) -> body` lambda, or undefined
  * for any other operation.
  */
-export function lambdaParams(node: BinaryOperationNode): string[] | undefined {
+function lambdaParams(node: BinaryOperationNode): string[] | undefined {
   if (!OperatorNode.is(node.operator) || node.operator.operator !== "->") {
     return undefined;
   }
@@ -87,7 +108,7 @@ export function lambdaParams(node: BinaryOperationNode): string[] | undefined {
  * selection is no star. `selectAll` parses to a SelectAllNode; `sql.ref("t.*")`
  * and `dynamic.ref("t.*")` to a reference to a column named `*`.
  */
-export function starSelection(
+function starSelection(
   selection: OperationNode,
 ): { qualifier: string | undefined } | undefined {
   if (SelectAllNode.is(selection)) return { qualifier: undefined };
@@ -96,4 +117,531 @@ export function starSelection(
   }
   const ref = columnReference(selection);
   return ref?.column === "*" ? { qualifier: ref.qualifier } : undefined;
+}
+
+/**
+ * One select around a name: its WITH, FROM/JOIN relations, select-list
+ * aliases and ARRAY JOIN aliases. `compilingAlias` names the alias whose own
+ * expression is being read: there the name skips that alias and reads the
+ * relations (`max(start_time) as start_time`).
+ */
+export type SelectFrame = {
+  kind: "select";
+  select: ClickHouseSelectQueryNode;
+  parent: Frame | undefined;
+  compilingAlias?: string;
+};
+
+/** The parameters of one `x -> body` lambda around a name. */
+export type LambdaFrame = {
+  kind: "lambda";
+  params: readonly string[];
+  parent: Frame | undefined;
+};
+
+/**
+ * A CTE body's view of the select that declares it: the CTEs that select's
+ * WITH declares, but none of its relations or aliases. Its parent is the
+ * declaring select's parent.
+ */
+export type CteBodyFrame = {
+  kind: "cteBody";
+  declaring: SelectFrame;
+  parent: Frame | undefined;
+};
+
+/** One link of a chain from a name outward to the root select. */
+export type Frame = SelectFrame | LambdaFrame | CteBodyFrame;
+
+/** The innermost non-lambda frame around a name: the select it is read in, or a CTE body's view of its declaring select. */
+export type Scope = SelectFrame | CteBodyFrame;
+
+export function selectFrame(
+  select: SelectQueryNode,
+  parent: Frame | undefined,
+): SelectFrame {
+  return { kind: "select", select, parent };
+}
+
+/** The frame of an `x -> body` / `(x, y) -> body` lambda, or undefined for any other operation. */
+export function lambdaFrame(
+  node: BinaryOperationNode,
+  parent: Frame | undefined,
+): LambdaFrame | undefined {
+  const params = lambdaParams(node);
+  return params && { kind: "lambda", params, parent };
+}
+
+export function cteBodyFrame(declaring: SelectFrame): CteBodyFrame {
+  return { kind: "cteBody", declaring, parent: declaring.parent };
+}
+
+/**
+ * A column of one FROM/JOIN relation, as one select reads it:
+ * - `tableColumn`: a registry table's column (`TABLE_BIND_TYPES`);
+ * - `output`: a CTE's or subquery's output column, one entry per set-operation
+ *   branch in emission order. The first branch finds it by name, every later
+ *   one by its position in the first;
+ * - `opaque`: the relation's columns can't be read: neither a table nor a
+ *   select, or a select whose first branch has a `*` over such a relation;
+ * - `missing`: the relation has no column of that name.
+ */
+export type RelationColumn =
+  | { kind: "tableColumn"; relation: Relation; table: string; column: string }
+  | { kind: "output"; relation: Relation; branches: readonly OutputColumn[] }
+  | { kind: "opaque"; reason: string }
+  | { kind: "missing" };
+
+/**
+ * One branch's output column: the select-list item, to resolve in `frame`
+ * (the branch's own select), or, through a `*` or `t.*` of the first branch,
+ * the column of the relation it expands to. A later branch is `opaque` when
+ * a star there, or before the column in the first branch, hides its position.
+ */
+export type OutputColumn =
+  | { kind: "item"; expression: OperationNode; frame: SelectFrame }
+  | RelationColumn;
+
+type OpaqueColumn = Extract<RelationColumn, { kind: "opaque" }>;
+
+type ArrayJoinItem = ArrayJoinNode["items"][number];
+
+type AliasHit =
+  | { kind: "alias"; node: AliasNode; expression: OperationNode }
+  | { kind: "arrayJoinAlias"; node: ArrayJoinItem; expression: OperationNode };
+
+/**
+ * What a column name means where it is read:
+ * - `lambdaParam`: a parameter of a lambda inside the first select frame that
+ *   would resolve it otherwise;
+ * - `alias` / `arrayJoinAlias`: an alias of the select `scope`. ClickHouse
+ *   expands it where it is used, so its expression resolves in `useSite`, the
+ *   frame the name was read in, lambdas included;
+ * - a {@link RelationColumn} of a FROM/JOIN relation of `scope`;
+ * - `unresolved`: no frame has the name.
+ */
+export type Resolution =
+  | { kind: "lambdaParam"; frame: LambdaFrame }
+  | (AliasHit & { scope: SelectFrame; useSite: Frame })
+  | (RelationColumn & { scope: SelectFrame })
+  | { kind: "unresolved" };
+
+const UNRESOLVED: Resolution = { kind: "unresolved" };
+const MISSING: RelationColumn = { kind: "missing" };
+const NOT_A_SELECT: OpaqueColumn = {
+  kind: "opaque",
+  reason:
+    "It reads a relation that is neither a table nor a SELECT, so its columns are unknown.",
+};
+const HIDDEN_POSITION: OpaqueColumn = {
+  kind: "opaque",
+  reason:
+    "A * or t.* in a set-operation branch, or before the column in the first branch, hides the column's position.",
+};
+
+/**
+ * One hop of resolving `qualifier.column`, or `column` when unqualified, read
+ * in `frame`. Frames are searched innermost first, and in each:
+ * - a lambda: its parameter named like the name (or the qualifier of `x.1`);
+ * - a select, unqualified: its alias, unless it is `compilingAlias` or on
+ *   `resolving`, then the left-most relation with the column; a relation
+ *   whose columns are opaque stops the search, as it might have it;
+ * - a select, qualified: the relation of that name, else an alias of that
+ *   name, whose tuple element or subcolumn the name reads.
+ *
+ * @param resolving aliases (their AliasNode or ARRAY JOIN item) the caller is
+ *   expanding, so `select a as b, b as a` reads the relation's `a` instead of
+ *   looping.
+ */
+export function resolveColumn(
+  column: string,
+  qualifier: string | undefined,
+  frame: Frame | undefined,
+  resolving: ReadonlySet<object> = new Set(),
+): Resolution {
+  if (!frame) return UNRESOLVED;
+  for (let f: Frame | undefined = frame; f; f = f.parent) {
+    if (f.kind === "lambda") {
+      if (f.params.includes(qualifier ?? column)) {
+        return { kind: "lambdaParam", frame: f };
+      }
+      continue;
+    }
+    if (f.kind === "cteBody") continue;
+    const found = qualifier
+      ? resolveQualified(f, qualifier, column, frame)
+      : resolveUnqualified(f, column, frame, resolving);
+    if (found) return found;
+  }
+  return UNRESOLVED;
+}
+
+function resolveQualified(
+  scope: SelectFrame,
+  qualifier: string,
+  column: string,
+  useSite: Frame,
+): Resolution | undefined {
+  const relation = findRelation(scope.select, qualifier);
+  if (relation) return { ...relationColumn(relation, column, scope), scope };
+  const alias = aliasNamed(scope.select, qualifier);
+  return alias && { ...alias, scope, useSite };
+}
+
+function resolveUnqualified(
+  scope: SelectFrame,
+  column: string,
+  useSite: Frame,
+  resolving: ReadonlySet<object>,
+): Resolution | undefined {
+  const alias =
+    scope.compilingAlias === column
+      ? undefined
+      : aliasNamed(scope.select, column);
+  if (alias && !resolving.has(alias.node)) {
+    return { ...alias, scope, useSite };
+  }
+  for (const relation of selectRelations(scope.select)) {
+    const found = relationColumn(relation, column, scope);
+    if (found.kind !== "missing") return { ...found, scope };
+  }
+  return undefined;
+}
+
+/**
+ * The alias `name` of `select`: its last select-list item `… as name`, else
+ * its first ARRAY JOIN item `… as name`.
+ */
+function aliasNamed(
+  select: ClickHouseSelectQueryNode,
+  name: string,
+): AliasHit | undefined {
+  const item = (select.selections ?? [])
+    .map(({ selection }) => selection)
+    .findLast(
+      (selection): selection is AliasNode =>
+        isPlainAlias(selection) && selection.alias.name === name,
+    );
+  if (item) return { kind: "alias", node: item, expression: item.node };
+  for (const arrayJoin of select.arrayJoins ?? []) {
+    const joined = arrayJoin.items.find(({ alias }) => alias.name === name);
+    if (joined) {
+      return {
+        kind: "arrayJoinAlias",
+        node: joined,
+        expression: joined.expression,
+      };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The FROM/JOIN relation of `select` a qualifier `name` reads: the last one
+ * whose alias or table name is `name`, so `traces as t` answers to both `t`
+ * and `traces`.
+ */
+function findRelation(
+  select: SelectQueryNode,
+  name: string,
+): Relation | undefined {
+  return selectRelations(select).findLast(
+    ({ table, alias }) =>
+      alias === name || table?.table.identifier.name === name,
+  );
+}
+
+/** Column `column` of `relation`, a FROM/JOIN item of `scope`'s select. */
+export function relationColumn(
+  relation: Relation,
+  column: string,
+  scope: SelectFrame,
+): RelationColumn {
+  const source = relationSource(relation, scope);
+  if (source.kind === "table") {
+    return TABLE_BIND_TYPES[source.table]?.[column] === undefined
+      ? MISSING
+      : { kind: "tableColumn", relation, table: source.table, column };
+  }
+  if (source.kind === "opaque") return source;
+  return outputColumn(relation, source.select, source.parent, column);
+}
+
+/**
+ * What `relation` reads: a registry table, a select (a CTE body or subquery)
+ * with the frame its names resolve in, or an opaque source.
+ */
+type RelationSource =
+  | { kind: "table"; table: string }
+  | { kind: "select"; select: SelectQueryNode; parent: Frame }
+  | OpaqueColumn;
+
+/**
+ * A table reference reads the innermost CTE of that name in scope, else the
+ * registry table. A subquery's names resolve in the select whose FROM holds
+ * it, a CTE body's in the declaring select's {@link CteBodyFrame}.
+ */
+function relationSource(
+  relation: Relation,
+  scope: SelectFrame,
+): RelationSource {
+  if (relation.table) {
+    const name = relation.table.table.identifier.name;
+    const cte = cteInScope(name, scope);
+    if (cte) {
+      return SelectQueryNode.is(cte.node.expression)
+        ? {
+            kind: "select",
+            select: cte.node.expression,
+            parent: cteBodyFrame(cte.declaring),
+          }
+        : NOT_A_SELECT;
+    }
+    if (TABLE_BIND_TYPES[name]) return { kind: "table", table: name };
+    throw new UnscopedRelationError(
+      `"${name}" is not a registry table or a CTE in scope; compile through compileClickhouseQuery(), whose CteNamePlugin (ctes.ts) rejects it.`,
+    );
+  }
+  if (SelectQueryNode.is(relation.source)) {
+    return { kind: "select", select: relation.source, parent: scope };
+  }
+  return NOT_A_SELECT;
+}
+
+/** The CTE `name` declared by the innermost select of `frame` whose WITH has one, with that select. */
+function cteInScope(
+  name: string,
+  frame: Frame,
+): { node: CommonTableExpressionNode; declaring: SelectFrame } | undefined {
+  for (let f: Frame | undefined = frame; f; f = f.parent) {
+    if (f.kind === "lambda") continue;
+    const declaring = f.kind === "select" ? f : f.declaring;
+    const node = declaring.select.with?.expressions.find(
+      (cte) => cteName(cte) === name,
+    );
+    if (node) return { node, declaring };
+  }
+  return undefined;
+}
+
+/**
+ * Output `column` of `select` read as a relation: the first branch by name,
+ * the later set-operation branches by the position it has there.
+ */
+function outputColumn(
+  relation: Relation,
+  select: SelectQueryNode,
+  parent: Frame,
+  column: string,
+): RelationColumn {
+  const [first, ...later] = setOperands(select);
+  const named = firstBranchColumn(selectFrame(first, parent), column);
+  if (named.column.kind === "opaque" || named.column.kind === "missing") {
+    return named.column;
+  }
+  const { position } = named;
+  return {
+    kind: "output",
+    relation,
+    branches: [
+      named.column,
+      ...later.map((operand) =>
+        position === undefined
+          ? HIDDEN_POSITION
+          : positionalColumn(operand, parent, position),
+      ),
+    ],
+  };
+}
+
+/**
+ * `select` and its UNION / INTERSECT / EXCEPT operands, nested ones
+ * flattened in emission order: the compiler writes `a union all (b union all
+ * c)` without the parentheses, so ClickHouse reads three branches.
+ */
+function setOperands(
+  select: SelectQueryNode,
+): [SelectQueryNode, ...OperationNode[]] {
+  return [
+    select,
+    ...(select.setOperations ?? []).flatMap(({ expression }) =>
+      SelectQueryNode.is(expression) ? setOperands(expression) : [expression],
+    ),
+  ];
+}
+
+/**
+ * Column `column` of one select's own select list: the last item named
+ * `column`, else the first `*` or `t.*` whose relation has it (left-most
+ * relation for `*` over a join). `position` is the item's index when no star
+ * comes before it. A star over an opaque relation makes every column opaque.
+ */
+function firstBranchColumn(
+  frame: SelectFrame,
+  column: string,
+): { column: OutputColumn; position?: number } {
+  const opaque = starOpaqueReason(frame);
+  if (opaque !== undefined)
+    return { column: { kind: "opaque", reason: opaque } };
+  const items = selectItems(frame.select);
+  const index = items.findLastIndex(
+    (item) => !starSelection(item) && outputName(item) === column,
+  );
+  if (index !== -1) {
+    const starBefore = items
+      .slice(0, index)
+      .some((item) => starSelection(item));
+    return {
+      column: { kind: "item", expression: itemExpression(items[index]), frame },
+      position: starBefore ? undefined : index,
+    };
+  }
+  for (const item of items) {
+    const star = starSelection(item);
+    if (!star) continue;
+    for (const relation of starRelations(frame.select, star.qualifier)) {
+      const found = relationColumn(relation, column, frame);
+      if (found.kind !== "missing") return { column: found };
+    }
+  }
+  return { column: MISSING };
+}
+
+/** The item at `position` of a later set-operation branch, resolved in its own select. */
+function positionalColumn(
+  operand: OperationNode,
+  parent: Frame,
+  position: number,
+): OutputColumn {
+  if (!SelectQueryNode.is(operand)) return NOT_A_SELECT;
+  const items = selectItems(operand);
+  if (items.slice(0, position + 1).some((item) => starSelection(item))) {
+    return HIDDEN_POSITION;
+  }
+  const item = items.at(position);
+  return item
+    ? {
+        kind: "item",
+        expression: itemExpression(item),
+        frame: selectFrame(operand, parent),
+      }
+    : MISSING;
+}
+
+/**
+ * Why a `*` or `t.*` of `frame`'s select hides its columns, or undefined: the
+ * star expands an opaque relation, or `t` names none of its relations.
+ */
+function starOpaqueReason(frame: SelectFrame): string | undefined {
+  for (const item of selectItems(frame.select)) {
+    const star = starSelection(item);
+    if (!star) continue;
+    if (
+      star.qualifier !== undefined &&
+      !findRelation(frame.select, star.qualifier)
+    ) {
+      return `It selects ${star.qualifier}.* but no relation in that select is named "${star.qualifier}".`;
+    }
+    for (const relation of starRelations(frame.select, star.qualifier)) {
+      const source = relationSource(relation, frame);
+      if (source.kind === "opaque") return source.reason;
+      if (source.kind === "select") {
+        const reason = starOpaqueReason(
+          selectFrame(source.select, source.parent),
+        );
+        if (reason !== undefined) return reason;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The relations a `t.*` (`qualifier` t) or `*` (every relation) expands. */
+function starRelations(
+  select: SelectQueryNode,
+  qualifier: string | undefined,
+): Relation[] {
+  if (qualifier === undefined) return selectRelations(select);
+  const relation = findRelation(select, qualifier);
+  return relation ? [relation] : [];
+}
+
+function selectItems(select: SelectQueryNode): OperationNode[] {
+  return (select.selections ?? []).map(({ selection }) => selection);
+}
+
+function itemExpression(item: OperationNode): OperationNode {
+  return AliasNode.is(item) ? item.node : item;
+}
+
+/**
+ * The name a select-list item outputs: its alias, else the column it reads,
+ * also through a type-preserving aggregate (`max(e.x)` outputs `x`).
+ */
+function outputName(item: OperationNode): string | undefined {
+  if (isPlainAlias(item)) return item.alias.name;
+  return columnReference(typePreservedOperand(itemExpression(item)))?.column;
+}
+
+/** The innermost select or CTE body frame of `frame`, past its lambdas. */
+export function innermostScope(frame: Frame | undefined): Scope | undefined {
+  for (let f: Frame | undefined = frame; f; f = f.parent) {
+    if (f.kind !== "lambda") return f;
+  }
+  return undefined;
+}
+
+/** Whether a lambda anywhere around `frame` has a parameter `name`. */
+export function isLambdaParamInScope(
+  name: string,
+  frame: Frame | undefined,
+): boolean {
+  for (let f: Frame | undefined = frame; f; f = f.parent) {
+    if (f.kind === "lambda" && f.params.includes(name)) return true;
+  }
+  return false;
+}
+
+/** Whether a select anywhere around `frame` has a FROM/JOIN relation that a qualifier `name` reads. */
+export function isRelationInScope(
+  name: string,
+  frame: Frame | undefined,
+): boolean {
+  for (let f: Frame | undefined = frame; f; f = f.parent) {
+    if (f.kind === "select" && findRelation(f.select, name)) return true;
+  }
+  return false;
+}
+
+/** FROM items plus JOINs of `scope`, subqueries and CTE reads included; none for a CTE body frame. */
+export function relationCount(scope: Scope): number {
+  return scope.kind === "select" ? selectRelations(scope.select).length : 0;
+}
+
+/** Whether `name` is a select-list or ARRAY JOIN alias of `scope`, outside its own expression. */
+export function hasAlias(scope: Scope, name: string): boolean {
+  return (
+    scope.kind === "select" &&
+    scope.compilingAlias !== name &&
+    aliasNamed(scope.select, name) !== undefined
+  );
+}
+
+/**
+ * Whether a relation of `scope` has a column `name`. An opaque relation
+ * counts as lacking it, so a check built on this fails closed.
+ */
+export function relationHasColumn(scope: Scope, name: string): boolean {
+  if (scope.kind !== "select") return false;
+  return selectRelations(scope.select).some((relation) => {
+    const found = relationColumn(relation, name, scope);
+    return found.kind === "tableColumn" || found.kind === "output";
+  });
+}
+
+/** Throws `UnscopedRelationError` for a FROM/JOIN table of `scope` that is neither a CTE in scope nor a registry table. */
+export function assertRelationsResolve(scope: SelectFrame): void {
+  for (const relation of selectRelations(scope.select)) {
+    if (relation.table) relationSource(relation, scope);
+  }
 }
