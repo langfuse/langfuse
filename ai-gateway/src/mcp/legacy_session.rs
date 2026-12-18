@@ -352,6 +352,124 @@ pub(super) enum LegacyInitError {
 
 /// On-demand 2025-11-25 upstream session for composite virtual servers:
 /// `initialize` → `notifications/initialized` → request(s) → `DELETE`.
+const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
+/// Classifies an upstream MCP rejection as a `2025-11-25` session/protocol
+/// negotiation error that occurred *before* tool execution, so callers only
+/// fall back to an ephemeral legacy session when safe to retry.
+pub(super) fn is_legacy_protocol_rejection(status: StatusCode, body: &[u8]) -> bool {
+    let parsed_error_code = serde_json::from_slice::<Value>(body).ok().and_then(|val| {
+        val.get("error")
+            .and_then(|err| err.get("code"))
+            .and_then(Value::as_i64)
+    });
+    if matches!(
+        parsed_error_code,
+        Some(JSONRPC_SESSION_NOT_FOUND | JSONRPC_UNSUPPORTED_PROTOCOL_VERSION)
+    ) {
+        return true;
+    }
+    if !matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
+        return false;
+    }
+    if body.trim_ascii().is_empty() {
+        return true;
+    }
+    let lower = String::from_utf8_lossy(body).to_ascii_lowercase();
+    [
+        "session",
+        "protocol",
+        "mcp-session-id",
+        "mcp-protocol-version",
+        "initialize",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn strip_modern_protocol_meta(body: &UpstreamBody) -> UpstreamBody {
+    let raw: Vec<u8> = match body {
+        UpstreamBody::Single(bytes) => bytes.to_vec(),
+        UpstreamBody::Spliced(chunks) => {
+            let mut out = Vec::with_capacity(chunks.iter().map(Bytes::len).sum());
+            for chunk in chunks {
+                out.extend_from_slice(chunk);
+            }
+            out
+        }
+    };
+    let Ok(mut val) = serde_json::from_slice::<Value>(&raw) else {
+        return body.clone();
+    };
+    let Some(meta) = val
+        .get_mut("params")
+        .and_then(Value::as_object_mut)
+        .and_then(|params| params.get_mut("_meta"))
+        .and_then(Value::as_object_mut)
+    else {
+        return body.clone();
+    };
+    if meta
+        .remove("io.modelcontextprotocol/protocolVersion")
+        .is_none()
+    {
+        return body.clone();
+    }
+    serde_json::to_vec(&val).map_or_else(
+        |_| body.clone(),
+        |bytes| UpstreamBody::Single(Bytes::from(bytes)),
+    )
+}
+
+fn rebuild_buffered_response(
+    status: StatusCode,
+    headers: &HeaderMap,
+    bytes: Vec<u8>,
+) -> reqwest::Response {
+    let mut builder = axum::http::Response::builder().status(status);
+    if let Some(map) = builder.headers_mut() {
+        for (name, value) in headers {
+            if name != header::CONTENT_LENGTH && name != header::TRANSFER_ENCODING {
+                map.append(name, value.clone());
+            }
+        }
+    }
+    let http_resp = builder
+        .body(bytes)
+        .unwrap_or_else(|_| axum::http::Response::new(Vec::new()));
+    reqwest::Response::from(http_resp)
+}
+
+fn validate_legacy_init_response(bytes: &[u8], expected_id: &Value) -> Result<(), LegacyInitError> {
+    let val: Value = serde_json::from_slice(bytes).map_err(|_| {
+        LegacyInitError::Http(
+            StatusCode::BAD_GATEWAY,
+            "invalid_upstream_response",
+            "Upstream MCP server returned an invalid initialize response",
+        )
+    })?;
+    if val.get("id") != Some(expected_id) || jsonrpc_has_error(&val) {
+        return Err(LegacyInitError::Http(
+            StatusCode::BAD_GATEWAY,
+            "upstream_error",
+            "Upstream MCP server rejected initialize handshake",
+        ));
+    }
+    let negotiated = val
+        .get("result")
+        .and_then(Value::as_object)
+        .and_then(|result| result.get("protocolVersion"))
+        .and_then(Value::as_str);
+    if negotiated != Some(MCP_LEGACY_PROTOCOL_VERSION) {
+        return Err(LegacyInitError::Http(
+            StatusCode::BAD_GATEWAY,
+            "invalid_upstream_response",
+            "Upstream MCP server negotiated an unsupported protocol version",
+        ));
+    }
+    Ok(())
+}
+
 struct LegacySessionCleanup {
     client: reqwest_middleware::ClientWithMiddleware,
     url: reqwest::Url,
@@ -527,23 +645,7 @@ impl EphemeralLegacyTarget<'_> {
         )
         .await
         .map_err(|(s, c, m)| LegacyInitError::Http(s, c, m))
-        .and_then(|bytes| {
-            let val: Value = serde_json::from_slice(&bytes).map_err(|_| {
-                LegacyInitError::Http(
-                    StatusCode::BAD_GATEWAY,
-                    "invalid_upstream_response",
-                    "Upstream MCP server returned an invalid initialize response",
-                )
-            })?;
-            if jsonrpc_has_error(&val) {
-                return Err(LegacyInitError::Http(
-                    StatusCode::BAD_GATEWAY,
-                    "upstream_error",
-                    "Upstream MCP server rejected initialize handshake",
-                ));
-            }
-            Ok(())
-        });
+        .and_then(|bytes| validate_legacy_init_response(&bytes, &init_id));
 
         if let Err(err) = valid {
             if let Some(guard) = guard {
@@ -552,23 +654,47 @@ impl EphemeralLegacyTarget<'_> {
             return Err(err);
         }
 
-        if !self.remaining().is_zero() {
-            let _ = send_upstream(
-                self.inference,
-                reqwest::Method::POST,
-                self.url.clone(),
-                self.legacy_headers(guard.as_ref().map(LegacySessionGuard::session_id)),
-                Some(
-                    Bytes::from_static(
-                        br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-                    )
-                    .into(),
-                ),
-                self.remaining().min(LEGACY_SESSION_CLEANUP_TIMEOUT),
-            )
-            .await;
+        if let Err(err) = self
+            .send_initialized_notification(guard.as_ref().map(LegacySessionGuard::session_id))
+            .await
+        {
+            if let Some(guard) = guard {
+                guard.close().await;
+            }
+            return Err(err);
         }
         Ok(guard)
+    }
+
+    async fn send_initialized_notification(
+        &self,
+        session_id: Option<&str>,
+    ) -> Result<(), LegacyInitError> {
+        let remaining = self.remaining();
+        if remaining.is_zero() {
+            return Err(LegacyInitError::Http(
+                StatusCode::GATEWAY_TIMEOUT,
+                "upstream_timeout",
+                "Upstream MCP server timed out",
+            ));
+        }
+        let resp = send_upstream(
+            self.inference,
+            reqwest::Method::POST,
+            self.url.clone(),
+            self.legacy_headers(session_id),
+            Some(
+                Bytes::from_static(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+                    .into(),
+            ),
+            remaining.min(LEGACY_SESSION_CLEANUP_TIMEOUT),
+        )
+        .await
+        .map_err(|(s, c, m)| LegacyInitError::Http(s, c, m))?;
+        self.check_status(
+            resp.status(),
+            "Upstream MCP server rejected initialized notification",
+        )
     }
 
     pub(super) async fn send_tool_call_with_fallback(
@@ -608,14 +734,35 @@ impl EphemeralLegacyTarget<'_> {
             self.remaining(),
         )
         .await?;
-        if !matches!(
-            resp.status(),
-            StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND
-        ) {
+        let status = resp.status();
+        if !matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
             return Ok((resp, None));
         }
+
+        let resp_headers = resp.headers().clone();
+        let is_sse = is_sse_content_type(&resp_headers);
+        let err_bytes = read_buffered_payload(
+            self.inference,
+            resp,
+            is_sse,
+            None,
+            self.remaining(),
+            reservation,
+        )
+        .await
+        .unwrap_or_default();
+        if !is_legacy_protocol_rejection(status, &err_bytes) {
+            return Ok((
+                rebuild_buffered_response(status, &resp_headers, err_bytes),
+                None,
+            ));
+        }
+
         let Ok(guard) = self.init_session(reservation).await else {
-            return Ok((resp, None));
+            return Ok((
+                rebuild_buffered_response(status, &resp_headers, err_bytes),
+                None,
+            ));
         };
         let retry_headers = build_mcp_post_headers(
             self.incoming_headers,
@@ -631,12 +778,13 @@ impl EphemeralLegacyTarget<'_> {
             self.server,
             self.inference.hop_token(),
         );
+        let legacy_body = strip_modern_protocol_meta(&body);
         match send_upstream(
             self.inference,
             reqwest::Method::POST,
             self.url.clone(),
             retry_headers,
-            Some(body),
+            Some(legacy_body),
             self.remaining(),
         )
         .await

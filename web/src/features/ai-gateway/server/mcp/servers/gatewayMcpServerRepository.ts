@@ -300,19 +300,22 @@ export class GatewayMcpServerRepository {
     return row ? toRecordWithCredentials(row) : null;
   }
 
-  async countRemoteServersByIds(
+  async lockAndFindRemoteServersByIds(
     organizationId: string,
     ids: readonly string[],
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
-  ): Promise<number> {
-    if (ids.length === 0) return 0;
-    return db.gatewayMcpServer.count({
-      where: {
-        organizationId,
-        id: { in: [...ids] },
-        type: "REMOTE",
-      },
-    });
+  ): Promise<Array<{ id: string; name: string }>> {
+    if (ids.length === 0) return [];
+    const sortedUniqueIds = [...new Set(ids)].sort();
+    return db.$queryRaw<Array<{ id: string; name: string }>>(Prisma.sql`
+      SELECT "id", "name"
+      FROM "gateway_mcp_servers"
+      WHERE "organization_id" = ${organizationId}
+        AND "id" IN (${Prisma.join(sortedUniqueIds)})
+        AND "type" = 'REMOTE'::"GatewayMcpServerType"
+      ORDER BY "id"
+      FOR SHARE
+    `);
   }
 
   async countByOrganization(
@@ -489,39 +492,45 @@ export class GatewayMcpServerRepository {
     affectedVirtualServerNames: string[];
   }> {
     return this.prisma.$transaction(async (tx) => {
-      const [removedUserCredentials, virtualServers] = await Promise.all([
-        listUserEncryptedCredentials(tx, params.organizationId, params.id),
-        tx.gatewayMcpServer.findMany({
-          where: {
-            organizationId: params.organizationId,
-            type: "VIRTUAL",
-            id: { not: params.id },
-          },
-          select: { id: true, name: true, virtualSources: true },
-        }),
-      ]);
+      const removedUserCredentials = await listUserEncryptedCredentials(
+        tx,
+        params.organizationId,
+        params.id,
+      );
 
-      const affectedVirtualServerNames: string[] = [];
-      for (const virtualServer of virtualServers) {
-        const stored = parseStoredVirtualSources(virtualServer.virtualSources);
-        const filtered = stored.filter(
-          (source) => source.serverId !== params.id,
-        );
-        if (filtered.length !== stored.length) {
-          affectedVirtualServerNames.push(virtualServer.name);
-          await tx.gatewayMcpServer.update({
-            where: { id: virtualServer.id },
-            data: {
-              virtualSources: filtered as unknown as Prisma.InputJsonValue,
-            },
-          });
-        }
-      }
-
+      // Delete the target row first so its row lock is acquired in the same
+      // REMOTE -> VIRTUAL order as createVirtual/updateVirtual (`FOR SHARE`).
       await tx.gatewayMcpServer.delete({
         where: { id: params.id, organizationId: params.organizationId },
       });
-      return { removedUserCredentials, affectedVirtualServerNames };
+
+      const affected = await tx.$queryRaw<Array<{ name: string }>>(Prisma.sql`
+        UPDATE "gateway_mcp_servers"
+        SET
+          "virtual_sources" = COALESCE(
+            (
+              SELECT jsonb_agg(elem)
+              FROM jsonb_array_elements("virtual_sources") AS elem
+              WHERE elem->>'serverId' <> ${params.id}
+            ),
+            '[]'::jsonb
+          ),
+          "updated_at" = NOW()
+        WHERE "organization_id" = ${params.organizationId}
+          AND "type" = 'VIRTUAL'::"GatewayMcpServerType"
+          AND "virtual_sources" IS NOT NULL
+          AND EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements("virtual_sources") AS elem
+            WHERE elem->>'serverId' = ${params.id}
+          )
+        RETURNING "name"
+      `);
+
+      return {
+        removedUserCredentials,
+        affectedVirtualServerNames: affected.map(({ name }) => name),
+      };
     });
   }
 

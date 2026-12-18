@@ -182,21 +182,65 @@ impl McpVirtualServerTarget {
         &self,
         prefixed_name: &'a str,
     ) -> Option<(&McpVirtualSourceTarget, &'a str)> {
-        self.sources.iter().find_map(|source| {
-            let tool_name = prefixed_name
-                .strip_prefix(source.server.name.as_str())?
-                .strip_prefix("__")?;
-            (!source.server.is_disabled(McpCapability::Tools) && source.allows_tool(tool_name))
-                .then_some((source, tool_name))
-        })
+        let mut matched: Option<(&McpVirtualSourceTarget, &'a str)> = None;
+        for source in &self.sources {
+            let Some(tool_name) = prefixed_name
+                .strip_prefix(source.server.name.as_str())
+                .and_then(|rest| rest.strip_prefix("__"))
+            else {
+                continue;
+            };
+            if !source.server.is_disabled(McpCapability::Tools) && source.allows_tool(tool_name) {
+                if matched.is_some() {
+                    return None;
+                }
+                matched = Some((source, tool_name));
+            }
+        }
+        matched
+    }
+
+    pub(crate) fn has_ambiguous_tool_names(&self) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        for source in &self.sources {
+            for tool in &source.tools {
+                let composed = format!("{}__{tool}", source.server.name);
+                if !seen.insert(composed) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Clone)]
 pub(crate) enum McpServerTarget {
     Remote(McpRemoteServerTarget),
     Virtual(McpVirtualServerTarget),
+}
+
+impl<'de> Deserialize<'de> for McpServerTarget {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        // Default untagged v1 server payloads to Remote so rolling upgrades
+        // remain compatible with older web control-plane instances.
+        match value.get("type").and_then(serde_json::Value::as_str) {
+            None | Some("remote") => serde_json::from_value(value)
+                .map(Self::Remote)
+                .map_err(serde::de::Error::custom),
+            Some("virtual") => serde_json::from_value(value)
+                .map(Self::Virtual)
+                .map_err(serde::de::Error::custom),
+            Some(other) => Err(serde::de::Error::unknown_variant(
+                other,
+                &["remote", "virtual"],
+            )),
+        }
+    }
 }
 
 impl McpServerTarget {
@@ -271,6 +315,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
             wire.attribution.project_id(),
             now,
         )
+        || matches!(&wire.server, McpServerTarget::Virtual(v) if v.has_ambiguous_tool_names())
     {
         return Err(ResolutionError::InvalidResponse);
     }
@@ -323,5 +368,73 @@ mod tests {
             .expect("should match trailing-underscore source");
         assert_eq!(source.server().name(), "github_");
         assert_eq!(tool, "list_issues");
+    }
+
+    #[test]
+    fn decode_mcp_accepts_untagged_legacy_v1_remote_server() {
+        let payload = json!({
+            "version": 1,
+            "server": {
+                "id": "mcp-1",
+                "name": "github",
+                "url": "https://example.com/mcp",
+                "auth_type": "none",
+            },
+            "tool_policies": [{"includes": ["*"], "excludes": []}],
+            "attribution": {
+                "organization_id": "org-1",
+                "project_id": "proj-1",
+                "key_id": "key-1",
+                "user_groups": [],
+            },
+            "ingestion_mode": "none",
+            "ingestion": null,
+        });
+        let resolved = decode_mcp(payload.to_string().as_bytes(), 0).unwrap();
+        let McpServerTarget::Remote(remote) = resolved.server() else {
+            panic!("expected untagged v1 server to decode as remote");
+        };
+        assert_eq!(remote.name(), "github");
+    }
+
+    #[test]
+    fn decode_mcp_rejects_ambiguous_composed_virtual_tool_names() {
+        let payload = json!({
+            "version": 1,
+            "server": {
+                "type": "virtual",
+                "id": "vs-1",
+                "name": "bundle",
+                "sources": [
+                    {
+                        "id": "src-1",
+                        "name": "git",
+                        "url": "https://example.com/mcp-1",
+                        "auth_type": "none",
+                        "tools": ["_status"],
+                    },
+                    {
+                        "id": "src-2",
+                        "name": "git_",
+                        "url": "https://example.com/mcp-2",
+                        "auth_type": "none",
+                        "tools": ["status"],
+                    },
+                ],
+            },
+            "tool_policies": [{"includes": ["*"], "excludes": []}],
+            "attribution": {
+                "organization_id": "org-1",
+                "project_id": "proj-1",
+                "key_id": "key-1",
+                "user_groups": [],
+            },
+            "ingestion_mode": "none",
+            "ingestion": null,
+        });
+        assert!(matches!(
+            decode_mcp(payload.to_string().as_bytes(), 0),
+            Err(ResolutionError::InvalidResponse)
+        ));
     }
 }

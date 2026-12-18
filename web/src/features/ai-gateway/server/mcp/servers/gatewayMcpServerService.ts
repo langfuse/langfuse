@@ -18,6 +18,7 @@ import {
   GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
@@ -247,7 +248,12 @@ export class GatewayMcpServerService {
       granularity: params.granularity,
       selection:
         serverIds !== undefined
-          ? { kind: "ids", serverIds, groupByServer }
+          ? {
+              kind: "ids",
+              serverIds,
+              serverType: params.type,
+              groupByServer,
+            }
           : { kind: "all", serverType: params.type },
     });
 
@@ -666,15 +672,31 @@ export class GatewayMcpServerService {
     db?: Prisma.TransactionClient,
   ): Promise<void> {
     const requestedIds = sources.map(({ serverId }) => serverId);
-    const foundCount = await this.repo.countRemoteServersByIds(
+    const foundServers = await this.repo.lockAndFindRemoteServersByIds(
       organizationId,
       requestedIds,
       db,
     );
-    if (foundCount !== requestedIds.length) {
+    if (foundServers.length !== requestedIds.length) {
       throw new InvalidRequestError(
         "Every included server must be an existing remote MCP server in this organization.",
       );
+    }
+
+    const nameById = new Map(foundServers.map(({ id, name }) => [id, name]));
+    const seenVirtualToolNames = new Set<string>();
+    for (const source of sources) {
+      const serverName = nameById.get(source.serverId);
+      if (!serverName) continue;
+      for (const tool of source.tools) {
+        const virtualToolName = formatVirtualMcpToolName(serverName, tool);
+        if (seenVirtualToolNames.has(virtualToolName)) {
+          throw new InvalidRequestError(
+            `Two selected tools collide on the virtual tool name '${virtualToolName}'.`,
+          );
+        }
+        seenVirtualToolNames.add(virtualToolName);
+      }
     }
   }
 

@@ -25,22 +25,22 @@ use super::{
         json_mcp_response, mcp_http_error, missing_credential_instruction_hint,
         resolution_error_response, upstream_credential_error_response,
     },
-    legacy_session::{EphemeralLegacyTarget, LegacyInitError, LegacySessionGuard},
+    legacy_session::{
+        EphemeralLegacyTarget, LegacyInitError, LegacySessionGuard, is_legacy_protocol_rejection,
+    },
     protocol::{
         JSONRPC_METHOD_NOT_FOUND, MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION,
         McpProtocolEra, ParsedMcpRequest, empty_list_result, jsonrpc_error, jsonrpc_result,
         rewrite_tools_call_name,
     },
     proxy::{
-        ForwardMode, McpPostHeaders, UpstreamBody, build_mcp_post_headers, forward_mcp_request,
-        is_sse_content_type, missing_credential_response, read_buffered_payload, send_upstream,
-        tool_rejection_response, validate_upstream_url,
+        ForwardMode, McpPostHeaders, UpstreamBody, build_mcp_post_headers, delivery_deadline,
+        forward_mcp_request, is_sse_content_type, missing_credential_response,
+        read_buffered_payload, send_upstream, tool_rejection_response, validate_upstream_url,
     },
 };
 
 const MAX_VIRTUAL_TOOLS_LIST_PAGES: usize = 10;
-const JSONRPC_SESSION_NOT_FOUND: i64 = -32000;
-const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
 type HttpErr = (StatusCode, &'static str, &'static str);
 
@@ -358,10 +358,7 @@ impl<'a> VirtualCtx<'a> {
             Err(error) => return resolution_error_response(error, correlation),
         };
 
-        let deadline = tokio::time::Instant::now()
-            + execution_limits
-                .max_execution_time
-                .saturating_sub(started.elapsed());
+        let deadline = delivery_deadline(started, execution_limits);
         buffered_mcp_response(
             StatusCode::OK,
             serialized,
@@ -491,6 +488,7 @@ fn merge_source_tool_outcomes<'a>(
     reservation: &mut MemoryReservation,
 ) -> Result<MergedTools, MergeOutcomesError<'a>> {
     let (mut tools, mut bytes, mut succeeded) = (Vec::new(), 0usize, 0usize);
+    let mut seen_names = HashSet::new();
     let mut first_auth: Option<(&'a McpRemoteServerTarget, StatusCode)> = None;
     let mut first_http: Option<HttpErr> = None;
 
@@ -502,7 +500,13 @@ fn merge_source_tool_outcomes<'a>(
                     .map_err(|_| MergeOutcomesError::Capacity)?;
                 succeeded += 1;
                 bytes = bytes.saturating_add(estimated_bytes);
-                tools.extend(source_tools);
+                for tool in source_tools {
+                    if let Some(name) = tool.get("name").and_then(Value::as_str)
+                        && seen_names.insert(name.to_owned())
+                    {
+                        tools.push(tool);
+                    }
+                }
             }
             Err(SourceToolsError::AuthRejected(status)) => {
                 first_auth.get_or_insert((*server, status));
@@ -694,7 +698,7 @@ async fn fetch_tools_page(
 
     let status = resp.status();
     if allow_fallback && matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
-        return Err(SourceToolsError::NeedsLegacyFallback);
+        return Err(classify_tools_list_fallback_error(target, status, resp, reservation).await);
     }
     target.check_status(
         status,
@@ -737,6 +741,36 @@ async fn fetch_tools_page(
         })?
 }
 
+async fn classify_tools_list_fallback_error(
+    target: &EphemeralLegacyTarget<'_>,
+    status: StatusCode,
+    resp: reqwest::Response,
+    reservation: &mut MemoryReservation,
+) -> SourceToolsError {
+    let is_sse = is_sse_content_type(resp.headers());
+    let read_budget = target
+        .max_execution_time
+        .saturating_sub(target.started.elapsed());
+    let err_bytes = read_buffered_payload(
+        target.inference,
+        resp,
+        is_sse,
+        None,
+        read_budget,
+        reservation,
+    )
+    .await
+    .unwrap_or_default();
+    if is_legacy_protocol_rejection(status, &err_bytes) {
+        return SourceToolsError::NeedsLegacyFallback;
+    }
+    SourceToolsError::Http((
+        StatusCode::BAD_GATEWAY,
+        "upstream_error",
+        "Upstream MCP server returned an error while listing tools",
+    ))
+}
+
 fn parse_tools_page(
     bytes: &[u8],
     source_name: &str,
@@ -751,16 +785,7 @@ fn parse_tools_page(
         ))
     };
     let mut payload: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-    if allow_fallback
-        && let Some(code) = payload
-            .get("error")
-            .and_then(|err| err.get("code"))
-            .and_then(Value::as_i64)
-        && matches!(
-            code,
-            JSONRPC_UNSUPPORTED_PROTOCOL_VERSION | JSONRPC_SESSION_NOT_FOUND
-        )
-    {
+    if allow_fallback && is_legacy_protocol_rejection(StatusCode::OK, bytes) {
         return Err(SourceToolsError::NeedsLegacyFallback);
     }
     let result = payload
