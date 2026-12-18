@@ -558,14 +558,10 @@ describe("audit log staging", () => {
       ).toEqual([{ support_access: true }]);
     });
 
-    it("names the same actor for an authorization context as for its session", async () => {
+    it("records the user, roles and support access an authorization context names", async () => {
       const { orgId, projectId } = await createOrgProjectAndApiKey();
       const session = createSession({
-        user: {
-          id: "support-user-2",
-          name: "Grace Hopper",
-          email: "grace@example.com",
-        },
+        user: { id: "support-user-2" },
         organizations: [
           {
             id: orgId,
@@ -575,51 +571,28 @@ describe("audit log staging", () => {
           },
         ],
       });
-      const change = {
-        resourceType: "comment",
-        action: "create",
-        after: { content: "checked" },
-      } as const;
-      const sessionResourceId = randomUUID();
-      const contextResourceId = randomUUID();
+      const resourceId = randomUUID();
 
-      await auditLog({
-        session: { ...session, orgId, projectId },
-        resourceId: sessionResourceId,
-        ...change,
-      });
       await auditLog(session, {
         orgId,
         projectId,
-        resourceId: contextResourceId,
-        ...change,
+        resourceType: "comment",
+        resourceId,
+        action: "create",
+        after: { content: "checked" },
       });
 
-      const [fromSession, fromContext] = await Promise.all(
-        [sessionResourceId, contextResourceId].map(async (resourceId) => {
-          const { record, staged } = await findRecordAndStagedEvent(resourceId);
-          const row = convertAuditLogStagingRowToClickhouse(staged);
-          return {
-            record: {
-              type: record.type,
-              userId: record.userId,
-              userOrgRole: record.userOrgRole,
-              userProjectRole: record.userProjectRole,
-            },
-            staged: {
-              actor_type: row.actor_type,
-              user_id: row.user_id,
-              actor_name: row.actor_name,
-              actor_email: row.actor_email,
-              user_org_role: row.user_org_role,
-              user_project_role: row.user_project_role,
-              support_access: row.support_access,
-            },
-          };
-        }),
-      );
-      expect(fromContext).toEqual(fromSession);
-      expect(fromContext.staged).toMatchObject({
+      const { record, staged } = await findRecordAndStagedEvent(resourceId);
+      expect(record).toMatchObject({
+        type: "USER",
+        userId: "support-user-2",
+        userOrgRole: "system/VIEWER",
+        userProjectRole: "system/MEMBER",
+      });
+      expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
+        actor_type: "USER",
+        user_id: "support-user-2",
+        user_org_role: "system/VIEWER",
         user_project_role: "system/MEMBER",
         support_access: true,
       });

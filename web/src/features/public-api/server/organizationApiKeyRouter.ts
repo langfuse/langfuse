@@ -22,6 +22,7 @@ import {
   GATEWAY_KEY_ROLES,
   GATEWAY_ROLE,
 } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+import { sessionAuthorizationContext } from "@/src/features/auth/policy/sessionAuthorizationContext";
 
 // Gateway traffic from keys without a bound user reports the key name as its user ID.
 const GATEWAY_KEY_NAME_REQUIRED = "Gateway keys need a name";
@@ -223,7 +224,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
         scope: "organization:CRUD_apiKeys",
       });
       const [deleted] = await deleteApiKeys(
-        withPrisma(ctx.session, ctx.prisma),
+        withPrisma(sessionAuthorizationContext(ctx.session), ctx.prisma),
         {
           id: input.id,
           isInAppAgentKey: false,

@@ -119,7 +119,7 @@ export class ContextResolver {
       ({ organization, supportAccess }) =>
         withProjectReadAccess(policies, {
           ...toPrincipalOrganization(organization),
-          supportAccess,
+          supportAccess: supportAccess ?? false,
         }),
     );
     const principal: Principal = {
@@ -365,6 +365,7 @@ function toPrincipalOrganization(
     projectIds: org.projects.map((p) => p.id),
     isIngestionSuspended: org.cloudFreeTierUsageThresholdState === "BLOCKED",
     accessAuditLogEnabled: org.accessAuditLogEnabled,
+    supportAccess: false,
   };
 }
 

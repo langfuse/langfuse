@@ -72,8 +72,8 @@ function principalOrganization(
     rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
     projectIds: org.projects.map((project) => project.id),
     isIngestionSuspended: false,
-    accessAuditLogEnabled: org.accessAuditLogEnabled,
-    supportAccess: org.supportAccess,
+    accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
+    supportAccess: org.supportAccess ?? false,
   };
 }
 
