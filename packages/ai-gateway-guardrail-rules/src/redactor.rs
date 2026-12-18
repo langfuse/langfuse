@@ -375,7 +375,7 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
     let maybe_has_match_group = patterns
         .iter()
         .any(|pattern| pattern.as_ref().contains(MATCH_CAPTURE_GROUP_NAME));
-    let (capture_nfa, match_groups, has_separate_capture_nfa) = if maybe_has_match_group {
+    let (pikevm_nfa, match_groups, any_match_group) = if maybe_has_match_group {
         let cap_nfa = thompson::Compiler::new()
             .configure(
                 thompson::Config::new()
@@ -391,16 +391,22 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
                     .and_then(|pid| cap_nfa.group_info().to_index(pid, MATCH_CAPTURE_GROUP_NAME))
             })
             .collect();
-        if groups.iter().any(Option::is_some) {
-            (cap_nfa, groups, true)
-        } else {
-            (fwd_nfa, groups, false)
-        }
+        let has_match_group = groups.iter().any(Option::is_some);
+        (cap_nfa, groups, has_match_group)
     } else {
-        (fwd_nfa, vec![None; hirs.len()], false)
+        // `PikeVM::find` requires implicit group-0 slots to report match offsets,
+        // so it cannot reuse the capture-free `fwd_nfa` built for the lazy DFA.
+        let implicit_nfa = thompson::Compiler::new()
+            .configure(
+                thompson::Config::new()
+                    .which_captures(WhichCaptures::Implicit)
+                    .nfa_size_limit(limit),
+            )
+            .build_many_from_hir(&hirs)
+            .map_err(|error| describe(&error))?;
+        (implicit_nfa, vec![None; hirs.len()], false)
     };
 
-    let any_match_group = has_separate_capture_nfa;
     let onepass = if any_match_group {
         onepass::DFA::builder()
             .configure(
@@ -408,28 +414,24 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
                     .starts_for_each_pattern(true)
                     .size_limit(Some(GATEWAY_REDACT_ONEPASS_SIZE_LIMIT)),
             )
-            .build_from_nfa(capture_nfa.clone())
+            .build_from_nfa(pikevm_nfa.clone())
             .ok()
     } else {
         None
     };
     let backtracker = if any_match_group && onepass.is_none() {
-        BoundedBacktracker::new_from_nfa(capture_nfa.clone()).ok()
+        BoundedBacktracker::new_from_nfa(pikevm_nfa.clone()).ok()
     } else {
         None
     };
 
-    let nfa_states = capture_nfa.states().len().max(1);
-    let capture_nfa_bytes = if has_separate_capture_nfa {
-        capture_nfa.memory_usage()
-    } else {
-        0
-    };
-    let pikevm = PikeVM::new_from_nfa(capture_nfa).map_err(|error| describe(&error))?;
+    let nfa_states = pikevm_nfa.states().len().max(1);
+    let pikevm_nfa_bytes = pikevm_nfa.memory_usage();
+    let pikevm = PikeVM::new_from_nfa(pikevm_nfa).map_err(|error| describe(&error))?;
     let memory_bytes = fwd_dfa
         .memory_usage()
         .saturating_add(rev_dfa.memory_usage())
-        .saturating_add(capture_nfa_bytes)
+        .saturating_add(pikevm_nfa_bytes)
         .saturating_add(onepass.as_ref().map_or(0, onepass::DFA::memory_usage));
 
     let inner = Arc::new(RedactorInner {
@@ -446,4 +448,21 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
     let pool_inner = Arc::clone(&inner);
     let pool = Pool::new(Box::new(move || pool_inner.create_cache()) as CachePoolFn);
     Ok(Redactor { inner, pool })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pikevm_fallback_preserves_implicit_captures_for_non_group_patterns() {
+        let redactor = compile_redactor_set(&[r"\bfoo\b"]).unwrap();
+        let mut cache = redactor.inner.pikevm.create_cache();
+        let found = redactor
+            .inner
+            .pikevm
+            .find(&mut cache, Input::new(b"before foo after"))
+            .expect("PikeVM fallback must report match offsets without __lf_match");
+        assert_eq!(found.start()..found.end(), 7..10);
+    }
 }

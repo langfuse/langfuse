@@ -1936,9 +1936,14 @@ fn push_redaction_span<'g>(
         let next_cap = if spans.capacity() == 0 {
             INITIAL_SPAN_CAPACITY
         } else {
-            spans.capacity().saturating_mul(2)
+            let Some(doubled) = spans.capacity().checked_mul(2) else {
+                return false;
+            };
+            doubled
         };
-        let next_bytes = next_cap.saturating_mul(size_of::<RedactionSpan<'g>>());
+        let Some(next_bytes) = next_cap.checked_mul(size_of::<RedactionSpan<'g>>()) else {
+            return false;
+        };
         let delta = next_bytes.saturating_sub(*reserved_bytes);
         if delta > 0
             && let Some(budget) = budget
