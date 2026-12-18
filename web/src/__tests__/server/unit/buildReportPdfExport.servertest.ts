@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
@@ -8,6 +11,7 @@ import {
 import { type ReportBlock } from "@/src/features/reports/schema";
 import { type ReportExportSnapshot } from "@/src/features/reports/server/fns/buildReportMarkdownExport";
 import { buildReportPdfExport } from "@/src/features/reports/server/fns/buildReportPdfExport";
+import { configureBundledFontconfig } from "@/src/features/reports/server/fns/configureBundledFontconfig";
 import { renderReportChartPng } from "@/src/features/reports/server/fns/renderReportChartPng";
 
 const TIME_RANGE = {
@@ -473,5 +477,48 @@ describe("buildReportPdfExport", () => {
     expect(artifact.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
     const { raw } = extractPdfContent(artifact.bytes);
     expect(raw).toContain("/Subtype /Image");
+  });
+
+  it("preserves pre-existing FONTCONFIG_FILE include across repeated calls from separate bundles", () => {
+    const globalKey = Symbol.for(
+      "langfuse.reports.bundledFontconfigConfigured",
+    );
+    const globalState = globalThis as Record<PropertyKey, unknown>;
+    const configPath = join(tmpdir(), "langfuse-report-fonts.conf");
+    const prevEnv = process.env.FONTCONFIG_FILE;
+    const prevFlag = globalState[globalKey];
+    const prevContent = existsSync(configPath)
+      ? readFileSync(configPath, "utf8")
+      : null;
+
+    try {
+      delete globalState[globalKey];
+      process.env.FONTCONFIG_FILE = "/etc/fonts/custom-test.conf";
+      configureBundledFontconfig();
+
+      // Simulate a second Next.js bundle with fresh module/global state seeing
+      // FONTCONFIG_FILE already pointing at the generated wrapper file.
+      delete globalState[globalKey];
+      configureBundledFontconfig();
+
+      const written = readFileSync(configPath, "utf8");
+      expect(written).toContain(
+        '<include ignore_missing="yes">/etc/fonts/custom-test.conf</include>',
+      );
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.FONTCONFIG_FILE;
+      } else {
+        process.env.FONTCONFIG_FILE = prevEnv;
+      }
+      if (prevFlag === undefined) {
+        delete globalState[globalKey];
+      } else {
+        globalState[globalKey] = prevFlag;
+      }
+      if (prevContent !== null) {
+        writeFileSync(configPath, prevContent, "utf8");
+      }
+    }
   });
 });

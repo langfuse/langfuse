@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PRIMARY_FONT_FILE = "IBMPlexSans-Regular.ttf";
-
-let fontconfigConfigured = false;
+const FONTCONFIG_GLOBAL_KEY = Symbol.for(
+  "langfuse.reports.bundledFontconfigConfigured",
+);
 
 function escapeXml(value: string): string {
   return value
@@ -46,13 +47,22 @@ function resolveBundledFontDir(): string {
  * and lazily in `renderReportChartPng`).
  */
 export function configureBundledFontconfig(): void {
-  if (fontconfigConfigured) return;
+  const globalState = globalThis as Record<PropertyKey, unknown>;
+  const configPath = join(tmpdir(), "langfuse-report-fonts.conf");
+  const existingConfig = process.env.FONTCONFIG_FILE;
+
+  if (
+    (globalState[FONTCONFIG_GLOBAL_KEY] === true ||
+      existingConfig === configPath) &&
+    existsSync(configPath)
+  ) {
+    globalState[FONTCONFIG_GLOBAL_KEY] = true;
+    return;
+  }
 
   const fontDir = resolveBundledFontDir();
   const cacheDir = join(tmpdir(), "langfuse-fontconfig-cache");
-  const configPath = join(tmpdir(), "langfuse-report-fonts.conf");
   const tmpPath = `${configPath}.${process.pid}.tmp`;
-  const existingConfig = process.env.FONTCONFIG_FILE;
 
   mkdirSync(cacheDir, { recursive: true });
 
@@ -77,5 +87,5 @@ export function configureBundledFontconfig(): void {
   writeFileSync(tmpPath, lines.join("\n"), "utf8");
   renameSync(tmpPath, configPath);
   process.env.FONTCONFIG_FILE = configPath;
-  fontconfigConfigured = true;
+  globalState[FONTCONFIG_GLOBAL_KEY] = true;
 }
