@@ -429,11 +429,15 @@ export const LARGE_VALUE_COLUMN_SETS: Record<
 );
 
 /**
- * Events metadata keys whose values are short ids Langfuse writes, never the
- * caller. `largeGroupings.ts` lets a key read the value of one of them,
- * looked up with `metadataValue` / `firstMetadataValue` by a constant name
- * on a table's `metadata_values`: its groups are as few and as short as the
- * ids. Any other metadata value stays a large value.
+ * Events metadata keys whose values are short ids on AI gateway spans, where
+ * the gateway overwrites what the caller sent. Ingestion keeps these keys on
+ * other spans, so a direct upload can set any value: every reader of one
+ * must also filter to gateway spans.
+ * - `largeGroupings.ts` lets a key read the value of one of them, looked up
+ *   with `metadataValue` / `firstMetadataValue` by a constant name on a
+ *   table's `metadata_values`, whether or not the read is filtered to
+ *   gateway spans.
+ * - Any other metadata value stays a large value.
  */
 export const SHORT_METADATA_KEYS: ReadonlySet<string> = new Set([
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
