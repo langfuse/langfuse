@@ -3,13 +3,11 @@ import { ArrowUpRight, Trash2 } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Table } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import {
   getVirtualServerSourceAuthState,
@@ -70,6 +68,17 @@ function getAuthLabel(
     return "Needs sign-in";
   }
   if (authState === "needs_shared_credential") return "Needs credentials";
+  return undefined;
+}
+
+function getRemoveDisabled(
+  isLastSourceBlocked: boolean,
+  isUpdating: boolean,
+): { reason: string } | undefined {
+  if (isLastSourceBlocked) {
+    return { reason: "A virtual server must include at least one server." };
+  }
+  if (isUpdating) return { reason: "Saving changes…" };
   return undefined;
 }
 
@@ -138,8 +147,8 @@ export function GatewayMcpVirtualSourcesTable({
     [availableServers],
   );
 
-  const columns = useMemo(() => {
-    const base = [
+  const columns = useMemo(
+    () => [
       createTextTableColumn<GatewayMcpVirtualSourceTableRow>({
         id: "server",
         header: "Server",
@@ -160,62 +169,9 @@ export function GatewayMcpVirtualSourcesTable({
         accessorFn: formatSelectedCell,
         size: 120,
       }),
-    ];
-    if (!canEdit) return base;
-
-    return [
-      ...base,
-      createTableColumn<GatewayMcpVirtualSourceTableRow, undefined>({
-        id: "row-actions",
-        header: "",
-        accessorFn: () => undefined,
-        enableResizing: false,
-        loadingCell: null,
-        size: 136,
-        renderCell: (_, context) => {
-          const row = context.row.original;
-          const removeBlocked = !canRemoveLastSource && sources.length <= 1;
-          const removeBtn = (
-            <IconButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              icon={Trash2}
-              label={`Remove ${row.serverName}`}
-              disabled={isUpdating || removeBlocked}
-              onClick={() => onRemoveServer(row.serverId)}
-            />
-          );
-          return (
-            <div className="flex items-center justify-end gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                text="Edit tools"
-                disabled={isUpdating}
-                onClick={() => onEditTools(row.serverId)}
-              />
-              {removeBlocked ? (
-                <DisabledActionTooltip label="A virtual server must include at least one server.">
-                  {removeBtn}
-                </DisabledActionTooltip>
-              ) : (
-                removeBtn
-              )}
-            </div>
-          );
-        },
-      }),
-    ];
-  }, [
-    canEdit,
-    canRemoveLastSource,
-    isUpdating,
-    onEditTools,
-    onRemoveServer,
-    sources.length,
-  ]);
+    ],
+    [],
+  );
 
   const showPickerSearch =
     Boolean(onServerSearchChange) &&
@@ -320,6 +276,36 @@ export function GatewayMcpVirtualSourcesTable({
             tableName={tableName}
             columns={columns}
             data={{ status: "success", data: [...visibleSources] }}
+            primaryAction={
+              canEdit
+                ? (row) => ({
+                    text: "Edit tools",
+                    disabled: isUpdating,
+                    onClick: () => onEditTools(row.serverId),
+                  })
+                : undefined
+            }
+            actions={
+              canEdit
+                ? (row) => {
+                    const removeDisabled = getRemoveDisabled(
+                      !canRemoveLastSource && sources.length <= 1,
+                      isUpdating,
+                    );
+                    return [
+                      {
+                        id: "remove",
+                        type: "item",
+                        title: "Remove",
+                        icon: Trash2,
+                        variant: "destructive",
+                        disabled: removeDisabled,
+                        onClick: () => onRemoveServer(row.serverId),
+                      },
+                    ];
+                  }
+                : undefined
+            }
             noResultsMessage={emptyMessage}
           />
         </TableCardContainer>

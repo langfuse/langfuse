@@ -146,6 +146,10 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
             }
             isSubmitting={isUpdating}
             onConfirm={(server, tools) => {
+              setPickedServersById((prev) => ({
+                ...prev,
+                [server.id]: server,
+              }));
               const base = toOutputs(sources);
               const next = base.some((s) => s.serverId === server.id)
                 ? base.map((s) =>
