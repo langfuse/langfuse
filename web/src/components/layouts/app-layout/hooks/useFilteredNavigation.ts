@@ -31,6 +31,7 @@ import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/u
 import { useGatewaySetupRequiredReason } from "@/src/features/ai-gateway/hooks/useGatewaySetupRequiredReason";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
 import { useGatewayEntryHref } from "@/src/features/ai-gateway/hooks/useGatewayEntryHref";
+import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
 
 /** Organization type from user session (can be null when not in project/org context) */
 type Organization =
@@ -174,6 +175,24 @@ export function useFilteredNavigation(
     gatewayEntryHref,
   ]);
 
+  const haloDefaultPathname = useMemo(
+    () =>
+      getHaloSectionAccess({
+        session,
+        projectId: routerProjectId,
+        hasOrganization: Boolean(organization),
+        entitlements,
+        internalFeaturesEnabled,
+      }).defaultPathname,
+    [
+      entitlements,
+      internalFeaturesEnabled,
+      organization,
+      routerProjectId,
+      session,
+    ],
+  );
+
   // Map filtered routes to NavigationItems with url and isActive
   // This is O(n) - we map directly over filteredRoutes instead of re-iterating ROUTES
   return useMemo(() => {
@@ -187,8 +206,12 @@ export function useFilteredNavigation(
       }));
 
     const mapRouteToNavigationItem = (route: Route): NavigationItem => {
+      const routeHref =
+        route.id === "halo" && haloDefaultPathname
+          ? haloDefaultPathname
+          : route.href;
       const pathname = resolveRoutePathname({
-        pathname: route.href,
+        pathname: routeHref,
         legacyPathname: route.legacyPathname,
         v4Enabled: session?.user?.v4BetaEnabled === true,
         forceV3Experience,
@@ -277,5 +300,6 @@ export function useFilteredNavigation(
     gatewaySetupRequiredReason,
     gatewayIngestionProjectId,
     gatewayEntryHref,
+    haloDefaultPathname,
   ]);
 }

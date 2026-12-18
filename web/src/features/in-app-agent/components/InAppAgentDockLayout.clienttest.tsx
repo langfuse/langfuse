@@ -293,4 +293,31 @@ describe("InAppAgentDockLayout", () => {
     unmount();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+
+  it("suppresses the docked overlay across all Halo section routes", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    mocks.open = true;
+
+    const haloSectionPathnames = [
+      "/project/[projectId]/halo",
+      "/project/[projectId]/halo/chats/[conversationId]",
+      "/project/[projectId]/reports",
+      "/project/[projectId]/reports/[reportId]/[[...documentPath]]",
+      "/project/[projectId]/halo/automations",
+    ] as const;
+
+    mocks.pathname = haloSectionPathnames[0];
+    const { rerender } = render(layout(), { wrapper: LayerProvider });
+
+    for (const pathname of haloSectionPathnames) {
+      mocks.pathname = pathname;
+      rerender(layout());
+      expect(screen.queryByTestId("window")).toBeNull();
+      expect(screen.getByTestId("page-area").textContent).toBe("0px shown");
+    }
+
+    mocks.pathname = "/project/[projectId]/traces";
+    rerender(layout());
+    expect(screen.getByTestId("window").closest("aside")).not.toBeNull();
+  });
 });

@@ -19,7 +19,11 @@ import { PostHogLogo } from "@/src/components/PostHogLogo";
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import { Card } from "@/src/components/ui/card";
 import { TransferProjectDialogController } from "@/src/features/projects/components/TransferProjectDialogController";
-import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
+import {
+  useEntitlements,
+  useHasEntitlement,
+  usePlan,
+} from "@/src/features/entitlements/hooks";
 import { useRouter } from "next/router";
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { ActionButton } from "@/src/components/ActionButton";
@@ -52,6 +56,7 @@ import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
 import { useSession } from "next-auth/react";
 
 type ProjectSettingsPageEntry = {
@@ -66,6 +71,8 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
   const { data: session } = useSession();
   const router = useRouter();
   const { project, organization } = useQueryProject();
+  const entitlements = useEntitlements();
+  const internalFeaturesEnabled = useInternalFeaturesEnabled();
   const showBillingSettings = useHasEntitlement("cloud-billing");
   // On Cloud, plan-gated settings are shown locked rather than hidden.
   const isCloud = isCloudPlan(usePlan()) === true;
@@ -86,15 +93,16 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "projectGroups:read",
   });
   const showGroups = canReadGroups;
-  const hasInternalFeatures = useInternalFeaturesEnabled();
-  const canReadAutomations = useHasProjectAccess({
+  const haloSectionAccess = getHaloSectionAccess({
+    session,
     projectId: project?.id,
-    scope: "haloAutomations:read",
+    hasOrganization: Boolean(organization),
+    entitlements,
+    internalFeaturesEnabled,
   });
   const showHaloAutomations =
-    hasInternalFeatures &&
-    session?.environment?.inAppAgentEnabled === true &&
-    canReadAutomations;
+    haloSectionAccess.canViewAutomations &&
+    !haloSectionAccess.canViewHaloSection;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
