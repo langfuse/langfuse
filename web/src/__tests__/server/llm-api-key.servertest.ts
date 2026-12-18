@@ -744,6 +744,97 @@ describe("llmApiKey.all RPC", () => {
     });
   });
 
+  it("accepts an OpenAI-compatible endpoint that lists models but does not serve the default model", async () => {
+    mockGenerateLLMText.mockRejectedValueOnce(
+      new Error("The model `gpt-4.1` does not exist"),
+    );
+    mockEmbedLLMText.mockRejectedValueOnce(
+      new Error("The model `gpt-4.1` does not exist"),
+    );
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          object: "list",
+          data: [{ id: "anthropic/claude-sonnet-4-5", object: "model" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await caller.llmApiKey.test({
+        projectId,
+        secretKey: "sk-gateway",
+        provider: "gateway",
+        adapter: LLMAdapter.OpenAI,
+        baseURL: "https://example.com/gateway/v1/",
+        withDefaultModels: true,
+      });
+
+      expect(result).toEqual({ success: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe("https://example.com/gateway/v1/models");
+      expect(new Headers(init.headers).get("authorization")).toBe(
+        "Bearer sk-gateway",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("accepts an Anthropic-compatible gateway that lists models with a bearer token but does not serve the default model", async () => {
+    mockGenerateLLMText.mockRejectedValueOnce(
+      new Error("model: claude-sonnet-4-5 not found"),
+    );
+    const jsonHeaders = { "Content-Type": "application/json" };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { message: "invalid x-api-key" } }),
+          { status: 401, headers: jsonHeaders },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ data: [{ id: "openai/gpt-5", type: "model" }] }),
+          { status: 200, headers: jsonHeaders },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await caller.llmApiKey.test({
+        projectId,
+        secretKey: "sk-gateway",
+        provider: "anthropic-gateway",
+        adapter: LLMAdapter.Anthropic,
+        baseURL: "https://example.com/gateway",
+        withDefaultModels: true,
+      });
+
+      expect(result).toEqual({ success: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const [[url, init], [bearerUrl, bearerInit]] = fetchMock.mock.calls as [
+        string,
+        RequestInit,
+      ][];
+      expect(url).toBe("https://example.com/gateway/v1/models");
+      expect(new Headers(init.headers).get("x-api-key")).toBe("sk-gateway");
+      expect(new Headers(init.headers).get("anthropic-version")).toBe(
+        "2023-06-01",
+      );
+      expect(bearerUrl).toBe(url);
+      expect(new Headers(bearerInit.headers).get("authorization")).toBe(
+        "Bearer sk-gateway",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("should block decision-model connections with an internal custom base URL", async () => {
     await expect(
       caller.llmApiKey.create({
@@ -1083,6 +1174,7 @@ describe("llmApiKey.all RPC", () => {
       adapter: LLMAdapter.OpenAI,
       secretKey: "sk-original",
       baseURL: "https://api.openai.com/v1",
+      customModels: ["gpt-4.1-mini"],
       extraHeaders: existingExtraHeaders,
     });
 
@@ -1449,6 +1541,7 @@ describe("llmApiKey.all RPC", () => {
       adapter: LLMAdapter.OpenAI,
       secretKey: "sk-original",
       baseURL: "https://api.openai.com/v1",
+      customModels: ["gpt-4.1-mini"],
       extraHeaders: { "X-Api-Key": "stored-token", "X-Team": "stored-team" },
     });
     const existingKey = await prisma.llmApiKeys.findFirstOrThrow({
@@ -1479,6 +1572,7 @@ describe("llmApiKey.all RPC", () => {
       adapter: LLMAdapter.OpenAI,
       secretKey: "sk-original",
       baseURL: "https://api.openai.com/v1",
+      customModels: ["gpt-4.1-mini"],
       extraHeaders: { "X-Api-Key": "stored-token" },
     });
     const existingKey = await prisma.llmApiKeys.findFirstOrThrow({
@@ -1515,6 +1609,7 @@ describe("llmApiKey.all RPC", () => {
       adapter: LLMAdapter.OpenAI,
       secretKey: "sk-original",
       baseURL: "https://api.openai.com/v1",
+      customModels: ["gpt-4.1-mini"],
       extraHeaders: existingExtraHeaders,
     });
 

@@ -71,6 +71,7 @@ import {
   LlmConnectionRepository,
   type LlmConnectionOwner,
 } from "./llmConnectionRepository";
+import { testModelListAccess } from "./testModelListAccess";
 
 export type LlmConnectionWriteInput = {
   provider: string;
@@ -420,6 +421,23 @@ async function testLlmConnection(
         bedrockIamRole: params.bedrockIamRole,
       });
     }
+    // Without custom models the test would call a fixed default model, which
+    // gateways and compatible endpoints may not serve. A `{model}` URL needs a model.
+    if (
+      (params.customModels?.length ?? 0) === 0 &&
+      (params.adapter === LLMAdapter.OpenAI ||
+        params.adapter === LLMAdapter.Anthropic) &&
+      !params.baseURL?.includes("{model}")
+    ) {
+      await testModelListAccess({
+        adapter: params.adapter,
+        secretKey: params.secretKey,
+        baseURL: params.baseURL,
+        extraHeaders: params.extraHeaders,
+      });
+      return { success: true };
+    }
+
     const iamRole = isBedrockIamRole(params.adapter, params.secretKey);
     const roleOwner = iamRole ? params.bedrockIamRole?.owner : undefined;
 
