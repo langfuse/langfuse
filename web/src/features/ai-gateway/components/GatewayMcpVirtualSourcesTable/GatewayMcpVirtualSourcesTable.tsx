@@ -38,7 +38,6 @@ export type GatewayMcpVirtualSourcesTableProps = {
   serverSearchQuery?: string;
   onServerSearchChange?: (query: string) => void;
   canEdit: boolean;
-  canRemoveLastSource?: boolean;
   isUpdating?: boolean;
   limitAccessHref?: string;
   onSelectServerToAdd: (server: GatewayMcpSelectableSourceRow) => void;
@@ -70,17 +69,6 @@ function getAuthLabel(
   return undefined;
 }
 
-function getRemoveDisabled(
-  isLastSourceBlocked: boolean,
-  isUpdating: boolean,
-): { reason: string } | undefined {
-  if (isLastSourceBlocked) {
-    return { reason: "A virtual server must include at least one server." };
-  }
-  if (isUpdating) return { reason: "Saving changes…" };
-  return undefined;
-}
-
 function getAddDisabledReason(
   isLoading: boolean,
   totalCount: number,
@@ -109,7 +97,6 @@ export function GatewayMcpVirtualSourcesTable({
   serverSearchQuery = "",
   onServerSearchChange,
   canEdit,
-  canRemoveLastSource = true,
   isUpdating = false,
   limitAccessHref,
   onSelectServerToAdd,
@@ -291,23 +278,19 @@ export function GatewayMcpVirtualSourcesTable({
             }
             actions={
               canEdit
-                ? (row) => {
-                    const removeDisabled = getRemoveDisabled(
-                      !canRemoveLastSource && sources.length <= 1,
-                      isUpdating,
-                    );
-                    return [
-                      {
-                        id: "remove",
-                        type: "item",
-                        title: "Remove",
-                        icon: Trash2,
-                        variant: "destructive",
-                        disabled: removeDisabled,
-                        onClick: () => onRemoveServer(row.serverId),
-                      },
-                    ];
-                  }
+                ? (row) => [
+                    {
+                      id: "remove",
+                      type: "item",
+                      title: "Remove",
+                      icon: Trash2,
+                      variant: "destructive",
+                      disabled: isUpdating
+                        ? { reason: "Saving changes…" }
+                        : undefined,
+                      onClick: () => onRemoveServer(row.serverId),
+                    },
+                  ]
                 : undefined
             }
             noResultsMessage={emptyMessage}

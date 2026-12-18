@@ -332,7 +332,6 @@ function isWithinVirtualSourcesSizeLimit(
 
 export const GatewayMcpVirtualServerSourcesInputSchema = z
   .array(GatewayMcpVirtualServerSourceInputSchema)
-  .min(1, "Add at least one MCP server.")
   .max(
     GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
     `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`,
@@ -340,6 +339,12 @@ export const GatewayMcpVirtualServerSourcesInputSchema = z
   .refine(
     isWithinVirtualSourcesSizeLimit,
     "Selected tools exceed the maximum virtual server configuration size. Remove some tools and try again.",
+  );
+
+export const GatewayMcpVirtualServerCreateSourcesInputSchema =
+  GatewayMcpVirtualServerSourcesInputSchema.refine(
+    (sources) => sources.length >= 1,
+    "Add at least one MCP server.",
   );
 
 export type GatewayMcpVirtualServerSourceRow = {

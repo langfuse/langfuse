@@ -1,19 +1,57 @@
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
+import { GatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/GatewayMcpVirtualSourcesTable";
+import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
   GatewayMcpVirtualServerForm,
   type GatewayMcpVirtualServerFormProps,
 } from "./GatewayMcpVirtualServerForm";
 
+const AVAILABLE_SERVERS: GatewayMcpSelectableSourceRow[] = [
+  {
+    id: "srv-github",
+    name: "github",
+    authType: "API_KEY_SHARED",
+    hasSharedCredential: true,
+    hasUserCredential: false,
+    userCredentialDisplayKey: null,
+    userCredentialExpiresAt: null,
+  },
+  {
+    id: "srv-linear",
+    name: "linear",
+    authType: "OAUTH_USER",
+    hasSharedCredential: false,
+    hasUserCredential: true,
+    userCredentialDisplayKey: null,
+    userCredentialExpiresAt: null,
+  },
+];
+
 const BASE_ARGS: GatewayMcpVirtualServerFormProps = {
   mode: "create",
-  organizationId: "org-1",
   gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
   initialValues: { name: "", instructions: "", sources: [] },
   isSubmitting: false,
   errorMessage: null,
   cancelHref: "/organization/org-1/ai-gateway/mcp?tab=virtual-servers",
+  renderSources: ({ sources }) => (
+    <GatewayMcpVirtualSourcesTable
+      tableName="gateway-mcp-virtual-create-sources-story"
+      description="Add the servers to include, then choose which of their tools clients see."
+      sources={sources.map((source) => ({
+        ...source,
+        authState: "ready",
+      }))}
+      availableServers={AVAILABLE_SERVERS}
+      totalSelectableCount={AVAILABLE_SERVERS.length}
+      canEdit
+      onSelectServerToAdd={fn()}
+      onEditTools={fn()}
+      onRemoveServer={fn()}
+    />
+  ),
   onSubmit: fn(),
 };
 

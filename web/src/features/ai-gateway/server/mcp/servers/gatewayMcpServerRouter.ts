@@ -24,6 +24,7 @@ import {
   GatewayMcpServerTypeSchema,
   GatewayMcpServerUrlSchema,
   GatewayMcpVirtualInstructionsSchema,
+  GatewayMcpVirtualServerCreateSourcesInputSchema,
   GatewayMcpVirtualServerSourcesInputSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
@@ -148,7 +149,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       organizationInput.extend({
         name: GatewayMcpServerNameSchema,
         instructions: GatewayMcpVirtualInstructionsSchema.nullish(),
-        sources: GatewayMcpVirtualServerSourcesInputSchema,
+        sources: GatewayMcpVirtualServerCreateSourcesInputSchema,
       }),
     )
     .mutation(async ({ input, ctx }) => {

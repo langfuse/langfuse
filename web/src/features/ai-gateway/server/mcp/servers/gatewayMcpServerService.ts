@@ -50,6 +50,7 @@ import {
   GatewayMcpServerUrlSchema,
   type GatewayMcpStoredOAuthConfig,
   GatewayMcpVirtualInstructionsSchema,
+  GatewayMcpVirtualServerCreateSourcesInputSchema,
   type GatewayMcpVirtualServerSourceInput,
   GatewayMcpVirtualServerSourcesInputSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -450,7 +451,9 @@ export class GatewayMcpServerService {
       params.instructions,
       "Invalid virtual server instructions.",
     );
-    const normalizedSources = normalizeVirtualSources(params.sources);
+    const normalizedSources = normalizeVirtualSources(params.sources, {
+      requireNonEmpty: true,
+    });
 
     return this.createServerInOrg({
       organizationId: params.organizationId,
@@ -956,9 +959,12 @@ function isUniqueConstraintError(error: unknown): boolean {
 
 function normalizeVirtualSources(
   rawSources: readonly GatewayMcpVirtualServerSourceInput[],
+  options?: { requireNonEmpty?: boolean },
 ): Array<{ serverId: string; tools: string[] }> {
-  const parsed =
-    GatewayMcpVirtualServerSourcesInputSchema.safeParse(rawSources);
+  const schema = options?.requireNonEmpty
+    ? GatewayMcpVirtualServerCreateSourcesInputSchema
+    : GatewayMcpVirtualServerSourcesInputSchema;
+  const parsed = schema.safeParse(rawSources);
   if (!parsed.success) {
     throw new InvalidRequestError(
       parsed.error.issues[0]?.message ?? "Invalid virtual server sources.",

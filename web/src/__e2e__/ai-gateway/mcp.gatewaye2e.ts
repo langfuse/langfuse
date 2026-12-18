@@ -1387,7 +1387,7 @@ describe("AI gateway MCP end-to-end", () => {
               ).toBe(virtualName);
               expect(
                 observation?.metadata?.["langfuse.gateway.mcp.server.virtual"],
-              ).toBe("true");
+              ).toBe(true);
             },
             90_000,
             POLL_INTERVAL_MS,

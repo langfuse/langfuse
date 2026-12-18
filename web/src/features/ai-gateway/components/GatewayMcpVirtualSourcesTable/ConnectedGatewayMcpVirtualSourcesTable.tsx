@@ -44,7 +44,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
   organizationId,
   sources,
   canEdit,
-  canRemoveLastSource = true,
   isUpdating = false,
   limitAccessHref,
   onChangeSources,
@@ -55,7 +54,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
   organizationId: string;
   sources: readonly VirtualSourceEntry[];
   canEdit: boolean;
-  canRemoveLastSource?: boolean;
   isUpdating?: boolean;
   limitAccessHref?: string;
   onChangeSources: (next: SourceOutput[]) => Promise<void> | void;
@@ -177,7 +175,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
           serverSearchQuery={serverSearchQuery}
           onServerSearchChange={handleServerSearchChange}
           canEdit={canEdit}
-          canRemoveLastSource={canRemoveLastSource}
           isUpdating={isUpdating}
           limitAccessHref={limitAccessHref}
           onSelectServerToAdd={(server) => {
@@ -189,7 +186,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
             const next = toOutputs(sources).filter(
               (s) => s.serverId !== serverId,
             );
-            if (!canRemoveLastSource && next.length === 0) return;
             Promise.resolve(onChangeSources(next)).catch(() => {});
           }}
         />

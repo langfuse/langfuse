@@ -7,6 +7,7 @@ import {
   type GatewayMcpVirtualServerFormDraft,
   type GatewayMcpVirtualServerFormSubmitValues,
 } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
+import { ConnectedGatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/ConnectedGatewayMcpVirtualSourcesTable";
 import { GATEWAY_MCP_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
@@ -110,7 +111,6 @@ export function GatewayMcpVirtualServerCreatePage() {
       <GatewayMcpVirtualServerForm
         key={organizationId}
         mode="create"
-        organizationId={organizationId}
         gatewayBaseUrl={getClientGatewayBaseUrl(
           gatewayBaseUrlQuery.data?.gatewayBaseUrl,
         )}
@@ -123,6 +123,16 @@ export function GatewayMcpVirtualServerCreatePage() {
             : null
         }
         cancelHref={virtualServersHref}
+        renderSources={({ sources, onChangeSources }) => (
+          <ConnectedGatewayMcpVirtualSourcesTable
+            tableName="gateway-mcp-virtual-create-sources"
+            description="Add the servers to include, then choose which of their tools clients see."
+            organizationId={organizationId}
+            sources={sources}
+            canEdit
+            onChangeSources={onChangeSources}
+          />
+        )}
         onSubmit={handleSubmit}
       />
     </Page>

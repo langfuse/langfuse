@@ -464,7 +464,6 @@ export function GatewayMcpServerDetailPage() {
             organizationId={organizationId}
             sources={server.virtualSources}
             canEdit={access.canManageGateway}
-            canRemoveLastSource={false}
             isUpdating={updateVirtualMutation.isPending}
             limitAccessHref={
               access.canManageGateway
@@ -546,7 +545,6 @@ export function GatewayMcpServerDetailPage() {
         <GatewayMcpVirtualServerForm
           key={`${server.id}-${server.updatedAt.getTime()}`}
           mode="edit"
-          organizationId={organizationId}
           gatewayBaseUrl={gatewayBaseUrl}
           initialValues={{
             name: server.name,

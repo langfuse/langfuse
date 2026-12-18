@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
@@ -10,14 +10,13 @@ import { DisabledActionTooltip } from "@/src/components/design-system/DisabledAc
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
-import { ConnectedGatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/ConnectedGatewayMcpVirtualSourcesTable";
 import { GATEWAY_MCP_SERVER_NAME_MAX_LENGTH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import {
   GatewayMcpServerNameSchema,
   GatewayMcpVirtualInstructionsSchema,
+  GatewayMcpVirtualServerCreateSourcesInputSchema,
   type GatewayMcpVirtualServerSourceInput,
-  GatewayMcpVirtualServerSourcesInputSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 const draftSourceSchema = z.object({
@@ -35,7 +34,9 @@ function createFormSchema(mode: "create" | "edit") {
       mode === "create"
         ? z.array(draftSourceSchema).superRefine((sources, ctx) => {
             const parsed =
-              GatewayMcpVirtualServerSourcesInputSchema.safeParse(sources);
+              GatewayMcpVirtualServerCreateSourcesInputSchema.safeParse(
+                sources,
+              );
             if (!parsed.success) {
               ctx.addIssue({
                 code: "custom",
@@ -63,7 +64,6 @@ export type GatewayMcpVirtualServerFormSubmitValues = {
 
 export type GatewayMcpVirtualServerFormProps = {
   mode: "create" | "edit";
-  organizationId: string;
   gatewayBaseUrl: string;
   initialValues: GatewayMcpVirtualServerFormDraft;
   readOnly?: boolean;
@@ -71,12 +71,17 @@ export type GatewayMcpVirtualServerFormProps = {
   errorMessage: string | null;
   savedNotice?: boolean;
   cancelHref?: string;
+  renderSources?: (params: {
+    sources: GatewayMcpVirtualServerFormDraft["sources"];
+    onChangeSources: (
+      next: GatewayMcpVirtualServerFormDraft["sources"],
+    ) => void;
+  }) => ReactNode;
   onSubmit: (values: GatewayMcpVirtualServerFormSubmitValues) => void;
 };
 
 export function GatewayMcpVirtualServerForm({
   mode,
-  organizationId,
   gatewayBaseUrl,
   initialValues,
   readOnly = false,
@@ -84,6 +89,7 @@ export function GatewayMcpVirtualServerForm({
   errorMessage,
   savedNotice = false,
   cancelHref,
+  renderSources,
   onSubmit,
 }: GatewayMcpVirtualServerFormProps) {
   const formId = useId();
@@ -175,11 +181,7 @@ export function GatewayMcpVirtualServerForm({
   );
 
   return (
-    <form
-      id={formId}
-      onSubmit={handleSubmit}
-      className="flex min-h-0 flex-1 flex-col"
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="flex w-full flex-col gap-6">
           {errorMessage ? (
@@ -204,33 +206,32 @@ export function GatewayMcpVirtualServerForm({
                 size="md"
                 isCollapsible={false}
               >
-                <ConnectedGatewayMcpVirtualSourcesTable
-                  tableName="gateway-mcp-virtual-create-sources"
-                  description="Add the servers to include, then choose which of their tools clients see."
-                  organizationId={organizationId}
-                  sources={watchedSources}
-                  canEdit={!readOnly}
-                  onChangeSources={(next) =>
+                {renderSources?.({
+                  sources: watchedSources,
+                  onChangeSources: (next) =>
                     form.setValue("sources", next, {
                       shouldDirty: true,
                       shouldValidate: true,
-                    })
-                  }
-                />
+                    }),
+                })}
               </Stepper>
 
-              <Stepper
-                number={2}
-                title="Name it"
-                variant="filled"
-                size="md"
-                isCollapsible={false}
-              >
-                <div className="pt-2">{identityFields}</div>
-              </Stepper>
+              <form id={formId} onSubmit={handleSubmit}>
+                <Stepper
+                  number={2}
+                  title="Name it"
+                  variant="filled"
+                  size="md"
+                  isCollapsible={false}
+                >
+                  <div className="pt-2">{identityFields}</div>
+                </Stepper>
+              </form>
             </>
           ) : (
-            <div>{identityFields}</div>
+            <form id={formId} onSubmit={handleSubmit}>
+              {identityFields}
+            </form>
           )}
         </div>
       </div>
@@ -261,6 +262,6 @@ export function GatewayMcpVirtualServerForm({
           )}
         </div>
       ) : null}
-    </form>
+    </div>
   );
 }

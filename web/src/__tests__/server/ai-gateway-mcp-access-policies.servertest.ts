@@ -474,6 +474,20 @@ describe("AI Gateway MCP access policies", () => {
     expect(updated.instructions).toBeNull();
     expect(updated.virtualSources).toHaveLength(1);
 
+    // Removing the last source server is allowed.
+    const cleared = await adminCaller.aiGateway.mcp.updateVirtual({
+      orgId,
+      id: created.id,
+      sources: [],
+    });
+    expect(cleared.virtualSources).toHaveLength(0);
+
+    await adminCaller.aiGateway.mcp.updateVirtual({
+      orgId,
+      id: created.id,
+      sources: [{ serverId: sentry.id, tools: ["search_issues"] }],
+    });
+
     // Deleting an upstream remote server cascades cleanly out of virtual server sources.
     await adminCaller.aiGateway.mcp.delete({ orgId, id: sentry.id });
     const afterUpstreamDelete = await adminCaller.aiGateway.mcp.getById({
