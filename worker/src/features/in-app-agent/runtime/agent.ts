@@ -82,6 +82,7 @@ import {
   TOOL_INPUT_PROCESSOR_RETRIES,
   TOOL_INPUT_RETRY_PROCESSOR_ID,
 } from "./toolInputErrors";
+import { createFinalAnswerReprompt } from "./finalAnswerReprompt";
 import {
   createInAppAgentLanguageModel,
   getInAppAgentReasoningProviderOptions,
@@ -1396,6 +1397,16 @@ async function createMastraAdapter(params: {
     );
 
     const toolInputRetry = createToolInputRetry();
+    const finalAnswerReprompt = createFinalAnswerReprompt({
+      signal: params.signal,
+      onReprompt: (kind) => {
+        logger.info("In-app agent final-answer re-prompt", {
+          runId: params.input.runId,
+          threadId: params.input.threadId,
+          kind,
+        });
+      },
+    });
     const model = withModelTracing(languageModel, {
       onStart: params.onModelCallStart,
       onStreamPart: params.onModelStreamPart,
@@ -1440,15 +1451,17 @@ async function createMastraAdapter(params: {
             maxSteps: IN_APP_AGENT_MAX_STEPS,
           });
         }),
+        finalAnswerReprompt.processor,
       ],
       defaultOptions: {
         abortSignal: params.signal,
         maxSteps: IN_APP_AGENT_MAX_STEPS,
         // Mastra's logical step counter — not provider doStream/finish parts,
         // which retry and inflate independently of maxSteps.
-        onIterationComplete: ({ iteration, finishReason }) => {
-          params.stepLimitState.iteration = iteration;
-          params.stepLimitState.lastFinishReason = finishReason;
+        onIterationComplete: (context) => {
+          params.stepLimitState.iteration = context.iteration;
+          params.stepLimitState.lastFinishReason = context.finishReason;
+          return finalAnswerReprompt.onIterationComplete(context);
         },
         ...(params.options.sandboxWorkspaceWasReset
           ? { system: SANDBOX_WORKSPACE_RESET_INSTRUCTION }
