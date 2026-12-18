@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
@@ -20,6 +19,22 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { default as ObservationsEventsTable } from "@/src/features/events/components/EventsTable";
 
 const tabs = ["Traces", "Sessions", "Scores"] as const;
+
+function formatUserActiveLabel(
+  userData: {
+    firstTrace?: Date | null;
+    lastTrace?: Date | null;
+  },
+  isV4: boolean,
+): string {
+  if (userData.firstTrace) {
+    return `${userData.firstTrace.toLocaleString()} - ${userData.lastTrace?.toLocaleString()}`;
+  }
+  if (isV4) {
+    return "No activity yet";
+  }
+  return "No traces yet";
+}
 
 export default function UserDetailPage() {
   const route = useReadyRouteParams(["projectId", "userId"]);
@@ -145,13 +160,7 @@ function UserDetailView({
             />
             <Badge
               color="outline"
-              text={`Active: ${
-                user.data.firstTrace
-                  ? `${user.data.firstTrace.toLocaleString()} - ${user.data.lastTrace?.toLocaleString()}`
-                  : isV4
-                    ? "No activity yet"
-                    : "No traces yet"
-              }`}
+              text={`Active: ${formatUserActiveLabel(user.data, isV4)}`}
             />
           </div>
         )}
