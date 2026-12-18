@@ -1850,14 +1850,17 @@ export function CreateLLMApiKeyForm({
                   )}
               </>
             )}
-            {form.formState.errors.root && (
+          </Dialog.Body>
+          {/* Outside the scrolling body, so it stays visible next to the submit button. */}
+          {form.formState.errors.root && (
+            <div className="max-h-32 shrink-0 overflow-y-auto px-4">
               <Banner variant="error" title="Connection could not be saved">
                 <span className="ph-no-capture">
                   {form.formState.errors.root.message}
                 </span>
               </Banner>
-            )}
-          </Dialog.Body>
+            </div>
+          )}
         </form>
       </Form>
     </Dialog>

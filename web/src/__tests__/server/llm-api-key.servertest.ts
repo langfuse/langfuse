@@ -784,23 +784,16 @@ describe("llmApiKey.all RPC", () => {
     }
   });
 
-  it("accepts an Anthropic-compatible gateway that lists models with a bearer token but does not serve the default model", async () => {
+  it("accepts an Anthropic-compatible gateway that lists models but does not serve the default model", async () => {
     mockGenerateLLMText.mockRejectedValueOnce(
       new Error("model: claude-sonnet-4-5 not found"),
     );
-    const jsonHeaders = { "Content-Type": "application/json" };
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ error: { message: "invalid x-api-key" } }),
-          { status: 401, headers: jsonHeaders },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
           JSON.stringify({ data: [{ id: "openai/gpt-5", type: "model" }] }),
-          { status: 200, headers: jsonHeaders },
+          { status: 200, headers: { "Content-Type": "application/json" } },
         ),
       );
     vi.stubGlobal("fetch", fetchMock);
@@ -816,20 +809,39 @@ describe("llmApiKey.all RPC", () => {
       });
 
       expect(result).toEqual({ success: true });
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-      const [[url, init], [bearerUrl, bearerInit]] = fetchMock.mock.calls as [
-        string,
-        RequestInit,
-      ][];
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [[url, init]] = fetchMock.mock.calls as [string, RequestInit][];
       expect(url).toBe("https://example.com/gateway/v1/models");
-      expect(new Headers(init.headers).get("x-api-key")).toBe("sk-gateway");
-      expect(new Headers(init.headers).get("anthropic-version")).toBe(
-        "2023-06-01",
-      );
-      expect(bearerUrl).toBe(url);
-      expect(new Headers(bearerInit.headers).get("authorization")).toBe(
-        "Bearer sk-gateway",
-      );
+      const headers = new Headers(init.headers);
+      expect(headers.get("x-api-key")).toBe("sk-gateway");
+      expect(headers.get("anthropic-version")).toBe("2023-06-01");
+      expect(headers.get("authorization")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("falls back to the default model test when the endpoint does not list models", async () => {
+    mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+    mockEmbedLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await caller.llmApiKey.test({
+        projectId,
+        secretKey: "sk-test",
+        provider: "openai-wrong-path",
+        adapter: LLMAdapter.OpenAI,
+        baseURL: "https://example.com/gateway",
+        withDefaultModels: true,
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(mockGenerateLLMText).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({ success: false });
     } finally {
       vi.unstubAllGlobals();
     }
