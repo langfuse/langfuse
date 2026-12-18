@@ -39,10 +39,12 @@ vi.mock("../clickhouse/client", () => ({
   clickhouseClient: () => ({ insert: mocks.insert, exec: mocks.exec }),
   convertDateToClickhouseDateTime: (date: Date) => date.toISOString(),
 }));
-vi.mock("../clickhouse/queryTags", () => ({
+vi.mock("../clickhouse/queryTags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../clickhouse/queryTags")>()),
   buildClickHouseLogComment: () => "{}",
 }));
-vi.mock("../repositories/clickhouse", () => ({
+vi.mock("../repositories/clickhouse", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../repositories/clickhouse")>()),
   queryClickhouse: mocks.query,
   queryClickhouseStream: mocks.queryStream,
 }));

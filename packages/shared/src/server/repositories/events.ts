@@ -187,8 +187,10 @@ import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseExecRaw,
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
+  boundedReadOptions,
   ClickHouseResourceError,
   ClickHouseQueryAbortedError,
+  isClickHouseReadLimitError,
   resultSizeLimitSettings,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
@@ -197,6 +199,8 @@ import {
   isException,
 } from "./clickhouse";
 import { EventsObservationRecordReadType } from "./definitions";
+import { eventsMatchingFilterQuery } from "./events-filter";
+import { sessionTranscriptFilterDefinition } from "../../features/evals/traceTranscriptFilters";
 import {
   INTERNAL_INGESTION_SDK_NAMES,
   UNKNOWN_INGESTION_SDK_VALUE,
@@ -5262,5 +5266,63 @@ export const getTracesIdentifierForSessionFromEvents = async (
     name: row.name,
     timestamp: parseClickhouseUTCDateTimeFormat(row.timestamp),
     environment: row.environment,
+  }));
+};
+
+const SESSION_IDS_MAX_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Sessions with an event in `[from, to)` that meets every condition of a
+ * session rule filter on its own, latest such event first. `timestamp` is the
+ * start time of the session's earliest such event. The window spans at most
+ * 30 days.
+ */
+export const getSessionIdsFromEvents = async ({
+  projectId,
+  filter,
+  from,
+  to,
+  limit,
+}: {
+  projectId: string;
+  filter: FilterState;
+  from: Date;
+  to: Date;
+  limit: number;
+}): Promise<{ sessionId: string; timestamp: Date }[]> => {
+  const windowMs = to.getTime() - from.getTime();
+  if (!(windowMs > 0 && windowMs <= SESSION_IDS_MAX_WINDOW_MS)) {
+    throw new InvalidRequestError(
+      "The time window must end after it starts and span at most 30 days.",
+    );
+  }
+  const query = eventsMatchingFilterQuery({
+    from,
+    to,
+    filter,
+    filterDefinition: sessionTranscriptFilterDefinition,
+  })
+    .where("e.session_id", "!=", literal(""))
+    .groupBy("e.session_id")
+    .select((eb) => [
+      "e.session_id",
+      toUnixTimestamp64Milli(eb.fn.min("e.start_time")).as("firstMatchMs"),
+    ])
+    .orderBy((eb) => eb.fn.max("e.start_time"), "desc")
+    .limit(limit);
+  const rows = await queryClickhouseAst(
+    query,
+    boundedReadOptions(projectId, "events-session-ids"),
+  ).catch((error: unknown) => {
+    if (isClickHouseReadLimitError(error)) {
+      throw new InvalidRequestError(
+        "The session search exceeded query limits. Narrow the time window or add filters.",
+      );
+    }
+    throw error;
+  });
+  return rows.map((row) => ({
+    sessionId: row.session_id,
+    timestamp: new Date(Number(row.firstMatchMs)),
   }));
 };
