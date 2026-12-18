@@ -46,6 +46,8 @@ pub fn enrich(
         compute_costs(&usage, tier)
     };
 
+    record_inferred_cost_outcome(model, tier, &usage, has_provided_costs, &cost_details);
+
     EnrichmentResult {
         prompt_id: lookup
             .get("promptId")
@@ -119,6 +121,51 @@ fn has_provided_costs(event: &OwnedEvent) -> bool {
         .provided_cost_details
         .values()
         .any(|value| !value.is_null())
+}
+
+fn record_inferred_cost_outcome(
+    model: Option<&Value>,
+    tier: Option<&Value>,
+    usage: &IndexMap<String, Value>,
+    has_provided_costs: bool,
+    cost_details: &BTreeMap<String, Value>,
+) {
+    if has_provided_costs {
+        return;
+    }
+    let Some(model) = model else {
+        return;
+    };
+    let has_prices = tier
+        .and_then(|tier| tier.get("prices"))
+        .and_then(Value::as_array)
+        .is_some_and(|prices| !prices.is_empty());
+    if !has_prices {
+        return;
+    }
+    let has_positive_non_total_usage = usage
+        .iter()
+        .any(|(key, value)| key.as_str() != "total" && number(value).is_some_and(|n| n > 0.0));
+    if !has_positive_non_total_usage {
+        return;
+    }
+    let model_scope = if model.get("isManaged") == Some(&Value::Bool(true)) {
+        "managed"
+    } else {
+        "custom"
+    };
+    let outcome = if cost_details.is_empty() {
+        "unpriced"
+    } else {
+        "priced"
+    };
+    metrics::counter!(
+        "langfuse.ingestion.cost_details.inferred",
+        "outcome" => outcome,
+        "model_scope" => model_scope,
+        "write_path" => "events"
+    )
+    .increment(1);
 }
 
 /// Omit oversized counts before bucket arithmetic and pricing so one bad value

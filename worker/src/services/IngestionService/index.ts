@@ -314,6 +314,7 @@ export class IngestionService {
       shouldEnrichUsageAndCost
         ? this.getGenerationUsage({
             projectId: eventData.projectId,
+            writePath: "events",
             pricingMatchAttributeValues: {
               modelParameters,
               metadata,
@@ -1083,6 +1084,7 @@ export class IngestionService {
 
     const generationUsage = await this.getGenerationUsage({
       projectId,
+      writePath: "legacy",
       pricingMatchAttributeValues,
       observationRecord: mergedObservationRecord,
     });
@@ -1318,6 +1320,7 @@ export class IngestionService {
 
   private async getGenerationUsage(params: {
     projectId: string;
+    writePath: "legacy" | "events";
     pricingMatchAttributeValues?: PricingTierMatchAttributeValues;
     observationRecord: Pick<
       ObservationRecordInsertType,
@@ -1358,6 +1361,16 @@ export class IngestionService {
       attributes: pricingMatchAttributeValues,
     });
 
+    this.recordInferredCostOutcome({
+      internalModel,
+      pricingTiers,
+      matchedTierId: final_cost_details.usage_pricing_tier_id,
+      usageDetails: final_usage_details.usage_details ?? {},
+      providedCostDetails: observationRecord.provided_cost_details,
+      costDetails: final_cost_details.cost_details,
+      writePath: params.writePath,
+    });
+
     logger.debug(
       `Calculated costs and usage for observation ${observationRecord.id} with model ${internalModel?.id}`,
       {
@@ -1375,6 +1388,57 @@ export class IngestionService {
       usage_pricing_tier_id: final_cost_details.usage_pricing_tier_id,
       usage_pricing_tier_name: final_cost_details.usage_pricing_tier_name,
     };
+  }
+
+  private recordInferredCostOutcome(params: {
+    internalModel: {
+      projectId: string | null;
+      organizationId: string | null;
+    } | null;
+    pricingTiers: readonly { id: string; prices: readonly unknown[] }[];
+    matchedTierId: string | null;
+    usageDetails: Record<string, number>;
+    providedCostDetails: Record<string, number | null | undefined> | undefined;
+    costDetails: Record<string, number>;
+    writePath: "legacy" | "events";
+  }): void {
+    const {
+      internalModel,
+      pricingTiers,
+      matchedTierId,
+      usageDetails,
+      providedCostDetails,
+      costDetails,
+      writePath,
+    } = params;
+    if (!internalModel) return;
+
+    const hasProvidedCosts = Object.values(providedCostDetails ?? {}).some(
+      (value) => value != null,
+    );
+    if (hasProvidedCosts) return;
+
+    const matchedTier = matchedTierId
+      ? pricingTiers.find((tier) => tier.id === matchedTierId)
+      : undefined;
+    if (!matchedTier || matchedTier.prices.length === 0) return;
+
+    const hasPositiveNonTotalUsage = Object.entries(usageDetails).some(
+      ([key, value]) => key !== "total" && value > 0,
+    );
+    if (!hasPositiveNonTotalUsage) return;
+
+    const modelScope =
+      internalModel.projectId === null && internalModel.organizationId === null
+        ? "managed"
+        : "custom";
+    const outcome = Object.keys(costDetails).length > 0 ? "priced" : "unpriced";
+
+    recordIncrement("langfuse.ingestion.cost_details.inferred", 1, {
+      outcome,
+      model_scope: modelScope,
+      write_path: writePath,
+    });
   }
 
   private getUsageUnits(

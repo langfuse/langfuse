@@ -484,6 +484,27 @@ fn normalize_explicit_usage(object: &JsonObject) -> Usage {
         .collect::<Usage>();
 
     split_anthropic_cache_creation(object.get("cache_creation"), &mut result);
+
+    if result.contains_key("input_tokens")
+        && result.contains_key("output_tokens")
+        && result.contains_key("total_tokens")
+    {
+        metrics::counter!(
+            "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+            "format" => "openai_responses"
+        )
+        .increment(1);
+    } else if result.contains_key("prompt_tokens")
+        && result.contains_key("completion_tokens")
+        && result.contains_key("total_tokens")
+    {
+        metrics::counter!(
+            "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+            "format" => "openai_completions"
+        )
+        .increment(1);
+    }
+
     result
 }
 

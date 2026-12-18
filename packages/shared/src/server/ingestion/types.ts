@@ -6,6 +6,7 @@ import { ModelUsageUnit } from "../../constants";
 import { ScoreSourceType, TEXT_SCORE_MAX_LENGTH } from "../../domain/scores";
 
 import { applyScoreValidation } from "../../utils/scores";
+import { recordIncrement } from "../instrumentation";
 
 export const idSchema = z
   .string()
@@ -90,7 +91,31 @@ const RawUsageDetails = z.record(z.string(), z.unknown()).transform((val) => {
   if (!val) return;
 
   const result = extractUsageCounts(val);
-  return Object.keys(result).length > 0 ? result : undefined;
+  if (Object.keys(result).length === 0) return undefined;
+
+  if (
+    "input_tokens" in result &&
+    "output_tokens" in result &&
+    "total_tokens" in result
+  ) {
+    recordIncrement(
+      "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+      1,
+      { format: "openai_responses" },
+    );
+  } else if (
+    "prompt_tokens" in result &&
+    "completion_tokens" in result &&
+    "total_tokens" in result
+  ) {
+    recordIncrement(
+      "langfuse.ingestion.usage_details.unnormalized_provider_keys",
+      1,
+      { format: "openai_completions" },
+    );
+  }
+
+  return result;
 });
 
 function extractUsageCounts(val: Record<string, unknown>) {

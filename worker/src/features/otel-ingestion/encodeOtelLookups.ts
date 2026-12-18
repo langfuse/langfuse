@@ -6,7 +6,7 @@ export type OtelLookupResult =
   | { error: string }
   | {
       promptId?: string | null;
-      model?: { id: string } | null;
+      model?: { id: string; isManaged?: boolean } | null;
       pricingTiers?: readonly OtelLookupPricingTier[];
       skillsAvailable?: SkillsAvailable;
       skillsResourceLoaded?: SkillsResourceLoaded;
@@ -23,7 +23,7 @@ type OtelLookupPricingTier = {
 };
 
 /** Written first; the addon rejects any other version. Both sides change together. */
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION = 2;
 
 /**
  * Encode lookup results for `RustOtelBatch.complete`, one per lookup request.
@@ -50,6 +50,7 @@ export function encodeOtelLookups(
     writer.flag(lookup.promptId != null);
     writer.text(lookup.model?.id ?? "");
     writer.flag(lookup.model != null);
+    writer.flag(lookup.model?.isManaged ?? false);
 
     const tiers = lookup.pricingTiers ?? [];
     writer.number(tiers.length);

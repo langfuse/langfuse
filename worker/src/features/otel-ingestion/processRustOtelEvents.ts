@@ -500,6 +500,8 @@ async function resolveLookups(
               model: model
                 ? {
                     id: model.id,
+                    isManaged:
+                      model.projectId === null && model.organizationId === null,
                   }
                 : null,
               pricingTiers: matched.pricingTiers.map((tier) => ({

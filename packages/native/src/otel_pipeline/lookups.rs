@@ -14,7 +14,7 @@ use crate::otel::value::{Number, Object, Value};
 use super::failure;
 
 /// Written first by `encodeOtelLookups`. Both sides change together.
-const FORMAT_VERSION: f64 = 1.0;
+const FORMAT_VERSION: f64 = 2.0;
 
 /// The flat form held in memory Rust owns, which is what `decode` reads.
 ///
@@ -59,9 +59,12 @@ fn result(reader: &mut Reader<'_>) -> Option<Value> {
         result.insert("promptId".into(), prompt_id.into());
     }
     let model_id = reader.text()?;
-    let model = if reader.flag()? {
+    let has_model = reader.flag()?;
+    let is_managed = reader.flag()?;
+    let model = if has_model {
         let mut model = Object::new();
         model.insert("id".into(), model_id.into());
+        model.insert("isManaged".into(), Value::Bool(is_managed));
         Value::Object(model)
     } else {
         Value::Null

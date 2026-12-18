@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   validateAndInflateScoreOverride: undefined as
     | ((...args: unknown[]) => unknown)
     | undefined,
+  findModelOverride: undefined as ((...args: unknown[]) => unknown) | undefined,
+  recordIncrement: vi.fn(),
 }));
 
 vi.mock(
@@ -19,6 +21,11 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
     await importOriginal<typeof import("@langfuse/shared/src/server")>();
   return {
     ...actual,
+    recordIncrement: (...args: unknown[]) => mocks.recordIncrement(...args),
+    findModel: (...args: unknown[]) =>
+      mocks.findModelOverride
+        ? mocks.findModelOverride(...args)
+        : (actual.findModel as (...a: unknown[]) => unknown)(...args),
     validateAndInflateScore: (...args: unknown[]) =>
       mocks.validateAndInflateScoreOverride
         ? mocks.validateAndInflateScoreOverride(...args)
@@ -49,6 +56,8 @@ describe("IngestionService unit tests", () => {
       async (eventRecord) => eventRecord,
     );
     mocks.validateAndInflateScoreOverride = undefined;
+    mocks.findModelOverride = undefined;
+    mocks.recordIncrement.mockReset();
   });
 
   it.each([true, false])("server sizing: %s", async (useDefault) => {
@@ -1130,5 +1139,103 @@ describe("IngestionService unit tests", () => {
         `arrival order ${events.map((e) => e.id).join(", ")}`,
       ).resolves.toBe(events.at(-1)?.body.value);
     }
+  });
+
+  it("records inferred cost outcome metrics for priced/unpriced usage without firing on expected cases", async () => {
+    const { Decimal } = await import("@langfuse/shared");
+    const makeModelLookup = (
+      scope: "managed" | "custom",
+      inputPrice: number,
+    ) => ({
+      model: {
+        id: `model-${scope}`,
+        projectId: scope === "managed" ? null : "project-id",
+        organizationId: null,
+      },
+      pricingTiers: [
+        {
+          id: "tier-default",
+          name: "Standard",
+          isDefault: true,
+          priority: 0,
+          conditions: [],
+          prices: [
+            { usageType: "input", price: new Decimal(inputPrice) },
+            { usageType: "output", price: new Decimal(inputPrice) },
+          ],
+        },
+      ],
+    });
+
+    const ingestionService = new IngestionService(
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+
+    const runEvent = async (
+      providedUsageDetails: Record<string, number>,
+      providedCostDetails?: Record<string, number>,
+    ) =>
+      ingestionService.createEventRecord(
+        {
+          projectId: "project-id",
+          traceId: "trace-id",
+          spanId: "observation-id",
+          name: "gen",
+          type: "GENERATION",
+          environment: "default",
+          startTimeISO: "2026-12-18T00:00:00.000Z",
+          endTimeISO: "2026-12-18T00:00:01.000Z",
+          modelName: "gpt-6-luna",
+          providedUsageDetails,
+          providedCostDetails,
+          metadata: {},
+          source: "otel",
+        },
+        "otel/project-id/raw-event.json",
+      );
+
+    // 1. Managed model + unnormalized keys -> unpriced
+    mocks.findModelOverride = async () => makeModelLookup("managed", 0.00001);
+    await runEvent({ input_tokens: 100, output_tokens: 20, total_tokens: 120 });
+    expect(mocks.recordIncrement).toHaveBeenCalledWith(
+      "langfuse.ingestion.cost_details.inferred",
+      1,
+      { outcome: "unpriced", model_scope: "managed", write_path: "events" },
+    );
+
+    // 2. Managed free model ($0 price) + normal keys -> priced (NOT unpriced)
+    mocks.recordIncrement.mockReset();
+    mocks.findModelOverride = async () => makeModelLookup("managed", 0);
+    await runEvent({ input: 100, output: 20, total: 120 });
+    expect(mocks.recordIncrement).toHaveBeenCalledWith(
+      "langfuse.ingestion.cost_details.inferred",
+      1,
+      { outcome: "priced", model_scope: "managed", write_path: "events" },
+    );
+
+    // 3. Custom model + unmatched keys -> tagged model_scope: "custom"
+    mocks.recordIncrement.mockReset();
+    mocks.findModelOverride = async () => makeModelLookup("custom", 0.00001);
+    await runEvent({ custom_unit: 50 });
+    expect(mocks.recordIncrement).toHaveBeenCalledWith(
+      "langfuse.ingestion.cost_details.inferred",
+      1,
+      { outcome: "unpriced", model_scope: "custom", write_path: "events" },
+    );
+
+    // 4. Expected/valid exclusions: zero tokens, total-only usage, provided costs -> no metric
+    mocks.recordIncrement.mockReset();
+    mocks.findModelOverride = async () => makeModelLookup("managed", 0.00001);
+    await runEvent({ input: 0, output: 0, total: 0 });
+    await runEvent({ total: 100 });
+    await runEvent({ input_tokens: 100, output_tokens: 20 }, { total: 0 });
+    expect(
+      mocks.recordIncrement.mock.calls.filter(
+        ([name]) => name === "langfuse.ingestion.cost_details.inferred",
+      ),
+    ).toHaveLength(0);
   });
 });
