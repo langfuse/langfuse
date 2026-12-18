@@ -797,6 +797,39 @@ describe("evaluation rule v2 tRPC", () => {
         projectId: otherProjectId,
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+    // Session evals are enabled for the caller's own project, so only the project binding can reject these.
+    const sessionEvalsCaller = callerFor(
+      sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+    );
+    const foreignSessionTarget = {
+      projectId: otherProjectId,
+      filter: [],
+      sampling: 1,
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+    };
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.createSessionTranscriptRule({
+        ...ruleInput(),
+        projectId: otherProjectId,
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.saveSessionIdleTime({
+        projectId: otherProjectId,
+        sessionIdleMs: 1_800_000,
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.suggestName(foreignSessionTarget),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
+        ...foreignSessionTarget,
+        evaluatorId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });
 
   it("rejects creating or enabling trace rules in legacy write mode", async () => {
