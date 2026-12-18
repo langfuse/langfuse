@@ -72,6 +72,7 @@ export type Route = {
   id?:
     | "v4-migration"
     | "ai-gateway"
+    | "halo"
     | "gateway-ingestion-project"
     | "organization-projects"
     | "book-a-call";
@@ -203,6 +204,7 @@ export const ROUTES: Route[] = [
   },
   {
     title: "Halo",
+    id: "halo",
     label: <FeatureReleaseStatus status="internal" />,
     href: "/project/[projectId]/halo",
     isActive: matchesPathname([

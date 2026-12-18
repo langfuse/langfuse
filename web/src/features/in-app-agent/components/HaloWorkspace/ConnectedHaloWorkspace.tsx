@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
 
 import Page from "@/src/components/layouts/Page";
@@ -17,6 +18,7 @@ import { InAppAgentInternalSessionMenu } from "../InAppAgentInternalSessionMenu"
 import { useInAppAiAgent } from "../InAppAiAgentProvider";
 
 export function ConnectedHaloWorkspace() {
+  const router = useRouter();
   const { data: session, status } = useSession();
   const { project, organization } = useQueryProjectOrOrganization();
   const entitlements = useEntitlements();
@@ -44,7 +46,26 @@ export function ConnectedHaloWorkspace() {
     [entitlements, internalFeaturesEnabled, organization, projectId, session],
   );
 
-  if (status === "loading" || !projectId) {
+  const fallbackHref =
+    projectId &&
+    access.canViewHaloSection &&
+    !access.canViewChat &&
+    access.defaultPathname &&
+    access.defaultPathname !== "/project/[projectId]/halo"
+      ? access.defaultPathname.replace(
+          "[projectId]",
+          encodeURIComponent(projectId),
+        )
+      : null;
+
+  useEffect(() => {
+    if (status === "loading" || !fallbackHref) {
+      return;
+    }
+    router.replace(fallbackHref);
+  }, [fallbackHref, router, status]);
+
+  if (status === "loading" || !projectId || fallbackHref) {
     return <RouteParamsPendingFallback />;
   }
 
@@ -60,44 +81,10 @@ export function ConnectedHaloWorkspace() {
 
   const encodedProjectId = encodeURIComponent(projectId);
   const newChatHref = `/project/${encodedProjectId}/halo`;
-  const reportsHref = `/project/${encodedProjectId}/reports`;
-  const automationsHref = `/project/${encodedProjectId}/halo/automations`;
 
   const renderContent = (
     onDeleteConversation: (conversation: { id: string; title: string }) => void,
   ) => {
-    if (!access.canViewChat) {
-      return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-          <div className="max-w-sm space-y-1.5">
-            <h2 className="text-foreground text-base font-bold">
-              Halo chat is unavailable
-            </h2>
-            <p className="text-muted-foreground text-sm">
-              Use the navigation on the left to open Reports or Halo
-              automations.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {access.canViewReports ? (
-              <Button
-                variant="outline"
-                text="View all reports"
-                href={reportsHref}
-              />
-            ) : null}
-            {access.canViewAutomations ? (
-              <Button
-                variant="outline"
-                text="Open automations"
-                href={automationsHref}
-              />
-            ) : null}
-          </div>
-        </div>
-      );
-    }
-
     if (isAiFeaturesOff) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
