@@ -119,9 +119,10 @@ const facetId = "facet-a";
 const facetVersion = 1;
 const selectedFacets = [{ facetId, version: facetVersion }];
 // facetResultWindow keeps a published cohort only while it sits inside the
-// last 93 days. Anchor this cohort to now so that cap does not move it.
+// last 93 days, and uses the last 7 days when the run has no cohort. A 10-day
+// cohort anchored to now stays inside the cap and cannot pass as that fallback.
 const timeRange = {
-  from: new Date(Date.now() - 7 * 86_400_000),
+  from: new Date(Date.now() - 10 * 86_400_000),
   to: new Date(),
 };
 // A snapshot that summarizes traces before it groups them.
