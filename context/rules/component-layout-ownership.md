@@ -1,23 +1,15 @@
 ---
-area: Components and state
 globs: ["web/**/*.tsx", "web/**/*.css"]
 applies_when: A reusable component sets outer spacing, width constraints or its position among siblings.
-keywords:
-  - "root margin"
-  - "max-width"
-  - "flex spacer"
-lint: {"@repo/no-margin-on-root-elements": "partial"}
 ---
 
 ## Rule
 
-Let the parent arrange, space and constrain its children. Keep padding, borders, focus treatment and internal spacing inside the component.
-
-## Guidance
-
-An input with a root margin brings form-specific spacing into every toolbar. Let the input fill the available width, constrain it with a wrapper and set the gap on the parent. Group related actions rather than inserting empty spacer elements.
+The parent owns the layout between components: gaps, alignment, placement and available width. A reusable component owns the layout inside its box: padding, borders, focus treatment and spacing between its own elements. Its root does not set margins or a width chosen for a particular placement.
 
 ## Example
+
+For example, a toolbar needs a 13-rem search field and a gap before the filter button. The toolbar sets both. The search input fills the space it is given, so the same input can span a full-width form without an override.
 
 ### Invalid
 
@@ -49,4 +41,4 @@ function SearchInput() {
 
 ## When this does not apply
 
-Controls with intrinsic dimensions, such as icons and avatars, need not fill the available width. Their parent still owns the gap to adjacent content.
+Intrinsic sizes and supported size variants, such as an avatar’s diameter, belong to the component. The parent still owns its placement and the gap to adjacent content.

@@ -1,23 +1,15 @@
 ---
-area: API errors
 globs: ["**/*.ts", "**/*.rs", "**/*.sql"]
 applies_when: An API route, tRPC procedure, validator or service raises or translates errors.
-keywords:
-  - "TRPCError"
-  - "statusCode"
-  - "HTTP status"
-  - "BAD_REQUEST"
-  - "error mapping"
-  - "INTERNAL_SERVER_ERROR"
 ---
 
 ## Rule
 
 Preserve known error classifications through validation, services and handlers. Return the matching HTTP status and assert it in error-path tests, not just the message.
 
-## Guidance
+## Example
 
-A catch-all handler wraps every service error as an internal failure. Preserve known classifications and assert the final HTTP response, not just the error message:
+For example, a catch-all handler wraps every service error as an internal failure. Preserve known classifications and assert the final HTTP response, not just the error message:
 
 | Request | Expected status |
 | --- | --- |

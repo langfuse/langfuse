@@ -1,22 +1,15 @@
 ---
-area: Components and state
 globs: ["web/**/*.tsx"]
 applies_when: A component and its loading placeholder must maintain matching layout and dimensions.
-keywords:
-  - "Skeleton"
-  - "isLoading"
-  - "layout shift"
 ---
 
 ## Rule
 
 Keep loading and loaded states in one component when they share a layout. Render the common structure once and require data only in the loaded state.
 
-## Guidance
+## Example
 
 If a card and its skeleton each define height and padding, changing one can cause a jump when data arrives. Share the outer element and swap only the content.
-
-## Example
 
 ### Invalid
 

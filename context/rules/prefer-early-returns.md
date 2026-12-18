@@ -1,22 +1,15 @@
 ---
-area: Control flow and files
 globs: ["**/*"]
 applies_when: A conditional is added inside existing branches.
-keywords:
-  - "guard clause"
-  - "early return"
-lint: {"no-nested-ternary": "related"}
 ---
 
 ## Rule
 
 Replace conditionals deeper than two levels with early returns.
 
-## Guidance
+## Example
 
 When enqueueing is the final action in a function, return early for each case that does nothing.
-
-## Example
 
 ### Invalid
 

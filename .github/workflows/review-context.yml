@@ -1,9 +1,14 @@
 name: Review rules
 on:
   pull_request:
-  merge_group:
+    paths:
+      - 'context/**'
+      - '.github/workflows/review-context.yml'
   push:
     branches: [main]
+    paths:
+      - 'context/**'
+      - '.github/workflows/review-context.yml'
 
 permissions:
   contents: read

@@ -1,23 +1,15 @@
 ---
-area: Components and state
 globs: ["web/**/*.ts{,x}"]
 applies_when: A component or its descendants fetch data, perform mutations or require network mocks to render.
-keywords:
-  - "Connected"
-  - "useQuery"
-  - "useMutation"
-  - "network mocks"
 ---
 
 ## Rule
 
 Keep API access in a connected wrapper. Pass data and callbacks into a presentational tree whose components make no API calls of their own.
 
-## Guidance
+## Example
 
 Fetching a user inside each row can turn one table render into a request per user. `ConnectedUserList` fetches the collection and passes it to `UserList`. Its Storybook stories use fixture props without network mocks. API integration has separate coverage.
-
-## Example
 
 ### Invalid
 

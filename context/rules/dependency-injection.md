@@ -1,21 +1,15 @@
 ---
-area: Architecture
 globs: ["**/*"]
 applies_when: A service constructs or receives collaborators such as repositories or clients.
-keywords:
-  - "constructor"
-  - "dependency injection"
 ---
 
 ## Rule
 
 Inject dependencies through constructors. Call ordinary helpers directly.
 
-## Guidance
-
-A report service needs storage and a date formatter. Constructing storage inside `export` fixes the destination for every caller. Accept storage once and call the pure formatter directly.
-
 ## Example
+
+For example, a report service needs storage and a date formatter. Constructing storage inside `export` fixes the destination for every caller. Accept storage once and call the pure formatter directly.
 
 ### Invalid
 

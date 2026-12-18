@@ -15,6 +15,12 @@ Follow the [context guide](context/README.md) to select and apply all relevant [
 - Before flagging avoidable effects or state synchronization, name the action, selector or function that preserves timing, updates and cleanup.
 - New raw-SQL ClickHouse reads or legacy query-builder imports require explicit human approval.
 
+### User feedback
+
+Follow the [error and success feedback guidelines](web/docs/error-feedback.md). Prefer inline feedback over toasts, suppress global error toasts for failures handled inline, and remove unused `toastOperations.ts` entries when dropping a toast.
+
+For example, when saving a project name returns a conflict, show “A project with this name already exists” beside the input without also showing a global toast. Leave unexpected failures visible. Background operations without an inline surface may still need a toast.
+
 ### Performance verification
 
 Compare the PR base and changed code under equivalent, representative loads. Keep data, filters, cache state and concurrency comparable. Assess new queries against documented budgets. Do not invent budgets or results. Missing measurements require verification before merge; report them as open checks rather than claiming safety or regression.
