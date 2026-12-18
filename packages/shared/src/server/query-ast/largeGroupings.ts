@@ -238,7 +238,7 @@ function assertNoLargeKey(
   });
   if (read) {
     throw new QueryCompileError(
-      `${slot} key reads ${read.relation}.${read.column}, a large value of "${read.table}": its groups are unbounded in number and key length. Group by a bounded expression of it (a comparison, length(), has()), or compile with { allowLargeGroupings: true } only for a project on LANGFUSE_METADATA_BREAKDOWN_PROJECT_IDS, or at a call site that bounds the number of groups or the key length and says why.`,
+      `${slot} key reads ${read.relation}.${read.column}, a large value of "${read.table}": its groups are unbounded in number and key length. Group by a bounded expression of it (a comparison, length(), has()), or compile with { allowLargeGroupings: true } only for a project shouldAllowLargeGroupings(projectId) allows (LANGFUSE_METADATA_BREAKDOWN_PROJECT_IDS), or at a call site that bounds the number of groups or the key length and says why.`,
     );
   }
 }
