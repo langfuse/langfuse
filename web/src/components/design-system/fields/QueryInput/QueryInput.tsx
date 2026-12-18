@@ -1895,7 +1895,8 @@ function QueryInputEditor({
                   // Mirror the surface's right reservation exactly: the "Ask AI"
                   // button (right-20) is hidden while diagnostics show, when the
                   // error icon takes over the top-right corner (right-8).
-                  locked === undefined && "left-2.75",
+                  locked === undefined &&
+                    (size === "large" ? "left-2.75" : "left-2.5"),
                   locked === undefined &&
                     (action !== undefined && !showGlobalDiagnostics
                       ? "right-20"
