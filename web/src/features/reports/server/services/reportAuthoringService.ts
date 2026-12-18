@@ -24,20 +24,22 @@ import {
 } from "../../schema";
 import { readLatestDraft, saveDraft } from "./reportService";
 import { readRevisionDocuments } from "./reportDocuments";
+import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
 
 type ReportOwner = { projectId: string; ownerId: string };
+type ReportViewer = { projectId: string; viewerId: string };
 const MAX_BLOCK_BYTES = 24_000;
 const blockIdentity = z.object({ id: ReportDocumentIdSchema });
 
 export async function getReportOverview({
   reportId,
   projectId,
-  ownerId,
-}: ReportOwner & { reportId: string }) {
+  viewerId,
+}: ReportViewer & { reportId: string }) {
   const revision = await prisma.reportVersion.findFirst({
     where: {
       reportId,
-      report: { projectId, ownerId },
+      report: buildReadableReportWhere(projectId, viewerId),
     },
     orderBy: { version: "desc" },
     select: {
@@ -67,7 +69,7 @@ export async function getReportOverview({
 
 export async function getReportDocumentSlice(
   input: z.output<typeof reportDocumentReadSchema>,
-  { projectId, ownerId }: ReportOwner,
+  { projectId, viewerId }: ReportViewer,
 ) {
   const {
     reportId,
@@ -102,7 +104,7 @@ export async function getReportDocumentSlice(
     where: {
       reportId,
       ...(revision !== undefined && { version: revision }),
-      report: { projectId, ownerId },
+      report: buildReadableReportWhere(projectId, viewerId),
     },
     orderBy: { version: "desc" },
     select: {
@@ -354,7 +356,12 @@ export async function patchReportDraft(
   actor: AuditLogActor,
 ) {
   const current = input.reportId
-    ? await readLatestDraft({ ...owner, reportId: input.reportId })
+    ? await readLatestDraft({
+        projectId: owner.projectId,
+        reportId: input.reportId,
+        access: "owner",
+        ownerId: owner.ownerId,
+      })
     : undefined;
   checkPatch(current, input.baseRevision, layout, edits);
   const draft = ReportDraftSchema.parse({
