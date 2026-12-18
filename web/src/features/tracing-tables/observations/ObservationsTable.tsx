@@ -15,6 +15,7 @@ import {
   useState,
   useRef,
   useCallback,
+  type ReactNode,
 } from "react";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
 import {
@@ -1489,9 +1490,6 @@ export default function ObservationsTable({
                 backendFilterState={backendFilterState}
                 searchQuery={searchQuery}
                 searchType={searchType}
-                tableActions={tableActions}
-                totalCount={totalCount}
-                paginationState={paginationState}
               />
             ) : null
           }
@@ -1504,79 +1502,89 @@ export default function ObservationsTable({
           )}
 
           <div className="flex flex-1 flex-col overflow-hidden">
-            <DataTable
-              tableName="observations"
-              columns={columns}
-              peekView={peekConfig}
-              selectionStore={observationsTableStore}
-              data={
-                generations.isPending || isViewLoading
-                  ? { isLoading: true, isError: false }
-                  : generations.error
-                    ? {
-                        isLoading: false,
-                        isError: true,
-                        error: generations.error.message,
-                      }
-                    : {
-                        isLoading: false,
-                        isError: false,
-                        data: rows,
-                      }
-              }
-              pagination={
-                limitRows
-                  ? undefined
-                  : {
-                      totalCount,
-                      onChange: setPaginationState,
-                      state: paginationState,
-                      options: TRACING_PAGE_SIZE_OPTIONS,
-                    }
-              }
-              setOrderBy={handleOrderByChange}
-              orderBy={orderBy}
-              columnOrder={columnOrder}
-              onColumnOrderChange={handleColumnOrderChange}
-              columnVisibility={columnVisibility}
-              onColumnVisibilityChange={handleColumnVisibilityChange}
-              rowHeight={rowHeight}
-              customRowHeightPx={
-                hideControls ? undefined : rowHeights.activeHeightPx
-              }
-              onCustomRowHeightChange={
-                hideControls ? undefined : rowHeights.setCustomPx
-              }
-              onSelectRowHeight={hideControls ? undefined : setRowHeight}
-              onRowClick={(row, event) => {
-                // Handle Command/Ctrl+click to open observation in new tab
-                if (event && (event.metaKey || event.ctrlKey)) {
-                  // Prevent the default peek behavior
-                  event.preventDefault();
-
-                  // Construct the observation URL directly to avoid race conditions
-                  const observationId = row.id;
-                  const traceId = row.traceId;
-                  const timestamp = row.timestamp;
-
-                  if (traceId) {
-                    const observationUrl = buildTracePath({
-                      projectId,
-                      traceId,
-                      observationId,
-                      timestamp,
-                    });
-
-                    window.open(
-                      getSafeRedirectPath(observationUrl),
-                      "_blank",
-                      "noopener,noreferrer",
-                    );
+            <ObservationsSelectionMenu
+              projectId={projectId}
+              tableActions={tableActions}
+              totalCount={totalCount}
+              paginationState={paginationState}
+            >
+              {(selectionBar) => (
+                <DataTable
+                  selectionBar={selectionBar}
+                  tableName="observations"
+                  columns={columns}
+                  peekView={peekConfig}
+                  selectionStore={observationsTableStore}
+                  data={
+                    generations.isPending || isViewLoading
+                      ? { isLoading: true, isError: false }
+                      : generations.error
+                        ? {
+                            isLoading: false,
+                            isError: true,
+                            error: generations.error.message,
+                          }
+                        : {
+                            isLoading: false,
+                            isError: false,
+                            data: rows,
+                          }
                   }
-                }
-                // For normal clicks, let the data-table handle opening the peek view
-              }}
-            />
+                  pagination={
+                    limitRows
+                      ? undefined
+                      : {
+                          totalCount,
+                          onChange: setPaginationState,
+                          state: paginationState,
+                          options: TRACING_PAGE_SIZE_OPTIONS,
+                        }
+                  }
+                  setOrderBy={handleOrderByChange}
+                  orderBy={orderBy}
+                  columnOrder={columnOrder}
+                  onColumnOrderChange={handleColumnOrderChange}
+                  columnVisibility={columnVisibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
+                  rowHeight={rowHeight}
+                  customRowHeightPx={
+                    hideControls ? undefined : rowHeights.activeHeightPx
+                  }
+                  onCustomRowHeightChange={
+                    hideControls ? undefined : rowHeights.setCustomPx
+                  }
+                  onSelectRowHeight={hideControls ? undefined : setRowHeight}
+                  onRowClick={(row, event) => {
+                    // Handle Command/Ctrl+click to open observation in new tab
+                    if (event && (event.metaKey || event.ctrlKey)) {
+                      // Prevent the default peek behavior
+                      event.preventDefault();
+
+                      // Construct the observation URL directly to avoid race conditions
+                      const observationId = row.id;
+                      const traceId = row.traceId;
+                      const timestamp = row.timestamp;
+
+                      if (traceId) {
+                        const observationUrl = buildTracePath({
+                          projectId,
+                          traceId,
+                          observationId,
+                          timestamp,
+                        });
+
+                        window.open(
+                          getSafeRedirectPath(observationUrl),
+                          "_blank",
+                          "noopener,noreferrer",
+                        );
+                      }
+                    }
+                    // For normal clicks, let the data-table handle opening the peek view
+                  }}
+                />
+              )}
+            </ObservationsSelectionMenu>
           </div>
         </SearchableTableFilterLayout>
         {peekConfig && (
@@ -1610,47 +1618,76 @@ export default function ObservationsTable({
   );
 }
 
+function ObservationsSelectionMenu({
+  children,
+  paginationState,
+  projectId,
+  tableActions,
+  totalCount,
+}: {
+  children: (selectionBar: ReactNode) => ReactNode;
+  paginationState: { pageIndex: number; pageSize: number };
+  projectId: string;
+  tableActions: TableAction[];
+  totalCount: number | null;
+}) {
+  const selectedObservationIds = useObservationsTableStore(
+    (state) => state.selectedPageRowIds,
+  );
+  const selectAll = useObservationsTableStore((state) => state.selectAll);
+  const actions = useObservationsTableStore((state) => state.actions);
+  return (
+    <TableActionMenu
+      projectId={projectId}
+      actions={tableActions}
+      tableName={BatchExportTableName.Observations}
+      selectionScope="crossPage"
+      selection={{
+        selectAll,
+        onSelectAll: () => actions.setSelectAll(true),
+        selectedCount: selectedObservationIds.length,
+        pageSelectedCount: selectedObservationIds.length,
+        pageSize: paginationState.pageSize,
+        pageIndex: paginationState.pageIndex,
+        totalCount,
+        hasNextPage: false,
+        isApproximate: false,
+      }}
+      onClearSelection={actions.clearSelection}
+      onCustomAction={(actionType) => {
+        if (actionType === ActionId.ObservationAddToDataset) {
+          actions.setShowAddToDatasetDialog(true);
+        }
+      }}
+    >
+      {children}
+    </TableActionMenu>
+  );
+}
+
 type ObservationsDataTableToolbarProps = Omit<
   Parameters<typeof DataTableToolbar<ObservationsTableRow, unknown>>[0],
-  "actionButtons" | "multiSelect"
+  "actionButtons"
 > & {
   backendFilterState: FilterState;
   orderByState: OrderByState;
-  paginationState: {
-    pageIndex: number;
-    pageSize: number;
-  };
   projectId: string;
   searchQuery: string | null;
   searchType: TracingSearchType[];
-  tableActions: TableAction[];
-  totalCount: number | null;
 };
 
 function ObservationsDataTableToolbar({
   backendFilterState,
   orderByState,
-  paginationState,
   projectId,
   searchQuery,
   searchType,
-  tableActions,
-  totalCount,
   ...toolbarProps
 }: ObservationsDataTableToolbarProps) {
   const hasBatchExportAccess = useHasProjectAccess({
     projectId,
     scope: "batchExports:create",
   });
-  const selectedObservationIds = useObservationsTableStore(
-    (state) => state.selectedPageRowIds,
-  );
-  const selectAll = useObservationsTableStore((state) => state.selectAll);
-  const actions = useObservationsTableStore((state) => state.actions);
-  const selectedObservationCount = selectAll
-    ? totalCount
-    : selectedObservationIds.length;
-
   return (
     <DataTableToolbar
       tableName="observations"
@@ -1670,30 +1707,7 @@ function ObservationsDataTableToolbar({
             key="batchExport"
           />
         ) : null,
-        selectedObservationIds.length > 0 || selectAll ? (
-          <TableActionMenu
-            key="observations-multi-select-actions"
-            projectId={projectId}
-            actions={tableActions}
-            tableName={BatchExportTableName.Observations}
-            selectedCount={selectedObservationCount}
-            onClearSelection={actions.clearSelection}
-            onCustomAction={(actionType) => {
-              if (actionType === ActionId.ObservationAddToDataset) {
-                actions.setShowAddToDatasetDialog(true);
-              }
-            }}
-          />
-        ) : null,
       ]}
-      multiSelect={{
-        selectAll,
-        setSelectAll: actions.setSelectAll,
-        selectedRowIds: selectedObservationIds,
-        setRowSelection: actions.setRowSelection,
-        totalCount,
-        ...paginationState,
-      }}
     />
   );
 }

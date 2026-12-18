@@ -67,9 +67,6 @@ export function ConnectedGatewayMcpUserCredentialsTab({
   const { selectColumn } =
     useGatewayOrgTableMultiSelect<GatewayMcpUserCredentialRow>({
       tableName: "gateway-mcp-user-credentials",
-      rows,
-      totalCount,
-      pagination,
       selectionStore,
     });
 

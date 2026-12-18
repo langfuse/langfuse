@@ -907,10 +907,6 @@ export default function SessionsTable({
     [selectedRows, sessions.data?.sessions],
   );
 
-  const selectedSessionCount = selectAll
-    ? totalCount
-    : selectedSessionIds.length;
-
   const { isLoading: isViewLoading, ...viewControllers } = useTableViewManager({
     tableName: TableViewPresetTableName.Sessions,
     projectId,
@@ -993,19 +989,6 @@ export default function SessionsTable({
               rowClassName="my-1"
               filterState={queryFilter.explicitFilterState}
               actionButtons={[
-                selectedSessionIds.length > 0 || selectAll ? (
-                  <TableActionMenu
-                    key="sessions-multi-select-actions"
-                    projectId={projectId}
-                    actions={tableActions}
-                    tableName={BatchExportTableName.Sessions}
-                    selectedCount={selectedSessionCount}
-                    onClearSelection={() => {
-                      setSelectedRows({});
-                      setSelectAll(false);
-                    }}
-                  />
-                ) : null,
                 hasBatchExportAccess ? (
                   <BatchExportTableButton
                     {...{
@@ -1034,14 +1017,6 @@ export default function SessionsTable({
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
               customRowHeight={customRowHeightMenu(rowHeights)}
-              multiSelect={{
-                selectAll,
-                setSelectAll,
-                selectedRowIds: selectedSessionIds,
-                setRowSelection: setSelectedRows,
-                totalCount,
-                ...paginationState,
-              }}
             />
           }
         >
@@ -1052,69 +1027,94 @@ export default function SessionsTable({
           />
 
           <div className="flex flex-1 flex-col overflow-hidden">
-            <DataTable
-              tableName="sessions"
-              columns={columns}
-              data={
-                sessions.isPending || isViewLoading
-                  ? { isLoading: true, isError: false }
-                  : sessions.isError
-                    ? {
-                        isLoading: false,
-                        isError: true,
-                        error: sessions.error.message,
-                      }
-                    : {
-                        isLoading: false,
-                        isError: false,
-                        data: sessionRowData.rows?.map<SessionTableRow>(
-                          (session) => {
-                            return {
-                              id: session.id,
-                              createdAt: session.createdAt,
-                              userIds: session.userIds,
-                              countTraces: session.countTraces,
-                              sessionDuration: session.sessionDuration,
-                              inputCost: session.inputCost,
-                              outputCost: session.outputCost,
-                              totalCost: session.totalCost,
-                              inputTokens: session.promptTokens,
-                              outputTokens: session.completionTokens,
-                              totalTokens: session.totalTokens,
-                              traceTags: session.traceTags,
-                              environment: session.environment,
-                              scores: session.scores,
-                            };
-                          },
-                        ),
-                      }
-              }
-              pagination={{
+            <TableActionMenu
+              projectId={projectId}
+              actions={tableActions}
+              tableName={BatchExportTableName.Sessions}
+              selectionScope="crossPage"
+              selection={{
+                selectAll,
+                onSelectAll: () => setSelectAll(true),
+                selectedCount: selectedSessionIds.length,
+                pageSelectedCount: selectedSessionIds.length,
+                pageSize: paginationState.pageSize,
+                pageIndex: paginationState.pageIndex,
                 totalCount,
-                onChange: setPaginationState,
-                state: paginationState,
-                options: TRACING_PAGE_SIZE_OPTIONS,
+                hasNextPage: false,
+                isApproximate: false,
               }}
-              setOrderBy={handleOrderByChange}
-              orderBy={orderByState}
-              columnVisibility={columnVisibility}
-              onColumnVisibilityChange={handleColumnVisibilityChange}
-              columnOrder={columnOrder}
-              onColumnOrderChange={handleColumnOrderChange}
-              rowSelection={selectedRows}
-              highlightAllRows={selectAll}
-              setRowSelection={setSelectedRows}
-              help={{
-                description:
-                  "A session is a collection of related traces, such as a conversation or thread. To begin, add a sessionId to the trace.",
-                href: "https://langfuse.com/docs/observability/features/sessions",
+              onClearSelection={() => {
+                setSelectedRows({});
+                setSelectAll(false);
               }}
-              rowHeight={rowHeight}
-              customRowHeightPx={rowHeights.activeHeightPx}
-              onCustomRowHeightChange={rowHeights.setCustomPx}
-              onSelectRowHeight={setRowHeight}
-              onRowClick={handleRowClick}
-            />
+            >
+              {(selectionBar) => (
+                <DataTable
+                  selectionBar={selectionBar}
+                  tableName="sessions"
+                  columns={columns}
+                  data={
+                    sessions.isPending || isViewLoading
+                      ? { isLoading: true, isError: false }
+                      : sessions.isError
+                        ? {
+                            isLoading: false,
+                            isError: true,
+                            error: sessions.error.message,
+                          }
+                        : {
+                            isLoading: false,
+                            isError: false,
+                            data: sessionRowData.rows?.map<SessionTableRow>(
+                              (session) => {
+                                return {
+                                  id: session.id,
+                                  createdAt: session.createdAt,
+                                  userIds: session.userIds,
+                                  countTraces: session.countTraces,
+                                  sessionDuration: session.sessionDuration,
+                                  inputCost: session.inputCost,
+                                  outputCost: session.outputCost,
+                                  totalCost: session.totalCost,
+                                  inputTokens: session.promptTokens,
+                                  outputTokens: session.completionTokens,
+                                  totalTokens: session.totalTokens,
+                                  traceTags: session.traceTags,
+                                  environment: session.environment,
+                                  scores: session.scores,
+                                };
+                              },
+                            ),
+                          }
+                  }
+                  pagination={{
+                    totalCount,
+                    onChange: setPaginationState,
+                    state: paginationState,
+                    options: TRACING_PAGE_SIZE_OPTIONS,
+                  }}
+                  setOrderBy={handleOrderByChange}
+                  orderBy={orderByState}
+                  columnVisibility={columnVisibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
+                  columnOrder={columnOrder}
+                  onColumnOrderChange={handleColumnOrderChange}
+                  rowSelection={selectedRows}
+                  highlightAllRows={selectAll}
+                  setRowSelection={setSelectedRows}
+                  help={{
+                    description:
+                      "A session is a collection of related traces, such as a conversation or thread. To begin, add a sessionId to the trace.",
+                    href: "https://langfuse.com/docs/observability/features/sessions",
+                  }}
+                  rowHeight={rowHeight}
+                  customRowHeightPx={rowHeights.activeHeightPx}
+                  onCustomRowHeightChange={rowHeights.setCustomPx}
+                  onSelectRowHeight={setRowHeight}
+                  onRowClick={handleRowClick}
+                />
+              )}
+            </TableActionMenu>
           </div>
         </StickySearchableTableFilterLayout>
       </div>

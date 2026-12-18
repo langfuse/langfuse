@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { TableSelectionStore } from "@/src/components/table/table-selection-store";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GatewayConnectedTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayConnectedTargetsSelectionBar/GatewayConnectedTargetsSelectionBar";
@@ -55,8 +54,8 @@ export type GatewayTargetsTableTabShellProps<
   }) => void;
   children: (controls: {
     selectColumn: LangfuseColumnDef<TRow>;
-    multiSelect: MultiSelect;
     onDeleteRow: (row: TRow) => void;
+    selectionBar: ReactNode;
   }) => ReactNode;
 };
 
@@ -83,11 +82,8 @@ export function GatewayTargetsTableTabShell<
   onSetAppliesTo,
   children,
 }: GatewayTargetsTableTabShellProps<TRow>) {
-  const { selectColumn, multiSelect } = useGatewayOrgTableMultiSelect<TRow>({
+  const { selectColumn } = useGatewayOrgTableMultiSelect<TRow>({
     tableName,
-    rows,
-    totalCount,
-    pagination,
     selectionStore,
     selectColumnSize: 40,
   });
@@ -126,6 +122,31 @@ export function GatewayTargetsTableTabShell<
           });
         };
 
+        const selectionBar = (
+          <GatewayConnectedTargetsSelectionBar
+            rows={rows}
+            totalCount={totalCount}
+            pagination={pagination}
+            selectionStore={selectionStore}
+            matching={matching}
+            isBusy={deleteMutation.isPending}
+            onClear={clearSelection}
+            onSetAppliesTo={onSetAppliesTo}
+            onDelete={({ target, selectedCount }) => {
+              const label =
+                selectedCount === 1
+                  ? `1 selected ${copy.singular}`
+                  : `${selectedCount} selected ${copy.plural}`;
+              openDeleteDialog({
+                target,
+                title: `Delete ${label}?`,
+                text: copy.deleteManyText,
+                clearAfterDelete: true,
+              });
+            }}
+          />
+        );
+
         return (
           <div className="flex h-full min-h-0 flex-col gap-3">
             {infoBanner ? (
@@ -134,29 +155,8 @@ export function GatewayTargetsTableTabShell<
               </Banner>
             ) : null}
             <div className="min-h-0 flex-1">
-              {children({ selectColumn, multiSelect, onDeleteRow })}
+              {children({ selectColumn, onDeleteRow, selectionBar })}
             </div>
-            <GatewayConnectedTargetsSelectionBar
-              rows={rows}
-              totalCount={totalCount}
-              selectionStore={selectionStore}
-              matching={matching}
-              isBusy={deleteMutation.isPending}
-              onClear={clearSelection}
-              onSetAppliesTo={onSetAppliesTo}
-              onDelete={({ target, selectedCount }) => {
-                const label =
-                  selectedCount === 1
-                    ? `1 selected ${copy.singular}`
-                    : `${selectedCount} selected ${copy.plural}`;
-                openDeleteDialog({
-                  target,
-                  title: `Delete ${label}?`,
-                  text: copy.deleteManyText,
-                  clearAfterDelete: true,
-                });
-              }}
-            />
           </div>
         );
       }}

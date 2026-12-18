@@ -43,7 +43,11 @@ import {
 import { EvaluatorGalleryDialog } from "../components/EvaluatorGalleryDialog/EvaluatorGalleryDialog";
 import { EvaluatorStatusBadge } from "../components/Evaluators/EvaluatorStatusBadge/EvaluatorStatusBadge";
 import { EvaluatorTypeBadge } from "../components/Evaluators/EvaluatorTypeBadge/EvaluatorTypeBadge";
-import { OverviewSelectionBar } from "@/src/components/table/OverviewSelectionBar/OverviewSelectionBar";
+import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import {
+  resolveSelectionBarState,
+  type CrossPageSelection,
+} from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
@@ -123,10 +127,16 @@ function getRuleScopes({ assignments }: EvaluatorRow) {
 
 function EvaluatorsOverviewSelectionBar({
   selectionStore,
+  pageRowIds,
+  pageSize,
+  pageIndex,
   totalCount,
   onDeleteSelection,
 }: {
   selectionStore: EvaluatorsTableStore;
+  pageRowIds: string[];
+  pageSize: number;
+  pageIndex: number;
   totalCount: number | null;
   onDeleteSelection: (selection: {
     selectAll: boolean;
@@ -138,65 +148,48 @@ function EvaluatorsOverviewSelectionBar({
   const selectedIds = Object.keys(rowSelection).filter(
     (id) => rowSelection[id],
   );
+  const pageSelectedCount = pageRowIds.filter((id) => rowSelection[id]).length;
+  const selectionActions = selectionStore.getState().actions;
+  const selection: CrossPageSelection = {
+    selectAll,
+    onSelectAll: () => selectionActions.setSelectAll(true),
+    selectedCount: selectedIds.length,
+    pageSelectedCount,
+    pageSize,
+    pageIndex,
+    totalCount,
+    hasNextPage: false,
+    isApproximate: false,
+  };
+  const resolved = resolveSelectionBarState(selection);
 
   return (
-    <OverviewSelectionBar
-      selectedCount={
-        selectAll ? (totalCount ?? selectedIds.length) : selectedIds.length
-      }
-      onClear={selectionStore.getState().actions.clearSelection}
-    >
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-7"
-        onClick={() => onDeleteSelection({ selectAll, selectedIds })}
-      >
-        <Trash2 size="base" color="default" __rawClassName="sm:mr-2" />
-        <span className="hidden sm:inline">Delete</span>
-      </Button>
-    </OverviewSelectionBar>
+    <span className="contents">
+      {resolved ? (
+        <SelectionBar
+          {...resolved}
+          onClear={selectionActions.clearSelection}
+          actions={[
+            {
+              id: "delete",
+              label: "Delete",
+              icon: Trash2,
+              tone: "destructive",
+              isDisabled: false,
+              disabledReason: null,
+              onClick: () => onDeleteSelection({ selectAll, selectedIds }),
+            },
+          ]}
+        />
+      ) : null}
+    </span>
   );
 }
 
 function EvaluatorsTableToolbar({
-  selectionStore,
-  pageRowIds,
-  pageSize,
-  pageIndex,
-  totalCount,
   ...toolbarProps
-}: Omit<
-  ComponentProps<typeof DataTableToolbar<EvaluatorRow, unknown>>,
-  "multiSelect"
-> & {
-  selectionStore: EvaluatorsTableStore;
-  pageRowIds: string[];
-  pageSize: number;
-  pageIndex: number;
-  totalCount: number | null;
-}) {
-  const rowSelection = useStore(selectionStore, (state) => state.rowSelection);
-  const selectAll = useStore(selectionStore, (state) => state.selectAll);
-  const selectionActions = selectionStore.getState().actions;
-  const selectedPageRowIds = pageRowIds.filter((id) => rowSelection[id]);
-
-  return (
-    <DataTableToolbar
-      tableName="evaluators-v2"
-      {...toolbarProps}
-      multiSelect={{
-        selectAll,
-        setSelectAll: selectionActions.setSelectAll,
-        selectedRowIds: selectedPageRowIds,
-        setRowSelection: selectionActions.setRowSelection,
-        pageSize,
-        pageIndex,
-        totalCount,
-      }}
-    />
-  );
+}: ComponentProps<typeof DataTableToolbar<EvaluatorRow, unknown>>) {
+  return <DataTableToolbar tableName="evaluators-v2" {...toolbarProps} />;
 }
 
 export default function EvaluatorsPage() {
@@ -813,11 +806,6 @@ function EvaluatorsPageContent({
                   }
                   toolbar={
                     <EvaluatorsTableToolbar
-                      selectionStore={selectionStore}
-                      pageRowIds={evaluatorIds}
-                      pageSize={pagination.limit}
-                      pageIndex={pagination.page - 1}
-                      totalCount={evaluators.data?.totalItems ?? null}
                       columns={columns}
                       columnVisibility={columnVisibility}
                       setColumnVisibility={handleColumnVisibilityChange}
@@ -843,6 +831,25 @@ function EvaluatorsPageContent({
                   />
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                     <DataTable
+                      selectionBar={
+                        <EvaluatorsOverviewSelectionBar
+                          selectionStore={selectionStore}
+                          pageRowIds={evaluatorIds}
+                          pageSize={pagination.limit}
+                          pageIndex={pagination.page - 1}
+                          totalCount={evaluators.data?.totalItems ?? null}
+                          onDeleteSelection={({ selectAll, selectedIds }) => {
+                            const selection: EvaluatorDeleteSelection =
+                              selectAll
+                                ? { scope: "allMatching" }
+                                : {
+                                    scope: "selected",
+                                    evaluatorIds: selectedIds,
+                                  };
+                            deleteDialog.openDialog(selection, confirmDelete);
+                          }}
+                        />
+                      }
                       tableName="evaluators-v2-overview-v2"
                       columns={columns}
                       data={
@@ -901,17 +908,6 @@ function EvaluatorsPageContent({
               </div>
             </DataTableControlsProvider>
           )}
-
-          <EvaluatorsOverviewSelectionBar
-            selectionStore={selectionStore}
-            totalCount={evaluators.data?.totalItems ?? null}
-            onDeleteSelection={({ selectAll, selectedIds }) => {
-              const selection: EvaluatorDeleteSelection = selectAll
-                ? { scope: "allMatching" }
-                : { scope: "selected", evaluatorIds: selectedIds };
-              deleteDialog.openDialog(selection, confirmDelete);
-            }}
-          />
           <EvaluatorGalleryDialog
             projectId={projectId}
             open={galleryOpen}

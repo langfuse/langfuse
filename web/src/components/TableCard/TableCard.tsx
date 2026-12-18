@@ -20,9 +20,6 @@ import {
   type TableCardHeight,
 } from "@/src/components/layouts/TableCardContainer";
 import { DataTableColumnVisibilityFilter } from "@/src/components/table/DataTableColumnVisibilityFilter";
-import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
-import { isSelectAllBannerVisible } from "@/src/components/table/data-table-multi-select-actions/isSelectAllBannerVisible";
-import { type MultiSelect } from "@/src/components/table/data-table-toolbar";
 import { type RowHeight } from "@/src/components/table/data-table-row-height-switch";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
@@ -73,7 +70,7 @@ type TableCardFilterBase = {
 
 export type TableCardProps<TData extends object> = Omit<
   TableProps<TData>,
-  "columns"
+  "columns" | "children"
 > & {
   columns: LangfuseColumnDef<TData>[];
   columnOrderKey?: string;
@@ -92,8 +89,8 @@ export type TableCardProps<TData extends object> = Omit<
     onRowHeightChange: (height: RowHeight) => void;
   };
   pagination?: PaginationBarProps;
-  /** Offers selecting every matching row across pages once the whole first page is selected. */
-  multiSelect?: MultiSelect;
+  /** Attached above the table header. Pass null when nothing is selected. */
+  selectionBar?: ReactNode;
   /** `"capped"` bounds scrollable-page cards to `60dvh` with bottom margin; `"fill"` lets a bounded flex parent size the card. */
   height?: TableCardHeight;
 };
@@ -133,8 +130,8 @@ export function TableCard<TData extends object>({
   toolbarActions,
   rowHeightControl,
   pagination,
-  multiSelect,
   height = "capped",
+  selectionBar,
   ...tableProps
 }: TableCardProps<TData>) {
   const capture = usePostHogClientCapture();
@@ -290,10 +287,6 @@ export function TableCard<TData extends object>({
         </div>
       )}
 
-      {multiSelect && isSelectAllBannerVisible(multiSelect) && (
-        <DataTableSelectAllBanner {...multiSelect} />
-      )}
-
       {showEmptyState ? (
         emptyState
       ) : (
@@ -306,7 +299,9 @@ export function TableCard<TData extends object>({
               columnOrder={columnOrder}
               onColumnOrderChange={setColumnOrder}
               {...tableProps}
-            />
+            >
+              {selectionBar}
+            </Table>
             {pagination && <PaginationBar {...pagination} />}
           </TableCardContainer>
         </div>

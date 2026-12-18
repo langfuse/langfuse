@@ -1,10 +1,6 @@
-import { useStore } from "zustand";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import type {
-  RuleTableRow,
-  RulesTableStore,
-} from "@/src/features/evals/v2/types/rules";
+import type { RuleTableRow } from "@/src/features/evals/v2/types/rules";
 import type { ColumnOrderState, VisibilityState } from "@tanstack/react-table";
 import { type Dispatch, type SetStateAction, type ComponentProps } from "react";
 import type {
@@ -16,11 +12,6 @@ import type { FilterState, OrderByState } from "@langfuse/shared";
 export function RulesTableToolbar({
   columns,
   currentQuery,
-  pageRowIds,
-  pageSize,
-  pageIndex,
-  totalCount,
-  selectionStore,
   columnVisibility,
   setColumnVisibility,
   columnOrder,
@@ -34,11 +25,6 @@ export function RulesTableToolbar({
 }: {
   columns: LangfuseColumnDef<RuleTableRow>[];
   currentQuery: string | undefined;
-  pageRowIds: string[];
-  pageSize: number;
-  pageIndex: number;
-  totalCount: number | null;
-  selectionStore: RulesTableStore;
   columnVisibility: VisibilityState;
   setColumnVisibility: Dispatch<SetStateAction<VisibilityState>>;
   columnOrder: ColumnOrderState;
@@ -52,10 +38,6 @@ export function RulesTableToolbar({
     ComponentProps<typeof DataTableToolbar<RuleTableRow, unknown>>["viewConfig"]
   >;
 }) {
-  const rowSelection = useStore(selectionStore, (state) => state.rowSelection);
-  const selectAll = useStore(selectionStore, (state) => state.selectAll);
-  const selectionActions = selectionStore.getState().actions;
-
   return (
     <DataTableToolbar
       columns={columns}
@@ -63,15 +45,6 @@ export function RulesTableToolbar({
       orderByState={orderByState}
       currentSearchQuery={currentQuery}
       viewConfig={viewConfig}
-      multiSelect={{
-        selectAll,
-        setSelectAll: selectionActions.setSelectAll,
-        selectedRowIds: pageRowIds.filter((id) => rowSelection[id]),
-        setRowSelection: selectionActions.setRowSelection,
-        pageSize,
-        pageIndex,
-        totalCount,
-      }}
       columnVisibility={columnVisibility}
       setColumnVisibility={setColumnVisibility}
       columnOrder={columnOrder}

@@ -1,10 +1,15 @@
+import type { ReactNode } from "react";
 import { Pause, Play, Trash2 } from "@langfuse/icons";
-import { OverviewSelectionBar } from "@/src/components/table/OverviewSelectionBar/OverviewSelectionBar";
-import { Button } from "@/src/components/ui/button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import {
+  resolveSelectionBarState,
+  type CrossPageSelection,
+} from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
 export function RulesOverviewSelectionBarView({
   selectedCount,
+  selection,
   hasWriteAccess,
   statusChangePending,
   deletePending,
@@ -12,8 +17,10 @@ export function RulesOverviewSelectionBarView({
   onEnable,
   onDisable,
   onConfirmDelete,
+  children,
 }: {
   selectedCount: number;
+  selection: CrossPageSelection;
   hasWriteAccess: boolean;
   statusChangePending: boolean;
   deletePending: boolean;
@@ -21,7 +28,10 @@ export function RulesOverviewSelectionBarView({
   onEnable: () => void;
   onDisable: () => void;
   onConfirmDelete: () => Promise<unknown>;
+  children: (selectionBar: ReactNode) => ReactNode;
 }) {
+  const resolved = resolveSelectionBarState(selection);
+
   return (
     <ConfirmationDialogController<number>
       title="Delete evaluation rules?"
@@ -35,37 +45,43 @@ export function RulesOverviewSelectionBarView({
         await onConfirmDelete();
       }}
     >
-      {({ openDialog }) => (
-        <OverviewSelectionBar selectedCount={selectedCount} onClear={onClear}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess || statusChangePending}
-            onClick={onEnable}
-          >
-            <Play size="base" color="default" __rawClassName="mr-2" /> Enable
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess || statusChangePending}
-            onClick={onDisable}
-          >
-            <Pause size="base" color="default" __rawClassName="mr-2" /> Disable
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess}
-            onClick={() => openDialog(selectedCount)}
-          >
-            <Trash2 size="base" color="default" __rawClassName="mr-2" /> Delete
-          </Button>
-        </OverviewSelectionBar>
-      )}
+      {({ openDialog }) =>
+        children(
+          resolved ? (
+            <SelectionBar
+              {...resolved}
+              onClear={onClear}
+              actions={[
+                {
+                  id: "enable",
+                  label: "Enable",
+                  icon: Play,
+                  isDisabled: !hasWriteAccess || statusChangePending,
+                  disabledReason: null,
+                  onClick: onEnable,
+                },
+                {
+                  id: "disable",
+                  label: "Disable",
+                  icon: Pause,
+                  isDisabled: !hasWriteAccess || statusChangePending,
+                  disabledReason: null,
+                  onClick: onDisable,
+                },
+                {
+                  id: "delete",
+                  label: "Delete",
+                  icon: Trash2,
+                  tone: "destructive",
+                  isDisabled: !hasWriteAccess,
+                  disabledReason: null,
+                  onClick: () => openDialog(selectedCount),
+                },
+              ]}
+            />
+          ) : null,
+        )
+      }
     </ConfirmationDialogController>
   );
 }

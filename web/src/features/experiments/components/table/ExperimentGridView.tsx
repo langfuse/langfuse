@@ -71,6 +71,7 @@ type ExperimentGridViewProps = {
   peekView?: DataTablePeekViewProps;
   // Selection props
   selectActionColumn?: LangfuseColumnDef<ExperimentItemsTableRow>;
+  selectionBar?: React.ReactNode;
   rowSelection: RowSelectionState;
   setRowSelection: OnChangeFn<RowSelectionState>;
   highlightAllRows?: boolean;
@@ -102,6 +103,7 @@ export const ExperimentGridView = ({
   noResultsMessage,
   peekView,
   selectActionColumn,
+  selectionBar,
   rowSelection,
   setRowSelection,
   highlightAllRows,
@@ -361,6 +363,7 @@ export const ExperimentGridView = ({
 
   return (
     <DataTable
+      selectionBar={selectionBar}
       tableName="experiment-grid"
       columns={columns}
       data={

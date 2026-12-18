@@ -6,8 +6,12 @@ import type { AsyncTableData } from "@/src/components/design-system/table/Table"
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
+import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
+import {
+  resolveSelectionBarState,
+  type CrossPageSelection,
+} from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
 import type {
@@ -24,7 +28,8 @@ export type GatewayMcpServersTableProps = {
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
   selectColumn: LangfuseColumnDef<GatewayMcpServerRow>;
-  multiSelect: MultiSelect;
+  selection: CrossPageSelection;
+  onClearSelection: () => void;
   onRowClick: (row: GatewayMcpServerRow) => void;
   onConnectServer: (row: GatewayMcpServerRow) => void;
   onEditServer: (row: GatewayMcpServerRow) => void;
@@ -107,7 +112,8 @@ export function GatewayMcpServersTable({
   search,
   pagination,
   selectColumn,
-  multiSelect,
+  selection,
+  onClearSelection,
   onRowClick,
   onConnectServer,
   onEditServer,
@@ -116,9 +122,15 @@ export function GatewayMcpServersTable({
   const isVirtual = serverType === "VIRTUAL";
   const isFiltered = search.value.trim().length > 0;
   const handleRowClick = createGatewayTableRowClickHandler(onRowClick);
+  const resolved = resolveSelectionBarState(selection);
 
   return (
     <TableCard
+      selectionBar={
+        resolved ? (
+          <SelectionBar {...resolved} actions={[]} onClear={onClearSelection} />
+        ) : null
+      }
       tableName={
         isVirtual ? "gateway-mcp-virtual-servers" : "gateway-mcp-servers"
       }
@@ -170,7 +182,6 @@ export function GatewayMcpServersTable({
           : undefined
       }
       pagination={pagination}
-      multiSelect={multiSelect}
       search={{
         ...search,
         placeholder: isVirtual ? "Search virtual servers" : "Search servers",

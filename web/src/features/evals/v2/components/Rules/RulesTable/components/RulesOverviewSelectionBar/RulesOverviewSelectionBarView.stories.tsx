@@ -7,6 +7,17 @@ const meta = preview.meta({ component: RulesOverviewSelectionBarView });
 
 const defaultArgs = {
   selectedCount: 3,
+  selection: {
+    selectAll: false,
+    onSelectAll: fn(),
+    selectedCount: 3,
+    pageSelectedCount: 3,
+    pageSize: 50,
+    pageIndex: 0,
+    totalCount: 3,
+    hasNextPage: false,
+    isApproximate: false,
+  },
   hasWriteAccess: true,
   statusChangePending: false,
   deletePending: false,
@@ -14,6 +25,7 @@ const defaultArgs = {
   onEnable: fn(),
   onDisable: fn(),
   onConfirmDelete: fn(async () => {}),
+  children: (selectionBar) => selectionBar,
 } satisfies ComponentProps<typeof RulesOverviewSelectionBarView>;
 
 export const Default = meta.story({

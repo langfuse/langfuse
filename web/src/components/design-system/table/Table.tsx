@@ -12,7 +12,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical } from "@langfuse/icons";
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps, type ReactNode, useMemo } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -75,6 +75,8 @@ export interface TableProps<TData> {
   topBorder?: boolean;
   /** `muted` paints the header row darker than the body. */
   headerTone?: "muted";
+  /** Attached above the header. Pass null when nothing is selected. */
+  children?: ReactNode;
 }
 
 // A new empty array on every loading render counts as new data, and TanStack
@@ -111,6 +113,7 @@ export function Table<TData extends object>({
   enableColumnResizing = true,
   topBorder = true,
   headerTone,
+  children,
 }: TableProps<TData>) {
   const hasPrimaryAction = Boolean(primaryAction);
   const hasActions = Boolean(actions);
@@ -167,16 +170,23 @@ export function Table<TData extends object>({
 
   const visibleColumns = table.getVisibleLeafColumns();
   const overflow = useHorizontalOverflowEnd<HTMLDivElement>();
+  const hasSelectionBar =
+    children !== null && children !== undefined && children !== false;
 
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
         ref={overflow.register}
         className={clsx(
-          "relative min-h-full w-full overflow-auto",
+          "relative min-h-full w-full overflow-auto @container has-[[data-selection-bar]]:[&_thead]:top-9!",
           topBorder && "border-t",
         )}
       >
+        {hasSelectionBar ? (
+          <div className="sticky top-0 left-0 z-20 empty:hidden">
+            <div className="w-[100cqw] empty:hidden">{children}</div>
+          </div>
+        ) : null}
         <table
           aria-label={tableName}
           data-overflow-end={overflow.isOverflowingEnd ? "" : undefined}

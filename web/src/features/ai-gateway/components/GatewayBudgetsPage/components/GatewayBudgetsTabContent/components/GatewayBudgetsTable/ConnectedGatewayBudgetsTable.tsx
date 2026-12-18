@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { ArrowUpRight } from "@langfuse/icons";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
@@ -66,6 +67,7 @@ export function ConnectedGatewayBudgetsTable({
   table,
 }: ConnectedGatewayBudgetsTableProps) {
   const { subject, defaultSubject } = GATEWAY_SPEND_TABS[tab];
+  const openRemoveDialog = useRef<(() => void) | null>(null);
   const { canManageGateway } = useGatewaySettingsAccess(organizationId);
   const organization = useQueryOrganization();
   const ingestionProjectId = useGatewayIngestionNavProjectId(organization);
@@ -144,6 +146,52 @@ export function ConnectedGatewayBudgetsTable({
               {({ openDialog }) => (
                 <>
                   <GatewayBudgetsTable
+                    selectionBar={
+                      <GatewayBudgetsSelectionBar
+                        selection={{
+                          selectAll,
+                          onSelectAll: () =>
+                            selectionStore
+                              .getState()
+                              .actions.setSelectAll(true),
+                          selectedCount: selectedRows.length,
+                          pageSelectedCount: selectedRows.length,
+                          pageSize: table.pagination.state.pageSize,
+                          pageIndex: table.pagination.state.pageIndex,
+                          totalCount,
+                          hasNextPage: false,
+                          isApproximate: false,
+                        }}
+                        isSaving={removal.isPending}
+                        editDisabledReason={editDisabledReason ?? null}
+                        removeDisabledReason={removeDisabledReason ?? null}
+                        onClear={clearSelection}
+                        onEdit={() => {
+                          const first = selectedRows[0] ?? pageRows[0];
+                          if (!first) return;
+                          openDialog({
+                            tab,
+                            target: bulkTarget,
+                            count: selectedCount,
+                            name: first.name,
+                            spendLimit: first.spendLimit,
+                            existingBudgetCount: selectAll
+                              ? null
+                              : selectedRows.filter(
+                                  (row) =>
+                                    row.spendLimit !== null && !row.isDefault,
+                                ).length,
+                            onAfterSave: clearSelection,
+                          });
+                        }}
+                        removeLabel={
+                          tab !== "groups" && defaultBudget
+                            ? "Use default budget"
+                            : "Remove budget"
+                        }
+                        onRemove={() => openRemoveDialog.current?.()}
+                      />
+                    }
                     tab={tab}
                     data={toTableData(budgets)}
                     ingestionProjectId={ingestionProjectId}
@@ -158,17 +206,6 @@ export function ConnectedGatewayBudgetsTable({
                         ? `${selectActionColumn.cellClassName} cursor-default`
                         : "cursor-default",
                       enableResizing: false,
-                    }}
-                    multiSelect={{
-                      selectAll,
-                      setSelectAll:
-                        selectionStore.getState().actions.setSelectAll,
-                      selectedRowIds: selectedRows.map((row) => row.id),
-                      setRowSelection:
-                        selectionStore.getState().actions.setRowSelection,
-                      pageSize: table.pagination.state.pageSize,
-                      pageIndex: table.pagination.state.pageIndex,
-                      totalCount,
                     }}
                     onEditBudget={(row, groupScope) => {
                       const isMemberDefault =
@@ -269,41 +306,10 @@ export function ConnectedGatewayBudgetsTable({
                       clearSelection();
                     }}
                   >
-                    {({ openDialog: openRemoveDialog }) => (
-                      <GatewayBudgetsSelectionBar
-                        selectedCount={selectedCount}
-                        isSaving={removal.isPending}
-                        editDisabledReason={editDisabledReason}
-                        removeDisabledReason={removeDisabledReason}
-                        onClear={clearSelection}
-                        onEdit={() => {
-                          const first = selectedRows[0] ?? pageRows[0];
-                          if (!first) return;
-                          openDialog({
-                            tab,
-                            target: bulkTarget,
-                            count: selectedCount,
-                            name: first.name,
-                            spendLimit: first.spendLimit,
-                            existingBudgetCount: selectAll
-                              ? null
-                              : selectedRows.filter(
-                                  (row) =>
-                                    row.spendLimit !== null && !row.isDefault,
-                                ).length,
-                            onAfterSave: clearSelection,
-                          });
-                        }}
-                        removeLabel={
-                          // Removing a key or user budget falls back to the org default while one is set;
-                          // shared group totals have no org default.
-                          tab !== "groups" && defaultBudget
-                            ? "Use default budget"
-                            : "Remove budget"
-                        }
-                        onRemove={openRemoveDialog}
-                      />
-                    )}
+                    {({ openDialog: openRemove }) => {
+                      openRemoveDialog.current = openRemove;
+                      return null;
+                    }}
                   </ConfirmationDialogController>
                 </>
               )}

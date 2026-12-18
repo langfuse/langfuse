@@ -3,6 +3,7 @@ import { useStore } from "zustand";
 
 import type { TableSelectionStore } from "@/src/components/table/table-selection-store";
 import { GatewayTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayTargetsSelectionBar/GatewayTargetsSelectionBar";
+import type { CrossPageSelection } from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
 type GatewayTargetsSelectionAction<
   TRow extends { id: string },
@@ -19,6 +20,7 @@ export type GatewayConnectedTargetsSelectionBarProps<
 > = {
   rows: readonly TRow[] | undefined;
   totalCount: number | null;
+  pagination: { pageIndex: number; pageSize: number };
   selectionStore: TableSelectionStore;
   matching: TMatching;
   isBusy: boolean;
@@ -39,6 +41,7 @@ export function GatewayConnectedTargetsSelectionBar<
 >({
   rows,
   totalCount,
+  pagination,
   selectionStore,
   matching,
   isBusy,
@@ -57,8 +60,20 @@ export function GatewayConnectedTargetsSelectionBar<
     () => (rows ?? []).filter((row) => rowSelection[row.id]),
     [rows, rowSelection],
   );
+  const pageSelectedCount = selectedRows.length;
   const selectedCount =
     selectAll && totalCount !== null ? totalCount : selectedIds.length;
+  const selectionBar: CrossPageSelection = {
+    selectAll,
+    onSelectAll: () => selectionStore.getState().actions.setSelectAll(true),
+    selectedCount: selectedIds.length,
+    pageSelectedCount,
+    pageSize: pagination.pageSize,
+    pageIndex: pagination.pageIndex,
+    totalCount,
+    hasNextPage: false,
+    isApproximate: false,
+  };
   const target: TMatching | { type: "ids"; ids: string[] } = selectAll
     ? matching
     : { type: "ids", ids: selectedIds };
@@ -76,7 +91,7 @@ export function GatewayConnectedTargetsSelectionBar<
 
   return (
     <GatewayTargetsSelectionBar
-      selectedCount={selectedCount}
+      selection={selectionBar}
       isBusy={isBusy}
       onClear={onClear}
       onSetAppliesTo={handleSetAppliesTo}

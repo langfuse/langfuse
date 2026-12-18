@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -5,7 +6,6 @@ import type { PaginationBarProps } from "@/src/components/design-system/Paginati
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import type { TableCardProps } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GatewayAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayAccessPoliciesTable/GatewayAccessPoliciesTable";
 import type { GatewayMcpAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
@@ -13,11 +13,11 @@ import type { GatewayMcpAccessPolicyRow } from "@/src/features/ai-gateway/types/
 export type GatewayMcpAccessPoliciesTableProps = {
   data: AsyncTableData<GatewayMcpAccessPolicyRow[]>;
   selectColumn: LangfuseColumnDef<GatewayMcpAccessPolicyRow>;
-  multiSelect?: TableCardProps<GatewayMcpAccessPolicyRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
   onEditPolicy: (policy: GatewayMcpAccessPolicyRow) => void;
   onDeletePolicy: (policy: GatewayMcpAccessPolicyRow) => void;
+  selectionBar?: ReactNode;
 };
 
 type ToolPatternBadge = {
