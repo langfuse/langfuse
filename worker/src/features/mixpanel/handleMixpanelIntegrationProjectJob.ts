@@ -12,6 +12,7 @@ import {
   recordIncrement,
   classifyCustomerFault,
   dispatchProjectNotification,
+  buildIntegrationSettingsUrl,
   type CustomerFaultReason,
 } from "@langfuse/shared/src/server";
 import { decrypt } from "@langfuse/shared/encryption";
@@ -277,7 +278,6 @@ async function notifyMixpanelExportFailed(
   errorMessage: string,
 ): Promise<void> {
   try {
-    const settingsPath = `/project/${projectId}/settings/integrations/mixpanel`;
     await dispatchProjectNotification({
       projectId,
       event: {
@@ -290,7 +290,7 @@ async function notifyMixpanelExportFailed(
         resourceName: "Mixpanel integration",
         message: `The Mixpanel export for project "${projectName}" has been disabled after a configuration fault. This usually means the selected Mixpanel region does not match where your Mixpanel project stores its data, or Mixpanel rejected the project token. Error from Mixpanel: "${errorMessage}" Once you have fixed it, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
         url: env.NEXTAUTH_URL
-          ? `${env.NEXTAUTH_URL}${settingsPath}`
+          ? buildIntegrationSettingsUrl({ projectId, integration: "mixpanel" })
           : undefined,
         disabled: true,
       },

@@ -40,7 +40,6 @@ const mocks = vi.hoisted(() => ({
   hasStoredTopicSummaries: vi.fn(),
   getPublishedTopicRun: vi.fn(),
   getTopicRuleMap: vi.fn(),
-  getTopicFacetVersion: vi.fn(),
   createTopicFacet: vi.fn(),
   createTopicFacetVersion: vi.fn(),
   listTopicRules: vi.fn(),
@@ -250,11 +249,14 @@ beforeEach(() => {
     summary: { model: "us.openai.gpt-5.6-luna" },
     embedding: { model: "eu.cohere.embed-v4:0", dimensions: 1024 },
   } as Awaited<ReturnType<typeof topicsServer.getTopicsModels>>);
-  mocks.getTopicFacetVersion.mockResolvedValue({
-    facetId,
-    version: facetVersion,
-    projectId,
-  });
+  mocks.listTopicFacets.mockResolvedValue([
+    {
+      id: facetId,
+      name: "Intent",
+      versions: [{ version: facetVersion }],
+      outputConfig,
+    },
+  ]);
   mocks.readTopicExecution.mockResolvedValue(execution());
   mocks.getTopicExecutionCosts.mockResolvedValue({});
   mocks.getLatestFacetSummaries.mockResolvedValue([summary]);

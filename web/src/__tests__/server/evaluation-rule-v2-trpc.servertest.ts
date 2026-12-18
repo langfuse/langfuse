@@ -7,7 +7,12 @@ import {
   type Prisma,
   type Role,
 } from "@langfuse/shared/src/db";
-import { createOrgProjectAndApiKey, redis } from "@langfuse/shared/src/server";
+import {
+  createEvent,
+  createEventsCh,
+  createOrgProjectAndApiKey,
+  redis,
+} from "@langfuse/shared/src/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
@@ -625,6 +630,157 @@ describe("evaluation rule v2 tRPC", () => {
         },
       });
     });
+  });
+
+  describe("listMatchingSessions", () => {
+    const HOUR_MS = 3_600_000;
+    const DAY_MS = 24 * HOUR_MS;
+    let sessionEvalsCaller: ReturnType<typeof callerFor>;
+
+    beforeAll(() => {
+      sessionEvalsCaller = callerFor(
+        sessionWithProjectRole("ADMIN", {}, { sessionEvals: true }),
+      );
+    });
+
+    it("selects a session only when one observation meets every condition", async () => {
+      const now = Date.now();
+      const observation = (
+        sessionId: string,
+        type: "GENERATION" | "SPAN",
+        name: string,
+        startMs: number,
+      ) => {
+        const id = randomUUID();
+        return createEvent({
+          id,
+          span_id: id,
+          trace_id: randomUUID(),
+          project_id: projectId,
+          session_id: sessionId,
+          type,
+          name,
+          start_time: startMs * 1000,
+          event_ts: startMs * 1000,
+        });
+      };
+      const splitSession = randomUUID();
+      const matchingSession = randomUUID();
+      const matchStart = now - 2 * HOUR_MS;
+      await createEventsCh([
+        observation(splitSession, "GENERATION", "chat", now - HOUR_MS),
+        observation(splitSession, "SPAN", "plan", now - HOUR_MS),
+        observation(matchingSession, "SPAN", "setup", now - 3 * HOUR_MS),
+        observation(matchingSession, "GENERATION", "plan", matchStart),
+      ]);
+      const filter: FilterState = [
+        {
+          column: "type",
+          type: "stringOptions",
+          operator: "any of",
+          value: ["GENERATION"],
+        },
+        {
+          column: "name",
+          type: "stringOptions",
+          operator: "any of",
+          value: ["plan"],
+        },
+      ];
+
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+          projectId,
+          filter,
+          fromTimestamp: new Date(now - DAY_MS),
+          toTimestamp: new Date(now),
+          limit: 10,
+        }),
+      ).resolves.toEqual([
+        { sessionId: matchingSession, timestamp: new Date(matchStart) },
+      ]);
+    });
+
+    it("rejects a window that is empty, reversed or longer than 30 days", async () => {
+      const now = Date.now();
+      const list = (fromMs: number) =>
+        sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+          projectId,
+          filter: [
+            {
+              column: "name",
+              type: "stringOptions",
+              operator: "any of",
+              value: [randomUUID()],
+            },
+          ],
+          fromTimestamp: new Date(fromMs),
+          toTimestamp: new Date(now),
+          limit: 1,
+        });
+
+      for (const fromMs of [now, now + HOUR_MS, now - 30 * DAY_MS - 1]) {
+        await expect(list(fromMs)).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+        });
+      }
+      await expect(list(now - 30 * DAY_MS)).resolves.toEqual([]);
+    });
+
+    it("rejects a filter session rules do not support", async () => {
+      const now = Date.now();
+
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+          projectId,
+          filter: [
+            {
+              column: "name",
+              type: "stringOptions",
+              operator: "none of",
+              value: ["plan"],
+            },
+          ],
+          fromTimestamp: new Date(now - HOUR_MS),
+          toTimestamp: new Date(now),
+          limit: 1,
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: 'Filter operator "none of" is not supported on session rules.',
+      });
+    });
+
+    it.each(["traces:read", "sessions:read"] as const)(
+      "rejects a caller without %s",
+      async (scope) => {
+        const session = sessionWithProjectRole(
+          "ADMIN",
+          {},
+          { sessionEvals: true },
+        );
+        const restricted = callerFor({
+          ...session,
+          policies: session.policies.map((policies) =>
+            policies.map((policy) => ({
+              ...policy,
+              actions: policy.actions.filter((action) => action !== scope),
+            })),
+          ),
+        });
+        const now = Date.now();
+
+        await expect(
+          restricted.evalsV2.rules.listMatchingSessions({
+            projectId,
+            filter: [],
+            fromTimestamp: new Date(now - HOUR_MS),
+            toTimestamp: new Date(now),
+            limit: 1,
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      },
+    );
   });
 
   it("saves the project idle time on Cloud and self-hosted, only inside the idle bounds", async () => {
