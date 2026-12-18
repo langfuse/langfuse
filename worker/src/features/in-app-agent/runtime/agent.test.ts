@@ -1171,7 +1171,7 @@ describe("createAgUiStream", () => {
     expect(JSON.stringify(context)).not.toContain("<instructions>");
   });
 
-  it("sends wrap-up as a last-step signal instead of assistant feedback", async () => {
+  it("sends wrap-up as a last-step signal with tools off, instead of assistant feedback", async () => {
     await initializeBasicTracedAgent("run-step-limit-wrap-up");
     const agentConfig = getLastAgentConfig();
     const processor = agentConfig?.inputProcessors?.find(
@@ -1184,16 +1184,18 @@ describe("createAgUiStream", () => {
     expect(readAgentInstructions(agentConfig)).not.toContain("system-reminder");
 
     const sendSignal = vi.fn();
-    await processor?.processInputStep?.({
+    const beforeLastStep = await processor?.processInputStep?.({
       stepNumber: IN_APP_AGENT_MAX_STEPS - 2,
       sendSignal,
     });
     expect(sendSignal).not.toHaveBeenCalled();
+    expect(beforeLastStep).toBeUndefined();
 
-    await processor?.processInputStep?.({
+    const lastStep = await processor?.processInputStep?.({
       stepNumber: IN_APP_AGENT_MAX_STEPS - 1,
       sendSignal,
     });
+    expect(lastStep).toEqual({ toolChoice: "none" });
     expect(sendSignal).toHaveBeenCalledWith({
       type: "reactive",
       tagName: "step_limit_wrap_up",

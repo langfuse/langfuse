@@ -232,6 +232,9 @@ class EnsureFinalResponseProcessor implements Processor {
         step: stepNumber + 1,
       },
     });
+    // The wrap-up text alone does not stop a tool call; a tool call on the
+    // final step ends the run on its result with no answer.
+    return { toolChoice: "none" as const };
   }
 }
 
