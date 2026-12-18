@@ -199,7 +199,7 @@ export async function removeBackgroundQueuedMessage(params: {
   messageId: string;
 }) {
   await getOwnedConversationOrThrow(params);
-  await removeQueuedMessage(params);
+  return removeQueuedMessage(params);
 }
 
 export type ConversationLatestRunSummary = {

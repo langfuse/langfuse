@@ -295,8 +295,8 @@ export async function removeQueuedMessage(params: {
   projectId: string;
   conversationId: string;
   messageId: string;
-}): Promise<void> {
-  await params.prisma.$transaction(async (tx) => {
+}): Promise<boolean> {
+  return params.prisma.$transaction(async (tx) => {
     await lockConversation(tx, params.projectId, params.conversationId);
 
     const pending = await getPendingQueuedMessagesInTransaction(
@@ -305,7 +305,7 @@ export async function removeQueuedMessage(params: {
       params.conversationId,
     );
     if (!pending.some((message) => message.id === params.messageId)) {
-      return;
+      return false;
     }
 
     // The removal event belongs to the newest run, like the queued event did.
@@ -318,7 +318,7 @@ export async function removeQueuedMessage(params: {
       select: { id: true },
     });
     if (!latestRun) {
-      return;
+      return false;
     }
 
     await appendConversationEventInTransaction({
@@ -328,6 +328,7 @@ export async function removeQueuedMessage(params: {
       runId: latestRun.id,
       event: buildInAppAgentQueuedMessageRemovedEvent(params.messageId),
     });
+    return true;
   });
 }
 

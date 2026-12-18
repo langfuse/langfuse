@@ -55,6 +55,7 @@ import {
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
 import { captureInAppAgentApprovalModeChanged } from "@/src/features/in-app-agent/server/approvalModeEvents";
+import { captureInAppAgentQueueEvent } from "@/src/features/in-app-agent/server/queueEvents";
 
 const CONVERSATION_LIST_LIMIT = 50;
 const MAX_IN_APP_AGENT_MESSAGE_LENGTH = 32_000;
@@ -287,12 +288,13 @@ export const inAppAgentRouter = createTRPCRouter({
         projectId: input.projectId,
         user: ctx.session.user,
       });
-      await assertInAppAgentRateLimit(
-        getInAppAgentApiAccessScope(ctx.session.user, input.projectId),
-        "in-app-agent-run",
+      const accessScope = getInAppAgentApiAccessScope(
+        ctx.session.user,
+        input.projectId,
       );
+      await assertInAppAgentRateLimit(accessScope, "in-app-agent-run");
 
-      return queueBackgroundMessage({
+      const result = await queueBackgroundMessage({
         prisma: ctx.prisma,
         projectId: input.projectId,
         conversationId: input.conversationId,
@@ -301,6 +303,14 @@ export const inAppAgentRouter = createTRPCRouter({
         context: input.context,
         isV4Enabled: ctx.session.user.v4BetaEnabled === true,
       });
+      if (result.queued) {
+        captureInAppAgentQueueEvent(
+          "in_app_agent:message_queued_server",
+          ctx.session.user.id,
+          { organizationId: accessScope.orgId, projectId: input.projectId },
+        );
+      }
+      return result;
     }),
 
   removeQueuedMessage: protectedProjectProcedureWithoutTracing
@@ -312,13 +322,26 @@ export const inAppAgentRouter = createTRPCRouter({
         user: ctx.session.user,
       });
 
-      await removeBackgroundQueuedMessage({
+      const removed = await removeBackgroundQueuedMessage({
         prisma: ctx.prisma,
         projectId: input.projectId,
         conversationId: input.conversationId,
         userId: ctx.session.user.id,
         messageId: input.messageId,
       });
+      if (removed) {
+        captureInAppAgentQueueEvent(
+          "in_app_agent:queued_message_removed_server",
+          ctx.session.user.id,
+          {
+            organizationId: getInAppAgentApiAccessScope(
+              ctx.session.user,
+              input.projectId,
+            ).orgId,
+            projectId: input.projectId,
+          },
+        );
+      }
     }),
 
   cancelRun: protectedProjectProcedureWithoutTracing
