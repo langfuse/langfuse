@@ -745,6 +745,9 @@ importers:
       '@repo/langfuse-skills':
         specifier: workspace:*
         version: link:../packages/langfuse-skills
+      '@resvg/resvg-wasm':
+        specifier: 2.6.2
+        version: 2.6.2
       '@scalar/api-reference':
         specifier: 1.66.1
         version: 1.66.1(axios@1.22.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1))(supports-color@8.1.1)(tailwindcss@4.2.2)(typescript@7.0.2)(zod@4.6.6)
@@ -970,9 +973,6 @@ importers:
       superjson:
         specifier: 2.2.2
         version: 2.2.2
-      svg-to-pdfkit:
-        specifier: 0.1.8
-        version: 0.1.8
       tailwind-merge:
         specifier: ^3.5.0
         version: 3.6.0
@@ -1085,9 +1085,6 @@ importers:
       '@types/react-grid-layout':
         specifier: ^1.3.6
         version: 1.3.6
-      '@types/svg-to-pdfkit':
-        specifier: 0.1.5
-        version: 0.1.5
       '@vitejs/plugin-react':
         specifier: ^4.7.0
         version: 4.7.0(supports-color@8.1.1)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
@@ -6006,6 +6003,10 @@ packages:
       '@codemirror/state': ^6.0.0
       '@codemirror/view': ^6.0.0
 
+  '@resvg/resvg-wasm@2.6.2':
+    resolution: {integrity: sha512-FqALmHI8D4o6lk/LRWDnhw95z5eO+eAa6ORjVg09YRR7BkcM6oPHU9uyC0gtQG5vpFLvgpeU4+zEAz2H8APHNw==}
+    engines: {node: '>= 10'}
+
   '@rolldown/pluginutils@1.0.0-beta.27':
     resolution: {integrity: sha512-+d0F4MKMCbeVUJwG96uQ4SgAznZNSq93I3V+9NHA4OpvqG8mRCpGdKmK8l/dl02h2CCDHwW2FqilnTyDcAnqjA==}
 
@@ -7059,9 +7060,6 @@ packages:
 
   '@types/statuses@2.0.5':
     resolution: {integrity: sha512-jmIUGWrAiwu3dZpxntxieC+1n/5c3mjrImkmOSQ2NC5uP6cYO4aAZDdSmRcI5C1oiTmqlZGHC+/NmJrKogbP5A==}
-
-  '@types/svg-to-pdfkit@0.1.5':
-    resolution: {integrity: sha512-CcA8PIJ7BxqgT0fBeWBXkz7cdUTvSP+32+Gp1+3iCQdKtrh/1DzmxSpx7RqJZ95wkeyvMXcw5M8iPq6Rv+S8rQ==}
 
   '@types/tough-cookie@4.0.5':
     resolution: {integrity: sha512-/Ad8+nIOV7Rl++6f1BdKxFSMgmoqEoYbHRpPcx3JEfv8VRsQe9Z4mCXeJBzxs7mbHY/XOZZuXlRNfhpVPbs6ZA==}
@@ -11885,9 +11883,6 @@ packages:
   supports-preserve-symlinks-flag@1.0.0:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
     engines: {node: '>= 0.4'}
-
-  svg-to-pdfkit@0.1.8:
-    resolution: {integrity: sha512-QItiGZBy5TstGy+q8mjQTMGRlDDOARXLxH+sgVm1n/LYeo0zFcQlcCh8m4zi8QxctrxB9Kue/lStc/RD5iLadQ==}
 
   swrv@1.2.0:
     resolution: {integrity: sha512-lH/g4UcNyj+7lzK4eRGT4C68Q4EhQ6JtM9otPRIASfhhzfLWtbZPHcMuhuba7S9YVYuxkMUGImwMyGpfbkH07A==}
@@ -17095,6 +17090,8 @@ snapshots:
       '@codemirror/state': 6.6.0
       '@codemirror/view': 6.42.0
 
+  '@resvg/resvg-wasm@2.6.2': {}
+
   '@rolldown/pluginutils@1.0.0-beta.27': {}
 
   '@rollup/plugin-commonjs@28.0.1(rollup@4.60.2)':
@@ -18334,10 +18331,6 @@ snapshots:
       '@types/node': 26.6.11
 
   '@types/statuses@2.0.5': {}
-
-  '@types/svg-to-pdfkit@0.1.5':
-    dependencies:
-      '@types/pdfkit': 0.17.7
 
   '@types/tough-cookie@4.0.5': {}
 
@@ -24311,10 +24304,6 @@ snapshots:
       has-flag: 4.0.0
 
   supports-preserve-symlinks-flag@1.0.0: {}
-
-  svg-to-pdfkit@0.1.8:
-    dependencies:
-      pdfkit: 0.21.0
 
   swrv@1.2.0(vue@3.5.43(typescript@7.0.2)):
     dependencies:
