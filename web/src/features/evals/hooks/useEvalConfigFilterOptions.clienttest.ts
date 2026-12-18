@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/src/utils/api", () => ({
   api: {
     datasets: {
-      allDatasetMeta: {
+      allNamesAndIds: {
         useQuery: () => ({ data: mocks.datasetsData }),
       },
     },

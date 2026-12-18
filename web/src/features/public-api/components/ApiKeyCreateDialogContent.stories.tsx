@@ -1,10 +1,12 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+import { type ComponentProps, useState } from "react";
 import preview from "../../../../.storybook/preview";
 import { Dialog } from "@/src/components/ui/dialog";
 import { SessionProvider } from "next-auth/react";
-import { expect, fn, spyOn, userEvent, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { FUTURE_EXPIRATION_ERROR } from "@/src/features/public-api/constants/apiKeyCreateErrors";
 import { ApiKeyCreateDialogContent } from "./ApiKeyCreateDialogContent";
 
 const sessionWithRoleSelection = {
@@ -42,6 +44,74 @@ export const Default = meta.story({
     scope: "project",
     onSubmit: fn(),
     isPending: false,
+  },
+});
+
+function ExpirationErrorStory(
+  args: ComponentProps<typeof ApiKeyCreateDialogContent>,
+) {
+  const [expirationError, setExpirationError] = useState<string | null>(
+    args.type === "form" ? (args.expirationError ?? null) : null,
+  );
+
+  if (args.type !== "form") {
+    return <ApiKeyCreateDialogContent {...args} />;
+  }
+
+  return (
+    <ApiKeyCreateDialogContent
+      {...args}
+      expirationError={expirationError}
+      onClearErrors={() => {
+        setExpirationError(null);
+        args.onClearErrors?.();
+      }}
+    />
+  );
+}
+
+export const ExpirationValidationAndServerErrors = meta.story({
+  name: "(Test) Past Custom Expiration Shows Inline Error And Clears Server Error",
+  args: {
+    type: "form",
+    scope: "project",
+    onSubmit: fn(),
+    onClearErrors: fn(),
+    expirationError: FUTURE_EXPIRATION_ERROR,
+    isPending: false,
+  },
+  render: (args) => <ExpirationErrorStory {...args} />,
+  play: async ({ args, canvasElement }) => {
+    if (args.type !== "form") return;
+    const screen = within(canvasElement.ownerDocument.body);
+
+    await waitFor(async () => {
+      await expect(screen.getByText(FUTURE_EXPIRATION_ERROR)).toBeVisible();
+    });
+
+    await userEvent.type(screen.getByLabelText("Name"), "CI key");
+    await expect(args.onClearErrors).toHaveBeenCalled();
+    await expect(
+      screen.queryByText(FUTURE_EXPIRATION_ERROR),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Expiration" }));
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Custom date…", hidden: true }),
+    );
+
+    const dateInput = screen.getByLabelText("Custom expiration date");
+    await userEvent.clear(dateInput);
+    await userEvent.type(dateInput, "2020-01-01");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Create API key" }),
+    );
+
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+    await waitFor(async () => {
+      await expect(screen.getByText(FUTURE_EXPIRATION_ERROR)).toBeVisible();
+    });
   },
 });
 
