@@ -703,7 +703,11 @@ const GENERIC_USAGE: [UsageRule; 9] = [
     ),
     (
         "output_reasoning_tokens",
-        &["reasoning.output_tokens", "completion_details.reasoning"],
+        &[
+            "reasoning.output_tokens",
+            "reasoning_tokens",
+            "completion_details.reasoning",
+        ],
     ),
     ("output_audio_tokens", &["completion_details.audio"]),
 ];
@@ -802,6 +806,50 @@ mod tests {
         assert_eq!(usage.get("input"), Some(&json!(7)));
         assert_eq!(usage.get("output"), Some(&json!(6)));
         assert_eq!(usage.get("__proto__"), None);
+    }
+
+    #[test]
+    fn generic_usage_subtracts_reasoning_tokens_and_distinguishes_zero_from_absent() {
+        let with_reasoning = json!({
+            "gen_ai.usage.input_tokens": 120,
+            "gen_ai.usage.output_tokens": 900,
+            "gen_ai.usage.reasoning_tokens": 640,
+        });
+        let usage = extract_usage_details(
+            with_reasoning.as_object().unwrap(),
+            "opentelemetry.instrumentation.openai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(usage.get("input"), Some(&json!(120)));
+        assert_eq!(usage.get("output"), Some(&json!(260)));
+        assert_eq!(usage.get("output_reasoning_tokens"), Some(&json!(640)));
+        assert_eq!(usage.get("reasoning_tokens"), None);
+
+        let with_zero = json!({
+            "gen_ai.usage.input_tokens": 120,
+            "gen_ai.usage.output_tokens": 900,
+            "gen_ai.usage.reasoning_tokens": 0,
+        });
+        let zero_usage = extract_usage_details(
+            with_zero.as_object().unwrap(),
+            "opentelemetry.instrumentation.openai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(zero_usage.get("output"), Some(&json!(900)));
+        assert_eq!(zero_usage.get("output_reasoning_tokens"), Some(&json!(0)));
+        assert_eq!(zero_usage.get("reasoning_tokens"), None);
+
+        let without_reasoning = json!({
+            "gen_ai.usage.input_tokens": 120,
+            "gen_ai.usage.output_tokens": 900,
+        });
+        let absent_usage = extract_usage_details(
+            without_reasoning.as_object().unwrap(),
+            "opentelemetry.instrumentation.openai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(absent_usage.get("output"), Some(&json!(900)));
+        assert_eq!(absent_usage.get("output_reasoning_tokens"), None);
     }
 
     #[test]

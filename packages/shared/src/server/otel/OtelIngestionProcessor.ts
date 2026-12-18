@@ -3591,6 +3591,7 @@ export class OtelIngestionProcessor {
     // and are therefore subtracted from output below to avoid double counting.
     const outputReasoningTokens =
       rawUsageDetails["reasoning.output_tokens"] ??
+      rawUsageDetails["reasoning_tokens"] ??
       rawUsageDetails["completion_details.reasoning"];
     const outputAudioTokens = rawUsageDetails["completion_details.audio"];
 
@@ -3624,6 +3625,7 @@ export class OtelIngestionProcessor {
             "cache_creation.5m_input_tokens",
             "cache_creation.1h_input_tokens",
             "reasoning.output_tokens",
+            "reasoning_tokens",
             "completion_details.reasoning",
             "completion_details.audio",
           ].includes(key)

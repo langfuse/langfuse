@@ -8964,6 +8964,135 @@ describe("OTel Resource Span Mapping", () => {
       expect(usageDetails["reasoning.output_tokens"]).toBeUndefined();
     });
 
+    it("should subtract gen_ai.usage.reasoning_tokens from inclusive output tokens and distinguish zero from absent", async () => {
+      // OpenLLMetry (OpenAI and Gemini instrumentations) emits inclusive
+      // gen_ai.usage.output_tokens alongside gen_ai.usage.reasoning_tokens.
+      // Subtracting reasoning_tokens into output_reasoning_tokens prevents
+      // double counting and double billing while preserving 0 vs absent.
+      const makeSpan = (
+        traceId: string,
+        spanId: string,
+        reasoningTokens?: number,
+      ) => ({
+        resource: {
+          attributes: [
+            {
+              key: "service.name",
+              value: { stringValue: "test-service" },
+            },
+          ],
+        },
+        scopeSpans: [
+          {
+            scope: {
+              name: "opentelemetry.instrumentation.openai",
+              version: "0.63.1",
+            },
+            spans: [
+              {
+                traceId: Buffer.from(traceId, "hex"),
+                spanId: Buffer.from(spanId, "hex"),
+                name: "openai.chat",
+                kind: 3,
+                startTimeUnixNano: {
+                  low: 1000000,
+                  high: 406528574,
+                  unsigned: true,
+                },
+                endTimeUnixNano: {
+                  low: 2000000,
+                  high: 406528574,
+                  unsigned: true,
+                },
+                attributes: [
+                  {
+                    key: "gen_ai.provider.name",
+                    value: { stringValue: "openai" },
+                  },
+                  {
+                    key: "gen_ai.request.model",
+                    value: { stringValue: "gpt-5" },
+                  },
+                  {
+                    key: "gen_ai.usage.input_tokens",
+                    value: { intValue: { low: 120, high: 0, unsigned: false } },
+                  },
+                  {
+                    key: "gen_ai.usage.output_tokens",
+                    value: { intValue: { low: 900, high: 0, unsigned: false } },
+                  },
+                  ...(reasoningTokens !== undefined
+                    ? [
+                        {
+                          key: "gen_ai.usage.reasoning_tokens",
+                          value: {
+                            intValue: {
+                              low: reasoningTokens,
+                              high: 0,
+                              unsigned: false,
+                            },
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+                status: {},
+              },
+            ],
+          },
+        ],
+      });
+
+      const extractUsage = async (
+        traceId: string,
+        spanId: string,
+        reasoningTokens?: number,
+      ) => {
+        const events = await convertOtelSpanToIngestionEvent(
+          makeSpan(traceId, spanId, reasoningTokens),
+          new Set(),
+        );
+        const observationEvent = events.find(
+          (e) => e.type === "generation-create" || e.type === "span-create",
+        );
+        expect(observationEvent).toBeDefined();
+        return observationEvent?.body.usageDetails as Record<string, number>;
+      };
+
+      const withReasoning = await extractUsage(
+        "abcdef1234567890abcdef1234567898",
+        "1234567890abcde7",
+        640,
+      );
+      expect(withReasoning.input).toBe(120);
+      expect(withReasoning.output).toBe(260);
+      expect(withReasoning.output_reasoning_tokens).toBe(640);
+      expect(withReasoning["reasoning_tokens"]).toBeUndefined();
+      const outputSum = Object.entries(withReasoning)
+        .filter(([key]) => key.startsWith("output"))
+        .reduce((acc, [, value]) => acc + value, 0);
+      expect(outputSum).toBe(900);
+
+      const withZeroReasoning = await extractUsage(
+        "abcdef1234567890abcdef1234567899",
+        "1234567890abcde8",
+        0,
+      );
+      expect(withZeroReasoning.input).toBe(120);
+      expect(withZeroReasoning.output).toBe(900);
+      expect(withZeroReasoning.output_reasoning_tokens).toBe(0);
+      expect(withZeroReasoning["reasoning_tokens"]).toBeUndefined();
+
+      const withoutReasoning = await extractUsage(
+        "abcdef1234567890abcdef123456789a",
+        "1234567890abcde9",
+      );
+      expect(withoutReasoning.input).toBe(120);
+      expect(withoutReasoning.output).toBe(900);
+      expect(withoutReasoning.output_reasoning_tokens).toBeUndefined();
+      expect(withoutReasoning["reasoning_tokens"]).toBeUndefined();
+    });
+
     it("should clamp output at 0 when reasoning details exceed the emitted output count", async () => {
       // Reasoning > output must floor output at 0 (negatives are dropped downstream); breaks the output-sum invariant by design.
       const traceId = "abcdef1234567890abcdef1234567896";
