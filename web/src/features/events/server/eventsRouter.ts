@@ -14,7 +14,6 @@ import {
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
-import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
@@ -23,7 +22,6 @@ import {
   protectedGetSessionProcedure,
 } from "@/src/server/api/trpc";
 import {
-  EvalTargetObject,
   InvalidRequestError,
   agentScopeSchema,
   isoDateTime,
@@ -35,7 +33,6 @@ import {
   singleFilterList,
   sessionTraceFilterSchema,
   timeFilter,
-  validateEvaluatorFiltersForTarget,
 } from "@langfuse/shared";
 import {
   toDomainArrayWithStringifiedMetadata,
@@ -70,7 +67,6 @@ import {
   applyCommentFilters,
   isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
-  getSessionSamplesFromEvents,
 } from "@langfuse/shared/src/server";
 
 import { type AgentGraphDataResponse } from "@/src/features/trace-graph-view/types";
@@ -161,14 +157,6 @@ const BatchIOInput = zodSchema.object({
 });
 const SessionBatchIOInput = BatchIOInput.omit({ traceId: true }).extend({
   sessionId: zodSchema.string().min(1),
-});
-
-const SessionSamplesInput = zodSchema.object({
-  projectId: zodSchema.string(),
-  filter: singleFilterList,
-  fromTimestamp: zodSchema.date(),
-  toTimestamp: zodSchema.date(),
-  limit: zodSchema.number().int().min(1).max(100),
 });
 
 type BatchIOInput = z.infer<typeof BatchIOInput>;
@@ -694,38 +682,6 @@ export const eventsRouter = createTRPCRouter({
           };
         },
       );
-    },
-  ),
-  /**
-   * Sessions with an observation in the time frame that meets every condition
-   * of a session rule's filter, as when the rule runs, for the evaluator test
-   * panel. Ordered by each session's latest matching observation.
-   */
-  sessionSamples: auditedQuery(
-    protectedProjectProcedure.input(SessionSamplesInput),
-    { resourceType: "session", action: "list" },
-    async ({ input, ctx, audit }) => {
-      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
-      const validation = validateEvaluatorFiltersForTarget({
-        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
-        filter: input.filter,
-      });
-      if (!validation.isValid) {
-        throw new InvalidRequestError(
-          validation.issues.map(({ message }) => message).join(" "),
-        );
-      }
-
-      const samples = await getSessionSamplesFromEvents({
-        projectId: ctx.session.projectId,
-        filter: validation.validatedFilters,
-        from: input.fromTimestamp,
-        to: input.toTimestamp,
-        limit: input.limit,
-      });
-      audit.refs(samples.map(({ sessionId }) => ref("session", sessionId)));
-      audit.count(samples.length);
-      return samples;
     },
   ),
   /**

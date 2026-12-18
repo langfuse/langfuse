@@ -27,6 +27,7 @@ import {
   getClientInitiatedNonStreamingLlmTimeoutMs,
   invalidateProjectEvalConfigCaches,
   logger,
+  getSessionIdsFromEvents,
   getTotalCostByRule,
 } from "@langfuse/shared/src/server";
 import capitalize from "lodash/capitalize";
@@ -35,6 +36,7 @@ import type {
   CreateOrAttachFromEvaluatorFiltersInput,
   CreateRuleInput,
   CreateTranscriptRuleInput,
+  ListMatchingSessionsInput,
   RuleAssignmentInput,
   RuleFilterTarget,
   RuleSelectionInput,
@@ -197,6 +199,23 @@ export class RuleService {
       projectId,
       evaluatorId,
       visibility: this.visibility,
+    });
+  }
+
+  /** Sessions a session rule's filter selects in the window, latest match first. */
+  listMatchingSessions(
+    projectId: string,
+    input: Omit<ListMatchingSessionsInput, "projectId">,
+  ) {
+    return getSessionIdsFromEvents({
+      projectId,
+      filter: this.validateRuleFilters(
+        EvalTargetObject.SESSION_TRANSCRIPT,
+        input.filter,
+      ),
+      from: input.fromTimestamp,
+      to: input.toTimestamp,
+      limit: input.limit,
     });
   }
 

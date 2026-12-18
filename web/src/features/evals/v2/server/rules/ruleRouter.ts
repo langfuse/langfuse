@@ -10,6 +10,10 @@ import {
 import { EvalTargetObject } from "@langfuse/shared";
 import { z } from "zod";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import {
+  auditedQuery,
+  ref,
+} from "@/src/features/audit-logs/server/auditedQuery";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
@@ -29,6 +33,7 @@ import {
   CreateTraceTranscriptRuleSchema,
   EvaluatorRulesSchema,
   ExperimentDatasetRulesSchema,
+  ListMatchingSessionsSchema,
   ListRulesSchema,
   RuleAssignmentIdSchema,
   RuleAssignmentSchema,
@@ -185,6 +190,31 @@ export const ruleRouter = createTRPCRouter({
         input.datasetId,
       );
     }),
+
+  /**
+   * Sessions with an observation in the window that meets every condition of
+   * a session rule's filter on its own, as when the rule runs, for testing an
+   * evaluator on one. Ordered by each session's latest matching observation.
+   */
+  listMatchingSessions: auditedQuery(
+    protectedProjectProcedure.input(ListMatchingSessionsSchema),
+    { resourceType: "session", action: "list" },
+    async ({ input, ctx, audit }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "evaluationRule:read",
+      });
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      const sessions = await serviceForContext(ctx).listMatchingSessions(
+        ctx.session.projectId,
+        input,
+      );
+      audit.refs(sessions.map(({ sessionId }) => ref("session", sessionId)));
+      audit.count(sessions.length);
+      return sessions;
+    },
+  ),
 
   suggestName: protectedProjectProcedure
     .input(SuggestRuleNameSchema)
