@@ -42,6 +42,7 @@ impl McpObservationLevel {
 pub(crate) struct McpCallFacts {
     pub(crate) server_id: String,
     pub(crate) server_name: String,
+    pub(crate) is_virtual: bool,
     pub(crate) method: String,
     pub(crate) target_name: Option<String>,
     pub(crate) observation_kind: McpObservationKind,
@@ -240,6 +241,9 @@ fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String
         "langfuse.gateway.mcp.server.name".into(),
         json!(facts.server_name),
     );
+    if facts.is_virtual {
+        metadata.insert("langfuse.gateway.mcp.server.virtual".into(), json!("true"));
+    }
     metadata.insert("langfuse.gateway.mcp.method".into(), json!(facts.method));
     if let Some(target_name) = &facts.target_name {
         metadata.insert("langfuse.gateway.mcp.target".into(), json!(target_name));

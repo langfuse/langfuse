@@ -41,6 +41,7 @@ import {
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
   AI_GATEWAY_MCP_SERVER_METADATA_PREFIX,
+  AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../features/ai-gateway/constants";
 import type { StartTimeBounds } from "./events-row-selection";
@@ -4739,9 +4740,10 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
     | typeof AI_GATEWAY_MCP_SERVER_METADATA_PREFIX;
   anyKey:
     | typeof AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY
-    | typeof AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY;
+    | typeof AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY
+    | typeof AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY;
+  excludeKey?: typeof AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY;
   entityIds?: string[];
-  excludeEntityIds?: string[];
   groupByEntity?: boolean;
 }): Promise<{ timeDimension: string; entityId?: string; count: number }[]> => {
   if (params.entityIds !== undefined && params.entityIds.length === 0) {
@@ -4800,10 +4802,7 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
   }
 
   const entityKeys = params.entityIds?.map((id) => `${params.prefix}${id}`);
-  const excludeKeys =
-    !entityKeys && params.excludeEntityIds && params.excludeEntityIds.length > 0
-      ? params.excludeEntityIds.map((id) => `${params.prefix}${id}`)
-      : undefined;
+  const excludeKey = !entityKeys ? params.excludeKey : undefined;
 
   const builder = getClickhouseKysely()
     .selectFrom("events as e")
@@ -4822,14 +4821,9 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
           )
         : has(eb.ref("e.metadata_names"), literal(params.anyKey)),
     )
-    .$if(excludeKeys !== undefined, (qb) =>
+    .$if(excludeKey !== undefined, (qb) =>
       qb.where((eb) =>
-        eb.not(
-          hasAny(
-            eb.ref("e.metadata_names"),
-            typedValue<string[]>(excludeKeys!, "Array(String)"),
-          ),
-        ),
+        eb.not(has(eb.ref("e.metadata_names"), literal(excludeKey!))),
       ),
     )
     .groupBy(aliasRef("time_dimension"))
@@ -4892,7 +4886,7 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
   toTimestamp: Date;
   granularity: GatewayGuardrailTimeBucket;
   serverIds?: string[];
-  excludeServerIds?: string[];
+  serverType?: "REMOTE" | "VIRTUAL";
   groupByServer?: boolean;
 }): Promise<{ timeDimension: string; serverId?: string; count: number }[]> => {
   const rows = await getGatewayMetadataKeyTimeSeriesFromEvents({
@@ -4901,9 +4895,15 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
     toTimestamp: params.toTimestamp,
     granularity: params.granularity,
     prefix: AI_GATEWAY_MCP_SERVER_METADATA_PREFIX,
-    anyKey: AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
+    anyKey:
+      params.serverType === "VIRTUAL"
+        ? AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY
+        : AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
+    excludeKey:
+      params.serverType === "REMOTE"
+        ? AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY
+        : undefined,
     entityIds: params.serverIds,
-    excludeEntityIds: params.excludeServerIds,
     groupByEntity: params.groupByServer,
   });
 
