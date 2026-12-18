@@ -231,7 +231,7 @@ describe("publishAiFeatureTraceViaOtelIngestion", () => {
       projectId: "project-1",
       eventInputs: eventInputs.map((eventInput) => ({
         ...eventInput,
-        agentName: "Langfuse Halo",
+        agentName: "halo",
       })),
     });
 
@@ -240,7 +240,7 @@ describe("publishAiFeatureTraceViaOtelIngestion", () => {
     for (const event of events) {
       const { names, values } = flattenJsonToPathArrays(event.metadata);
       expect(values[names.indexOf("attributes.gen_ai.agent.name")]).toBe(
-        "Langfuse Halo",
+        "halo",
       );
     }
   });
