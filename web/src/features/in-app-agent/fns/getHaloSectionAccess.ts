@@ -2,6 +2,27 @@ import type { Session } from "next-auth";
 import type { Entitlement } from "@langfuse/shared";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
+function getDefaultHaloPathname(params: {
+  canViewChat: boolean;
+  canViewReports: boolean;
+  canViewAutomations: boolean;
+}):
+  | "/project/[projectId]/halo"
+  | "/project/[projectId]/reports"
+  | "/project/[projectId]/halo/automations"
+  | null {
+  if (params.canViewChat) {
+    return "/project/[projectId]/halo";
+  }
+  if (params.canViewReports) {
+    return "/project/[projectId]/reports";
+  }
+  if (params.canViewAutomations) {
+    return "/project/[projectId]/halo/automations";
+  }
+  return null;
+}
+
 export function getHaloSectionAccess(params: {
   session: Session | null;
   projectId: string | undefined;
@@ -36,6 +57,7 @@ export function getHaloSectionAccess(params: {
   const canViewAutomations =
     projectId !== undefined &&
     internalFeaturesEnabled &&
+    session?.user?.featureFlags?.haloAutomations === true &&
     inAppAgentEnabled &&
     hasProjectAccess({
       session,
@@ -48,5 +70,10 @@ export function getHaloSectionAccess(params: {
     canViewReports,
     canViewAutomations,
     canViewHaloSection: canViewReports || canViewAutomations,
+    defaultPathname: getDefaultHaloPathname({
+      canViewChat,
+      canViewReports,
+      canViewAutomations,
+    }),
   };
 }
