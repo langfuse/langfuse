@@ -535,7 +535,7 @@ export async function executeInAppAgentRun(
       });
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
-    const turnTail: TurnTail = {
+    let turnTail: TurnTail = {
       afterToolResult: false,
       reasoning: false,
       visibleText: false,
@@ -598,7 +598,7 @@ export async function executeInAppAgentRun(
           }
 
           pendingPersistedEvents.push(persistedEvent);
-          trackTurnTail(turnTail, persistedEvent);
+          turnTail = nextTurnTail(turnTail, persistedEvent);
 
           if (persistedEvent.type === "TOOL_CALL_START") {
             const toolCallId =
@@ -887,25 +887,23 @@ type TurnTail = {
   visibleText: boolean;
 };
 
-function trackTurnTail(tail: TurnTail, event: AgUiEvent): void {
+function nextTurnTail(tail: TurnTail, event: AgUiEvent): TurnTail {
   switch (event.type) {
     case EventType.TOOL_CALL_RESULT:
-      tail.afterToolResult = true;
-      tail.reasoning = false;
-      tail.visibleText = false;
-      return;
+      return { afterToolResult: true, reasoning: false, visibleText: false };
     case EventType.TEXT_MESSAGE_CHUNK:
     case EventType.TEXT_MESSAGE_CONTENT:
-      if (typeof event.delta === "string" && event.delta.trim()) {
-        tail.visibleText = true;
-      }
-      return;
+      return typeof event.delta === "string" && event.delta.trim()
+        ? { ...tail, visibleText: true }
+        : tail;
     case EventType.REASONING_START:
     case EventType.REASONING_MESSAGE_START:
     case EventType.REASONING_MESSAGE_CHUNK:
     case EventType.REASONING_MESSAGE_CONTENT:
-      tail.reasoning = true;
-      return;
+      return { ...tail, reasoning: true };
+    default:
+      // A tool call alone does not end the tail: only its result does.
+      return tail;
   }
 }
 
