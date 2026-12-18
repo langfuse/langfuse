@@ -2,7 +2,7 @@
 import {
   findUnreadableVariables,
   isTranscriptTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import isEqual from "lodash/isEqual";
@@ -11,8 +11,8 @@ import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evalua
 import type { VariableFieldState } from "@/src/features/evals/v2/types/variableMapping";
 
 /** A trace variable's default binding: the first thread's messages. */
-export const TRACE_TRANSCRIPT_DEFAULT_FIELD: VariableFieldState = {
-  selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+export const TRANSCRIPT_DEFAULT_FIELD: VariableFieldState = {
+  selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
   jsonSelector: "$[0].messages",
 };
 
@@ -22,10 +22,10 @@ export const TRACE_TRANSCRIPT_DEFAULT_FIELD: VariableFieldState = {
  */
 function transcriptMapping(mapping: ObservationVariableMapping[]) {
   return mapping.map((entry) =>
-    entry.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
+    entry.selectedColumnId === TRANSCRIPT_EVAL_COLUMN
       ? {
           templateVariable: entry.templateVariable,
-          selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+          selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
           jsonSelector: entry.jsonSelector ?? null,
         }
       : {
@@ -45,9 +45,9 @@ export function variableFieldsForTarget(
   return Object.fromEntries(
     Object.entries(variableFields).map(([variable, field]) => [
       variable,
-      field.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
+      field.selectedColumnId === TRANSCRIPT_EVAL_COLUMN
         ? field
-        : TRACE_TRANSCRIPT_DEFAULT_FIELD,
+        : TRANSCRIPT_DEFAULT_FIELD,
     ]),
   );
 }

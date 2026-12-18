@@ -2,9 +2,9 @@ import {
   EvalTargetObject,
   EvalTemplateTypeEnum,
   experimentTargetEvalVariableColumns,
-  isTraceTranscriptEvalType,
+  isTranscriptEvalType,
   isTranscriptTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   type FilterState,
   type ModelConfig,
   type EvalTemplateSourceCodeLanguage,
@@ -18,7 +18,7 @@ import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/va
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 import { DEFAULT_OBSERVATION_FILTER_WHEN_REMAPPING } from "@/src/features/evals/utils/evaluator-constants";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
-import { TRACE_TRANSCRIPT_DEFAULT_FIELD } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
+import { TRANSCRIPT_DEFAULT_FIELD } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import type { SessionSample } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
 import type {
@@ -45,13 +45,13 @@ const DEFAULT_PROMPT = `Evaluate the quality of the response.
 Input: {{input}}
 Response: {{output}}`;
 
-const DEFAULT_TRACE_PROMPT = `Evaluate the quality of the conversation.
+const DEFAULT_TRANSCRIPT_PROMPT = `Evaluate the quality of the conversation.
 
 Messages: {{messages}}`;
 
 const DEFAULT_STATE_KEYS = ["input", "output"];
 
-const DEFAULT_TRACE_STATE_KEYS = ["messages"];
+const DEFAULT_TRANSCRIPT_STATE_KEYS = ["messages"];
 
 function buildInitialStateKeys(
   definition: NormalizedEvaluatorDefinition | null | undefined,
@@ -59,7 +59,7 @@ function buildInitialStateKeys(
 ): string[] {
   if (definition?.type === "DECISION_MODEL") return definition.vars;
   return isTranscriptTargetObject(targetObject)
-    ? DEFAULT_TRACE_STATE_KEYS
+    ? DEFAULT_TRANSCRIPT_STATE_KEYS
     : DEFAULT_STATE_KEYS;
 }
 
@@ -227,13 +227,13 @@ function starterPromptForTarget(
     message?.role === "user" &&
     rest.length === 0 &&
     (message.content === DEFAULT_PROMPT ||
-      message.content === DEFAULT_TRACE_PROMPT);
+      message.content === DEFAULT_TRANSCRIPT_PROMPT);
   if (!isUneditedStarter) return state.promptMessages;
   return [
     {
       ...message,
       content: isTranscriptTargetObject(targetObject)
-        ? DEFAULT_TRACE_PROMPT
+        ? DEFAULT_TRANSCRIPT_PROMPT
         : DEFAULT_PROMPT,
     },
   ];
@@ -265,13 +265,13 @@ function starterStateKeysForTarget(
   const isUntouchedStarter =
     state.initialDefinition?.type !== EvalTemplateTypeEnum.DECISION_MODEL &&
     (isEqual(state.stateKeys, DEFAULT_STATE_KEYS) ||
-      isEqual(state.stateKeys, DEFAULT_TRACE_STATE_KEYS)) &&
+      isEqual(state.stateKeys, DEFAULT_TRANSCRIPT_STATE_KEYS)) &&
     !state.questions.some((question) =>
       referencesStateKey(question, state.stateKeys),
     );
   if (!isUntouchedStarter) return state.stateKeys;
   return isTranscriptTargetObject(targetObject)
-    ? DEFAULT_TRACE_STATE_KEYS
+    ? DEFAULT_TRANSCRIPT_STATE_KEYS
     : DEFAULT_STATE_KEYS;
 }
 
@@ -303,9 +303,9 @@ const targetChange = (
             const initialField = initialTraceFields[variable];
             return [
               variable,
-              initialField?.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
+              initialField?.selectedColumnId === TRANSCRIPT_EVAL_COLUMN
                 ? initialField
-                : TRACE_TRANSCRIPT_DEFAULT_FIELD,
+                : TRANSCRIPT_DEFAULT_FIELD,
             ];
           }),
         )
@@ -367,7 +367,7 @@ export function createEvaluatorSetupStore({
   const initialQuestions = buildInitialQuestions(initialDefinition);
   const targetObject =
     initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT &&
-    isTraceTranscriptEvalType(type)
+    isTranscriptEvalType(type)
       ? EvalTargetObject.TRACE_TRANSCRIPT
       : EvalTargetObject.EVENT;
   const initialSourceCode =
@@ -435,7 +435,7 @@ export function createEvaluatorSetupStore({
           const target = (() => {
             if (!isTranscriptTargetObject(state.targetObject)) return {};
             // Types that cannot run on a transcript test on observations.
-            if (!isTraceTranscriptEvalType(type)) {
+            if (!isTranscriptEvalType(type)) {
               return targetChange(state, EvalTargetObject.EVENT);
             }
             // On a transcript the mappings follow the type's variables.

@@ -6,7 +6,7 @@ import { DecisionModelStateEditor } from "@/src/features/evals/v2/components/Eva
 import { VariableMapping } from "@/src/features/evals/v2/components/VariableMapping/VariableMapping";
 import {
   EvalVariableSourceColumnsProvider,
-  TRACE_TRANSCRIPT_SOURCE_COLUMNS,
+  TRANSCRIPT_SOURCE_COLUMNS,
   useEvalVariableSourceColumns,
 } from "@/src/features/evals/v2/contexts/EvalVariableSourceColumnsProvider";
 import { previewOpenAIDecisionQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
@@ -101,14 +101,14 @@ export function VariableMappingEditorContainer({
         sourceUnavailableMessage: traceSample.unavailableReason
           ? TRACE_UNAVAILABLE_MESSAGES[traceSample.unavailableReason]
           : TRACE_SOURCE_UNAVAILABLE_MESSAGE,
-        sourceColumns: TRACE_TRANSCRIPT_SOURCE_COLUMNS,
+        sourceColumns: TRANSCRIPT_SOURCE_COLUMNS,
       };
     }
     if (state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
       return {
         displayedSample: null,
         sourceUnavailableMessage: SESSION_SOURCE_UNAVAILABLE_MESSAGE,
-        sourceColumns: TRACE_TRANSCRIPT_SOURCE_COLUMNS,
+        sourceColumns: TRANSCRIPT_SOURCE_COLUMNS,
       };
     }
     return {

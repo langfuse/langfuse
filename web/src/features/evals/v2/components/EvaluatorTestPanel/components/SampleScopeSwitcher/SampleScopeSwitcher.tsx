@@ -1,4 +1,4 @@
-import { EvalTargetObject, isTraceTranscriptEvalType } from "@langfuse/shared";
+import { EvalTargetObject, isTranscriptEvalType } from "@langfuse/shared";
 
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -15,7 +15,7 @@ export function SampleScopeSwitcher({
 }) {
   const targetObject = useEvaluatorSetupStore((state) => state.targetObject);
   const traceAvailable = useEvaluatorSetupStore((state) =>
-    isTraceTranscriptEvalType(state.type),
+    isTranscriptEvalType(state.type),
   );
   const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
 
