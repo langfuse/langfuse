@@ -27,11 +27,13 @@ import {
   type StageAuditLogEventInput,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
-import { type AuthorizationContext } from "@/src/features/auth/policy/types";
+import {
+  type AuthorizationContext,
+  type PrincipalOrganization,
+} from "@/src/features/auth/policy/types";
 import { type PrismaContext } from "@/src/features/context/withPrisma";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
 import { rolesFor } from "@/src/features/rbac/authorize";
-import { type Policy } from "@/src/features/rbac/types";
 
 /** adminApiKeyId names the instance admin key in audit records */
 const adminApiKeyId = "ADMIN_API_KEY";
@@ -102,6 +104,7 @@ export type AuditLogActor =
       orgRole?: Role;
       projectId?: string;
       projectRole?: Role;
+      access?: UserAccess;
     }
   | {
       session: UserSession & { orgId: string; projectId?: string };
@@ -110,19 +113,9 @@ export type AuditLogActor =
       apiKeyId: string;
       orgId: string;
       projectId?: string;
-    }
-  | PrincipalActor;
+    };
 
-/** AuditLogParams is an audited change in one org, and optionally one of its projects */
-export type AuditLogParams = AuditedChange & {
-  orgId: string;
-  projectId?: string;
-};
-
-export type AuditLog = AuditedChange & AuditLogActor;
-
-/** AuditedChange is what an audit record says happened to a resource */
-type AuditedChange = {
+export type AuditLog = {
   resourceType: AuditableResource;
   resourceId: string;
   action: string;
@@ -132,7 +125,13 @@ type AuditedChange = {
   // Only the staged ClickHouse event stores it; the Postgres row has no column
   // for it.
   request?: AuditRequestContext;
-};
+} & AuditLogActor;
+
+/** AuditLogParams is an audited change in one org, and optionally one of its projects */
+export type AuditLogParams = Pick<
+  AuditLog,
+  "resourceType" | "resourceId" | "action" | "before" | "after" | "request"
+> & { orgId: string; projectId?: string };
 
 const STAGED_RECORD_SELECT = {
   id: true,
@@ -177,107 +176,9 @@ function logAuditEvent(
   );
 }
 
-/** auditLog records a change as the caller ctx authorizes, or as the actor the log names */
+/** auditLog records a change as the actor the log names, or as the caller ctx authorizes */
 export async function auditLog(...args: AuditLogArgs) {
-  if (isContextArgs(args)) {
-    const [ctx, params, prisma] = args;
-    return writeAuditLog(
-      { ...params, ...toAuditLogActor(ctx, params) },
-      ctx.prisma ?? prisma,
-    );
-  }
-  const [log, prisma] = args;
-  return writeAuditLog(log, prisma);
-}
-
-/** isContextArgs reports whether auditLog was called with an authorization context */
-function isContextArgs(args: AuditLogArgs): args is ContextAuditLogArgs {
-  return "principal" in args[0];
-}
-
-/** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
-function toAuditLogActor(
-  ctx: AuthorizationContext,
-  { orgId, projectId }: Pick<AuditLogParams, "orgId" | "projectId">,
-): PrincipalActor {
-  const { principal } = ctx;
-  switch (principal.kind) {
-    case "user":
-      return {
-        kind: principal.kind,
-        userId: principal.user.id,
-        orgId,
-        projectId,
-        supportAccess: hasSupportAccess(principal.organizations, orgId),
-        roleIds: roleIdsFor(ctx, orgId, projectId),
-      };
-    case "ephemeral":
-      return {
-        kind: principal.kind,
-        userId: principal.userId,
-        orgId,
-        projectId,
-        supportAccess: hasSupportAccess(principal.organizations, orgId),
-        roleIds: roleIdsFor(ctx, orgId, projectId),
-      };
-    case "apiKey":
-      return {
-        kind: principal.kind,
-        apiKeyId: principal.apiKeyId,
-        orgId,
-        projectId,
-        roleIds: roleIdsFor(ctx, orgId, projectId),
-      };
-    case "admin":
-      return {
-        kind: principal.kind,
-        apiKeyId: adminApiKeyId,
-        orgId,
-        projectId,
-      };
-    default: {
-      const exhaustiveCheck: never = principal;
-      throw new Error(`unknown principal: ${String(exhaustiveCheck)}`);
-    }
-  }
-}
-
-/** hasSupportAccess reports whether orgId is reached through a support access grant */
-function hasSupportAccess(
-  organizations: { orgId: string; supportAccess: boolean }[],
-  orgId: string,
-): boolean {
-  return organizations.some((org) => org.orgId === orgId && org.supportAccess);
-}
-
-/** roleIdsFor lists, per policy set of ctx, the roles that govern orgId or projectId */
-function roleIdsFor(
-  { policies }: AuthorizationContext,
-  orgId: string,
-  projectId: string | undefined,
-): RoleIds {
-  const tenant = OrganizationId(orgId);
-  const resources = scopeResources(tenant, projectId);
-  return policies.map((set) => [
-    ...new Set(
-      resources.flatMap((resource) =>
-        rolesFor({ policies: [set] }, tenant, resource),
-      ),
-    ),
-  ]);
-}
-
-/** scopeResources is the org, and the project when there is one, a change is scoped to */
-function scopeResources(
-  tenant: OrganizationId,
-  projectId: string | undefined,
-): ResourceId[] {
-  if (!projectId) return [tenant];
-  return [tenant, ProjectId(projectId)];
-}
-
-/** writeAuditLog persists and stages one audit record as the actor the log names */
-async function writeAuditLog(log: AuditLog, prisma?: AuditLogClient) {
+  const [log, prisma] = toActorLog(args);
   // Audit log records are an enterprise feature, so they are only persisted
   // when the instance is licensed for them. logAuditEvent below is deliberately
   // NOT gated: it is operator telemetry rather than the audited record itself
@@ -408,7 +309,10 @@ async function writeAuditLog(log: AuditLog, prisma?: AuditLogClient) {
   }
 
   if ("userId" in log) {
-    const access = userAccess(log);
+    const access = log.access ?? {
+      orgRole: log.orgRole && SystemRoleId(log.orgRole),
+      projectRole: log.projectRole && SystemRoleId(log.projectRole),
+    };
     // Actor telemetry is ungated — see top-of-function comment.
     logAuditEvent(log, {
       type: AuditLogRecordType.USER,
@@ -446,6 +350,79 @@ async function writeAuditLog(log: AuditLog, prisma?: AuditLogClient) {
   }
 }
 
+/** toActorLog names the actor of a change logged with an authorization context */
+function toActorLog(args: AuditLogArgs): [AuditLog, AuditLogClient?] {
+  if (!isContextArgs(args)) return args;
+  const [ctx, params, prisma] = args;
+  return [{ ...params, ...toAuditLogActor(ctx, params) }, ctx.prisma ?? prisma];
+}
+
+/** isContextArgs reports whether auditLog was called with an authorization context */
+function isContextArgs(args: AuditLogArgs): args is ContextAuditLogArgs {
+  return "principal" in args[0];
+}
+
+/** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
+function toAuditLogActor(
+  ctx: AuthorizationContext,
+  { orgId, projectId }: Pick<AuditLogParams, "orgId" | "projectId">,
+): AuditLogActor {
+  const { principal } = ctx;
+  switch (principal.kind) {
+    case "admin":
+      return { apiKeyId: adminApiKeyId, orgId, projectId };
+    case "apiKey":
+      return { apiKeyId: principal.apiKeyId, orgId, projectId };
+    case "user":
+      return {
+        userId: principal.user.id,
+        orgId,
+        projectId,
+        access: principalAccess(ctx, principal.organizations, orgId, projectId),
+      };
+    case "ephemeral":
+      return {
+        userId: principal.userId,
+        orgId,
+        projectId,
+        access: principalAccess(ctx, principal.organizations, orgId, projectId),
+      };
+    default: {
+      const exhaustiveCheck: never = principal;
+      throw new Error(`unknown principal: ${String(exhaustiveCheck)}`);
+    }
+  }
+}
+
+/** principalAccess is the roles ctx holds on a change's org and project, and any support access grant to the org */
+function principalAccess(
+  { policies }: AuthorizationContext,
+  organizations: PrincipalOrganization[],
+  orgId: string,
+  projectId: string | undefined,
+): UserAccess {
+  const tenant = OrganizationId(orgId);
+  const supportAccess = organizations.some(
+    (org) => org.orgId === orgId && org.supportAccess,
+  );
+  const orgRole = formatRoles(policies, tenant, tenant);
+  if (!projectId) return { orgRole, supportAccess };
+  const projectRole = formatRoles(policies, tenant, ProjectId(projectId));
+  return { orgRole, projectRole, supportAccess };
+}
+
+/** formatRoles joins each policy set's roles on resource with ",", and the sets, every one of which must allow, with " " */
+function formatRoles(
+  policies: AuthorizationContext["policies"],
+  tenant: OrganizationId,
+  resource: ResourceId,
+): string | undefined {
+  const sets = policies.map((set) =>
+    joinRoles(rolesFor({ policies: [set] }, tenant, resource)),
+  );
+  return sets.join(" ") || undefined;
+}
+
 /** toUserActor names the session's user as actor, with the roles they hold on orgId and projectId. */
 export function toUserActor(
   session: UserSession,
@@ -471,28 +448,6 @@ function sessionAccess(
       (org) => org.id === orgId && org.supportAccess === true,
     ),
   };
-}
-
-/** userAccess is the roles, and any support access grant, a user actor records */
-function userAccess(
-  actor: Extract<AuditLogActor, { userId: string }>,
-): UserAccess {
-  if ("kind" in actor) {
-    const roles = formatRoleIds(actor.roleIds);
-    if (actor.projectId) {
-      return { projectRole: roles, supportAccess: actor.supportAccess };
-    }
-    return { orgRole: roles, supportAccess: actor.supportAccess };
-  }
-  return {
-    orgRole: actor.orgRole && SystemRoleId(actor.orgRole),
-    projectRole: actor.projectRole && SystemRoleId(actor.projectRole),
-  };
-}
-
-/** formatRoleIds joins each policy set's roles with "," and the sets with a space */
-function formatRoleIds(roleIds: RoleIds): string | undefined {
-  return roleIds.map((set) => [...set].sort().join(",")).join(" ") || undefined;
 }
 
 /** joinRoles records role ids as one sorted, comma-separated value, or none. */
@@ -628,21 +583,6 @@ type ContextAuditLogArgs = [
 type AuditLogArgs =
   | ContextAuditLogArgs
   | [log: AuditLog, prisma?: AuditLogClient];
-
-/** PrincipalActor is the principal an authorization context names in the org and project of a change */
-type PrincipalActor = { orgId: string; projectId?: string } & (
-  | {
-      kind: "user" | "ephemeral";
-      userId: string;
-      supportAccess: boolean;
-      roleIds: RoleIds;
-    }
-  | { kind: "apiKey"; apiKeyId: string; roleIds: RoleIds }
-  | { kind: "admin"; apiKeyId: string }
-);
-
-/** RoleIds are an actor's roles on a change's org and project, one list per policy set */
-type RoleIds = Policy["roleId"][][];
 
 /** UserAccess is the roles a user holds on an org and project, and whether they act through a support access grant. */
 type UserAccess = {
