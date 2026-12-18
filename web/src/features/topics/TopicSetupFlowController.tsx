@@ -245,13 +245,12 @@ function TopicSetupSession({
     const saved = await save.mutateAsync({
       projectId,
       ...resolveModels(),
-      facets: draft.questions.map((question) => ({
-        name: question.name,
-        enabled: question.enabled,
-      })),
-      customFacetIds: settings.facets.flatMap((facet) =>
-        !facet.isBuiltIn && settings.rule?.facetIds.includes(facet.id)
-          ? [facet.id]
+      facets: draft.questions
+        .filter((question) => question.customFacetId === undefined)
+        .map(({ name, enabled }) => ({ name, enabled })),
+      customFacetIds: draft.questions.flatMap((question) =>
+        question.enabled && question.customFacetId
+          ? [question.customFacetId]
           : [],
       ),
       filter: draft.filter,
@@ -385,10 +384,10 @@ function TopicSetupSession({
           source="setup"
         />
       }
-      onQuestionEnabled={(name, enabled) =>
+      onQuestionEnabled={(id, enabled) =>
         setDraft((current) => ({
           ...current,
-          questions: setQuestionEnabled(current.questions, name, enabled),
+          questions: setQuestionEnabled(current.questions, id, enabled),
         }))
       }
       onSummaryChange={(model) => changeModel("summary", model)}
@@ -442,10 +441,12 @@ function pastTraceCount(
 
 function setQuestionEnabled(
   questions: TopicSetupQuestion[],
-  name: TopicSetupQuestion["name"],
+  id: string,
   enabled: boolean,
 ) {
   return questions.map((question) =>
-    question.name === name ? { ...question, enabled } : question,
+    (question.customFacetId ?? question.name) === id
+      ? { ...question, enabled }
+      : question,
   );
 }

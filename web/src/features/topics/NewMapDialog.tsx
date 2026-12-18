@@ -2,6 +2,7 @@ import { useForm } from "react-hook-form";
 import type { FilterState } from "@langfuse/shared";
 import { topicRuleFilterError, type TopicFacet } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
+import { defaultTopicFacetIds } from "./topic-facet-selection";
 import {
   TOPIC_SETUP_BACKFILL_DAYS,
   TOPIC_SETUP_BACKFILL_LIMIT,
@@ -41,7 +42,7 @@ export function NewMapDialog({
     defaultValues: {
       name: "",
       filter: [],
-      facetIds: facets.map(({ id }) => id),
+      facetIds: defaultTopicFacetIds(facets),
       samplingPercent: 100,
     },
   });

@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { DEFAULT_TOPIC_RULE_NAME } from "@langfuse/shared/topics";
+import {
+  DEFAULT_TOPIC_RULE_NAME,
+  TOPICS_MAX_FACETS_PER_MAP,
+} from "@langfuse/shared/topics";
 import {
   canLeaveTopicQuestions,
   defaultTopicMapName,
@@ -198,6 +201,28 @@ it("keeps a stored 10 minute idle time and a stored model", () => {
   expect(
     draft.questions.find((question) => question.name === "Sentiment")?.enabled,
   ).toBe(false);
+});
+
+it("keeps every selected custom facet in setup even for an over-limit map", () => {
+  const custom = Array.from(
+    { length: TOPICS_MAX_FACETS_PER_MAP + 1 },
+    (_, i) => ({
+      id: `custom-${i}`,
+      name: `Custom ${i}`,
+      isBuiltIn: false,
+    }),
+  );
+  const draft = initialTopicSetupDraft({
+    stored: { summary: null, embedding: null, clustering: null },
+    connections,
+    facets: [...custom, { id: "other", name: "Other", isBuiltIn: false }],
+    enabledFacetIds: new Set(custom.map(({ id }) => id)),
+    traceIdleMs: null,
+  });
+  expect(draft.questions.filter((q) => q.enabled).map((q) => q.name)).toEqual(
+    custom.map(({ name }) => name),
+  );
+  expect(canLeaveTopicQuestions({ ...draft, canWrite: true })).toBe(true);
 });
 
 it("requires one question and all three models before the first step can save", () => {
