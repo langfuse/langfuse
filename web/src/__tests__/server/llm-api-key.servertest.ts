@@ -770,8 +770,8 @@ describe("llmApiKey.all RPC", () => {
       });
 
       expect(result).toEqual({ success: true });
-      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe("https://example.com/gateway/v1/models");
+      const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+      expect(String(url)).toBe("https://example.com/gateway/v1/models");
       expect(new Headers(init.headers).get("authorization")).toBe(
         "Bearer sk-gateway",
       );
@@ -809,8 +809,10 @@ describe("llmApiKey.all RPC", () => {
       });
 
       expect(result).toEqual({ success: true });
-      const [[url, init]] = fetchMock.mock.calls as [string, RequestInit][];
-      expect(url).toBe("https://example.com/gateway/v1/models");
+      const [[url, init]] = fetchMock.mock.calls as [URL, RequestInit][];
+      expect(String(url)).toBe(
+        "https://example.com/gateway/v1/models?limit=1000",
+      );
       const headers = new Headers(init.headers);
       expect(headers.get("x-api-key")).toBe("sk-gateway");
       expect(headers.get("anthropic-version")).toBe("2023-06-01");
