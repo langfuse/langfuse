@@ -535,6 +535,11 @@ export async function executeInAppAgentRun(
       });
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
+    const turnTail: TurnTail = {
+      afterToolResult: false,
+      reasoning: false,
+      visibleText: false,
+    };
 
     const execution = {
       input: agentInput,
@@ -593,6 +598,7 @@ export async function executeInAppAgentRun(
           }
 
           pendingPersistedEvents.push(persistedEvent);
+          trackTurnTail(turnTail, persistedEvent);
 
           if (persistedEvent.type === "TOOL_CALL_START") {
             const toolCallId =
@@ -643,6 +649,17 @@ export async function executeInAppAgentRun(
           }
           if (outcome?.truncatedByOutputLimit) {
             recordIncrement("langfuse.in_app_agent.output_limit_reached", 1);
+          }
+          const emptyAnswerClass =
+            interruptRequest ||
+            outcome?.truncatedByStepLimit ||
+            outcome?.truncatedByOutputLimit
+              ? undefined
+              : classifyEmptyFinalAnswer(turnTail);
+          if (emptyAnswerClass) {
+            recordIncrement("langfuse.in_app_agent.empty_final_answer", 1, {
+              class: emptyAnswerClass,
+            });
           }
 
           await flushPersistedRunEvents(
@@ -861,6 +878,47 @@ function resolveCompletedRunFinish(outcome?: {
     };
   }
   return { status: InAppAgentRunStatus.SUCCEEDED };
+}
+
+/** What the turn produced since its last tool result. */
+type TurnTail = {
+  afterToolResult: boolean;
+  reasoning: boolean;
+  visibleText: boolean;
+};
+
+function trackTurnTail(tail: TurnTail, event: AgUiEvent): void {
+  switch (event.type) {
+    case EventType.TOOL_CALL_RESULT:
+      tail.afterToolResult = true;
+      tail.reasoning = false;
+      tail.visibleText = false;
+      return;
+    case EventType.TEXT_MESSAGE_CHUNK:
+    case EventType.TEXT_MESSAGE_CONTENT:
+      if (typeof event.delta === "string" && event.delta.trim()) {
+        tail.visibleText = true;
+      }
+      return;
+    case EventType.REASONING_START:
+    case EventType.REASONING_MESSAGE_START:
+    case EventType.REASONING_MESSAGE_CHUNK:
+    case EventType.REASONING_MESSAGE_CONTENT:
+      tail.reasoning = true;
+      return;
+  }
+}
+
+/**
+ * A turn that ends without text after its last tool result shows the user no
+ * answer, yet Mastra treats an empty or reasoning-only `stop` as final.
+ */
+function classifyEmptyFinalAnswer(
+  tail: TurnTail,
+): "thinking_only" | "after_tool_result" | "empty_step" | undefined {
+  if (tail.visibleText) return undefined;
+  if (tail.reasoning) return "thinking_only";
+  return tail.afterToolResult ? "after_tool_result" : "empty_step";
 }
 
 function findPersistedApprovalRequest(
