@@ -38,7 +38,10 @@ import { useEffect, useMemo, useState, memo, Suspense, lazy } from "react";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
-import { useFormSubmission } from "@/src/features/form-validation/useFormSubmission";
+import {
+  createFieldError,
+  useFormSubmission,
+} from "@/src/features/form-validation/useFormSubmission";
 import { useRouter } from "next/router";
 import { reportError } from "@/src/utils/reportError";
 import { Slider } from "@/src/components/ui/Slider";
@@ -633,27 +636,17 @@ export const InnerEvaluatorForm = (props: {
       props.mode === "edit" &&
       !values.timeScope.includes("EXISTING")
     ) {
-      form.setError("timeScope", {
-        type: "manual",
-        message:
-          "The evaluator ran on existing traces already. This cannot be changed anymore.",
-      });
-      return;
+      throw createFieldError(
+        "timeScope",
+        "The evaluator ran on existing traces already. This cannot be changed anymore.",
+      );
     }
     if (form.getValues("timeScope").length === 0) {
-      form.setError("timeScope", {
-        type: "manual",
-        message: "Please select at least one.",
-      });
-      return;
+      throw createFieldError("timeScope", "Please select at least one.");
     }
 
     if (validatedFilter.success === false) {
-      form.setError("filter", {
-        type: "manual",
-        message: "Please fill out all filter fields",
-      });
-      return;
+      throw createFieldError("filter", "Please fill out all filter fields");
     }
 
     if (
@@ -661,11 +654,10 @@ export const InnerEvaluatorForm = (props: {
       !isEventTarget(values.target) &&
       !isExperimentTarget(values.target)
     ) {
-      form.setError("target", {
-        type: "manual",
-        message: "Code evaluators can only run on observations or experiments.",
-      });
-      return;
+      throw createFieldError(
+        "target",
+        "Code evaluators can only run on observations or experiments.",
+      );
     }
 
     // Block NEW trace-level evals that target observations
@@ -677,12 +669,10 @@ export const InnerEvaluatorForm = (props: {
         (m) => m.langfuseObject && m.langfuseObject !== "trace",
       )
     ) {
-      form.setError("mapping", {
-        type: "manual",
-        message:
-          "Legacy trace evaluators targeting observations are no longer supported. Please use observation-level evaluators or target trace IO instead.",
-      });
-      return;
+      throw createFieldError(
+        "mapping",
+        "Legacy trace evaluators targeting observations are no longer supported. Please use observation-level evaluators or target trace IO instead.",
+      );
     }
 
     const validatedVarMapping = isCodeEvalConfig
@@ -696,11 +686,7 @@ export const InnerEvaluatorForm = (props: {
         );
 
     if (!validatedVarMapping.success) {
-      form.setError("mapping", {
-        type: "manual",
-        message: validatedVarMapping.error,
-      });
-      return;
+      throw createFieldError("mapping", validatedVarMapping.error);
     }
 
     const delay = values.delay * 1000; // convert to ms

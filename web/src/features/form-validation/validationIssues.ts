@@ -304,13 +304,9 @@ function parseFlattenedZodError(zodError: unknown): ZodIssueLike[] | null {
   return issues.length > 0 ? issues : null;
 }
 
-const isZodError = (
-  error: unknown,
-): error is Error & { issues: ZodIssueLike[] } =>
-  error instanceof Error &&
-  error.name === "ZodError" &&
-  "issues" in error &&
-  Array.isArray(error.issues);
+/** Zod 4's `ZodError` is not an `Error` instance; only `ZodRealError`, which `parse` throws, is. */
+const isZodError = (error: unknown): error is { issues: ZodIssueLike[] } =>
+  isRecord(error) && error.name === "ZodError" && Array.isArray(error.issues);
 
 function getRawIssues(error: unknown): ZodIssueLike[] | null {
   if (isZodError(error)) return error.issues.filter(isRecord);

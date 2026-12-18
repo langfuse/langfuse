@@ -86,7 +86,7 @@ Reset the form in `onAfterSubmitSuccess`, not in `onSubmit`. react-hook-form mar
 
 ## Rules
 
-- `onSubmit` returning normally counts as success and shows "Saved", so a guard clause inside it must throw instead of returning.
+- `onSubmit` returning normally counts as success and shows "Saved", even if an edit made while the request was in flight added a field error. A client-side check inside `onSubmit` must throw instead of returning: `throw createFieldError("timeScope", "Select at least one.")` shows the message on that field without counting as a success.
 - Never render `error.message` from a mutation directly; it can be a JSON-serialized Zod issue list. Use `useFormSubmission`, or `formatActionError` / `formatInlineActionError` for non-form actions.
 - Do not disable a submit button just because a field is empty or invalid; let validation explain what is missing. Disable only for permissions (with `DisabledActionTooltip`) or while submitting.
 - Keep form copy in sentence case, without blame or exclamation marks, as described in [error and success feedback](error-feedback.md).

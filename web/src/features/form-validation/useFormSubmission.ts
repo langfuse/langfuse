@@ -1,6 +1,7 @@
 import has from "lodash/has";
 import { TRPCClientError } from "@trpc/client";
 import { useEffect, useRef, useState, type BaseSyntheticEvent } from "react";
+import { ZodRealError } from "zod";
 import {
   type FieldPath,
   type FieldValues,
@@ -25,9 +26,10 @@ type UseFormSubmissionOptions<
 > = {
   /**
    * Runs after client-side validation passes. Returning normally counts as
-   * success, so guard clauses must throw instead of returning. Throw (or let
-   * a mutation reject) to report failure: validation issues land on fields,
-   * anything else becomes the form-level error.
+   * success, so guard clauses must throw instead of returning, e.g.
+   * `throw createFieldError("timeScope", "Select at least one.")`. Throw (or
+   * let a mutation reject) to report failure: validation issues land on
+   * fields, anything else becomes the form-level error.
    */
   onSubmit: (values: TTransformedValues) => Promise<unknown> | void;
   /**
@@ -107,12 +109,6 @@ export function useFormSubmission<
   const isField = (name: string): name is FieldPath<TFieldValues> =>
     has(form.getValues(), name);
 
-  // `getFieldState` reads live form state; `formState` is the last render's.
-  const hasFieldErrors = () =>
-    ["root", ...Object.keys(form.getValues())].some(
-      (name) => form.getFieldState(name as FieldPath<TFieldValues>).invalid,
-    );
-
   const showErrors = (error: unknown) => {
     const { fieldErrors, formError, summary } = getFormErrors(error, {
       fallback: fallbackError,
@@ -148,7 +144,6 @@ export function useFormSubmission<
       }
       return false;
     }
-    if (hasFieldErrors()) return false;
     if (isMountedRef.current) showSuccess();
     return true;
   };
@@ -178,6 +173,15 @@ export function useFormSubmission<
       successText,
     }),
   };
+}
+
+/**
+ * An error for a client-side check inside `onSubmit`: throwing it shows
+ * `message` on the field at `path` and keeps the submit from counting as a
+ * success.
+ */
+export function createFieldError(path: string, message: string) {
+  return new ZodRealError([{ code: "custom", path: path.split("."), message }]);
 }
 
 function getSubmitFeedback(

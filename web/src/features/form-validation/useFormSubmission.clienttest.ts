@@ -3,7 +3,7 @@ import { TRPCClientError } from "@trpc/client";
 import { useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 
-import { useFormSubmission } from "./useFormSubmission";
+import { createFieldError, useFormSubmission } from "./useFormSubmission";
 
 const { showErrorToastMock } = vi.hoisted(() => ({
   showErrorToastMock: vi.fn(),
@@ -33,6 +33,78 @@ describe("useFormSubmission", () => {
       variant: "success",
       text: "Saved",
     });
+  });
+
+  it("counts a finished save as a success even if an edit during the request added a field error", async () => {
+    let markStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let finishSave: () => void = () => undefined;
+    const save = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    let isDialogClosed = false;
+    const { result } = renderHook(() => {
+      const form = useForm({ defaultValues: { name: "Answer quality" } });
+      const submission = useFormSubmission(form, {
+        area: "score-configs",
+        fallbackError: "Couldn't create the score config. Try again.",
+        onSubmit: () => {
+          markStarted();
+          return save;
+        },
+        onAfterSubmitSuccess: () => {
+          isDialogClosed = true;
+        },
+      });
+      return { form, submission };
+    });
+
+    let submitted: Promise<void> = Promise.resolve();
+    act(() => {
+      submitted = result.current.submission.handleSubmit();
+    });
+    await act(() => started);
+    act(() => {
+      result.current.form.setError("name", { message: "Name is required" });
+    });
+    finishSave();
+    await act(() => submitted);
+
+    expect(isDialogClosed).toBe(true);
+    expect(result.current.submission.submitFeedback).toEqual({
+      variant: "success",
+      text: "Saved",
+    });
+  });
+
+  it("shows a field error thrown from onSubmit on that field without counting the submit as a success", async () => {
+    let isReset = false;
+    const { result } = renderHook(() => {
+      const form = useForm({ defaultValues: { timeScope: [] as string[] } });
+      const submission = useFormSubmission(form, {
+        area: "evals",
+        fallbackError: "Couldn't save the evaluator. Try again.",
+        onSubmit: () => {
+          throw createFieldError("timeScope", "Please select at least one.");
+        },
+        onAfterSubmitSuccess: () => {
+          isReset = true;
+        },
+      });
+      return {
+        submission,
+        timeScopeError: form.formState.errors.timeScope?.message,
+      };
+    });
+
+    await act(() => result.current.submission.handleSubmit());
+
+    expect(result.current.timeScopeError).toBe("Please select at least one.");
+    expect(result.current.submission.formError).toBeNull();
+    expect(result.current.submission.submitFeedback).toBeNull();
+    expect(isReset).toBe(false);
   });
 
   it("falls back to an error toast when the form unmounts before the request fails", async () => {
