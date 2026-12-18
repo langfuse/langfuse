@@ -106,6 +106,12 @@ type ModelToolCall = {
   toolName: string;
   args: unknown;
 };
+type ProviderToolResult = {
+  toolCallId: string;
+  toolName: string;
+  result: unknown;
+  isError?: true;
+};
 type OpenModelCall = {
   callNumber: number;
   startTime: Date;
@@ -113,6 +119,7 @@ type OpenModelCall = {
   completionStartTime?: Date;
   textDeltas: string[];
   toolCalls: ModelToolCall[];
+  providerToolResults: ProviderToolResult[];
   modelId?: string;
   streamErrorMessage?: string;
 };
@@ -413,6 +420,7 @@ export class InAppAgentInstrumentation {
       input: getModelCallInput(options),
       textDeltas: [],
       toolCalls: [],
+      providerToolResults: [],
     };
   }
 
@@ -449,6 +457,23 @@ export class InAppAgentInstrumentation {
             typeof part.input === "string"
               ? parseJsonOrString(part.input)
               : part.input,
+        });
+      }
+      return;
+    }
+
+    // The model stream only carries results of tools the provider ran itself,
+    // such as tool search. They are part of the model response, so they stay
+    // on the generation; Halo's own tool outputs live on TOOL observations.
+    if (type === "tool-result") {
+      const toolCallId = getStringValue(part.toolCallId);
+      const toolName = getStringValue(part.toolName);
+      if (toolCallId && toolName) {
+        this.openModelCall.providerToolResults.push({
+          toolCallId,
+          toolName,
+          result: part.result,
+          ...(part.isError === true ? { isError: true as const } : {}),
         });
       }
       return;
@@ -841,12 +866,16 @@ export class InAppAgentInstrumentation {
       this.toolCallToModelObservationId.set(toolCall.toolCallId, id);
     }
     const text = call.textDeltas.join("");
+    const hasProviderToolResults = call.providerToolResults.length > 0;
     const output =
-      text || call.toolCalls.length > 0
+      text || call.toolCalls.length > 0 || hasProviderToolResults
         ? {
             ...(text ? { text } : {}),
             ...(call.toolCalls.length > 0
               ? { tool_calls: call.toolCalls }
+              : {}),
+            ...(hasProviderToolResults
+              ? { tool_results: call.providerToolResults }
               : {}),
           }
         : undefined;
