@@ -168,7 +168,14 @@ export const IssueTracker = meta.story({
     return (
       <ReportReader
         reportPath="/project/project-1/reports/support-issues"
-        share={null}
+        share={{
+          mode: "owner",
+          visibility: "PROJECT",
+          canShare: true,
+          isPending: false,
+          onShare: async () => {},
+          onUnshare: async () => {},
+        }}
         cta={defaultStoryCta}
         linkContext={{
           projectId: "project-1",
@@ -609,6 +616,7 @@ export const ShareConfirmation = meta.story({
     );
   },
   play: async ({ canvas }) => {
+    await expect(canvas.queryByText("Internal")).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Share" }));
     const body = within(document.body);
     await expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
