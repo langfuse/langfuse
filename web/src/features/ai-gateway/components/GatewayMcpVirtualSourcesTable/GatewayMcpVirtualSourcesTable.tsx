@@ -31,6 +31,7 @@ export type GatewayMcpVirtualSourceTableRow = {
 export type GatewayMcpVirtualSourcesTableProps = {
   tableName: string;
   showSearch?: boolean;
+  description?: string;
   sources: readonly GatewayMcpVirtualSourceTableRow[];
   availableServers: readonly GatewayMcpSelectableSourceRow[];
   totalSelectableCount: number;
@@ -102,6 +103,7 @@ function getAddDisabledReason(
 export function GatewayMcpVirtualSourcesTable({
   tableName,
   showSearch = false,
+  description,
   sources,
   availableServers,
   totalSelectableCount,
@@ -227,10 +229,10 @@ export function GatewayMcpVirtualSourcesTable({
       className={
         showSearch
           ? "flex h-full min-h-0 flex-1 flex-col gap-3"
-          : "flex flex-col gap-3"
+          : "flex flex-col gap-2"
       }
     >
-      {showSearch || canEdit || limitAccessHref ? (
+      {showSearch || description || canEdit || limitAccessHref ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           {showSearch ? (
             <div className="w-full max-w-sm">
@@ -242,6 +244,10 @@ export function GatewayMcpVirtualSourcesTable({
                 onSubmit={setTableSearchQuery}
               />
             </div>
+          ) : null}
+
+          {!showSearch && description ? (
+            <p className="text-muted-foreground text-sm">{description}</p>
           ) : null}
 
           <div className="ml-auto flex shrink-0 items-center gap-2">

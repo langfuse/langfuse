@@ -200,25 +200,23 @@ export function GatewayMcpVirtualServerForm({
               <Stepper
                 number={1}
                 title="Servers and tools"
-                description="Add the servers to include, then choose which of their tools clients see."
                 variant="filled"
                 size="md"
                 isCollapsible={false}
               >
-                <div className="pt-1">
-                  <ConnectedGatewayMcpVirtualSourcesTable
-                    tableName="gateway-mcp-virtual-create-sources"
-                    organizationId={organizationId}
-                    sources={watchedSources}
-                    canEdit={!readOnly}
-                    onChangeSources={(next) =>
-                      form.setValue("sources", next, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                    }
-                  />
-                </div>
+                <ConnectedGatewayMcpVirtualSourcesTable
+                  tableName="gateway-mcp-virtual-create-sources"
+                  description="Add the servers to include, then choose which of their tools clients see."
+                  organizationId={organizationId}
+                  sources={watchedSources}
+                  canEdit={!readOnly}
+                  onChangeSources={(next) =>
+                    form.setValue("sources", next, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  }
+                />
               </Stepper>
 
               <Stepper

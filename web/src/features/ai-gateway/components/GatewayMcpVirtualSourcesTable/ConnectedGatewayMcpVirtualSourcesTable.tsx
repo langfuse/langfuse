@@ -40,6 +40,7 @@ const toOutputs = (list: readonly VirtualSourceEntry[]): SourceOutput[] =>
 export function ConnectedGatewayMcpVirtualSourcesTable({
   tableName,
   showSearch = false,
+  description,
   organizationId,
   sources,
   canEdit,
@@ -50,6 +51,7 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
 }: {
   tableName: string;
   showSearch?: boolean;
+  description?: string;
   organizationId: string;
   sources: readonly VirtualSourceEntry[];
   canEdit: boolean;
@@ -176,6 +178,7 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
         <GatewayMcpVirtualSourcesTable
           tableName={tableName}
           showSearch={showSearch}
+          description={description}
           sources={tableRows}
           availableServers={availableServers}
           totalSelectableCount={selectableQuery.data?.totalCount ?? 0}
