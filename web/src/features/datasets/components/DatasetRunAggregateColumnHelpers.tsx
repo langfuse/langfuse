@@ -172,7 +172,7 @@ function RunAggregateHeader({
                   {count > 0 && (
                     <span
                       aria-hidden="true"
-                      className="bg-input absolute top-0 -right-1 rounded-sm px-1 text-xs"
+                      className="bg-border text-2xs absolute top-0 -right-1 rounded-xs px-1 font-mono"
                     >
                       {count}
                     </span>

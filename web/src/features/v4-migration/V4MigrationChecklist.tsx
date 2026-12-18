@@ -119,7 +119,9 @@ function Section({
           {title}
           {typeof count === "number" && (
             // Same count-badge recipe as the "My Views" table button.
-            <span className="bg-input rounded-sm px-1 text-xs">{count}</span>
+            <span className="bg-border text-2xs rounded-xs px-1 font-mono">
+              {count}
+            </span>
           )}
         </span>
         <span className="flex-1" />

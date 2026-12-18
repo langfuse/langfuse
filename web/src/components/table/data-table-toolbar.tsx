@@ -651,7 +651,7 @@ export function DataTableToolbar<TData, TValue>({
                       <Filter size="base" color="default" />
                       <span>Filters</span>
                       {filterState.length > 0 && (
-                        <span className="bg-input ml-1 rounded-sm px-1.5 text-xs shadow-xs">
+                        <span className="bg-border text-2xs ml-1 rounded-xs px-1.5 font-mono shadow-xs">
                           {filterState.length}
                         </span>
                       )}

@@ -676,7 +676,7 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
         <Trigger asChild>
           <Button variant="ghost" size={triggerSize} title="Show/hide columns">
             <span>Columns</span>
-            <div className="bg-input ml-1 rounded-sm px-1 text-xs">{`${count}/${total}`}</div>
+            <div className="bg-border text-2xs ml-1 rounded-xs px-1 font-mono">{`${count}/${total}`}</div>
           </Button>
         </Trigger>
       )}

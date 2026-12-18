@@ -43,7 +43,9 @@ export function TableViewPresetsButton({
       {selectedView ? (
         <DropdownIndicator nudge />
       ) : (
-        <span className="bg-input rounded-sm px-1 text-xs">{count}</span>
+        <span className="bg-border text-2xs rounded-xs px-1 font-mono">
+          {count}
+        </span>
       )}
     </Button>
   );
