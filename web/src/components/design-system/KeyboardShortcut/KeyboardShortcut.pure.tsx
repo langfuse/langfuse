@@ -120,7 +120,7 @@ const keyboardShortcutVariants = cva(
  */
 const symbolSizeClass = {
   default: "font-sans text-base leading-none",
-  sm: "font-sans text-sm leading-none",
+  sm: "font-sans text-xs leading-none",
   xs: "font-sans text-xs leading-none",
 } as const;
 
