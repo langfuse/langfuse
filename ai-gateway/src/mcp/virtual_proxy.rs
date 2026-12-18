@@ -41,7 +41,9 @@ use super::{
     },
 };
 
-const MAX_VIRTUAL_TOOLS_LIST_PAGES: usize = 5;
+// Matches `MAX_PAGES` in web's `gatewayMcpToolCatalogService.ts`, so every
+// allowlisted tool picked in the UI falls within the same pagination bound.
+const MAX_VIRTUAL_TOOLS_LIST_PAGES: usize = 10;
 
 type HttpErr = (StatusCode, &'static str, &'static str);
 
@@ -568,16 +570,6 @@ async fn fetch_source_tools(
         }
         match next_cursor {
             Some(next) if !next.is_empty() && seen_cursors.insert(next.clone()) => {
-                if page == MAX_VIRTUAL_TOOLS_LIST_PAGES {
-                    if let Some(guard) = legacy_guard {
-                        guard.close().await;
-                    }
-                    return Err(SourceToolsError::Http((
-                        StatusCode::BAD_GATEWAY,
-                        "upstream_pagination_limit",
-                        "Upstream MCP server exceeded maximum tools/list pagination pages",
-                    )));
-                }
                 cursor = Some(next);
             }
             _ => break,
