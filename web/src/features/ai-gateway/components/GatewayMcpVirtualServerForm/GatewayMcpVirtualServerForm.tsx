@@ -316,19 +316,17 @@ function VirtualServerIdentityFields<
   instructionsDisabled: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex max-w-3xl flex-col gap-5">
       <div className="flex flex-col gap-1.5">
-        <div className="max-w-sm">
-          <Form.InputField
-            control={control}
-            name={nameField}
-            label="Name"
-            placeholder="e.g. support-tools"
-            maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
-            disabled={nameDisabled}
-            noCapture
-          />
-        </div>
+        <Form.InputField
+          control={control}
+          name={nameField}
+          label="Name"
+          placeholder="e.g. support-tools"
+          maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+          disabled={nameDisabled}
+          noCapture
+        />
         <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
           <span>Endpoint</span>
           <span className="ph-no-capture inline-flex max-w-full min-w-0">
