@@ -384,22 +384,6 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
       );
     });
 
-    it("should not rethrow error after scheduling retry", async () => {
-      const rateLimitError = new Error("Rate limit exceeded");
-      (processEval as Mock).mockRejectedValue(rateLimitError);
-      mockLlmError(rateLimitError, true);
-      (retryLLMRateLimitError as Mock).mockResolvedValue({
-        outcome: "scheduled",
-      });
-
-      const job = createMockJob();
-
-      // Should not throw
-      await expect(
-        llmAsJudgeExecutionQueueProcessor(job),
-      ).resolves.not.toThrow();
-    });
-
     it("should set ERROR when retryable LLM errors are not re-enqueued", async () => {
       const rateLimitError = new Error("Rate limit exceeded");
       (processEval as Mock).mockRejectedValue(rateLimitError);

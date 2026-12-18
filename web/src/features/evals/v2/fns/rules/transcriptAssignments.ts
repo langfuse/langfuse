@@ -17,10 +17,10 @@ export const TRACE_TRANSCRIPT_DEFAULT_FIELD: VariableFieldState = {
 };
 
 /**
- * A trace rule reads only threads: a threads mapping keeps its JSON path, any
- * other variable stays unmapped until the rule maps it.
+ * A transcript rule reads only threads: a threads mapping keeps its JSON path,
+ * any other variable stays unmapped until the rule maps it.
  */
-function traceTranscriptMapping(mapping: ObservationVariableMapping[]) {
+function transcriptMapping(mapping: ObservationVariableMapping[]) {
   return mapping.map((entry) =>
     entry.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
       ? {
@@ -86,7 +86,7 @@ export function rulesNeedingOverride(
 }
 
 /** An assignment inherits the evaluator's mapping (null) unless the rule changes it. */
-export function traceTranscriptAssignments(
+export function transcriptAssignments(
   assignments: {
     evaluatorId: string;
     variableMapping: ObservationVariableMapping[] | null;
@@ -96,10 +96,10 @@ export function traceTranscriptAssignments(
   return assignments.map(
     ({ evaluatorId, variableMapping, defaultVariableMapping }) => {
       if (variableMapping === null) return { evaluatorId, variableMapping };
-      const mapping = traceTranscriptMapping(variableMapping);
+      const mapping = transcriptMapping(variableMapping);
       const inheritsDefault = isEqual(
         mapping,
-        traceTranscriptMapping(defaultVariableMapping ?? []),
+        transcriptMapping(defaultVariableMapping ?? []),
       );
       return { evaluatorId, variableMapping: inheritsDefault ? null : mapping };
     },
