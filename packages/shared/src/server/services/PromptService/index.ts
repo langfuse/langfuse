@@ -9,6 +9,7 @@ import {
 import expandPromptGraph, {
   type DependencyPrompt,
   type LoadedPromptGraph,
+  type PartialPrompt,
   getDependencyFetchKey,
   MAX_PROMPT_NESTING_DEPTH,
 } from "../../../domain/expandPromptGraph";
@@ -16,18 +17,12 @@ import { LangfuseConflictError } from "../../../errors/ConflictError";
 import { type Prisma, type PrismaClient, type Prompt } from "../../../db";
 import {
   PromptParams,
-  PartialPrompt,
   ResolvedPromptGraph,
   PromptServiceMetrics,
   PromptResult,
 } from "./types";
 
 import { ParsedPromptDependencyTag } from "../../../features/prompts/parsePromptDependencyTags";
-
-export {
-  MAX_PROMPT_NESTING_DEPTH,
-  MAX_RESOLVED_PROMPT_LENGTH,
-} from "../../../domain/expandPromptGraph";
 
 // Each dependency scans the growing prompt. Avoid cloning small graphs across threads.
 const MIN_WORKER_DEPENDENCIES = 100;

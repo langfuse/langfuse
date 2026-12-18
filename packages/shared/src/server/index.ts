@@ -44,6 +44,13 @@ export * from "./services/email/blobStorageExportFailed/sendBlobStorageExportFai
 export * from "./services/email/posthogExportFailed/sendPostHogExportFailedEmail";
 export * from "./services/email/mixpanelExportFailed/sendMixpanelExportFailedEmail";
 export * from "./services/PromptService";
+export {
+  MAX_PROMPT_NESTING_DEPTH,
+  MAX_RESOLVED_PROMPT_LENGTH,
+  type PartialPrompt,
+  type PromptGraph,
+  type PromptReference,
+} from "../domain/expandPromptGraph";
 export * from "./services/SkillCacheService";
 export * from "./services/PromptService/types";
 export * from "./services/traces-ui-table-service";

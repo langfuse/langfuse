@@ -20,6 +20,10 @@
 - tRPC router registry: `src/server/api/root.ts`
 - tRPC routers: `src/server/api/routers/*`, `src/features/*/server/*`
 - Public REST API routes: `src/pages/api/public/*`
+- Production `src/instrumentation.ts` registers the lazy prompt expansion
+  worker with `PromptService`. `pnpm --filter web run build:otel-worker`
+  bundles and smoke-tests both `expandPromptGraph.js` and `otelIngestionWorker.js`
+  beside the standalone server. They use separate pools via `src/server/createWorkerTask.ts`.
 - Ingestion uploads use the decoded OTLP body length or the route's enforced `config.api.bodyParser.sizeLimit` in bytes. Pass the configured value directly so the serializer's bound tracks parser changes. Omit the bound if unknown.
 - Public eval APIs: `src/pages/api/public/v2/{evaluators,evaluation-rules}/*`
 - Feature modules: `src/features/*`

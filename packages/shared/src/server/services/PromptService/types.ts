@@ -1,12 +1,6 @@
 import { type Prompt } from "../../../db";
 import type { PromptGraph } from "../../../domain/expandPromptGraph";
 
-export type {
-  PartialPrompt,
-  PromptGraph,
-  PromptReference,
-} from "../../../domain/expandPromptGraph";
-
 export type PromptResult = Prompt & {
   resolutionGraph: PromptGraph | null;
 };
