@@ -1,6 +1,6 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { EventType } from "@ag-ui/core";
 
+import { assertUnreachable } from "../../utils/typeChecks";
 import { AgUiMessageSchema, type AgUiEvent, type AgUiMessage } from "../schema";
 import {
   dropEmptyAssistantMessages,
@@ -85,18 +85,18 @@ export function getModelReplayMessages(
       }
     }
     const text = step.text.map((part) => part.content).join("");
-    if (text || clientCalls.length) {
+    if (text || clientCalls.length > 0) {
       messages.push({
         id: messageId,
         role: "assistant",
         ...(text ? { content: text } : {}),
-        ...(clientCalls.length
+        ...(clientCalls.length > 0
           ? { toolCalls: clientCalls.map(toAgUiToolCall) }
           : {}),
       });
     }
     messages.push(...resultsOf(clientCalls));
-    if (providerCalls.length) {
+    if (providerCalls.length > 0) {
       messages.push({
         id: messageId,
         role: "assistant",
@@ -166,9 +166,9 @@ export function getModelReplayMessages(
         const role = getString(event, "role");
         const messageId = getString(event, "messageId");
         if ((role && role !== "assistant") || !messageId) break;
+        startContent();
         let text = step.text.find((part) => part.id === messageId);
         if (!text) {
-          startContent();
           text = { id: messageId, content: "" };
           step.text.push(text);
         }
@@ -209,8 +209,29 @@ export function getModelReplayMessages(
         stepHasResults = true;
         break;
       }
-      default:
+      case EventType.TEXT_MESSAGE_END:
+      case EventType.TOOL_CALL_END:
+      case EventType.TOOL_CALL_CHUNK:
+      case EventType.REASONING_START:
+      case EventType.REASONING_MESSAGE_END:
+      case EventType.REASONING_END:
+      case EventType.RUN_FINISHED:
+      case EventType.RUN_ERROR:
+      case EventType.MESSAGES_SNAPSHOT:
+      case EventType.ACTIVITY_SNAPSHOT:
+      case EventType.ACTIVITY_DELTA:
+      case EventType.STATE_SNAPSHOT:
+      case EventType.STATE_DELTA:
+      case EventType.RAW:
+      case EventType.CUSTOM:
+      case EventType.STEP_STARTED:
+      case EventType.STEP_FINISHED:
+      case EventType.SUBAGENT_STARTED:
+      case EventType.SUBAGENT_FINISHED:
+      case EventType.SUBAGENT_ERROR:
         break;
+      default:
+        assertUnreachable(event.type);
     }
   }
   finishStep();
