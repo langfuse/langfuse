@@ -496,12 +496,45 @@ pub(super) async fn forward_mcp_request(
         }
     };
 
+    finish_upstream_mcp_response(
+        inference,
+        upstream_response,
+        resolved,
+        upstream_server,
+        &parsed,
+        &session_binding,
+        execution_limits,
+        filter_response,
+        reservation,
+        telemetry_session,
+        correlation,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "relays or buffers a validated upstream MCP response with telemetry and memory reservation"
+)]
+pub(super) async fn finish_upstream_mcp_response(
+    inference: &InferenceService,
+    upstream_response: reqwest::Response,
+    resolved: &McpResolvedContext,
+    upstream_server: &McpRemoteServerTarget,
+    parsed: &ParsedMcpRequest,
+    session_binding: &McpSessionBinding<'_>,
+    execution_limits: crate::config::ExecutionLimits,
+    filter_response: bool,
+    reservation: MemoryReservation,
+    telemetry_session: McpTelemetrySession,
+    correlation: &mut RequestCorrelation,
+) -> Response {
     if let Some(early) = handle_upstream_short_circuit(
         upstream_response.status(),
         upstream_response.headers(),
         upstream_server,
-        &parsed,
-        &session_binding,
+        parsed,
+        session_binding,
         correlation,
     ) {
         telemetry_session.finish(Some(early.status), early.level, early.error_message, None);
@@ -516,8 +549,8 @@ pub(super) async fn forward_mcp_request(
     {
         let config = build_sse_relay_config(
             &upstream_response,
-            &parsed,
-            &session_binding,
+            parsed,
+            session_binding,
             execution_limits,
         );
         return relay_sse_response(upstream_response, reservation, telemetry_session, config);
@@ -526,8 +559,8 @@ pub(super) async fn forward_mcp_request(
     let response_ctx = BufferedResponseContext {
         server: upstream_server,
         tool_policy: resolved.tool_policy(),
-        req_info: &parsed,
-        session_binding: &session_binding,
+        req_info: parsed,
+        session_binding,
         execution_limits,
         is_sse,
         filter_response,

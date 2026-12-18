@@ -3192,3 +3192,186 @@ async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_au
     .unwrap();
     assert_eq!(read_json(prompts_get).await["error"]["code"], -32601);
 }
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "end-to-end virtual MCP fallback test against a stateful 2025-11-25 upstream"
+)]
+#[tokio::test]
+async fn virtual_mcp_server_falls_back_to_legacy_2025_11_25_session_for_stateful_sources() {
+    let delete_count = Arc::new(Mutex::new(0usize));
+    let delete_count_clone = Arc::clone(&delete_count);
+    let legacy_upstream = FakeServer::start(move |request| {
+        let deletes = Arc::clone(&delete_count_clone);
+        async move {
+            if request.method() == axum::http::Method::DELETE {
+                assert_eq!(
+                    request
+                        .headers()
+                        .get("mcp-session-id")
+                        .and_then(|v| v.to_str().ok()),
+                    Some("legacy-sid-1")
+                );
+                *deletes.lock().unwrap() += 1;
+                return Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let version = request
+                .headers()
+                .get("mcp-protocol-version")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let sid = request
+                .headers()
+                .get("mcp-session-id")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let body: Value =
+                serde_json::from_slice(&request.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            let method = body["method"].as_str().unwrap_or_default();
+            if version.as_deref() != Some("2025-11-25") {
+                return Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"jsonrpc": "2.0", "id": body["id"], "error": {"code": -32022, "message": "Unsupported version"}}).to_string(),
+                    ))
+                    .unwrap();
+            }
+            if method == "initialize" {
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("mcp-session-id", "legacy-sid-1")
+                    .body(Body::from(
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": body["id"],
+                            "result": {
+                                "protocolVersion": "2025-11-25",
+                                "capabilities": {"tools": {}},
+                                "serverInfo": {"name": "legacy-srv", "version": "1.0.0"}
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap();
+            }
+            if sid.as_deref() != Some("legacy-sid-1") {
+                return Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"jsonrpc": "2.0", "id": body["id"], "error": {"code": -32000, "message": "Session required"}}).to_string(),
+                    ))
+                    .unwrap();
+            }
+            if method == "notifications/initialized" {
+                return Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let result = match method {
+                "tools/list" => json!({"tools": [{"name": "search", "description": "Search"}]}),
+                "tools/call" => json!({"content": [{"type": "text", "text": "legacy-call-ok"}]}),
+                _ => json!({}),
+            };
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"jsonrpc": "2.0", "id": body["id"], "result": result}).to_string(),
+                ))
+                .unwrap()
+        }
+    })
+    .await;
+
+    let legacy_url = format!("{}/mcp", legacy_upstream.url);
+    let web = FakeServer::start(move |_| {
+        let legacy_url = legacy_url.clone();
+        async move {
+            let payload = json!({
+                "version": 1,
+                "server": {
+                    "type": "virtual",
+                    "id": "mcp-vs-legacy",
+                    "name": "legacy-bundle",
+                    "instructions": Value::Null,
+                    "sources": [{
+                        "id": "mcp-legacy-1",
+                        "name": "legacy",
+                        "url": legacy_url,
+                        "auth_type": "none",
+                        "credential_status": "ready",
+                        "auth_header": Value::Null,
+                        "setup_url": Value::Null,
+                        "disabled_capabilities": [],
+                        "tools": ["search"],
+                    }],
+                },
+                "tool_policies": [{"includes": ["legacy-bundle:*"], "excludes": []}],
+                "attribution": {
+                    "organization_id": "org-1",
+                    "project_id": "proj-1",
+                    "key_id": "key-1",
+                    "user_groups": [],
+                },
+                "ingestion_mode": "none",
+                "ingestion": Value::Null,
+            });
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap()
+        }
+    })
+    .await;
+
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/legacy-bundle", gateway.url);
+
+    let list_res = client
+        .post(&endpoint)
+        .header(header::AUTHORIZATION, "Bearer lg_ready")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(list_res.status(), StatusCode::OK);
+    let list_json = read_json(list_res).await;
+    assert_eq!(list_json["result"]["resultType"], "complete");
+    assert_eq!(list_json["result"]["tools"][0]["name"], "legacy__search");
+
+    let call_res = client
+        .post(&endpoint)
+        .header(header::AUTHORIZATION, "Bearer lg_ready")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "legacy__search", "arguments": {}}
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(call_res.status(), StatusCode::OK);
+    assert_eq!(
+        read_json(call_res).await["result"]["content"][0]["text"],
+        "legacy-call-ok"
+    );
+    assert_eq!(*delete_count.lock().unwrap(), 2);
+}
