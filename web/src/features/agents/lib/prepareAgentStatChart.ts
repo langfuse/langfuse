@@ -11,8 +11,6 @@ const ERROR_RATE_COLORS = {
   "Error rate": { color: "hsl(var(--destructive))" },
 };
 
-const MICROS_PER_USD = 1_000_000;
-
 export type AgentStatChartInput = {
   dashboard: Pick<
     ReturnType<typeof useAgentDashboard>,
@@ -74,17 +72,22 @@ export function prepareAgentStatChart({
     };
   }
   if (selected === "Cost") {
-    // The shared bar scale has a minimum upper bound of one unit. Plot
-    // microdollars so sub-cent calls remain visible, and label them in USD.
+    // The bar domain spans at least one unit. For nonzero costs, make that
+    // $0.00001 so the USD formatter can distinguish ticks at six decimals.
+    const scale = dashboard.cost.data.some(
+      ({ metric }) => metric !== null && metric !== 0,
+    )
+      ? 100_000
+      : 1;
     return {
       chartType: "BAR_TIME_SERIES",
       data: dashboard.cost.data.map((point) => ({
         ...point,
-        metric: point.metric === null ? null : point.metric * MICROS_PER_USD,
+        metric: point.metric === null ? null : point.metric * scale,
       })),
       label: "Cost",
       metricFormatter: (value, options) =>
-        formatMetric(value / MICROS_PER_USD, { ...options, unit: "USD" }),
+        formatMetric(value / scale, { ...options, unit: "USD" }),
       missingValue: "gap",
       content: dashboard.cost.content,
     };

@@ -27,6 +27,26 @@ describe("agent metric charts", () => {
     expect(label(Number(large))).toBe("$123.46");
   });
 
+  it.each([0, 0.000001])(
+    "keeps cost ticks distinct for a $%s series",
+    (metric) => {
+      const { dashboard } = agentExample(new Date("2026-01-01"));
+      dashboard.cost.data = [
+        { time_dimension: "2026-01-01", dimension: "model", metric },
+      ];
+      const chart = prepareAgentStatChart({
+        dashboard,
+        selected: "Cost",
+        latency,
+      });
+      // The bar chart has a minimum domain of [0, 1].
+      const labels = [0, 0.2, 0.4, 0.6, 0.8, 1].map((tick) =>
+        toFullMetricString(chart.metricFormatter!(tick, { style: "compact" })),
+      );
+      expect(new Set(labels).size).toBe(labels.length);
+    },
+  );
+
   it("shows a constant rate once even with missing buckets", () => {
     const { dashboard } = agentExample(new Date("2026-01-01"));
     dashboard.errorRate.data = [0.25, null, 0.25].map((metric, i) => ({
