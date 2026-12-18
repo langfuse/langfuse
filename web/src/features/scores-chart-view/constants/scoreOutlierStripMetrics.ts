@@ -21,8 +21,6 @@ export type ScoreOutlierMetricDef = {
   /** Raw result value -> plotted unit (identity for both current metrics). */
   fromRaw: (raw: number) => number;
   format: (value: number) => string;
-  /** SVG bar / gridline color. */
-  color: string;
 };
 
 /**
@@ -44,7 +42,6 @@ export const SCORE_OUTLIER_STRIP_METRICS = {
         minimumFractionDigits: 0,
         maximumFractionDigits: 0,
       }),
-    color: "hsl(var(--chart-4))",
   },
   value: {
     shortLabel: "Value",
@@ -60,6 +57,5 @@ export const SCORE_OUTLIER_STRIP_METRICS = {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       }),
-    color: "hsl(var(--chart-1))",
   },
 } satisfies Record<ScoreOutlierMetricKey, ScoreOutlierMetricDef>;

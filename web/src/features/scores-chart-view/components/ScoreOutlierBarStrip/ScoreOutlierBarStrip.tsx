@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { X } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
+import { METRIC_STRIP_BAR_COLOR } from "@/src/components/metric-strip/barColor";
 import { formatBucketRange } from "@/src/features/events/components/outlier-strip/lib/binning";
 import { SCORE_OUTLIER_STRIP_METRICS } from "@/src/features/scores-chart-view/constants/scoreOutlierStripMetrics";
 import { prepareScoreOutlierYTicks } from "@/src/features/scores-chart-view/fns/binning/scoreOutlierBinning";
@@ -123,7 +124,6 @@ export function ScoreOutlierBarStrip({
   }, []);
 
   const metricSpec = SCORE_OUTLIER_STRIP_METRICS[metric];
-  const color = metricSpec.color;
   const binCount = Math.max(dense.length, 1);
   const slotPx = widthPx / binCount;
   const barWidth = Math.max(slotPx - 1, 0.5);
@@ -206,8 +206,7 @@ export function ScoreOutlierBarStrip({
               y={plotHeight - h}
               width={barWidth}
               height={h}
-              fill={color}
-              opacity={0.8}
+              fill={METRIC_STRIP_BAR_COLOR}
             />
           );
         })}
@@ -251,7 +250,6 @@ export function ScoreOutlierBarStrip({
     heightPx,
     plotHeight,
     widthPx,
-    color,
     ticks,
     maxValue,
     metric,
