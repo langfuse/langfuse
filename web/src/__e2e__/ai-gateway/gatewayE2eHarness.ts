@@ -1147,13 +1147,14 @@ async function expectStoredInOneProject(input: {
 
 function gatewayIngestionAuthorization(token: string, body: Uint8Array) {
   const timestamp = Math.floor(Date.now() / 1000);
+  const bodyHash = createHash("sha256").update(body).digest("hex");
   const canonicalMessage = [
     "gateway-web-v2",
     timestamp.toString(),
     "POST",
     "/api/public/otel/v1/traces",
     sha256Hex(token),
-    sha256Hex(body),
+    bodyHash,
   ].join("\n");
   return `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,
@@ -1212,10 +1213,8 @@ async function expectResponseStatus(
   );
 }
 
-function sha256Hex(value: string | Uint8Array) {
-  return typeof value === "string"
-    ? createHash("sha256").update(value, "utf8").digest("hex")
-    : createHash("sha256").update(value).digest("hex");
+function sha256Hex(value: string) {
+  return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
 function expectRequestedProviderModel(actual: unknown, requested: string) {
