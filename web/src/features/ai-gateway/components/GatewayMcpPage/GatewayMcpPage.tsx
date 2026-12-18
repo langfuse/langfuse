@@ -9,7 +9,7 @@ import { GATEWAY_ANALYTICS_TIME_RANGE_PRESETS } from "@/src/features/ai-gateway/
 import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import type { GatewayTimeSeriesInterval } from "@/src/features/ai-gateway/constants/gatewayTimeSeriesIntervals";
-import { buildGatewayMcpVirtualServerNewPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpVirtualServerNewPath";
+import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { useGatewayMcpPageTab } from "@/src/features/ai-gateway/hooks/useGatewayMcpPageTab";
 import { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
@@ -76,7 +76,9 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
       return (
         <GatewayMcpVirtualServersEmptyState
           mode="manage"
-          createHref={buildGatewayMcpVirtualServerNewPath(organizationId)}
+          createHref={buildGatewayMcpServerPath(organizationId, {
+            newVirtual: true,
+          })}
         />
       );
     }

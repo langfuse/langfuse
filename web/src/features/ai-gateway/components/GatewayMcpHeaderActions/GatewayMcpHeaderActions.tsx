@@ -8,7 +8,7 @@ import {
   GATEWAY_MCP_TABS,
   type GatewayMcpTab,
 } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
-import { buildGatewayMcpVirtualServerNewPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpVirtualServerNewPath";
+import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
 
 export type GatewayMcpHeaderActionsProps = {
@@ -46,7 +46,7 @@ export function GatewayMcpHeaderActions({
       <Button
         icon={Plus}
         text={buttonLabel}
-        href={buildGatewayMcpVirtualServerNewPath(organizationId)}
+        href={buildGatewayMcpServerPath(organizationId, { newVirtual: true })}
       />
     );
   }
