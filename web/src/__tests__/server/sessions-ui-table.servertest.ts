@@ -561,8 +561,8 @@ describe("trpc.sessions", () => {
   it("LFE-4113: should GET correct metrics for a list of sessions without observations", async () => {
     const { projectId } = await createOrgProjectAndApiKey();
     const sessionId = v4();
-    // One base for every trace and observation time. Session duration counts
-    // second boundaries from the earliest start to the latest end.
+    // One base for every trace and observation time. Session duration runs
+    // from the earliest start to the latest end.
     const baseTimestamp = Date.parse("2024-01-01T00:00:00.000Z");
 
     await prisma.traceSession.createMany({
@@ -624,6 +624,50 @@ describe("trpc.sessions", () => {
     expect(sessions[0]).toBeDefined();
     expect(sessions[0]?.trace_count).toBe(2);
     expect(parseInt(sessions[0]?.duration as any)).toBe(1);
+  });
+
+  it("should GET session duration in milliseconds across second boundaries", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+    const sessionId = v4();
+    // 1.2 s from .900 to 2.100 crosses two second boundaries.
+    const startTime = Date.parse("2024-01-01T00:00:00.900Z");
+
+    await prisma.traceSession.create({
+      data: { id: sessionId, projectId },
+    });
+
+    const traces = [
+      createTrace({
+        session_id: sessionId,
+        project_id: projectId,
+        timestamp: startTime,
+      }),
+    ];
+    const observations = [
+      createObservation({
+        trace_id: traces[0].id,
+        project_id: projectId,
+        start_time: startTime,
+        end_time: startTime + 1200,
+      }),
+    ];
+
+    await seedSessionData(traces, observations);
+
+    const sessions = await sessionsWithMetrics({
+      projectId,
+      filter: [
+        {
+          column: "id",
+          type: "stringOptions",
+          operator: "any of",
+          value: [sessionId],
+        },
+      ],
+    });
+
+    expect(sessions.length).toBe(1);
+    expect(Number(sessions[0]?.duration)).toBe(1.2);
   });
 
   it("should GET correct session data with filters", async () => {
