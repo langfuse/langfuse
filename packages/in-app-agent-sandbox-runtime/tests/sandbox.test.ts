@@ -146,7 +146,7 @@ describe("sandbox runtime docker container", () => {
         method: "POST",
         body: JSON.stringify({
           operation: "bash",
-          command: `for tool in ${IN_APP_AGENT_SANDBOX_COMMANDS.join(" ")}; do command -v "$tool" > /dev/null || echo "missing: $tool"; done`,
+          command: `for tool in ${IN_APP_AGENT_SANDBOX_COMMANDS.join(" ")}; do command -v "$tool" > /dev/null || echo "missing: $tool"; done; if echo a | grep -qP a 2> /dev/null; then echo "grep supports -P"; fi`,
         }),
       });
       expect(promptedCommands.body).toEqual({

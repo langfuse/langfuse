@@ -165,7 +165,8 @@ function formatSandboxContext(sandbox?: InAppAgentSandbox): string {
 
   return `<sandbox_filesystem>
 The read, write, edit, and bash tools work in /workspace, for local scripts and data processing.
-bash is GNU bash with coreutils, ${IN_APP_AGENT_SANDBOX_COMMANDS.join(", ")}; grep and awk are BusyBox, python3 has only the standard library.
+bash is GNU bash with coreutils, ${IN_APP_AGENT_SANDBOX_COMMANDS.join(", ")}. python3 has only the standard library.
+Search with rg: grep and awk are BusyBox, so grep -P and other GNU-only flags fail.
 No network: no curl, pip install, or npm install, and Langfuse CLIs and SDKs cannot reach the user's project.
 Successful MCP results are saved as tool_calls/<toolName>_<toolCallId>.json with toolName, toolCallId, createdAt, request, and parsed response, e.g. jq '.response | keys' tool_calls/langfuse_listObservations_*.json. Read one only if a result points there or you need to process it. langfuse_batch writes large results to /workspace/batch.
 A sandbox reset keeps only tool_calls/, which is rebuilt before every call; re-create other files.
