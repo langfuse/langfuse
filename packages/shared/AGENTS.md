@@ -212,9 +212,12 @@
   into every step tool for that continuation's MCP run override.
 - In-app-agent server contracts use explicit subpaths only:
   `persistence`, `runLifecycle`, `tunables`, `eventCompaction`, `mcpPolicy`,
-  `toolResults`, `toolErrors`, `systemPrompt`, and `modelProvider`. These are
-  storage/lifecycle, durable cross-process policy, or instance-model contracts;
-  the Mastra runtime and sandbox belong to the worker.
+  `toolResults`, `toolErrors`, `systemPrompt`, `sandboxEnvironment`, and
+  `modelProvider`. These are storage/lifecycle, durable cross-process policy,
+  or instance-model contracts; the Mastra runtime and sandbox belong to the
+  worker. `sandboxEnvironment` lists the commands the system prompt promises;
+  the sandbox runtime's Docker e2e test imports it by relative path, so it must
+  stay import-free.
 - Narrower exported subpaths also exist for targeted imports:
   `@langfuse/shared/src/server/auth/apiKeys`,
   `@langfuse/shared/src/server/clickhouse/clickhouseIdentifiers`,

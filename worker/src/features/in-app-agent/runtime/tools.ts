@@ -81,7 +81,8 @@ export function createSandboxTools(sandbox: InAppAgentSandbox) {
     }),
     bash: createTool({
       id: "bash",
-      description: "Run a shell command.",
+      description:
+        "Run a command with bash -lc in /workspace, without network access. Returns stdout, stderr, and exitCode. timeoutMs defaults to the 120000 maximum; a timed-out command exits with 124.",
       inputSchema: InAppAgentSandboxBashArgsSchema,
       execute: async ({ command, timeoutMs }) =>
         sandbox.bash({ command, timeoutMs }),
