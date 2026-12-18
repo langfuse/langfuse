@@ -49,7 +49,7 @@ export const Empty = meta.story({ args: BASE_ARGS });
 export const WithSelectedTools = meta.story({
   args: {
     ...BASE_ARGS,
-    layout: "page",
+    showSearch: true,
     limitAccessHref: "/organization/org-1/ai-gateway/mcp?tab=policies",
     sources: [
       {

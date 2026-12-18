@@ -28,34 +28,36 @@ type VirtualSourceEntry = {
   userCredentialDisplayKey?: string | null;
 };
 
-export type ConnectedGatewayMcpVirtualSourcesTableProps = {
-  tableName: string;
-  layout?: "embedded" | "page";
-  organizationId: string;
-  sources: readonly VirtualSourceEntry[];
-  /** Optional static servers override used by Storybook stories. */
-  staticSelectableServers?: readonly GatewayMcpSelectableSourceRow[];
-  canEdit: boolean;
-  canRemoveLastSource?: boolean;
-  isUpdating?: boolean;
-  limitAccessHref?: string;
-  onChangeSources: (
-    next: Array<{ serverId: string; serverName: string; tools: string[] }>,
-  ) => Promise<void> | void;
-};
+type SourceOutput = { serverId: string; serverName: string; tools: string[] };
+
+const toOutputs = (list: readonly VirtualSourceEntry[]): SourceOutput[] =>
+  list.map(({ serverId, serverName, tools }) => ({
+    serverId,
+    serverName,
+    tools,
+  }));
 
 export function ConnectedGatewayMcpVirtualSourcesTable({
   tableName,
-  layout,
+  showSearch = false,
   organizationId,
   sources,
-  staticSelectableServers,
   canEdit,
   canRemoveLastSource = true,
   isUpdating = false,
   limitAccessHref,
   onChangeSources,
-}: ConnectedGatewayMcpVirtualSourcesTableProps) {
+}: {
+  tableName: string;
+  showSearch?: boolean;
+  organizationId: string;
+  sources: readonly VirtualSourceEntry[];
+  canEdit: boolean;
+  canRemoveLastSource?: boolean;
+  isUpdating?: boolean;
+  limitAccessHref?: string;
+  onChangeSources: (next: SourceOutput[]) => Promise<void> | void;
+}) {
   const [toolCounts, setToolCounts] = useState<Record<string, number>>({});
   const [pickedServersById, setPickedServersById] = useState<
     Record<string, GatewayMcpSelectableSourceRow>
@@ -73,51 +75,13 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
       limit: GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
     },
     {
-      enabled:
-        Boolean(organizationId) &&
-        canEdit &&
-        staticSelectableServers === undefined,
+      enabled: Boolean(organizationId) && canEdit,
       placeholderData: (previous) => previous,
     },
   );
 
-  const availableServers =
-    staticSelectableServers !== undefined
-      ? staticSelectableServers.filter(
-          (s) =>
-            !excludeIds.includes(s.id) &&
-            (!serverSearchQuery.trim() ||
-              s.name
-                .toLowerCase()
-                .includes(serverSearchQuery.trim().toLowerCase())),
-        )
-      : (selectableQuery.data?.servers ?? []);
-  const totalSelectableCount =
-    staticSelectableServers !== undefined
-      ? staticSelectableServers.length
-      : (selectableQuery.data?.totalCount ?? 0);
-
+  const availableServers = selectableQuery.data?.servers ?? [];
   const availableById = new Map(availableServers.map((s) => [s.id, s]));
-
-  const tableRows: GatewayMcpVirtualSourceTableRow[] = sources.map((source) => {
-    const known =
-      availableById.get(source.serverId) ?? pickedServersById[source.serverId];
-    const authState = getVirtualServerSourceAuthState({
-      authType: source.authType ?? known?.authType ?? "NONE",
-      hasSharedCredential:
-        source.hasSharedCredential ?? known?.hasSharedCredential ?? false,
-      hasUserCredential:
-        source.hasUserCredential ?? known?.hasUserCredential ?? false,
-    });
-    return {
-      serverId: source.serverId,
-      serverName: known?.name ?? source.serverName,
-      tools: source.tools,
-      totalToolCount:
-        toolCounts[source.serverId] ?? known?.cachedToolCount ?? null,
-      authState,
-    };
-  });
 
   const resolveSelectable = (
     serverId: string,
@@ -138,6 +102,25 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
     };
   };
 
+  const tableRows: GatewayMcpVirtualSourceTableRow[] = sources.map((source) => {
+    const known =
+      availableById.get(source.serverId) ?? pickedServersById[source.serverId];
+    return {
+      serverId: source.serverId,
+      serverName: known?.name ?? source.serverName,
+      tools: source.tools,
+      totalToolCount:
+        toolCounts[source.serverId] ?? known?.cachedToolCount ?? null,
+      authState: getVirtualServerSourceAuthState({
+        authType: source.authType ?? known?.authType ?? "NONE",
+        hasSharedCredential:
+          source.hasSharedCredential ?? known?.hasSharedCredential ?? false,
+        hasUserCredential:
+          source.hasUserCredential ?? known?.hasUserCredential ?? false,
+      }),
+    };
+  });
+
   const handleServerSearchChange = (value: string) => {
     setServerSearchQuery(value);
     if (!value.trim()) {
@@ -153,23 +136,17 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
       renderDialog={({ state, closeDialog }) => {
         const targetServer = resolveSelectable(state.serverId);
         if (!targetServer) return null;
-        const existingTools =
-          sources.find((s) => s.serverId === state.serverId)?.tools ?? [];
         return (
           <ConnectedGatewayMcpVirtualServerToolPickerDialog
             organizationId={organizationId}
             mode={state.mode}
             server={targetServer}
-            initialSelectedTools={existingTools}
+            initialSelectedTools={
+              sources.find((s) => s.serverId === state.serverId)?.tools ?? []
+            }
             isSubmitting={isUpdating}
             onConfirm={(server, tools) => {
-              const base = sources.map(
-                ({ serverId, serverName, tools: t }) => ({
-                  serverId,
-                  serverName,
-                  tools: t,
-                }),
-              );
+              const base = toOutputs(sources);
               const next = base.some((s) => s.serverId === server.id)
                 ? base.map((s) =>
                     s.serverId === server.id ? { ...s, tools } : s,
@@ -194,13 +171,11 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
       {({ openDialog }) => (
         <GatewayMcpVirtualSourcesTable
           tableName={tableName}
-          layout={layout}
+          showSearch={showSearch}
           sources={tableRows}
           availableServers={availableServers}
-          totalSelectableCount={totalSelectableCount}
-          isLoadingServers={
-            staticSelectableServers === undefined && selectableQuery.isFetching
-          }
+          totalSelectableCount={selectableQuery.data?.totalCount ?? 0}
+          isLoadingServers={selectableQuery.isFetching}
           serverSearchQuery={serverSearchQuery}
           onServerSearchChange={handleServerSearchChange}
           canEdit={canEdit}
@@ -213,13 +188,9 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
           }}
           onEditTools={(serverId) => openDialog({ mode: "edit", serverId })}
           onRemoveServer={(serverId) => {
-            const next = sources
-              .filter((s) => s.serverId !== serverId)
-              .map(({ serverId: id, serverName, tools }) => ({
-                serverId: id,
-                serverName,
-                tools,
-              }));
+            const next = toOutputs(sources).filter(
+              (s) => s.serverId !== serverId,
+            );
             if (!canRemoveLastSource && next.length === 0) return;
             Promise.resolve(onChangeSources(next)).catch(() => {});
           }}

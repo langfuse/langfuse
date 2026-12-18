@@ -1,55 +1,16 @@
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
   GatewayMcpVirtualServerForm,
   type GatewayMcpVirtualServerFormProps,
 } from "./GatewayMcpVirtualServerForm";
-
-function makeSource(
-  overrides: Partial<GatewayMcpSelectableSourceRow> &
-    Pick<GatewayMcpSelectableSourceRow, "id" | "name">,
-): GatewayMcpSelectableSourceRow {
-  return {
-    authType: "NONE",
-    hasSharedCredential: false,
-    hasUserCredential: false,
-    userCredentialDisplayKey: null,
-    userCredentialExpiresAt: null,
-    cachedToolCount: null,
-    ...overrides,
-  };
-}
-
-const SAMPLE_SELECTABLE_SERVERS: GatewayMcpSelectableSourceRow[] = [
-  makeSource({
-    id: "srv-github",
-    name: "github",
-    authType: "API_KEY_SHARED",
-    hasSharedCredential: true,
-    cachedToolCount: 40,
-  }),
-  makeSource({
-    id: "srv-linear",
-    name: "linear",
-    authType: "OAUTH_USER",
-    hasUserCredential: true,
-    cachedToolCount: 12,
-  }),
-  makeSource({
-    id: "srv-notion",
-    name: "notion",
-    authType: "OAUTH_USER",
-  }),
-];
 
 const BASE_ARGS: GatewayMcpVirtualServerFormProps = {
   mode: "create",
   organizationId: "org-1",
   gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
   initialValues: { name: "", instructions: "", sources: [] },
-  staticSelectableServers: SAMPLE_SELECTABLE_SERVERS,
   isSubmitting: false,
   errorMessage: null,
   cancelHref: "/organization/org-1/ai-gateway/mcp?tab=virtual-servers",

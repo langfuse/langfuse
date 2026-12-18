@@ -15,7 +15,7 @@ import { getClientGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUr
 import type { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
 import {
   useGatewayMcpUserCredentialControl,
-  useGatewayMcpUserCredentialControls,
+  useGatewayMcpVirtualUserCredentials,
 } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
@@ -180,18 +180,9 @@ function ConnectedServerConnectDialog({
     organizationId,
     server: isVirtual ? null : server,
   });
-  const virtualUserCredentials = useGatewayMcpUserCredentialControls({
+  const virtualUserCredentials = useGatewayMcpVirtualUserCredentials({
     organizationId,
-    alsoInvalidateServerId: isVirtual ? server.id : undefined,
-    servers: isVirtual
-      ? server.virtualSources.map((source) => ({
-          id: source.serverId,
-          name: source.serverName,
-          authType: source.authType,
-          hasUserCredential: source.hasUserCredential,
-          userCredentialDisplayKey: source.userCredentialDisplayKey,
-        }))
-      : [],
+    server: isVirtual ? server : null,
   });
 
   return (

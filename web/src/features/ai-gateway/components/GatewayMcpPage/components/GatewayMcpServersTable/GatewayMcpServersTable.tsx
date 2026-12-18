@@ -10,7 +10,6 @@ import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
-import { hasUnauthenticatedVirtualSources } from "@/src/features/ai-gateway/fns/hasUnauthenticatedVirtualSources";
 import type {
   GatewayMcpAuthType,
   GatewayMcpServerRow,
@@ -152,11 +151,15 @@ export function GatewayMcpServersTable({
       data={data}
       onRowClick={handleRowClick}
       primaryAction={(row) => {
+        const isMissingUserAuth = (s: {
+          authType: GatewayMcpAuthType;
+          hasUserCredential: boolean;
+        }) =>
+          (s.authType === "API_KEY_USER" || s.authType === "OAUTH_USER") &&
+          !s.hasUserCredential;
         const needsUserAuth = isVirtual
-          ? hasUnauthenticatedVirtualSources(row.virtualSources)
-          : (row.authType === "API_KEY_USER" ||
-              row.authType === "OAUTH_USER") &&
-            !row.hasUserCredential;
+          ? row.virtualSources.some(isMissingUserAuth)
+          : isMissingUserAuth(row);
         return {
           text: needsUserAuth ? "Authenticate" : "Connect",
           disabled: !canConnect,

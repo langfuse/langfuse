@@ -38,7 +38,7 @@ import {
 } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
 import {
   useGatewayMcpUserCredentialControl,
-  useGatewayMcpUserCredentialControls,
+  useGatewayMcpVirtualUserCredentials,
 } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
@@ -204,18 +204,9 @@ export function GatewayMcpServerDetailPage() {
     onAfterDelete: () => clearOAuthQueryParams(GATEWAY_MCP_DETAIL_TABS.connect),
   });
 
-  const virtualUserCredentials = useGatewayMcpUserCredentialControls({
+  const virtualUserCredentials = useGatewayMcpVirtualUserCredentials({
     organizationId: organizationId ?? "",
-    alsoInvalidateServerId: isVirtualServer ? serverId : undefined,
-    servers: isVirtualServer
-      ? (loadedServer?.virtualSources ?? []).map((source) => ({
-          id: source.serverId,
-          name: source.serverName,
-          authType: source.authType,
-          hasUserCredential: source.hasUserCredential,
-          userCredentialDisplayKey: source.userCredentialDisplayKey,
-        }))
-      : [],
+    server: isVirtualServer ? loadedServer : null,
   });
 
   if (
@@ -469,7 +460,7 @@ export function GatewayMcpServerDetailPage() {
           ) : null}
           <ConnectedGatewayMcpVirtualSourcesTable
             tableName="gateway-mcp-virtual-detail-sources"
-            layout="page"
+            showSearch
             organizationId={organizationId}
             sources={server.virtualSources}
             canEdit={access.canManageGateway}

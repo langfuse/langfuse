@@ -32,7 +32,7 @@ export type GatewayMcpVirtualSourceTableRow = {
 
 export type GatewayMcpVirtualSourcesTableProps = {
   tableName: string;
-  layout?: "embedded" | "page";
+  showSearch?: boolean;
   sources: readonly GatewayMcpVirtualSourceTableRow[];
   availableServers: readonly GatewayMcpSelectableSourceRow[];
   totalSelectableCount: number;
@@ -49,26 +49,21 @@ export type GatewayMcpVirtualSourcesTableProps = {
 };
 
 function formatSelectedCell(row: GatewayMcpVirtualSourceTableRow): string {
+  const count = row.tools.length;
   if (
     row.authState === "needs_user_oauth" ||
     row.authState === "needs_user_api_key"
   ) {
-    return row.tools.length > 0
-      ? `${row.tools.length} (sign-in needed)`
-      : "Not authenticated";
+    return count > 0 ? `${count} (sign-in needed)` : "Not authenticated";
   }
   if (row.authState === "needs_shared_credential") {
-    return row.tools.length > 0
-      ? `${row.tools.length} (needs credentials)`
-      : "Needs credentials";
+    return count > 0 ? `${count} (needs credentials)` : "Needs credentials";
   }
-  if (row.totalToolCount !== null) {
-    return `${row.tools.length} of ${row.totalToolCount}`;
-  }
-  return `${row.tools.length} ${row.tools.length === 1 ? "tool" : "tools"}`;
+  if (row.totalToolCount !== null) return `${count} of ${row.totalToolCount}`;
+  return `${count} ${count === 1 ? "tool" : "tools"}`;
 }
 
-function formatAuthSecondaryLabel(
+function getAuthLabel(
   authState: VirtualServerSourceAuthState,
 ): string | undefined {
   if (authState === "needs_user_oauth" || authState === "needs_user_api_key") {
@@ -78,29 +73,18 @@ function formatAuthSecondaryLabel(
   return undefined;
 }
 
-function getEmptyMessage(hasSearchQuery: boolean, canEdit: boolean): string {
-  if (hasSearchQuery) return "No servers or tools match your search.";
-  if (canEdit) {
-    return "No servers yet. Use Add server to pick one and choose its tools.";
-  }
-  return "No servers configured yet.";
-}
-
-function getAddDisabledReason(params: {
-  isLoadingServers: boolean;
-  totalSelectableCount: number;
-  sourceCount: number;
-}): string | null {
-  if (params.sourceCount >= GATEWAY_MCP_VIRTUAL_MAX_SOURCES) {
+function getAddDisabledReason(
+  isLoading: boolean,
+  totalCount: number,
+  sourceCount: number,
+): string | null {
+  if (sourceCount >= GATEWAY_MCP_VIRTUAL_MAX_SOURCES) {
     return `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`;
   }
-  if (!params.isLoadingServers && params.totalSelectableCount === 0) {
+  if (!isLoading && totalCount === 0) {
     return "Add a remote MCP server first before creating a virtual server.";
   }
-  if (
-    !params.isLoadingServers &&
-    params.totalSelectableCount <= params.sourceCount
-  ) {
+  if (!isLoading && totalCount <= sourceCount) {
     return "All configured MCP servers have already been added.";
   }
   return null;
@@ -108,7 +92,7 @@ function getAddDisabledReason(params: {
 
 export function GatewayMcpVirtualSourcesTable({
   tableName,
-  layout = "embedded",
+  showSearch = false,
   sources,
   availableServers,
   totalSelectableCount,
@@ -126,37 +110,31 @@ export function GatewayMcpVirtualSourcesTable({
   const [tableSearchQuery, setTableSearchQuery] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
 
-  const isPageLayout = layout === "page";
   const normalizedQuery = tableSearchQuery.trim().toLowerCase();
   const visibleSources =
-    isPageLayout && normalizedQuery
+    showSearch && normalizedQuery
       ? sources.filter(
           (row) =>
             row.serverName.toLowerCase().includes(normalizedQuery) ||
-            row.tools.some((tool) =>
-              tool.toLowerCase().includes(normalizedQuery),
-            ),
+            row.tools.some((t) => t.toLowerCase().includes(normalizedQuery)),
         )
       : sources;
 
-  const addDisabledReason = getAddDisabledReason({
+  const addDisabledReason = getAddDisabledReason(
     isLoadingServers,
     totalSelectableCount,
-    sourceCount: sources.length,
-  });
+    sources.length,
+  );
   const canAddMore = canEdit && !isUpdating && addDisabledReason === null;
 
   const selectOptions = useMemo(
     () =>
-      availableServers.map((server) => {
-        const authState = getVirtualServerSourceAuthState(server);
-        return {
-          value: server.id,
-          label: server.name,
-          icon: getGatewayMcpServerIcon(server.name),
-          secondaryLabel: formatAuthSecondaryLabel(authState),
-        };
-      }),
+      availableServers.map((server) => ({
+        value: server.id,
+        label: server.name,
+        icon: getGatewayMcpServerIcon(server.name),
+        secondaryLabel: getAuthLabel(getVirtualServerSourceAuthState(server)),
+      })),
     [availableServers],
   );
 
@@ -183,7 +161,6 @@ export function GatewayMcpVirtualSourcesTable({
         size: 120,
       }),
     ];
-
     if (!canEdit) return base;
 
     return [
@@ -198,7 +175,7 @@ export function GatewayMcpVirtualSourcesTable({
         renderCell: (_, context) => {
           const row = context.row.original;
           const removeBlocked = !canRemoveLastSource && sources.length <= 1;
-          const removeButton = (
+          const removeBtn = (
             <IconButton
               type="button"
               variant="ghost"
@@ -221,10 +198,10 @@ export function GatewayMcpVirtualSourcesTable({
               />
               {removeBlocked ? (
                 <DisabledActionTooltip label="A virtual server must include at least one server.">
-                  {removeButton}
+                  {removeBtn}
                 </DisabledActionTooltip>
               ) : (
-                removeButton
+                removeBtn
               )}
             </div>
           );
@@ -240,12 +217,6 @@ export function GatewayMcpVirtualSourcesTable({
     sources.length,
   ]);
 
-  const showToolbar = isPageLayout || canEdit || Boolean(limitAccessHref);
-  const toolbarButtonSize = isPageLayout ? "default" : "sm";
-  const emptyMessage = getEmptyMessage(
-    isPageLayout && Boolean(normalizedQuery),
-    canEdit,
-  );
   const showPickerSearch =
     Boolean(onServerSearchChange) &&
     (totalSelectableCount > GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD ||
@@ -286,17 +257,26 @@ export function GatewayMcpVirtualSourcesTable({
     </div>
   );
 
+  const emptyMessage = (() => {
+    if (showSearch && normalizedQuery) {
+      return "No servers or tools match your search.";
+    }
+    return canEdit
+      ? "No servers yet. Use Add server to pick one and choose its tools."
+      : "No servers configured yet.";
+  })();
+
   return (
     <div
       className={
-        isPageLayout
+        showSearch
           ? "flex h-full min-h-0 flex-1 flex-col gap-3"
           : "flex flex-col gap-3"
       }
     >
-      {showToolbar ? (
+      {showSearch || canEdit || limitAccessHref ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-          {isPageLayout ? (
+          {showSearch ? (
             <div className="w-full max-w-sm">
               <SearchInput
                 value={tableSearchQuery}
@@ -312,19 +292,17 @@ export function GatewayMcpVirtualSourcesTable({
             {limitAccessHref ? (
               <Button
                 variant="outline"
-                size={toolbarButtonSize}
+                size={showSearch ? "default" : "sm"}
                 icon={ArrowUpRight}
                 text="Limit access"
                 href={limitAccessHref}
               />
             ) : null}
-
             {canEdit && addDisabledReason ? (
               <DisabledActionTooltip label={addDisabledReason}>
                 {serverPicker}
               </DisabledActionTooltip>
             ) : null}
-
             {canEdit && !addDisabledReason ? serverPicker : null}
           </div>
         </div>
@@ -332,12 +310,12 @@ export function GatewayMcpVirtualSourcesTable({
 
       <div
         className={
-          isPageLayout
+          showSearch
             ? "ph-no-capture flex min-h-64 flex-1 flex-col"
             : "ph-no-capture flex flex-col"
         }
       >
-        <TableCardContainer height={isPageLayout ? "fill" : undefined}>
+        <TableCardContainer height={showSearch ? "fill" : undefined}>
           <Table
             tableName={tableName}
             columns={columns}

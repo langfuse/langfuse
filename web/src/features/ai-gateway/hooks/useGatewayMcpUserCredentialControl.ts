@@ -23,6 +23,29 @@ export type GatewayMcpUserCredentialServerInput = Pick<
   "id" | "name" | "authType" | "hasUserCredential" | "userCredentialDisplayKey"
 >;
 
+export function useGatewayMcpVirtualUserCredentials({
+  organizationId,
+  server,
+}: {
+  organizationId: string;
+  server: GatewayMcpServerRow | null;
+}): GatewayMcpVirtualUserCredentialEntry[] {
+  const isVirtual = server?.type === "VIRTUAL";
+  return useGatewayMcpUserCredentialControls({
+    organizationId,
+    alsoInvalidateServerId: isVirtual ? server.id : undefined,
+    servers: isVirtual
+      ? server.virtualSources.map((source) => ({
+          id: source.serverId,
+          name: source.serverName,
+          authType: source.authType,
+          hasUserCredential: source.hasUserCredential,
+          userCredentialDisplayKey: source.userCredentialDisplayKey,
+        }))
+      : [],
+  });
+}
+
 function openGatewayMcpServerConnectInNewTab(
   organizationId: string,
   serverId: string,
@@ -34,7 +57,7 @@ function openGatewayMcpServerConnectInNewTab(
   window.open(`${basePath}${path}`, "_blank", "noopener,noreferrer");
 }
 
-export function useGatewayMcpUserCredentialControls({
+function useGatewayMcpUserCredentialControls({
   organizationId,
   servers,
   alsoInvalidateServerId,

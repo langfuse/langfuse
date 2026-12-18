@@ -11,60 +11,41 @@ import { Form } from "@/src/components/design-system/Form/Form";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
 import { ConnectedGatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/ConnectedGatewayMcpVirtualSourcesTable";
-import {
-  GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
-  GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
-} from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import { GATEWAY_MCP_SERVER_NAME_MAX_LENGTH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import {
-  type GatewayMcpSelectableSourceRow,
   GatewayMcpServerNameSchema,
   GatewayMcpVirtualInstructionsSchema,
   type GatewayMcpVirtualServerSourceInput,
-  isWithinVirtualSourcesSizeLimit,
+  GatewayMcpVirtualServerSourcesInputSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
-const virtualServerDraftSourceSchema = z.object({
+const draftSourceSchema = z.object({
   serverId: z.string().min(1),
   serverName: z.string().min(1),
   tools: z.array(z.string()),
 });
 
 function createFormSchema(mode: "create" | "edit") {
-  if (mode === "edit") {
-    return z.object({
-      name: z.string().trim().min(1),
-      instructions: GatewayMcpVirtualInstructionsSchema,
-      sources: z.array(virtualServerDraftSourceSchema),
-    });
-  }
-
   return z.object({
-    name: GatewayMcpServerNameSchema,
+    name:
+      mode === "create" ? GatewayMcpServerNameSchema : z.string().trim().min(1),
     instructions: GatewayMcpVirtualInstructionsSchema,
-    sources: z
-      .array(virtualServerDraftSourceSchema)
-      .min(1, "Add at least one MCP server.")
-      .max(
-        GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
-        `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`,
-      )
-      .superRefine((sources, ctx) => {
-        const empty = sources.find((s) => s.tools.length === 0);
-        if (empty) {
-          ctx.addIssue({
-            code: "custom",
-            message: `Select at least one tool from ${empty.serverName}.`,
-          });
-        }
-        if (!isWithinVirtualSourcesSizeLimit(sources)) {
-          ctx.addIssue({
-            code: "custom",
-            message:
-              "Selected tools exceed the maximum virtual server configuration size. Remove some tools and try again.",
-          });
-        }
-      }),
+    sources:
+      mode === "create"
+        ? z.array(draftSourceSchema).superRefine((sources, ctx) => {
+            const parsed =
+              GatewayMcpVirtualServerSourcesInputSchema.safeParse(sources);
+            if (!parsed.success) {
+              ctx.addIssue({
+                code: "custom",
+                message:
+                  parsed.error.issues[0]?.message ??
+                  "Add at least one MCP server.",
+              });
+            }
+          })
+        : z.array(draftSourceSchema),
   });
 }
 
@@ -85,7 +66,6 @@ export type GatewayMcpVirtualServerFormProps = {
   organizationId: string;
   gatewayBaseUrl: string;
   initialValues: GatewayMcpVirtualServerFormDraft;
-  staticSelectableServers?: readonly GatewayMcpSelectableSourceRow[];
   readOnly?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -99,7 +79,6 @@ export function GatewayMcpVirtualServerForm({
   organizationId,
   gatewayBaseUrl,
   initialValues,
-  staticSelectableServers,
   readOnly = false,
   isSubmitting,
   errorMessage,
@@ -231,7 +210,6 @@ export function GatewayMcpVirtualServerForm({
                     tableName="gateway-mcp-virtual-create-sources"
                     organizationId={organizationId}
                     sources={watchedSources}
-                    staticSelectableServers={staticSelectableServers}
                     canEdit={!readOnly}
                     onChangeSources={(next) =>
                       form.setValue("sources", next, {
@@ -264,11 +242,9 @@ export function GatewayMcpVirtualServerForm({
           {mode === "edit" && savedNotice && !isDirty ? (
             <span className="text-muted-foreground text-xs">Saved</span>
           ) : null}
-
           {mode === "create" && cancelHref ? (
             <Button variant="ghost" text="Cancel" href={cancelHref} />
           ) : null}
-
           {mode === "edit" ? (
             <Button
               type="button"
@@ -278,7 +254,6 @@ export function GatewayMcpVirtualServerForm({
               onClick={() => form.reset(initialValues)}
             />
           ) : null}
-
           {submitDisabledReason && !isSubmitting ? (
             <DisabledActionTooltip label={submitDisabledReason}>
               {submitButton}

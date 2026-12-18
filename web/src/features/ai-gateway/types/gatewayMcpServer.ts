@@ -321,7 +321,7 @@ export type GatewayMcpVirtualServerSourceInput = z.infer<
   typeof GatewayMcpVirtualServerSourceInputSchema
 >;
 
-export function isWithinVirtualSourcesSizeLimit(
+function isWithinVirtualSourcesSizeLimit(
   sources: ReadonlyArray<{ serverId: string; tools: readonly string[] }>,
 ): boolean {
   const bytes = new TextEncoder().encode(
