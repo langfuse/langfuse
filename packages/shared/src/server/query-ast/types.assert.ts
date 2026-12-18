@@ -1,11 +1,13 @@
 import { type InferResult } from "kysely";
 
+import { type TimeWindow } from "../../query-ast/timeWindow";
 import { type TopicAssignment, type TopicSummaryState } from "../../topics";
 
 import { getClickhouseKysely } from "./dialect";
 import { queryClickhouseAst } from "./exec";
 import {
   arrayJoin,
+  column,
   count,
   groupArray,
   limitBy,
@@ -14,6 +16,7 @@ import {
   mapValues,
   uniq,
   dedup,
+  within,
   withoutDedup,
 } from "./extensions";
 import { defineView, fromView } from "./views";
@@ -323,4 +326,20 @@ export function literalTypeAssertions(
   literal(input.toUpperCase() as Uppercase<string>);
   // @ts-expect-error one open member makes the whole union open
   literal(input as "a" | `x${string}`);
+}
+
+/**
+ * `within` takes only a `TimeWindow` from `timeWindowSchema`, and its column
+ * only a date column of the calling query.
+ */
+export function timeRangeTypeAssertions(window: TimeWindow, from: Date): void {
+  const events = () =>
+    getClickhouseKysely().selectFrom("events as e").select("e.span_id");
+  const validRange = { from, to: new Date(from.getTime() + 1) };
+  // @ts-expect-error a raw { from, to } has no TimeWindow brand
+  events().$call(within(column("e.start_time"), validRange));
+  // @ts-expect-error column resolves against this select's tables
+  events().$call(within(column("e.start_timex"), window));
+  // @ts-expect-error a String column is no date column
+  events().$call(within(column("e.name"), window));
 }

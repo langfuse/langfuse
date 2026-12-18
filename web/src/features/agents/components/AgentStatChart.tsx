@@ -28,7 +28,11 @@ export function AgentStatChart({
       onSelect={setSelected}
       latency={{
         rows: latency.data,
-        content: agentQueryContent(latency, context.unsupported),
+        content:
+          agentQueryContent(latency, context.unsupported) ??
+          (dashboard.runs.recorded === 0
+            ? { type: "empty", message: "Latency requires recorded runs" }
+            : undefined),
       }}
     />
   );

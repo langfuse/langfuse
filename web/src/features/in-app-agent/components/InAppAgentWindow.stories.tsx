@@ -3037,3 +3037,36 @@ export const SendingReattachesAutoFollow = meta.story({
     await waitFor(() => expect(isViewportAtBottom(viewport)).toBe(true));
   },
 });
+
+export const QueuedMessages = meta.story({
+  args: {
+    isAssistantTurnInProgress: true,
+    selectedConversationId: "conversation-1",
+    executionUi: {
+      notice: null,
+      stop: { status: "available", onStop: fn() },
+    },
+    messageQueue: {
+      messages: [
+        { id: "queued-1", content: "Then group them by model." },
+        {
+          id: "queued-2",
+          content:
+            "And compare token usage against last week, split by environment and prompt version.",
+        },
+      ],
+      onQueue: fn(async () => true),
+      onRemove: fn(),
+    },
+    messages: [
+      {
+        id: "user-1",
+        role: "user",
+        content: {
+          type: "text",
+          text: "Which traces had the highest latency today?",
+        },
+      },
+    ],
+  },
+});

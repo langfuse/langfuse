@@ -4,7 +4,7 @@ import {
 } from "@langfuse/shared";
 
 import {
-  TRACE_TRANSCRIPT_SOURCE_COLUMNS,
+  TRANSCRIPT_SOURCE_COLUMNS,
   type EvalVariableSourceColumn,
 } from "@/src/features/evals/v2/contexts/EvalVariableSourceColumnsProvider";
 
@@ -14,6 +14,6 @@ export function ruleVariableSourceColumns(
   observationColumns: readonly EvalVariableSourceColumn[],
 ) {
   return isTranscriptTargetObject(targetObject)
-    ? TRACE_TRANSCRIPT_SOURCE_COLUMNS
+    ? TRANSCRIPT_SOURCE_COLUMNS
     : observationColumns;
 }

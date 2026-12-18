@@ -323,6 +323,85 @@ fn overlapping_guardrails_never_shadow_block_or_redact_rules() {
 }
 
 #[test]
+fn overlapping_redact_rules_coalesce_without_leaking() {
+    // 1. Same start offset, shorter rule listed first must not leak the longer rule's suffix.
+    let same_start = r#"{"messages":[{"role":"user","content":"123-45-6789"}]}"#;
+    let outcome = check_request(
+        &[
+            redact_guardrail("short", "[SHORT]", &[r"123-45"]),
+            redact_guardrail("ssn", "[SSN]", &[r"123-45-6789"]),
+        ],
+        ApiFormat::OpenAiChatCompletions,
+        same_start.as_bytes(),
+        &scanned(same_start, &["messages"]),
+    );
+    assert!(outcome.blocking().is_none());
+    let (findings, edits, _) = outcome.into_parts();
+    let ids: Vec<&str> = findings.iter().map(|finding| finding.id.as_str()).collect();
+    assert_eq!(ids, ["short", "ssn"]);
+    let rewritten: serde_json::Value =
+        serde_json::from_str(&apply_edits(same_start, &edits)).unwrap();
+    assert_eq!(rewritten["messages"][0]["content"], "[SHORT]");
+
+    // 2. Earlier-starting rule overlapping a later secret must coalesce both spans.
+    let staggered = r#"{"messages":[{"role":"user","content":"prefix-secret-12345678"}]}"#;
+    let outcome = check_request(
+        &[
+            redact_guardrail("prefix", "[PREFIX]", &[r"prefix-secret"]),
+            redact_guardrail("token", "[TOKEN]", &[r"secret-[0-9]{8}"]),
+        ],
+        ApiFormat::OpenAiChatCompletions,
+        staggered.as_bytes(),
+        &scanned(staggered, &["messages"]),
+    );
+    assert!(outcome.blocking().is_none());
+    let (findings, edits, _) = outcome.into_parts();
+    let ids: Vec<&str> = findings.iter().map(|finding| finding.id.as_str()).collect();
+    assert_eq!(ids, ["prefix", "token"]);
+    let rewritten: serde_json::Value =
+        serde_json::from_str(&apply_edits(staggered, &edits)).unwrap();
+    assert_eq!(rewritten["messages"][0]["content"], "[PREFIX]");
+
+    // 3. Built-in boundary-wrapped `containsWords` starts at the leading space (1 byte before
+    //    `email`), so it must not shadow an overlapping `email` guardrail even when listed second.
+    let preset_cross =
+        r#"{"messages":[{"role":"user","content":"Contact support@company.com today"}]}"#;
+    let support_kw =
+        r"(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:[Ss][Uu][Pp][Pp][Oo][Rr][Tt]))(?:$|[^A-Za-z0-9_])";
+    let outcome = check_request(
+        &[
+            redact_guardrail("email", "[EMAIL]", &[EMAIL]),
+            redact_guardrail("kw", "[KW]", &[support_kw]),
+        ],
+        ApiFormat::OpenAiChatCompletions,
+        preset_cross.as_bytes(),
+        &scanned(preset_cross, &["messages"]),
+    );
+    assert!(outcome.blocking().is_none());
+    let (_, edits, _) = outcome.into_parts();
+    let rewritten: serde_json::Value =
+        serde_json::from_str(&apply_edits(preset_cross, &edits)).unwrap();
+    assert_eq!(rewritten["messages"][0]["content"], "Contact [EMAIL] today");
+
+    // 4. Intra-guardrail preset overlap: one PII guardrail combining `email` and NANP
+    //    `phone_number` must redact the full email instead of leaking `@example.com`.
+    let single_pii =
+        r#"{"messages":[{"role":"user","content":"Call 234-567-8901@example.com now"}]}"#;
+    let nanp_phone = r"(?:^|[^A-Za-z0-9_+.-])(?<__lf_match>(?:1[ .-])?(?:\([2-9]\d{2}\)[ .-]?[2-9]\d{2}[ .-]\d{4}|[2-9]\d{2}-[2-9]\d{2}-\d{4}|[2-9]\d{2}\.[2-9]\d{2}\.\d{4}|[2-9]\d{2} [2-9]\d{2} \d{4}))(?:$|\.(?:$|[^A-Za-z0-9_])|[^A-Za-z0-9_.-])";
+    let outcome = check_request(
+        &[redact_guardrail("pii", "[PII]", &[EMAIL, nanp_phone])],
+        ApiFormat::OpenAiChatCompletions,
+        single_pii.as_bytes(),
+        &scanned(single_pii, &["messages"]),
+    );
+    assert!(outcome.blocking().is_none());
+    let (_, edits, _) = outcome.into_parts();
+    let rewritten: serde_json::Value =
+        serde_json::from_str(&apply_edits(single_pii, &edits)).unwrap();
+    assert_eq!(rewritten["messages"][0]["content"], "Call [PII] now");
+}
+
+#[test]
 fn unreadable_body_fails_closed_for_redact_guardrail() {
     let body = r#"{"messages":[{"role":"user","role":"user","content":"a@example.com"}]}"#;
     let outcome = check_request(
@@ -501,6 +580,16 @@ fn external_blocks_keep_the_chat_role_of_their_text() {
             ("result".to_owned(), Speaker::Tool),
             ("and summarize".to_owned(), Speaker::User),
         ]
+    );
+    // Unicode-escaped Anthropic tool_result blocks are still classified as tool output.
+    assert_eq!(
+        blocks(
+            lakera(GuardrailScope::LastTurn),
+            ApiFormat::AnthropicMessages,
+            r#"{"messages":[{"role":"user","content":"find it"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"search","input":{}}]},{"role":"user","content":[{"\u0074ype":"\u0074ool_result","tool_use_id":"t1","content":[{"type":"text","text":"escaped result"}]}]}]}"#,
+            &["messages", "system"],
+        ),
+        [("escaped result".to_owned(), Speaker::Tool)]
     );
 }
 
@@ -731,11 +820,10 @@ fn redaction_respects_memory_budget_and_returns_busy() {
 }
 
 fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<RedactionSpan<'a>> {
-    let pattern = pattern.to_owned();
-    let compiled = regex::matcher(&[(0, &pattern)]).unwrap();
-    let mut caps = compiled.regex.create_captures();
+    let compiled = regex::pattern_matcher(pattern).unwrap();
+    let mut caps = None;
     let mut spans = Vec::new();
-    regex::for_each_match(&compiled.regex, &mut caps, text, |_, start, end| {
+    regex::for_each_match(&compiled, &mut caps, text, |start, end| {
         if start < end {
             spans.push(RedactionSpan {
                 start,

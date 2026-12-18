@@ -45,6 +45,7 @@ export type InAppAgentInstrumentationParams = {
   input: AgUiRunAgentInput;
   tracing?: InAppAgentTracingConfig;
   model?: string;
+  agentName: string;
 };
 
 export type InAppAgentPromptMetadata = {
@@ -137,6 +138,7 @@ export function createInAppAgentInstrumentation({
   input,
   tracing,
   model,
+  agentName,
 }: InAppAgentInstrumentationParams) {
   if (!tracing?.targetProjectId) {
     return undefined;
@@ -155,6 +157,7 @@ export function createInAppAgentInstrumentation({
       environment: tracing.environment,
       prompt: tracing.prompt,
       model,
+      agentName,
     });
   } catch (error) {
     logger.warn("Failed to initialize in-app agent Langfuse tracing", error);
@@ -200,6 +203,7 @@ export class InAppAgentInstrumentation {
   private pendingThinking: AgentRunThinkingPart[] = [];
   private ended = false;
   private readonly model?: string;
+  private readonly agentName: string;
   private nextModelCallNumber = 0;
   private openModelCall?: OpenModelCall;
 
@@ -215,6 +219,7 @@ export class InAppAgentInstrumentation {
     environment: string;
     prompt?: InAppAgentPromptMetadata;
     model?: string;
+    agentName: string;
   }) {
     this.approvalContinuation = getApprovalContinuation(params.input);
     // The approved tool runs in this continuation, but the generation that
@@ -248,6 +253,7 @@ export class InAppAgentInstrumentation {
     this.prompt = params.prompt;
     this.targetProjectId = params.targetProjectId;
     this.model = params.model;
+    this.agentName = params.agentName;
     this.runId = params.runId;
     this.userId = params.userId;
     this.sessionId = params.input.threadId;
@@ -968,6 +974,7 @@ export class InAppAgentInstrumentation {
         : {}),
       userId: this.userId,
       sessionId: this.sessionId,
+      agentName: this.agentName,
       metadata: { ...this.metadata, ...body.metadata },
     });
   }

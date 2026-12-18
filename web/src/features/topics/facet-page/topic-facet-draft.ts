@@ -95,6 +95,24 @@ const filledOptions = (draft: FacetDraft) =>
         .filter((option) => option.value.length > 0)
     : [];
 
+/** `latest` with the clustering mode and label display edited in `draft`. */
+export function withDraftOutputConfig(
+  latest: FacetDraft,
+  draft: FacetDraft,
+): FacetDraft {
+  const edited = new Map(draft.options.map((o) => [o.value.trim(), o]));
+  return {
+    ...latest,
+    mode: draft.mode,
+    options: latest.options.map((option) => {
+      const match = edited.get(option.value.trim());
+      return match
+        ? { ...option, hidden: match.hidden, color: match.color }
+        : option;
+    }),
+  };
+}
+
 export function facetDraftOutputDefinition(
   draft: FacetDraft,
 ): TopicFacetOutputDefinition | null {
