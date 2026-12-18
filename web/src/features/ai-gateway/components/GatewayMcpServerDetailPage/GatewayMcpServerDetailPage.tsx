@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import Page from "@/src/components/layouts/Page";
 import type { PageTabsProps } from "@/src/components/layouts/PageTabs";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
@@ -465,9 +464,6 @@ export function GatewayMcpServerDetailPage() {
     <Page
       headerProps={{
         title: server.name,
-        titleBadges: isVirtual ? (
-          <Badge color="filled" size="sm" text="Virtual server" />
-        ) : undefined,
         className: "ph-no-capture",
         breadcrumb,
         actionButtonsRight,
