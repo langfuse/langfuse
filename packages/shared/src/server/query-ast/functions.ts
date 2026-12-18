@@ -134,5 +134,6 @@ export const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   "uniq",
   "uniqCombined",
   "uniqCombinedIf",
+  "uniqExact",
   "uniqIf",
 ]);

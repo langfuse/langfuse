@@ -26,6 +26,14 @@ export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
   return aggregate("uniqCombined", [value]);
 }
 
+/** ClickHouse `uniqExact(first, ...rest)`, the exact count of distinct value tuples. */
+export function uniqExact(
+  first: Expression<unknown>,
+  ...rest: Expression<unknown>[]
+): ChExpression<number> {
+  return aggregate("uniqExact", [first, ...rest]);
+}
+
 /** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
 export function count(): ChExpression<number> {
   return aggregate("count", []);

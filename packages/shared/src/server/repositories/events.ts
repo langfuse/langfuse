@@ -86,6 +86,7 @@ import {
   tupleIn,
   typedValue,
   uniq,
+  uniqExact,
   withFill,
   xxHash32,
 } from "../query-ast/extensions";
@@ -188,6 +189,7 @@ import {
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
   ClickHouseResourceError,
   ClickHouseQueryAbortedError,
+  resultSizeLimitSettings,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
   isProgressRow,
@@ -631,31 +633,70 @@ export const MAX_OBSERVATIONS_PER_TRACE =
 export const MAX_OBSERVATIONS_PER_SESSION =
   env.LANGFUSE_MAX_OBSERVATIONS_PER_TRACE;
 
+/** Event bytes above which a session's observations are not read with I/O. */
+export const MAX_SESSION_EVENT_BYTES = 50 * 1024 * 1024;
+
+/** Covers rows whose `event_bytes` is 0, which the size check cannot see. */
+const MAX_SESSION_RESULT_BYTES = 64 * 1024 * 1024;
+
 export const getObservationsForSessionFromEventsTable = async (params: {
   projectId: string;
   sessionId: string;
+  /** Start-time bounds, `[fromTimestamp, toTimestamp)`. */
+  fromTimestamp?: Date;
+  toTimestamp?: Date;
+  /**
+   * Also read input, output and metadata, up to MAX_SESSION_RESULT_BYTES.
+   * Rows then come unsorted and may repeat an observation in several
+   * versions: sorting them would hold every payload in ClickHouse memory.
+   */
+  selectIOAndMetadata?: boolean;
 }): Promise<{ observations: FullEventsObservations; totalCount: number }> => {
+  const {
+    projectId,
+    sessionId,
+    fromTimestamp,
+    toTimestamp,
+    selectIOAndMetadata = false,
+  } = params;
+  const filter: FilterState = [
+    { column: "sessionId", type: "string", operator: "=", value: sessionId },
+  ];
+  if (fromTimestamp) {
+    filter.push({
+      column: "startTime",
+      type: "datetime",
+      operator: ">=",
+      value: fromTimestamp,
+    });
+  }
+  if (toTimestamp) {
+    filter.push({
+      column: "startTime",
+      type: "datetime",
+      operator: "<",
+      value: toTimestamp,
+    });
+  }
   const records =
     await getObservationsFromEventsTableInternal<EventsObservationQueryResult>({
-      projectId: params.projectId,
-      filter: [
-        {
-          column: "sessionId",
-          type: "string",
-          operator: "=",
-          value: params.sessionId,
-        },
-      ],
-      orderBy: { column: "startTime", order: "ASC" },
+      projectId,
+      filter,
+      orderBy: selectIOAndMetadata
+        ? null
+        : { column: "startTime", order: "ASC" },
       limit: MAX_OBSERVATIONS_PER_SESSION + 1,
       offset: 0,
-      selectIOAndMetadata: false,
+      selectIOAndMetadata,
       select: "rows",
-      dedupeBySpanId: true,
+      dedupeBySpanId: !selectIOAndMetadata,
+      clickhouseSettings: selectIOAndMetadata
+        ? resultSizeLimitSettings(MAX_SESSION_RESULT_BYTES)
+        : undefined,
     });
   const withModelData = await enrichObservationsWithModelData(
     records.slice(0, MAX_OBSERVATIONS_PER_SESSION),
-    params.projectId,
+    projectId,
     false,
     null,
   );
@@ -663,6 +704,95 @@ export const getObservationsForSessionFromEventsTable = async (params: {
     observations: await enrichObservationsWithTraceFields(withModelData),
     totalCount: records.length,
   };
+};
+
+/**
+ * Count and event bytes of a session's observations from one day before
+ * `timestamp` onwards, with their first and last start time. Null when the
+ * session has none there.
+ */
+const getSessionSizeFromEvents = async (params: {
+  projectId: string;
+  sessionId: string;
+  timestamp: Date;
+}) => {
+  const builder = getClickhouseKysely()
+    .selectFrom("events as e")
+    // No input, output or metadata, so `events` routes to `events_core`.
+    .select((eb) => [
+      uniqExact(eb.ref("e.trace_id"), eb.ref("e.span_id")).as(
+        "observation_count",
+      ),
+      sum(eb.ref("e.event_bytes")).as("event_bytes"),
+      eb.fn.min("e.start_time").as("first_start_time"),
+      eb.fn.max("e.start_time").as("last_start_time"),
+    ])
+    .where("e.session_id", "=", params.sessionId)
+    .where(
+      "e.start_time",
+      ">=",
+      new Date(params.timestamp.getTime() - 24 * 60 * 60 * 1000),
+    );
+  const [row] = await queryClickhouseAst(builder, {
+    projectId: params.projectId,
+    tags: { route: "events-session-size" },
+    preferredClickhouseService: "EventsReadOnly",
+  });
+  if (!row?.observation_count) return null;
+  return {
+    observationCount: row.observation_count,
+    eventBytes: row.event_bytes,
+    firstStartTime: parseClickhouseUTCDateTimeFormat(row.first_start_time),
+    lastStartTime: parseClickhouseUTCDateTimeFormat(row.last_start_time),
+  };
+};
+
+/**
+ * Every observation of a session from one day before `timestamp` onwards,
+ * with input, output and metadata, unsorted and possibly in several versions
+ * (`orderObservations` orders and de-duplicates them). Checks the session's
+ * size first, so a session over MAX_OBSERVATIONS_PER_SESSION or
+ * MAX_SESSION_EVENT_BYTES never has its I/O read.
+ */
+export const getObservationsWithIOForSessionFromEvents = async (params: {
+  projectId: string;
+  sessionId: string;
+  timestamp: Date;
+}): Promise<
+  | { observations: FullEventsObservations }
+  | { unavailableReason: "too_many_observations" | "too_large" }
+> => {
+  const size = await getSessionSizeFromEvents(params);
+  if (!size) return { observations: [] };
+  if (size.observationCount > MAX_OBSERVATIONS_PER_SESSION) {
+    return { unavailableReason: "too_many_observations" };
+  }
+  if (size.eventBytes > MAX_SESSION_EVENT_BYTES) {
+    return { unavailableReason: "too_large" };
+  }
+  try {
+    const { observations, totalCount } =
+      await getObservationsForSessionFromEventsTable({
+        projectId: params.projectId,
+        sessionId: params.sessionId,
+        fromTimestamp: size.firstStartTime,
+        // start_time has microseconds; the parsed bound has milliseconds.
+        toTimestamp: new Date(size.lastStartTime.getTime() + 1),
+        selectIOAndMetadata: true,
+      });
+    // Unmerged versions are rows too; past the cap the read would cut some.
+    return totalCount > MAX_OBSERVATIONS_PER_SESSION
+      ? { unavailableReason: "too_many_observations" }
+      : { observations };
+  } catch (error) {
+    if (
+      ClickHouseResourceError.is(error) &&
+      error.errorType === "RESULT_SIZE"
+    ) {
+      return { unavailableReason: "too_large" };
+    }
+    throw error;
+  }
 };
 
 export const getObservationsForTraceFromEventsTable = async (params: {
@@ -1046,6 +1176,7 @@ async function getObservationsFromEventsTableInternal<T>(
       | "rows"
       | "trace-delete-cursor";
     preferredClickhouseService?: PreferredClickhouseService;
+    clickhouseSettings?: ClickHouseSettings;
   },
 ): Promise<Array<T>> {
   const {
@@ -1254,7 +1385,10 @@ async function getObservationsFromEventsTableInternal<T>(
     clickhouseConfigs,
     preferredClickhouseService: preferredClickhouseService ?? "EventsReadOnly",
     // Buffering reads ahead on every stream; wasted once LIMIT is filled.
-    clickhouseSettings: { read_in_order_use_buffering: 0 },
+    clickhouseSettings: {
+      read_in_order_use_buffering: 0,
+      ...opts.clickhouseSettings,
+    },
   });
 }
 

@@ -425,7 +425,9 @@ export { type ObservationIOSizeFields } from "./repositories/events";
 export { type EventsToolData } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_TRACE } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_SESSION } from "./repositories/events";
+export { MAX_SESSION_EVENT_BYTES } from "./repositories/events";
 export { getObservationsForSessionFromEventsTable } from "./repositories/events";
+export { getObservationsWithIOForSessionFromEvents } from "./repositories/events";
 export { getObservationsForTraceFromEventsTable } from "./repositories/events";
 export { getObservationsCountFromEventsTable } from "./repositories/events";
 export { getObservationsCountsFromEventsTable } from "./repositories/events";
@@ -506,10 +508,6 @@ export {
   getTopicCostEstimateEventStream,
   type EventsDispatchEventRow,
 } from "./repositories/events-dispatch";
-export {
-  getSessionTranscriptObservations,
-  SESSION_TRANSCRIPT_LIMITS,
-} from "./repositories/events-session-transcript";
 export { type TableCount } from "./repositories/types";
 export { type DateTrunc } from "./repositories/dashboards";
 export { getScoreAggregate } from "./repositories/dashboards";

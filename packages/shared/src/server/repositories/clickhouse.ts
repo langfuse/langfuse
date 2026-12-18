@@ -431,6 +431,18 @@ export const BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS: ClickHouseSettings = {
   output_format_parquet_max_dictionary_size: "0",
 };
 
+/**
+ * Fail a read once its result passes `maxBytes`, as a `RESULT_SIZE`
+ * `ClickHouseResourceError`. Without an ORDER BY the result streams, so the
+ * server stops reading there; a sorted read hits it only after sorting it all.
+ */
+export const resultSizeLimitSettings = (
+  maxBytes: number,
+): ClickHouseSettings => ({
+  max_result_bytes: String(maxBytes),
+  result_overflow_mode: "throw",
+});
+
 export type ClickhouseExecRawResult = {
   queryId: string;
   // Raw response body, already wrapped by the exception-tag Transform so a
