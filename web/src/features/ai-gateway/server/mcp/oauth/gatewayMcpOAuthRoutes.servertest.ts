@@ -22,10 +22,8 @@ const {
 
 vi.mock("@/src/server/auth", () => ({ getServerAuthSession: mockGetSession }));
 vi.mock("@/src/features/ai-gateway/server/availability", () => ({
+  isGatewayMcpEnabledOnInstance: mockIsMcpEnabled,
   requireGatewayMcpEnabledForOrganization: vi.fn(),
-}));
-vi.mock("@/src/features/ai-gateway/fns/isGatewayMcpEnabled", () => ({
-  isGatewayMcpEnabled: mockIsMcpEnabled,
 }));
 vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
   requireGatewayMcpInvoke: mockRequireInvoke,

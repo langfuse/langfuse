@@ -84,6 +84,10 @@ declare module "next-auth" {
       // always run a gateway. Optional so
       // existing session mocks need not set it.
       aiGatewayDeployed?: boolean;
+      // Whether MCP Gateway is enabled on this instance (development, preview,
+      // DEV/STAGING, or LANGFUSE_AI_GATEWAY_MCP_ENABLED=true). Optional so
+      // existing session mocks need not set it.
+      aiGatewayMcpEnabled?: boolean;
       // Enables features that are only available under an enterprise/commercial license when self-hosting Langfuse
       selfHostedInstancePlan: Plan | null;
       // V4 migration write mode. Mirrors LANGFUSE_MIGRATION_V4_WRITE_MODE so the

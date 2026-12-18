@@ -5,6 +5,7 @@ import {
   isGatewayDeployedOnInstance,
   isGatewayEnabledForOrganization,
   isGatewayMcpEnabledForOrganization,
+  isGatewayMcpEnabledOnInstance,
   requireGatewayEnabledForOrganization,
   requireGatewayMcpEnabledForOrganization,
 } from "./availability";
@@ -270,10 +271,57 @@ describe("MCP gateway environment gating", () => {
     },
     {
       label: "self-hosted production",
-      environment: { nodeEnv: "production" },
+      environment: { nodeEnv: "production", deployed: "true" as const },
+      expected: false,
+    },
+    {
+      label: "Cloud EU production with LANGFUSE_AI_GATEWAY_MCP_ENABLED=true",
+      environment: {
+        nodeEnv: "production",
+        cloudRegion: "EU",
+        mcpEnabled: "true" as const,
+      },
+      expected: true,
+    },
+    {
+      label: "Cloud EU production with LANGFUSE_AI_GATEWAY_MCP_ENABLED=false",
+      environment: {
+        nodeEnv: "production",
+        cloudRegion: "EU",
+        mcpEnabled: "false" as const,
+      },
+      expected: false,
+    },
+    {
+      label: "Cloud staging with LANGFUSE_AI_GATEWAY_MCP_ENABLED=false",
+      environment: {
+        nodeEnv: "production",
+        cloudRegion: "STAGING",
+        mcpEnabled: "false" as const,
+      },
+      expected: true,
+    },
+    {
+      label: "self-hosted production with LANGFUSE_AI_GATEWAY_MCP_ENABLED=true",
+      environment: {
+        nodeEnv: "production",
+        deployed: "true" as const,
+        mcpEnabled: "true" as const,
+      },
+      expected: true,
+    },
+    {
+      label:
+        "undeployed self-hosted production with LANGFUSE_AI_GATEWAY_MCP_ENABLED=true",
+      environment: {
+        nodeEnv: "production",
+        deployed: "false" as const,
+        mcpEnabled: "true" as const,
+      },
       expected: false,
     },
   ])("enables MCP=$expected in $label", ({ environment, expected }) => {
+    expect(isGatewayMcpEnabledOnInstance(environment)).toBe(expected);
     expect(
       isGatewayMcpEnabledForOrganization("org-1", ["org-1"], environment),
     ).toBe(expected);
@@ -294,5 +342,20 @@ describe("MCP gateway environment gating", () => {
         ),
       ).toThrow(ForbiddenError);
     }
+  });
+
+  it("still respects organization gateway enablement when LANGFUSE_AI_GATEWAY_MCP_ENABLED=true", () => {
+    const cloudProdWithMcp = {
+      nodeEnv: "production",
+      cloudRegion: "EU",
+      mcpEnabled: "true" as const,
+    };
+
+    expect(
+      isGatewayMcpEnabledForOrganization("org-1", [], cloudProdWithMcp),
+    ).toBe(false);
+    expect(() =>
+      requireGatewayMcpEnabledForOrganization("org-1", [], cloudProdWithMcp),
+    ).toThrow(ForbiddenError);
   });
 });

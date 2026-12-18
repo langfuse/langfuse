@@ -42,6 +42,7 @@ export function useGatewaySettingsAccess(organizationId: string | undefined) {
     organizationId,
     isAiGatewayEnabled,
     aiGatewayDeployed: session.data?.environment.aiGatewayDeployed,
+    aiGatewayMcpEnabled: session.data?.environment.aiGatewayMcpEnabled,
     canManageGateway,
     canReadGateway,
     canInvokeGateway,

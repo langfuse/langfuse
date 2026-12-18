@@ -77,14 +77,7 @@ const organization = {
 };
 
 describe("useGatewayPages", () => {
-  const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-  const originalPreviewPrUrl = env.NEXT_PUBLIC_PREVIEW_PR_URL;
-
   beforeEach(() => {
-    Object.assign(env, {
-      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
-      NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
-    });
     window.sessionStorage.clear();
     vi.mocked(useQueryProjectOrOrganization).mockReturnValue({
       organization,
@@ -104,13 +97,6 @@ describe("useGatewayPages", () => {
     getAnalyticsLabelsQuery.mockReturnValue({ data: undefined });
     listConnectionsQuery.mockReturnValue({ data: undefined });
     listModelConnectionsQuery.mockReturnValue({ data: undefined });
-  });
-
-  afterEach(() => {
-    Object.assign(env, {
-      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion,
-      NEXT_PUBLIC_PREVIEW_PR_URL: originalPreviewPrUrl,
-    });
   });
 
   it("shows only Models with read access", () => {
@@ -302,8 +288,12 @@ describe("useGatewayPages", () => {
     ]);
   });
 
-  it("exposes MCP Gateway only in enabled environments (e.g. STAGING), hidden in Cloud prod", () => {
-    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING" });
+  it("exposes MCP Gateway only when enabled on the instance", () => {
+    vi.mocked(useSession).mockReturnValue({
+      data: { environment: { aiGatewayMcpEnabled: true } },
+      status: "authenticated",
+      update: vi.fn(),
+    } as unknown as ReturnType<typeof useSession>);
     grantScopesOf(Role.MEMBER);
     expect(visiblePages().map(([slug]) => slug)).toEqual([
       "index",
@@ -314,7 +304,11 @@ describe("useGatewayPages", () => {
       "guardrails",
     ]);
 
-    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" });
+    vi.mocked(useSession).mockReturnValue({
+      data: { environment: { aiGatewayMcpEnabled: false } },
+      status: "authenticated",
+      update: vi.fn(),
+    } as unknown as ReturnType<typeof useSession>);
     expect(visiblePages().map(([slug]) => slug)).not.toContain("mcp");
   });
 });

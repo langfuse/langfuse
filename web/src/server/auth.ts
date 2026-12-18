@@ -20,6 +20,7 @@ import {
 import {
   isGatewayDeployedOnInstance,
   isGatewayEnabledForOrganization,
+  isGatewayMcpEnabledOnInstance,
 } from "@/src/features/ai-gateway/server/availability";
 import { env } from "@/src/env.mjs";
 import { createProjectMembershipsOnSignup } from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
@@ -1089,6 +1090,7 @@ export async function getAuthOptions(
               inAppAgentEnabled: isInAppAgentInstanceEnabled(),
               aiFeaturesTracingConfigured: isLangfuseAITracingConfigured(),
               aiGatewayDeployed: isGatewayDeployedOnInstance(),
+              aiGatewayMcpEnabled: isGatewayMcpEnabledOnInstance(),
               // Enables features that are only available under an enterprise license when self-hosting Langfuse
               // If you edit this line, you risk executing code that is not MIT licensed (self-contained in /ee folders otherwise)
               selfHostedInstancePlan: getSelfHostedInstancePlanServerSide(),

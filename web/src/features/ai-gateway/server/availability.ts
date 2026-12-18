@@ -5,12 +5,12 @@ import {
   type GatewayDeploymentEnvironment,
   isDevelopmentOrPreview,
 } from "@/src/features/ai-gateway/fns/isDevelopmentOrPreview";
-import { isGatewayMcpEnabled } from "@/src/features/ai-gateway/fns/isGatewayMcpEnabled";
 
 type GatewayAvailabilityEnvironment = GatewayDeploymentEnvironment & {
   deployed?: "true" | "false";
   keysConfigured?: boolean;
   enabledForAllOrganizations?: "true" | "false";
+  mcpEnabled?: "true" | "false";
   writeMode?: (typeof env)["LANGFUSE_MIGRATION_V4_WRITE_MODE"];
 };
 
@@ -25,6 +25,7 @@ const getGatewayAvailabilityEnvironment =
       Boolean(env.LANGFUSE_AI_GATEWAY_SERVICE_KEY?.trim()) &&
       Boolean(env.LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY?.trim()),
     enabledForAllOrganizations: env.LANGFUSE_AI_GATEWAY_ENABLED,
+    mcpEnabled: env.LANGFUSE_AI_GATEWAY_MCP_ENABLED,
     writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
   });
 
@@ -100,6 +101,22 @@ export const requireGatewayEnabledForRole = (
   if (role !== Role.AI_GATEWAY) return;
   requireGatewayEnabledForOrganization(organizationId);
 };
+
+/**
+ * MCP Gateway management and resolution are enabled in local development,
+ * PR previews, and staging by default, or everywhere when
+ * LANGFUSE_AI_GATEWAY_MCP_ENABLED=true.
+ */
+const isGatewayMcpEnabled = (environment: GatewayAvailabilityEnvironment) =>
+  environment.mcpEnabled === "true" ||
+  isDevelopmentOrPreview(environment) ||
+  environment.cloudRegion === "DEV" ||
+  environment.cloudRegion === "STAGING";
+
+export const isGatewayMcpEnabledOnInstance = (
+  environment = getGatewayAvailabilityEnvironment(),
+): boolean =>
+  isGatewayDeployed(environment) && isGatewayMcpEnabled(environment);
 
 export const isGatewayMcpEnabledForOrganization = (
   organizationId: string,
