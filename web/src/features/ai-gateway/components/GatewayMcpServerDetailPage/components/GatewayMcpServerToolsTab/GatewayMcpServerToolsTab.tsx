@@ -31,7 +31,7 @@ import type {
   GatewayMcpToolType,
 } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 import { GatewayMcpToolDetailDialog } from "./components/GatewayMcpToolDetailDialog/GatewayMcpToolDetailDialog";
-import { GatewayMcpToolTypeBadge } from "./components/GatewayMcpToolTypeBadge/GatewayMcpToolTypeBadge";
+import { GatewayMcpToolTypeBadge } from "../../../GatewayMcpToolTypeBadge/GatewayMcpToolTypeBadge";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 const DEFAULT_PAGE_SIZE = 25;
