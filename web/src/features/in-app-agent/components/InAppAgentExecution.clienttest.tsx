@@ -158,6 +158,10 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => providerMocks.capture,
 }));
 
+vi.mock("@/src/features/in-app-agent/lib/useHomeSearchResults", () => ({
+  useHomeSearchResults: () => [],
+}));
+
 vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => providerMocks.utils,
@@ -1278,7 +1282,7 @@ describe("in-app agent concurrent conversations", () => {
     );
 
     fireEvent.change(
-      screen.getByRole("textbox", { name: "Question for Langfuse" }),
+      screen.getByRole("combobox", { name: "Question for Langfuse" }),
       { target: { value: "New question" } },
     );
     fireEvent.click(screen.getByRole("button", { name: /Ask Halo/ }));
