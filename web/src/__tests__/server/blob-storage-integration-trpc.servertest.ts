@@ -667,6 +667,81 @@ describe("Blob Storage Integration tRPC Router", () => {
     });
   });
 
+  describe("S3 host credentials (self-hosted)", () => {
+    const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const callerEndpoint = "http://127.0.0.1:9999";
+
+    beforeEach(() => {
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+    });
+
+    afterEach(() => {
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
+    });
+
+    it("does not store a custom endpoint", async () => {
+      const { caller, project } = await prepare({
+        plan: "self-hosted:enterprise",
+      });
+
+      await caller.blobStorageIntegration.update({
+        projectId: project.id,
+        ...baseConfig,
+        endpoint: callerEndpoint,
+        accessKeyId: "",
+        secretAccessKey: "",
+      });
+
+      const saved = await prisma.blobStorageIntegration.findUnique({
+        where: { projectId: project.id },
+      });
+      expect(saved).toMatchObject({ accessKeyId: null, endpoint: null });
+    });
+
+    it("validates a stored endpoint row against AWS without a signed URL", async () => {
+      const uploadFile = vi.fn().mockResolvedValue(undefined);
+      const uploadWithSignedUrl = vi.fn();
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadFile,
+        uploadWithSignedUrl,
+        deleteFiles: vi.fn().mockResolvedValue(undefined),
+      });
+      const { caller, project } = await prepare({
+        plan: "self-hosted:enterprise",
+      });
+      await prisma.blobStorageIntegration.create({
+        data: {
+          projectId: project.id,
+          type: "S3",
+          bucketName: "test-bucket",
+          endpoint: callerEndpoint,
+          region: "us-east-1",
+          prefix: "",
+          exportFrequency: "daily",
+          enabled: true,
+          forcePathStyle: false,
+          fileType: "JSONL",
+          exportMode: "FULL_HISTORY",
+        },
+      });
+
+      const result = await caller.blobStorageIntegration.validate({
+        projectId: project.id,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.signedUrl).toBeUndefined();
+      expect(StorageServiceFactory.getInstance).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          credentials: undefined,
+          endpoint: undefined,
+        }),
+      );
+      expect(uploadFile).toHaveBeenCalled();
+      expect(uploadWithSignedUrl).not.toHaveBeenCalled();
+    });
+  });
+
   describe("stored secret reuse", () => {
     it("never reuses a stored S3 secret as an Azure key", async () => {
       const { caller, project } = await prepare();

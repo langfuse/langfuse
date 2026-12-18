@@ -196,10 +196,13 @@ export async function upsertBlobStorageIntegration(params: {
 
   const accessKeyId =
     isGcs || usesRole ? null : data.accessKeyId?.trim() || null;
-  // The GCS client always talks to Google, and IAM role auth is Amazon S3
-  // only, so an endpoint (e.g. one the form kept from another provider) is
-  // neither validated nor stored.
-  const endpoint = isGcs || usesRole ? null : data.endpoint;
+  // The GCS client always talks to Google, and IAM role auth and host
+  // credentials are Amazon S3 only, so an endpoint (e.g. one the form kept
+  // from another provider) is neither validated nor stored. Host credentials
+  // would otherwise sign as the deployment for a caller-chosen host.
+  const usesHostCredentials = hostCredentialsAllowed && !accessKeyId;
+  const endpoint =
+    isGcs || usesRole || usesHostCredentials ? null : data.endpoint;
   let region: string;
   try {
     region = normalizeBlobStorageRegion(data.region);
@@ -307,14 +310,13 @@ export async function upsertBlobStorageIntegration(params: {
       });
     // Switching a self-hosted S3 integration to host credentials drops the
     // stored secret instead of asking for it again.
-    const isSwitchingToHostCredentials = hostCredentialsAllowed && !accessKeyId;
     if (
       !usesRole &&
       hasStoredSecretOfFamily &&
       !canKeepStoredSecret &&
       !secretAccessKey &&
       !isKeylessGcs &&
-      !isSwitchingToHostCredentials
+      !usesHostCredentials
     ) {
       throw new InvalidRequestError(
         "Secret access key is required when changing the storage provider, bucket, endpoint, or access key ID",

@@ -101,8 +101,8 @@ export function secretFamily(type: BlobStorageIntegrationType) {
   }
 }
 
-// Without keys the S3 client signs with the deployment's own identity and
-// sends that to the configured endpoint, so only self-hosted S3 may go keyless.
+// Without keys the S3 client signs with the deployment's own identity, so only
+// self-hosted S3 may go keyless, and then never with a custom endpoint.
 export const canUseHostCredentials = (type: BlobStorageIntegrationType) =>
   !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION &&
   type === BlobStorageIntegrationType.S3;
@@ -290,10 +290,16 @@ async function deleteTestFileBestEffort(
 }
 
 async function checkAndUpload(params: TestUploadParams) {
-  await assertSafeEndpoint(params.config);
   const { credentials, gcsServiceAccountKey } = resolveCredentials(params);
+  // S3 without keys signs as the deployment's own AWS identity, so it only
+  // talks to AWS itself and never hands the caller a URL signed with it.
+  const usesHostCredentials = !isGcsConfig(params.config) && !credentials;
+  const config = usesHostCredentials
+    ? { ...params.config, endpoint: null }
+    : params.config;
+  await assertSafeEndpoint(config);
   const storageService = createTestStorageService(
-    params.config,
+    config,
     credentials,
     gcsServiceAccountKey,
   );
@@ -301,11 +307,11 @@ async function checkAndUpload(params: TestUploadParams) {
   // ADC identities (e.g. GKE metadata) don't have, and the export itself never
   // signs. A GCS key can sign. IAM role sessions cannot read objects, so a
   // signed URL would not open.
-  const isKeylessGcs = isGcsConfig(params.config) && !gcsServiceAccountKey;
-  const signs = !isKeylessGcs && !usesRoleAuth(params.config);
+  const isKeylessGcs = isGcsConfig(config) && !gcsServiceAccountKey;
+  const signs = !isKeylessGcs && !usesRoleAuth(config) && !usesHostCredentials;
   const uploaded = await uploadTestFile(storageService, {
     projectId: params.projectId,
-    config: params.config,
+    config,
     signs,
   });
   return { storageService, ...uploaded };

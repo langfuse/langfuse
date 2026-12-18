@@ -109,12 +109,16 @@ const createBlobStorageService = (
   const keys = useGoogleCloudStorage
     ? undefined
     : storageKeys(config.accessKeyId, config.secretAccessKey);
+  // Without keys the S3 client signs as the deployment's own AWS identity, so
+  // it must not send that to a stored endpoint; it talks to AWS itself.
+  const usesHostCredentials =
+    !useGoogleCloudStorage && !config.credentials && !keys;
   return StorageServiceFactory.getInstance({
     credentials: config.credentials
       ? { type: "role", provider: config.credentials }
       : keys,
     bucketName: config.bucketName,
-    endpoint: config.endpoint ?? undefined,
+    endpoint: usesHostCredentials ? undefined : (config.endpoint ?? undefined),
     region: config.region,
     forcePathStyle: config.forcePathStyle ?? false,
     awsSse: undefined,

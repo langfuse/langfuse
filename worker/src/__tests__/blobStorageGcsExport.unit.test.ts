@@ -193,3 +193,30 @@ describe("handleBlobStorageIntegrationProjectJob — GOOGLE_CLOUD_STORAGE", () =
     });
   });
 });
+
+describe("handleBlobStorageIntegrationProjectJob — S3 host credentials", () => {
+  beforeEach(() => {
+    factoryCalls.length = 0;
+    uploadCalls.length = 0;
+    vi.clearAllMocks();
+  });
+
+  it("never sends the deployment's credentials to a stored endpoint", async () => {
+    (prisma.blobStorageIntegration.findUnique as any).mockResolvedValue({
+      ...gcsRow("test-bucket"),
+      type: "S3",
+      region: "us-east-1",
+      endpoint: "http://127.0.0.1:9999",
+    });
+
+    await handleBlobStorageIntegrationProjectJob(makeJob());
+
+    expect(factoryCalls).toHaveLength(1);
+    expect(factoryCalls[0]).toMatchObject({
+      bucketName: "test-bucket",
+      credentials: undefined,
+      endpoint: undefined,
+    });
+    expect(uploadCalls.length).toBeGreaterThan(0);
+  });
+});
