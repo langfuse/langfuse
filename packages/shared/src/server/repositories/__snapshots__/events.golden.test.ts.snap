@@ -1944,42 +1944,119 @@ exports[`golden: events filtered streams family > buildEventsBatchExportFormatte
   {
     "fn": "buildEventsBatchExportFormattedQuery",
     "params": {
-      "param1": "release",
-      "param2": "comments",
-      "param3": "quality",
-      "param4": "we\`ird\\name",
-      "param5": "Answer Relevance",
-      "param6": "golden-project",
-      "param7": "2026-01-02 00:00:00.000",
-      "param8": 100,
+      "param1": [
+        "=",
+        "+",
+        "-",
+        "@",
+        "	",
+        "
+",
+      ],
+      "param2": "release",
+      "param3": "comments",
+      "param4": "quality",
+      "param5": "we\`ird\\name",
+      "param6": "Answer Relevance",
+      "param7": "golden-project",
+      "param8": "2026-01-02 00:00:00.000",
+      "param9": 100,
     },
     "route": "unknown",
     "sql": "SELECT
-    __lf_r.id AS id,
-    __lf_r.trace_id AS traceId,
-    nullIf(__lf_r.trace_name, '') AS traceName,
-    __lf_r.type AS type,
-    __lf_r.name AS name,
+    if(has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.id, ''), 1)), concat('\\'', __lf_r.id), __lf_r.id) AS id,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.trace_id, ''), 1)),
+        concat('\\'', __lf_r.trace_id),
+        __lf_r.trace_id
+    ) AS traceId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(nullIf(__lf_r.trace_name, ''), ''), 1)),
+        concat('\\'', nullIf(__lf_r.trace_name, '')),
+        nullIf(__lf_r.trace_name, '')
+    ) AS traceName,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.type, ''), 1)),
+        concat('\\'', __lf_r.type),
+        __lf_r.type
+    ) AS type,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.name, ''), 1)),
+        concat('\\'', __lf_r.name),
+        __lf_r.name
+    ) AS name,
     __lf_r.start_time AS startTime,
     __lf_r.end_time AS endTime,
     __lf_r.completion_start_time AS completionStartTime,
-    __lf_r.environment AS environment,
-    __lf_r.version AS version,
-    __lf_r.user_id AS userId,
-    __lf_r.session_id AS sessionId,
-    __lf_r.level AS level,
-    __lf_r.status_message AS statusMessage,
-    __lf_r.prompt_name AS promptName,
-    __lf_r.prompt_id AS promptId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.environment, ''), 1)),
+        concat('\\'', __lf_r.environment),
+        __lf_r.environment
+    ) AS environment,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.version, ''), 1)),
+        concat('\\'', __lf_r.version),
+        __lf_r.version
+    ) AS version,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.user_id, ''), 1)),
+        concat('\\'', __lf_r.user_id),
+        __lf_r.user_id
+    ) AS userId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.session_id, ''), 1)),
+        concat('\\'', __lf_r.session_id),
+        __lf_r.session_id
+    ) AS sessionId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.level, ''), 1)),
+        concat('\\'', __lf_r.level),
+        __lf_r.level
+    ) AS level,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.status_message, ''), 1)),
+        concat('\\'', __lf_r.status_message),
+        __lf_r.status_message
+    ) AS statusMessage,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.prompt_name, ''), 1)),
+        concat('\\'', __lf_r.prompt_name),
+        __lf_r.prompt_name
+    ) AS promptName,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.prompt_id, ''), 1)),
+        concat('\\'', __lf_r.prompt_id),
+        __lf_r.prompt_id
+    ) AS promptId,
     __lf_r.prompt_version AS promptVersion,
-    __lf_r.model_id AS modelId,
-    __lf_r.provided_model_name AS providedModelName,
-    __lf_r.model_parameters AS modelParameters,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.model_id, ''), 1)),
+        concat('\\'', __lf_r.model_id),
+        __lf_r.model_id
+    ) AS modelId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.provided_model_name, ''), 1)),
+        concat('\\'', __lf_r.provided_model_name),
+        __lf_r.provided_model_name
+    ) AS providedModelName,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.model_parameters, ''), 1)),
+        concat('\\'', __lf_r.model_parameters),
+        __lf_r.model_parameters
+    ) AS modelParameters,
     toJSONString(__lf_r.usage_details) AS usageDetails,
     toJSONString(__lf_r.cost_details) AS costDetails,
     __lf_r.total_cost AS totalCost,
-    __lf_r.input AS input,
-    __lf_r.output AS output,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.input, ''), 1)),
+        concat('\\'', __lf_r.input),
+        __lf_r.input
+    ) AS input,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.output, ''), 1)),
+        concat('\\'', __lf_r.output),
+        __lf_r.output
+    ) AS output,
     toJSONString(
         mapFromArrays(
             arrayFilter(
@@ -1997,12 +2074,16 @@ exports[`golden: events filtered streams family > buildEventsBatchExportFormatte
     __lf_r.latency AS latencyMs,
     __lf_r.time_to_first_token AS timeToFirstTokenMs,
     toJSONString(__lf_r.tags) AS tags,
-    __lf_r.__scores[{param1:String}] AS release,
-    __lf_r.parent_observation_id AS parentObservationId,
-    __lf_r.__scores[{param2:String}] AS comments,
-    __lf_r.__scores[{param3:String}] AS quality,
-    __lf_r.__scores[{param4:String}] AS \`we\\\`ird\\\\name\`,
-    __lf_r.__scores[{param5:String}] AS \`Answer Relevance\`
+    __lf_r.__scores[{param2:String}] AS release,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.parent_observation_id, ''), 1)),
+        concat('\\'', __lf_r.parent_observation_id),
+        __lf_r.parent_observation_id
+    ) AS parentObservationId,
+    __lf_r.__scores[{param3:String}] AS comments,
+    __lf_r.__scores[{param4:String}] AS quality,
+    __lf_r.__scores[{param5:String}] AS \`we\\\`ird\\\\name\`,
+    __lf_r.__scores[{param6:String}] AS \`Answer Relevance\`
 FROM
 (
     SELECT
@@ -2074,7 +2155,7 @@ FROM
                         avg(value) AS avg_value
                     FROM scores AS __lf_scores
                     FINAL
-                    WHERE __lf_scores.project_id = {param6:String}
+                    WHERE __lf_scores.project_id = {param7:String}
                     GROUP BY
                         observation_id,
                         trace_id,
@@ -2122,7 +2203,7 @@ FROM
                         avg(value) AS avg_value
                     FROM scores AS __lf_scores
                     FINAL
-                    WHERE (__lf_scores.project_id = {param6:String})
+                    WHERE (__lf_scores.project_id = {param7:String})
                         AND (observation_id IS NULL)
                     GROUP BY
                         project_id,
@@ -2196,8 +2277,8 @@ FROM
         FROM events_full AS __lf_e
         LEFT JOIN __lf_scores_agg AS __lf_s ON (__lf_s.trace_id = __lf_e.trace_id) AND (__lf_s.observation_id = __lf_e.span_id)
         LEFT JOIN __lf_trace_scores_agg AS __lf_ts ON (__lf_ts.trace_id = __lf_e.trace_id) AND (__lf_ts.project_id = __lf_e.project_id)
-        WHERE (__lf_e.project_id = {param6:String})
-            AND (__lf_e.start_time < {param7:DateTime64(3, 'UTC')})
+        WHERE (__lf_e.project_id = {param7:String})
+            AND (__lf_e.start_time < {param8:DateTime64(3, 'UTC')})
         ORDER BY
             __lf_e.project_id DESC,
             toStartOfMinute(__lf_e.start_time) DESC,
@@ -2205,7 +2286,7 @@ FROM
         LIMIT 1 BY
             __lf_e.span_id,
             __lf_e.project_id
-        LIMIT {param8:Int64}
+        LIMIT {param9:Int64}
     ) AS __lf_export_rows
 ) AS __lf_r
 FORMAT CSVWithNames",
@@ -2218,37 +2299,114 @@ exports[`golden: events filtered streams family > buildEventsBatchExportFormatte
   {
     "fn": "buildEventsBatchExportFormattedQuery",
     "params": {
-      "param1": "golden-project",
-      "param2": "2026-01-02 00:00:00.000",
-      "param3": 100,
+      "param1": [
+        "=",
+        "+",
+        "-",
+        "@",
+        "	",
+        "
+",
+      ],
+      "param2": "golden-project",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": 100,
     },
     "route": "unknown",
     "sql": "SELECT
-    __lf_r.id AS id,
-    __lf_r.trace_id AS traceId,
-    nullIf(__lf_r.trace_name, '') AS traceName,
-    __lf_r.type AS type,
-    __lf_r.name AS name,
+    if(has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.id, ''), 1)), concat('\\'', __lf_r.id), __lf_r.id) AS id,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.trace_id, ''), 1)),
+        concat('\\'', __lf_r.trace_id),
+        __lf_r.trace_id
+    ) AS traceId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(nullIf(__lf_r.trace_name, ''), ''), 1)),
+        concat('\\'', nullIf(__lf_r.trace_name, '')),
+        nullIf(__lf_r.trace_name, '')
+    ) AS traceName,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.type, ''), 1)),
+        concat('\\'', __lf_r.type),
+        __lf_r.type
+    ) AS type,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.name, ''), 1)),
+        concat('\\'', __lf_r.name),
+        __lf_r.name
+    ) AS name,
     __lf_r.start_time AS startTime,
     __lf_r.end_time AS endTime,
     __lf_r.completion_start_time AS completionStartTime,
-    __lf_r.environment AS environment,
-    __lf_r.version AS version,
-    __lf_r.user_id AS userId,
-    __lf_r.session_id AS sessionId,
-    __lf_r.level AS level,
-    __lf_r.status_message AS statusMessage,
-    __lf_r.prompt_name AS promptName,
-    __lf_r.prompt_id AS promptId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.environment, ''), 1)),
+        concat('\\'', __lf_r.environment),
+        __lf_r.environment
+    ) AS environment,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.version, ''), 1)),
+        concat('\\'', __lf_r.version),
+        __lf_r.version
+    ) AS version,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.user_id, ''), 1)),
+        concat('\\'', __lf_r.user_id),
+        __lf_r.user_id
+    ) AS userId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.session_id, ''), 1)),
+        concat('\\'', __lf_r.session_id),
+        __lf_r.session_id
+    ) AS sessionId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.level, ''), 1)),
+        concat('\\'', __lf_r.level),
+        __lf_r.level
+    ) AS level,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.status_message, ''), 1)),
+        concat('\\'', __lf_r.status_message),
+        __lf_r.status_message
+    ) AS statusMessage,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.prompt_name, ''), 1)),
+        concat('\\'', __lf_r.prompt_name),
+        __lf_r.prompt_name
+    ) AS promptName,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.prompt_id, ''), 1)),
+        concat('\\'', __lf_r.prompt_id),
+        __lf_r.prompt_id
+    ) AS promptId,
     __lf_r.prompt_version AS promptVersion,
-    __lf_r.model_id AS modelId,
-    __lf_r.provided_model_name AS providedModelName,
-    __lf_r.model_parameters AS modelParameters,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.model_id, ''), 1)),
+        concat('\\'', __lf_r.model_id),
+        __lf_r.model_id
+    ) AS modelId,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.provided_model_name, ''), 1)),
+        concat('\\'', __lf_r.provided_model_name),
+        __lf_r.provided_model_name
+    ) AS providedModelName,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.model_parameters, ''), 1)),
+        concat('\\'', __lf_r.model_parameters),
+        __lf_r.model_parameters
+    ) AS modelParameters,
     toJSONString(__lf_r.usage_details) AS usageDetails,
     toJSONString(__lf_r.cost_details) AS costDetails,
     __lf_r.total_cost AS totalCost,
-    __lf_r.input AS input,
-    __lf_r.output AS output,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.input, ''), 1)),
+        concat('\\'', __lf_r.input),
+        __lf_r.input
+    ) AS input,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.output, ''), 1)),
+        concat('\\'', __lf_r.output),
+        __lf_r.output
+    ) AS output,
     toJSONString(
         mapFromArrays(
             arrayFilter(
@@ -2266,8 +2424,16 @@ exports[`golden: events filtered streams family > buildEventsBatchExportFormatte
     __lf_r.latency AS latencyMs,
     __lf_r.time_to_first_token AS timeToFirstTokenMs,
     toJSONString(__lf_r.tags) AS tags,
-    __lf_r.release AS release,
-    __lf_r.parent_observation_id AS parentObservationId
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.release, ''), 1)),
+        concat('\\'', __lf_r.release),
+        __lf_r.release
+    ) AS release,
+    if(
+        has({param1:Array(String)}, leftUTF8(ifNull(__lf_r.parent_observation_id, ''), 1)),
+        concat('\\'', __lf_r.parent_observation_id),
+        __lf_r.parent_observation_id
+    ) AS parentObservationId
 FROM
 (
     SELECT
@@ -2339,7 +2505,7 @@ FROM
                         avg(value) AS avg_value
                     FROM scores AS __lf_scores
                     FINAL
-                    WHERE __lf_scores.project_id = {param1:String}
+                    WHERE __lf_scores.project_id = {param2:String}
                     GROUP BY
                         observation_id,
                         trace_id,
@@ -2387,7 +2553,7 @@ FROM
                         avg(value) AS avg_value
                     FROM scores AS __lf_scores
                     FINAL
-                    WHERE (__lf_scores.project_id = {param1:String})
+                    WHERE (__lf_scores.project_id = {param2:String})
                         AND (observation_id IS NULL)
                     GROUP BY
                         project_id,
@@ -2461,8 +2627,8 @@ FROM
         FROM events_full AS __lf_e
         LEFT JOIN __lf_scores_agg AS __lf_s ON (__lf_s.trace_id = __lf_e.trace_id) AND (__lf_s.observation_id = __lf_e.span_id)
         LEFT JOIN __lf_trace_scores_agg AS __lf_ts ON (__lf_ts.trace_id = __lf_e.trace_id) AND (__lf_ts.project_id = __lf_e.project_id)
-        WHERE (__lf_e.project_id = {param1:String})
-            AND (__lf_e.start_time < {param2:DateTime64(3, 'UTC')})
+        WHERE (__lf_e.project_id = {param2:String})
+            AND (__lf_e.start_time < {param3:DateTime64(3, 'UTC')})
         ORDER BY
             __lf_e.project_id DESC,
             toStartOfMinute(__lf_e.start_time) DESC,
@@ -2470,7 +2636,7 @@ FROM
         LIMIT 1 BY
             __lf_e.span_id,
             __lf_e.project_id
-        LIMIT {param3:Int64}
+        LIMIT {param4:Int64}
     ) AS __lf_export_rows
 ) AS __lf_r
 FORMAT CSVWithNames",

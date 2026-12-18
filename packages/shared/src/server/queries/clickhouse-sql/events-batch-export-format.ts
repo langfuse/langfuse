@@ -8,6 +8,10 @@ import type {
 } from "kysely";
 import { BatchExportFileFormat } from "../../../features/batchExport/types";
 import {
+  CSV_FORMULA_TRIGGER_PREFIXES,
+  neutralizeCsvFormula,
+} from "../../../utils/csv";
+import {
   CLICKHOUSE_TEXT_EXPORT_FORMATS,
   CLICKHOUSE_TEXT_EXPORT_SETTINGS,
 } from "../../clickhouse/textExportFormats";
@@ -22,8 +26,11 @@ import {
   arrayReverse,
   assumeNotNull,
   cast,
+  concat,
   has,
   ifElse,
+  ifNull,
+  leftUTF8,
   literal,
   mapFromArrays,
   mapKeys,
@@ -32,6 +39,7 @@ import {
   nullIfEmpty,
   toJSONString,
   tupleElement,
+  typedValue,
 } from "../../query-ast/extensions";
 import {
   compileEventsBlobExport,
@@ -115,46 +123,71 @@ type ExportRowBuilder = ExpressionBuilder<
 /** One output column: its file name, its value, and whether CSV writes it as JSON text. */
 type OutputColumn = {
   name: string;
-  value: (eb: ExportRowBuilder) => AliasableExpression<unknown>;
+  value: (
+    eb: ExportRowBuilder,
+    fileFormat: BatchExportFileFormat,
+  ) => AliasableExpression<unknown>;
   jsonTextInCsv?: boolean;
 };
+
+const CSV_FORMULA_TRIGGERS = typedValue<string[]>(
+  [...CSV_FORMULA_TRIGGER_PREFIXES],
+  "Array(String)",
+);
+
+const csvStringColumn = (
+  name: string,
+  select: (
+    eb: ExportRowBuilder,
+  ) => AliasableExpression<string | null> | AliasableExpression<string>,
+): OutputColumn => ({
+  name,
+  value: (eb, fileFormat) => {
+    const expr = select(eb);
+    if (fileFormat !== BatchExportFileFormat.CSV) return expr;
+    return ifElse(
+      has(CSV_FORMULA_TRIGGERS, leftUTF8(ifNull(expr, literal("")), 1)),
+      concat(literal("'"), expr),
+      expr,
+    );
+  },
+});
 
 /**
  * The fixed columns of an events export file, in the order of
  * `processEventRow` (worker `event-stream.ts`). CSV writes maps and arrays as
- * JSON text, like the JS CSV transform.
+ * JSON text, like the JS CSV transform, and neutralizes leading spreadsheet
+ * formula triggers in string cells.
  */
 const FIXED_COLUMNS: OutputColumn[] = [
-  { name: "id", value: (eb) => eb.ref("__lf_r.id") },
-  { name: "traceId", value: (eb) => eb.ref("__lf_r.trace_id") },
+  csvStringColumn("id", (eb) => eb.ref("__lf_r.id")),
+  csvStringColumn("traceId", (eb) => eb.ref("__lf_r.trace_id")),
   // `normalizeEventsTraceName`: an empty trace name exports as null.
-  {
-    name: "traceName",
-    value: (eb) => nullIfEmpty(eb.ref("__lf_r.trace_name")),
-  },
-  { name: "type", value: (eb) => eb.ref("__lf_r.type") },
-  { name: "name", value: (eb) => eb.ref("__lf_r.name") },
+  csvStringColumn("traceName", (eb) =>
+    nullIfEmpty(eb.ref("__lf_r.trace_name")),
+  ),
+  csvStringColumn("type", (eb) => eb.ref("__lf_r.type")),
+  csvStringColumn("name", (eb) => eb.ref("__lf_r.name")),
   { name: "startTime", value: (eb) => eb.ref("__lf_r.start_time") },
   { name: "endTime", value: (eb) => eb.ref("__lf_r.end_time") },
   {
     name: "completionStartTime",
     value: (eb) => eb.ref("__lf_r.completion_start_time"),
   },
-  { name: "environment", value: (eb) => eb.ref("__lf_r.environment") },
-  { name: "version", value: (eb) => eb.ref("__lf_r.version") },
-  { name: "userId", value: (eb) => eb.ref("__lf_r.user_id") },
-  { name: "sessionId", value: (eb) => eb.ref("__lf_r.session_id") },
-  { name: "level", value: (eb) => eb.ref("__lf_r.level") },
-  { name: "statusMessage", value: (eb) => eb.ref("__lf_r.status_message") },
-  { name: "promptName", value: (eb) => eb.ref("__lf_r.prompt_name") },
-  { name: "promptId", value: (eb) => eb.ref("__lf_r.prompt_id") },
+  csvStringColumn("environment", (eb) => eb.ref("__lf_r.environment")),
+  csvStringColumn("version", (eb) => eb.ref("__lf_r.version")),
+  csvStringColumn("userId", (eb) => eb.ref("__lf_r.user_id")),
+  csvStringColumn("sessionId", (eb) => eb.ref("__lf_r.session_id")),
+  csvStringColumn("level", (eb) => eb.ref("__lf_r.level")),
+  csvStringColumn("statusMessage", (eb) => eb.ref("__lf_r.status_message")),
+  csvStringColumn("promptName", (eb) => eb.ref("__lf_r.prompt_name")),
+  csvStringColumn("promptId", (eb) => eb.ref("__lf_r.prompt_id")),
   { name: "promptVersion", value: (eb) => eb.ref("__lf_r.prompt_version") },
-  { name: "modelId", value: (eb) => eb.ref("__lf_r.model_id") },
-  {
-    name: "providedModelName",
-    value: (eb) => eb.ref("__lf_r.provided_model_name"),
-  },
-  { name: "modelParameters", value: (eb) => eb.ref("__lf_r.model_parameters") },
+  csvStringColumn("modelId", (eb) => eb.ref("__lf_r.model_id")),
+  csvStringColumn("providedModelName", (eb) =>
+    eb.ref("__lf_r.provided_model_name"),
+  ),
+  csvStringColumn("modelParameters", (eb) => eb.ref("__lf_r.model_parameters")),
   {
     name: "usageDetails",
     value: (eb) => eb.ref("__lf_r.usage_details"),
@@ -166,8 +199,8 @@ const FIXED_COLUMNS: OutputColumn[] = [
     jsonTextInCsv: true,
   },
   { name: "totalCost", value: (eb) => eb.ref("__lf_r.total_cost") },
-  { name: "input", value: (eb) => eb.ref("__lf_r.input") },
-  { name: "output", value: (eb) => eb.ref("__lf_r.output") },
+  csvStringColumn("input", (eb) => eb.ref("__lf_r.input")),
+  csvStringColumn("output", (eb) => eb.ref("__lf_r.output")),
   {
     name: "metadata",
     value: (eb) => metadataWithFirstValuePerKey(eb),
@@ -179,11 +212,10 @@ const FIXED_COLUMNS: OutputColumn[] = [
     value: (eb) => eb.ref("__lf_r.time_to_first_token"),
   },
   { name: "tags", value: (eb) => eb.ref("__lf_r.tags"), jsonTextInCsv: true },
-  { name: "release", value: (eb) => eb.ref("__lf_r.release") },
-  {
-    name: "parentObservationId",
-    value: (eb) => eb.ref("__lf_r.parent_observation_id"),
-  },
+  csvStringColumn("release", (eb) => eb.ref("__lf_r.release")),
+  csvStringColumn("parentObservationId", (eb) =>
+    eb.ref("__lf_r.parent_observation_id"),
+  ),
 ];
 
 /** The JS path's `comments` column, left out here; a score of that name takes its slot. */
@@ -380,12 +412,16 @@ export function buildEventsBatchExportFormattedQuery({
   const query = getClickhouseKysely()
     .selectFrom(scoredRowsQuery(rows, fileFormat).as("__lf_r"))
     .select((eb) =>
-      outputColumns(scoreNames).map(({ name, value, jsonTextInCsv }) =>
-        (nestedAsJsonText && jsonTextInCsv
-          ? toJSONString(value(eb))
-          : value(eb)
-        ).as(name),
-      ),
+      outputColumns(scoreNames).map(({ name, value, jsonTextInCsv }) => {
+        const alias =
+          fileFormat === BatchExportFileFormat.CSV
+            ? neutralizeCsvFormula(name)
+            : name;
+        const expr = value(eb, fileFormat);
+        return (
+          nestedAsJsonText && jsonTextInCsv ? toJSONString(expr) : expr
+        ).as(alias);
+      }),
     );
   const { sql, params } = compileEventsBlobExport(query, input.projectId, {
     quotedOutputAliases: true,
