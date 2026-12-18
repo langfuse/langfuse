@@ -1,0 +1,83 @@
+# Form validation and feedback
+
+Every form validates on the client, shows server validation errors on the fields that caused them, keeps every other failure inline as plain language, and confirms success in place. No toasts, and never raw error text or JSON.
+
+## The default pattern
+
+1. Validate with `react-hook-form` and `zodResolver`. Reuse the Zod schema the tRPC procedure uses for its input, or a field schema exported next to it, so the client rejects what the server would.
+2. Replace the mutation's default error handler so it does not toast: `useMutation({ onError: (error) => reportTrpcErrorWithoutToast(error, area) })`.
+3. Submit through `useFormSubmission`. It maps server validation issues onto fields with `setError`, turns everything else into one readable form-level error, and exposes a short success confirmation.
+4. Render `submission.formError` with `FormError announce` (or `Form.Error` inside the design-system `Form`) next to the submit button, and pass `submission.successText` to the submit button.
+
+```tsx
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+
+import { Form } from "@/src/components/design-system/Form/Form";
+import { useFormSubmission } from "@/src/features/form-validation/useFormSubmission";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
+
+// Ideally exported from the module that defines the procedure's input.
+const projectNameSchema = z.object({
+  name: z.string().min(3, "Must have at least 3 characters").max(60),
+});
+
+export function RenameProjectForm({ projectId }: { projectId: string }) {
+  const form = useForm<z.infer<typeof projectNameSchema>>({
+    resolver: zodResolver(projectNameSchema),
+    defaultValues: { name: "" },
+  });
+  const renameProject = api.projects.update.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "projects"),
+  });
+  const submission = useFormSubmission(form, {
+    area: "projects",
+    fallbackError: "Couldn't rename the project. Try again.",
+    // The procedure calls the field `newName`; the form calls it `name`.
+    fieldPaths: { newName: "name" },
+    onSubmit: async (values) => {
+      await renameProject.mutateAsync({ projectId, newName: values.name });
+      form.reset(values);
+    },
+  });
+
+  return (
+    <Form
+      onSubmit={submission.handleSubmit}
+      actions={[
+        {
+          id: "save",
+          type: "submit",
+          text: "Save",
+          loading: submission.isSubmitting,
+          successText: submission.successText,
+        },
+      ]}
+    >
+      <Form.InputField control={form.control} name="name" label="Project name" />
+      <Form.Error announce message={submission.formError} />
+    </Form>
+  );
+}
+```
+
+Forms built from the legacy `ui/form` primitives work the same way: keep `FormField` + `FormMessage` for fields, pass `submission.handleSubmit` to `<form onSubmit>`, and render `<FormError announce message={submission.formError} />` above the submit button.
+
+## How errors are routed
+
+- **Client validation** runs through the resolver before `onSubmit`. In the browser, Zod's built-in English ("Too small: expected string to have >=1 characters") is replaced with plain language ("This field is required."). A message set on the schema, such as `.min(3, "Must have at least 3 characters")`, always wins, so write one when the generic copy is not specific enough.
+- **Server validation issues** (tRPC `BAD_REQUEST` with Zod issues) land on the field whose name matches the issue path. A nested path falls back to the closest field that exists, so `filter.0.value` lands on `filter`. Use `fieldPaths` when the request shape differs from the form, for example `{ newName: "name" }` or `{ "config.scoreName": "scoreName" }`. Map a path to `null` to keep it form-level, which you should do for fields that render no message.
+- **Issues without a matching field** and **every other failure** (conflicts, permission errors, server errors) become `submission.formError`: readable lines such as `Project ID: This field is required.`, the server's own message when it is safe to show, or `fallbackError`.
+- **Cross-field client checks** that need more than the resolver can throw a `ZodError` from `onSubmit` (for example by calling a shared schema's `.parse`); its issues are routed the same way.
+- **Sentry**: validation failures are expected and are not reported. tRPC failures are reported by the mutation's `onError`; anything else thrown from `onSubmit` is reported with `area`.
+
+## Success
+
+`submission.successText` is set (default "Saved") for a moment after `onSubmit` resolves without leaving field errors. Pass it to the design-system `Button` (`successText`) or a `Form` submit action, which swap the label for a check icon and that text. Forms that close or navigate on success can ignore it. Do not add a success toast for a result the user can see.
+
+## Rules
+
+- Never render `error.message` from a mutation directly; it can be a JSON-serialized Zod issue list. Use `useFormSubmission`, or `formatActionError` / `formatInlineActionError` for non-form actions.
+- Do not disable a submit button just because a field is empty or invalid; let validation explain what is missing. Disable only for permissions (with `DisabledActionTooltip`) or while submitting.
+- Keep form copy in sentence case, without blame or exclamation marks, as described in [error and success feedback](error-feedback.md).
