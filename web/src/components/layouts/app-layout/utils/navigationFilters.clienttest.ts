@@ -361,8 +361,8 @@ it.each([
     expectedDefaultPathname: "/project/[projectId]/halo",
   },
   {
-    label: "reports access only",
-    inAppAgentEnabled: false,
+    label: "reports access only (without chat entitlement)",
+    inAppAgentEnabled: true,
     entitlements: [] as const,
     internalFeaturesEnabled: true,
     reportsFlag: true,
@@ -370,6 +370,17 @@ it.each([
     role: "VIEWER" as Role,
     visible: true,
     expectedDefaultPathname: "/project/[projectId]/reports",
+  },
+  {
+    label: "reports flag and scope when in-app agent is disabled",
+    inAppAgentEnabled: false,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: true,
+    haloAutomationsFlag: false,
+    role: "VIEWER" as Role,
+    visible: false,
+    expectedDefaultPathname: null,
   },
   {
     label: "automations access only",
