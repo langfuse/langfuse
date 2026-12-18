@@ -26,6 +26,17 @@ const anyPlaceholderPattern = /\{CLICKHOUSE_[A-Z_]+(?::[^{}]*)?\}/;
 // A migration that runs no DDL: only `--` comment lines and `SELECT 1;`.
 const noOpMigrationPattern = /^(?:--[^\n]*\n)*SELECT 1;\n$/;
 const historicalByteCompatibilityVersion = 47;
+// Replica wait level for alter_sync / mutations_sync. Unclustered (ClickHouse
+// Cloud, SharedMergeTree) waits only for active replicas, so an idle service in
+// the warehouse does not fail the migration with UNFINISHED. Clustered keeps 2:
+// on ReplicatedMergeTree before ClickHouse 26.9, 3 can skip the wait entirely.
+const replicaSyncPlaceholder = "{CLICKHOUSE_REPLICA_SYNC}";
+const replicaSyncByMode = { clustered: "2", unclustered: "3" };
+// Migrations from this version on must use the placeholder instead of a
+// literal replica wait level. Earlier migrations are shipped and stay as is.
+const firstReplicaSyncPlaceholderVersion = 64;
+const literalReplicaSyncPattern =
+  /\b(?:alter_sync|mutations_sync|replication_alter_partitions_sync)\s*=\s*'?[23]\b/i;
 const deliveredModes = ["clustered", "unclustered"];
 
 function countOccurrences(value, search) {
@@ -50,12 +61,19 @@ function renderMigration(
   mode,
   clusterName,
   preserveHistoricalUnclusteredWhitespace,
+  requireReplicaSyncPlaceholder,
 ) {
   const placeholderCount = countOccurrences(source, clusterClausePlaceholder);
   const historicalFinalNewlines = source.match(historicalFinalNewlinesPattern);
 
   if (placeholderCount === 0 && !noOpMigrationPattern.test(source)) {
     throw new Error(`migration does not contain ${clusterClausePlaceholder}`);
+  }
+
+  if (requireReplicaSyncPlaceholder && literalReplicaSyncPattern.test(source)) {
+    throw new Error(
+      `migration sets a literal replica wait level; use alter_sync = ${replicaSyncPlaceholder} / mutations_sync = ${replicaSyncPlaceholder} instead of 2 or 3`,
+    );
   }
 
   if (/\bON\s+CLUSTER\b/i.test(source)) {
@@ -105,6 +123,7 @@ function renderMigration(
       mode === "clustered" ? ` ${clusterClause}` : "",
     )
     .replaceAll(replicationPrefixPlaceholder, replicationPrefix)
+    .replaceAll(replicaSyncPlaceholder, replicaSyncByMode[mode])
     .replace(clusteredOnlyPattern, mode === "clustered" ? "$1" : "");
 
   if (mode === "unclustered" && preserveHistoricalUnclusteredWhitespace) {
@@ -227,6 +246,7 @@ export function prepareMigrations(sourceDirectory, mode, clusterName) {
         mode,
         clusterName,
         migrationVersion <= historicalByteCompatibilityVersion,
+        migrationVersion >= firstReplicaSyncPlaceholderVersion,
       );
       writeFileSync(join(targetDirectory, basename(migrationFile)), rendered);
     }
