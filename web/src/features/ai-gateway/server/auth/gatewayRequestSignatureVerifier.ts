@@ -95,10 +95,8 @@ const mcpResolveBodySchema = z
 const GATEWAY_REQUEST_ID_HEADER = "langfuse-gateway-request-id";
 const GATEWAY_REQUEST_ID_KEY = "langfuse.gateway.request.id";
 const GATEWAY_RESOLVE_VERSION_HEADER = "langfuse-gateway-resolve-version";
-const gatewayAuthorizationV2Schema =
-  /^HMAC v=2,timestamp=(\d+),signature=([0-9a-f]{64})$/;
-const gatewayAuthorizationV1Schema =
-  /^HMAC timestamp=(\d+),signature=([0-9a-f]{64})$/;
+const gatewayAuthorizationSchema =
+  /^HMAC (v=2,)?timestamp=(\d+),signature=([0-9a-f]{64})$/;
 
 type ParsedGatewayAuthorization = {
   version: 1 | 2;
@@ -387,14 +385,10 @@ export function parseGatewayAuthorizationHeader(
   gatewayAuthorization: string | string[] | undefined,
 ): ParsedGatewayAuthorization | null {
   const header = singleHeader(gatewayAuthorization);
-  if (!header) return null;
-
-  const v2Match = gatewayAuthorizationV2Schema.exec(header);
-  const v1Match = v2Match ? null : gatewayAuthorizationV1Schema.exec(header);
-  const match = v2Match ?? v1Match;
+  const match = header ? gatewayAuthorizationSchema.exec(header) : null;
   if (!match) return null;
 
-  const [, timestampValue, signature] = match;
+  const [, versionPrefix, timestampValue, signature] = match;
   const timestamp = Number(timestampValue);
   const now = Math.floor(Date.now() / 1000);
   if (
@@ -405,7 +399,7 @@ export function parseGatewayAuthorizationHeader(
   }
 
   return {
-    version: v2Match ? 2 : 1,
+    version: versionPrefix ? 2 : 1,
     timestamp,
     signature,
   };
@@ -432,10 +426,7 @@ export function verifyGatewayRequestSignature(
         SIGNATURE_DOMAIN_V2,
         parsed.timestamp.toString(),
         input.method.toUpperCase(),
-        canonicalPathAndQuery(
-          input.routePath,
-          extractRawQuery(input.requestUrl),
-        ),
+        canonicalPathAndQuery(input.routePath, input.requestUrl),
         sha256(input.credential),
         sha256(input.rawBody),
       ].join("\n"),
@@ -444,8 +435,7 @@ export function verifyGatewayRequestSignature(
     });
   }
 
-  // Rolling-deploy compatibility for older gateway pods that still sign
-  // gateway-web-v1; remove once all deployed gateways send v=2.
+  // Rolling-deploy compatibility for older gateway pods; remove once all gateways send v=2.
   return verifyHmacSha256({
     message: [
       SIGNATURE_DOMAIN_V1,
@@ -459,45 +449,13 @@ export function verifyGatewayRequestSignature(
 
 function canonicalPathAndQuery(
   routePath: string,
-  rawQuery: string | undefined,
+  requestUrl: string | undefined,
 ): string {
-  const trimmed = routePath.replace(/\/+$/, "");
-  const normalizedPath = trimmed.length === 0 ? "/" : trimmed;
-  const canonicalQuery = canonicalizeQuery(rawQuery);
-  return canonicalQuery.length > 0
-    ? `${normalizedPath}?${canonicalQuery}`
-    : normalizedPath;
-}
-
-function extractRawQuery(requestUrl: string | undefined): string | undefined {
-  if (!requestUrl) return undefined;
-  const queryStart = requestUrl.indexOf("?");
-  if (queryStart === -1) return undefined;
-  const afterQuery = requestUrl.slice(queryStart + 1);
-  const fragmentStart = afterQuery.indexOf("#");
-  return fragmentStart === -1 ? afterQuery : afterQuery.slice(0, fragmentStart);
-}
-
-function canonicalizeQuery(rawQuery: string | undefined): string {
-  if (!rawQuery) return "";
-  const pairs: [string, string][] = [];
-  for (const [key, value] of new URLSearchParams(rawQuery)) {
-    pairs.push([encodeRfc3986(key), encodeRfc3986(value)]);
-  }
-  if (pairs.length === 0) return "";
-  pairs.sort(([ka, va], [kb, vb]) => {
-    if (ka !== kb) return ka < kb ? -1 : 1;
-    if (va !== vb) return va < vb ? -1 : 1;
-    return 0;
-  });
-  return pairs.map(([key, value]) => `${key}=${value}`).join("&");
-}
-
-function encodeRfc3986(value: string): string {
-  return encodeURIComponent(value).replace(
-    /[!'()*]/g,
-    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
+  const path = routePath.replace(/\/+$/, "") || "/";
+  const queryStart = requestUrl?.indexOf("?") ?? -1;
+  if (queryStart === -1 || !requestUrl) return path;
+  const raw = requestUrl.slice(queryStart + 1).split("#", 1)[0];
+  return raw ? `${path}?${raw}` : path;
 }
 
 function parseJson(value: string): unknown {

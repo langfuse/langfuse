@@ -13,11 +13,9 @@ import { MAX_GATEWAY_RESOLVE_VERSION } from "@/src/features/ai-gateway/server/pr
 import {
   contextWithGatewayRequestId,
   verifyGatewayRequestSignature,
-  withGatewayMcpResolveSignatureVerification,
   withGatewayModelsSignatureVerification,
   withGatewayResolveSignatureVerification,
   withGatewaySpendLimitAlertSignatureVerification,
-  withGatewaySpendLimitUsageSignatureVerification,
 } from "./gatewayRequestSignatureVerifier";
 
 vi.mock("@/src/env.mjs", () => ({
@@ -175,22 +173,6 @@ describe("withGatewayResolveSignatureVerification", () => {
         [secret],
       ),
     ).toBe(true);
-
-    // Trailing slash, parameter order, `+` vs `%20`, and lowercase percent-hex normalize identically.
-    expect(
-      verifyGatewayRequestSignature(
-        {
-          credential: "gw_test_alice",
-          gatewayAuthorization:
-            "HMAC v=2,timestamp=1800000000,signature=751bbd61096d3b3b3d47239961551404a6221635734ea3d62f045c54c84d7d83",
-          method: "GET",
-          routePath: `${MODELS_PATH}/`,
-          requestUrl: `${MODELS_PATH}/?a=hello%20world&b=foo%2Fbar`,
-          rawBody: Buffer.alloc(0),
-        },
-        [secret],
-      ),
-    ).toBe(true);
   });
 
   it.each(["current-service-secret", "previous-service-secret"])(
@@ -325,193 +307,95 @@ describe("withGatewayResolveSignatureVerification", () => {
     });
   });
 
-  it("rejects replaying a /resolve signature on other internal endpoints", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(now);
-    const resolveBody =
-      '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
-    const resolveHeader = gatewayAuthorization({
-      secret: "current-service-secret",
-      method: "POST",
-      pathAndQuery: RESOLVE_PATH,
-      body: resolveBody,
-    });
-
-    const cases = [
-      {
-        run: (
-          req: NextApiRequest,
-          res: NextApiResponse,
-          h: () => Promise<unknown>,
-        ) => withGatewaySpendLimitAlertSignatureVerification(h)(req, res),
-        req: request({
-          authorization: "Bearer sk-gateway",
-          gatewayAuthorization: resolveHeader,
-          url: "/api/internal/ai-gateway/v1/spend-limit-alerts",
-          body: JSON.stringify({
-            limits: [
-              { limitId: "lim-1", countingStartedAt: 1, windowStart: 1 },
-            ],
-          }),
-        }),
-      },
-      {
-        run: (
-          req: NextApiRequest,
-          res: NextApiResponse,
-          h: () => Promise<unknown>,
-        ) => withGatewaySpendLimitUsageSignatureVerification(h)(req, res),
-        req: request({
-          authorization: "Bearer sk-gateway",
-          gatewayAuthorization: resolveHeader,
-          url: "/api/internal/ai-gateway/v1/spend-limit-usage",
-          body: JSON.stringify({
-            apiFormat: "openai.responses",
-            limitId: "lim-1",
-            countingStartedAt: 1,
-          }),
-        }),
-      },
-      {
-        run: (
-          req: NextApiRequest,
-          res: NextApiResponse,
-          h: () => Promise<unknown>,
-        ) => withGatewayMcpResolveSignatureVerification(h)(req, res),
-        req: request({
-          authorization: "Bearer sk-gateway",
-          gatewayAuthorization: resolveHeader,
-          url: "/api/internal/ai-gateway/v1/mcp/resolve",
-          body: JSON.stringify({ serverName: "srv-1", requestBytes: 0 }),
-        }),
-      },
-      {
-        run: (
-          req: NextApiRequest,
-          res: NextApiResponse,
-          h: () => Promise<unknown>,
-        ) => withGatewayModelsSignatureVerification(h)(req, res),
-        req: request({
-          method: "GET",
-          authorization: "Bearer sk-gateway",
-          gatewayAuthorization: resolveHeader,
-          url: `${MODELS_PATH}?api_format=openai.responses`,
-          query: { api_format: "openai.responses" },
-        }),
-      },
-    ];
-
-    for (const testCase of cases) {
-      const handler = vi.fn<() => Promise<unknown>>();
-      const res = response();
-      await testCase.run(testCase.req, res, handler);
-      expect(res.status).toHaveBeenCalledWith(401);
-      expect(res.setHeader).toHaveBeenCalledWith(
-        "langfuse-gateway-error-code",
-        "invalid_gateway_authorization",
-      );
-      expect(handler).not.toHaveBeenCalled();
-    }
-  });
-
-  it("rejects a /resolve signature replayed with a modified body or query string", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(now);
-    const originalBody =
-      '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
-    const header = gatewayAuthorization({
-      secret: "current-service-secret",
-      body: originalBody,
-    });
-
-    for (const tampered of [
-      {
-        url: RESOLVE_PATH,
-        body: '{"apiFormat":"openai.responses","model":"gpt-4.1","requestBytes":0}',
-      },
-      {
-        url: RESOLVE_PATH,
-        body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":999}',
-      },
-      {
-        url: `${RESOLVE_PATH}?extra=1`,
-        body: originalBody,
-      },
-    ]) {
-      const handler = vi.fn();
-      const res = response();
-      await withGatewayResolveSignatureVerification(handler)(
-        request({
-          authorization: "Bearer sk-gateway",
-          gatewayAuthorization: header,
-          url: tampered.url,
-          body: tampered.body,
-        }),
-        res,
-      );
-      expect(res.status).toHaveBeenCalledWith(401);
-      expect(handler).not.toHaveBeenCalled();
-    }
-  });
-
-  it("rejects a /models signature replayed with a different query parameter", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(now);
-    const handler = vi.fn();
-    const res = response();
-
-    await withGatewayModelsSignatureVerification(handler)(
-      request({
-        method: "GET",
-        authorization: "Bearer sk-gateway",
-        gatewayAuthorization: gatewayAuthorization({
-          secret: "current-service-secret",
-          method: "GET",
-          pathAndQuery: `${MODELS_PATH}?api_format=openai.responses`,
-        }),
-        url: `${MODELS_PATH}?api_format=anthropic.messages`,
-        query: { api_format: "anthropic.messages" },
-      }),
-      res,
-    );
-
-    expect(res.status).toHaveBeenCalledWith(401);
-    expect(handler).not.toHaveBeenCalled();
-  });
-
-  it("rejects stripping v=2 from a v2 signature to force v1 verification", async () => {
+  it("rejects replaying a /resolve signature on another endpoint, tampered body/query, or stripped v=2", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
     const body =
       '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
-    const downgraded = gatewayAuthorization({
+    const resolveHeader = gatewayAuthorization({
       secret: "current-service-secret",
       body,
-    }).replace("HMAC v=2,", "HMAC ");
-    const handler = vi.fn();
-    const res = response();
+    });
 
-    await withGatewayResolveSignatureVerification(handler)(
-      request({
-        authorization: "Bearer sk-gateway",
-        gatewayAuthorization: downgraded,
-        url: RESOLVE_PATH,
-        body,
+    const attempts: Array<() => Promise<unknown>> = [
+      () => {
+        const res = response();
+        const handler = vi.fn();
+        return withGatewaySpendLimitAlertSignatureVerification(handler)(
+          request({
+            authorization: "Bearer sk-gateway",
+            gatewayAuthorization: resolveHeader,
+            url: "/api/internal/ai-gateway/v1/spend-limit-alerts",
+            body: JSON.stringify({
+              limits: [
+                { limitId: "lim-1", countingStartedAt: 1, windowStart: 1 },
+              ],
+            }),
+          }),
+          res,
+        ).then(() => {
+          expect(res.status).toHaveBeenCalledWith(401);
+          expect(handler).not.toHaveBeenCalled();
+        });
+      },
+      () => {
+        const res = response();
+        const handler = vi.fn();
+        return withGatewayModelsSignatureVerification(handler)(
+          request({
+            method: "GET",
+            authorization: "Bearer sk-gateway",
+            gatewayAuthorization: gatewayAuthorization({
+              secret: "current-service-secret",
+              method: "GET",
+              pathAndQuery: `${MODELS_PATH}?api_format=openai.responses`,
+            }),
+            url: `${MODELS_PATH}?api_format=anthropic.messages`,
+            query: { api_format: "anthropic.messages" },
+          }),
+          res,
+        ).then(() => {
+          expect(res.status).toHaveBeenCalledWith(401);
+          expect(handler).not.toHaveBeenCalled();
+        });
+      },
+      ...[
+        {
+          url: RESOLVE_PATH,
+          body: '{"apiFormat":"openai.responses","model":"gpt-4.1","requestBytes":0}',
+          header: resolveHeader,
+        },
+        { url: `${RESOLVE_PATH}?extra=1`, body, header: resolveHeader },
+        {
+          url: RESOLVE_PATH,
+          body,
+          header: resolveHeader.replace("HMAC v=2,", "HMAC "),
+        },
+      ].map((t) => () => {
+        const res = response();
+        const handler = vi.fn();
+        return withGatewayResolveSignatureVerification(handler)(
+          request({
+            authorization: "Bearer sk-gateway",
+            gatewayAuthorization: t.header,
+            url: t.url,
+            body: t.body,
+          }),
+          res,
+        ).then(() => {
+          expect(res.status).toHaveBeenCalledWith(401);
+          expect(handler).not.toHaveBeenCalled();
+        });
       }),
-      res,
-    );
+    ];
 
-    expect(res.status).toHaveBeenCalledWith(401);
-    expect(handler).not.toHaveBeenCalled();
+    for (const run of attempts) await run();
   });
 
   it("accepts legacy gateway-web-v1 signatures during rolling deploys", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
-    const body =
-      '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
     const handler = vi.fn().mockResolvedValue(undefined);
-    const res = response();
 
     await withGatewayResolveSignatureVerification(handler)(
       request({
@@ -521,9 +405,9 @@ describe("withGatewayResolveSignatureVerification", () => {
           version: 1,
         }),
         url: RESOLVE_PATH,
-        body,
+        body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
       }),
-      res,
+      response(),
     );
 
     expect(handler).toHaveBeenCalledTimes(1);

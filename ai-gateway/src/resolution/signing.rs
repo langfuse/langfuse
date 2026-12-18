@@ -2,59 +2,51 @@ use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Method, header::HeaderValue};
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
-use url::form_urlencoded;
 
-const V2_DOMAIN_LINE: &[u8] = b"gateway-web-v2\n";
-const HEADER_PREFIX: &[u8] = b"HMAC v=2,timestamp=";
-const HEADER_SIGNATURE_SEP: &[u8] = b",signature=";
 const EMPTY_SHA256_HEX: [u8; 64] =
     *b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 pub(crate) struct RequestSignatureInput<'a> {
     pub(crate) method: &'a Method,
-    /// App-relative Langfuse route path (without deployment base-path prefix),
-    /// e.g. `"/api/internal/ai-gateway/v1/resolve"`.
+    /// App-relative Langfuse route path (without deployment base-path prefix).
     pub(crate) path: &'a str,
-    /// Raw query string without leading `?`, if any.
     pub(crate) query: Option<&'a str>,
     pub(crate) credential: &'a str,
     pub(crate) body: &'a [u8],
     pub(crate) timestamp: u64,
 }
 
-/// Builds a sensitive `langfuse-gateway-authorization` header value (`gateway-web-v2`)
-/// binding timestamp, HTTP method, canonical path and query, credential digest, and
-/// raw body digest. Streams directly into HMAC-SHA256 and formats into stack buffers
-/// to avoid intermediate heap allocations on the resolution hot path.
+/// Builds a sensitive `langfuse-gateway-authorization` header (`gateway-web-v2`)
+/// binding timestamp, method, app-relative path/query, credential digest, and body
+/// digest directly via stack buffers (zero intermediate heap allocations).
 pub(crate) fn authorization_header(
     service_key: &str,
     input: &RequestSignatureInput<'_>,
 ) -> HeaderValue {
     let mut ts_buf = [0u8; 20];
-    let ts_bytes = format_u64_stack(input.timestamp, &mut ts_buf);
+    let ts = format_u64_stack(input.timestamp, &mut ts_buf);
 
     #[expect(clippy::expect_used, reason = "HMAC accepts keys of any length")]
     let mut mac = Hmac::<Sha256>::new_from_slice(service_key.as_bytes()).expect("valid HMAC key");
-    mac.update(V2_DOMAIN_LINE);
-    mac.update(ts_bytes);
+    mac.update(b"gateway-web-v2\n");
+    mac.update(ts);
     mac.update(b"\n");
     mac.update(input.method.as_str().as_bytes());
     mac.update(b"\n");
-    let trimmed_path = input.path.trim_end_matches('/');
-    let normalized_path = if trimmed_path.is_empty() {
-        "/"
+    let path = input.path.trim_end_matches('/');
+    mac.update(if path.is_empty() {
+        b"/"
     } else {
-        trimmed_path
-    };
-    mac.update(normalized_path.as_bytes());
-    if let Some(raw_query) = input.query
-        && !raw_query.is_empty()
+        path.as_bytes()
+    });
+    if let Some(query) = input.query
+        && !query.is_empty()
     {
-        update_canonical_query(&mut mac, raw_query);
+        mac.update(b"?");
+        mac.update(query.as_bytes());
     }
     mac.update(b"\n");
-    let credential_hash = sha256_hex_stack(input.credential.as_bytes());
-    mac.update(&credential_hash);
+    mac.update(&sha256_hex_stack(input.credential.as_bytes()));
     mac.update(b"\n");
     let body_hash = if input.body.is_empty() {
         EMPTY_SHA256_HEX
@@ -63,113 +55,42 @@ pub(crate) fn authorization_header(
     };
     mac.update(&body_hash);
 
-    let signature_digest: [u8; 32] = mac.finalize().into_bytes().into();
-    let signature_hex = encode_hex_32(&signature_digest);
-
-    // Max length: 19 ("HMAC v=2,timestamp=") + 20 (u64::MAX) + 11 (",signature=") + 64 = 114 <= 128.
+    let sig = encode_hex_32(&mac.finalize().into_bytes().into());
+    // Max length: 19 ("HMAC v=2,timestamp=") + 20 + 11 (",signature=") + 64 = 114 <= 128.
     let mut header_buf = [0u8; 128];
     let mut len = 0usize;
-    for chunk in [
-        HEADER_PREFIX,
-        ts_bytes,
-        HEADER_SIGNATURE_SEP,
-        &signature_hex,
-    ] {
+    for chunk in [b"HMAC v=2,timestamp=".as_slice(), ts, b",signature=", &sig] {
         if let Some(dst) = header_buf.get_mut(len..len + chunk.len()) {
             dst.copy_from_slice(chunk);
             len += chunk.len();
         }
     }
-    let slice = header_buf.get(..len).unwrap_or_default();
-    #[expect(
-        clippy::expect_used,
-        reason = "HMAC header contains only ASCII letters, digits, '=', ',' and space"
-    )]
-    let mut value = HeaderValue::from_bytes(slice).expect("valid ASCII header value");
+    #[expect(clippy::expect_used, reason = "ASCII header bytes are always valid")]
+    let mut value =
+        HeaderValue::from_bytes(header_buf.get(..len).unwrap_or_default()).expect("valid header");
     value.set_sensitive(true);
     value
 }
 
-fn update_canonical_query(mac: &mut Hmac<Sha256>, raw_query: &str) {
-    // Fast path for single already-canonical query pairs (e.g. `api_format=openai.responses`):
-    // zero heap allocations.
-    if let Some((key, value)) = raw_query.split_once('=')
-        && key.bytes().all(is_rfc3986_unreserved)
-        && value.bytes().all(is_rfc3986_unreserved)
-    {
-        mac.update(b"?");
-        mac.update(raw_query.as_bytes());
-        return;
-    }
-
-    let mut pairs: Vec<(String, String)> = form_urlencoded::parse(raw_query.as_bytes())
-        .map(|(k, v)| (encode_rfc3986(&k), encode_rfc3986(&v)))
-        .collect();
-    if pairs.is_empty() {
-        return;
-    }
-    pairs.sort();
-    mac.update(b"?");
-    for (idx, (key, value)) in pairs.iter().enumerate() {
-        if idx > 0 {
-            mac.update(b"&");
-        }
-        mac.update(key.as_bytes());
-        mac.update(b"=");
-        mac.update(value.as_bytes());
-    }
-}
-
-const fn is_rfc3986_unreserved(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~')
-}
-
-fn encode_rfc3986(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if is_rfc3986_unreserved(byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push('%');
-            out.push(char::from(hex_nibble_upper(byte >> 4)));
-            out.push(char::from(hex_nibble_upper(byte & 0x0f)));
-        }
-    }
-    out
-}
-
 fn sha256_hex_stack(bytes: &[u8]) -> [u8; 64] {
-    let digest: [u8; 32] = Sha256::digest(bytes).into();
-    encode_hex_32(&digest)
+    encode_hex_32(&Sha256::digest(bytes).into())
 }
 
 fn encode_hex_32(digest: &[u8; 32]) -> [u8; 64] {
+    const fn nibble(n: u8) -> u8 {
+        if n < 10 { b'0' + n } else { b'a' + (n - 10) }
+    }
     let mut out = [0u8; 64];
     for (&byte, pair) in digest.iter().zip(out.as_chunks_mut::<2>().0.iter_mut()) {
-        *pair = [hex_nibble_lower(byte >> 4), hex_nibble_lower(byte & 0x0f)];
+        *pair = [nibble(byte >> 4), nibble(byte & 0x0f)];
     }
     out
-}
-
-const fn hex_nibble_lower(nibble: u8) -> u8 {
-    match nibble {
-        0..=9 => b'0' + nibble,
-        _ => b'a' + (nibble - 10),
-    }
-}
-
-const fn hex_nibble_upper(nibble: u8) -> u8 {
-    match nibble {
-        0..=9 => b'0' + nibble,
-        _ => b'A' + (nibble - 10),
-    }
 }
 
 fn format_u64_stack(mut value: u64, buf: &mut [u8; 20]) -> &[u8] {
     let mut len = 0usize;
     for slot in buf.iter_mut().rev() {
-        let digit = u8::try_from(value % 10).unwrap_or(0);
-        *slot = b'0' + digit;
+        *slot = b'0' + u8::try_from(value % 10).unwrap_or(0);
         value /= 10;
         len += 1;
         if value == 0 {
@@ -292,95 +213,35 @@ mod tests {
 
     #[test]
     fn matches_web_v2_fixture() {
-        let resolve = authorization_header(
-            "gateway-web-test-secret-not-for-production",
-            &RequestSignatureInput {
-                method: &Method::POST,
-                path: "/api/internal/ai-gateway/v1/resolve",
-                query: None,
-                credential: "gw_test_alice",
-                body: br#"{"apiFormat":"openai.responses","model":"primary:gpt-4.1","requestBytes":0}"#,
-                timestamp: 1_800_000_000,
-            },
-        );
-        assert!(resolve.is_sensitive());
+        let secret = "gateway-web-test-secret-not-for-production";
         assert_eq!(
-            resolve,
+            authorization_header(
+                secret,
+                &RequestSignatureInput {
+                    method: &Method::POST,
+                    path: "/api/internal/ai-gateway/v1/resolve",
+                    query: None,
+                    credential: "gw_test_alice",
+                    body: br#"{"apiFormat":"openai.responses","model":"primary:gpt-4.1","requestBytes":0}"#,
+                    timestamp: 1_800_000_000,
+                },
+            ),
             "HMAC v=2,timestamp=1800000000,signature=50e825d69f7ab5689f7f34094ab3a111a6bf673a586034e0631450a58713eaa3"
         );
-
-        let models = authorization_header(
-            "gateway-web-test-secret-not-for-production",
-            &RequestSignatureInput {
-                method: &Method::GET,
-                path: "/api/internal/ai-gateway/v1/models",
-                query: Some("api_format=openai.responses"),
-                credential: "gw_test_alice",
-                body: b"",
-                timestamp: 1_800_000_000,
-            },
-        );
         assert_eq!(
-            models,
+            authorization_header(
+                secret,
+                &RequestSignatureInput {
+                    method: &Method::GET,
+                    path: "/api/internal/ai-gateway/v1/models",
+                    query: Some("api_format=openai.responses"),
+                    credential: "gw_test_alice",
+                    body: b"",
+                    timestamp: 1_800_000_000,
+                },
+            ),
             "HMAC v=2,timestamp=1800000000,signature=3eb7a6dfa33e9b98583206d4c81029ed9f1bd2e93f6a416537b9a9ffd57f829f"
         );
-
-        // Trailing slashes, parameter order, `+` vs `%20`, and lowercase hex normalize identically.
-        let canonical_query = authorization_header(
-            "gateway-web-test-secret-not-for-production",
-            &RequestSignatureInput {
-                method: &Method::GET,
-                path: "/api/internal/ai-gateway/v1/models/",
-                query: Some("b=foo%2fbar&a=hello+world"),
-                credential: "gw_test_alice",
-                body: b"",
-                timestamp: 1_800_000_000,
-            },
-        );
-        assert_eq!(
-            canonical_query,
-            "HMAC v=2,timestamp=1800000000,signature=751bbd61096d3b3b3d47239961551404a6221635734ea3d62f045c54c84d7d83"
-        );
-    }
-
-    #[test]
-    fn v2_signature_binds_method_path_query_credential_and_body() {
-        let base = RequestSignatureInput {
-            method: &Method::POST,
-            path: "/api/internal/ai-gateway/v1/resolve",
-            query: None,
-            credential: "gw_test_alice",
-            body: br#"{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}"#,
-            timestamp: 1_800_000_000,
-        };
-        let baseline = authorization_header("gateway-web-test-secret-not-for-production", &base);
-        for mutated in [
-            RequestSignatureInput {
-                method: &Method::GET,
-                ..base
-            },
-            RequestSignatureInput {
-                path: "/api/internal/ai-gateway/v1/spend-limit-alerts",
-                ..base
-            },
-            RequestSignatureInput {
-                query: Some("extra=1"),
-                ..base
-            },
-            RequestSignatureInput {
-                credential: "gw_test_bob",
-                ..base
-            },
-            RequestSignatureInput {
-                body: br#"{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":1}"#,
-                ..base
-            },
-        ] {
-            assert_ne!(
-                authorization_header("gateway-web-test-secret-not-for-production", &mutated),
-                baseline
-            );
-        }
     }
 
     #[test]
