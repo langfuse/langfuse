@@ -167,7 +167,12 @@ export function ReportTableOfContents({
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(scheduleSync)
         : null;
-    resizeObserver?.observe(container);
+    if (resizeObserver) {
+      resizeObserver.observe(container);
+      for (const child of Array.from(container.children)) {
+        resizeObserver.observe(child);
+      }
+    }
 
     return () => {
       if (frameId !== null) window.cancelAnimationFrame(frameId);
@@ -193,6 +198,14 @@ export function ReportTableOfContents({
 
     setActiveId(headingId);
     scrollLockUntilRef.current = Date.now() + SCROLL_LOCK_MS;
+
+    if (
+      typeof window !== "undefined" &&
+      window.location.hash !== `#${headingId}`
+    ) {
+      const nextUrl = `${window.location.pathname}${window.location.search}#${headingId}`;
+      window.history.replaceState(window.history.state, "", nextUrl);
+    }
 
     const prefersReducedMotion =
       typeof window !== "undefined" &&
