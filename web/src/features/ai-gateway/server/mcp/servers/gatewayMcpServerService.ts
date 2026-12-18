@@ -549,17 +549,23 @@ export class GatewayMcpServerService {
       "Invalid virtual server instructions.",
     );
     const normalizedSources = normalizeVirtualSources(params.sources);
-    await this.assertValidRemoteSources(
-      params.organizationId,
-      normalizedSources,
-    );
 
-    const updated = await this.repo.updateVirtual({
-      organizationId: params.organizationId,
-      id: params.id,
-      instructions: normalizedInstructions,
-      sources: normalizedSources,
-      userId: params.session.user.id,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.assertValidRemoteSources(
+        params.organizationId,
+        normalizedSources,
+        tx,
+      );
+      return this.repo.updateVirtual(
+        {
+          organizationId: params.organizationId,
+          id: params.id,
+          instructions: normalizedInstructions,
+          sources: normalizedSources,
+          userId: params.session.user.id,
+        },
+        tx,
+      );
     });
 
     await invalidateGatewayMcpServerCache(params.organizationId, [

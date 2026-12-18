@@ -432,14 +432,18 @@ export class GatewayMcpServerRepository {
     });
   }
 
-  async updateVirtual(params: {
-    organizationId: string;
-    id: string;
-    instructions: string | null;
-    sources: ReadonlyArray<{ serverId: string; tools: string[] }>;
-    userId?: string;
-  }): Promise<GatewayMcpServerRecord> {
-    const row = await this.prisma.gatewayMcpServer.update({
+  async updateVirtual(
+    params: {
+      organizationId: string;
+      id: string;
+      instructions: string | null;
+      sources: ReadonlyArray<{ serverId: string; tools: string[] }>;
+      userId?: string;
+    },
+    tx?: Prisma.TransactionClient,
+  ): Promise<GatewayMcpServerRecord> {
+    const db = tx ?? this.prisma;
+    const row = await db.gatewayMcpServer.update({
       where: { id: params.id, organizationId: params.organizationId },
       data: {
         instructions: params.instructions,
@@ -451,6 +455,7 @@ export class GatewayMcpServerRepository {
       organizationId: params.organizationId,
       rows: [row],
       userId: params.userId,
+      db,
     });
     return toSafeRecord(row, sourceSummaryById);
   }
