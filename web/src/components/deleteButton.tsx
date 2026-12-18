@@ -6,9 +6,9 @@ import { LockIcon, TrashIcon } from "@langfuse/icons";
 import { IconOnlyButton } from "@/src/components/IconOnlyButton";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { type ProjectScope } from "@langfuse/shared";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 
 export type DeleteButtonProps = {
@@ -45,6 +45,8 @@ type BaseDeleteButtonProps = Omit<DeleteButtonProps, "itemId"> & {
   customDeletePrompt?: string;
   executeDeleteMutation: (onSuccess: () => void) => Promise<void>;
   isDeleteMutationLoading: boolean;
+  error?: string;
+  onAfterDismiss?: () => void;
 };
 
 export function DeleteButton({
@@ -65,6 +67,8 @@ export function DeleteButton({
   executeDeleteMutation,
   isDeleteMutationLoading,
   customDeletePrompt,
+  error,
+  onAfterDismiss,
   "aria-label": ariaLabel,
 }: BaseDeleteButtonProps) {
   const [isDeleted, setIsDeleted] = useState(false);
@@ -101,6 +105,8 @@ export function DeleteButton({
       confirmLabel={`Delete ${entityToDeleteName}`}
       variant="destructive"
       loading={isDeleteMutationLoading || isDeleted}
+      error={error}
+      onAfterDismiss={onAfterDismiss}
       onConfirm={() => executeDeleteMutation(onDeleteSuccess)}
     >
       {({ openDialog }) =>
@@ -170,12 +176,10 @@ export function DeleteEvalConfigButton(
 
   const evaluatorMutation = api.evals.deleteEvalJob.useMutation({
     onSuccess: () => {
-      showSuccessToast({
-        operation: "evaluator.delete",
-        title: "Running evaluator deleted",
-        description: "The running evaluator has been deleted successfully",
-      });
       utils.evals.invalidate();
+    },
+    onError: (error) => {
+      reportTrpcErrorWithoutToast(error, "evals");
     },
   });
 
@@ -210,6 +214,15 @@ export function DeleteEvalConfigButton(
       entityToDeleteName="running evaluator"
       executeDeleteMutation={executeDeleteMutation}
       isDeleteMutationLoading={evaluatorMutation.isPending}
+      error={
+        evaluatorMutation.error
+          ? formatActionError(
+              evaluatorMutation.error,
+              "Couldn't delete running evaluator. Try again.",
+            )
+          : undefined
+      }
+      onAfterDismiss={evaluatorMutation.reset}
     />
   );
 }
@@ -220,22 +233,19 @@ export function DeleteEvaluationModelButton(
   const utils = api.useUtils();
   const { projectId, scope = "evalDefaultModel:CUD" } = props;
 
-  const { mutateAsync: deleteDefaultModel, isPending } =
+  const deleteDefaultModelMutation =
     api.defaultLlmModel.deleteDefaultModel.useMutation({
       onSuccess: () => {
-        showSuccessToast({
-          operation: "evaluation_model.delete",
-          title: "Default evaluation model deleted",
-          description:
-            "The default evaluation model has been deleted. Any running evaluations relying on the default model will be inactivated. Queued jobs will fail.",
-        });
         utils.defaultLlmModel.fetchDefaultModel.invalidate({ projectId });
+      },
+      onError: (error) => {
+        reportTrpcErrorWithoutToast(error, "evals");
       },
     });
 
   const executeDeleteMutation = async (onSuccess: () => void) => {
     try {
-      await deleteDefaultModel({
+      await deleteDefaultModelMutation.mutateAsync({
         projectId,
       });
     } catch (error) {
@@ -264,7 +274,16 @@ export function DeleteEvaluationModelButton(
       customDeletePrompt="Deleting this model might cause running evaluators to fail. Please make sure you have no running evaluators relying on this model."
       deleteConfirmation="delete"
       executeDeleteMutation={executeDeleteMutation}
-      isDeleteMutationLoading={isPending}
+      isDeleteMutationLoading={deleteDefaultModelMutation.isPending}
+      error={
+        deleteDefaultModelMutation.error
+          ? formatActionError(
+              deleteDefaultModelMutation.error,
+              "Couldn't delete default evaluation model. Try again.",
+            )
+          : undefined
+      }
+      onAfterDismiss={deleteDefaultModelMutation.reset}
     />
   );
 }

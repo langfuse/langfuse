@@ -13,7 +13,12 @@ import {
   type AgentRecipe,
   agentQuery,
 } from "../lib/agentQueries";
-import { changeText, previousRange } from "../lib/periodChange";
+import {
+  changeText,
+  changeTone,
+  pointsChange,
+  previousRange,
+} from "../lib/periodChange";
 import { type AgentStatTab } from "../components/AgentStatTabs";
 import { useAgentRunSummary } from "./useAgentRunSummary";
 
@@ -37,12 +42,14 @@ export type AgentDashboardContext = {
   searchQuery: string | null;
   searchType: TracingSearchType[];
   unsupported: boolean;
+  deferWidgets?: boolean;
 };
 
 export function useAgentWidget(
   props: AgentDashboardContext,
   recipe: AgentRecipe,
   enabled = true,
+  queryId = "agents:" + recipe,
 ) {
   const [attempt, setAttempt] = useState(0);
   const query = useScheduledDashboardExecuteQuery(
@@ -58,8 +65,8 @@ export function useAgentWidget(
       version: "v2",
     },
     {
-      queryId: "agents:" + recipe,
-      enabled: enabled && !props.unsupported,
+      queryId,
+      enabled: enabled && !props.unsupported && !props.deferWidgets,
       refreshKey: attempt,
       retry: 1,
       useSSE: true,
@@ -98,6 +105,53 @@ export function agentQueryContent(
 const sum = (rows: Record<string, unknown>[], field: string) =>
   rows.reduce((total, row) => total + Number(row[field] ?? 0), 0);
 const isError = (row: Record<string, unknown>) => row.level === "ERROR";
+// The category exists only when that cost entry was recorded, including zero.
+const isTotalCost = (row: Record<string, unknown>) => row.costType === "total";
+
+/** A period's headline numbers; null where the period cannot tell. */
+type PeriodTotals = {
+  runs: number | null;
+  p95: number | null;
+  spend: number | null;
+  errorRate: number | null;
+};
+
+/** The headline numbers of the period before, from its widget rows. */
+function totalsBefore(
+  runs: number | undefined,
+  runRows: Record<string, unknown>[],
+  costRows: Record<string, unknown>[],
+  latencyRows: Record<string, unknown>[],
+): PeriodTotals {
+  const runCount = sum(runRows, "count_count");
+  const p95 = latencyRows[0]?.p95_latency;
+  return {
+    runs: runs ?? null,
+    p95: p95 === null || p95 === undefined ? null : Number(p95),
+    spend: sum(costRows.filter(isTotalCost), "sum_costByType"),
+    errorRate:
+      runCount > 0
+        ? sum(runRows.filter(isError), "count_count") / runCount
+        : null,
+  };
+}
+
+/**
+ * Each stat tab's change against the period before: a percent, and points for
+ * the error rate. Null when it cannot be told.
+ */
+function periodChanges(now: PeriodTotals, before: PeriodTotals) {
+  const toned = (text: string | null, better: "more" | "less") =>
+    text === null ? null : { text, tone: changeTone(text, better) };
+  const relative = (key: keyof PeriodTotals, better: "more" | "less") =>
+    toned(changeText(now[key], before[key], "percent"), better);
+  return {
+    runs: relative("runs", "more"),
+    latency: relative("p95", "less"),
+    cost: relative("spend", "less"),
+    errorRate: toned(pointsChange(now.errorRate, before.errorRate), "less"),
+  };
+}
 
 /** Recorded starts per bucket, split into the runs that errored and the rest. */
 function runBuckets(rows: Record<string, unknown>[]) {
@@ -149,10 +203,12 @@ function costSeries(rows: Record<string, unknown>[]) {
 }
 
 /** One agent's numbers and chart series over a period. */
-export function useAgentDashboard(context: AgentDashboardContext) {
+export function useAgentDashboard(
+  context: AgentDashboardContext,
+  summary: ReturnType<typeof useAgentRunSummary>,
+) {
   const { projectId, name, range, unsupported } = context;
   const previous = useMemo(() => previousRange(range), [range]);
-  const summary = useAgentRunSummary(context);
   const previousSummary = useAgentRunSummary({
     ...context,
     range: previous,
@@ -163,19 +219,35 @@ export function useAgentDashboard(context: AgentDashboardContext) {
   const cost = useAgentWidget(context, "costByModel");
   const tools = useAgentWidget(context, "tools");
   const latency = useAgentWidget(context, "latency");
+  const before = useMemo(
+    () => ({ ...context, range: previous }),
+    [context, previous],
+  );
+  const runsBefore = useAgentWidget(
+    before,
+    "runsByLevel",
+    true,
+    "agents:runsByLevel:previous",
+  );
+  const costBefore = useAgentWidget(
+    before,
+    "costByModel",
+    true,
+    "agents:costByModel:previous",
+  );
+  const latencyBefore = useAgentWidget(
+    before,
+    "latency",
+    true,
+    "agents:latency:previous",
+  );
   const runRows = runs.data ?? [];
-  // The category exists only when that cost entry was recorded, including zero.
-  const costRows = (cost.data ?? []).filter((row) => row.costType === "total");
+  const costRows = (cost.data ?? []).filter(isTotalCost);
   const runCount = sum(runRows, "count_count");
   const errorCount = sum(runRows.filter(isError), "count_count");
   const recordedModelCalls = sum(costRows, "count_count");
   const spend = sum(costRows, "sum_costByType");
   const priced = cost.isSuccess && recordedModelCalls > 0;
-  const change = changeText(
-    summary.data?.total,
-    previousSummary.data?.total,
-    "percent",
-  );
   const p95 = latency.data?.[0]?.p95_latency;
   const timed =
     summary.data !== undefined &&
@@ -183,6 +255,20 @@ export function useAgentDashboard(context: AgentDashboardContext) {
     p95 !== null &&
     p95 !== undefined;
   const rated = runs.isSuccess && runCount > 0;
+  const changes = periodChanges(
+    {
+      runs: summary.data?.total ?? null,
+      p95: timed ? Number(p95) : null,
+      spend: priced ? spend : null,
+      errorRate: rated ? errorCount / runCount : null,
+    },
+    totalsBefore(
+      previousSummary.data?.total,
+      runsBefore.data ?? [],
+      costBefore.data ?? [],
+      latencyBefore.data ?? [],
+    ),
+  );
   const stats: AgentStatTab[] = [
     {
       label: "Runs",
@@ -191,26 +277,36 @@ export function useAgentDashboard(context: AgentDashboardContext) {
         : "—",
       muted: !summary.data?.total,
       busy: summary.isPending,
+      change: changes.runs,
     },
     {
       label: "Latency p95",
       value: timed ? formatLatency(Number(p95)) : "—",
       muted: !timed || Number(p95) === 0,
       busy: latency.isPending,
+      change: changes.latency,
     },
     {
       label: "Cost",
       value: priced ? formatUsd(spend, { style: "adaptive" }) : "—",
       muted: !priced || spend === 0,
       busy: cost.isPending,
+      change: changes.cost,
     },
     {
       label: "Error rate",
       value: rated ? percent.format(errorCount / runCount) : "—",
       muted: !rated || errorCount === 0,
       busy: runs.isPending,
+      change: changes.errorRate,
     },
   ];
+  const showTraceActivity =
+    summary.data?.total === 0 &&
+    runs.isSuccess &&
+    runCount === 0 &&
+    traces.isSuccess &&
+    Boolean(traces.data?.some((row) => Number(row.uniq_traceId) > 0));
   const buckets = runBuckets(runRows);
   const costs = costSeries(costRows);
   const toolData = toolSeries(tools.data ?? []);
@@ -221,8 +317,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       : undefined);
   return {
     stats,
-    /** The Runs change against the period before, as text; null when it cannot be told. */
-    runsChange: change,
+    showTraceActivity,
     runs: {
       /** Every run per bucket, whatever its level. */
       totals: buckets.map(([time, bucket]) => ({
@@ -233,11 +328,11 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       config: RUN_SERIES_COLORS,
       line: traces.isSuccess
         ? {
-            label: "Traces",
+            label: "Named traces",
             color: TRACES_LINE_COLOR,
             data: (traces.data ?? []).map((row) => ({
               time_dimension: String(row.time_dimension),
-              dimension: "Traces",
+              dimension: "Named traces",
               metric: Number(row.uniq_traceId ?? 0),
             })),
           }

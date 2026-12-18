@@ -62,11 +62,19 @@ async function validateDocument(
     }
   }
   const chartQueries: ReturnType<typeof planReportChart>["queries"] = [];
-  function checkIds(block: z.output<typeof StoredReportBlockSchema>): void {
+  function checkIds(
+    block: z.output<typeof StoredReportBlockSchema>,
+    insideRow: boolean,
+  ): void {
     if (ids.has(block.id)) throw new Error(`Duplicate block ID: ${block.id}`);
     ids.add(block.id);
     if (ids.size > MAX_REPORT_BLOCKS) throw new Error("Too many blocks.");
-    if (block.schema === "row@1") block.props.children.forEach(checkIds);
+    if (block.schema === "cta@1" && insideRow) {
+      throw new Error("CTA banners cannot be nested inside row blocks.");
+    }
+    if (block.schema === "row@1") {
+      block.props.children.forEach((child) => checkIds(child, true));
+    }
     if (block.schema === "text@1") {
       try {
         reportTextSchema
@@ -103,7 +111,7 @@ async function validateDocument(
       }
       visit(value, 0);
       const block = StoredReportBlockSchema.parse(value);
-      checkIds(block);
+      checkIds(block, false);
       blocks.push(block);
     } catch (cause) {
       throw new InvalidRequestError(
@@ -417,4 +425,31 @@ export async function readLatestDraft(ref: ReportRef) {
     true,
   );
   return { ...revision, documents };
+}
+
+export async function deleteReport(
+  input: ReportRef & { actor: AuditLogActor },
+) {
+  return prisma.$transaction(async (tx) => {
+    const report = await lockReport(tx, input);
+    await tx.report.delete({
+      where: {
+        id: input.reportId,
+        projectId: input.projectId,
+        ownerId: input.ownerId,
+      },
+    });
+    await auditLog(
+      {
+        ...input.actor,
+        projectId: input.projectId,
+        resourceType: "report",
+        resourceId: input.reportId,
+        action: "delete",
+        before: { title: report.title },
+      },
+      tx,
+    );
+    return { reportId: input.reportId };
+  });
 }

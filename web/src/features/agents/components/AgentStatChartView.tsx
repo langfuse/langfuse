@@ -13,13 +13,6 @@ const ERROR_RATE_COLORS = {
   "Error rate": { color: "hsl(var(--destructive))" },
 };
 
-/** Fewer runs than the period before read red, more read green. */
-function changeTone(change: string) {
-  if (change.startsWith("−")) return "text-dark-red";
-  if (change.startsWith("+")) return "text-dark-green";
-  return "";
-}
-
 type Dashboard = ReturnType<typeof useAgentDashboard>;
 
 /** The agent's four numbers; the picked one is charted over the period under them. */
@@ -31,7 +24,7 @@ export function AgentStatChartView({
 }: {
   dashboard: Pick<
     Dashboard,
-    "stats" | "runsChange" | "runs" | "errorRate" | "cost"
+    "showTraceActivity" | "stats" | "runs" | "errorRate" | "cost"
   >;
   selected: string;
   onSelect: (label: string) => void;
@@ -41,6 +34,7 @@ export function AgentStatChartView({
     content: AgentChartSpec["content"];
   };
 }) {
+  const { showTraceActivity } = dashboard;
   const runs: AgentChartSpec = {
     chartType: "BAR_TIME_SERIES",
     data: dashboard.runs.totals,
@@ -87,27 +81,32 @@ export function AgentStatChartView({
       content: dashboard.cost.content,
     },
   };
-  const chart = views[selected] ?? runs;
-  const change = dashboard.runsChange;
+  const chart: AgentChartSpec =
+    views[selected] ??
+    (showTraceActivity && runs.line
+      ? {
+          chartType: "BAR_TIME_SERIES",
+          data: runs.line.data,
+          label: runs.line.label,
+          missingValue: "zero",
+        }
+      : runs);
   return (
     <div className="relative">
       <AgentPanel>
         <AgentStatTabs
-          stats={dashboard.stats.map((stat) => ({
-            ...stat,
-            corner: stat.label === "Runs" && change !== null && (
-              <>
-                <span className={changeTone(change)}>{change}</span> vs. prev
-                period
-              </>
-            ),
-          }))}
+          stats={dashboard.stats}
           selected={selected}
           onSelect={onSelect}
         />
         <div className="h-64 px-4 pt-8 pb-4">
           <div className="relative size-full">
             <div className="absolute inset-0">
+              {selected === "Runs" && showTraceActivity && (
+                <p className="text-muted-foreground absolute -top-6 text-xs">
+                  No matching runs. Showing traces with this agent.
+                </p>
+              )}
               <AgentChart key={selected} {...chart} />
             </div>
           </div>

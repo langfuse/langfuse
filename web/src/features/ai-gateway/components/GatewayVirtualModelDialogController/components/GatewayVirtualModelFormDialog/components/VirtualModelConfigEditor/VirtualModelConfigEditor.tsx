@@ -644,7 +644,7 @@ function RetriesSection({
           <span className="text-muted-foreground text-xs">
             Same-target retries
           </span>
-          <div className="flex h-8 items-center gap-1">
+          <div className="flex h-7 items-center gap-1">
             <IconButton
               type="button"
               icon={Minus}

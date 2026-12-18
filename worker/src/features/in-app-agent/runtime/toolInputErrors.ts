@@ -123,9 +123,13 @@ export function createToolInputRetry() {
             heldParts.length = 0;
             return;
           }
+          // Content parts stay in the order the model emitted them: Anthropic
+          // rejects a replayed turn whose thinking blocks moved relative to
+          // provider-executed tool blocks.
           if (
             part.type.startsWith("text-") ||
-            part.type.startsWith("reasoning-")
+            part.type.startsWith("reasoning-") ||
+            part.type.startsWith("tool-")
           ) {
             heldParts.push({ part, localTool: false });
             return;

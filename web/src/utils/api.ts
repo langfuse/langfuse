@@ -636,29 +636,43 @@ export const reportNonTrpcError = (
 };
 
 /**
- * Error handler for `mutateAsync` catch blocks whose mutation defines a local
- * `onError` (which REPLACES the react-query default): nothing classified or
- * captured the failure, so route it through the seam here — with the standard
- * error toast silenced, since the local `onError` owns the UX (form errors,
- * custom toasts). Replaces the `console.error(error)` anti-pattern, which
- * minted unclassified Sentry events via `captureConsoleIntegration`.
- * Non-tRPC errors (thrown by the catch's own post-success work) were never a
- * tRPC failure, so they are reported with the caller's `area` — mirroring
- * `reportNonTrpcError` — instead of the seam's generic `trpc` area.
+ * Error handler for `mutateAsync` catch blocks or local `onError` callbacks
+ * (which REPLACE the react-query default): routes the failure through the tRPC
+ * error seam so Sentry classification and fingerprinting match the default
+ * path. Pass `{ showToast: false }` when an inline surface owns the error UX;
+ * pass `{ showToast: true }` (default) when no inline surface remains visible
+ * (for example, after a dialog, drawer, or popover was dismissed while pending).
+ * Non-tRPC errors are reported with the caller's `area` instead of `"trpc"`.
+ */
+export const reportTrpcError = (
+  error: unknown,
+  area: string,
+  options?: { showToast?: boolean },
+): void => {
+  const showToast = options?.showToast ?? true;
+  if (error instanceof TRPCClientError) {
+    handleTrpcError(
+      error,
+      resolveToastOperation(error, undefined, "mutation.execute"),
+      !showToast,
+    );
+    return;
+  }
+  reportError(error, { area });
+  if (showToast && shouldShowToast(error)) {
+    trpcErrorToast(error, "mutation.execute");
+  }
+};
+
+/**
+ * Convenience wrapper around {@link reportTrpcError} that always suppresses the
+ * standard error toast when an inline surface owns the error UX.
  */
 export const reportTrpcErrorWithoutToast = (
   error: unknown,
   area: string,
 ): void => {
-  if (error instanceof TRPCClientError) {
-    handleTrpcError(
-      error,
-      resolveToastOperation(error, undefined, "mutation.execute"),
-      true,
-    );
-    return;
-  }
-  reportError(error, { area });
+  reportTrpcError(error, area, { showToast: false });
 };
 
 // Reads the `x-build-id` response header (the build id serving this response)

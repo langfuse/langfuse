@@ -12,7 +12,7 @@ export const Default = meta.story({
     selectedCount: 3,
     onClear: fn(),
     children: (
-      <Button type="button" variant="outline" size="sm" className="h-8">
+      <Button type="button" variant="outline" size="sm" className="h-7">
         <Trash2 size="base" color="default" __rawClassName="sm:mr-2" />
         <span className="hidden sm:inline">Delete</span>
       </Button>

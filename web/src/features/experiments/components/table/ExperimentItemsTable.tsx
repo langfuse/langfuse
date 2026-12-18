@@ -9,6 +9,11 @@ import { ExperimentFilterSidebar } from "../filters/ExperimentFilterSidebar";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
+import {
+  formatQueuedEvaluationMessage,
+  QueuedEvaluationStatus,
+} from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { LightbulbIcon, ListFilter } from "@langfuse/icons";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
@@ -526,6 +531,7 @@ export default function ExperimentItemsTable({
   const { setDetailPageList } = useDetailPageLists();
   const [selectedRows, setSelectedRows] = useState<RowSelectionState>({});
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   const [summaryExpanded, setSummaryExpanded] = useState(true);
   const hasEvalAccess = useHasProjectAccess({
     projectId,
@@ -1985,31 +1991,46 @@ export default function ExperimentItemsTable({
                   pageIndex: paginationState.pageIndex,
                 }}
                 actionButtons={
-                  (selectAll || selectedItemCount > 0) &&
-                  tableActions.length > 0
+                  queuedEvaluation.status.kind === "started" ||
+                  ((selectAll || selectedItemCount > 0) &&
+                    tableActions.length > 0)
                     ? [
-                        <TableActionMenu
-                          key="experiment-items-multi-select-actions"
-                          projectId={projectId}
-                          actions={tableActions}
-                          tableName={BatchExportTableName.Sessions}
-                          selectedCount={
-                            selectAll ? totalCount : selectedItemCount
-                          }
-                          onClearSelection={() => {
-                            setSelectedRows({});
-                            setSelectAll(false);
-                          }}
-                          onCustomAction={(actionId) => {
-                            if (
-                              actionId ===
-                                ActionId.ObservationBatchEvaluation &&
-                              !isBatchEvaluationDisabled
-                            ) {
-                              setShowRunEvaluationDialog(true);
+                        queuedEvaluation.status.kind === "started" ? (
+                          <QueuedEvaluationStatus
+                            key="queued-evaluation-status"
+                            ref={queuedEvaluation.setStatusRef}
+                            projectId={projectId}
+                            label={queuedEvaluation.status.label}
+                            onDismiss={queuedEvaluation.dismiss}
+                            onPauseReset={queuedEvaluation.onPauseReset}
+                            onResumeReset={queuedEvaluation.onResumeReset}
+                          />
+                        ) : null,
+                        (selectAll || selectedItemCount > 0) &&
+                        tableActions.length > 0 ? (
+                          <TableActionMenu
+                            key="experiment-items-multi-select-actions"
+                            projectId={projectId}
+                            actions={tableActions}
+                            tableName={BatchExportTableName.Sessions}
+                            selectedCount={
+                              selectAll ? totalCount : selectedItemCount
                             }
-                          }}
-                        />,
+                            onClearSelection={() => {
+                              setSelectedRows({});
+                              setSelectAll(false);
+                            }}
+                            onCustomAction={(actionId) => {
+                              if (
+                                actionId ===
+                                  ActionId.ObservationBatchEvaluation &&
+                                !isBatchEvaluationDisabled
+                              ) {
+                                setShowRunEvaluationDialog(true);
+                              }
+                            }}
+                          />
+                        ) : null,
                       ]
                     : undefined
                 }
@@ -2186,9 +2207,15 @@ export default function ExperimentItemsTable({
             onClose={() => {
               setShowRunEvaluationDialog(false);
             }}
-            onSuccess={() => {
+            onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
+            onSuccess={(summary) => {
               setSelectedRows({});
               setSelectAll(false);
+              if (summary) {
+                queuedEvaluation.markStarted({
+                  label: formatQueuedEvaluationMessage(summary),
+                });
+              }
             }}
             experimentCount={allExperimentIds.length}
             exampleObservation={exampleObservation}

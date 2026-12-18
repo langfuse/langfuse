@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { flushSync } from "react-dom";
 import { reportDocumentHref } from "../../fns/reportDocumentHref";
 import Link from "next/link";
@@ -444,14 +445,7 @@ export function ReportInboxSidebar({
         onDoubleClick={handleResizeDoubleClick}
         className="group/resize absolute inset-y-0 -right-1.5 z-20 hidden w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden md:flex"
       >
-        <div
-          aria-hidden="true"
-          className={cn(
-            "h-full w-1 rounded-full transition-colors",
-            "group-hover/resize:bg-muted-foreground/40 group-focus-visible/resize:bg-muted-foreground/50",
-            isResizing ? "bg-muted-foreground/60" : "bg-transparent",
-          )}
-        />
+        <ResizeEdgeBar isResizing={isResizing} />
       </div>
     </div>
   );

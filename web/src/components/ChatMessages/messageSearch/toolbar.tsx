@@ -46,7 +46,7 @@ export function MessageSearchToolbar({ className }: { className?: string }) {
       <Button
         variant="outline"
         size="sm"
-        className={cn("h-8 gap-2", className)}
+        className={cn("h-7 gap-2", className)}
         onClick={openSearch}
         aria-label="Find in messages"
       >

@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import {
   DataCard,
   type DataCardActions,
@@ -11,7 +10,6 @@ import {
 import { type ViewVersion } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
-import { cn } from "@/src/utils/tailwind";
 import { createTracesTimeFilter } from "@/src/features/dashboard/lib/dashboard-utils";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
 import {
@@ -20,6 +18,7 @@ import {
   isNumericDataType,
 } from "@/src/features/scores/lib/helpers";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 const dropValuesForCategoricalScores = (
   value: number,
@@ -45,14 +44,15 @@ const scoreNameSourceDataTypeMatch =
 
 export const ScoresTableCard = ({
   actions,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   isLoading = false,
   metricsVersion,
 }: {
   actions?: DataCardActions;
-  className: string;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   isLoading?: boolean;
@@ -91,6 +91,7 @@ export const ScoresTableCard = ({
       version: metricsVersion,
     },
     {
+      meta: { silentAllErrors: true },
       trpc: {
         context: {
           skipBatch: true,
@@ -136,6 +137,7 @@ export const ScoresTableCard = ({
         version: metricsVersion,
       },
       {
+        meta: { silentAllErrors: true },
         trpc: {
           context: {
             skipBatch: true,
@@ -197,7 +199,7 @@ export const ScoresTableCard = ({
     zeroValueScores.isPending ||
     oneValueScores.isPending;
   return (
-    <div className={cn(className, "h-full")}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <DataCard
         actions={actions}
         title="Scores"
@@ -216,6 +218,25 @@ export const ScoresTableCard = ({
               columns,
               collapse: { collapsed: 5, expanded: 20 },
               progress: { type: "spinner" },
+            };
+          const missingDataError = (() => {
+            if (metrics.isError && !metrics.data) return metrics.error;
+            if (zeroValueScores.isError && !zeroValueScores.data)
+              return zeroValueScores.error;
+            if (oneValueScores.isError && !oneValueScores.data)
+              return oneValueScores.error;
+            return null;
+          })();
+          if (missingDataError)
+            return {
+              type: "error",
+              title: "Couldn't load scores",
+              message: formatDashboardQueryError(missingDataError),
+              onRetry: () => {
+                if (metrics.isError) metrics.refetch();
+                if (zeroValueScores.isError) zeroValueScores.refetch();
+                if (oneValueScores.isError) oneValueScores.refetch();
+              },
             };
           if (data.length === 0)
             return {

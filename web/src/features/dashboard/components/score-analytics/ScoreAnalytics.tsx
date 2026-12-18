@@ -26,6 +26,7 @@ import { CategoricalScoreCard } from "@/src/features/dashboard/components/score-
 import { NumericScoreHistogramCard } from "@/src/features/dashboard/components/score-analytics/NumericScoreHistogramCard";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { type ViewVersion } from "@langfuse/shared/query";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function ScoreAnalytics(props: {
   actions?: DataCardActions;
@@ -62,6 +63,7 @@ export function ScoreAnalytics(props: {
     },
     {
       enabled: !props.isLoading,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -172,17 +174,22 @@ export function ScoreAnalytics(props: {
           )}
           {!props.isLoading &&
             !scoreKeysAndProps.isPending &&
-            scoreKeysAndProps.isError && (
+            scoreKeysAndProps.isError &&
+            !scoreKeysAndProps.data && (
               <VisualizationFrame
                 content={{
                   type: "error",
-                  message: scoreKeysAndProps.error.message,
+                  title: "Couldn't load score analytics",
+                  message: formatDashboardQueryError(scoreKeysAndProps.error),
+                  onRetry: () => {
+                    scoreKeysAndProps.refetch();
+                  },
                 }}
               />
             )}
           {!props.isLoading &&
             !scoreKeysAndProps.isPending &&
-            !scoreKeysAndProps.isError &&
+            !(scoreKeysAndProps.isError && !scoreKeysAndProps.data) &&
             !scoreAnalyticsValues.length && (
               <VisualizationFrame
                 content={{
@@ -195,7 +202,7 @@ export function ScoreAnalytics(props: {
             )}
           {!props.isLoading &&
             !scoreKeysAndProps.isPending &&
-            !scoreKeysAndProps.isError && (
+            !(scoreKeysAndProps.isError && !scoreKeysAndProps.data) && (
               <div className="[&_text]:fill-muted-foreground [&_tspan]:fill-muted-foreground grid grid-flow-row gap-4">
                 {scoreAnalyticsValues.map(({ key: scoreKey }, index) => {
                   const scoreData = scoreKeyToData.get(scoreKey);

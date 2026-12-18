@@ -686,6 +686,7 @@ export default function ObservationsTable({
           ...(variables.isBatchAction ? {} : { itemCount: data.createdCount }),
         });
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen annotation queue job with destination link.
       showSuccessToast({
         operation: "observation.add_to_annotation_queue",
         title: "Observations added to queue",

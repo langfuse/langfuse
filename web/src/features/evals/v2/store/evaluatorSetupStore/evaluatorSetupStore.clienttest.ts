@@ -11,7 +11,7 @@ import { createEmptyQuestion } from "@/src/features/evals/v2/fns/evaluators/deci
 import {
   TRACE_TRANSCRIPT_DEFAULT_FIELD,
   variableFieldsForTarget,
-} from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+} from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import {
   createEvaluatorSetupStore,
   selectHasValidModel,

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -176,19 +177,24 @@ function HaloFullPageSidebarTopBar() {
   );
 }
 
-/** The window: inline beside or in place of the page, or the phone drawer. */
-function InAppAgentWindowHost({
+/**
+ * The window: inline beside or in place of the page, or the phone drawer.
+ * Memoized so a drag of the docked edge, which moves the page area on every
+ * frame, does not render the conversation again.
+ */
+const InAppAgentWindowHost = memo(function InAppAgentWindowHost({
   inlineLayoutMode,
   isHandheld,
+  isOpen,
   frameRef,
 }: {
   inlineLayoutMode: InAppAgentLayoutMode | null;
   isHandheld: boolean;
+  isOpen: boolean;
   frameRef: RefCallback<HTMLElement>;
 }) {
   const capture = usePostHogClientCapture();
-  const { deleteConversation, open, setOpen, setLayoutMode } =
-    useInAppAiAgent();
+  const { deleteConversation, setOpen, setLayoutMode } = useInAppAiAgent();
   const [deleteConversationWithLoading, isDeletingConversation] =
     useWatchedPromiseCallback(deleteConversation, [deleteConversation]);
 
@@ -231,7 +237,7 @@ function InAppAgentWindowHost({
 
         if (isHandheld) {
           return (
-            <InAppAgentHandheldDrawer open={open} onClose={handleClose}>
+            <InAppAgentHandheldDrawer open={isOpen} onClose={handleClose}>
               {renderWindow(false)}
             </InAppAgentHandheldDrawer>
           );
@@ -273,7 +279,7 @@ function InAppAgentWindowHost({
       }}
     </ConfirmationDialogController>
   );
-}
+});
 
 /**
  * Lays the page content out beside the assistant window and hosts the window.
@@ -294,13 +300,31 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
   const isDocked = inlineLayoutMode === "dock-right";
   const isFullPage = inlineLayoutMode === "full";
 
-  // The docked width is a class on the frame, so its px value is read off the
-  // element. A new callback per docked state makes React attach it again, in
-  // the commit that docks the window.
+  // The frame owns the docked width, so its px value is read off the element
+  // and followed while the user drags its edge. A new callback per docked state
+  // makes React attach it again, in the commit that docks the window.
   const [dockWidthPx, setDockWidthPx] = useState(0);
   const measureDock = useCallback(
     (frame: HTMLElement | null) => {
-      setDockWidthPx(frame && isDocked ? frame.offsetWidth : 0);
+      if (!frame || !isDocked) {
+        setDockWidthPx(0);
+        return;
+      }
+
+      const measure = () => {
+        setDockWidthPx(frame.offsetWidth);
+      };
+      measure();
+      if (typeof ResizeObserver === "undefined") {
+        return;
+      }
+
+      const observer = new ResizeObserver(measure);
+      observer.observe(frame);
+
+      return () => {
+        observer.disconnect();
+      };
     },
     [isDocked],
   );
@@ -326,6 +350,7 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
           <InAppAgentWindowHost
             inlineLayoutMode={inlineLayoutMode}
             isHandheld={isHandheld}
+            isOpen={open}
             frameRef={measureDock}
           />
         ) : null}
