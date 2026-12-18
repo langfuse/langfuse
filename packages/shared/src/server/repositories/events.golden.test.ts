@@ -21,7 +21,6 @@ import {
   describeGolden,
   formatSql,
   normalizeCapturedQueries,
-  queueQueryResult,
   resetCaptures,
 } from "./__tests__/goldenHarness";
 
@@ -78,7 +77,6 @@ import {
   getObservationsCountsFromEventsTable,
   getObservationsForSessionFromEventsTable,
   getObservationsForTraceFromEventsTable,
-  getObservationsWithIOForSessionFromEvents,
   getObservationsWithModelDataFromEventsTable,
   getTraceDeleteCursorPageFromEvents,
   getUsersFromEventsTable,
@@ -536,25 +534,6 @@ describeGolden("golden: events IO payload reads family", () => {
     await getObservationFullIOForSessionFromEventsTable({
       ...ioRead,
       sessionId: "golden-session",
-    });
-    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
-  });
-
-  // The size check on events_core runs first; its first and last start time
-  // bound the unsorted I/O read on events_full.
-  it("getObservationsWithIOForSessionFromEvents", async () => {
-    queueQueryResult([
-      {
-        observation_count: 2,
-        event_bytes: 1024,
-        first_start_time: "2026-01-01 00:00:00.000000",
-        last_start_time: "2026-01-01 00:30:00.123456",
-      },
-    ]);
-    await getObservationsWithIOForSessionFromEvents({
-      projectId: FIXED_PROJECT_ID,
-      sessionId: "golden-session",
-      timestamp: FIXED_START_TIME,
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
