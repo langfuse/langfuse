@@ -27,6 +27,7 @@ import { CteNamePlugin } from "./ctes";
 import { getClickhouseKysely } from "./dialect";
 import { QueryCompileError, UnscopedRelationError } from "./errors";
 import {
+  aliasRef,
   arrayJoin,
   arrayMap,
   groupingSets,
@@ -1598,6 +1599,19 @@ describe("names the compiler writes verbatim", () => {
     );
   });
 
+  // Unquoted, `group by all` / `limit 1 by all` is ClickHouse's ALL keyword
+  // (every non-aggregate output), not the alias.
+  it.each(["all", "ALL"])("rejects the identifier %s", (name) => {
+    const qb = db
+      .selectFrom("scores as s")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .select((eb) => [eb.ref("s.name").as(name), eb.fn.countAll().as("n")])
+      .groupBy(aliasRef(name));
+    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
+      `Identifier "${name}" is rejected`,
+    );
+  });
+
   describe("quotedOutputAliases", () => {
     const quoted = { quotedOutputAliases: true };
     const outputs = (...names: string[]) =>
@@ -1606,15 +1620,21 @@ describe("names the compiler writes verbatim", () => {
         .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
         .select((eb) => names.map((name) => eb.ref("s.id").as(name)));
 
-    it("quotes and escapes a non-plain root output alias, and leaves a plain one", () => {
+    it("quotes and escapes a non-plain or `all` root output alias, and leaves a plain one", () => {
       const { sql: compiled } = compileClickhouseQuery(
-        outputs("we`ird\\name", "Answer Relevance", "x from scores --", "id"),
+        outputs(
+          "we`ird\\name",
+          "Answer Relevance",
+          "x from scores --",
+          "all",
+          "id",
+        ),
         projectId,
         "p",
         quoted,
       );
       expect(compiled).toContain(
-        "select s.id as `we\\`ird\\\\name`, s.id as `Answer Relevance`, s.id as `x from scores --`, s.id as id from scores as s",
+        "select s.id as `we\\`ird\\\\name`, s.id as `Answer Relevance`, s.id as `x from scores --`, s.id as `all`, s.id as id from scores as s",
       );
     });
 

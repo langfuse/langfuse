@@ -20,7 +20,7 @@
  *       'langfuse.gateway.api_key.owner.user_id')]  -- allowed: a short key
  *
  * A key resolves as ClickHouse resolves it, first match wins:
- * 1. a lambda parameter;
+ * 1. a parameter of a lambda the key is in, within the key's own select;
  * 2. a select-list or ARRAY JOIN alias of its select;
  * 3. a column of the select's relations, checked in each relation that has
  *    it;
@@ -31,8 +31,10 @@
  *   position, in every branch;
  * - through a `*` or `t.*`: the column of the one relation it expands to.
  *
- * A name that resolves to nothing, or a `*` column two relations have,
- * throws `QueryCompileError`.
+ * A name that resolves to nothing, a `*` column two relations have, a column
+ * of a CTE with a column list (`with c(a, b) as …`), or a column of a UNION
+ * with a star in any branch throws `QueryCompileError`. The compiler rejects
+ * the identifier `all`, which ClickHouse reads as GROUP BY ALL.
  *
  * Whether a resolved key carries a large value fails closed: every node
  * carries what its children carry, except comparisons, AND/OR/NOT and the
@@ -190,8 +192,8 @@ type Scope = {
   parent: Scope | undefined;
 };
 
-/** A CTE's body and its column list, when it declares one (`with x(a, b) as …`). */
-type CteBody = { body: OperationNode; columns: readonly string[] | undefined };
+/** A CTE's body, and whether it declares a column list (`with x(a, b) as …`). */
+type CteBody = { body: OperationNode; hasColumnList: boolean };
 
 /**
  * What one key's resolution has in hand:
@@ -250,7 +252,7 @@ function cteBodies(select: SelectQueryNode): ReadonlyMap<string, CteBody> {
       cteName(cte),
       {
         body: cte.expression,
-        columns: cte.name.columns?.map((column) => column.column.name),
+        hasColumnList: cte.name.columns !== undefined,
       },
     ]),
   );
@@ -564,7 +566,11 @@ function resolveUnqualified(
     scope;
     scope = scope.parent
   ) {
-    const inScope = { ...resolution, scope };
+    // An enclosing select's alias is not inside the key's lambdas.
+    const inScope =
+      scope === resolution.scope
+        ? resolution
+        : { ...resolution, scope, lambdaParams: new Set<string>() };
     const alias = aliasedExpression(scope.select, name, resolution.resolving);
     if (alias) {
       resolution.resolving.add(alias.marker);
@@ -671,8 +677,6 @@ function relationColumn(
 /** A select that outputs rows under column names, read as a relation. */
 type RelationOutput = {
   select: SelectQueryNode;
-  /** A CTE's column list, which names its outputs by position. */
-  columns: readonly string[] | undefined;
   /** The scope the select's names resolve in. */
   parent: Scope;
 };
@@ -683,27 +687,31 @@ function relationOutput(
   scope: Scope,
 ): RelationOutput | undefined {
   if (SelectQueryNode.is(relation.source)) {
-    return { select: relation.source, columns: undefined, parent: scope };
+    return { select: relation.source, parent: scope };
   }
   const table = relation.table;
   if (!table) return undefined;
-  const cte = cteInScope(table.table.identifier.name, scope);
+  const name = table.table.identifier.name;
+  const cte = cteInScope(name, scope);
   if (!cte) return undefined;
   if (!SelectQueryNode.is(cte.body)) {
     throw new QueryCompileError(
-      `The large-grouping check cannot read CTE "${table.table.identifier.name}": its body is not a select.`,
+      `The large-grouping check cannot read CTE "${name}": its body is not a select.`,
     );
   }
-  return { select: cte.body, columns: cte.columns, parent: scope };
+  if (cte.hasColumnList) {
+    throw new QueryCompileError(
+      `The large-grouping check cannot read CTE "${name}" through its column list: name the outputs in its select list instead.`,
+    );
+  }
+  return { select: cte.body, parent: scope };
 }
 
 /**
- * Position of output `name` in `output`: in the CTE column list, else the
- * select-list item aliased or named `name` in the first branch; -1 when
- * none is.
+ * Position of output `name` in `output`: the select-list item aliased or
+ * named `name` in the first branch; -1 when none is.
  */
 function outputIndex(output: RelationOutput, name: string): number {
-  if (output.columns) return output.columns.indexOf(name);
   return (output.select.selections ?? []).findIndex(
     ({ selection }) => outputName(selection) === name,
   );
@@ -716,9 +724,11 @@ function outputScope(branch: SelectQueryNode, output: RelationOutput): Scope {
 
 /**
  * Output `column` of every branch of `output`, each resolved in its own
- * select: the item at its position, or, when no item names it, the column
- * of the relation a `*` or `t.*` of that branch expands to. Throws when
- * neither has it.
+ * select, outside the key's lambdas: the item at its position, or, when no
+ * item names it, the column of the relation a `*` or `t.*` of that branch
+ * expands to. Throws when neither has it, and for a UNION with a star in any
+ * branch: a star expands to several outputs, so the position of a later
+ * branch's item is not its index in the select list.
  */
 function carriedOutput(
   output: RelationOutput,
@@ -726,7 +736,19 @@ function carriedOutput(
   resolution: Resolution,
 ): LargeRead | undefined {
   const index = outputIndex(output, column);
-  if (index === -1 && output.columns) throw unresolved(column);
+  const branches = selectBranches(output.select);
+  if (
+    branches.length > 1 &&
+    branches.some((branch) =>
+      (branch.selections ?? []).some(
+        ({ selection }) => starQualifier(selection) !== undefined,
+      ),
+    )
+  ) {
+    throw new QueryCompileError(
+      `The large-grouping check cannot read column "${column}" of a UNION with a * or t.* in a branch: list the columns in every branch.`,
+    );
+  }
   if (resolution.resolving.has(output.select)) {
     throw new QueryCompileError(
       `The large-grouping check found a cycle resolving "${column}".`,
@@ -734,8 +756,12 @@ function carriedOutput(
   }
   resolution.resolving.add(output.select);
   try {
-    for (const branch of selectBranches(output.select)) {
-      const inBranch = { ...resolution, scope: outputScope(branch, output) };
+    for (const branch of branches) {
+      const inBranch = {
+        ...resolution,
+        scope: outputScope(branch, output),
+        lambdaParams: new Set<string>(),
+      };
       const read =
         index === -1
           ? carriedThroughStar(branch, column, inBranch)

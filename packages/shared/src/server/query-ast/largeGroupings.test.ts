@@ -203,16 +203,20 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         ),
   ],
   [
-    "a CTE column named by position in the CTE's column list",
-    "GROUP BY key reads e.tool_calls",
+    "a CTE column whose name is also a lambda parameter of the key",
+    "GROUP BY key reads traces.metadata",
     () =>
       db
-        .with("c(a, b)", () =>
-          events().select(["e.tool_calls as b", "e.trace_id as a"]),
+        .with("c", () =>
+          db.selectFrom("traces").select(["metadata as m", "tags as t"]),
         )
         .selectFrom("c")
-        .select("c.a")
-        .groupBy("c.a"),
+        .select("c.t")
+        .groupBy((eb) =>
+          arrayMap(() => eb.ref("c.m"), [eb.ref("c.t")], {
+            params: ["metadata"],
+          }),
+        ),
   ],
   [
     "a metadata value of a key not declared short",
@@ -399,6 +403,38 @@ describe("large-grouping pass alone", () => {
     ],
   ])("throws on a key that names no column: %s", (_name, query) => {
     expect(() => check(query())).toThrow("names no column or alias");
+  });
+
+  it.each<[string, string, () => ClickhouseCompilable]>([
+    [
+      "a CTE column list",
+      "through its column list",
+      () =>
+        db
+          .with("c(a, b)", () =>
+            events().select(["e.tool_calls as b", "e.trace_id as a"]),
+          )
+          .selectFrom("c")
+          .select("c.a")
+          .groupBy("c.a"),
+    ],
+    [
+      "a UNION with a star in a branch",
+      "of a UNION with a * or t.*",
+      () =>
+        db
+          .selectFrom(
+            db
+              .selectFrom(events().select("e.trace_id as a").as("q"))
+              .selectAll("q")
+              .unionAll(events().select("e.trace_id as a"))
+              .as("u"),
+          )
+          .select("u.a")
+          .groupBy("u.a"),
+    ],
+  ])("throws on a key read through %s", (_name, message, query) => {
+    expect(() => check(query())).toThrow(message);
   });
 
   it("throws when a key names neither a column nor an alias", () => {
