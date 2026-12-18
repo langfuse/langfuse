@@ -5,7 +5,7 @@ import {
   IN_APP_AGENT_DOCK_MIN_PAGE_WIDTH_PX,
   useInAppAgentDockWidth,
 } from "@/src/features/in-app-agent/lib/useInAppAgentDockWidth";
-import { ResizeEdgeBar } from "@/src/components/ui/resizable";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 /** The column at the page's right edge, resized from its left edge. */

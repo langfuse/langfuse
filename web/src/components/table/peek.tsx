@@ -9,7 +9,7 @@ import { type LangfuseItemType } from "@/src/components/ItemBadge";
 import type { ListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { cn } from "@/src/utils/tailwind";
 import { memo, useCallback, useEffect, useState } from "react";
-import { ResizeEdgeBar } from "@/src/components/ui/resizable";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { useRouter } from "next/router";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { getPathnameWithoutBasePath } from "@/src/utils/api";

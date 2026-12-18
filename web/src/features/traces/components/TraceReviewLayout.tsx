@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator, useGroupRef } from "react-resizable-panels";
-import { ResizeEdgeBar } from "@/src/components/ui/resizable";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { cn } from "@/src/utils/tailwind";
 
 const NAVIGATION_PREFERENCE_KEY = "trace-review-navigation-collapsed";

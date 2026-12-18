@@ -4,6 +4,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import * as ResizablePrimitive from "react-resizable-panels";
 
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { cn } from "@/src/utils/tailwind";
 
 function ResizablePanelGroup({
@@ -53,30 +54,6 @@ const resizableHandleVariants = cva(
   },
 );
 
-/**
- * The bar every draggable edge shows: nothing at rest, soft on hover or
- * keyboard focus, darker while dragged. It fills a `group/resize` handle that
- * carries `aria-orientation`.
- *
- * `ResizableHandle` renders it and the panel library reports the state. An edge
- * with its own pointer code passes `isResizing`.
- */
-function ResizeEdgeBar({ isResizing }: { isResizing?: boolean }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn(
-        "h-full w-1 shrink-0 transition-colors group-aria-[orientation=horizontal]/resize:h-1 group-aria-[orientation=horizontal]/resize:w-full",
-        isResizing === undefined &&
-          "group-data-[separator=active]/resize:bg-muted-foreground/50 group-data-[separator=hover]/resize:bg-muted-foreground/30",
-        isResizing === true && "bg-muted-foreground/50",
-        isResizing === false &&
-          "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
-      )}
-    />
-  );
-}
-
 /** The divider between two panels. Hovering or dragging it shows `ResizeEdgeBar`. */
 function ResizableHandle({
   variant,
@@ -120,7 +97,6 @@ function useDefaultLayout({
 
 export {
   ResizableHandle,
-  ResizeEdgeBar,
   ResizablePanel,
   ResizablePanelGroup,
   usePanelRef,

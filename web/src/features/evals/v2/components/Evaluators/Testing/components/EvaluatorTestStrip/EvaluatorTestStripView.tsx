@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { ResizeEdgeBar } from "@/src/components/ui/resizable";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { flushSync } from "react-dom";
 import { ChevronDown, ChevronRight, Loader2 } from "@langfuse/icons";
 

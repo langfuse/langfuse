@@ -8,7 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ResizeEdgeBar } from "@/src/components/ui/resizable";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { flushSync } from "react-dom";
 import { reportDocumentHref } from "../../fns/reportDocumentHref";
 import Link from "next/link";

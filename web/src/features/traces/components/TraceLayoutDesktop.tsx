@@ -1,4 +1,5 @@
-import { ResizeEdgeBar, useDefaultLayout } from "@/src/components/ui/resizable";
+import { useDefaultLayout } from "@/src/components/ui/resizable";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { useRouter } from "next/router";
 import { StringParam, useQueryParam } from "use-query-params";
 import {

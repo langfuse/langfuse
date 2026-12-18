@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator, useGroupRef } from "react-resizable-panels";
-import { ResizeEdgeBar } from "@/src/components/ui/resizable";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { useStore } from "zustand";
 import { SessionReviewPanel } from "@/src/features/traces/components/TraceReviewPanel";
 import { useTraceReviewPanel } from "@/src/features/traces/contexts/TraceReviewPanelProvider";
