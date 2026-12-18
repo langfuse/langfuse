@@ -20,7 +20,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 
 import {
   isValidAndSecureUrl,
-  isValidImageUrl,
+  isValidMediaUrl,
 } from "@/src/server/api/routers/utilities";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -45,7 +45,7 @@ describe("utilities image URL validation", () => {
     );
 
     await expect(
-      isValidImageUrl("https://attacker.example.com/image.png"),
+      isValidMediaUrl("https://attacker.example.com/image.png", "image"),
     ).resolves.toBe(false);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -66,7 +66,7 @@ describe("utilities image URL validation", () => {
       }),
     );
 
-    await expect(isValidImageUrl(s3Url)).resolves.toBe(false);
+    await expect(isValidMediaUrl(s3Url, "image")).resolves.toBe(false);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
@@ -91,7 +91,7 @@ describe("utilities image URL validation", () => {
       );
 
     await expect(
-      isValidImageUrl("https://attacker.example.com/image.png"),
+      isValidMediaUrl("https://attacker.example.com/image.png", "image"),
     ).resolves.toBe(true);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -105,6 +105,24 @@ describe("utilities image URL validation", () => {
         url: expect.objectContaining({ hostname: "images.example.com" }),
       }),
     );
+  });
+
+  it("accepts a URL only when it serves the requested media type", async () => {
+    const audioResponse = () =>
+      new Response(null, {
+        status: 200,
+        headers: { "content-type": "audio/mpeg" },
+      });
+    fetchMock
+      .mockResolvedValueOnce(audioResponse())
+      .mockResolvedValueOnce(audioResponse());
+
+    await expect(
+      isValidMediaUrl("https://media.example.com/song.mp3", "audio"),
+    ).resolves.toBe(true);
+    await expect(
+      isValidMediaUrl("https://media.example.com/song.mp3", "image"),
+    ).resolves.toBe(false);
   });
 
   it("rejects URLs that fail shared outbound host validation", async () => {

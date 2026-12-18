@@ -61,9 +61,15 @@ const s3UrlSchema = z.object({
 
 type PresignedS3UrlValidationResult = "not-s3-url" | "valid" | "invalid";
 
-const isImageContent = (response: Response): boolean => {
+const PREVIEWABLE_MEDIA_TYPES = ["image", "audio", "video"] as const;
+type PreviewableMediaType = (typeof PREVIEWABLE_MEDIA_TYPES)[number];
+
+const hasMediaContentType = (
+  response: Response,
+  mediaType: PreviewableMediaType,
+): boolean => {
   const contentType = response.headers.get("content-type");
-  return !!contentType && contentType.startsWith("image/");
+  return !!contentType && contentType.startsWith(`${mediaType}/`);
 };
 
 const fetchImageUrlWithSecureRedirects = async (
@@ -101,6 +107,7 @@ const fetchImageUrlWithSecureRedirects = async (
  */
 const validatePresignedS3Url = async (
   url: string,
+  mediaType: PreviewableMediaType,
 ): Promise<PresignedS3UrlValidationResult> => {
   try {
     const parsedUrl = new URL(url);
@@ -124,7 +131,7 @@ const validatePresignedS3Url = async (
     });
 
     // Status 200 indicates the URL is valid
-    if (response.ok && isImageContent(response)) {
+    if (response.ok && hasMediaContentType(response, mediaType)) {
       return "valid";
     }
 
@@ -140,7 +147,7 @@ const validatePresignedS3Url = async (
         headers: { Range: "bytes=0-1" }, // Fetch only the first byte, expected server response for valid pre-signed URLs is 206 Partial Content
       });
 
-      return getResponse.ok && isImageContent(getResponse)
+      return getResponse.ok && hasMediaContentType(getResponse, mediaType)
         ? "valid"
         : "invalid"; // 200 or 206 Partial Content indicates success
     }
@@ -159,10 +166,16 @@ const validatePresignedS3Url = async (
 };
 
 /** @internal */
-export const isValidImageUrl = async (url: string): Promise<boolean> => {
+export const isValidMediaUrl = async (
+  url: string,
+  mediaType: PreviewableMediaType,
+): Promise<boolean> => {
   try {
     // Pre-signed URLs (AWS S3) often have restricted access methods. Some only allow GET requests, others only HEAD. We need to try both.
-    const presignedS3UrlValidationResult = await validatePresignedS3Url(url);
+    const presignedS3UrlValidationResult = await validatePresignedS3Url(
+      url,
+      mediaType,
+    );
     if (presignedS3UrlValidationResult === "valid") {
       return true;
     }
@@ -182,9 +195,9 @@ export const isValidImageUrl = async (url: string): Promise<boolean> => {
       return false;
     }
 
-    return isImageContent(response);
+    return hasMediaContentType(response, mediaType);
   } catch (error) {
-    logger.info("Invalid image error:", error);
+    logger.info("Invalid media error:", error);
     return false;
   }
 };
@@ -193,7 +206,22 @@ export const utilsRouter = createTRPCRouter({
   validateImgUrl: authenticatedProcedure
     .input(z.string().max(2048))
     .query(async ({ input: url }) => {
-      const isValidImg = await isValidImageUrl(url);
+      const isValidImg = await isValidMediaUrl(url, "image");
       return { isValid: isValidImg };
+    }),
+  validateMediaUrl: authenticatedProcedure
+    .input(
+      z.object({
+        url: z.string().max(2048),
+        contentType: z
+          .string()
+          .max(255)
+          .transform((contentType) => contentType.split("/")[0])
+          .pipe(z.enum(PREVIEWABLE_MEDIA_TYPES)),
+      }),
+    )
+    .query(async ({ input: { url, contentType: mediaType } }) => {
+      const isValid = await isValidMediaUrl(url, mediaType);
+      return { isValid };
     }),
 });
