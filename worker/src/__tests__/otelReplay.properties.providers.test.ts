@@ -370,6 +370,17 @@ const genericUsageNames = [
   "details.reasoning_tokens",
   "completion_details.reasoning",
   "completion_details.audio",
+  "input_text_tokens",
+  "input_audio_tokens",
+  "input_image_tokens",
+  "output_text_tokens",
+  "output_audio_tokens",
+  "text.input_tokens",
+  "audio.input_tokens",
+  "image.input_tokens",
+  "audio.output_tokens",
+  "audio.cache_read.input_tokens",
+  "text.cache_read.input_tokens",
 ] as const;
 const genericUsageValueArbitrary: Arbitrary<Json> = fc.oneof(
   fc.constantFrom<Json>(null, false, true, "", " ", "0x10", "1e3"),
