@@ -192,6 +192,7 @@ import {
 } from "./clickhouse";
 import { EventsObservationRecordReadType } from "./definitions";
 import { eventsMatchingFilterQuery } from "./events-filter";
+import { sessionTranscriptFilterDefinition } from "../../features/evals/traceTranscriptFilters";
 import {
   INTERNAL_INGESTION_SDK_NAMES,
   UNKNOWN_INGESTION_SDK_VALUE,
@@ -5089,9 +5090,10 @@ export const getTracesIdentifierForSessionFromEvents = async (
 const SESSION_IDS_MAX_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * Sessions with an event in `[from, to)` that meets every filter condition on
- * its own, latest such event first. `timestamp` is the start time of the
- * session's earliest such event. The window spans at most 30 days.
+ * Sessions with an event in `[from, to)` that meets every condition of a
+ * session rule filter on its own, latest such event first. `timestamp` is the
+ * start time of the session's earliest such event. The window spans at most
+ * 30 days.
  */
 export const getSessionIdsFromEvents = async ({
   projectId,
@@ -5112,7 +5114,12 @@ export const getSessionIdsFromEvents = async ({
       "The time window must end after it starts and span at most 30 days.",
     );
   }
-  const query = eventsMatchingFilterQuery({ from, to, filter })
+  const query = eventsMatchingFilterQuery({
+    from,
+    to,
+    filter,
+    filterDefinition: sessionTranscriptFilterDefinition,
+  })
     .where("e.session_id", "!=", literal(""))
     .groupBy("e.session_id")
     .select((eb) => [

@@ -726,6 +726,37 @@ describe("evaluation rule v2 tRPC", () => {
       }
       await expect(list(now - 30 * DAY_MS)).resolves.toEqual([]);
     });
+
+    it.each(["traces:read", "sessions:read"] as const)(
+      "rejects a caller without %s",
+      async (scope) => {
+        const session = sessionWithProjectRole(
+          "ADMIN",
+          {},
+          { sessionEvals: true },
+        );
+        const restricted = callerFor({
+          ...session,
+          policies: session.policies.map((policies) =>
+            policies.map((policy) => ({
+              ...policy,
+              actions: policy.actions.filter((action) => action !== scope),
+            })),
+          ),
+        });
+        const now = Date.now();
+
+        await expect(
+          restricted.evalsV2.rules.listMatchingSessions({
+            projectId,
+            filter: [],
+            fromTimestamp: new Date(now - HOUR_MS),
+            toTimestamp: new Date(now),
+            limit: 1,
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      },
+    );
   });
 
   it("saves the project idle time on Cloud and self-hosted, only inside the idle bounds", async () => {

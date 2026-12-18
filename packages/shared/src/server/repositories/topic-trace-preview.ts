@@ -1,4 +1,5 @@
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { traceTranscriptFilterDefinition } from "../../features/evals/traceTranscriptFilters";
 import {
   TOPICS_PREVIEW_MAX_DAYS,
   TOPICS_PREVIEW_MAX_EXAMPLES,
@@ -83,6 +84,7 @@ async function estimateCounts(input: PreviewInput) {
   const query = eventsMatchingFilterQuery({
     ...input.window,
     filter: input.filter,
+    filterDefinition: traceTranscriptFilterDefinition,
   })
     .where("e.trace_id", "!=", literal(""))
     .select((eb) => uniqCombined(eb.ref("e.trace_id")).as("matched"));
@@ -105,7 +107,11 @@ function sampledObservations(
     ReturnType<typeof eventsMatchingFilterQuery>["where"]
   >[0],
 ) {
-  return eventsMatchingFilterQuery({ ...input.window, filter: input.filter })
+  return eventsMatchingFilterQuery({
+    ...input.window,
+    filter: input.filter,
+    filterDefinition: traceTranscriptFilterDefinition,
+  })
     .where("e.trace_id", "!=", literal(""))
     .$if(prefilter !== undefined, (qb) => qb.where(prefilter!))
     .where((eb) => sampled(eb, input.sampling ?? 1));

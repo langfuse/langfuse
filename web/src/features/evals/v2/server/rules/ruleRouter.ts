@@ -3,6 +3,7 @@ import {
   SESSION_IDLE_MS_MIN,
   TRACE_IDLE_MS_MAX,
   TRACE_IDLE_MS_MIN,
+  getSessionIdsFromEvents,
   getTracingReadinessSettings,
   saveTracingReadinessSettings as persistTracingReadinessSettings,
   type TracingReadinessSettings,
@@ -200,16 +201,26 @@ export const ruleRouter = createTRPCRouter({
     protectedProjectProcedure.input(ListMatchingSessionsSchema),
     { resourceType: "session", action: "list" },
     async ({ input, ctx, audit }) => {
-      throwIfNoProjectAccess({
-        session: ctx.session,
-        projectId: ctx.session.projectId,
-        scope: "evaluationRule:read",
-      });
+      // The filter probes observation fields and the result lists sessions.
+      for (const scope of [
+        "evaluationRule:read",
+        "traces:read",
+        "sessions:read",
+      ] as const) {
+        throwIfNoProjectAccess({
+          session: ctx.session,
+          projectId: ctx.session.projectId,
+          scope,
+        });
+      }
       throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
-      const sessions = await serviceForContext(ctx).listMatchingSessions(
-        ctx.session.projectId,
-        input,
-      );
+      const sessions = await getSessionIdsFromEvents({
+        projectId: ctx.session.projectId,
+        filter: input.filter,
+        from: input.fromTimestamp,
+        to: input.toTimestamp,
+        limit: input.limit,
+      });
       audit.refs(sessions.map(({ sessionId }) => ref("session", sessionId)));
       audit.count(sessions.length);
       return sessions;

@@ -5,6 +5,7 @@ import {
   paginationLimitZod,
   singleFilterList,
   TRANSCRIPT_TARGET_OBJECTS,
+  validateEvaluatorFiltersForTarget,
 } from "@langfuse/shared";
 import { z } from "zod";
 
@@ -183,7 +184,13 @@ export const CreateOrAttachFromEvaluatorFiltersSchema = z.object({
 
 export const ListMatchingSessionsSchema = z.object({
   projectId: z.string(),
-  filter: RuleMetadataSchema.shape.filter,
+  filter: RuleMetadataSchema.shape.filter.superRefine((filter, ctx) => {
+    const { issues } = validateEvaluatorFiltersForTarget({
+      targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+      filter,
+    });
+    for (const { message } of issues) ctx.addIssue({ code: "custom", message });
+  }),
   fromTimestamp: z.date(),
   toTimestamp: z.date(),
   limit: z.number().int().min(1).max(100),
@@ -199,9 +206,6 @@ export type RuleFilterTarget = NonNullable<
 >;
 export type CreateOrAttachFromEvaluatorFiltersInput = z.infer<
   typeof CreateOrAttachFromEvaluatorFiltersSchema
->;
-export type ListMatchingSessionsInput = z.infer<
-  typeof ListMatchingSessionsSchema
 >;
 export type UpdateRuleInput = z.infer<typeof UpdateRuleSchema>;
 export type ListRulesInput = z.infer<typeof ListRulesSchema>;
