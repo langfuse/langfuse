@@ -28,10 +28,9 @@ export function orderObservations<T extends TranscriptObservation>(
 
   const children = new Map<string | null, T[]>();
   for (const observation of byKey.values()) {
-    const parentKey =
-      observation.parentObservationId === null
-        ? null
-        : observationKey(observation.traceId, observation.parentObservationId);
+    const parentKey = observation.parentObservationId
+      ? observationKey(observation.traceId, observation.parentObservationId)
+      : null;
     const group = parentKey !== null && byKey.has(parentKey) ? parentKey : null;
     children.set(group, [...(children.get(group) ?? []), observation]);
   }
