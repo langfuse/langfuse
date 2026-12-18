@@ -245,9 +245,10 @@ export class GatewayMcpServerService {
       fromTimestamp: params.fromTimestamp,
       toTimestamp: params.toTimestamp,
       granularity: params.granularity,
-      serverIds,
-      serverType: params.type,
-      groupByServer,
+      selection:
+        serverIds !== undefined
+          ? { kind: "ids", serverIds, groupByServer }
+          : { kind: "all", serverType: params.type },
     });
 
     return { groupByServer, points };

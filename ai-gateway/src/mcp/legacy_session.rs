@@ -352,6 +352,66 @@ pub(super) enum LegacyInitError {
 
 /// On-demand 2025-11-25 upstream session for composite virtual servers:
 /// `initialize` → `notifications/initialized` → request(s) → `DELETE`.
+struct LegacySessionCleanup {
+    client: reqwest_middleware::ClientWithMiddleware,
+    url: reqwest::Url,
+    headers: HeaderMap,
+}
+
+impl LegacySessionCleanup {
+    async fn run(self) {
+        let _ = tokio::time::timeout(
+            LEGACY_SESSION_CLEANUP_TIMEOUT,
+            self.client
+                .delete(self.url)
+                .with_extension(DisableOtelPropagation)
+                .headers(self.headers)
+                .send(),
+        )
+        .await;
+    }
+
+    fn spawn(self) {
+        tokio::spawn(self.run());
+    }
+}
+
+/// Owns an ephemeral `2025-11-25` upstream MCP session and guarantees a bounded
+/// `DELETE` teardown on explicit close, SSE stream transfer, or early drop.
+pub(super) struct LegacySessionGuard {
+    session_id: String,
+    cleanup: Option<LegacySessionCleanup>,
+}
+
+impl LegacySessionGuard {
+    pub(super) fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub(super) async fn close(mut self) {
+        if let Some(cleanup) = self.cleanup.take() {
+            cleanup.run().await;
+        }
+    }
+
+    pub(super) fn into_callback(mut self) -> Box<dyn FnOnce() + Send> {
+        let cleanup = self.cleanup.take();
+        Box::new(move || {
+            if let Some(cleanup) = cleanup {
+                cleanup.spawn();
+            }
+        })
+    }
+}
+
+impl Drop for LegacySessionGuard {
+    fn drop(&mut self) {
+        if let Some(cleanup) = self.cleanup.take() {
+            cleanup.spawn();
+        }
+    }
+}
+
 pub(super) struct EphemeralLegacyTarget<'a> {
     pub(super) inference: &'a InferenceService,
     pub(super) incoming_headers: &'a HeaderMap,
@@ -414,7 +474,7 @@ impl EphemeralLegacyTarget<'_> {
     pub(super) async fn init_session(
         &self,
         reservation: &mut MemoryReservation,
-    ) -> Result<Option<String>, LegacyInitError> {
+    ) -> Result<Option<LegacySessionGuard>, LegacyInitError> {
         let remaining = self.remaining();
         if remaining.is_zero() {
             return Err(LegacyInitError::Http(
@@ -454,8 +514,8 @@ impl EphemeralLegacyTarget<'_> {
             "Upstream MCP server failed to initialize legacy session",
         )?;
 
-        let session_id = extract_response_session_id(resp.headers(), McpProtocolEra::Legacy, true)
-            .map(str::to_owned);
+        let guard = extract_response_session_id(resp.headers(), McpProtocolEra::Legacy, true)
+            .map(|sid| self.guard_for(sid.to_owned()));
         let is_sse = is_sse_content_type(resp.headers());
         let valid = read_buffered_payload(
             self.inference,
@@ -486,7 +546,9 @@ impl EphemeralLegacyTarget<'_> {
         });
 
         if let Err(err) = valid {
-            self.close_session(session_id.as_deref()).await;
+            if let Some(guard) = guard {
+                guard.close().await;
+            }
             return Err(err);
         }
 
@@ -495,7 +557,7 @@ impl EphemeralLegacyTarget<'_> {
                 self.inference,
                 reqwest::Method::POST,
                 self.url.clone(),
-                self.legacy_headers(session_id.as_deref()),
+                self.legacy_headers(guard.as_ref().map(LegacySessionGuard::session_id)),
                 Some(
                     Bytes::from_static(
                         br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
@@ -506,7 +568,7 @@ impl EphemeralLegacyTarget<'_> {
             )
             .await;
         }
-        Ok(session_id)
+        Ok(guard)
     }
 
     pub(super) async fn send_tool_call_with_fallback(
@@ -515,7 +577,10 @@ impl EphemeralLegacyTarget<'_> {
         tool_name: &str,
         body: UpstreamBody,
         reservation: &mut MemoryReservation,
-    ) -> Result<(reqwest::Response, Option<String>), (StatusCode, &'static str, &'static str)> {
+    ) -> Result<
+        (reqwest::Response, Option<LegacySessionGuard>),
+        (StatusCode, &'static str, &'static str),
+    > {
         let protocol_version = match era {
             McpProtocolEra::Modern => super::protocol::MCP_PROTOCOL_VERSION,
             McpProtocolEra::Legacy => MCP_LEGACY_PROTOCOL_VERSION,
@@ -549,7 +614,7 @@ impl EphemeralLegacyTarget<'_> {
         ) {
             return Ok((resp, None));
         }
-        let Ok(session_id) = self.init_session(reservation).await else {
+        let Ok(guard) = self.init_session(reservation).await else {
             return Ok((resp, None));
         };
         let retry_headers = build_mcp_post_headers(
@@ -559,7 +624,7 @@ impl EphemeralLegacyTarget<'_> {
                 protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
                 method: Some("tools/call"),
                 target_name: Some(tool_name),
-                session_id: session_id.as_deref(),
+                session_id: guard.as_ref().map(LegacySessionGuard::session_id),
                 forward_mcp_params: false,
                 inherit_accept: false,
             },
@@ -576,47 +641,25 @@ impl EphemeralLegacyTarget<'_> {
         )
         .await
         {
-            Ok(retry) => Ok((retry, session_id)),
+            Ok(retry) => Ok((retry, guard)),
             Err(err) => {
-                self.close_session(session_id.as_deref()).await;
+                if let Some(guard) = guard {
+                    guard.close().await;
+                }
                 Err(err)
             }
         }
     }
 
-    pub(super) async fn close_session(&self, session_id: Option<&str>) {
-        let Some(sid) = session_id else { return };
-        let _ = send_upstream(
-            self.inference,
-            reqwest::Method::DELETE,
-            self.url.clone(),
-            self.legacy_headers(Some(sid)),
-            None,
-            LEGACY_SESSION_CLEANUP_TIMEOUT,
-        )
-        .await;
-    }
-
-    pub(super) fn spawned_cleanup(
-        &self,
-        session_id: Option<&str>,
-    ) -> Option<Box<dyn FnOnce() + Send>> {
-        let sid = session_id?;
-        let client = self.inference.mcp_client().clone();
-        let url = self.url.clone();
-        let headers = self.legacy_headers(Some(sid));
-        Some(Box::new(move || {
-            tokio::spawn(async move {
-                let _ = tokio::time::timeout(
-                    LEGACY_SESSION_CLEANUP_TIMEOUT,
-                    client
-                        .delete(url)
-                        .with_extension(DisableOtelPropagation)
-                        .headers(headers)
-                        .send(),
-                )
-                .await;
-            });
-        }))
+    fn guard_for(&self, session_id: String) -> LegacySessionGuard {
+        let headers = self.legacy_headers(Some(&session_id));
+        LegacySessionGuard {
+            session_id,
+            cleanup: Some(LegacySessionCleanup {
+                client: self.inference.mcp_client().clone(),
+                url: self.url.clone(),
+                headers,
+            }),
+        }
     }
 }

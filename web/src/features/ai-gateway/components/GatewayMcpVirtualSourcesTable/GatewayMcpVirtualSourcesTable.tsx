@@ -7,6 +7,7 @@ import {
   DropdownMenu,
   type DropdownMenuItemDefinition,
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Table } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
@@ -38,6 +39,10 @@ export type GatewayMcpVirtualSourcesTableProps = {
   availableServers: readonly GatewayMcpSelectableSourceRow[];
   totalSelectableCount: number;
   isLoadingServers?: boolean;
+  serversError?: {
+    onRetry: () => void;
+    isRetrying?: boolean;
+  };
   canEdit: boolean;
   addButtonVariant?: "primary" | "secondary";
   isUpdating?: boolean;
@@ -119,6 +124,7 @@ export function GatewayMcpVirtualSourcesTable({
   availableServers,
   totalSelectableCount,
   isLoadingServers = false,
+  serversError,
   canEdit,
   addButtonVariant = "primary",
   isUpdating = false,
@@ -231,12 +237,21 @@ export function GatewayMcpVirtualSourcesTable({
                 href={limitAccessHref}
               />
             ) : null}
-            {canEdit && addDisabledReason ? (
+            {canEdit && serversError ? (
+              <InlineErrorState
+                message="Couldn't load MCP servers"
+                onRetry={serversError.onRetry}
+                isRetrying={serversError.isRetrying}
+              />
+            ) : null}
+            {canEdit && !serversError && addDisabledReason ? (
               <DisabledActionTooltip label={addDisabledReason}>
                 {serverPicker}
               </DisabledActionTooltip>
             ) : null}
-            {canEdit && !addDisabledReason ? serverPicker : null}
+            {canEdit && !serversError && !addDisabledReason
+              ? serverPicker
+              : null}
           </div>
         </div>
       ) : null}

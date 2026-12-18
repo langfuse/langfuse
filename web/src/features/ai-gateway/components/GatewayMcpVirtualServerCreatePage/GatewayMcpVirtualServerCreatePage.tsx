@@ -4,10 +4,11 @@ import { useEffect } from "react";
 import Page from "@/src/components/layouts/Page";
 import {
   GatewayMcpVirtualServerForm,
-  type GatewayMcpVirtualServerFormDraft,
-  type GatewayMcpVirtualServerFormSubmitValues,
+  type GatewayMcpVirtualServerCreateDraft,
+  type GatewayMcpVirtualServerCreateSubmitValues,
 } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
 import { ConnectedGatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/ConnectedGatewayMcpVirtualSourcesTable";
+import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
@@ -22,7 +23,7 @@ import {
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
 
-const EMPTY_DRAFT: GatewayMcpVirtualServerFormDraft = {
+const EMPTY_DRAFT: GatewayMcpVirtualServerCreateDraft = {
   name: "",
   instructions: "",
   sources: [],
@@ -50,16 +51,20 @@ export function GatewayMcpVirtualServerCreatePage() {
     }
   }, [shouldRedirectAway, organizationId, router]);
 
-  const gatewayBaseUrlQuery = api.aiGateway.mcp.listSelectableSources.useQuery(
-    { orgId: organizationId ?? "", limit: 1 },
-    {
-      enabled:
-        organizationId !== undefined &&
-        access.showMcp &&
-        access.canManageGateway &&
-        !access.showNotDeployedNotice,
-    },
-  );
+  const selectableSourcesQuery =
+    api.aiGateway.mcp.listSelectableSources.useQuery(
+      {
+        orgId: organizationId ?? "",
+        limit: GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
+      },
+      {
+        enabled:
+          organizationId !== undefined &&
+          access.showMcp &&
+          access.canManageGateway &&
+          !access.showNotDeployedNotice,
+      },
+    );
 
   const createMutation = api.aiGateway.mcp.createVirtual.useMutation({
     onError: (error) =>
@@ -81,7 +86,7 @@ export function GatewayMcpVirtualServerCreatePage() {
   const virtualServersHref = `${mcpListHref}?tab=${GATEWAY_MCP_TABS.virtualServers}`;
 
   const handleSubmit = async (
-    values: GatewayMcpVirtualServerFormSubmitValues,
+    values: GatewayMcpVirtualServerCreateSubmitValues,
   ) => {
     try {
       const created = await createMutation.mutateAsync({
@@ -112,7 +117,7 @@ export function GatewayMcpVirtualServerCreatePage() {
         key={organizationId}
         mode="create"
         gatewayBaseUrl={getClientGatewayBaseUrl(
-          gatewayBaseUrlQuery.data?.gatewayBaseUrl,
+          selectableSourcesQuery.data?.gatewayBaseUrl,
         )}
         initialValues={EMPTY_DRAFT}
         isSubmitting={createMutation.isPending}

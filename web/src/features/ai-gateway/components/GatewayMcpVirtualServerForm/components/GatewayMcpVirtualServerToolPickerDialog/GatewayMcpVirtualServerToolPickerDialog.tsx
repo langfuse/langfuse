@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowUpRight } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Card } from "@/src/components/design-system/Card/Card";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
@@ -13,6 +14,7 @@ import {
 import { GatewayMcpToolTypeBadge } from "@/src/features/ai-gateway/components/GatewayMcpToolTypeBadge/GatewayMcpToolTypeBadge";
 import { GatewayMcpToolsFilterBar } from "@/src/features/ai-gateway/components/GatewayMcpToolsFilterBar/GatewayMcpToolsFilterBar";
 import { getVirtualServerSourceAuthState } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/fns/getVirtualServerSourceAuthState";
+import { GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
   filterGatewayMcpTools,
   type GatewayMcpToolTypeFilter,
@@ -66,12 +68,21 @@ export function GatewayMcpVirtualServerToolPickerDialog({
   const isFiltered =
     searchQuery.trim().length > 0 || effectiveTypeFilter !== "all";
 
+  const exceedsToolLimit =
+    selectedTools.length > GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE;
+  const atToolLimit =
+    selectedTools.length >= GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE;
+
   const toggleTool = (toolName: string) =>
-    setSelectedTools((current) =>
-      current.includes(toolName)
-        ? current.filter((name) => name !== toolName)
-        : [...current, toolName],
-    );
+    setSelectedTools((current) => {
+      if (current.includes(toolName)) {
+        return current.filter((name) => name !== toolName);
+      }
+      if (current.length >= GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE) {
+        return current;
+      }
+      return [...current, toolName];
+    });
 
   const toggleAllVisible = () => {
     if (allVisibleSelected) {
@@ -83,15 +94,25 @@ export function GatewayMcpVirtualServerToolPickerDialog({
     }
     setSelectedTools((current) => {
       const existing = new Set(current);
+      const remaining = Math.max(
+        0,
+        GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE - current.length,
+      );
+      if (remaining === 0) return current;
       const additions = filteredTools
         .map((t) => t.name)
-        .filter((name) => !existing.has(name));
+        .filter((name) => !existing.has(name))
+        .slice(0, remaining);
       return [...current, ...additions];
     });
   };
 
   const confirmLabel = mode === "add" ? "Add server" : "Save";
-  const confirmDisabled = selectedTools.length === 0 || isSubmitting;
+  const confirmDisabledReason = getConfirmDisabledReason(
+    selectedTools.length,
+    exceedsToolLimit,
+  );
+  const confirmDisabled = Boolean(confirmDisabledReason) || isSubmitting;
 
   return (
     <Dialog
@@ -105,10 +126,7 @@ export function GatewayMcpVirtualServerToolPickerDialog({
           label: confirmLabel,
           onClick: () => onConfirm(selectedTools),
           disabled: confirmDisabled,
-          disabledReason:
-            selectedTools.length === 0
-              ? "Select at least one tool."
-              : undefined,
+          disabledReason: confirmDisabledReason,
           loading: isSubmitting,
         },
       ]}
@@ -148,9 +166,11 @@ export function GatewayMcpVirtualServerToolPickerDialog({
                 your own account.
               </Banner>
               {showApiKeyEntry && userCredential?.mode === "api_key" ? (
-                <div className="rounded-lg border p-3">
-                  <GatewayMcpUserCredentialSection {...userCredential} />
-                </div>
+                <Card>
+                  <div className="p-3">
+                    <GatewayMcpUserCredentialSection {...userCredential} />
+                  </div>
+                </Card>
               ) : null}
               {userCredential?.mode === "oauth" &&
               userCredential.errorMessage ? (
@@ -190,17 +210,22 @@ export function GatewayMcpVirtualServerToolPickerDialog({
               />
 
               {isLoadingTools ? (
-                <div className="flex flex-col divide-y rounded-lg border">
-                  {[0, 1, 2, 3, 4].map((i) => (
-                    <div key={i} className="flex items-center gap-3 px-3 py-3">
-                      <div className="bg-skeleton size-4 rounded" />
-                      <div className="flex flex-1 flex-col gap-1.5">
-                        <SkeletonText length={18} />
-                        <SkeletonText length={42} />
+                <Card>
+                  <div className="flex flex-col divide-y">
+                    {[0, 1, 2, 3, 4].map((i) => (
+                      <div
+                        key={i}
+                        className="flex items-center gap-3 px-3 py-3"
+                      >
+                        <div className="bg-skeleton size-4 rounded" />
+                        <div className="flex flex-1 flex-col gap-1.5">
+                          <SkeletonText length={18} />
+                          <SkeletonText length={42} />
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </Card>
               ) : null}
 
               {!isLoadingTools && toolsError && tools.length === 0 ? (
@@ -210,88 +235,103 @@ export function GatewayMcpVirtualServerToolPickerDialog({
               ) : null}
 
               {!isLoadingTools && !toolsError && tools.length === 0 ? (
-                <div className="text-muted-foreground rounded-lg border border-dashed py-10 text-center text-sm">
-                  This MCP server doesn&apos;t expose any tools.
-                </div>
+                <Card>
+                  <div className="text-muted-foreground py-10 text-center text-sm">
+                    This MCP server doesn&apos;t expose any tools.
+                  </div>
+                </Card>
               ) : null}
 
               {!isLoadingTools && tools.length > 0 ? (
-                <div className="flex flex-col overflow-hidden rounded-lg border">
-                  <div className="bg-surface-sunken flex items-center justify-between gap-2 border-b px-3 py-2">
-                    <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold select-none">
-                      <Checkbox
-                        checked={getHeaderChecked(
-                          allVisibleSelected,
-                          visibleSelectedCount,
-                        )}
-                        disabled={filteredTools.length === 0}
-                        onCheckedChange={toggleAllVisible}
-                        aria-label={
-                          isFiltered
-                            ? "Select all matching tools"
-                            : "Select all tools"
-                        }
-                      />
-                      <span className="text-foreground">
-                        {isFiltered
-                          ? `Select all matching (${filteredTools.length})`
-                          : "Select all"}
-                      </span>
-                    </label>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="text-muted-foreground tabular-nums">
-                        {selectedSet.size} of {tools.length} selected
-                      </span>
-                      {selectedSet.size > 0 ? (
-                        <InlineButton
-                          text="Clear"
-                          onClick={() => setSelectedTools([])}
+                <Card>
+                  <div className="flex flex-col">
+                    <div className="bg-surface-sunken flex items-center justify-between gap-2 border-b px-3 py-2">
+                      <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold select-none">
+                        <Checkbox
+                          checked={getHeaderChecked(
+                            allVisibleSelected,
+                            visibleSelectedCount,
+                          )}
+                          disabled={
+                            filteredTools.length === 0 ||
+                            (!allVisibleSelected && atToolLimit)
+                          }
+                          onCheckedChange={toggleAllVisible}
+                          aria-label={
+                            isFiltered
+                              ? "Select all matching tools"
+                              : "Select all tools"
+                          }
                         />
-                      ) : null}
+                        <span className="text-foreground">
+                          {isFiltered
+                            ? `Select all matching (${filteredTools.length})`
+                            : "Select all"}
+                        </span>
+                      </label>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="text-muted-foreground tabular-nums">
+                          {selectedSet.size} of {tools.length} selected
+                          {tools.length >
+                          GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE
+                            ? ` (max ${GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE})`
+                            : ""}
+                        </span>
+                        {selectedSet.size > 0 ? (
+                          <InlineButton
+                            text="Clear"
+                            onClick={() => setSelectedTools([])}
+                          />
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
 
-                  {filteredTools.length === 0 ? (
-                    <div className="text-muted-foreground py-10 text-center text-sm">
-                      No tools match the current filters.
-                    </div>
-                  ) : (
-                    <div className="max-h-[45vh] divide-y overflow-y-auto">
-                      {filteredTools.map((tool) => (
-                        <label
-                          key={tool.name}
-                          className="hover:bg-accent/40 flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors"
-                        >
-                          <span className="pt-0.5">
-                            <Checkbox
-                              checked={selectedSet.has(tool.name)}
-                              onCheckedChange={() => toggleTool(tool.name)}
-                              aria-label={tool.name}
-                            />
-                          </span>
-                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <span
-                              className="ph-no-capture text-foreground truncate font-mono text-sm font-bold"
-                              title={tool.name}
+                    {filteredTools.length === 0 ? (
+                      <div className="text-muted-foreground py-10 text-center text-sm">
+                        No tools match the current filters.
+                      </div>
+                    ) : (
+                      <div className="max-h-[45vh] divide-y overflow-y-auto">
+                        {filteredTools.map((tool) => {
+                          const isChecked = selectedSet.has(tool.name);
+                          return (
+                            <label
+                              key={tool.name}
+                              className="hover:bg-accent/40 flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors"
                             >
-                              {tool.name}
-                            </span>
-                            {tool.description ? (
-                              <span className="ph-no-capture text-muted-foreground line-clamp-2 text-xs">
-                                {tool.description}
+                              <span className="pt-0.5">
+                                <Checkbox
+                                  checked={isChecked}
+                                  disabled={!isChecked && atToolLimit}
+                                  onCheckedChange={() => toggleTool(tool.name)}
+                                  aria-label={tool.name}
+                                />
                               </span>
-                            ) : null}
-                          </span>
-                          {tool.type !== "unspecified" ? (
-                            <span className="shrink-0 pt-0.5">
-                              <GatewayMcpToolTypeBadge type={tool.type} />
-                            </span>
-                          ) : null}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span
+                                  className="ph-no-capture text-foreground truncate font-mono text-sm font-bold"
+                                  title={tool.name}
+                                >
+                                  {tool.name}
+                                </span>
+                                {tool.description ? (
+                                  <span className="ph-no-capture text-muted-foreground line-clamp-2 text-xs">
+                                    {tool.description}
+                                  </span>
+                                ) : null}
+                              </span>
+                              {tool.type !== "unspecified" ? (
+                                <span className="shrink-0 pt-0.5">
+                                  <GatewayMcpToolTypeBadge type={tool.type} />
+                                </span>
+                              ) : null}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </Card>
               ) : null}
             </>
           ) : null}
@@ -299,6 +339,17 @@ export function GatewayMcpVirtualServerToolPickerDialog({
       </Dialog.Body>
     </Dialog>
   );
+}
+
+function getConfirmDisabledReason(
+  selectedCount: number,
+  exceedsLimit: boolean,
+): string | undefined {
+  if (selectedCount === 0) return "Select at least one tool.";
+  if (exceedsLimit) {
+    return `You can select at most ${GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE} tools per server.`;
+  }
+  return undefined;
 }
 
 function getHeaderChecked(

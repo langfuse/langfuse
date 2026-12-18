@@ -4725,6 +4725,21 @@ export const getGatewayGuardrailFlaggedCountsFromEvents = async (params: {
   });
 };
 
+type GatewayMetadataKeyTimeSeriesSelection =
+  | {
+      kind: "all";
+      anyKey:
+        | typeof AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY
+        | typeof AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY
+        | typeof AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY;
+      excludeKey?: typeof AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY;
+    }
+  | {
+      kind: "entities";
+      entityIds: string[];
+      groupByEntity?: boolean;
+    };
+
 /**
  * Shared bucketed gateway time-series query over `events_core` using
  * `idx_metadata_names` (`<prefix><entityId>` / `<anyKey>`), gap-filled via
@@ -4738,15 +4753,12 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
   prefix:
     | typeof AI_GATEWAY_GUARDRAIL_METADATA_PREFIX
     | typeof AI_GATEWAY_MCP_SERVER_METADATA_PREFIX;
-  anyKey:
-    | typeof AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY
-    | typeof AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY
-    | typeof AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY;
-  excludeKey?: typeof AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY;
-  entityIds?: string[];
-  groupByEntity?: boolean;
+  selection: GatewayMetadataKeyTimeSeriesSelection;
 }): Promise<{ timeDimension: string; entityId?: string; count: number }[]> => {
-  if (params.entityIds !== undefined && params.entityIds.length === 0) {
+  if (
+    params.selection.kind === "entities" &&
+    params.selection.entityIds.length === 0
+  ) {
     return [];
   }
 
@@ -4757,9 +4769,9 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
     step: step(),
   });
 
-  if (params.groupByEntity && params.entityIds !== undefined) {
+  if (params.selection.kind === "entities" && params.selection.groupByEntity) {
     const keyToEntityId = new Map(
-      params.entityIds.map((id) => [`${params.prefix}${id}`, id]),
+      params.selection.entityIds.map((id) => [`${params.prefix}${id}`, id]),
     );
     const entityKeys = [...keyToEntityId.keys()];
 
@@ -4801,9 +4813,7 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
     }));
   }
 
-  const entityKeys = params.entityIds?.map((id) => `${params.prefix}${id}`);
-  const excludeKey = !entityKeys ? params.excludeKey : undefined;
-
+  const selection = params.selection;
   const builder = getClickhouseKysely()
     .selectFrom("events as e")
     .select((eb) => [
@@ -4814,16 +4824,24 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
     .where("e.start_time", "<=", params.toTimestamp)
     .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
     .where((eb) =>
-      entityKeys
+      selection.kind === "entities"
         ? hasAny(
             eb.ref("e.metadata_names"),
-            typedValue<string[]>(entityKeys, "Array(String)"),
+            typedValue<string[]>(
+              selection.entityIds.map((id) => `${params.prefix}${id}`),
+              "Array(String)",
+            ),
           )
-        : has(eb.ref("e.metadata_names"), literal(params.anyKey)),
+        : has(eb.ref("e.metadata_names"), literal(selection.anyKey)),
     )
-    .$if(excludeKey !== undefined, (qb) =>
+    .$if(selection.kind === "all" && selection.excludeKey !== undefined, (qb) =>
       qb.where((eb) =>
-        eb.not(has(eb.ref("e.metadata_names"), literal(excludeKey!))),
+        eb.not(
+          has(
+            eb.ref("e.metadata_names"),
+            literal(selection.kind === "all" ? selection.excludeKey! : ""),
+          ),
+        ),
       ),
     )
     .groupBy(aliasRef("time_dimension"))
@@ -4862,9 +4880,17 @@ export const getGatewayGuardrailFlaggedTimeSeriesFromEvents = async (params: {
     toTimestamp: params.toTimestamp,
     granularity: params.granularity,
     prefix: AI_GATEWAY_GUARDRAIL_METADATA_PREFIX,
-    anyKey: AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY,
-    entityIds: params.guardrailIds,
-    groupByEntity: params.groupByGuardrail,
+    selection:
+      params.guardrailIds !== undefined
+        ? {
+            kind: "entities",
+            entityIds: params.guardrailIds,
+            groupByEntity: params.groupByGuardrail,
+          }
+        : {
+            kind: "all",
+            anyKey: AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY,
+          },
   });
 
   return rows.map((row) => ({
@@ -4885,9 +4911,9 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
   fromTimestamp: Date;
   toTimestamp: Date;
   granularity: GatewayGuardrailTimeBucket;
-  serverIds?: string[];
-  serverType?: "REMOTE" | "VIRTUAL";
-  groupByServer?: boolean;
+  selection:
+    | { kind: "all"; serverType?: "REMOTE" | "VIRTUAL" }
+    | { kind: "ids"; serverIds: string[]; groupByServer?: boolean };
 }): Promise<{ timeDimension: string; serverId?: string; count: number }[]> => {
   const rows = await getGatewayMetadataKeyTimeSeriesFromEvents({
     projectId: params.projectId,
@@ -4895,16 +4921,24 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
     toTimestamp: params.toTimestamp,
     granularity: params.granularity,
     prefix: AI_GATEWAY_MCP_SERVER_METADATA_PREFIX,
-    anyKey:
-      params.serverType === "VIRTUAL"
-        ? AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY
-        : AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
-    excludeKey:
-      params.serverType === "REMOTE"
-        ? AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY
-        : undefined,
-    entityIds: params.serverIds,
-    groupByEntity: params.groupByServer,
+    selection:
+      params.selection.kind === "ids"
+        ? {
+            kind: "entities",
+            entityIds: params.selection.serverIds,
+            groupByEntity: params.selection.groupByServer,
+          }
+        : {
+            kind: "all",
+            anyKey:
+              params.selection.serverType === "VIRTUAL"
+                ? AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY
+                : AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
+            excludeKey:
+              params.selection.serverType === "REMOTE"
+                ? AI_GATEWAY_MCP_VIRTUAL_SERVER_METADATA_KEY
+                : undefined,
+          },
   });
 
   return rows.map((row) => ({

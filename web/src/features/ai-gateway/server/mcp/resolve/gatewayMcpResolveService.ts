@@ -385,6 +385,33 @@ export class GatewayMcpResolveService {
     }
   }
 
+  private toResolvedSourceEntry(params: {
+    organizationId: string;
+    userId: string | null;
+    record: GatewayMcpServerWithCredentialsRecord & {
+      userEncryptedCredential?: string | null;
+    };
+    tools: string[];
+    cacheWrites: Promise<unknown>[];
+  }): ResolvedRemoteSourceEntry | null {
+    const server = toCachedRemoteServer(params.record);
+    if (!server) return null;
+    this.enqueueRemoteServerCacheWrites(params.cacheWrites, {
+      organizationId: params.organizationId,
+      server,
+      userId: params.userId,
+      userEncryptedCredential: params.record.userEncryptedCredential,
+    });
+    return {
+      server,
+      tools: params.tools,
+      userCredential:
+        params.userId !== null
+          ? (params.record.userEncryptedCredential ?? null)
+          : undefined,
+    };
+  }
+
   private async resolveVirtualSources(params: {
     organizationId: string;
     userId: string | null;
@@ -403,15 +430,22 @@ export class GatewayMcpResolveService {
 
     const missingIds: string[] = [];
     const byId = new Map<string, ResolvedRemoteSourceEntry>();
+    const toolsByServerId = new Map(
+      params.sources.map((source) => [source.serverId, source.tools]),
+    );
 
     params.sources.forEach((source, index) => {
       const cached = cachedResults[index];
-      if (cached?.hit && cached.server?.type === "REMOTE") {
+      if (
+        cached?.hit &&
+        cached.server?.type === "REMOTE" &&
+        cached.server.id === source.serverId
+      ) {
         byId.set(source.serverId, {
           server: cached.server,
           tools: source.tools,
         });
-      } else if (!cached?.hit) {
+      } else if (!cached?.hit || cached.server?.id !== source.serverId) {
         missingIds.push(source.serverId);
       }
     });
@@ -424,24 +458,16 @@ export class GatewayMcpResolveService {
       });
       const cacheWrites: Promise<unknown>[] = [];
       for (const loaded of loadedRows) {
-        const entry = toCachedRemoteServer(loaded);
-        if (!entry) continue;
-        const tools =
-          params.sources.find((s) => s.serverId === loaded.id)?.tools ?? [];
-        byId.set(loaded.id, {
-          server: entry,
-          tools,
-          userCredential:
-            params.userId !== null
-              ? (loaded.userEncryptedCredential ?? null)
-              : undefined,
-        });
-        this.enqueueRemoteServerCacheWrites(cacheWrites, {
+        const entry = this.toResolvedSourceEntry({
           organizationId: params.organizationId,
-          server: entry,
           userId: params.userId,
-          userEncryptedCredential: loaded.userEncryptedCredential,
+          record: loaded,
+          tools: toolsByServerId.get(loaded.id) ?? [],
+          cacheWrites,
         });
+        if (entry) {
+          byId.set(loaded.id, entry);
+        }
       }
       await Promise.all(cacheWrites);
     }
@@ -485,22 +511,16 @@ export class GatewayMcpResolveService {
       const cacheWrites: Promise<unknown>[] = [];
 
       for (const source of loaded.resolvedVirtualSources ?? []) {
-        const cachedSource = toCachedRemoteServer(source.sourceServer);
-        if (!cachedSource) continue;
-        preloadedSources.push({
-          server: cachedSource,
-          tools: source.tools,
-          userCredential:
-            params.userId !== null
-              ? (source.sourceServer.userEncryptedCredential ?? null)
-              : undefined,
-        });
-        this.enqueueRemoteServerCacheWrites(cacheWrites, {
+        const entry = this.toResolvedSourceEntry({
           organizationId: params.organizationId,
-          server: cachedSource,
           userId: params.userId,
-          userEncryptedCredential: source.sourceServer.userEncryptedCredential,
+          record: source.sourceServer,
+          tools: source.tools,
+          cacheWrites,
         });
+        if (entry) {
+          preloadedSources.push(entry);
+        }
       }
 
       const virtualCacheEntry: CachedVirtualMcpServer = {

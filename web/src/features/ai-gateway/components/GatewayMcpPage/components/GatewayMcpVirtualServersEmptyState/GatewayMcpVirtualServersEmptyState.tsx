@@ -4,15 +4,16 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
 import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/gatewayFanOutDiagram.module.css";
 import { GATEWAY_SETUP_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
+import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import { cn } from "@/src/utils/tailwind";
 
 const SAMPLE_SOURCES = ["Claude Code", "Your agents"] as const;
 
 const SAMPLE_VIRTUAL_TOOLS = [
-  "linear:list_issues",
-  "linear:get_issue",
-  "sentry:search_issues",
-  "internal-docs:search_docs",
+  formatVirtualMcpToolName("linear", "list_issues"),
+  formatVirtualMcpToolName("linear", "get_issue"),
+  formatVirtualMcpToolName("sentry", "search_issues"),
+  formatVirtualMcpToolName("internal-docs", "search_docs"),
 ] as const;
 
 const SAMPLE_TARGETS = [

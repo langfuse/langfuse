@@ -87,11 +87,6 @@ const virtualSourcesColumn = createBadgeListTableColumn<GatewayMcpServerRow>({
   minSize: 160,
   enableResizing: false,
   sensitive: true,
-  range: "neutral",
-  getBadge: (serverName) => ({
-    value: serverName,
-    variant: "secondary",
-  }),
 });
 
 const REMOTE_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [

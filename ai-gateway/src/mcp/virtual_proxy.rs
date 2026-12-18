@@ -20,12 +20,12 @@ use crate::{
 
 use super::{
     errors::{
-        CredentialErrorReason, ToolRejection, UpstreamCredentialContext, accepted_response,
-        build_discover_result, build_initialize_result, json_mcp_response, mcp_http_error,
-        missing_credential_instruction_hint, resolution_error_response,
-        upstream_credential_error_response,
+        CredentialErrorReason, ForwardedResponseHeaders, ToolRejection, UpstreamCredentialContext,
+        accepted_response, buffered_mcp_response, build_discover_result, build_initialize_result,
+        json_mcp_response, mcp_http_error, missing_credential_instruction_hint,
+        resolution_error_response, upstream_credential_error_response,
     },
-    legacy_session::{EphemeralLegacyTarget, LegacyInitError},
+    legacy_session::{EphemeralLegacyTarget, LegacyInitError, LegacySessionGuard},
     protocol::{
         JSONRPC_METHOD_NOT_FOUND, MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION,
         McpProtocolEra, ParsedMcpRequest, empty_list_result, jsonrpc_error, jsonrpc_result,
@@ -91,7 +91,7 @@ pub(super) async fn handle_virtual_mcp_post(
 }
 
 impl<'a> VirtualCtx<'a> {
-    fn eligible_sources(&self) -> Vec<(&'a McpVirtualSourceTarget, HashSet<String>)> {
+    fn eligible_sources(&self) -> Vec<(&'a McpVirtualSourceTarget, Arc<HashSet<String>>)> {
         let lower_virtual = self.server.name().to_lowercase();
         let policy = self.resolved.tool_policy();
         self.server
@@ -110,7 +110,7 @@ impl<'a> VirtualCtx<'a> {
                     })
                     .cloned()
                     .collect();
-                (!allowed.is_empty()).then_some((source, allowed))
+                (!allowed.is_empty()).then(|| (source, Arc::new(allowed)))
             })
             .collect()
     }
@@ -180,8 +180,7 @@ impl<'a> VirtualCtx<'a> {
                 version,
             ),
             "tools/list" => {
-                drop(reservation);
-                self.handle_tools_list(&req_id, era, version, correlation)
+                self.handle_tools_list(&req_id, era, version, reservation, correlation)
                     .await
             }
             "tools/call" => {
@@ -201,6 +200,7 @@ impl<'a> VirtualCtx<'a> {
         req_id: &Value,
         era: McpProtocolEra,
         version: Option<&'static str>,
+        mut reservation: MemoryReservation,
         correlation: &mut RequestCorrelation,
     ) -> Response {
         let sources = self.eligible_sources();
@@ -230,54 +230,24 @@ impl<'a> VirtualCtx<'a> {
         }
 
         let started = Instant::now();
-        let max_execution_time = self.inference.mcp_execution_limits().max_execution_time;
-        let outcomes = join_all(ready.iter().map(|(source, allowed)| {
-            let allowed = Arc::new(allowed.clone());
-            async move {
-                let url = validate_upstream_url(self.inference, source.server().url()).map_err(
-                    |(code, msg)| SourceToolsError::Http((StatusCode::BAD_GATEWAY, code, msg)),
-                )?;
-                let target = EphemeralLegacyTarget {
-                    inference: self.inference,
-                    incoming_headers: self.incoming_headers,
-                    server: source.server(),
-                    url: &url,
-                    started,
-                    max_execution_time,
-                };
-                fetch_source_tools(&target, allowed, era).await
+        let execution_limits = self.inference.mcp_execution_limits();
+        let ready_servers: Vec<&McpRemoteServerTarget> =
+            ready.iter().map(|(source, _)| source.server()).collect();
+        let outcomes = self
+            .fetch_ready_sources(ready, era, started, execution_limits.max_execution_time)
+            .await;
+
+        let merged = match merge_source_tool_outcomes(&ready_servers, outcomes, &mut reservation) {
+            Ok(merged) => merged,
+            Err(MergeOutcomesError::Capacity) => {
+                return mcp_http_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "capacity",
+                    "Gateway is at capacity",
+                    correlation,
+                );
             }
-        }))
-        .await;
-
-        let (mut merged_tools, mut succeeded) = (Vec::new(), 0usize);
-        let mut first_auth: Option<(&McpRemoteServerTarget, StatusCode)> = None;
-        let mut first_http: Option<HttpErr> = None;
-
-        for ((source, _), outcome) in ready.iter().zip(outcomes) {
-            match outcome {
-                Ok(tools) => {
-                    succeeded += 1;
-                    merged_tools.extend(tools);
-                }
-                Err(SourceToolsError::AuthRejected(status)) => {
-                    first_auth.get_or_insert_with(|| (source.server(), status));
-                }
-                Err(SourceToolsError::NeedsLegacyFallback) => {
-                    first_http.get_or_insert((
-                        StatusCode::BAD_GATEWAY,
-                        "upstream_protocol_error",
-                        "Upstream MCP server rejected protocol negotiation",
-                    ));
-                }
-                Err(SourceToolsError::Http(err)) => {
-                    first_http.get_or_insert(err);
-                }
-            }
-        }
-
-        if succeeded == 0 {
-            if let Some((server, status)) = first_auth {
+            Err(MergeOutcomesError::AllAuthRejected(server, status)) => {
                 return upstream_credential_error_response(
                     &UpstreamCredentialContext {
                         server,
@@ -291,21 +261,121 @@ impl<'a> VirtualCtx<'a> {
                 )
                 .1;
             }
-            if let Some((status, code, msg)) = first_http {
+            Err(MergeOutcomesError::AllHttpFailed((status, code, msg))) => {
                 return mcp_http_error(status, code, msg, correlation);
             }
-        }
+        };
 
-        let mut result = Map::new();
-        if era == McpProtocolEra::Modern {
-            result.insert("resultType".into(), json!("complete"));
-            if !unauthed.is_empty() || succeeded < ready.len() {
-                result.insert("ttlMs".into(), json!(0));
-                result.insert("cacheScope".into(), json!("private"));
+        let is_partial = !unauthed.is_empty() || merged.succeeded < ready_servers.len();
+        self.serialize_tools_list_response(
+            req_id,
+            era,
+            version,
+            merged.tools,
+            merged.bytes,
+            is_partial,
+            started,
+            execution_limits,
+            reservation,
+            correlation,
+        )
+        .await
+    }
+
+    async fn fetch_ready_sources(
+        &self,
+        ready: Vec<(&'a McpVirtualSourceTarget, Arc<HashSet<String>>)>,
+        era: McpProtocolEra,
+        started: Instant,
+        max_execution_time: std::time::Duration,
+    ) -> Vec<Result<(Vec<Value>, usize), SourceToolsError>> {
+        join_all(ready.into_iter().map(|(source, allowed)| async move {
+            let url = validate_upstream_url(self.inference, source.server().url()).map_err(
+                |(code, msg)| SourceToolsError::Http((StatusCode::BAD_GATEWAY, code, msg)),
+            )?;
+            let target = EphemeralLegacyTarget {
+                inference: self.inference,
+                incoming_headers: self.incoming_headers,
+                server: source.server(),
+                url: &url,
+                started,
+                max_execution_time,
+            };
+            fetch_source_tools(&target, allowed, era).await
+        }))
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "serializes and streams the merged tools/list payload under its memory reservation"
+    )]
+    async fn serialize_tools_list_response(
+        &self,
+        req_id: &Value,
+        era: McpProtocolEra,
+        version: Option<&'static str>,
+        merged_tools: Vec<Value>,
+        merged_bytes: usize,
+        is_partial: bool,
+        started: Instant,
+        execution_limits: crate::config::ExecutionLimits,
+        reservation: MemoryReservation,
+        correlation: &RequestCorrelation,
+    ) -> Response {
+        let req_id_owned = req_id.clone();
+        let (serialized, reservation) = match self
+            .inference
+            .run_cpu(
+                CpuJob::ParseRequest,
+                CpuClass::Standard,
+                merged_bytes,
+                move || {
+                    let mut result = Map::new();
+                    if era == McpProtocolEra::Modern {
+                        result.insert("resultType".into(), json!("complete"));
+                        if is_partial {
+                            result.insert("ttlMs".into(), json!(0));
+                            result.insert("cacheScope".into(), json!("private"));
+                        }
+                    }
+                    result.insert("tools".into(), Value::Array(merged_tools));
+                    let payload = jsonrpc_result(&req_id_owned, &Value::Object(result));
+                    (serde_json::to_vec(&payload), reservation)
+                },
+            )
+            .await
+        {
+            Ok((Ok(bytes), reservation)) => (bytes, reservation),
+            Ok((Err(_), _)) => {
+                return mcp_http_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "serialization_error",
+                    "Could not serialize virtual MCP tools/list response",
+                    correlation,
+                );
             }
-        }
-        result.insert("tools".into(), Value::Array(merged_tools));
-        ok_jsonrpc(req_id, &Value::Object(result), version)
+            Err(error) => return resolution_error_response(error, correlation),
+        };
+
+        let deadline = tokio::time::Instant::now()
+            + execution_limits
+                .max_execution_time
+                .saturating_sub(started.elapsed());
+        buffered_mcp_response(
+            StatusCode::OK,
+            serialized,
+            ForwardedResponseHeaders {
+                content_type: Some(axum::http::HeaderValue::from_static("application/json")),
+                retry_after: None,
+                allow: None,
+                protocol_version: version,
+                session_id: None,
+            },
+            deadline,
+            execution_limits.stall_timeout,
+            reservation,
+        )
     }
 
     async fn handle_tools_call(
@@ -403,11 +473,74 @@ impl<'a> VirtualCtx<'a> {
     }
 }
 
+struct MergedTools {
+    tools: Vec<Value>,
+    bytes: usize,
+    succeeded: usize,
+}
+
+enum MergeOutcomesError<'a> {
+    Capacity,
+    AllAuthRejected(&'a McpRemoteServerTarget, StatusCode),
+    AllHttpFailed(HttpErr),
+}
+
+fn merge_source_tool_outcomes<'a>(
+    ready_servers: &[&'a McpRemoteServerTarget],
+    outcomes: Vec<Result<(Vec<Value>, usize), SourceToolsError>>,
+    reservation: &mut MemoryReservation,
+) -> Result<MergedTools, MergeOutcomesError<'a>> {
+    let (mut tools, mut bytes, mut succeeded) = (Vec::new(), 0usize, 0usize);
+    let mut first_auth: Option<(&'a McpRemoteServerTarget, StatusCode)> = None;
+    let mut first_http: Option<HttpErr> = None;
+
+    for (server, outcome) in ready_servers.iter().zip(outcomes) {
+        match outcome {
+            Ok((source_tools, estimated_bytes)) => {
+                reservation
+                    .try_reserve_additional(estimated_bytes, "mcp_virtual_tools_list")
+                    .map_err(|_| MergeOutcomesError::Capacity)?;
+                succeeded += 1;
+                bytes = bytes.saturating_add(estimated_bytes);
+                tools.extend(source_tools);
+            }
+            Err(SourceToolsError::AuthRejected(status)) => {
+                first_auth.get_or_insert((*server, status));
+            }
+            Err(SourceToolsError::NeedsLegacyFallback) => {
+                first_http.get_or_insert((
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_protocol_error",
+                    "Upstream MCP server rejected protocol negotiation",
+                ));
+            }
+            Err(SourceToolsError::Http(err)) => {
+                first_http.get_or_insert(err);
+            }
+        }
+    }
+
+    if succeeded == 0 {
+        if let Some((server, status)) = first_auth {
+            return Err(MergeOutcomesError::AllAuthRejected(server, status));
+        }
+        if let Some(err) = first_http {
+            return Err(MergeOutcomesError::AllHttpFailed(err));
+        }
+    }
+
+    Ok(MergedTools {
+        tools,
+        bytes,
+        succeeded,
+    })
+}
+
 async fn fetch_source_tools(
     target: &EphemeralLegacyTarget<'_>,
     allowed: Arc<HashSet<String>>,
     client_era: McpProtocolEra,
-) -> Result<Vec<Value>, SourceToolsError> {
+) -> Result<(Vec<Value>, usize), SourceToolsError> {
     let mut reservation = target
         .inference
         .try_reserve_memory("mcp_virtual_tools_list")
@@ -419,9 +552,9 @@ async fn fetch_source_tools(
             ))
         })?;
 
-    let (mut era, mut legacy_sid, mut used_fallback) = (client_era, None, false);
-    let (mut collected, mut seen_names, mut seen_cursors) =
-        (Vec::new(), HashSet::new(), HashSet::new());
+    let (mut era, mut legacy_guard, mut used_fallback) = (client_era, None, false);
+    let (mut collected, mut collected_bytes, mut seen_names, mut seen_cursors) =
+        (Vec::new(), 0usize, HashSet::new(), HashSet::new());
     let mut cursor: Option<String> = None;
 
     for page in 1..=MAX_VIRTUAL_TOOLS_LIST_PAGES {
@@ -432,7 +565,7 @@ async fn fetch_source_tools(
             cursor.as_deref(),
             Arc::clone(&allowed),
             era,
-            legacy_sid.as_deref(),
+            legacy_guard.as_ref().map(LegacySessionGuard::session_id),
             allow_fallback,
             &mut reservation,
         )
@@ -440,7 +573,7 @@ async fn fetch_source_tools(
 
         if matches!(result, Err(SourceToolsError::NeedsLegacyFallback)) && allow_fallback {
             used_fallback = true;
-            legacy_sid = target.init_session(&mut reservation).await?;
+            legacy_guard = target.init_session(&mut reservation).await?;
             era = McpProtocolEra::Legacy;
             result = fetch_tools_page(
                 target,
@@ -448,27 +581,34 @@ async fn fetch_source_tools(
                 cursor.as_deref(),
                 Arc::clone(&allowed),
                 McpProtocolEra::Legacy,
-                legacy_sid.as_deref(),
+                legacy_guard.as_ref().map(LegacySessionGuard::session_id),
                 false,
                 &mut reservation,
             )
             .await;
         }
 
-        let (tools, next_cursor) = match result {
+        let (tools, page_bytes, next_cursor) = match result {
             Ok(data) => data,
             Err(err) => {
-                target.close_session(legacy_sid.as_deref()).await;
+                if let Some(guard) = legacy_guard {
+                    guard.close().await;
+                }
                 return Err(err);
             }
         };
 
+        let mut kept_on_page = 0usize;
         for tool in tools {
             if let Some(name) = tool.get("name").and_then(Value::as_str)
                 && seen_names.insert(name.to_owned())
             {
+                kept_on_page += 1;
                 collected.push(tool);
             }
+        }
+        if kept_on_page > 0 {
+            collected_bytes = collected_bytes.saturating_add(page_bytes);
         }
         match next_cursor {
             Some(next) if !next.is_empty() && seen_cursors.insert(next.clone()) => {
@@ -478,8 +618,10 @@ async fn fetch_source_tools(
         }
     }
 
-    target.close_session(legacy_sid.as_deref()).await;
-    Ok(collected)
+    if let Some(guard) = legacy_guard {
+        guard.close().await;
+    }
+    Ok((collected, collected_bytes))
 }
 
 #[expect(
@@ -495,7 +637,7 @@ async fn fetch_tools_page(
     session_id: Option<&str>,
     allow_fallback: bool,
     reservation: &mut MemoryReservation,
-) -> Result<(Vec<Value>, Option<String>), SourceToolsError> {
+) -> Result<(Vec<Value>, usize, Option<String>), SourceToolsError> {
     let remaining = target
         .max_execution_time
         .saturating_sub(target.started.elapsed());
@@ -600,7 +742,7 @@ fn parse_tools_page(
     source_name: &str,
     allowed_tools: &HashSet<String>,
     allow_fallback: bool,
-) -> Result<(Vec<Value>, Option<String>), SourceToolsError> {
+) -> Result<(Vec<Value>, usize, Option<String>), SourceToolsError> {
     let invalid = || {
         SourceToolsError::Http((
             StatusCode::BAD_GATEWAY,
@@ -635,7 +777,7 @@ fn parse_tools_page(
         .and_then(Value::as_array_mut)
         .ok_or_else(invalid)?;
 
-    let tools = raw_tools
+    let tools: Vec<Value> = raw_tools
         .drain(..)
         .filter_map(|mut tool| {
             let obj = tool.as_object_mut()?;
@@ -650,8 +792,9 @@ fn parse_tools_page(
             Some(tool)
         })
         .collect();
+    let kept_bytes = if tools.is_empty() { 0 } else { bytes.len() };
 
-    Ok((tools, next_cursor))
+    Ok((tools, kept_bytes, next_cursor))
 }
 
 fn ok_jsonrpc(req_id: &Value, result: &Value, version: Option<&'static str>) -> Response {

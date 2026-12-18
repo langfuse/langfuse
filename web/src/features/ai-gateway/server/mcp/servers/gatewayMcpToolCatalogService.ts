@@ -1,11 +1,10 @@
 import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
-import { LangfuseNotFoundError } from "@langfuse/shared";
+import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { logger, redis as defaultRedis } from "@langfuse/shared/src/server";
 import type { Cluster, Redis } from "ioredis";
 import { z } from "zod/v4";
 
-import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import {
   type GatewayMcpTool,
   type GatewayMcpToolParameter,
@@ -21,7 +20,6 @@ import {
 } from "./gatewayMcpClient";
 import { GatewayMcpCredentialService } from "./gatewayMcpCredentialService";
 import {
-  type GatewayMcpServerRecord,
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
 } from "./gatewayMcpServerRepository";
@@ -133,22 +131,9 @@ export class GatewayMcpToolCatalogService {
     params.authorize?.(server);
 
     if (server.type === "VIRTUAL") {
-      const hydrated = await this.repo.findById({
-        organizationId: params.organizationId,
-        id: params.serverId,
-        userId: params.userId,
-      });
-      if (!hydrated) {
-        throw new LangfuseNotFoundError("MCP server not found");
-      }
-      return this.listVirtualServerTools({
-        organizationId: params.organizationId,
-        server: hydrated,
-        userId: params.userId,
-        forceRefresh: params.forceRefresh,
-        canManage: params.canManage,
-        canInvoke: params.canInvoke,
-      });
+      throw new InvalidRequestError(
+        "Tool discovery is only supported for remote MCP servers.",
+      );
     }
 
     if (!server.url) {
@@ -325,74 +310,6 @@ export class GatewayMcpToolCatalogService {
         error: discoveryError.message,
       };
     }
-  }
-
-  private async listVirtualServerTools(params: {
-    organizationId: string;
-    server: GatewayMcpServerRecord;
-    userId?: string;
-    forceRefresh?: boolean;
-    canManage?: boolean;
-    canInvoke?: boolean;
-  }): Promise<GatewayMcpToolsResult> {
-    if (params.server.virtualSources.length === 0) {
-      return { tools: [], syncedAt: null, error: null };
-    }
-
-    const results = await Promise.all(
-      params.server.virtualSources.map(async (source) => {
-        try {
-          const catalog = await this.listTools({
-            organizationId: params.organizationId,
-            serverId: source.serverId,
-            userId: params.userId,
-            forceRefresh: params.forceRefresh,
-            canManage: params.canManage,
-            canInvoke: params.canInvoke,
-          });
-          return { source, catalog };
-        } catch {
-          return {
-            source,
-            catalog: { tools: [], syncedAt: null, error: null },
-          };
-        }
-      }),
-    );
-
-    const tools: GatewayMcpTool[] = [];
-    let latestSyncedAt: string | null = null;
-    const sourceErrors: string[] = [];
-
-    for (const { source, catalog } of results) {
-      if (
-        catalog.syncedAt &&
-        (!latestSyncedAt || catalog.syncedAt > latestSyncedAt)
-      ) {
-        latestSyncedAt = catalog.syncedAt;
-      }
-      if (catalog.error) {
-        sourceErrors.push(`${source.serverName}: ${catalog.error}`);
-      }
-      const catalogByName = new Map(
-        catalog.tools.map((tool) => [tool.name, tool]),
-      );
-      for (const toolName of source.tools) {
-        const matched = catalogByName.get(toolName);
-        tools.push({
-          name: formatVirtualMcpToolName(source.serverName, toolName),
-          description: matched?.description ?? null,
-          type: matched?.type ?? "unspecified",
-          parameters: matched?.parameters ?? [],
-        });
-      }
-    }
-
-    return {
-      tools,
-      syncedAt: latestSyncedAt,
-      error: sourceErrors.length > 0 ? sourceErrors.join(" ") : null,
-    };
   }
 
   private async hasConfiguredDiscoveryAuth(

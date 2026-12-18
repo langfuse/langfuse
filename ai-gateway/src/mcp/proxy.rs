@@ -102,7 +102,15 @@ struct BufferedResponseContext<'a> {
     session_binding: &'a McpSessionBinding<'a>,
     execution_limits: crate::config::ExecutionLimits,
     is_sse: bool,
-    filter_response: bool,
+}
+
+struct UpstreamResponseContext<'a> {
+    inference: &'a InferenceService,
+    resolved: &'a McpResolvedContext,
+    upstream_server: &'a McpRemoteServerTarget,
+    parsed: &'a ParsedMcpRequest,
+    session_binding: &'a McpSessionBinding<'a>,
+    execution_limits: crate::config::ExecutionLimits,
 }
 
 #[derive(Clone, Copy)]
@@ -496,7 +504,7 @@ pub(super) async fn forward_mcp_request(
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let (legacy_target, send_result) = match mode {
+    let send_result = match mode {
         ForwardMode::Remote => {
             let headers = build_upstream_headers(
                 incoming_headers,
@@ -504,7 +512,7 @@ pub(super) async fn forward_mcp_request(
                 upstream_server,
                 inference.hop_token(),
             );
-            let res = send_upstream(
+            send_upstream(
                 inference,
                 reqwest::Method::POST,
                 upstream_url.clone(),
@@ -513,8 +521,7 @@ pub(super) async fn forward_mcp_request(
                 execution_limits.max_execution_time,
             )
             .await
-            .map(|resp| (resp, None));
-            (None, res)
+            .map(|resp| (resp, None))
         }
         ForwardMode::VirtualToolCall { upstream_tool_name } => {
             let target = EphemeralLegacyTarget {
@@ -525,19 +532,18 @@ pub(super) async fn forward_mcp_request(
                 started: telemetry_session.started(),
                 max_execution_time: execution_limits.max_execution_time,
             };
-            let res = target
+            target
                 .send_tool_call_with_fallback(
                     parsed.era,
                     upstream_tool_name,
                     forward_body,
                     &mut reservation,
                 )
-                .await;
-            (Some(target), res)
+                .await
         }
     };
 
-    let (upstream_response, legacy_sid) = match send_result {
+    let (upstream_response, legacy_session) = match send_result {
         Ok(result) => result,
         Err((status, code, message)) => {
             telemetry_session.finish(
@@ -550,52 +556,29 @@ pub(super) async fn forward_mcp_request(
         }
     };
 
-    let is_sse = is_sse_content_type(upstream_response.headers());
-    let sse_cleanup = is_sse
-        .then(|| {
-            legacy_target
-                .as_ref()
-                .and_then(|target| target.spawned_cleanup(legacy_sid.as_deref()))
-        })
-        .flatten();
-
-    let response = finish_upstream_mcp_response(
+    let ctx = UpstreamResponseContext {
         inference,
-        upstream_response,
         resolved,
         upstream_server,
-        &parsed,
-        &session_binding,
+        parsed: &parsed,
+        session_binding: &session_binding,
         execution_limits,
-        is_remote,
-        sse_cleanup,
+    };
+    finish_upstream_mcp_response(
+        &ctx,
+        upstream_response,
+        legacy_session,
         reservation,
         telemetry_session,
         correlation,
     )
-    .await;
-
-    if !is_sse && let Some(target) = &legacy_target {
-        target.close_session(legacy_sid.as_deref()).await;
-    }
-
-    response
+    .await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "relays or buffers a validated upstream MCP response with telemetry and memory reservation"
-)]
-pub(super) async fn finish_upstream_mcp_response(
-    inference: &InferenceService,
+async fn finish_upstream_mcp_response(
+    ctx: &UpstreamResponseContext<'_>,
     upstream_response: reqwest::Response,
-    resolved: &McpResolvedContext,
-    upstream_server: &McpRemoteServerTarget,
-    parsed: &ParsedMcpRequest,
-    session_binding: &McpSessionBinding<'_>,
-    execution_limits: crate::config::ExecutionLimits,
-    filter_response: bool,
-    on_sse_finish: Option<Box<dyn FnOnce() + Send>>,
+    legacy_session: Option<super::legacy_session::LegacySessionGuard>,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &mut RequestCorrelation,
@@ -603,13 +586,13 @@ pub(super) async fn finish_upstream_mcp_response(
     if let Some(early) = handle_upstream_short_circuit(
         upstream_response.status(),
         upstream_response.headers(),
-        upstream_server,
-        parsed,
-        session_binding,
+        ctx.upstream_server,
+        ctx.parsed,
+        ctx.session_binding,
         correlation,
     ) {
-        if let Some(callback) = on_sse_finish {
-            callback();
+        if let Some(guard) = legacy_session {
+            guard.close().await;
         }
         telemetry_session.finish(Some(early.status), early.level, early.error_message, None);
         return early.response;
@@ -618,30 +601,34 @@ pub(super) async fn finish_upstream_mcp_response(
     let is_sse = is_sse_content_type(upstream_response.headers());
     if is_sse
         && (!upstream_response.status().is_success()
-            || !filter_response
-            || !needs_response_filtering(&parsed.method, upstream_server, resolved.tool_policy()))
+            || !needs_response_filtering(
+                &ctx.parsed.method,
+                ctx.upstream_server,
+                ctx.resolved.tool_policy(),
+            ))
     {
+        let on_finish =
+            legacy_session.map(super::legacy_session::LegacySessionGuard::into_callback);
         let config = build_sse_relay_config(
             &upstream_response,
-            parsed,
-            session_binding,
-            execution_limits,
-            on_sse_finish,
+            ctx.parsed,
+            ctx.session_binding,
+            ctx.execution_limits,
+            on_finish,
         );
         return relay_sse_response(upstream_response, reservation, telemetry_session, config);
     }
 
     let response_ctx = BufferedResponseContext {
-        server: upstream_server,
-        tool_policy: resolved.tool_policy(),
-        req_info: parsed,
-        session_binding,
-        execution_limits,
+        server: ctx.upstream_server,
+        tool_policy: ctx.resolved.tool_policy(),
+        req_info: ctx.parsed,
+        session_binding: ctx.session_binding,
+        execution_limits: ctx.execution_limits,
         is_sse,
-        filter_response,
     };
     let response = handle_buffered_upstream_response(
-        inference,
+        ctx.inference,
         upstream_response,
         response_ctx,
         reservation,
@@ -649,8 +636,8 @@ pub(super) async fn finish_upstream_mcp_response(
         correlation,
     )
     .await;
-    if let Some(callback) = on_sse_finish {
-        callback();
+    if let Some(guard) = legacy_session {
+        guard.close().await;
     }
     response
 }
@@ -882,7 +869,6 @@ async fn handle_buffered_upstream_response(
     let expected_id_owned = ctx.req_info.id.clone();
     let server_owned = ctx.server.clone();
     let policy_owned = ctx.tool_policy.clone();
-    let filter_response = ctx.filter_response;
     let (processed, reservation) = match inference
         .run_cpu(
             CpuJob::ParseRequest,
@@ -895,7 +881,6 @@ async fn handle_buffered_upstream_response(
                     expected_id_owned.as_ref(),
                     &server_owned,
                     &policy_owned,
-                    filter_response,
                     options,
                 );
                 (processed, reservation)
@@ -1019,12 +1004,10 @@ fn process_buffered_response(
     expected_id: Option<&Value>,
     server: &McpRemoteServerTarget,
     tool_policy: &McpToolPolicySet,
-    filter_response: bool,
     options: BufferedResponseOptions,
 ) -> ProcessedUpstreamBody {
-    let filter_required = options.is_success_status
-        && filter_response
-        && needs_response_filtering(method, server, tool_policy);
+    let filter_required =
+        options.is_success_status && needs_response_filtering(method, server, tool_policy);
     if body_bytes.is_empty() {
         return if filter_required {
             ProcessedUpstreamBody::UnparseableFiltered

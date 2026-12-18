@@ -1,7 +1,8 @@
-import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import type { GatewayMcpTool } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 import { GatewayMcpVirtualServerToolPickerDialog } from "./GatewayMcpVirtualServerToolPickerDialog";
@@ -81,9 +82,18 @@ const meta = preview.meta({
   component: GatewayMcpVirtualServerToolPickerDialog,
   decorators: [
     (Story) => (
-      <DialogPrimitive.Root open>
-        <Story />
-      </DialogPrimitive.Root>
+      <DialogController<true>
+        initialState={() => true}
+        renderDialog={() => <Story />}
+      >
+        {({ openDialog }) => (
+          <Button
+            variant="outline"
+            text="Open tool picker"
+            onClick={() => openDialog(true)}
+          />
+        )}
+      </DialogController>
     ),
   ],
   args: BASE_ARGS,

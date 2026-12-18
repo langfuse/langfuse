@@ -13,7 +13,7 @@ import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/com
 import { ConnectedGatewayMcpUserCredentialsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpUserCredentialsTab/ConnectedGatewayMcpUserCredentialsTab";
 import {
   GatewayMcpVirtualServerForm,
-  type GatewayMcpVirtualServerFormSubmitValues,
+  type GatewayMcpVirtualServerEditSubmitValues,
 } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
 import { ConnectedGatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/ConnectedGatewayMcpVirtualSourcesTable";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
@@ -332,7 +332,7 @@ export function GatewayMcpServerDetailPage() {
   };
 
   const handleSaveVirtualSettings = async (
-    values: GatewayMcpVirtualServerFormSubmitValues,
+    values: GatewayMcpVirtualServerEditSubmitValues,
   ) => {
     setSavedNotice(false);
     try {
@@ -549,11 +549,6 @@ export function GatewayMcpServerDetailPage() {
           initialValues={{
             name: server.name,
             instructions: server.instructions ?? "",
-            sources: server.virtualSources.map((source) => ({
-              serverId: source.serverId,
-              serverName: source.serverName,
-              tools: source.tools,
-            })),
           }}
           readOnly={!access.canManageGateway}
           isSubmitting={updateVirtualMutation.isPending}

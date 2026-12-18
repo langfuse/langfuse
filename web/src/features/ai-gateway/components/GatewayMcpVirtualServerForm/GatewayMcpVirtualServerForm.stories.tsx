@@ -2,7 +2,10 @@ import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
 import { GatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/GatewayMcpVirtualSourcesTable";
-import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import type {
+  GatewayMcpSelectableSourceRow,
+  GatewayMcpVirtualServerSourceRow,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
   GatewayMcpVirtualServerForm,
   type GatewayMcpVirtualServerFormProps,
@@ -29,7 +32,33 @@ const AVAILABLE_SERVERS: GatewayMcpSelectableSourceRow[] = [
   },
 ];
 
-const BASE_ARGS: GatewayMcpVirtualServerFormProps = {
+const SAMPLE_SOURCES: GatewayMcpVirtualServerSourceRow[] = [
+  {
+    serverId: "srv-github",
+    serverName: "github",
+    authType: "API_KEY_SHARED",
+    hasSharedCredential: true,
+    hasUserCredential: false,
+    userCredentialDisplayKey: null,
+    userCredentialExpiresAt: null,
+    tools: ["search_repositories", "get_file_contents", "list_issues"],
+  },
+  {
+    serverId: "srv-linear",
+    serverName: "linear",
+    authType: "OAUTH_USER",
+    hasSharedCredential: false,
+    hasUserCredential: true,
+    userCredentialDisplayKey: null,
+    userCredentialExpiresAt: null,
+    tools: ["list_issues", "get_issue"],
+  },
+];
+
+const CREATE_BASE_ARGS: Extract<
+  GatewayMcpVirtualServerFormProps,
+  { mode: "create" }
+> = {
   mode: "create",
   gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
   initialValues: { name: "", instructions: "", sources: [] },
@@ -58,49 +87,34 @@ const BASE_ARGS: GatewayMcpVirtualServerFormProps = {
 
 const meta = preview.meta({
   component: GatewayMcpVirtualServerForm,
-  args: BASE_ARGS,
+  args: CREATE_BASE_ARGS,
 });
 
-export const EmptyCreate = meta.story({ args: BASE_ARGS });
+export const EmptyCreate = meta.story({ args: CREATE_BASE_ARGS });
 
 export const WithSelectedTools = meta.story({
   args: {
-    ...BASE_ARGS,
+    ...CREATE_BASE_ARGS,
     initialValues: {
       name: "support-tools",
       instructions:
         "Use these read-only tools to triage support tickets. Never change issue state.",
-      sources: [
-        {
-          serverId: "srv-github",
-          serverName: "github",
-          tools: ["search_repositories", "get_file_contents", "list_issues"],
-        },
-        {
-          serverId: "srv-linear",
-          serverName: "linear",
-          tools: ["list_issues", "get_issue"],
-        },
-      ],
+      sources: SAMPLE_SOURCES,
     },
   },
 });
 
 export const EditSettings = meta.story({
   args: {
-    ...BASE_ARGS,
     mode: "edit",
+    gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
     initialValues: {
       name: "support-tools",
       instructions: "Use these read-only tools to triage support tickets.",
-      sources: [
-        {
-          serverId: "srv-linear",
-          serverName: "linear",
-          tools: ["list_issues", "get_issue"],
-        },
-      ],
     },
+    isSubmitting: false,
+    errorMessage: null,
     savedNotice: true,
+    onSubmit: fn(),
   },
 });

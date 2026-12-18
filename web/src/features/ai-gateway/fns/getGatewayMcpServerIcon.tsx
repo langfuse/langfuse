@@ -1,6 +1,7 @@
 import { forwardRef } from "react";
 import { Plug, type IconComponent, type IconProps } from "@langfuse/icons";
 
+import { GatewayLogoMark } from "@/src/features/ai-gateway/components/GatewayLogoMark/GatewayLogoMark";
 import { GATEWAY_MCP_SERVER_TEMPLATES } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
 import { toGatewayMcpServerLogo } from "@/src/features/ai-gateway/fns/toGatewayMcpServerLogo";
 import { cn } from "@/src/utils/tailwind";
@@ -11,50 +12,16 @@ function createTemplateDropdownIcon(
   const logo = toGatewayMcpServerLogo(template);
 
   const TemplateIcon = forwardRef<SVGSVGElement, Omit<IconProps, "ref">>(
-    function TemplateDropdownIcon(props, ref) {
-      if (logo.kind === "image") {
-        return (
-          <span
-            aria-hidden
-            className={cn(
-              "inline-flex size-4 shrink-0 items-center justify-center",
-              props.__rawClassName,
-            )}
-          >
-            <img
-              src={logo.src}
-              alt=""
-              className={cn(
-                "size-4 object-contain",
-                logo.darkSrc && "dark:hidden",
-              )}
-            />
-            {logo.darkSrc ? (
-              <img
-                src={logo.darkSrc}
-                alt=""
-                className="hidden size-4 object-contain dark:block"
-              />
-            ) : null}
-          </span>
-        );
-      }
-
-      const BrandIcon = logo.icon;
+    function TemplateDropdownIcon(props, _ref) {
       return (
         <span
+          aria-hidden
           className={cn(
-            "inline-flex shrink-0",
-            logo.colorClassName,
+            "inline-flex size-4 shrink-0 items-center justify-center",
             props.__rawClassName,
           )}
         >
-          <BrandIcon
-            {...props}
-            __rawClassName={undefined}
-            ref={ref}
-            size="base"
-          />
+          <GatewayLogoMark logo={logo} size="dropdown" />
         </span>
       );
     },

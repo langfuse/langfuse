@@ -57,6 +57,19 @@ function openGatewayMcpServerConnectInNewTab(
   window.open(`${basePath}${path}`, "_blank", "noopener,noreferrer");
 }
 
+function addId(current: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(current);
+  next.add(id);
+  return next;
+}
+
+function removeId(current: ReadonlySet<string>, id: string): Set<string> {
+  if (!current.has(id)) return new Set(current);
+  const next = new Set(current);
+  next.delete(id);
+  return next;
+}
+
 function useGatewayMcpUserCredentialControls({
   organizationId,
   servers,
@@ -76,11 +89,15 @@ function useGatewayMcpUserCredentialControls({
 }): GatewayMcpVirtualUserCredentialEntry[] {
   const router = useRouter();
   const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
-  const [savingServerId, setSavingServerId] = useState<string | null>(null);
-  const [authorizingServerId, setAuthorizingServerId] = useState<string | null>(
-    null,
+  const [savingServerIds, setSavingServerIds] = useState<Set<string>>(
+    () => new Set(),
   );
-  const [deletingServerId, setDeletingServerId] = useState<string | null>(null);
+  const [authorizingServerIds, setAuthorizingServerIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [deletingServerIds, setDeletingServerIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [errorByServerId, setErrorByServerId] = useState<
     Record<string, string | null>
   >({});
@@ -97,12 +114,12 @@ function useGatewayMcpUserCredentialControls({
   const setServerError = (serverId: string, message: string | null) =>
     setErrorByServerId((current) => ({ ...current, [serverId]: message }));
 
-  const invalidateAfterMutation = async (serverId: string) => {
-    await invalidateMcpServers({ updatedServerId: serverId });
-    if (alsoInvalidateServerId && alsoInvalidateServerId !== serverId) {
-      await invalidateMcpServers({ updatedServerId: alsoInvalidateServerId });
-    }
-  };
+  const invalidateAfterMutation = (serverId: string) =>
+    invalidateMcpServers({
+      updatedServerIds: alsoInvalidateServerId
+        ? [serverId, alsoInvalidateServerId]
+        : [serverId],
+    });
 
   return servers
     .filter(
@@ -114,7 +131,7 @@ function useGatewayMcpUserCredentialControls({
         errorByServerId[server.id] ?? oauthErrorMessage ?? null;
 
       const handleDelete = async () => {
-        setDeletingServerId(server.id);
+        setDeletingServerIds((current) => addId(current, server.id));
         setServerError(server.id, null);
         try {
           await deleteMutation.mutateAsync({
@@ -135,7 +152,7 @@ function useGatewayMcpUserCredentialControls({
           reportNonTrpcError(error, "ai-gateway-mcp-credentials");
           throw error;
         } finally {
-          setDeletingServerId(null);
+          setDeletingServerIds((current) => removeId(current, server.id));
         }
       };
 
@@ -145,7 +162,7 @@ function useGatewayMcpUserCredentialControls({
             openGatewayMcpServerConnectInNewTab(organizationId, server.id);
             return;
           }
-          setAuthorizingServerId(server.id);
+          setAuthorizingServerIds((current) => addId(current, server.id));
           setServerError(server.id, null);
           try {
             const destination = await startGatewayMcpOAuth({
@@ -157,9 +174,13 @@ function useGatewayMcpUserCredentialControls({
             await router.push(
               isRelative ? stripBasePath(destination) : destination,
             );
-            if (isRelative) setAuthorizingServerId(null);
+            if (isRelative) {
+              setAuthorizingServerIds((current) =>
+                removeId(current, server.id),
+              );
+            }
           } catch (error) {
-            setAuthorizingServerId(null);
+            setAuthorizingServerIds((current) => removeId(current, server.id));
             setServerError(
               server.id,
               error instanceof Error
@@ -176,8 +197,8 @@ function useGatewayMcpUserCredentialControls({
           control: {
             mode: "oauth" as const,
             hasCredential: server.hasUserCredential,
-            isAuthorizing: authorizingServerId === server.id,
-            isDeleting: deletingServerId === server.id,
+            isAuthorizing: authorizingServerIds.has(server.id),
+            isDeleting: deletingServerIds.has(server.id),
             errorMessage,
             onAuthorize: handleAuthorize,
             onDelete: handleDelete,
@@ -186,7 +207,7 @@ function useGatewayMcpUserCredentialControls({
       }
 
       const handleSave = async (apiKey: string) => {
-        setSavingServerId(server.id);
+        setSavingServerIds((current) => addId(current, server.id));
         setServerError(server.id, null);
         try {
           await setMutation.mutateAsync({
@@ -204,7 +225,7 @@ function useGatewayMcpUserCredentialControls({
           reportNonTrpcError(error, "ai-gateway-mcp-credentials");
           throw error;
         } finally {
-          setSavingServerId(null);
+          setSavingServerIds((current) => removeId(current, server.id));
         }
       };
 
@@ -215,8 +236,8 @@ function useGatewayMcpUserCredentialControls({
           mode: "api_key" as const,
           hasCredential: server.hasUserCredential,
           displaySecretKey: server.userCredentialDisplayKey,
-          isSaving: savingServerId === server.id,
-          isDeleting: deletingServerId === server.id,
+          isSaving: savingServerIds.has(server.id),
+          isDeleting: deletingServerIds.has(server.id),
           errorMessage,
           onSave: handleSave,
           onDelete: handleDelete,

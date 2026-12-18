@@ -8,7 +8,7 @@ import { GatewayMcpVirtualServerToolPickerDialog } from "./GatewayMcpVirtualServ
 
 export type ToolPickerDialogState = {
   mode: "add" | "edit";
-  serverId: string;
+  server: GatewayMcpSelectableSourceRow;
 };
 
 export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
