@@ -1,3 +1,4 @@
+import { CountChip } from "@/src/components/design-system/CountChip/CountChip";
 import type { ComponentProps } from "react";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { Button } from "@/src/components/ui/button";
@@ -40,13 +41,7 @@ export function TableViewPresetsButton({
       <span className="truncate" title={title}>
         {label}
       </span>
-      {selectedView ? (
-        <DropdownIndicator nudge />
-      ) : (
-        <span className="bg-border text-2xs rounded-xs px-1 font-mono">
-          {count}
-        </span>
-      )}
+      {selectedView ? <DropdownIndicator nudge /> : <CountChip value={count} />}
     </Button>
   );
 }

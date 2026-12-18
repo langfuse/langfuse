@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 /* eslint-disable @repo/no-null-render */
+import { CountChip } from "@/src/components/design-system/CountChip/CountChip";
 import { type ReactNode } from "react";
 import Link from "next/link";
 import {
@@ -117,12 +118,7 @@ function Section({
           )}
         >
           {title}
-          {typeof count === "number" && (
-            // Same count-badge recipe as the "My Views" table button.
-            <span className="bg-border text-2xs rounded-xs px-1 font-mono">
-              {count}
-            </span>
-          )}
+          {typeof count === "number" && <CountChip value={count} />}
         </span>
         <span className="flex-1" />
         {meta && <span className="text-muted-foreground text-xs">{meta}</span>}

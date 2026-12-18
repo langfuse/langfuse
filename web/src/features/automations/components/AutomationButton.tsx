@@ -1,3 +1,4 @@
+import { CountChip } from "@/src/components/design-system/CountChip/CountChip";
 import { ActionButton } from "@/src/components/ActionButton";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { Zap } from "@langfuse/icons";
@@ -23,8 +24,8 @@ export const AutomationButton = ({ projectId }: AutomationButtonProps) => {
       <Spinner size="xxs" />
     </span>
   ) : (
-    <span className="bg-border text-2xs ml-1.5 inline-flex w-6 -translate-y-px items-center justify-center rounded-xs px-1 font-mono shadow-xs @6xl:inline">
-      {numberOfAutomations.data}
+    <span className="ml-1.5 inline-flex w-6 -translate-y-px items-center justify-center @6xl:inline">
+      <CountChip value={numberOfAutomations.data ?? ""} />
     </span>
   );
 

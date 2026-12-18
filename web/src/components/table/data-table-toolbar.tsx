@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-style-props, @repo/component-file-structure */
+import { CountChip } from "@/src/components/design-system/CountChip/CountChip";
 import React, {
   type Dispatch,
   type ReactNode,
@@ -651,8 +652,8 @@ export function DataTableToolbar<TData, TValue>({
                       <Filter size="base" color="default" />
                       <span>Filters</span>
                       {filterState.length > 0 && (
-                        <span className="bg-border text-2xs ml-1 rounded-xs px-1.5 font-mono shadow-xs">
-                          {filterState.length}
+                        <span className="ml-1 inline-flex">
+                          <CountChip value={filterState.length} />
                         </span>
                       )}
                     </Button>
