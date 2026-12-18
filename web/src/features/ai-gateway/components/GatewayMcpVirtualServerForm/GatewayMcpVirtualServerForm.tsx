@@ -316,8 +316,8 @@ function VirtualServerIdentityFields<
   instructionsDisabled: boolean;
 }) {
   return (
-    <div className="flex max-w-3xl flex-col gap-5">
-      <div className="flex flex-col gap-1.5">
+    <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <Form.InputField
           control={control}
           name={nameField}
@@ -335,26 +335,28 @@ function VirtualServerIdentityFields<
         </div>
       </div>
 
-      <Form.Field
-        control={control}
-        name={instructionsField}
-        label="Instructions"
-        description={[
-          { type: "text", text: "Sent to clients as the server's " },
-          { type: "code", text: "instructions" },
-          { type: "text", text: " when they connect." },
-        ]}
-      >
-        {(field) => (
-          <Textarea
-            aria-label="Instructions"
-            value={String(field.value ?? "")}
-            placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
-            disabled={instructionsDisabled}
-            onChange={(e) => field.onChange(e.target.value)}
-          />
-        )}
-      </Form.Field>
+      <div className="min-w-0">
+        <Form.Field
+          control={control}
+          name={instructionsField}
+          label="Instructions"
+          description={[
+            { type: "text", text: "Sent to clients as the server's " },
+            { type: "code", text: "instructions" },
+            { type: "text", text: " when they connect." },
+          ]}
+        >
+          {(field) => (
+            <Textarea
+              aria-label="Instructions"
+              value={String(field.value ?? "")}
+              placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
+              disabled={instructionsDisabled}
+              onChange={(e) => field.onChange(e.target.value)}
+            />
+          )}
+        </Form.Field>
+      </div>
     </div>
   );
 }
