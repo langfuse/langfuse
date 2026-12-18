@@ -74,7 +74,6 @@ export const Default = meta.story({
       state: { pageIndex: 0, pageSize: 20 },
       onChange: fn(),
     },
-    onRowClick: fn(),
     onEditPolicy: fn(),
     onDeletePolicy: fn(),
   },

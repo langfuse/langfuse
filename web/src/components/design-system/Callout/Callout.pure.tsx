@@ -81,7 +81,8 @@ type CalloutProps = {
   icon?: IconComponent;
   children: React.ReactElement;
   actions: ReadonlyArray<CalloutAction>;
-  onDismiss: () => void;
+  /** Without it the callout has no dismiss button. */
+  onDismiss?: () => void;
 };
 
 function CalloutActionItem({ action }: { action: CalloutAction }) {
@@ -156,14 +157,16 @@ export function Callout({
           </div>
           {placement === "right" ? actionList : null}
         </div>
-        <button
-          aria-label="Dismiss"
-          className="focus-visible:ring-ring text-icon-foreground inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-transparent transition-colors hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden dark:hover:bg-white/10"
-          onClick={onDismiss}
-          type="button"
-        >
-          <X size="base" aria-hidden />
-        </button>
+        {onDismiss ? (
+          <button
+            aria-label="Dismiss"
+            className="focus-visible:ring-ring text-icon-foreground inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-transparent transition-colors hover:bg-black/5 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden dark:hover:bg-white/10"
+            onClick={onDismiss}
+            type="button"
+          >
+            <X size="base" aria-hidden />
+          </button>
+        ) : null}
       </div>
     </div>
   );

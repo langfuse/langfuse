@@ -223,6 +223,10 @@ export function EvaluatorSetupPage(
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   const initialEvaluator =
     props.mode === "edit" ? props.initialEvaluator : null;
   const initialDraft = props.mode === "create" ? props.initialDraft : null;
@@ -940,7 +944,7 @@ export function EvaluatorSetupPage(
           onStepOpenChange={setStepOpen}
           nameAIAssistance={
             !nameAIAssistanceAvailable
-              ? { state: "unavailable" }
+              ? unavailableAIAssistance
               : suggestName.isPending
                 ? { state: "generating" }
                 : {
@@ -958,7 +962,7 @@ export function EvaluatorSetupPage(
           }
           descriptionAIAssistance={
             !nameAIAssistanceAvailable
-              ? { state: "unavailable" }
+              ? unavailableAIAssistance
               : suggestDescription.isPending
                 ? { state: "generating" }
                 : {

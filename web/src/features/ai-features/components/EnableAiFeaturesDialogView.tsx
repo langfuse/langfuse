@@ -1,11 +1,19 @@
+import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { useAIFeaturesDataUseText } from "@/src/features/organizations/hooks/useAIFeaturesDataUseText";
-import { SquareArrowOutUpRight } from "@langfuse/icons";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import {
+  AI_FEATURES_CLOUD_DATA_USE,
+  useAIFeaturesDataUseText,
+} from "@/src/features/organizations/hooks/useAIFeaturesDataUseText";
+import { ShieldCheck, SquareArrowOutUpRight } from "@langfuse/icons";
 
-const REQUIREMENT =
+export const HALO_REQUIREMENT =
   "Langfuse Halo requires AI features to be enabled for this organization.";
 
-type InAppAgentDisabledDialogViewProps =
+type EnableAiFeaturesDialogViewProps = {
+  /** One sentence naming what needs AI features. */
+  requirement: string;
+} & (
   | {
       /** The viewer may change organization settings. */
       canEnable: true;
@@ -20,17 +28,27 @@ type InAppAgentDisabledDialogViewProps =
       /** The organization's admins were emailed. */
       isEmailRequested: boolean;
       onEmailAdmins: () => void;
-    };
+    }
+);
+
+function CloudDataUseCallout() {
+  return (
+    <Callout variant="info" align="top" icon={ShieldCheck} actions={[]}>
+      <p>{AI_FEATURES_CLOUD_DATA_USE}</p>
+    </Callout>
+  );
+}
 
 /**
  * Dialog content; render it from a `DialogController`. Someone who can change
  * organization settings turns AI features on here; anyone else copies a
  * request for an administrator or emails the organization's admins.
  */
-export function InAppAgentDisabledDialogView(
-  props: InAppAgentDisabledDialogViewProps,
+export function EnableAiFeaturesDialogView(
+  props: EnableAiFeaturesDialogViewProps,
 ) {
   const dataUseText = useAIFeaturesDataUseText({ short: true });
+  const { isLangfuseCloud } = useLangfuseCloudRegion();
 
   if (props.canEnable) {
     return (
@@ -46,7 +64,7 @@ export function InAppAgentDisabledDialogView(
       >
         <Dialog.Body separators="top">
           <p>
-            {REQUIREMENT}{" "}
+            {props.requirement}{" "}
             {dataUseText.map((segment) => {
               if (segment.type === "link") {
                 return (
@@ -55,7 +73,7 @@ export function InAppAgentDisabledDialogView(
                     href={segment.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-primary inline-flex items-center gap-1 hover:underline"
+                    className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
                   >
                     {segment.label}
                     <SquareArrowOutUpRight size="sm" />
@@ -65,6 +83,7 @@ export function InAppAgentDisabledDialogView(
               return segment.content;
             })}
           </p>
+          {isLangfuseCloud ? <CloudDataUseCallout /> : null}
         </Dialog.Body>
       </Dialog>
     );
@@ -93,9 +112,10 @@ export function InAppAgentDisabledDialogView(
     >
       <Dialog.Body separators="top">
         <p>
-          {REQUIREMENT} Ask your organization administrator to enable AI
+          {props.requirement} Ask your organization administrator to enable AI
           features in organization settings.
         </p>
+        {isLangfuseCloud ? <CloudDataUseCallout /> : null}
       </Dialog.Body>
     </Dialog>
   );

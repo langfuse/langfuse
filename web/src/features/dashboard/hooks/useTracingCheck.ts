@@ -11,6 +11,7 @@ export function useTracingCheck(projectId: string) {
       { projectId },
       {
         enabled: Boolean(projectId),
+        meta: { silentAllErrors: true },
         trpc: {
           context: {
             skipBatch: true,

@@ -20,7 +20,8 @@ import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { useMemo } from "react";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
+import { useMemo, useState } from "react";
 
 export const ModelUsageCard = ({
   actions,
@@ -57,11 +58,15 @@ export const ModelUsageCard = ({
     onActiveKeyChange: (key: string | undefined) => void;
   };
 }) => {
+  const [retryCount, setRetryCount] = useState(0);
   const {
     allModels,
+    hasModelsData,
     selectedModels,
     setSelectedModels,
     isPending: modelsPending,
+    isError: modelsError,
+    error: modelsErrorValue,
   } = useModelSelection(
     projectId,
     userAndEnvFilterState,
@@ -71,6 +76,7 @@ export const ModelUsageCard = ({
     {
       enabled: !isLoading,
       queryId: `${schedulerId ?? "home:model-usage"}:all-models`,
+      refreshKey: retryCount,
     },
   );
   const hasModelSelection = selectedModels.length > 0 && allModels.length > 0;
@@ -114,6 +120,8 @@ export const ModelUsageCard = ({
     },
     {
       enabled: isModelUsageEnabled,
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       trpc: {
         context: {
           skipBatch: true,
@@ -168,6 +176,7 @@ export const ModelUsageCard = ({
     },
     {
       enabled: isModelUsageEnabled,
+      meta: { silentAllErrors: true },
       trpc: {
         context: {
           skipBatch: true,
@@ -218,6 +227,7 @@ export const ModelUsageCard = ({
     },
     {
       enabled: isModelUsageEnabled,
+      meta: { silentAllErrors: true },
       trpc: {
         context: {
           skipBatch: true,
@@ -354,11 +364,57 @@ export const ModelUsageCard = ({
     },
   ] as const;
 
-  const { selectedItem: item, tabs } = useDashboardCardTabs(data);
+  const {
+    selectedItem: item,
+    selectedIndex,
+    tabs,
+  } = useDashboardCardTabs(data);
   const chartData = useMemo(
     () => timeSeriesToDataPoints(item.data),
     [item.data],
   );
+
+  const hasModelsError = modelsError && !hasModelsData;
+  const activeTabError = (() => {
+    if (hasModelsError) return modelsErrorValue;
+    if (selectedIndex === 1) {
+      return queryCostByType.isError && !queryCostByType.data
+        ? queryCostByType.error
+        : null;
+    }
+    if (selectedIndex === 3) {
+      return queryUsageByType.isError && !queryUsageByType.data
+        ? queryUsageByType.error
+        : null;
+    }
+    return queryResult.isError && !queryResult.data
+      ? (queryResult.errorCause ?? queryResult.error)
+      : null;
+  })();
+  const isActiveTabError = (() => {
+    if (hasModelsError) return true;
+    if (selectedIndex === 1)
+      return queryCostByType.isError && !queryCostByType.data;
+    if (selectedIndex === 3)
+      return queryUsageByType.isError && !queryUsageByType.data;
+    return queryResult.isError && !queryResult.data;
+  })();
+
+  const handleRetry = () => {
+    if (
+      hasModelsError ||
+      (queryResult.isError && !queryResult.data) ||
+      (selectedIndex !== 1 && selectedIndex !== 3)
+    ) {
+      setRetryCount((c) => c + 1);
+    }
+    if (selectedIndex === 1 && queryCostByType.isError) {
+      queryCostByType.refetch();
+    }
+    if (selectedIndex === 3 && queryUsageByType.isError) {
+      queryUsageByType.refetch();
+    }
+  };
 
   return (
     <div className={fillHeight ? "h-full" : "min-h-full"}>
@@ -372,13 +428,22 @@ export const ModelUsageCard = ({
         }
         title="Model Usage"
         tabs={tabs}
-        content={
-          isLoading ||
-          modelsPending ||
-          (queryResult.isPending && selectedModels.length > 0)
-            ? { type: "loading", progress: { type: "spinner" } }
-            : undefined
-        }
+        content={(() => {
+          if (
+            isLoading ||
+            modelsPending ||
+            (queryResult.isPending && selectedModels.length > 0)
+          )
+            return { type: "loading", progress: { type: "spinner" } };
+          if (isActiveTabError)
+            return {
+              type: "error",
+              title: "Couldn't load model usage",
+              message: formatDashboardQueryError(activeTabError),
+              onRetry: handleRetry,
+            };
+          return undefined;
+        })()}
         controls={[
           {
             type: "multiselect",
@@ -396,10 +461,14 @@ export const ModelUsageCard = ({
             selectAllLabel: "Select All",
           },
         ]}
-        metric={{
-          value: item.totalMetric,
-          description: item.metricDescription,
-        }}
+        metric={
+          queryResult.isError && !queryResult.data
+            ? undefined
+            : {
+                value: item.totalMetric,
+                description: item.metricDescription,
+              }
+        }
         data={chartData}
         label={item.chartMetricLabel}
         unit={item.chartUnit}

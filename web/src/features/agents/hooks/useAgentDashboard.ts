@@ -19,10 +19,10 @@ import { useAgentRunSummary } from "./useAgentRunSummary";
 
 const RUNS = "Runs";
 /** One hue: the bars at half strength step back, so the line in the full stroke reads on top of them. */
-const RUN_SERIES_COLORS = {
+export const RUN_SERIES_COLORS = {
   [RUNS]: { color: "hsl(var(--chart-fill-1) / 0.5)" },
 };
-const TRACES_LINE_COLOR = "hsl(var(--chart-1))";
+export const TRACES_LINE_COLOR = "hsl(var(--chart-1))";
 const percent = new Intl.NumberFormat("en-US", {
   style: "percent",
   maximumFractionDigits: 1,
@@ -37,6 +37,7 @@ export type AgentDashboardContext = {
   searchQuery: string | null;
   searchType: TracingSearchType[];
   unsupported: boolean;
+  deferWidgets?: boolean;
 };
 
 export function useAgentWidget(
@@ -59,7 +60,7 @@ export function useAgentWidget(
     },
     {
       queryId: "agents:" + recipe,
-      enabled: enabled && !props.unsupported,
+      enabled: enabled && !props.unsupported && !props.deferWidgets,
       refreshKey: attempt,
       retry: 1,
       useSSE: true,
@@ -149,10 +150,12 @@ function costSeries(rows: Record<string, unknown>[]) {
 }
 
 /** One agent's numbers and chart series over a period. */
-export function useAgentDashboard(context: AgentDashboardContext) {
+export function useAgentDashboard(
+  context: AgentDashboardContext,
+  summary: ReturnType<typeof useAgentRunSummary>,
+) {
   const { projectId, name, range, unsupported } = context;
   const previous = useMemo(() => previousRange(range), [range]);
-  const summary = useAgentRunSummary(context);
   const previousSummary = useAgentRunSummary({
     ...context,
     range: previous,
@@ -211,6 +214,12 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       busy: runs.isPending,
     },
   ];
+  const showTraceActivity =
+    summary.data?.total === 0 &&
+    runs.isSuccess &&
+    runCount === 0 &&
+    traces.isSuccess &&
+    Boolean(traces.data?.some((row) => Number(row.uniq_traceId) > 0));
   const buckets = runBuckets(runRows);
   const costs = costSeries(costRows);
   const toolData = toolSeries(tools.data ?? []);
@@ -221,6 +230,7 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       : undefined);
   return {
     stats,
+    showTraceActivity,
     /** The Runs change against the period before, as text; null when it cannot be told. */
     runsChange: change,
     runs: {
@@ -233,11 +243,11 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       config: RUN_SERIES_COLORS,
       line: traces.isSuccess
         ? {
-            label: "Traces",
+            label: "Named traces",
             color: TRACES_LINE_COLOR,
             data: (traces.data ?? []).map((row) => ({
               time_dimension: String(row.time_dimension),
-              dimension: "Traces",
+              dimension: "Named traces",
               metric: Number(row.uniq_traceId ?? 0),
             })),
           }

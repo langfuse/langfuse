@@ -967,6 +967,82 @@ describe("BackgroundExecutionSessionController hydration", () => {
     ).toEqual([question.id, "assistant-tools"]);
   });
 
+  it("keeps a live tool result's error on the streamed tool message", async () => {
+    const toolError = JSON.stringify({
+      code: IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
+      message: "Tool call was not approved by the user.",
+    });
+    const hydrate = vi
+      .fn()
+      .mockResolvedValueOnce({
+        messages: [],
+        displayState: createInAppAgentDisplayState(),
+        eventCursor: 7,
+        currentRun: runningView.currentRun,
+        pendingToolApprovals: [],
+      })
+      // Keep the completed-run convergence open so this assertion observes
+      // the live projection rather than a subsequently hydrated snapshot.
+      .mockImplementation(() => new Promise<never>(() => undefined));
+    const events = [
+      {
+        type: EventType.RUN_STARTED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+      {
+        type: EventType.TOOL_CALL_START,
+        toolCallId: "tool-call-1",
+        toolCallName: "langfuse_createScoreConfig",
+        parentMessageId: "assistant-tools",
+      },
+      { type: EventType.TOOL_CALL_END, toolCallId: "tool-call-1" },
+      {
+        type: EventType.TOOL_CALL_RESULT,
+        messageId: "tool-result-1",
+        toolCallId: "tool-call-1",
+        content: "Guidance for the model only.",
+        role: "tool",
+        error: toolError,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+    ];
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        events
+          .map((event, index) =>
+            sseFrame({ type: "event", sequenceNumber: index + 8, event }),
+          )
+          .join("") + sseFrame({ type: "done" }),
+      ),
+    );
+
+    const session = new BackgroundExecutionSessionController({
+      agent: new InAppAgentBackgroundClient({
+        projectId: "project-1",
+        conversationId: "conversation-1",
+        cursor: -1,
+        startRun: vi.fn(),
+      }),
+      hydrate,
+      cancelRun: vi.fn(),
+      decideApproval: vi.fn(),
+    });
+
+    await session.hydrateAndAttach();
+    await vi.waitFor(() => {
+      expect(
+        session
+          .getSnapshot()
+          .messages.find((message) => message.id === "tool-result-1"),
+      ).toMatchObject({ role: "tool", error: toolError });
+    });
+  });
+
   it("continues a hydrated assistant message that already interleaved a thought", async () => {
     const question = {
       id: "user-question",

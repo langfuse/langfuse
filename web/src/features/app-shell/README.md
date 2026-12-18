@@ -18,7 +18,7 @@ Authenticated pages use this shell. Project discovery, organization overview, an
 | Panel composition and organization header | `components/AppShellSidebarPanel.tsx`, `components/SidebarOrganizationHeader.tsx` |
 | Desktop expansion and mobile opener reference | `components/AppShell.tsx`, `components/SidebarExpansionToggle.tsx`, `components/SidebarBorderToggle.tsx` |
 | Standard hover/focus tooltips | `components/nav/SidebarNavItem.tsx` (context-free, explicit `isCollapsed`) |
-| Filtered links and group separators | `components/SidebarNavigation.tsx`, `components/layouts/routes.tsx` |
+| Filtered links and group headings | `components/SidebarNavigation.tsx`, `components/layouts/routes.tsx` |
 | Keyboard and route lifecycle | `hooks/useSidebarShortcuts.ts`, `contexts/AppShellSidebarProvider.tsx` |
 
 ## Contracts
