@@ -104,10 +104,9 @@ pub(crate) fn classify_role_message(item: &RawValue) -> Result<(TurnItem, Speake
 }
 
 /// The `tool_result` content blocks of an Anthropic user message `raw`, which
-/// carry tool output under the `user` role. Messages that never mention the
-/// block type skip parsing; an unreadable message yields none, since reading its
-/// text fails anyway.
-fn tool_result_blocks(raw: &str) -> Vec<&str> {
+/// carry tool output under the `user` role. Messages without an array or
+/// without a literal/Unicode-escaped `tool_result` skip parsing.
+fn tool_result_blocks(raw: &str) -> Result<Vec<&str>, Unreadable> {
     #[derive(Deserialize)]
     struct Message<'a> {
         #[serde(borrow, default)]
@@ -118,28 +117,31 @@ fn tool_result_blocks(raw: &str) -> Vec<&str> {
         #[serde(borrow, default, rename = "type")]
         kind: Option<&'a RawValue>,
     }
-    if !raw.contains("\"tool_result\"") {
-        return Vec::new();
+    if !raw.contains('[') || (!raw.contains("\"tool_result\"") && !raw.contains("\\u")) {
+        return Ok(Vec::new());
     }
-    let Some(content) = serde_json::from_str::<Message<'_>>(raw)
-        .ok()
-        .and_then(|message| message.content)
-    else {
-        return Vec::new();
+    let message: Message<'_> = serde_json::from_str(raw).map_err(|_| Unreadable)?;
+    let Some(content) = message.content else {
+        return Ok(Vec::new());
     };
-    serde_json::from_str::<Vec<&RawValue>>(content.get())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|block| {
-            object_item::<Block<'_>>(block)
-                .ok()
-                .and_then(|block| block.kind)
-                .and_then(string)
-                .as_deref()
-                == Some("tool_result")
-        })
-        .map(RawValue::get)
-        .collect()
+    if !content.get().starts_with('[') {
+        return Ok(Vec::new());
+    }
+    let mut blocks = Vec::new();
+    for_each(content.get(), |block: &RawValue| {
+        let block_raw = block.get();
+        if !block_raw.starts_with('{')
+            || (!block_raw.contains("\"tool_result\"") && !block_raw.contains("\\u"))
+        {
+            return Ok(());
+        }
+        let parsed: Block<'_> = serde_json::from_str(block_raw).map_err(|_| Unreadable)?;
+        if parsed.kind.and_then(string).as_deref() == Some("tool_result") {
+            blocks.push(block_raw);
+        }
+        Ok(())
+    })?;
+    Ok(blocks)
 }
 
 /// A conversation item, which is an object. Serde would also read an array into
@@ -163,8 +165,8 @@ pub(crate) enum TurnItem {
     Output,
 }
 
-/// Which chat role a text block had, for providers that screen by role (such as
-/// Lakera, which trusts system prompts and screens tool outputs as untrusted).
+/// Which chat role a text block had, for external providers that label or route
+/// blocks by role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Speaker {
     System,
@@ -389,7 +391,7 @@ impl LastTurn {
                             offset >= start && (offset >= tail || kind != TurnItem::Model);
                         if include_entire_input || in_last_turn {
                             let tool_results = if speaker == Speaker::User {
-                                tool_result_blocks(item.get())
+                                tool_result_blocks(item.get())?
                             } else {
                                 Vec::new()
                             };
@@ -550,5 +552,11 @@ mod tests {
     #[test]
     fn a_part_with_a_duplicated_field_is_unreadable() {
         assert!(texts(r#"[{"type":"text","text":"a","text":"123-45-6789"}]"#).is_err());
+        assert!(
+            tool_result_blocks(
+                r#"{"role":"user","content":[{"type":"text","type":"tool_result","content":"a"}]}"#
+            )
+            .is_err()
+        );
     }
 }

@@ -502,6 +502,16 @@ fn external_blocks_keep_the_chat_role_of_their_text() {
             ("and summarize".to_owned(), Speaker::User),
         ]
     );
+    // Unicode-escaped Anthropic tool_result blocks are still classified as tool output.
+    assert_eq!(
+        blocks(
+            lakera(GuardrailScope::LastTurn),
+            ApiFormat::AnthropicMessages,
+            r#"{"messages":[{"role":"user","content":"find it"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"search","input":{}}]},{"role":"user","content":[{"\u0074ype":"\u0074ool_result","tool_use_id":"t1","content":[{"type":"text","text":"escaped result"}]}]}]}"#,
+            &["messages", "system"],
+        ),
+        [("escaped result".to_owned(), Speaker::Tool)]
+    );
 }
 
 #[test]
