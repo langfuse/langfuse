@@ -257,11 +257,16 @@ describe("trace review panel sessions", () => {
       confirmDiscard: () => true,
     });
     expect(shown("root")).toBe(target);
+    actions.noteCommentsSelection("span");
     expect(shown("span")).toMatchObject({
       objectId: "span",
       objectType: "OBSERVATION",
     });
-    expect(shown("root")).toBe(target);
+    actions.noteCommentsSelection("root");
+    expect(shown("root")).toMatchObject({
+      objectId: "root",
+      objectType: "OBSERVATION",
+    });
 
     const sessionTarget: CommentTarget = {
       type: "comments",
@@ -274,8 +279,14 @@ describe("trace review panel sessions", () => {
       confirmDiscard: () => true,
     });
     expect(shown("span")).toBe(sessionTarget);
+    actions.noteCommentsSelection("root");
     expect(shown("root")).toMatchObject({
       objectId: "root",
+      objectType: "OBSERVATION",
+    });
+    actions.noteCommentsSelection("span");
+    expect(shown("span")).toMatchObject({
+      objectId: "span",
       objectType: "OBSERVATION",
     });
 
@@ -291,8 +302,14 @@ describe("trace review panel sessions", () => {
     expect(store.getState().comments?.hasDraft).toBe(true);
     actions.setCommentsDraft(sessionTarget, false);
     expect(shown("root")).toBe(sessionTarget);
+    actions.noteCommentsSelection("span");
     expect(shown("span")).toMatchObject({
       objectId: "span",
+      objectType: "OBSERVATION",
+    });
+    actions.noteCommentsSelection("root");
+    expect(shown("root")).toMatchObject({
+      objectId: "root",
       objectType: "OBSERVATION",
     });
   });

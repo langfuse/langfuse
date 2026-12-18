@@ -14,8 +14,8 @@ export type TraceCommentsSession = {
   hasDraft: boolean;
   mentionsOpen: boolean;
   /**
-   * Node selected when this target was opened. A deep link and an explicit
-   * header target both stay put while that node stays selected.
+   * Node selected when this target was opened. The target stays put while
+   * that node stays selected, then this is dropped the first time selection leaves it.
    */
   pinnedNodeId?: string | null;
 };
@@ -34,9 +34,11 @@ type TraceReviewPanelState = {
       target: CommentTarget;
       onCommentChange?: () => void | Promise<void>;
       confirmDiscard: () => boolean;
-      /** Selection that should keep `target` until the user selects another node. */
+      /** Selection that should keep `target` while that node stays selected. */
       pinnedNodeId?: string | null;
     }) => void;
+    /** Drops a pinned target once selection leaves the node it was opened on. */
+    noteCommentsSelection: (selectedNodeId: string | null) => void;
     openAnnotation: (data: AnnotationPanelData) => void;
     rememberTrigger: (element: HTMLElement | null) => void;
     close: () => void;
@@ -221,6 +223,12 @@ export function createTraceReviewPanelStore({
               : {}),
           },
         });
+      },
+      noteCommentsSelection(selectedNodeId) {
+        const current = get().comments;
+        if (!current || current.pinnedNodeId === undefined) return;
+        if (current.pinnedNodeId === selectedNodeId) return;
+        set({ comments: { ...current, pinnedNodeId: undefined } });
       },
       openAnnotation(data) {
         const target = data.scoreTarget;

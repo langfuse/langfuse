@@ -53,6 +53,10 @@ interface SelectionContextValue {
   selectionLocked: boolean;
   setSelectedNodeId: (id: string | null) => void;
   selectNode: (id: string | null) => void;
+  /** Comments drop a header target once selection leaves the node it was opened on. */
+  registerCommentsSelection: (
+    handler: (selectedNodeId: string | null) => void,
+  ) => void;
   openDetails: () => void;
   mobileTab: MobileTraceTab;
   setMobileTab: (tab: MobileTraceTab) => void;
@@ -109,6 +113,21 @@ export function SelectionProvider({
   );
   const previousObservationId = useRef(currentObservationId ?? null);
   const pendingObservationId = useRef<string | null | undefined>(undefined);
+  const onCommentsSelection = useRef<(selectedNodeId: string | null) => void>(
+    () => {},
+  );
+  const registerCommentsSelection = useCallback(
+    (handler: (selectedNodeId: string | null) => void) => {
+      onCommentsSelection.current = handler;
+    },
+    [],
+  );
+  const notifyCommentsSelection = useCallback(
+    (id: string | null) => {
+      onCommentsSelection.current(id ?? defaultObservationId);
+    },
+    [defaultObservationId],
+  );
   const [tabParam, setTabParam] = useQueryParam("traceTab", StringParam);
   const [prefParam, setPrefParam] = useQueryParam("pref", StringParam);
   const [mobileTabParam, setMobileTabParam] = useQueryParam(
@@ -161,9 +180,15 @@ export function SelectionProvider({
       if (selectionLocked) return;
       pendingObservationId.current = id;
       setCurrentObservationId(id);
+      notifyCommentsSelection(id);
       openDetails();
     },
-    [selectionLocked, setCurrentObservationId, openDetails],
+    [
+      selectionLocked,
+      setCurrentObservationId,
+      notifyCommentsSelection,
+      openDetails,
+    ],
   );
   const setSelectedNodeId = useCallback(
     (id: string | null) => {
@@ -171,8 +196,9 @@ export function SelectionProvider({
       // Synthetic graph nodes intentionally change selection without opening details.
       pendingObservationId.current = id;
       setCurrentObservationId(id);
+      notifyCommentsSelection(id);
     },
-    [selectionLocked, setCurrentObservationId],
+    [selectionLocked, setCurrentObservationId, notifyCommentsSelection],
   );
 
   // History navigation bypasses selectNode. Watch only the explicit URL
@@ -184,6 +210,9 @@ export function SelectionProvider({
 
     if (!changed) return;
 
+    // Back/forward updates the URL without going through selectNode.
+    onCommentsSelection.current(observationId ?? defaultObservationId);
+
     // Query writes are batched; unrelated renders can happen before they land.
     // Consume the action's echo only once the URL selection actually changes.
     const pendingId = pendingObservationId.current;
@@ -192,7 +221,7 @@ export function SelectionProvider({
     if (observationId === null) return;
 
     openDetails();
-  }, [currentObservationId, isMobile, openDetails]);
+  }, [currentObservationId, defaultObservationId, isMobile, openDetails]);
 
   // Get localStorage default for view preference
   const { jsonViewPreference, setJsonViewPreference } = useViewPreferences();
@@ -285,6 +314,7 @@ export function SelectionProvider({
       selectionLocked,
       setSelectedNodeId,
       selectNode,
+      registerCommentsSelection,
       openDetails,
       mobileTab,
       setMobileTab,
@@ -313,6 +343,7 @@ export function SelectionProvider({
       selectionLocked,
       setSelectedNodeId,
       selectNode,
+      registerCommentsSelection,
       openDetails,
       mobileTab,
       setMobileTab,
