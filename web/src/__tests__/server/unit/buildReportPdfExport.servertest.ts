@@ -407,4 +407,22 @@ describe("buildReportPdfExport", () => {
     const { text } = extractPdfContent(artifact.bytes);
     expect(text).toContain("Chart unavailable (requires v4 events mode).");
   });
+
+  it("keeps SVG XML valid when chart titles contain Unicode comparison or arrow symbols", async () => {
+    const snapshot = makeRichSnapshot();
+    const chartBlock = snapshot.documents[0].blocks.find(
+      (block): block is Extract<ReportBlock, { schema: "chart@1" }> =>
+        typeof block === "object" &&
+        block !== null &&
+        "schema" in block &&
+        block.schema === "chart@1",
+    );
+    expect(chartBlock).toBeDefined();
+    chartBlock!.props.config.title = "Latency ≤ 500ms → SLA ↔ target";
+
+    const artifact = await buildReportPdfExport({ snapshot });
+    expect(artifact.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    const { text } = extractPdfContent(artifact.bytes);
+    expect(text).toContain("Latency <= 500ms -> SLA <-> target");
+  });
 });

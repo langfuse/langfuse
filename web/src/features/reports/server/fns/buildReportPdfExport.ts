@@ -141,12 +141,46 @@ const UNICODE_ASCII_FALLBACKS: Record<string, string> = {
   "\u2718": "[ ]",
 };
 
+function escapeXmlFragment(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 function sanitizePdfText(value: string): string {
   let out = "";
   for (const ch of value) {
     const mapped = UNICODE_ASCII_FALLBACKS[ch];
     if (mapped !== undefined) {
       out += mapped;
+      continue;
+    }
+    const code = ch.codePointAt(0);
+    if (code === undefined) continue;
+    if (
+      code === 0x09 ||
+      code === 0x0a ||
+      (code >= 0x20 && code <= 0x7e) ||
+      (code >= 0xa1 && code <= 0xff) ||
+      WIN_ANSI_EXTENDED.has(code)
+    ) {
+      out += ch;
+    } else if (code !== 0x0d) {
+      out += "?";
+    }
+  }
+  return out;
+}
+
+// Preserves existing XML markup while XML-escaping any ASCII fallbacks (such
+// as `<=`, `<-`, `->`) so already-escaped SVG text and attributes stay valid.
+function sanitizeSvgMarkupForPdf(svg: string): string {
+  let out = "";
+  for (const ch of svg) {
+    const mapped = UNICODE_ASCII_FALLBACKS[ch];
+    if (mapped !== undefined) {
+      out += escapeXmlFragment(mapped);
       continue;
     }
     const code = ch.codePointAt(0);
@@ -1247,27 +1281,40 @@ function renderChartBlock(
 
       ensureSpace(doc, drawHeight + 8);
       const startY = doc.y;
-      const normalizedSvg = normalizeSvgColorsForPdf(sanitizePdfText(svg));
+      const normalizedSvg = normalizeSvgColorsForPdf(
+        sanitizeSvgMarkupForPdf(svg),
+      );
 
+      let svgRendered = false;
       doc.save();
-      doc.translate(PAGE_MARGINS.left, startY);
-      doc.scale(scale);
-      SVGtoPDF(doc, normalizedSvg, 0, 0, {
-        width: svgWidth,
-        height: svgHeight,
-        assumePt: true,
-        fontCallback: (_family, bold, italic) => {
-          if (bold && italic) return "Helvetica-BoldOblique";
-          if (bold) return "Helvetica-Bold";
-          if (italic) return "Helvetica-Oblique";
-          return "Helvetica";
-        },
-      });
-      doc.restore();
+      try {
+        doc.translate(PAGE_MARGINS.left, startY);
+        doc.scale(scale);
+        SVGtoPDF(doc, normalizedSvg, 0, 0, {
+          width: svgWidth,
+          height: svgHeight,
+          assumePt: true,
+          fontCallback: (_family, bold, italic) => {
+            if (bold && italic) return "Helvetica-BoldOblique";
+            if (bold) return "Helvetica-Bold";
+            if (italic) return "Helvetica-Oblique";
+            return "Helvetica";
+          },
+        });
+        svgRendered = true;
+      } catch {
+        // Fall through to structured table/KPI fallback below so a single
+        // unrenderable chart never aborts exporting the rest of the report.
+      } finally {
+        doc.restore();
+        doc.x = PAGE_MARGINS.left;
+      }
 
-      doc.x = PAGE_MARGINS.left;
-      doc.y = startY + drawHeight + 12;
-      return;
+      if (svgRendered) {
+        doc.y = startY + drawHeight + 12;
+        return;
+      }
+      doc.y = startY;
     }
   }
 
