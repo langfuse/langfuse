@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { EvalTargetObject } from "@langfuse/shared";
 
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { EvaluatorTestPanel } from "@/src/features/evals/v2/components/EvaluatorTestPanel/EvaluatorTestPanel";
 import { TestSectionContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestSectionContainer/TestSectionContainer";
@@ -28,6 +29,7 @@ export function EvaluatorTestPanelContainer({
   onRunTest: () => void;
 }) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const targetObject = useEvaluatorSetupStore((state) => state.targetObject);
 
   if (!traceEvalsAvailable) {
@@ -49,7 +51,10 @@ export function EvaluatorTestPanelContainer({
   const sampleSelectors = {
     [EvalTargetObject.EVENT]: sampleSelector,
     [EvalTargetObject.TRACE_TRANSCRIPT]: traceSampleSelector,
-    [EvalTargetObject.SESSION_TRANSCRIPT]: sessionSampleSelector,
+    // Session evals can turn off while Sessions is selected, e.g. by leaving Internal view.
+    [EvalTargetObject.SESSION_TRANSCRIPT]: sessionEvalsAvailable
+      ? sessionSampleSelector
+      : null,
   };
 
   return (
