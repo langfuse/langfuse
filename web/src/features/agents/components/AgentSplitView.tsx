@@ -72,14 +72,16 @@ export function AgentSplitView({
   discovery,
   range,
   changePeriod,
-  headerSlot,
+  sortSlot,
+  searchSlot,
 }: {
   projectId: string;
   discovery: AgentDiscovery;
   range: AbsoluteTimeRange;
   changePeriod?: () => void;
-  /** The spot in the page's title row that holds the search and the table's sort. */
-  headerSlot: HTMLElement | null;
+  /** The spots in the page's title row that hold the table's sort and the search. */
+  sortSlot: HTMLElement | null;
+  searchSlot: HTMLElement | null;
 }) {
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -272,14 +274,10 @@ export function AgentSplitView({
 
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
-      {headerSlot &&
-        createPortal(
-          <>
-            {view === "table" && <AgentSortMenu measure={measure} />}
-            <div className="w-64">{searchInput}</div>
-          </>,
-          headerSlot,
-        )}
+      {sortSlot &&
+        view === "table" &&
+        createPortal(<AgentSortMenu measure={measure} />, sortSlot)}
+      {searchSlot && createPortal(searchInput, searchSlot)}
       {discovery.failed > 0 && (
         <div
           role="status"

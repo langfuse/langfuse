@@ -98,7 +98,8 @@ function AgentsWorkspace({
     persistAsDefault: false,
   });
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  const [sortSlot, setSortSlot] = useState<HTMLElement | null>(null);
+  const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
   // The card gallery stays reachable for comparison while the list layout is reviewed.
   const query = useRouter().query;
   const cards = query.layout === "cards" && name === undefined;
@@ -157,9 +158,12 @@ function AgentsWorkspace({
         hideTitleRow: name !== undefined,
         breadcrumb,
         titleBadges: <FeatureReleaseStatus status="internal" />,
-        actionButtonsLeft: showSwitcher ? <AgentViewToggle /> : undefined,
         actionButtonsRight: all ? (
-          <div ref={setHeaderSlot} className="flex items-center gap-2" />
+          <div className="flex items-center gap-2">
+            <div ref={setSortSlot} className="empty:hidden" />
+            {showSwitcher && <AgentViewToggle />}
+            <div ref={setSearchSlot} className="w-68 empty:hidden" />
+          </div>
         ) : undefined,
       }}
     >
@@ -179,7 +183,8 @@ function AgentsWorkspace({
         scope={scope}
         range={range}
         discovery={discovery}
-        headerSlot={headerSlot}
+        sortSlot={sortSlot}
+        searchSlot={searchSlot}
         changePeriod={
           canExpandPeriod
             ? () => changeTimeRange({ range: "last30Days" })
@@ -198,7 +203,8 @@ function AgentPeriod({
   scope,
   range,
   discovery,
-  headerSlot,
+  sortSlot,
+  searchSlot,
   changePeriod,
   onDateRangeChange,
 }: {
@@ -209,7 +215,8 @@ function AgentPeriod({
   range: AbsoluteTimeRange | null;
   /** The list's names, read by the page so its header can follow them. */
   discovery: AgentDiscovery;
-  headerSlot: HTMLElement | null;
+  sortSlot: HTMLElement | null;
+  searchSlot: HTMLElement | null;
   changePeriod?: () => void;
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
 }) {
@@ -231,7 +238,8 @@ function AgentPeriod({
       discovery={discovery}
       range={range}
       changePeriod={changePeriod}
-      headerSlot={headerSlot}
+      sortSlot={sortSlot}
+      searchSlot={searchSlot}
     />
   );
   return (
