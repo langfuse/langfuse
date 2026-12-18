@@ -245,6 +245,12 @@ const nextConfig = {
         destination: "/api/oauth/.well-known/openid-configuration",
       },
       {
+        // OIDC clients (e.g. Claude's gateway sign-in) discover at the issuer's
+        // OpenID Connect path, which oidc-provider serves under /api/oauth.
+        source: "/.well-known/openid-configuration",
+        destination: "/api/oauth/.well-known/openid-configuration",
+      },
+      {
         source: "/.well-known/oauth-protected-resource",
         destination: "/api/well-known/oauth-protected-resource",
         // The authorization server metadata, at the RFC 8414 path and at the
