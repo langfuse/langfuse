@@ -8,7 +8,12 @@ import {
   type AuditLogActor as StagedAuditLogActor,
   type AuditRequestContext,
 } from "@langfuse/shared";
-import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
+import {
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+  type ResourceId,
+} from "@langfuse/shared/rbac";
 import { type Session } from "next-auth";
 import {
   deriveAuditLogEventId,
@@ -245,16 +250,30 @@ function hasSupportAccess(
   return organizations.some((org) => org.orgId === orgId && org.supportAccess);
 }
 
-/** roleIdsFor lists the roles ctx holds on orgId, then on projectId when there is one */
+/** roleIdsFor lists, per policy set of ctx, the roles that govern orgId or projectId */
 function roleIdsFor(
-  ctx: AuthorizationContext,
+  { policies }: AuthorizationContext,
   orgId: string,
   projectId: string | undefined,
 ): RoleIds {
   const tenant = OrganizationId(orgId);
-  const orgRoleIds = rolesFor(ctx, tenant, tenant);
-  if (!projectId) return [orgRoleIds];
-  return [orgRoleIds, rolesFor(ctx, tenant, ProjectId(projectId))];
+  const resources = scopeResources(tenant, projectId);
+  return policies.map((set) => [
+    ...new Set(
+      resources.flatMap((resource) =>
+        rolesFor({ policies: [set] }, tenant, resource),
+      ),
+    ),
+  ]);
+}
+
+/** scopeResources is the org, and the project when there is one, a change is scoped to */
+function scopeResources(
+  tenant: OrganizationId,
+  projectId: string | undefined,
+): ResourceId[] {
+  if (!projectId) return [tenant];
+  return [tenant, ProjectId(projectId)];
 }
 
 /** writeAuditLog persists and stages one audit record as the actor the log names */
@@ -459,17 +478,21 @@ function userAccess(
   actor: Extract<AuditLogActor, { userId: string }>,
 ): UserAccess {
   if ("kind" in actor) {
-    const [orgRoleIds, projectRoleIds = []] = actor.roleIds;
-    return {
-      orgRole: joinRoles(orgRoleIds),
-      projectRole: joinRoles(projectRoleIds),
-      supportAccess: actor.supportAccess,
-    };
+    const roles = formatRoleIds(actor.roleIds);
+    if (actor.projectId) {
+      return { projectRole: roles, supportAccess: actor.supportAccess };
+    }
+    return { orgRole: roles, supportAccess: actor.supportAccess };
   }
   return {
     orgRole: actor.orgRole && SystemRoleId(actor.orgRole),
     projectRole: actor.projectRole && SystemRoleId(actor.projectRole),
   };
+}
+
+/** formatRoleIds joins each policy set's roles with "," and the sets with "|" */
+function formatRoleIds(roleIds: RoleIds): string | undefined {
+  return roleIds.map((set) => [...set].sort().join(",")).join("|") || undefined;
 }
 
 /** joinRoles records role ids as one sorted, comma-separated value, or none. */
@@ -618,8 +641,8 @@ type PrincipalActor = { orgId: string; projectId?: string } & (
   | { kind: "admin"; apiKeyId: string }
 );
 
-/** RoleIds are the roles an actor holds on the org, then on the project when there is one */
-type RoleIds = [org: Policy["roleId"][], project?: Policy["roleId"][]];
+/** RoleIds are an actor's roles on a change's org and project, one list per policy set */
+type RoleIds = Policy["roleId"][][];
 
 /** UserAccess is the roles a user holds on an org and project, and whether they act through a support access grant. */
 type UserAccess = {

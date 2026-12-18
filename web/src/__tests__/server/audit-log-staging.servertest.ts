@@ -586,14 +586,14 @@ describe("audit log staging", () => {
       expect(record).toMatchObject({
         type: "USER",
         userId: "support-user-2",
-        userOrgRole: "system/VIEWER",
-        userProjectRole: "system/MEMBER",
+        userOrgRole: null,
+        userProjectRole: "system/MEMBER,system/VIEWER",
       });
       expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
         actor_type: "USER",
         user_id: "support-user-2",
-        user_org_role: "system/VIEWER",
-        user_project_role: "system/MEMBER",
+        user_org_role: "",
+        user_project_role: "system/MEMBER,system/VIEWER",
         support_access: true,
       });
     });
