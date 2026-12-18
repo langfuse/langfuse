@@ -171,20 +171,9 @@
 }
 
 .groupHeading {
-  position: relative;
   block-size: 1.75rem;
   padding-block-start: 0.75rem;
   overflow: hidden;
-}
-
-.groupHeading::before {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline: 0.5rem;
-  border-block-start: 1px solid hsl(var(--border));
-  content: "";
-  opacity: calc(1 - var(--sidebar-label-opacity, 1));
-  transition: opacity var(--sidebar-label-duration, 0ms) ease;
 }
 
 .groupCaption {

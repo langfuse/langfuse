@@ -101,7 +101,7 @@ export const PlaygroundToolsPopover = ({
     <Command className="flex flex-col">
       <CommandInput
         placeholder="Search tools..."
-        className="h-8 border-none py-1 pr-1 pl-6 focus:ring-0 focus:ring-offset-0"
+        className="h-7 border-none py-1 pr-1 pl-6 focus:ring-0 focus:ring-offset-0"
       />
       <CommandList className="max-h-[300px] overflow-y-auto">
         <CommandEmpty>No tools found.</CommandEmpty>

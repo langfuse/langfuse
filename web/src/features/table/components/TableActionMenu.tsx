@@ -97,7 +97,7 @@ export function TableActionMenu({
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8"
+            className="h-7 w-7"
             onClick={onClearSelection}
           >
             <X size="base" color="default" />
@@ -110,7 +110,7 @@ export function TableActionMenu({
                   key={action.id}
                   variant="outline"
                   size="sm"
-                  className="h-8"
+                  className="h-7"
                   title={action.label}
                   disabled={action.disabled}
                   onClick={() => handleActionSelect(action)}

@@ -76,7 +76,10 @@ function NavigationEntry({
   );
 }
 
-/** `ml-3.75` is half the parent row's 30px icon lane, so the guide line runs under the parent icon. */
+/**
+ * `left-3.75` is half the 30px icon lane, so the guide line runs under the parent icon.
+ * The clipping wrapper is 2px larger than the list so the rows' focus ring fits inside it.
+ */
 function NavigationSubLinks({
   links,
   isCollapsed,
@@ -92,8 +95,14 @@ function NavigationSubLinks({
       data-sidebar-expanded-only=""
       inert={isCollapsed}
     >
-      <div className={cn(motion.sectionContent, motion.label)}>
-        <ul className="ph-no-capture border-sidebar-border mt-0.5 ml-3.75 flex flex-col gap-0.5 border-l pl-1 [--sidebar-nav-leading-width:0.625rem]">
+      <div
+        className={cn(
+          motion.sectionContent,
+          motion.label,
+          "-mx-0.5 -mb-0.5 px-0.5 pb-0.5",
+        )}
+      >
+        <ul className="ph-no-capture before:border-sidebar-border relative mt-0.5 flex flex-col gap-0.5 before:pointer-events-none before:absolute before:inset-y-0 before:left-3.75 before:border-l before:mask-y-from-85%">
           {links.map((link) => (
             <li key={link.url}>
               <SidebarNavItem

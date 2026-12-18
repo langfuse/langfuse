@@ -49,6 +49,7 @@ export const CreateExperimentsForm = ({
   promptDefault,
   handleExperimentSettled,
   handleExperimentSuccess,
+  onRemoteExperimentSuccess,
   showSDKRunInfoPage = false,
 }: {
   projectId: string;
@@ -70,6 +71,7 @@ export const CreateExperimentsForm = ({
     runId: string;
     runName: string;
   }) => Promise<void>;
+  onRemoteExperimentSuccess?: () => void;
   showSDKRunInfoPage?: boolean;
 }) => {
   const capture = usePostHogClientCapture();
@@ -96,8 +98,8 @@ export const CreateExperimentsForm = ({
     { id: string; name?: string } | undefined
   >(fixedDatasetId ? { id: fixedDatasetId } : undefined);
   const datasetId = fixedDatasetId ?? remoteExperimentDataset?.id;
-  const remoteExperimentDatasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId },
+  const remoteExperimentDatasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId, recentFirst: false },
     {
       enabled:
         showSDKRunInfoPage && !fixedDatasetId && hasExperimentWriteAccess,
@@ -419,6 +421,7 @@ export const CreateExperimentsForm = ({
         datasetId={datasetId}
         remoteExperimentConfig={existingRemoteExperiment.data}
         setShowTriggerModal={setShowRemoteExperimentTriggerModal}
+        onSuccess={onRemoteExperimentSuccess}
       />
     );
   }

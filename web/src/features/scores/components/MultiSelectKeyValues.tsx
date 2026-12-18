@@ -163,7 +163,7 @@ export function MultiSelectKeyValues<
         <Button
           variant="outline"
           className={cn(
-            "placeholder:text-muted-foreground flex h-8 w-full items-center justify-between rounded-md px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+            "placeholder:text-muted-foreground flex h-7 w-full items-center justify-between rounded-md px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50",
             className,
           )}
         >

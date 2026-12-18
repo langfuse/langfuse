@@ -33,7 +33,7 @@ export function OverviewSelectionBar({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-8 w-8"
+            className="h-7 w-7"
             aria-label="Clear selection"
             onClick={onClear}
           >

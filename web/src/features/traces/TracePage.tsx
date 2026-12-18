@@ -237,6 +237,7 @@ export function TracePage({
               context={traceContext}
               truncatedAtObservations={trace.truncatedAtObservations}
               isPlaceholderData={trace.isPlaceholderData}
+              rootIOStatus={trace.rootIOStatus}
               header={{
                 variant: "page",
                 headerProps: {

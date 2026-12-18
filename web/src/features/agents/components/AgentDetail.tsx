@@ -7,13 +7,14 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 import { useSidebarFilterStateCore } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { getObservationEventsFilterConfig } from "@/src/features/events/config/filter-config";
-import { eventsSearchRegistry } from "@/src/features/events/config/eventsSearchRegistry";
 import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFilterOptions";
 import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
 import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 import { lockedQuery } from "@/src/features/search-bar/lib/fns/lockedQuery";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
+import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
+import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { AgentDetailSplit } from "./AgentDetailSplit";
 import {
   AGENT_TRACE_ID_FILTER,
@@ -25,21 +26,17 @@ import { agentRowsHref } from "../lib/agentLinks";
 import {
   projectAgentSearchFilters,
   splitAgentSearchFilters,
-  withAgentSearchField,
 } from "../lib/agentSearch";
+import {
+  AGENT_SCOPE_REGISTRY,
+  AGENT_SEARCH_REGISTRY,
+} from "../lib/agentSearchRegistry";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
 } from "../lib/agentNavigation";
 
 const FILTER_CONFIG = getObservationEventsFilterConfig(["topics"]);
-const SEARCH_REGISTRY = {
-  ...eventsSearchRegistry(["topics"]),
-  aiFilterPrompt: false,
-  searchPlaceholder: "Search",
-};
-/** Knows the scope fields, so the scope can be drawn; the editable query cannot type them. */
-const SCOPE_REGISTRY = withAgentSearchField(SEARCH_REGISTRY);
 const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
 const PAGE_SIZE = 20;
 type Rows = "runs" | "observations";
@@ -67,13 +64,11 @@ export function AgentDetail({
     ...AGENT_NAVIGATION_PARAMS,
     cardPick: StringParam,
   });
-  const rows = tab === "observations" ? "observations" : "runs";
   // Kept in the address only, so filters set on the Tracing table never follow the user back here.
   const core = useSidebarFilterStateCore(FILTER_CONFIG, {
     stateLocation: "url",
   });
   const search = useFullTextSearch();
-  const scope = scopeOf(rows, name);
   const filters = useMemo(
     () => splitAgentSearchFilters(core.filterState, false).filters,
     [core.filterState],
@@ -82,6 +77,39 @@ export function AgentDetail({
     () => agentDashboardFilters(filters, cardPick),
     [filters, cardPick],
   );
+  const context = {
+    projectId,
+    name,
+    range,
+    filters: dashboardFilters,
+    searchQuery: search.searchQuery,
+    searchType: search.searchType,
+    unsupported:
+      Boolean(search.searchQuery?.trim()) ||
+      dashboardFilters.some(
+        (filter) => chartConditionExclusionReason(filter) !== null,
+      ),
+  };
+  const summary = useAgentRunSummary(context);
+  // Only a filtered deep link without an explicit tab needs a separate period count.
+  const needsPeriodCount =
+    !tab &&
+    (dashboardFilters.length > 0 || Boolean(search.searchQuery?.trim()));
+  const period = useAgentRunSummary({
+    projectId,
+    name,
+    range,
+    enabled: needsPeriodCount,
+    queryId: "agents:summary:period:" + projectId + ":" + name,
+  });
+  const initialRows = needsPeriodCount ? period : summary;
+  // Child widgets register first. Let the count that selects the tab claim a slot before them.
+  const deferWidgets = !tab && initialRows.isPending && !initialRows.isFetching;
+  const rows =
+    tab === "observations" || (!tab && initialRows.data?.total === 0)
+      ? "observations"
+      : "runs";
+  const scope = scopeOf(rows, name);
   const listFilters = useMemo(
     () => [...filters, ...(rows === "runs" ? AGENT_TRACE_ID_FILTER : [])],
     [filters, rows],
@@ -103,12 +131,12 @@ export function AgentDetail({
     () =>
       lockedQuery(
         projectAgentSearchFilters([], name, rows === "runs"),
-        SCOPE_REGISTRY,
+        AGENT_SCOPE_REGISTRY,
       ),
     [name, rows],
   );
   // A changed list starts at its first page with no row open.
-  const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
+  const restart = () => setNavigation({ ...CLEAR_AGENT_SELECTION, tab: rows });
   // A model or tool picked in the agent's card is an ordinary filter on the rows.
   const togglePick = (kind: "model" | "tool", value: string) => {
     const next = agentDrilldownFilters(filters, kind, value);
@@ -122,19 +150,8 @@ export function AgentDetail({
   };
   return (
     <AgentDetailSplit
-      context={{
-        projectId,
-        name,
-        range,
-        filters: dashboardFilters,
-        searchQuery: search.searchQuery,
-        searchType: search.searchType,
-        unsupported:
-          Boolean(search.searchQuery?.trim()) ||
-          dashboardFilters.some(
-            (filter) => chartConditionExclusionReason(filter) !== null,
-          ),
-      }}
+      context={{ ...context, deferWidgets }}
+      summary={summary}
       mark={mark}
       picked={agentDrilldownPick(filters)}
       onPick={togglePick}
@@ -161,7 +178,7 @@ export function AgentDetail({
           <TableSearchBar
             projectId={projectId}
             tableName="observations-events"
-            registry={SEARCH_REGISTRY}
+            registry={AGENT_SEARCH_REGISTRY}
             filterState={shownFilters}
             setFilterState={(next) => {
               const ordinary = splitAgentSearchFilters(next, false).filters;
@@ -172,6 +189,7 @@ export function AgentDetail({
                   agentDrilldownPick(filters)[cardPick];
               setNavigation({
                 ...CLEAR_AGENT_SELECTION,
+                tab: rows,
                 cardPick: retain ? cardPick : undefined,
               });
             }}
@@ -205,20 +223,28 @@ export function AgentDetail({
         />
       </div>
       <div className="grid flex-1 grid-cols-1">
-        <ObservationsEventsTable
-          key={rows}
-          projectId={projectId}
-          agentScope={scope}
-          externalFilterState={listFilters}
-          omittedFilter={AGENT_OMITTED_FILTERS}
-          externalDateRange={range}
-          onDateRangeChange={onDateRangeChange}
-          defaultPageSize={PAGE_SIZE}
-          showSearchBar={false}
-          showToolbar={false}
-          showFilterSidebar={false}
-          showAllEnvironments
-        />
+        {!tab && initialRows.isPending ? (
+          <SkeletonGroup className="flex flex-col gap-2 pt-1">
+            {Array.from({ length: 8 }, (_, index) => (
+              <div key={index} className="bg-skeleton h-6 rounded" />
+            ))}
+          </SkeletonGroup>
+        ) : (
+          <ObservationsEventsTable
+            key={rows}
+            projectId={projectId}
+            agentScope={scope}
+            externalFilterState={listFilters}
+            omittedFilter={AGENT_OMITTED_FILTERS}
+            externalDateRange={range}
+            onDateRangeChange={onDateRangeChange}
+            defaultPageSize={PAGE_SIZE}
+            showSearchBar={false}
+            showToolbar={false}
+            showFilterSidebar={false}
+            showAllEnvironments
+          />
+        )}
       </div>
     </AgentDetailSplit>
   );

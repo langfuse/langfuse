@@ -692,8 +692,27 @@ function serializeChartBlock(
   ].join("\n\n");
 }
 
+function serializeCtaBlock(
+  block: Extract<ReportBlock, { schema: "cta@1" }>,
+): string {
+  const eyebrow =
+    block.props.action.kind === "halo"
+      ? "Continue in Halo"
+      : "Continue in coding agent";
+  const lines = [
+    `> **${escapeMarkdownSingleLine(eyebrow)}: ${escapeMarkdownSingleLine(block.props.title)}**`,
+  ];
+  if (block.props.description) {
+    lines.push(`> ${escapeMarkdownSingleLine(block.props.description)}`);
+  }
+  return lines.join("\n");
+}
+
 function serializeParsedBlock(
-  block: Extract<ReportBlock, { schema: "text@1" | "table@1" | "chart@1" }>,
+  block: Extract<
+    ReportBlock,
+    { schema: "text@1" | "table@1" | "chart@1" | "cta@1" }
+  >,
   context: BlockSerializationContext,
 ): string {
   if (block.schema === "text@1")
@@ -702,6 +721,7 @@ function serializeParsedBlock(
     return serializeTableBlock(block, context.resolvedBlocks);
   }
   if (block.schema === "chart@1") return serializeChartBlock(block, context);
+  if (block.schema === "cta@1") return serializeCtaBlock(block);
   return assertUnreachable(block);
 }
 
@@ -720,7 +740,11 @@ function serializeUnknownBlock(
   }
 
   const parsed = StoredReportBlockSchema.safeParse(value);
-  if (!parsed.success || parsed.data.schema === "row@1") {
+  if (
+    !parsed.success ||
+    parsed.data.schema === "row@1" ||
+    (depth > 0 && parsed.data.schema === "cta@1")
+  ) {
     return [UNSUPPORTED_BLOCK_FALLBACK];
   }
 

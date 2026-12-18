@@ -201,7 +201,7 @@ export function DatasetVersionHistoryPanel({
                 {...getTriggerProps()}
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
               >
                 <MoreVertical size="base" color="default" />
                 <span className="sr-only">Version actions</span>

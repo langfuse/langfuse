@@ -25,7 +25,10 @@ export function useGatewayLaunchTarget(
 ): GatewayLaunchTarget | null {
   const statuses = api.useQueries((t) =>
     candidates.map((candidate) =>
-      t.aiGateway.getSetupStatus({ orgId: candidate.organizationId }),
+      t.aiGateway.getSetupStatus(
+        { orgId: candidate.organizationId },
+        { meta: { silentAllErrors: true } },
+      ),
     ),
   );
   // Members only see their own keys, so one row answers "has a key".

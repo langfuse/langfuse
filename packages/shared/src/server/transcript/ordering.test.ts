@@ -44,4 +44,34 @@ describe("orderObservations", () => {
       ["orphan", 2],
     ]);
   });
+
+  it("keeps rows that share ids across traces under their own trace's parents", () => {
+    const inTrace = (traceId: string, row: Observation) => ({
+      ...row,
+      traceId,
+    });
+    // "span" exists only in the first trace, so the second trace's tool is a root.
+    const ordered = orderObservations([
+      inTrace("t2", observation("gen", 11, "root")),
+      inTrace("t1", observation("gen", 2, "span")),
+      inTrace("t2", observation("tool", 12, "span")),
+      inTrace("t1", observation("span", 1, "root")),
+      inTrace("t2", observation("root", 10)),
+      inTrace("t1", observation("root", 0)),
+    ]);
+    expect(
+      ordered.map(({ traceId, id, nestingLevel }) => [
+        traceId,
+        id,
+        nestingLevel,
+      ]),
+    ).toEqual([
+      ["t1", "root", 0],
+      ["t1", "span", 1],
+      ["t1", "gen", 2],
+      ["t2", "root", 0],
+      ["t2", "gen", 1],
+      ["t2", "tool", 0],
+    ]);
+  });
 });

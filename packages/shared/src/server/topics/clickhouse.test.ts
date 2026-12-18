@@ -62,7 +62,7 @@ beforeEach(() => {
 describe("Topics execution estimates", () => {
   it("rejects an oversized coverage set instead of returning partial preview counts", async () => {
     mocks.query.mockImplementation(async ({ tags }) => {
-      if (tags.route === "topics-summary-counts") {
+      if (tags.route === "topics-summary-estimate") {
         throw Object.assign(new Error("Set size limit exceeded"), {
           type: "SET_SIZE_LIMIT_EXCEEDED",
         });

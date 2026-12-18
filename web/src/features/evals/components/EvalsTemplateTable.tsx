@@ -621,11 +621,6 @@ function EvalsTemplateTableContent({
             onFormSuccess={() => {
               setEditTemplateId(null);
               utils.evals.templateNames.invalidate();
-              showSuccessToast({
-                operation: "evaluator.update",
-                title: "Evaluator updated successfully",
-                description: "You can now use this evaluator.",
-              });
             }}
           />
         </DialogContent>
