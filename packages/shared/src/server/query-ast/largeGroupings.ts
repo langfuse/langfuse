@@ -22,7 +22,8 @@
  * A key resolves as ClickHouse resolves it, first match wins:
  * 1. a lambda parameter;
  * 2. a select-list or ARRAY JOIN alias of its select;
- * 3. a column of one of the select's relations;
+ * 3. a column of the select's relations, checked in each relation that has
+ *    it;
  * 4. steps 2 and 3 in each enclosing select, innermost first.
  *
  * A relation column resolves further:
@@ -30,8 +31,8 @@
  *   position, in every branch;
  * - through a `*` or `t.*`: the column of the one relation it expands to.
  *
- * A name that resolves to nothing, or to two relations, throws
- * `QueryCompileError`.
+ * A name that resolves to nothing, or a `*` column two relations have,
+ * throws `QueryCompileError`.
  *
  * Whether a resolved key carries a large value fails closed: every node
  * carries what its children carry, except comparisons, AND/OR/NOT and the
@@ -550,7 +551,8 @@ function isTableColumn(node: OperationNode, resolution: Resolution): boolean {
  * Resolves an unqualified `name`, per select from the innermost out: a lambda
  * parameter (carries nothing; its array argument is checked where it is
  * passed), a select-list or ARRAY JOIN alias not already being resolved, then
- * the one relation that has a column `name`. Two relations with it throw.
+ * the relations that have a column `name`: it carries what any of them
+ * carries.
  */
 function resolveUnqualified(
   name: string,
@@ -575,12 +577,11 @@ function resolveUnqualified(
     const owners = selectRelations(scope.select).filter((relation) =>
       relationHasColumn(relation, name, scope),
     );
-    if (owners.length > 1) {
-      throw new QueryCompileError(
-        `Column "${name}" is unqualified, and ${owners.map(relationName).join(" and ")} both have it; the large-grouping check cannot tell which one it reads. Qualify it with its relation's alias, e.g. "<alias>.${name}".`,
-      );
+    for (const owner of owners) {
+      const read = relationColumn(owner, name, inScope);
+      if (read) return read;
     }
-    if (owners.length === 1) return relationColumn(owners[0], name, inScope);
+    if (owners.length > 0) return undefined;
   }
   throw unresolved(name);
 }
