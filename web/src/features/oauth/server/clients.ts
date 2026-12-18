@@ -1,0 +1,62 @@
+import { type OAuthClient } from "@langfuse/shared/src/db";
+import { type ClientMetadata } from "oidc-provider";
+
+import { GATEWAY_SCOPE } from "../scopes";
+
+/** ALLOWED_SCOPES_METADATA is the client metadata listing the scopes a client may be granted. */
+export const ALLOWED_SCOPES_METADATA = "langfuse_allowed_scopes";
+
+type BuiltInClient = Pick<
+  OAuthClient,
+  "clientId" | "name" | "redirectUris" | "allowedScopes"
+>;
+
+/**
+ * BUILT_IN_CLIENTS are Langfuse's own applications, defined here rather than
+ * registered, so every instance knows them. Their oauth_clients row only
+ * anchors grants; the provider reads their metadata from this list.
+ */
+const BUILT_IN_CLIENTS: readonly BuiltInClient[] = [
+  {
+    // Credential helpers that sign in to the AI gateway as the user.
+    clientId: "langfuse-ai-gateway",
+    name: "Langfuse AI gateway",
+    // Native loopback callbacks match on any port (RFC 8252 §7.3).
+    redirectUris: ["http://127.0.0.1/callback"],
+    allowedScopes: [GATEWAY_SCOPE],
+  },
+];
+
+export function findBuiltInClient(clientId: string): BuiltInClient | undefined {
+  return BUILT_IN_CLIENTS.find((client) => client.clientId === clientId);
+}
+
+/**
+ * findClientMetadata loads a built-in client as a public native PKCE client.
+ * Other clients are known by their metadata document, which the provider
+ * always reads itself.
+ */
+export function findClientMetadata(
+  clientId: string,
+): ClientMetadata | undefined {
+  const client = findBuiltInClient(clientId);
+  if (!client) return undefined;
+  return {
+    client_id: client.clientId,
+    client_name: client.name,
+    redirect_uris: client.redirectUris,
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    application_type: "native",
+    token_endpoint_auth_method: "none",
+    [ALLOWED_SCOPES_METADATA]: client.allowedScopes,
+  };
+}
+
+/** clientDisplayName is a client's name as it can be shown: without control or formatting characters, which can make it read as another name, and bounded. */
+export function clientDisplayName(name: string): string {
+  return name
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .trim()
+    .slice(0, 120);
+}

@@ -352,7 +352,7 @@ function boundResourceFor(
 }
 
 /** toPrincipalOrganization maps an org row to its PrincipalOrganization */
-function toPrincipalOrganization(
+export function toPrincipalOrganization(
   org: OrganizationWithProjects,
 ): PrincipalOrganization {
   const cloudConfig = getCloudConfig(org);

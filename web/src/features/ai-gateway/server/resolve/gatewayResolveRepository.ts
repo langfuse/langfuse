@@ -1,9 +1,94 @@
-import type { GatewayProvider, PrismaClient } from "@langfuse/shared/src/db";
+import type {
+  GatewayProvider,
+  Prisma,
+  PrismaClient,
+} from "@langfuse/shared/src/db";
 import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 
+import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
+import {
+  getGatewayResource,
+  OAUTH_GRANT_KEY_PREFIX,
+} from "@/src/features/oauth/server/config";
 import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
+
+const userSelect = {
+  name: true,
+  email: true,
+  createdAt: true,
+  // Across the user's organizations; the caller keeps the key's.
+  gatewaySpendLimits: {
+    orderBy: { interval: "asc" },
+    select: {
+      id: true,
+      organizationId: true,
+      scope: true,
+      interval: true,
+      limitUsd: true,
+      alertThresholds: true,
+      countingStartedAt: true,
+    },
+  },
+} satisfies Prisma.UserSelect;
+
+/** organizationSelect reads what a resolve needs from the caller's organization, whichever credential identified it. */
+const organizationSelect = (providers: GatewayProvider[]) =>
+  ({
+    cloudConfig: true,
+    // The defaults apply to the key or its user when they have no limit
+    // of their own; the organization's limit applies to every key. The
+    // null subjects match the partial index of these, so this reads at
+    // most three rows however many limits the org has.
+    gatewaySpendLimits: {
+      where: {
+        scope: {
+          in: [
+            ...Object.values(GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES),
+            GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,
+          ],
+        },
+        apiKeyId: null,
+        userId: null,
+        groupId: null,
+      },
+      select: {
+        id: true,
+        scope: true,
+        interval: true,
+        limitUsd: true,
+        alertThresholds: true,
+        countingStartedAt: true,
+      },
+    },
+    gatewayConfig: {
+      select: {
+        defaultIngestionProjectId: true,
+        ingestionMode: true,
+        defaultIngestionProject: {
+          select: { id: true, orgId: true, deletedAt: true },
+        },
+      },
+    },
+    gatewayAiConnections: {
+      where: {
+        provider: { in: providers },
+        status: "ENABLED",
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        provider: true,
+        encryptedCredential: true,
+        externalId: true,
+        config: true,
+        baseURL: true,
+        extraHeaders: true,
+      },
+    },
+  }) satisfies Prisma.OrganizationSelect;
 
 export class GatewayResolveRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -29,26 +114,7 @@ export class GatewayResolveRepository {
         expiresAt: true,
         note: true,
         createdAt: true,
-        user: {
-          select: {
-            name: true,
-            email: true,
-            createdAt: true,
-            // Across the user's organizations; the caller keeps the key's.
-            gatewaySpendLimits: {
-              orderBy: { interval: "asc" },
-              select: {
-                id: true,
-                organizationId: true,
-                scope: true,
-                interval: true,
-                limitUsd: true,
-                alertThresholds: true,
-                countingStartedAt: true,
-              },
-            },
-          },
-        },
+        user: { select: userSelect },
         gatewayAssociation: { select: { metadata: true, allowedModels: true } },
         gatewaySpendLimits: {
           orderBy: { interval: "asc" },
@@ -61,64 +127,72 @@ export class GatewayResolveRepository {
             countingStartedAt: true,
           },
         },
-        organization: {
+        organization: { select: organizationSelect(params.providers) },
+      },
+    });
+  }
+
+  /**
+   * resolveOAuthContext finds the OAuth access token with this hash and
+   * returns it in the shape of a user's organization key, or null unless the
+   * token and its grant are live and it was issued for the gateway with the
+   * gateway scope. The id stands in for an API key id: it is stable for the
+   * grant, so rate limits follow the connection rather than each token.
+   */
+  async resolveOAuthContext(params: {
+    fastHashedSecretKey: string;
+    providers: GatewayProvider[];
+  }) {
+    const now = new Date();
+    const token = await this.prisma.oAuthToken.findFirst({
+      where: {
+        id: params.fastHashedSecretKey,
+        type: "ACCESS",
+        resource: getGatewayResource(),
+        scopes: { has: GATEWAY_SCOPE },
+        expiresAt: { gt: now },
+        grant: { expiresAt: { gt: now } },
+      },
+      select: {
+        expiresAt: true,
+        grant: {
           select: {
-            cloudConfig: true,
-            // The defaults apply to the key or its user when they have no limit
-            // of their own; the organization's limit applies to every key. The
-            // null subjects match the partial index of these, so this reads at
-            // most three rows however many limits the org has.
-            gatewaySpendLimits: {
-              where: {
-                scope: {
-                  in: [
-                    ...Object.values(GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES),
-                    GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,
-                  ],
-                },
-                apiKeyId: null,
-                userId: null,
-                groupId: null,
-              },
+            id: true,
+            createdAt: true,
+            client: { select: { name: true } },
+            organizationMembership: {
               select: {
-                id: true,
-                scope: true,
-                interval: true,
-                limitUsd: true,
-                alertThresholds: true,
-                countingStartedAt: true,
-              },
-            },
-            gatewayConfig: {
-              select: {
-                defaultIngestionProjectId: true,
-                ingestionMode: true,
-                defaultIngestionProject: {
-                  select: { id: true, orgId: true, deletedAt: true },
-                },
-              },
-            },
-            gatewayAiConnections: {
-              where: {
-                provider: { in: params.providers },
-                status: "ENABLED",
-              },
-              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-              select: {
-                id: true,
-                name: true,
-                provider: true,
-                encryptedCredential: true,
-                externalId: true,
-                config: true,
-                baseURL: true,
-                extraHeaders: true,
+                orgId: true,
+                userId: true,
+                user: { select: userSelect },
+                organization: { select: organizationSelect(params.providers) },
               },
             },
           },
         },
       },
     });
+    if (!token) return null;
+    const { grant } = token;
+    const { orgId, userId, user, organization } = grant.organizationMembership;
+    return {
+      id: `${OAUTH_GRANT_KEY_PREFIX}${grant.id}`,
+      orgId,
+      userId,
+      expiresAt: token.expiresAt,
+      note: `${grant.client.name} (OAuth)`,
+      createdAt: grant.createdAt,
+      user,
+      organization,
+    };
+  }
+
+  async oauthTokenExists(fastHashedSecretKey: string): Promise<boolean> {
+    const token = await this.prisma.oAuthToken.findUnique({
+      where: { id: fastHashedSecretKey },
+      select: { id: true },
+    });
+    return token !== null;
   }
 
   findVirtualModelsForOrganization(organizationId: string) {

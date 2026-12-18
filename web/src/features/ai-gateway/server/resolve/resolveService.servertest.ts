@@ -148,6 +148,8 @@ function createResolvePrisma(overrides: ResolvePrismaOverrides = {}) {
     apiKey: {
       findFirst: () => Promise.resolve(apiKey === undefined ? row() : apiKey),
     },
+    // No OAuth access token matches either.
+    oAuthToken: { findFirst: () => Promise.resolve(null) },
     gatewayGuardrail: {
       findMany: () => Promise.resolve([...(guardrails ?? [])]),
     },

@@ -369,6 +369,7 @@ export const env = createEnv({
     // EE License
     LANGFUSE_EE_LICENSE_KEY: z.string().optional(),
     ADMIN_API_KEY: z.string().optional(),
+    LANGFUSE_OAUTH_SERVER_ENABLED: z.enum(["true", "false"]).default("false"),
     ENCRYPTION_KEY: z
       .string()
       .length(
@@ -1336,6 +1337,7 @@ export const env = createEnv({
     // EE License
     LANGFUSE_EE_LICENSE_KEY: process.env.LANGFUSE_EE_LICENSE_KEY,
     ADMIN_API_KEY: process.env.ADMIN_API_KEY,
+    LANGFUSE_OAUTH_SERVER_ENABLED: process.env.LANGFUSE_OAUTH_SERVER_ENABLED,
     ENCRYPTION_KEY: process.env.ENCRYPTION_KEY,
     LANGFUSE_CONDUCTORONE_ISSUER: process.env.LANGFUSE_CONDUCTORONE_ISSUER,
     LANGFUSE_CONDUCTORONE_ENTITLEMENT_ID:

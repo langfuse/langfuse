@@ -15,6 +15,8 @@ import {
 } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { Verifier, invalidCredentials } from "@/src/features/apiKey/verifier";
+import { isOAuthAccessToken } from "@/src/features/oauth/server/config";
+import { authenticateOAuthAccessToken } from "@/src/features/oauth/server/accessTokens";
 import {
   forbiddenError,
   unauthorizedError,
@@ -38,6 +40,13 @@ export class Authenticator {
     const credential = parseAuthorizationHeader(params.headers.authorization);
     if (credential.kind === "malformed") {
       return unauthorizedError(invalidCredentials);
+    }
+    // Uncached, so revoking a grant or changing the user's role applies on the next request.
+    if (credential.kind === "bearer" && isOAuthAccessToken(credential.token)) {
+      return authenticateOAuthAccessToken(
+        credential.token,
+        params.oauthResource,
+      );
     }
 
     let authResult: ApiKeyAuthResults | null = await this.cache.get(credential);
@@ -112,6 +121,8 @@ type ApiKeyAuthParams = {
   headers: IncomingHttpHeaders;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
+  /** The API OAuth access tokens must be issued for; without one they are refused. */
+  oauthResource?: string;
 };
 
 /** ApiKeyAuthResults is the pipeline's outcome: the resolved context, or a typed failure. */

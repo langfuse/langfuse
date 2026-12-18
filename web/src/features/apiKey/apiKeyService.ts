@@ -68,6 +68,9 @@ function toAuditActor({
   if (principal.kind === "user") {
     return { userId: principal.user.id, ...params };
   }
+  if (principal.kind === "oauth") {
+    return { userId: principal.userId, ...params };
+  }
   if (principal.kind === "ephemeral") {
     return { userId: principal.userId, ...params };
   }

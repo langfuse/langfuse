@@ -209,6 +209,7 @@ export const dashboardWidgetAuthoringFeature = {
   name: "dashboardWidgetAuthoring",
   toolset: "dashboards",
   description: "Dashboard chart and Markdown authoring",
+  // In-app agent keys are project keys, so their connections have a project.
   isEnabled: async (context) =>
     !context.inAppAgent ||
     Boolean(
