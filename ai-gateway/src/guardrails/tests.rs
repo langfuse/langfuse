@@ -821,19 +821,26 @@ fn redaction_respects_memory_budget_and_returns_busy() {
 
 fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<RedactionSpan<'a>> {
     let compiled = regex::pattern_matcher(pattern).unwrap();
+    let mut caps = None;
     let mut spans = Vec::new();
-    let status = regex::for_each_match(&compiled, text, |start, end| {
-        if start < end {
-            spans.push(RedactionSpan {
-                start,
-                end,
-                priority: 0,
-                label,
-            });
-        }
-        ControlFlow::Continue(())
-    });
-    assert_eq!(status, RedactorScanStatus::Completed);
+    let status = regex::for_each_match(
+        &compiled,
+        &mut caps,
+        text,
+        std::time::Instant::now(),
+        |start, end| {
+            if start < end {
+                spans.push(RedactionSpan {
+                    start,
+                    end,
+                    priority: 0,
+                    label,
+                });
+            }
+            ControlFlow::Continue(())
+        },
+    );
+    assert_eq!(status, ScanStatus::Completed);
     spans
 }
 
@@ -1223,10 +1230,10 @@ fn tool_argument_json_corruption_fails_closed_and_compaction_skips_response_guar
 
 #[test]
 fn redact_scan_budget_fails_closed_and_span_scratch_respects_memory_budget() {
-    // 1. Pathological leftmost-first alternation exceeds the linear scan budget
-    //    and fails closed (`guardrail_evaluation_failed`) instead of rescanning O(N^2).
+    // 1. Pathological leftmost-first alternation exceeds the 500ms scan deadline
+    //    and fails closed (`guardrail_evaluation_failed`) instead of running O(N^2).
     let quad_rules = [redact_guardrail("quad", "[X]", &["foo.*bar|foo"])];
-    let repeated = "foo ".repeat(4096); // 16 KiB -> >8x scan budget after ~9 full rescans
+    let repeated = "foo ".repeat(32 * 1024); // 128 KiB -> >4s unguarded in release, hits 500ms deadline
     let quad_body =
         serde_json::json!({"messages": [{"role": "user", "content": repeated}]}).to_string();
     let quad_members = scanned(&quad_body, &["messages"]);

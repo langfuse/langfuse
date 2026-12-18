@@ -873,13 +873,7 @@ mod wasm {
 }
 
 #[cfg(feature = "gateway")]
-mod redactor;
-
-#[cfg(feature = "gateway")]
 const GATEWAY_MAX_NFA_BYTES: usize = 4 * 1024 * 1024;
-
-#[cfg(feature = "gateway")]
-pub use redactor::{Redactor, RedactorScanStatus, compile_redactor};
 
 #[cfg(test)]
 mod tests {
@@ -1142,29 +1136,9 @@ mod tests {
     }
 
     #[test]
-    fn redactor_bounds_quadratic_alternations_and_huge_nfas() {
-        use std::ops::ControlFlow;
-
-        // Dense legitimate linear matches complete within the 8x DFA byte budget.
-        let linear = compile_redactor(r"\b[a-z]+@[a-z]+\.com\b").unwrap();
-        let dense_emails = "user@example.com ".repeat(1000);
-        let mut count = 0usize;
-        let status = linear.for_each_match(&dense_emails, |_, _| {
-            count += 1;
-            ControlFlow::Continue(())
-        });
-        assert_eq!(status, RedactorScanStatus::Completed);
-        assert_eq!(count, 1000);
-
-        // Pathological leftmost-first alternation stops once scanned DFA bytes exceed O(N).
-        let quad = compile_redactor("foo.*bar|foo").unwrap();
-        let repeated = "foo ".repeat(4096);
-        let status = quad.for_each_match(&repeated, |_, _| ControlFlow::Continue(()));
-        assert_eq!(status, RedactorScanStatus::BudgetExceeded);
-
-        // Gateway NFA ceiling still rejects multi-megabyte NFAs.
+    fn gateway_compile_rejects_huge_nfas() {
         let huge = r"\w{1,500}".repeat(200);
         assert!(compile_set(std::slice::from_ref(&huge)).is_err());
-        assert!(compile_redactor(&huge).is_err());
+        assert!(compile_captures(&huge).is_err());
     }
 }
