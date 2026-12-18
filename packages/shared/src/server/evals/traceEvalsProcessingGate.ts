@@ -1,5 +1,5 @@
 import { JobConfigState, prisma } from "../../db";
-import { TRACE_TRANSCRIPT_EVAL_TYPES } from "../../features/evals/traceTranscriptEval";
+import { TRANSCRIPT_EVAL_TYPES } from "../../features/evals/traceTranscriptEval";
 import { EvalTargetObject } from "../../features/evals/types";
 import { withTimeout } from "../../utils/withTimeout";
 import { logger } from "../logger";
@@ -109,7 +109,7 @@ async function lookupProcessingSampling(projectId: string): Promise<number> {
           evaluator: {
             projectId,
             blockedAt: null,
-            type: { in: [...TRACE_TRANSCRIPT_EVAL_TYPES] },
+            type: { in: [...TRANSCRIPT_EVAL_TYPES] },
           },
         },
       },

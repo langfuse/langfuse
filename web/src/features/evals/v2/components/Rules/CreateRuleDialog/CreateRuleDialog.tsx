@@ -34,7 +34,8 @@ export function CreateRuleDialog({
   initialFilter?: FilterState;
   requestedTargetObject?:
     | ObservationEvalTargetObject
-    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT
+    | typeof EvalTargetObject.SESSION_TRANSCRIPT;
   lockScope?: boolean;
   onCreated?: () => void;
 }) {

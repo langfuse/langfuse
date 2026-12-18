@@ -4,7 +4,7 @@ import {
   getCodeEvalVariableMapping,
   getTraceCodeEvalVariableMapping,
   InvalidRequestError,
-  isTraceTranscriptEvalType,
+  isTranscriptEvalType,
   observationVariableMappingList,
 } from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
@@ -98,7 +98,7 @@ export async function testEvaluatorOnTrace(params: {
   timestamp: Date;
 }) {
   const startedAt = Date.now();
-  if (!isTraceTranscriptEvalType(params.definition.type)) {
+  if (!isTranscriptEvalType(params.definition.type)) {
     throw new InvalidRequestError(
       "Trace evaluations support LLM-as-a-judge, decision-model, and code evaluators.",
     );

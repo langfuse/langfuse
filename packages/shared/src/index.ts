@@ -98,7 +98,10 @@ export {
   extractValueFromObjectAsString,
 } from "./features/evals/utilities";
 export * from "./features/evals/observationForEval";
-export { traceTranscriptFilterDefinition } from "./features/evals/traceTranscriptFilters";
+export {
+  MATCHING_SESSIONS_MAX_WINDOW_MS,
+  traceTranscriptFilterDefinition,
+} from "./features/evals/traceTranscriptFilters";
 export * from "./features/evals/traceTranscriptEval";
 export { toEvalVariables } from "./server/transcript/eval-threads";
 export * from "./features/evals/evalConfigBlocking";
