@@ -266,19 +266,18 @@ export class GatewayMcpServerRepository {
     return row ? toRecordWithCredentials(row) : null;
   }
 
-  async findRemoteServersByIds(
+  async countRemoteServersByIds(
     organizationId: string,
     ids: readonly string[],
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
-  ): Promise<Array<{ id: string; name: string }>> {
-    if (ids.length === 0) return [];
-    return db.gatewayMcpServer.findMany({
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+    return db.gatewayMcpServer.count({
       where: {
         organizationId,
         id: { in: [...ids] },
         type: "REMOTE",
       },
-      select: { id: true, name: true },
     });
   }
 

@@ -17,7 +17,6 @@ import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
-import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
@@ -627,31 +626,15 @@ export class GatewayMcpServerService {
     db?: Prisma.TransactionClient,
   ): Promise<void> {
     const requestedIds = sources.map(({ serverId }) => serverId);
-    const foundServers = await this.repo.findRemoteServersByIds(
+    const foundCount = await this.repo.countRemoteServersByIds(
       organizationId,
       requestedIds,
       db,
     );
-    if (foundServers.length !== requestedIds.length) {
+    if (foundCount !== requestedIds.length) {
       throw new InvalidRequestError(
         "Every included server must be an existing remote MCP server in this organization.",
       );
-    }
-
-    const nameById = new Map(foundServers.map(({ id, name }) => [id, name]));
-    const seenVirtualToolNames = new Set<string>();
-    for (const source of sources) {
-      const serverName = nameById.get(source.serverId);
-      if (!serverName) continue;
-      for (const tool of source.tools) {
-        const virtualToolName = formatVirtualMcpToolName(serverName, tool);
-        if (seenVirtualToolNames.has(virtualToolName)) {
-          throw new InvalidRequestError(
-            `Two selected tools collide on the virtual tool name '${virtualToolName}'.`,
-          );
-        }
-        seenVirtualToolNames.add(virtualToolName);
-      }
     }
   }
 

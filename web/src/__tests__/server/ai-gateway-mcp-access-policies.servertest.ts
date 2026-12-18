@@ -495,28 +495,6 @@ describe("AI Gateway MCP access policies", () => {
       id: created.id,
     });
     expect(afterUpstreamDelete.server.virtualSources).toHaveLength(0);
-
-    // Colliding composed virtual tool names (`git` + `_status` vs `git_` + `status`) are rejected.
-    const gitServer = await adminCaller.aiGateway.mcp.create({
-      orgId,
-      name: "git",
-      url: "https://example.com/git",
-    });
-    const gitUnderscoreServer = await adminCaller.aiGateway.mcp.create({
-      orgId,
-      name: "git_",
-      url: "https://example.com/git-underscore",
-    });
-    await expect(
-      adminCaller.aiGateway.mcp.createVirtual({
-        orgId,
-        name: "colliding-tools",
-        sources: [
-          { serverId: gitServer.id, tools: ["_status"] },
-          { serverId: gitUnderscoreServer.id, tools: ["status"] },
-        ],
-      }),
-    ).rejects.toThrow("git___status");
   });
 
   it("rejects cross-organization access, missing gateway scopes, and foreign policy or assignment IDs", async () => {
