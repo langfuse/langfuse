@@ -23,11 +23,18 @@ const connectionClosedOnInit = () =>
     "P1017",
   );
 
+const terminatedByDriverAdapter = () =>
+  new Prisma.PrismaClientUnknownRequestError(
+    "Connection terminated unexpectedly",
+    { clientVersion: "test" },
+  );
+
 describe("withPostgresConnectionRetry", () => {
   it.each([
     ["unreachable server", unreachable],
     ["server starting up", startingUp],
     ["connection closed", connectionClosedOnInit],
+    ["connection terminated (driver adapter)", terminatedByDriverAdapter],
   ])("retries reads on %s", async (_, makeError) => {
     const run = vi
       .fn()

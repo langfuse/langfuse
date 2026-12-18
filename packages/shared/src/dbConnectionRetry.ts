@@ -37,6 +37,9 @@ const CONNECTION_ERROR_MESSAGES = [
   "the database system is not yet accepting connections",
   "terminating connection because of crash of another server process",
   "Error opening a TLS connection",
+  // Raised by the pg driver adapter (DATABASE_AUTH_MODE=aws-iam) when the
+  // server closes a connection, e.g. during a failover.
+  "Connection terminated unexpectedly",
 ];
 
 // P1001: server unreachable, P1017: server closed the connection.

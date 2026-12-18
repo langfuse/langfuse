@@ -1,0 +1,49 @@
+import { mkdtempSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { describe, expect, it } from "vitest";
+
+import { VERSION } from "../constants/VERSION";
+import { parseIamConnectionConfig } from "./postgresIamAuth";
+
+describe("parseIamConnectionConfig", () => {
+  it("maps a Prisma-style URL to a verified TLS pool config", () => {
+    const caFile = join(mkdtempSync(join(tmpdir(), "rds-ca-")), "bundle.pem");
+    writeFileSync(caFile, "test-ca");
+
+    const config = parseIamConnectionConfig(
+      `postgresql://lf%40admin@[::1]:6543/lang%2Dfuse?schema=lf&connection_limit=4&pool_timeout=0&sslmode=require&sslcert=${encodeURIComponent(caFile)}`,
+    );
+
+    expect(config).toEqual({
+      host: "::1",
+      port: 6543,
+      user: "lf@admin",
+      schema: "lf",
+      poolConfig: {
+        host: "::1",
+        port: 6543,
+        user: "lf@admin",
+        database: "lang-fuse",
+        max: 4,
+        connectionTimeoutMillis: 0,
+        idleTimeoutMillis: 300_000,
+        application_name: `langfuse/${VERSION.replace("v", "")}`,
+        options: '-c search_path="lf"',
+        ssl: { rejectUnauthorized: true, ca: "test-ca" },
+      },
+    });
+  });
+
+  it.each([
+    ["a password", "postgresql://u:secret@db:5432/langfuse"],
+    ["a relative CA path", "postgresql://u@db:5432/langfuse?sslcert=ca.pem"],
+    [
+      "disabled certificate checks",
+      "postgresql://u@db:5432/langfuse?sslaccept=accept_invalid_certs",
+    ],
+    ["no database", "postgresql://u@db:5432"],
+  ])("rejects a URL with %s", (_, url) => {
+    expect(() => parseIamConnectionConfig(url)).toThrow(/DATABASE/);
+  });
+});
