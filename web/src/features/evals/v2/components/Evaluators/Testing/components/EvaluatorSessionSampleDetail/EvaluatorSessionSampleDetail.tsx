@@ -4,10 +4,7 @@ import type { FilterState } from "@langfuse/shared";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { SampleHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleHeader/SampleHeader";
-import {
-  useEvaluatorSessionSamples,
-  type SessionSample,
-} from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
+import { useEvaluatorSessionSamples } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
@@ -15,20 +12,6 @@ import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 
 const SESSION_SAMPLE_LIST_KEY = "evaluator-session-samples";
-
-/** Keeps a selected session that still matches; otherwise selects the newest match, if any. */
-function resolveSessionSelection(
-  sessions: SessionSample[],
-  selectedSessionId: string | null,
-) {
-  const selectedSessionMatches = sessions.some(
-    (session) => session.sessionId === selectedSessionId,
-  );
-  return (selectedSessionId === null && sessions.length > 0) ||
-    (selectedSessionId !== null && !selectedSessionMatches)
-    ? (sessions[0] ?? null)
-    : undefined;
-}
 
 /** One matching session at a time, under a title row with prev/next arrows. */
 export function EvaluatorSessionSampleDetail({
@@ -47,7 +30,7 @@ export function EvaluatorSessionSampleDetail({
     timeRange,
     filter,
   });
-  const selectedSessionId = useEvaluatorSetupStore(
+  const pickedSessionId = useEvaluatorSetupStore(
     (state) => state.selectedSession?.sessionId ?? null,
   );
   const setSelectedSession = useEvaluatorSetupStore(
@@ -68,11 +51,9 @@ export function EvaluatorSessionSampleDetail({
 
   const sessions = sessionSamples.data ?? [];
   const selected =
-    sessions.find((session) => session.sessionId === selectedSessionId) ?? null;
-  const selectionToReconcile =
-    sessionSamples.isSuccess && !sessionSamples.isFetching
-      ? resolveSessionSelection(sessions, selectedSessionId)
-      : undefined;
+    sessions.find((session) => session.sessionId === pickedSessionId) ??
+    sessions[0] ??
+    null;
   const timestamp = selected
     ? buildLocalIsoDatePresentation({ date: selected.timestamp })
     : null;
@@ -121,17 +102,6 @@ export function EvaluatorSessionSampleDetail({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div
-        ref={
-          selectionToReconcile !== undefined
-            ? (element) => {
-                // Commit fresh query results through the existing selection owner without a data-sync effect.
-                if (element) setSelectedSession(selectionToReconcile);
-              }
-            : undefined
-        }
-        hidden
-      />
       <SampleHeader
         title={title}
         count={null}

@@ -42,8 +42,8 @@ export function useEvaluatorSessionSamples({
       limit: SESSION_SAMPLE_LIMIT,
     },
     {
-      // A 400 is a rejected filter or an exceeded query limit; the sample shows it.
-      meta: { silentHttpCodes: [400] },
+      // The sample shows every error inline. A 400 is a rejected filter or an exceeded query limit, so retrying can't help.
+      meta: { silentAllErrors: true },
       retry: (failureCount, error) =>
         error.data?.httpStatus !== 400 && shouldRetryQuery(failureCount, error),
     },

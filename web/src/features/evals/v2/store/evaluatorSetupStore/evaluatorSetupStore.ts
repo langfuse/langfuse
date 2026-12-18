@@ -193,6 +193,7 @@ export type EvaluatorSetupStoreState = {
   targetObject: EvaluatorTargetObject;
   traceSampleFilter: FilterState;
   sessionSampleFilter: FilterState;
+  /** The user's pick. While it is null or no longer matches, the sample shows the newest matching session. */
   selectedSession: SessionSample | null;
   promptPreviewEnabled: boolean;
   testPanelOpen: boolean;
