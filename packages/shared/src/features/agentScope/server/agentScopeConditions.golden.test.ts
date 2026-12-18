@@ -148,7 +148,7 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
       {
         id: "halo-run",
         scope: AI_FEATURE_OTEL_SCOPE,
-        metadata: { [genAiKey]: "Langfuse Halo", ...invokeAgent },
+        metadata: { [genAiKey]: "halo", ...invokeAgent },
       },
       { id: "generation", metadata: { [langchainKey]: "Researcher" } },
       { id: "untagged-child", parentId: "run-one", metadata: {} },
