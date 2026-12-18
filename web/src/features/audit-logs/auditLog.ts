@@ -35,9 +35,6 @@ import { type PrismaContext } from "@/src/features/context/withPrisma";
 import { isAuditLogEnabled } from "@/src/features/audit-logs/isAuditLogEnabled";
 import { rolesFor } from "@/src/features/rbac/authorize";
 
-/** adminApiKeyId names the instance admin key in audit records */
-const adminApiKeyId = "ADMIN_API_KEY";
-
 type AuditableResource =
   | "annotationQueue"
   | "annotationQueueItem"
@@ -176,9 +173,20 @@ function logAuditEvent(
   );
 }
 
-/** auditLog records a change as the actor the log names, or as the caller ctx authorizes */
-export async function auditLog(...args: AuditLogArgs) {
-  const [log, prisma] = toActorLog(args);
+/** auditLog records a change as the actor the log names, or as the caller its ctx authorizes */
+export async function auditLog(
+  log:
+    | AuditLog
+    | {
+        ctx: AuthorizationContext & Partial<PrismaContext>;
+        input: AuditLogParams;
+      },
+  prisma?: typeof _prisma | Prisma.TransactionClient,
+) {
+  if ("ctx" in log) {
+    const actor = toAuditLogActor(log.ctx, log.input);
+    return auditLog({ ...log.input, ...actor }, log.ctx.prisma ?? prisma);
+  }
   // Audit log records are an enterprise feature, so they are only persisted
   // when the instance is licensed for them. logAuditEvent below is deliberately
   // NOT gated: it is operator telemetry rather than the audited record itself
@@ -350,18 +358,6 @@ export async function auditLog(...args: AuditLogArgs) {
   }
 }
 
-/** toActorLog names the actor of a change logged with an authorization context */
-function toActorLog(args: AuditLogArgs): [AuditLog, AuditLogClient?] {
-  if (!isContextArgs(args)) return args;
-  const [ctx, params, prisma] = args;
-  return [{ ...params, ...toAuditLogActor(ctx, params) }, ctx.prisma ?? prisma];
-}
-
-/** isContextArgs reports whether auditLog was called with an authorization context */
-function isContextArgs(args: AuditLogArgs): args is ContextAuditLogArgs {
-  return "principal" in args[0];
-}
-
 /** toAuditLogActor names the principal ctx authorizes in the org and project of a change */
 function toAuditLogActor(
   ctx: AuthorizationContext,
@@ -370,7 +366,7 @@ function toAuditLogActor(
   const { principal } = ctx;
   switch (principal.kind) {
     case "admin":
-      return { apiKeyId: adminApiKeyId, orgId, projectId };
+      return { apiKeyId: "ADMIN_API_KEY", orgId, projectId };
     case "apiKey":
       return { apiKeyId: principal.apiKeyId, orgId, projectId };
     case "user":
@@ -568,21 +564,6 @@ type UserSession = Pick<Session, "policies"> & {
     "id" | "name" | "email" | "organizations"
   >;
 };
-
-/** AuditLogClient is the client or transaction an audit record is written through */
-type AuditLogClient = typeof _prisma | Prisma.TransactionClient;
-
-/** ContextAuditLogArgs records a change as the caller an authorization context names */
-type ContextAuditLogArgs = [
-  ctx: AuthorizationContext & Partial<PrismaContext>,
-  log: AuditLogParams,
-  prisma?: AuditLogClient,
-];
-
-/** AuditLogArgs are auditLog's arguments: a context and its change, or a change naming its actor */
-type AuditLogArgs =
-  | ContextAuditLogArgs
-  | [log: AuditLog, prisma?: AuditLogClient];
 
 /** UserAccess is the roles a user holds on an org and project, and whether they act through a support access grant. */
 type UserAccess = {

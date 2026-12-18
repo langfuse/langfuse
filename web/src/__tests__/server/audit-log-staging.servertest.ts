@@ -573,13 +573,16 @@ describe("audit log staging", () => {
       });
       const resourceId = randomUUID();
 
-      await auditLog(session, {
-        orgId,
-        projectId,
-        resourceType: "comment",
-        resourceId,
-        action: "create",
-        after: { content: "checked" },
+      await auditLog({
+        ctx: session,
+        input: {
+          orgId,
+          projectId,
+          resourceType: "comment",
+          resourceId,
+          action: "create",
+          after: { content: "checked" },
+        },
       });
 
       const { record, staged } = await findRecordAndStagedEvent(resourceId);

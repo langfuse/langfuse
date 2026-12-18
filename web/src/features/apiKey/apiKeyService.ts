@@ -22,14 +22,17 @@ export async function deleteApiKeys(
         });
         continue;
       }
-      await auditLog(txCtx, {
-        resourceType: "apiKey",
-        resourceId: apiKey.id,
-        action: "delete",
-        before: apiKey,
-        after: deletionReason(params),
-        orgId,
-        projectId: apiKey.projectId ?? undefined,
+      await auditLog({
+        ctx: txCtx,
+        input: {
+          resourceType: "apiKey",
+          resourceId: apiKey.id,
+          action: "delete",
+          before: apiKey,
+          after: deletionReason(params),
+          orgId,
+          projectId: apiKey.projectId ?? undefined,
+        },
       });
     }
     return apiKeys;
