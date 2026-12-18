@@ -15,6 +15,7 @@ import {
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
@@ -51,6 +52,7 @@ import {
   EVENT_FILTER_OPTIONS_COLUMNS,
 } from "./eventsService";
 import { loadTraceTranscript } from "./loadTraceTranscript";
+import { loadSessionTranscript } from "./loadSessionTranscript";
 import { isTopicFilter } from "@langfuse/shared/topics";
 import {
   loadTopicTranscript,
@@ -634,6 +636,40 @@ export const eventsRouter = createTRPCRouter({
             ),
           );
           return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
+        },
+      );
+    },
+  ),
+  /**
+   * One transcript over every observation of a session, as a session
+   * evaluation reads it, or the reason the session cannot be evaluated.
+   */
+  transcriptBySessionId: auditedQuery(
+    protectedProjectProcedure.input(
+      zodSchema.object({
+        projectId: zodSchema.string(),
+        sessionId: zodSchema.string().min(1),
+        timestamp: zodSchema.date(),
+      }),
+    ),
+    { resourceType: "session", action: "read", idKey: "sessionId" },
+    async ({ input, ctx, audit }) => {
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      return instrumentAsync(
+        { name: "get-transcript-by-session-id-trpc" },
+        async (span) => {
+          span.setAttribute("project_id", input.projectId);
+          span.setAttribute("session_id", input.sessionId);
+          const { transcript, unavailableReason } =
+            await loadSessionTranscript(input);
+          audit.refs(
+            (transcript?.threads ?? []).flatMap((thread) =>
+              thread.currentTurn.messages.flatMap((message) =>
+                refsIf("observation", message.observationId),
+              ),
+            ),
+          );
+          return { transcript, unavailableReason };
         },
       );
     },
