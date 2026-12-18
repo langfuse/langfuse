@@ -33,10 +33,15 @@ const GATEWAY_REDACT_ONEPASS_SIZE_LIMIT: usize = 1024 * 1024;
 /// dense legitimate matches while strictly bounding total DFA work to `O(N)`.
 const REDACT_DFA_SCAN_FACTOR: usize = 8;
 const MIN_REDACT_DFA_SCAN_BYTES: usize = 64 * 1024;
-/// Step ceiling for `PikeVM` fallback when the lazy DFA cache thrashes.
-const MAX_REDACT_PIKEVM_STEPS: usize = 4_000_000;
-/// Step ceiling for non-one-pass `__lf_match` capture extraction on matched windows.
-const MAX_REDACT_CAPTURE_STEPS: usize = 64_000_000;
+/// Linear step ceiling for `PikeVM` fallback when the lazy DFA cache thrashes.
+const REDACT_PIKEVM_STEPS_PER_BYTE: usize = 128;
+const MIN_REDACT_PIKEVM_STEPS: usize = 4_000_000;
+/// Linear step ceilings for non-one-pass `__lf_match` capture extraction on
+/// matched windows (`BoundedBacktracker` for small windows, `PikeVM` for large).
+const REDACT_BACKTRACK_CAPTURE_STEPS_PER_BYTE: usize = 8192;
+const MIN_REDACT_BACKTRACK_CAPTURE_STEPS: usize = 64_000_000;
+const REDACT_PIKEVM_CAPTURE_STEPS_PER_BYTE: usize = 1024;
+const MIN_REDACT_PIKEVM_CAPTURE_STEPS: usize = 16_000_000;
 
 /// Outcome of [`Redactor::for_each_match`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,10 +135,23 @@ impl RedactorInner {
             .len()
             .saturating_mul(REDACT_DFA_SCAN_FACTOR)
             .max(MIN_REDACT_DFA_SCAN_BYTES);
+        let pikevm_step_budget = bytes
+            .len()
+            .saturating_mul(REDACT_PIKEVM_STEPS_PER_BYTE)
+            .max(MIN_REDACT_PIKEVM_STEPS);
+        let backtrack_capture_budget = bytes
+            .len()
+            .saturating_mul(REDACT_BACKTRACK_CAPTURE_STEPS_PER_BYTE)
+            .max(MIN_REDACT_BACKTRACK_CAPTURE_STEPS);
+        let pikevm_capture_budget = bytes
+            .len()
+            .saturating_mul(REDACT_PIKEVM_CAPTURE_STEPS_PER_BYTE)
+            .max(MIN_REDACT_PIKEVM_CAPTURE_STEPS);
         let mut pos = 0usize;
         let mut dfa_scanned = 0usize;
         let mut pikevm_steps = 0usize;
-        let mut capture_steps = 0usize;
+        let mut backtrack_capture_steps = 0usize;
+        let mut pikevm_capture_steps = 0usize;
         let mut use_dfa = true;
 
         while pos <= bytes.len() {
@@ -197,7 +215,10 @@ impl RedactorInner {
                             pid,
                             start_offset,
                             end_offset,
-                            &mut capture_steps,
+                            &mut backtrack_capture_steps,
+                            backtrack_capture_budget,
+                            &mut pikevm_capture_steps,
+                            pikevm_capture_budget,
                         ) {
                             Some((raw_start, raw_end)) => Some((pid, raw_start, raw_end)),
                             None => return RedactorScanStatus::BudgetExceeded,
@@ -211,7 +232,7 @@ impl RedactorInner {
             } else {
                 let next_steps =
                     pikevm_steps.saturating_add(self.nfa_states.saturating_mul(remaining.max(1)));
-                if next_steps > MAX_REDACT_PIKEVM_STEPS {
+                if next_steps > pikevm_step_budget {
                     return RedactorScanStatus::BudgetExceeded;
                 }
                 pikevm_steps = next_steps;
@@ -258,6 +279,7 @@ impl RedactorInner {
         RedactorScanStatus::Completed
     }
 
+    #[expect(clippy::too_many_arguments, reason = "internal capture-budget state")]
     fn extract_span(
         &self,
         cache: &mut RedactorCache,
@@ -265,7 +287,10 @@ impl RedactorInner {
         pid: PatternID,
         start: usize,
         end: usize,
-        capture_steps: &mut usize,
+        backtrack_steps: &mut usize,
+        backtrack_budget: usize,
+        pikevm_steps: &mut usize,
+        pikevm_budget: usize,
     ) -> Option<(usize, usize)> {
         let Some(group_idx) = self.match_groups.get(pid.as_usize()).copied().flatten() else {
             return Some((start, end));
@@ -286,14 +311,15 @@ impl RedactorInner {
             }
         }
         let win_len = end.saturating_sub(start).max(1);
-        let next_steps = capture_steps.saturating_add(self.nfa_states.saturating_mul(win_len));
-        if next_steps > MAX_REDACT_CAPTURE_STEPS {
-            return None;
-        }
-        *capture_steps = next_steps;
+        let step_cost = self.nfa_states.saturating_mul(win_len);
         if let Some(ref bt) = self.backtracker
             && win_len <= bt.max_haystack_len()
         {
+            let next_bt_steps = backtrack_steps.saturating_add(step_cost);
+            if next_bt_steps > backtrack_budget {
+                return None;
+            }
+            *backtrack_steps = next_bt_steps;
             let (bt_cache, bt_caps) = cache
                 .backtracker
                 .get_or_insert_with(|| (bt.create_cache(), bt.create_captures()));
@@ -305,6 +331,11 @@ impl RedactorInner {
                 );
             }
         }
+        let next_vm_steps = pikevm_steps.saturating_add(step_cost);
+        if next_vm_steps > pikevm_budget {
+            return None;
+        }
+        *pikevm_steps = next_vm_steps;
         let (vm_cache, vm_caps) = cache
             .pikevm
             .get_or_insert_with(|| (self.pikevm.create_cache(), self.pikevm.create_captures()));
@@ -345,6 +376,7 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
         .map_err(|error| describe(&error))?;
 
     let prefilter = Prefilter::from_hirs_prefix(MatchKind::LeftmostFirst, &hirs);
+    let prefilter_bytes = prefilter.as_ref().map_or(0, Prefilter::memory_usage);
     let fwd_dfa = hybrid_dfa::Builder::new()
         .configure(
             hybrid_dfa::Config::new()
@@ -428,9 +460,14 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
     let nfa_states = pikevm_nfa.states().len().max(1);
     let pikevm_nfa_bytes = pikevm_nfa.memory_usage();
     let pikevm = PikeVM::new_from_nfa(pikevm_nfa).map_err(|error| describe(&error))?;
+    // `hybrid::dfa::DFA::memory_usage` omits its embedded NFA (returning 0),
+    // so sum the owned NFAs and prefilter explicitly for cache eviction weight.
     let memory_bytes = fwd_dfa
         .memory_usage()
+        .saturating_add(fwd_dfa.get_nfa().memory_usage())
         .saturating_add(rev_dfa.memory_usage())
+        .saturating_add(rev_dfa.get_nfa().memory_usage())
+        .saturating_add(prefilter_bytes)
         .saturating_add(pikevm_nfa_bytes)
         .saturating_add(onepass.as_ref().map_or(0, onepass::DFA::memory_usage));
 
@@ -464,5 +501,33 @@ mod tests {
             .find(&mut cache, Input::new(b"before foo after"))
             .expect("PikeVM fallback must report match offsets without __lf_match");
         assert_eq!(found.start()..found.end(), 7..10);
+
+        let expected_min_bytes = redactor.inner.fwd_dfa.get_nfa().memory_usage()
+            + redactor.inner.rev_dfa.get_nfa().memory_usage()
+            + redactor.inner.pikevm.get_nfa().memory_usage();
+        assert!(redactor.memory_usage() >= expected_min_bytes);
+    }
+
+    #[test]
+    fn dense_non_onepass_keyword_matches_complete_within_linear_capture_budget() {
+        // Shared prefixes ("foo bar" | "foo") prevent a one-pass DFA; dense
+        // legitimate matches across a large input must still complete.
+        let mut words: Vec<String> = (0..400).map(|i| format!("kw{i:03}extra")).collect();
+        words.push("foo bar".to_owned());
+        words.push("foo".to_owned());
+        let pattern = format!(
+            r"(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:{}))(?:$|[^A-Za-z0-9_])",
+            words.join("|")
+        );
+        let redactor = compile_redactor_set(&[pattern]).unwrap();
+        assert!(redactor.inner.onepass.is_none());
+        let text = "text with foo and foo bar in between. ".repeat(1500);
+        let mut matches = 0usize;
+        let status = redactor.for_each_match(&text, |_, _, _| {
+            matches += 1;
+            ControlFlow::Continue(())
+        });
+        assert_eq!(status, RedactorScanStatus::Completed);
+        assert_eq!(matches, 3000);
     }
 }
