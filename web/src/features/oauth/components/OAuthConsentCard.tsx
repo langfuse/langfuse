@@ -45,7 +45,7 @@ type OAuthConsentCardProps = {
   error: string | null;
 };
 
-/** Every resource shows the same three columns; levels it does not offer are disabled. */
+/** rowOptions offers only the levels the resource has, so a read-only resource shows None and Read. */
 function rowOptions(group: PermissionGroup) {
   if (group.scopes.allow) {
     return [
@@ -55,27 +55,25 @@ function rowOptions(group: PermissionGroup) {
   }
   return [
     { value: "none" as const, label: "None" },
-    { value: "read" as const, label: "Read", disabled: !group.scopes.read },
-    { value: "write" as const, label: "Write", disabled: !group.scopes.write },
+    ...(group.scopes.read ? [{ value: "read" as const, label: "Read" }] : []),
+    ...(group.scopes.write
+      ? [{ value: "write" as const, label: "Write" }]
+      : []),
   ];
 }
 
-/** presetOptions offers the "set all" levels that change something for these groups. */
+/** presetOptions offers only the "set all" levels that change something for these groups. */
 function presetOptions(groups: PermissionGroup[]) {
   const differs = (a: PermissionPreset, b: PermissionPreset) =>
     groups.some((g) => presetLevel(g, a) !== presetLevel(g, b));
   return [
     { value: "none" as const, label: "None" },
-    {
-      value: "read" as const,
-      label: "Read",
-      disabled: !differs("read", "none"),
-    },
-    {
-      value: "write" as const,
-      label: "Write",
-      disabled: !differs("write", "read"),
-    },
+    ...(differs("read", "none")
+      ? [{ value: "read" as const, label: "Read" }]
+      : []),
+    ...(differs("write", "read")
+      ? [{ value: "write" as const, label: "Write" }]
+      : []),
   ];
 }
 
@@ -244,15 +242,23 @@ function Section({
                     <Info size="sm" color="inherit" />
                   </span>
                 </span>
-                <PermissionLevelPicker
-                  label={`${group.label} access`}
-                  options={rowOptions(group)}
-                  value={level}
-                  onValueChange={(next) =>
-                    onLevelsChange({ ...levels, [group.key]: next })
-                  }
-                  disabled={disabled}
-                />
+                <span className="flex shrink-0">
+                  <PermissionLevelPicker
+                    label={`${group.label} access`}
+                    options={rowOptions(group)}
+                    value={level}
+                    onValueChange={(next) =>
+                      onLevelsChange({ ...levels, [group.key]: next })
+                    }
+                    disabled={disabled}
+                  />
+                  {/* Keeps None and Read in line with rows that offer Write. */}
+                  {group.scopes.read && !group.scopes.write ? (
+                    <span aria-hidden className="invisible px-2 text-xs">
+                      Write
+                    </span>
+                  ) : null}
+                </span>
               </li>
             );
           })}
