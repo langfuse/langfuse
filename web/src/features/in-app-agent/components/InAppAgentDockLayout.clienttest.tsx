@@ -194,16 +194,7 @@ describe("InAppAgentDockLayout", () => {
   });
 
   it("widens the docked window from its left edge, up to the page's share, and keeps the width", () => {
-    // jsdom lays nothing out and has no pointer events or pointer capture.
-    class PointerEventStub extends MouseEvent {
-      pointerId: number;
-
-      constructor(type: string, init: MouseEventInit & { pointerId?: number }) {
-        super(type, init);
-        this.pointerId = init.pointerId ?? 1;
-      }
-    }
-    vi.stubGlobal("PointerEvent", PointerEventStub);
+    // jsdom lays nothing out and has no pointer capture.
     HTMLElement.prototype.setPointerCapture = vi.fn();
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1400);
@@ -224,7 +215,6 @@ describe("InAppAgentDockLayout", () => {
     fireEvent.pointerUp(handle, { clientX: 840, pointerId: 1 });
     expect(mocks.capture).toHaveBeenCalledWith("in_app_agent:dock_resized", {
       widthPx: 560,
-      trigger: "drag",
     });
 
     unmount();

@@ -18,8 +18,6 @@ export const IN_APP_AGENT_DOCK_MIN_PAGE_WIDTH_PX = 360;
 const DOCK_WIDTH_STORAGE_KEY = "inAppAgentDockWidthPx";
 const KEYBOARD_STEP_PX = 16;
 
-type DockResizeTrigger = "drag" | "keyboard";
-
 function clampDockWidth(widthPx: number, maxWidthPx: number) {
   return Math.min(
     Math.max(Math.round(widthPx), IN_APP_AGENT_DOCK_MIN_WIDTH_PX),
@@ -41,13 +39,14 @@ function maxDockWidthPx(handle: HTMLElement) {
 
 /**
  * Width of the docked assistant window, dragged from its left edge and kept
- * per browser. The handle must be a direct child of the window frame.
+ * per browser. The handle must be a direct child of the window frame, and the
+ * frame a direct child of the row it shares with the page.
  */
 export function useInAppAgentDockWidth({
   onResized,
 }: {
-  /** Once per finished drag or arrow-key step that changed the width. */
-  onResized?: (widthPx: number, trigger: DockResizeTrigger) => void;
+  /** Once per finished drag that changed the width. */
+  onResized?: (widthPx: number) => void;
 } = {}) {
   const [storedWidthPx, setStoredWidthPx] = useLocalStorage<number>(
     DOCK_WIDTH_STORAGE_KEY,
@@ -155,7 +154,7 @@ export function useInAppAgentDockWidth({
     setDrag(null);
     if (drag.widthPx !== shownWidthPx) {
       setStoredWidthPx(drag.widthPx);
-      onResized?.(drag.widthPx, "drag");
+      onResized?.(drag.widthPx);
     }
   };
 
@@ -177,7 +176,6 @@ export function useInAppAgentDockWidth({
     );
     if (nextWidthPx !== shownWidthPx) {
       setStoredWidthPx(nextWidthPx);
-      onResized?.(nextWidthPx, "keyboard");
     }
   };
 
