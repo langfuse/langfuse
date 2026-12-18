@@ -262,7 +262,7 @@ function SlideArrows({
         <IconButton
           icon={ChevronLeft}
           label="Previous slide"
-          variant="outline"
+          variant="ghost"
           onClick={onPrevious}
         />
       </span>
@@ -270,7 +270,7 @@ function SlideArrows({
         <IconButton
           icon={ChevronRight}
           label="Next slide"
-          variant="outline"
+          variant="ghost"
           onClick={onNext}
         />
       </span>
