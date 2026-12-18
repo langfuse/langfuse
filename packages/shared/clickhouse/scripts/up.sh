@@ -96,6 +96,10 @@ if [ -f "$DELIVERED_MIGRATIONS_DIRECTORY/0001_traces.up.sql" ]; then
     USE_DELIVERED_MIGRATIONS="true"
   fi
 fi
+# Delivered trees use the default replica wait level 2; render for any other.
+if [ -n "${CLICKHOUSE_MIGRATION_REPLICA_SYNC:-}" ] && [ "$CLICKHOUSE_MIGRATION_REPLICA_SYNC" != "2" ]; then
+  USE_DELIVERED_MIGRATIONS="false"
+fi
 
 MIGRATIONS_DIRECTORY_IS_TEMP="false"
 if [ "$USE_DELIVERED_MIGRATIONS" = "true" ]; then

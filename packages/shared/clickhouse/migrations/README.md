@@ -36,6 +36,14 @@ Use these explicit placeholders:
   mode. Some tables intentionally remain non-replicated in both modes.
 - `{CLICKHOUSE_CLUSTERED_ONLY:...}` for SQL specific to clustered mode.
   Use a literal setting when the migration needs it in both modes.
+- `{CLICKHOUSE_REPLICA_SYNC}` as the value of `alter_sync` and `mutations_sync`. It renders as
+  `2` (wait for all replicas) by default. Set
+  `CLICKHOUSE_MIGRATION_REPLICA_SYNC=3` when rendering or running migrations to
+  wait for active replicas only. ClickHouse Cloud needs this when a warehouse
+  has an idle service, which otherwise fails the statement with `UNFINISHED`.
+  Do not use `3` on ReplicatedMergeTree before ClickHouse 26.9: it skips the
+  wait entirely. From migration 0064 on, the renderer rejects a literal `2` or
+  `3` for these settings.
 - `{CLICKHOUSE_UNCLUSTERED_ONLY:...}` only for an intentional mode-specific
   difference. Existing uses preserve historical migration behavior.
 - `{CLICKHOUSE_HISTORICAL_FINAL_NEWLINES:...}` only in already-shipped
