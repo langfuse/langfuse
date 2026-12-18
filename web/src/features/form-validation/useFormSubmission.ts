@@ -24,9 +24,10 @@ type UseFormSubmissionOptions<
   TTransformedValues,
 > = {
   /**
-   * Runs after client-side validation passes. Throw (or let a mutation
-   * reject) to report failure: validation issues land on fields, anything
-   * else becomes the form-level error.
+   * Runs after client-side validation passes. Returning normally counts as
+   * success, so guard clauses must throw instead of returning. Throw (or let
+   * a mutation reject) to report failure: validation issues land on fields,
+   * anything else becomes the form-level error.
    */
   onSubmit: (values: TTransformedValues) => Promise<unknown> | void;
   /**

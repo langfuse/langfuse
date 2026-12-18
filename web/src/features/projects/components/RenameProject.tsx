@@ -30,9 +30,8 @@ export default function RenameProject() {
     },
   });
   const renameProject = api.projects.update.useMutation({
-    onSuccess: (_) => {
-      updateSession();
-    },
+    // Awaited so the session already holds the new name when the form resets.
+    onSuccess: () => updateSession(),
     onError: (error) => reportTrpcErrorWithoutToast(error, "projects"),
   });
   const submission = useFormSubmission(form, {
@@ -40,7 +39,9 @@ export default function RenameProject() {
     fallbackError: "Couldn't rename the project. Try again.",
     fieldPaths: { newName: "name" },
     onSubmit: async (values) => {
-      if (!hasAccess || !project) return;
+      if (!project) {
+        throw new Error("Rename submitted before the project loaded");
+      }
       capture("project_settings:rename_form_submit");
       await renameProject.mutateAsync({
         projectId: project.id,
