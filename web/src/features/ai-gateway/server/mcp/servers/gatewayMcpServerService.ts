@@ -590,15 +590,13 @@ export class GatewayMcpServerService {
           })) ?? existing)
         : existing;
 
-    const { removedUserCredentials, affectedVirtualServerNames } =
-      await this.repo.delete({
-        organizationId: params.organizationId,
-        id: params.id,
-      });
+    const { removedUserCredentials } = await this.repo.delete({
+      organizationId: params.organizationId,
+      id: params.id,
+    });
 
     await invalidateGatewayMcpServerCache(params.organizationId, [
       existing.name,
-      ...affectedVirtualServerNames,
     ]);
     await auditLog({
       session: params.session,
@@ -629,7 +627,7 @@ export class GatewayMcpServerService {
     db?: Prisma.TransactionClient,
   ): Promise<void> {
     const requestedIds = sources.map(({ serverId }) => serverId);
-    const foundServers = await this.repo.lockAndFindRemoteServersByIds(
+    const foundServers = await this.repo.findRemoteServersByIds(
       organizationId,
       requestedIds,
       db,

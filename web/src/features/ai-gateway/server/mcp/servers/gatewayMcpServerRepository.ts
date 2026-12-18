@@ -266,22 +266,20 @@ export class GatewayMcpServerRepository {
     return row ? toRecordWithCredentials(row) : null;
   }
 
-  async lockAndFindRemoteServersByIds(
+  async findRemoteServersByIds(
     organizationId: string,
     ids: readonly string[],
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
   ): Promise<Array<{ id: string; name: string }>> {
     if (ids.length === 0) return [];
-    const sortedUniqueIds = [...new Set(ids)].sort();
-    return db.$queryRaw<Array<{ id: string; name: string }>>(Prisma.sql`
-      SELECT "id", "name"
-      FROM "gateway_mcp_servers"
-      WHERE "organization_id" = ${organizationId}
-        AND "id" IN (${Prisma.join(sortedUniqueIds)})
-        AND "type" = 'REMOTE'::"GatewayMcpServerType"
-      ORDER BY "id"
-      FOR SHARE
-    `);
+    return db.gatewayMcpServer.findMany({
+      where: {
+        organizationId,
+        id: { in: [...ids] },
+        type: "REMOTE",
+      },
+      select: { id: true, name: true },
+    });
   }
 
   async countByOrganization(
@@ -453,50 +451,20 @@ export class GatewayMcpServerRepository {
     return toSafeRecord(row, sourceSummaryById);
   }
 
-  async delete(params: { organizationId: string; id: string }): Promise<{
-    removedUserCredentials: string[];
-    affectedVirtualServerNames: string[];
-  }> {
+  async delete(params: {
+    organizationId: string;
+    id: string;
+  }): Promise<{ removedUserCredentials: string[] }> {
     return this.prisma.$transaction(async (tx) => {
       const removedUserCredentials = await listUserEncryptedCredentials(
         tx,
         params.organizationId,
         params.id,
       );
-
-      // Delete the target row first so its row lock is acquired in the same
-      // REMOTE -> VIRTUAL order as createVirtual/updateVirtual (`FOR SHARE`).
       await tx.gatewayMcpServer.delete({
         where: { id: params.id, organizationId: params.organizationId },
       });
-
-      const affected = await tx.$queryRaw<Array<{ name: string }>>(Prisma.sql`
-        UPDATE "gateway_mcp_servers"
-        SET
-          "virtual_sources" = COALESCE(
-            (
-              SELECT jsonb_agg(elem)
-              FROM jsonb_array_elements("virtual_sources") AS elem
-              WHERE elem->>'serverId' <> ${params.id}
-            ),
-            '[]'::jsonb
-          ),
-          "updated_at" = NOW()
-        WHERE "organization_id" = ${params.organizationId}
-          AND "type" = 'VIRTUAL'::"GatewayMcpServerType"
-          AND "virtual_sources" IS NOT NULL
-          AND EXISTS (
-            SELECT 1
-            FROM jsonb_array_elements("virtual_sources") AS elem
-            WHERE elem->>'serverId' = ${params.id}
-          )
-        RETURNING "name"
-      `);
-
-      return {
-        removedUserCredentials,
-        affectedVirtualServerNames: affected.map(({ name }) => name),
-      };
+      return { removedUserCredentials };
     });
   }
 

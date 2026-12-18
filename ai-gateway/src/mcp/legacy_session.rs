@@ -387,68 +387,6 @@ pub(super) fn is_legacy_protocol_rejection(status: StatusCode, body: &[u8]) -> b
     .any(|needle| lower.contains(needle))
 }
 
-fn strip_modern_protocol_meta(body: &UpstreamBody) -> UpstreamBody {
-    #[derive(serde::Deserialize)]
-    struct Envelope<'a> {
-        #[serde(borrow)]
-        params: &'a serde_json::value::RawValue,
-    }
-    #[derive(serde::Deserialize)]
-    struct Params<'a> {
-        #[serde(borrow, rename = "_meta")]
-        meta: &'a serde_json::value::RawValue,
-    }
-
-    let raw: Vec<u8> = match body {
-        UpstreamBody::Single(bytes) => bytes.to_vec(),
-        UpstreamBody::Spliced(chunks) => {
-            let mut out = Vec::with_capacity(chunks.iter().map(Bytes::len).sum());
-            for chunk in chunks {
-                out.extend_from_slice(chunk);
-            }
-            out
-        }
-    };
-    let Ok(envelope) = serde_json::from_slice::<Envelope<'_>>(&raw) else {
-        return body.clone();
-    };
-    let Ok(params) = serde_json::from_str::<Params<'_>>(envelope.params.get()) else {
-        return body.clone();
-    };
-    let meta_bytes = params.meta.get().as_bytes();
-    let Some(start) = (meta_bytes.as_ptr() as usize).checked_sub(raw.as_ptr() as usize) else {
-        return body.clone();
-    };
-    let Some(end) = start.checked_add(meta_bytes.len()) else {
-        return body.clone();
-    };
-    if raw.get(start..end) != Some(meta_bytes) {
-        return body.clone();
-    }
-    let Ok(mut meta_map) = serde_json::from_slice::<
-        std::collections::BTreeMap<String, &serde_json::value::RawValue>,
-    >(meta_bytes) else {
-        return body.clone();
-    };
-    if meta_map
-        .remove("io.modelcontextprotocol/protocolVersion")
-        .is_none()
-    {
-        return body.clone();
-    }
-    let Ok(encoded_meta) = serde_json::to_vec(&meta_map) else {
-        return body.clone();
-    };
-    let (Some(prefix), Some(suffix)) = (raw.get(..start), raw.get(end..)) else {
-        return body.clone();
-    };
-    let mut out = Vec::with_capacity(prefix.len() + encoded_meta.len() + suffix.len());
-    out.extend_from_slice(prefix);
-    out.extend_from_slice(&encoded_meta);
-    out.extend_from_slice(suffix);
-    UpstreamBody::Single(Bytes::from(out))
-}
-
 fn rebuild_buffered_response(
     status: StatusCode,
     headers: &HeaderMap,
@@ -817,13 +755,12 @@ impl EphemeralLegacyTarget<'_> {
             self.server,
             self.inference.hop_token(),
         );
-        let legacy_body = strip_modern_protocol_meta(&body);
         match send_upstream(
             self.inference,
             reqwest::Method::POST,
             self.url.clone(),
             retry_headers,
-            Some(legacy_body),
+            Some(body),
             self.remaining(),
         )
         .await

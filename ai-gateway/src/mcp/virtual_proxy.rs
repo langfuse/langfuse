@@ -20,10 +20,10 @@ use crate::{
 
 use super::{
     errors::{
-        CredentialErrorReason, ForwardedResponseHeaders, ToolRejection, UpstreamCredentialContext,
-        accepted_response, buffered_mcp_response, build_discover_result, build_initialize_result,
-        json_mcp_response, mcp_http_error, missing_credential_instruction_hint,
-        resolution_error_response, upstream_credential_error_response,
+        CredentialErrorReason, ToolRejection, UpstreamCredentialContext, accepted_response,
+        build_discover_result, build_initialize_result, json_mcp_response, mcp_http_error,
+        missing_credential_instruction_hint, resolution_error_response,
+        upstream_credential_error_response,
     },
     legacy_session::{
         EphemeralLegacyTarget, LegacyInitError, LegacySessionGuard, is_legacy_protocol_rejection,
@@ -34,9 +34,9 @@ use super::{
         rewrite_tools_call_name,
     },
     proxy::{
-        ForwardMode, McpPostHeaders, UpstreamBody, build_mcp_post_headers, delivery_deadline,
-        forward_mcp_request, is_sse_content_type, missing_credential_response,
-        read_buffered_payload, send_upstream, tool_rejection_response, validate_upstream_url,
+        ForwardMode, McpPostHeaders, UpstreamBody, build_mcp_post_headers, forward_mcp_request,
+        is_sse_content_type, missing_credential_response, read_buffered_payload, send_upstream,
+        tool_rejection_response, validate_upstream_url,
     },
 };
 
@@ -267,19 +267,16 @@ impl<'a> VirtualCtx<'a> {
         };
 
         let is_partial = !unauthed.is_empty() || merged.succeeded < ready_servers.len();
-        self.serialize_tools_list_response(
-            req_id,
-            era,
-            version,
-            merged.tools,
-            merged.bytes,
-            is_partial,
-            started,
-            execution_limits,
-            reservation,
-            correlation,
-        )
-        .await
+        let mut result = Map::new();
+        if era == McpProtocolEra::Modern {
+            result.insert("resultType".into(), json!("complete"));
+            if is_partial {
+                result.insert("ttlMs".into(), json!(0));
+                result.insert("cacheScope".into(), json!("private"));
+            }
+        }
+        result.insert("tools".into(), Value::Array(merged.tools));
+        ok_jsonrpc(req_id, &Value::Object(result), version)
     }
 
     async fn fetch_ready_sources(
@@ -304,75 +301,6 @@ impl<'a> VirtualCtx<'a> {
             fetch_source_tools(&target, allowed, era).await
         }))
         .await
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "serializes and streams the merged tools/list payload under its memory reservation"
-    )]
-    async fn serialize_tools_list_response(
-        &self,
-        req_id: &Value,
-        era: McpProtocolEra,
-        version: Option<&'static str>,
-        merged_tools: Vec<Value>,
-        merged_bytes: usize,
-        is_partial: bool,
-        started: Instant,
-        execution_limits: crate::config::ExecutionLimits,
-        reservation: MemoryReservation,
-        correlation: &RequestCorrelation,
-    ) -> Response {
-        let req_id_owned = req_id.clone();
-        let (serialized, reservation) = match self
-            .inference
-            .run_cpu(
-                CpuJob::ParseRequest,
-                CpuClass::Standard,
-                merged_bytes,
-                move || {
-                    let mut result = Map::new();
-                    if era == McpProtocolEra::Modern {
-                        result.insert("resultType".into(), json!("complete"));
-                        if is_partial {
-                            result.insert("ttlMs".into(), json!(0));
-                            result.insert("cacheScope".into(), json!("private"));
-                        }
-                    }
-                    result.insert("tools".into(), Value::Array(merged_tools));
-                    let payload = jsonrpc_result(&req_id_owned, &Value::Object(result));
-                    (serde_json::to_vec(&payload), reservation)
-                },
-            )
-            .await
-        {
-            Ok((Ok(bytes), reservation)) => (bytes, reservation),
-            Ok((Err(_), _)) => {
-                return mcp_http_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "serialization_error",
-                    "Could not serialize virtual MCP tools/list response",
-                    correlation,
-                );
-            }
-            Err(error) => return resolution_error_response(error, correlation),
-        };
-
-        let deadline = delivery_deadline(started, execution_limits);
-        buffered_mcp_response(
-            StatusCode::OK,
-            serialized,
-            ForwardedResponseHeaders {
-                content_type: Some(axum::http::HeaderValue::from_static("application/json")),
-                retry_after: None,
-                allow: None,
-                protocol_version: version,
-                session_id: None,
-            },
-            deadline,
-            execution_limits.stall_timeout,
-            reservation,
-        )
     }
 
     async fn handle_tools_call(
@@ -472,7 +400,6 @@ impl<'a> VirtualCtx<'a> {
 
 struct MergedTools {
     tools: Vec<Value>,
-    bytes: usize,
     succeeded: usize,
 }
 
@@ -487,7 +414,7 @@ fn merge_source_tool_outcomes<'a>(
     outcomes: Vec<Result<(Vec<Value>, usize), SourceToolsError>>,
     reservation: &mut MemoryReservation,
 ) -> Result<MergedTools, MergeOutcomesError<'a>> {
-    let (mut tools, mut bytes, mut succeeded) = (Vec::new(), 0usize, 0usize);
+    let (mut tools, mut succeeded) = (Vec::new(), 0usize);
     let mut seen_names = HashSet::new();
     let mut first_auth: Option<(&'a McpRemoteServerTarget, StatusCode)> = None;
     let mut first_http: Option<HttpErr> = None;
@@ -499,7 +426,6 @@ fn merge_source_tool_outcomes<'a>(
                     .try_reserve_additional(estimated_bytes, "mcp_virtual_tools_list")
                     .map_err(|_| MergeOutcomesError::Capacity)?;
                 succeeded += 1;
-                bytes = bytes.saturating_add(estimated_bytes);
                 for tool in source_tools {
                     if let Some(name) = tool.get("name").and_then(Value::as_str)
                         && seen_names.insert(name.to_owned())
@@ -533,11 +459,7 @@ fn merge_source_tool_outcomes<'a>(
         }
     }
 
-    Ok(MergedTools {
-        tools,
-        bytes,
-        succeeded,
-    })
+    Ok(MergedTools { tools, succeeded })
 }
 
 async fn fetch_source_tools(
