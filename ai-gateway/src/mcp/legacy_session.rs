@@ -32,15 +32,16 @@ use super::{
         method_not_allowed_response, resolution_error_response, upstream_credential_error_response,
     },
     protocol::{
-        DeleteHeaderRejection, MCP_LEGACY_PROTOCOL_VERSION, McpProtocolEra, ParsedDeleteRequest,
-        ParsedMcpRequest, extract_response_session_id, jsonrpc_error, jsonrpc_has_error,
-        validate_delete_headers,
+        DeleteHeaderRejection, JSONRPC_METHOD_NOT_FOUND, MCP_LEGACY_PROTOCOL_VERSION,
+        MCP_PROTOCOL_VERSION, McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest,
+        extract_response_session_id, jsonrpc_error, jsonrpc_has_error, validate_delete_headers,
     },
     proxy::{
         McpPostHeaders, UpstreamBody, UpstreamRejectCheck, apply_common_upstream_headers,
         build_mcp_post_headers, check_redirect_or_auth_rejection, delivery_deadline,
-        is_sse_content_type, read_bounded_upstream_body, read_buffered_payload, remaining_budget,
-        resolve_mcp_context, send_upstream, validate_upstream_url,
+        is_sse_content_type, read_bounded_upstream_body, read_buffered_error_payload,
+        read_buffered_payload, remaining_budget, resolve_mcp_context, send_upstream,
+        validate_upstream_url,
     },
 };
 
@@ -352,22 +353,41 @@ pub(super) enum LegacyInitError {
 
 /// On-demand 2025-11-25 upstream session for composite virtual servers:
 /// `initialize` → `notifications/initialized` → request(s) → `DELETE`.
+const JSONRPC_HEADER_MISMATCH: i64 = -32020;
+const JSONRPC_PROTOCOL_ERROR: i64 = -32021;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
 /// Classifies an upstream MCP rejection as a `2025-11-25` session/protocol
 /// negotiation error that occurred *before* tool execution, so callers only
 /// fall back to an ephemeral legacy session when safe to retry.
 pub(super) fn is_legacy_protocol_rejection(status: StatusCode, body: &[u8]) -> bool {
-    let parsed_error_code = serde_json::from_slice::<Value>(body).ok().and_then(|val| {
-        val.get("error")
-            .and_then(|err| err.get("code"))
-            .and_then(Value::as_i64)
-    });
-    if matches!(
-        parsed_error_code,
-        Some(JSONRPC_SESSION_NOT_FOUND | JSONRPC_UNSUPPORTED_PROTOCOL_VERSION)
-    ) {
-        return true;
+    if let Ok(val) = serde_json::from_slice::<Value>(body)
+        && let Some(err) = val.get("error")
+        && let Some(code_val) = err.get("code")
+    {
+        if code_val.is_string() {
+            return false;
+        }
+        if let Some(code) = code_val.as_i64() {
+            if matches!(code, JSONRPC_HEADER_MISMATCH | JSONRPC_PROTOCOL_ERROR) {
+                return false;
+            }
+            if code == JSONRPC_UNSUPPORTED_PROTOCOL_VERSION {
+                let supports_modern = err
+                    .get("data")
+                    .and_then(|data| data.get("supported"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|versions| {
+                        versions
+                            .iter()
+                            .any(|v| v.as_str() == Some(MCP_PROTOCOL_VERSION))
+                    });
+                return !supports_modern;
+            }
+            if code == JSONRPC_SESSION_NOT_FOUND {
+                return true;
+            }
+        }
     }
     if !matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
         return false;
@@ -377,11 +397,20 @@ pub(super) fn is_legacy_protocol_rejection(status: StatusCode, body: &[u8]) -> b
     }
     let lower = String::from_utf8_lossy(body).to_ascii_lowercase();
     [
-        "session",
-        "protocol",
         "mcp-session-id",
-        "mcp-protocol-version",
+        "session id",
+        "session-id",
+        "no valid session",
+        "missing session",
+        "invalid session",
+        "unknown session",
+        "session not found",
+        "session required",
+        "not initialized",
         "initialize",
+        "mcp-protocol-version",
+        "protocol version",
+        "unsupported version",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
@@ -674,6 +703,82 @@ impl EphemeralLegacyTarget<'_> {
         )
     }
 
+    /// Read-only `server/discover` probe used before re-executing a potentially
+    /// non-idempotent `tools/call` on a legacy fallback. Returns `true` only when
+    /// the upstream does not respond as a modern 2026-07-28 MCP server.
+    async fn confirm_not_modern_server(&self, reservation: &mut MemoryReservation) -> bool {
+        let remaining = self.remaining();
+        if remaining.is_zero() {
+            return false;
+        }
+        let body = Bytes::from(
+            json!({
+                "jsonrpc": "2.0",
+                "id": "discover",
+                "method": "server/discover",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                    }
+                }
+            })
+            .to_string(),
+        );
+        let headers = build_mcp_post_headers(
+            self.incoming_headers,
+            &McpPostHeaders {
+                era: McpProtocolEra::Modern,
+                protocol_version: Some(MCP_PROTOCOL_VERSION),
+                method: Some("server/discover"),
+                target_name: None,
+                session_id: None,
+                forward_mcp_params: false,
+                inherit_accept: false,
+            },
+            self.server,
+            self.inference.hop_token(),
+        );
+        let Ok(resp) = send_upstream(
+            self.inference,
+            reqwest::Method::POST,
+            self.url.clone(),
+            headers,
+            Some(body.into()),
+            remaining.min(LEGACY_SESSION_CLEANUP_TIMEOUT),
+        )
+        .await
+        else {
+            return false;
+        };
+        let status = resp.status();
+        if !matches!(
+            status,
+            StatusCode::OK | StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND
+        ) {
+            return false;
+        }
+        let is_sse = is_sse_content_type(resp.headers());
+        let Ok(bytes) = read_buffered_error_payload(
+            self.inference,
+            resp,
+            is_sse,
+            self.remaining().min(LEGACY_SESSION_CLEANUP_TIMEOUT),
+            reservation,
+        )
+        .await
+        else {
+            return false;
+        };
+        let is_method_not_found = serde_json::from_slice::<Value>(&bytes).is_ok_and(|val| {
+            val.get("error")
+                .and_then(|err| err.get("code"))
+                .and_then(Value::as_i64)
+                == Some(JSONRPC_METHOD_NOT_FOUND)
+        });
+        is_method_not_found || is_legacy_protocol_rejection(status, &bytes)
+    }
+
     pub(super) async fn send_tool_call_with_fallback(
         &self,
         era: McpProtocolEra,
@@ -681,11 +786,15 @@ impl EphemeralLegacyTarget<'_> {
         body: UpstreamBody,
         reservation: &mut MemoryReservation,
     ) -> Result<
-        (reqwest::Response, Option<LegacySessionGuard>),
+        (
+            reqwest::Response,
+            Option<LegacySessionGuard>,
+            McpProtocolEra,
+        ),
         (StatusCode, &'static str, &'static str),
     > {
         let protocol_version = match era {
-            McpProtocolEra::Modern => super::protocol::MCP_PROTOCOL_VERSION,
+            McpProtocolEra::Modern => MCP_PROTOCOL_VERSION,
             McpProtocolEra::Legacy => MCP_LEGACY_PROTOCOL_VERSION,
         };
         let headers = build_mcp_post_headers(
@@ -713,25 +822,26 @@ impl EphemeralLegacyTarget<'_> {
         .await?;
         let status = resp.status();
         if !matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
-            return Ok((resp, None));
+            return Ok((resp, None, era));
         }
 
         let resp_headers = resp.headers().clone();
         let is_sse = is_sse_content_type(&resp_headers);
-        let err_bytes = read_buffered_payload(
+        let err_bytes = read_buffered_error_payload(
             self.inference,
             resp,
             is_sse,
-            None,
             self.remaining(),
             reservation,
         )
-        .await
-        .unwrap_or_default();
-        if !is_legacy_protocol_rejection(status, &err_bytes) {
+        .await?;
+        if !is_legacy_protocol_rejection(status, &err_bytes)
+            || (era == McpProtocolEra::Modern && !self.confirm_not_modern_server(reservation).await)
+        {
             return Ok((
                 rebuild_buffered_response(status, &resp_headers, err_bytes, is_sse),
                 None,
+                era,
             ));
         }
 
@@ -741,6 +851,7 @@ impl EphemeralLegacyTarget<'_> {
                 return Ok((
                     rebuild_buffered_response(auth_status, &HeaderMap::new(), Vec::new(), false),
                     None,
+                    McpProtocolEra::Legacy,
                 ));
             }
             Err(LegacyInitError::Http(err_status, code, message)) => {
@@ -771,7 +882,7 @@ impl EphemeralLegacyTarget<'_> {
         )
         .await
         {
-            Ok(retry) => Ok((retry, guard)),
+            Ok(retry) => Ok((retry, guard, McpProtocolEra::Legacy)),
             Err(err) => {
                 if let Some(guard) = guard {
                     guard.close().await;

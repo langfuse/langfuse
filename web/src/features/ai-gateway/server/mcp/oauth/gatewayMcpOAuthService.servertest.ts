@@ -149,10 +149,41 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
           return { id: "uc-1", server: { updatedAt: server.updatedAt } };
         },
       ),
-      deleteMany: vi.fn(async () => {
-        userCred = null;
-        return { count: 1 };
-      }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: {
+            encryptedCredential?: string;
+            server?: { updatedAt?: Date };
+          };
+          data: { encryptedCredential: string };
+        }) => {
+          const matchesCred =
+            where.encryptedCredential === undefined ||
+            userCred === where.encryptedCredential;
+          const matchesServer =
+            where.server?.updatedAt === undefined ||
+            (server.updatedAt as Date).getTime() ===
+              where.server.updatedAt.getTime();
+          if (!userCred || !matchesCred || !matchesServer) {
+            return { count: 0 };
+          }
+          userCred = data.encryptedCredential;
+          return { count: 1 };
+        },
+      ),
+      deleteMany: vi.fn(
+        async (args?: { where?: { encryptedCredential?: string } }) => {
+          const expected = args?.where?.encryptedCredential;
+          if (!userCred || (expected !== undefined && userCred !== expected)) {
+            return { count: 0 };
+          }
+          userCred = null;
+          return { count: 1 };
+        },
+      ),
     },
     $transaction: vi.fn(async (fn: (tx: PrismaClient) => Promise<unknown>) =>
       fn(prisma),
@@ -165,6 +196,12 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
     getUserCred: () => userCred,
     setUserCred: (val: string | null) => {
       userCred = val;
+    },
+    bumpServerUpdatedAt: () => {
+      server = {
+        ...server,
+        updatedAt: new Date((server.updatedAt as Date).getTime() + 5_000),
+      };
     },
   };
 }
@@ -830,5 +867,199 @@ describe("GatewayMcpOAuthService", () => {
       ).status,
     ).toBe("error");
     expect(mockFetch).toHaveBeenCalledTimes(callsAfterExpired);
+  });
+
+  it("does not resurrect a user credential deleted while an OAuth refresh is in flight", async () => {
+    const oauthConfig = {
+      ...defaultStoredOAuthConfig("automatic"),
+      issuer: "https://auth.example.com",
+      authorizationEndpoint: "https://auth.example.com/authorize",
+      tokenEndpoint: "https://auth.example.com/token",
+      tokenEndpointAuthMethod: "none" as const,
+      revocationEndpoint: "https://auth.example.com/revoke",
+      revocationEndpointAuthMethod: "none" as const,
+      clientId: "cid-1",
+      resource: "https://mcp.example.com/mcp",
+    };
+    const fake = createFakeOAuthPrisma({ oauthConfig });
+    const expiredPayload = encrypt(
+      JSON.stringify({
+        v: 1,
+        kind: "oauth_token",
+        accessToken: "at_old",
+        refreshToken: "rt_old",
+        tokenType: "Bearer",
+        expiresAt: Date.now() - 60_000,
+        scope: "read",
+        issuer: "https://auth.example.com",
+        resource: "https://mcp.example.com/mcp",
+      }),
+    );
+    fake.setUserCred(expiredPayload);
+
+    mockFetch.mockImplementationOnce(async () => {
+      // Simulate admin revocation or user disconnect while the upstream refresh is in flight.
+      fake.setUserCred(null);
+      return jsonResponse({
+        access_token: "at_resurrected",
+        refresh_token: "rt_resurrected",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    });
+    // Best-effort revocation calls for the newly minted refresh/access tokens.
+    mockFetch.mockResolvedValue(new Response(null, { status: 200 }));
+
+    const service = new GatewayMcpOAuthService(fake.prisma);
+    const result = await service.resolveBearerHeader({
+      organizationId: "org-1",
+      userId: "user-1",
+      server: {
+        id: "srv-1",
+        url: "https://mcp.example.com/mcp",
+        oauthConfig,
+      },
+      userEncryptedCredential: expiredPayload,
+      isResolvePath: true,
+    });
+
+    expect(result).toBeNull();
+    expect(fake.getUserCred()).toBeNull();
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://auth.example.com/token",
+      expect.anything(),
+    );
+    await vi.waitFor(() => {
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://auth.example.com/revoke",
+        expect.anything(),
+      );
+    });
+  });
+
+  it("persists refreshed credentials across unrelated server edits and does not revoke unrotated refresh tokens on CAS race", async () => {
+    const oauthConfig = {
+      ...defaultStoredOAuthConfig("automatic"),
+      issuer: "https://auth.example.com",
+      authorizationEndpoint: "https://auth.example.com/authorize",
+      tokenEndpoint: "https://auth.example.com/token",
+      tokenEndpointAuthMethod: "none" as const,
+      revocationEndpoint: "https://auth.example.com/revoke",
+      revocationEndpointAuthMethod: "none" as const,
+      clientId: "cid-1",
+      resource: "https://mcp.example.com/mcp",
+    };
+
+    // Case 1: unrelated server edit bumps updatedAt while refresh is in flight.
+    const fake1 = createFakeOAuthPrisma({ oauthConfig });
+    const expired1 = encrypt(
+      JSON.stringify({
+        v: 1,
+        kind: "oauth_token",
+        accessToken: "at_old",
+        refreshToken: "rt_shared",
+        tokenType: "Bearer",
+        expiresAt: Date.now() - 60_000,
+        scope: "read",
+        issuer: "https://auth.example.com",
+        resource: "https://mcp.example.com/mcp",
+      }),
+    );
+    fake1.setUserCred(expired1);
+    mockFetch.mockImplementationOnce(async () => {
+      fake1.bumpServerUpdatedAt();
+      return jsonResponse({
+        access_token: "at_new",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    });
+
+    const svc1 = new GatewayMcpOAuthService(fake1.prisma);
+    const res1 = await svc1.resolveBearerHeader({
+      organizationId: "org-1",
+      userId: "user-1",
+      server: { id: "srv-1", url: "https://mcp.example.com/mcp", oauthConfig },
+      userEncryptedCredential: expired1,
+      isResolvePath: true,
+    });
+    expect(res1).toEqual({ name: "Authorization", value: "Bearer at_new" });
+    expect(mockFetch).not.toHaveBeenCalledWith(
+      "https://auth.example.com/revoke",
+      expect.anything(),
+    );
+
+    // Case 2: concurrent refresh replaces the row while provider omits refresh_token;
+    // the losing refresh must NOT revoke the shared unrotated refresh token and
+    // returns the winning credential instead of "missing".
+    mockFetch.mockReset();
+    const fake2 = createFakeOAuthPrisma({ oauthConfig });
+    fake2.setUserCred(expired1);
+    const winningCred = encrypt(
+      JSON.stringify({
+        v: 1,
+        kind: "oauth_token",
+        accessToken: "at_winner",
+        refreshToken: "rt_shared",
+        tokenType: "Bearer",
+        expiresAt: Date.now() + 3_600_000,
+        scope: "read",
+        issuer: "https://auth.example.com",
+        resource: "https://mcp.example.com/mcp",
+      }),
+    );
+    mockFetch.mockImplementationOnce(async () => {
+      fake2.setUserCred(winningCred);
+      return jsonResponse({
+        access_token: "at_loser",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    });
+    mockFetch.mockResolvedValue(new Response(null, { status: 200 }));
+
+    const svc2 = new GatewayMcpOAuthService(fake2.prisma);
+    const res2 = await svc2.resolveBearerHeader({
+      organizationId: "org-1",
+      userId: "user-1",
+      server: { id: "srv-1", url: "https://mcp.example.com/mcp", oauthConfig },
+      userEncryptedCredential: expired1,
+      isResolvePath: true,
+    });
+    expect(res2).toEqual({ name: "Authorization", value: "Bearer at_winner" });
+    await vi.waitFor(() => {
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://auth.example.com/revoke",
+        expect.anything(),
+      );
+    });
+    const revokeCalls = mockFetch.mock.calls.filter(
+      ([url]) => url === "https://auth.example.com/revoke",
+    );
+    for (const [, init] of revokeCalls) {
+      expect(String((init as RequestInit)?.body ?? "")).not.toContain(
+        "rt_shared",
+      );
+    }
+
+    // Case 3: invalid_grant must not delete a credential saved by a concurrent reconnect.
+    mockFetch.mockReset();
+    const fake3 = createFakeOAuthPrisma({ oauthConfig });
+    fake3.setUserCred(expired1);
+    mockFetch.mockImplementationOnce(async () => {
+      fake3.setUserCred(winningCred);
+      return jsonResponse({ error: "invalid_grant" }, 400);
+    });
+
+    const svc3 = new GatewayMcpOAuthService(fake3.prisma);
+    const res3 = await svc3.resolveBearerHeader({
+      organizationId: "org-1",
+      userId: "user-1",
+      server: { id: "srv-1", url: "https://mcp.example.com/mcp", oauthConfig },
+      userEncryptedCredential: expired1,
+      isResolvePath: true,
+    });
+    expect(res3).toEqual({ name: "Authorization", value: "Bearer at_winner" });
+    expect(fake3.getUserCred()).toBe(winningCred);
   });
 });
