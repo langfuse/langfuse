@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import Image from "next/image";
 import { useState } from "react";
 
@@ -50,6 +51,7 @@ export type PreviewState = {
   enabled: boolean;
   disabled?: boolean;
   warningReason?: string;
+  error?: string;
   onToggle: (enabled: boolean) => void;
   isToggling?: boolean;
 };
@@ -215,32 +217,48 @@ export function FeaturePreviewModal({
                   </div>
                 </div>
 
+                <div className={selectedState.error ? "mt-3" : undefined}>
+                  <FormError message={selectedState.error} announce />
+                </div>
+
                 {selected.flag === "sessionViewV2" &&
                 state.sessionViewV2Timeline ? (
-                  <div className="border-border mt-5 flex items-start justify-between gap-6 border-t pt-5">
-                    <div>
-                      <h3 className="text-foreground text-sm font-bold">
-                        {featurePreviewLabels.sessionViewV2Timeline}
-                      </h3>
-                      <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-                        Use the redesigned timeline to navigate session events
-                        in chronological order.
-                      </p>
-                      {state.sessionViewV2Timeline.warningReason ? (
-                        <p className="mt-2 text-xs text-yellow-800 dark:text-yellow-200">
-                          {state.sessionViewV2Timeline.warningReason}
+                  <div className="border-border mt-5 border-t pt-5">
+                    <div className="flex items-start justify-between gap-6">
+                      <div>
+                        <h3 className="text-foreground text-sm font-bold">
+                          {featurePreviewLabels.sessionViewV2Timeline}
+                        </h3>
+                        <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
+                          Use the redesigned timeline to navigate session events
+                          in chronological order.
                         </p>
-                      ) : null}
+                        {state.sessionViewV2Timeline.warningReason ? (
+                          <p className="mt-2 text-xs text-yellow-800 dark:text-yellow-200">
+                            {state.sessionViewV2Timeline.warningReason}
+                          </p>
+                        ) : null}
+                      </div>
+                      <Switch
+                        checked={state.sessionViewV2Timeline.enabled}
+                        disabled={
+                          state.sessionViewV2Timeline.disabled === true ||
+                          state.sessionViewV2Timeline.isToggling === true
+                        }
+                        onCheckedChange={state.sessionViewV2Timeline.onToggle}
+                        aria-label={`Toggle ${featurePreviewLabels.sessionViewV2Timeline}`}
+                      />
                     </div>
-                    <Switch
-                      checked={state.sessionViewV2Timeline.enabled}
-                      disabled={
-                        state.sessionViewV2Timeline.disabled === true ||
-                        state.sessionViewV2Timeline.isToggling === true
+                    <div
+                      className={
+                        state.sessionViewV2Timeline.error ? "mt-3" : undefined
                       }
-                      onCheckedChange={state.sessionViewV2Timeline.onToggle}
-                      aria-label={`Toggle ${featurePreviewLabels.sessionViewV2Timeline}`}
-                    />
+                    >
+                      <FormError
+                        message={state.sessionViewV2Timeline.error}
+                        announce
+                      />
+                    </div>
                   </div>
                 ) : null}
 

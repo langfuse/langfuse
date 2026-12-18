@@ -435,6 +435,7 @@ function AnnotationQueueRunContent({
           <TraceAnnotationProcessor
             item={relevantItem}
             data={objectData.data}
+            rootIOStatus={objectData.rootIOStatus}
             configs={configs}
             projectId={projectId}
             commentFlushRef={commentFlushRef}

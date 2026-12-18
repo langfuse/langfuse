@@ -20,7 +20,7 @@ const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
-const JSONRPC_INVALID_PARAMS: i64 = -32602;
+pub(crate) const JSONRPC_INVALID_PARAMS: i64 = -32602;
 const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
@@ -366,35 +366,40 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-pub(crate) fn needs_response_filtering(method: &str, server: &McpServerTarget) -> bool {
-    method == "server/discover" && server.has_disabled_capabilities()
+/// Strips disabled capabilities from a `server/discover` JSON-RPC response in place.
+/// Returns `true` only when modified so callers forward original bytes verbatim otherwise.
+pub(crate) fn filter_server_discover_in_place(value: &mut Value, server: &McpServerTarget) -> bool {
+    let Some(capabilities) = value
+        .get_mut("result")
+        .and_then(Value::as_object_mut)
+        .and_then(|result| result.get_mut("capabilities"))
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    let mut modified = false;
+    for cap in McpCapability::ALL {
+        if server.is_disabled(cap) && capabilities.remove(cap.as_str()).is_some() {
+            modified = true;
+        }
+    }
+    modified
 }
 
-/// Strips disabled server capabilities from an upstream `server/discover`
-/// response in place. Returns `true` only when the payload was modified so
-/// callers can forward original bytes verbatim whenever no edit occurred.
-pub(crate) fn filter_upstream_json_response(
-    value: &mut Value,
-    method: &str,
-    server: &McpServerTarget,
-) -> bool {
-    if method == "server/discover"
-        && let Some(capabilities) = value
-            .get_mut("result")
-            .and_then(Value::as_object_mut)
-            .and_then(|result| result.get_mut("capabilities"))
-            .and_then(Value::as_object_mut)
-    {
-        let mut modified = false;
-        for cap in McpCapability::ALL {
-            if server.is_disabled(cap) && capabilities.remove(cap.as_str()).is_some() {
-                modified = true;
-            }
-        }
-        return modified;
-    }
+#[derive(Deserialize)]
+struct RawRpcProbe<'a> {
+    #[serde(borrow)]
+    result: Option<&'a RawValue>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+}
 
-    false
+/// Returns `true` when an SSE event's `data` payload is a JSON-RPC response
+/// (`result` or `error`), ignoring empty priming events and notifications.
+pub(crate) fn is_json_rpc_response_payload(payload: &[u8]) -> bool {
+    !payload.trim_ascii().is_empty()
+        && serde_json::from_slice::<RawRpcProbe<'_>>(payload)
+            .is_ok_and(|probe| probe.result.is_some() || probe.error.is_some())
 }
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of

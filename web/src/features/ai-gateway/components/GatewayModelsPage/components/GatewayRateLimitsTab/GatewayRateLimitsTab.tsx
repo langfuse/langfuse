@@ -1,6 +1,6 @@
 import { GatewayRateLimitDialogController } from "@/src/features/ai-gateway/components/GatewayRateLimitDialogController/GatewayRateLimitDialogController";
 import { GatewayRateLimitsTable } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayRateLimitsTab/components/GatewayRateLimitsTable/GatewayRateLimitsTable";
-import { GatewayTargetsTableTabShell } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayTargetsTableTabShell/GatewayTargetsTableTabShell";
+import { GatewayTargetsTableTabShell } from "@/src/features/ai-gateway/components/GatewayTargetsTableTabShell/GatewayTargetsTableTabShell";
 import { toAsyncTableData } from "@/src/features/ai-gateway/fns/toAsyncTableData";
 import { useGatewayRateLimitsTableState } from "@/src/features/ai-gateway/hooks/useGatewayRateLimitsTableState";
 import { useInvalidateGatewayRateLimits } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayRateLimits";
@@ -77,7 +77,6 @@ export function GatewayRateLimitsTab({
                 totalCount,
                 ...table.pagination,
               }}
-              onRowClick={(row) => table.toggleRow(row.id)}
               onEditRateLimit={(rateLimit) =>
                 openDialog({ mode: "edit", rateLimit })
               }

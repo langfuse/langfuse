@@ -58,12 +58,6 @@ import {
 } from "../features/otel-ingestion/prepareOtelBatch";
 import { otelDirectImplementation } from "../features/otel-ingestion/directImplementation";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
-import { productionRustOtelWrites } from "../features/otel-ingestion/otelWrites";
-import {
-  admitOtelShadowBatch,
-  withOtelShadow,
-} from "../features/otel-ingestion/shadow/run";
-import { productionEvalWrites } from "../features/evaluation/scheduleEvals";
 
 // Small, media-free batches can skip the per-trace string length check.
 const SKIP_TRACE_SIZE_CHECK_BELOW_BYTES = 16_000_000;
@@ -567,9 +561,6 @@ export const otelIngestionQueueProcessorBuilder = (
     let mediaPresence: OtelMediaPresence | undefined;
     let inputByteLength: number | undefined;
     let inputPreparationDurationMs: number | undefined;
-    // The downloaded input, kept only for batches the Rust shadow also processes.
-    let shadowInput: Buffer | undefined;
-    let shadowParseMs: number | undefined;
     const span = getCurrentSpan();
     try {
       const projectId = job.data.payload.authCheck.scope.projectId;
@@ -690,9 +681,6 @@ export const otelIngestionQueueProcessorBuilder = (
           return;
         }
         postMaskingBytes = prepared.postMaskingBytes;
-        if (admitOtelShadowBatch(projectId, fileKey)) {
-          shadowInput = input;
-        }
         if (retainNativeBatch) {
           earlyBatch = prepared.batch;
           if (!earlyBatch) {
@@ -708,15 +696,8 @@ export const otelIngestionQueueProcessorBuilder = (
         } else {
           // Parse the prepared JSON, or reuse unchanged download bytes, for
           // TypeScript processing.
-          ({
-            batch: earlyBatch,
-            resourceSpans: parsedSpans,
-            parseMs: shadowParseMs,
-          } = await parsePreparedOtelBatch(
-            prepared,
-            bytes,
-            shadowInput !== undefined,
-          ));
+          ({ batch: earlyBatch, resourceSpans: parsedSpans } =
+            await parsePreparedOtelBatch(prepared, bytes));
         }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       } else {
@@ -1004,14 +985,6 @@ export const otelIngestionQueueProcessorBuilder = (
       // Determine what processing is needed
       const shouldWriteToEventsTable =
         v4WritesToEventsTable(env) && useDirectEventWrite;
-      const nativeContext = {
-        projectId,
-        fileKey,
-        isLangfuseInternal,
-        ingestionApiKey: attribution.ingestionApiKey,
-        ingestionSdkName: attribution.ingestionSdkName,
-        ingestionSdkVersion: attribution.ingestionSdkVersion,
-      };
       if (shouldWriteToEventsTable) {
         const implementation = retainNativeBatch && earlyBatch ? "rust" : "ts";
         span?.setAttribute(
@@ -1025,8 +998,15 @@ export const otelIngestionQueueProcessorBuilder = (
       if (retainNativeBatch && earlyBatch && shouldWriteToEventsTable) {
         const directMediaPresence = await processRustOtelEvents({
           batch: earlyBatch,
-          context: { ...nativeContext, now: fallbackTime },
-          writes: productionRustOtelWrites(),
+          context: {
+            projectId,
+            fileKey,
+            isLangfuseInternal,
+            ingestionApiKey: attribution.ingestionApiKey,
+            ingestionSdkName: attribution.ingestionSdkName,
+            ingestionSdkVersion: attribution.ingestionSdkVersion,
+            now: fallbackTime,
+          },
         });
         mediaPresence = combineOtelMediaPresence(
           mediaPresence,
@@ -1038,32 +1018,17 @@ export const otelIngestionQueueProcessorBuilder = (
             "OTEL resource spans missing for TypeScript processing",
           );
         }
-        const direct = {
+        const directMediaPresence = await processOtelEvents({
           processor,
           resourceSpans: parsedSpans,
           ingestionService: getIngestionService(),
-          evalWrites: productionEvalWrites,
           projectId,
           fileKey,
           shouldWriteToEventsTable,
           earlyBatch,
           mediaPath,
           inputByteLength,
-        };
-        const directMediaPresence =
-          shadowInput && shouldWriteToEventsTable
-            ? await withOtelShadow(
-                {
-                  input: shadowInput,
-                  parseMs: shadowParseMs,
-                  context: nativeContext,
-                  fallbackTime,
-                  extractMedia,
-                  typeScriptPreparationMs: inputPreparationDurationMs,
-                },
-                direct,
-              )
-            : await processOtelEvents(direct);
+        });
         if (directMediaPresence) {
           mediaPresence = combineOtelMediaPresence(
             mediaPresence,

@@ -63,6 +63,9 @@ export function useGatewayOrgTableMultiSelect<TRow extends { id: string }>({
   return {
     selectColumn: {
       ...selectActionColumn,
+      cellClassName: selectActionColumn.cellClassName
+        ? `${selectActionColumn.cellClassName} cursor-default`
+        : "cursor-default",
       ...(selectColumnSize !== undefined
         ? {
             size: selectColumnSize,

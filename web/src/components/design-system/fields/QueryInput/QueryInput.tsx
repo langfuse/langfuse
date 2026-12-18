@@ -663,7 +663,13 @@ function QueryInputEditor({
   /** Tokens shown before the query. They are not part of it and cannot be edited or removed. */
   locked?: { value: string; tokens: readonly QueryToken[] };
   placeholder: string;
-  action?: { label: string; title: string; onClick: () => void };
+  action?: { label: string; title: string } & (
+    | { onClick: () => void }
+    | {
+        /** Shows the button disabled, inside what this returns, e.g. a hint that says why. */
+        renderDisabled: (button: React.ReactNode) => React.ReactNode;
+      }
+  );
   /** Invoked before completion callbacks; it need not update React state synchronously. */
   onValueChange: (value: string) => void;
   onCommit: (value: string, reason: "enter" | "blur") => string | null;
@@ -1998,30 +2004,14 @@ function QueryInputEditor({
             autocomplete navigation. Hidden while the error icon occupies the
             corner. bg-background keeps it legible; onMouseDown preventDefault so a
             click doesn't blur the editor first. */}
-          {action !== undefined && !showGlobalDiagnostics && (
-            <button
-              type="button"
-              data-testid="search-bar-ask-ai"
-              aria-label={action.title}
-              title={action.title}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => {
-                event.stopPropagation();
-                action.onClick();
-              }}
-              className={clsx(
-                "absolute right-2 z-20 inline-flex items-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5",
-                size === "large" ? "top-1.25" : "top-0.75",
-                "bg-background text-muted-foreground font-sans text-xs",
-                "hover:text-foreground transition-colors",
-                // Keyboard focus of an outline Button.
-                "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3 focus-visible:outline-hidden",
-              )}
-            >
-              <WandSparkles size="base" aria-hidden="true" />
-              <span>{action.label}</span>
-            </button>
-          )}
+          {action !== undefined &&
+            (!showGlobalDiagnostics || "renderDisabled" in action) && (
+              <QueryInputAction
+                action={action}
+                size={size}
+                hidden={showGlobalDiagnostics}
+              />
+            )}
           {/* Bar-local overlay stacking ladder: token text (base) < remove-X
             (z-20). The autocomplete and token tooltip both render through app
             overlay layers so they escape clipped table, panel, and dialog
@@ -2089,6 +2079,69 @@ function QueryInputEditor({
             deactivatedNote={tooltipDeactivatedNote}
           />
         )}
+    </div>
+  );
+}
+
+function QueryInputAction({
+  action,
+  size,
+  hidden,
+}: {
+  action: NonNullable<React.ComponentProps<typeof QueryInputEditor>["action"]>;
+  size: React.ComponentProps<typeof QueryInputEditor>["size"];
+  /**
+   * The error icon has the corner. A disabled action stays mounted, since what
+   * the caller rendered around it may own an open dialog.
+   */
+  hidden: boolean;
+}) {
+  const onClick = "onClick" in action ? action.onClick : undefined;
+  const button = (
+    <button
+      type="button"
+      data-testid="search-bar-ask-ai"
+      aria-label={action.title}
+      title={action.title}
+      disabled={onClick === undefined}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick?.();
+      }}
+      className={clsx(
+        onClick !== undefined && "absolute right-2 z-20",
+        onClick !== undefined && (size === "large" ? "top-1.25" : "top-0.75"),
+        "inline-flex items-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5",
+        "bg-background text-muted-foreground font-sans text-xs",
+        "hover:text-foreground transition-colors disabled:opacity-50",
+        // Keyboard focus of an outline Button.
+        "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3 focus-visible:outline-hidden",
+      )}
+    >
+      <WandSparkles size="base" aria-hidden="true" />
+      <span>{action.label}</span>
+    </button>
+  );
+  if ("onClick" in action) return button;
+  // The wrapper takes the corner, so the button keeps its place and size.
+  return (
+    <div
+      // A press here leaves focus in the editor, as the enabled button does.
+      // Presses inside a portal the caller renders bubble here too; those keep
+      // their default.
+      onMouseDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) {
+          event.preventDefault();
+        }
+      }}
+      className={clsx(
+        "absolute right-2 z-20",
+        hidden ? "hidden" : "flex",
+        size === "large" ? "top-1.25" : "top-0.75",
+      )}
+    >
+      {action.renderDisabled(button)}
     </div>
   );
 }

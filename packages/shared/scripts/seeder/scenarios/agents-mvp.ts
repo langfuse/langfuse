@@ -1,5 +1,8 @@
+import { prisma } from "../../../src/db";
 import {
   createEventsCh,
+  createScoresCh,
+  createTraceScore,
   createObservation,
   createObservationsCh,
   createTrace,
@@ -21,7 +24,7 @@ import {
   SeedError,
   type SeedSummary,
 } from "./types";
-import { countRows, traceLink } from "./verify";
+import { countRows, sessionLink, traceLink } from "./verify";
 
 const NAME_KEYS = [
   "attributes.agent.name",
@@ -56,6 +59,13 @@ const AGENT_MODEL_MIX = new Map([
 
 /** Tools per agent, most used first; errors land on the `flaky` tool. */
 const AGENT_TOOLS = new Map<string, { tools: string[]; flaky: string }>([
+  [
+    "Help center",
+    {
+      tools: ["search_docs", "open_article", "check_status"],
+      flaky: "open_article",
+    },
+  ],
   [
     "Policy desk",
     {
@@ -635,6 +645,7 @@ function activityShapes(
   dayStart: number,
   days: number,
   nominal: number,
+  showcase: boolean,
 ): Shape[] {
   if (nominal === 0) return [];
   const weekend = [0, 6].includes(new Date(dayStart).getUTCDay());
@@ -676,7 +687,8 @@ function activityShapes(
       (3500 + jitter(seed, sample + 4, 40_000)) *
         (hour >= 9 && hour <= 16 ? 1.3 : 0.85),
     );
-    const name = agents[index % agents.length];
+    const inferredName = index % 3 === 0 ? "Support triage" : "Help center";
+    const name = showcase ? inferredName : agents[index % agents.length];
     const failed = jitter(seed, sample + 5, 99) < 4;
     const model = (
       key: string,
@@ -712,28 +724,61 @@ function activityShapes(
       jitter(seed, sample + 7, 99),
     );
     last.metadata = Object.fromEntries(NAME_KEYS.map((key) => [key, name]));
+    const calls = [
+      first,
+      ...toolCalls(
+        (salt, max = 99) =>
+          jitter(seed, 1_000_000 + (day * 2000 + index) * 16 + salt, max),
+        name,
+        "run",
+        Math.round(duration * 0.38),
+        Math.round(duration * 0.22),
+        failed,
+      ),
+      last,
+    ];
+    const root = runNode("run", null, name, index % 3, 0, duration);
+    root.error = failed;
+    const nodes = [root];
+    if (showcase) {
+      root.type = "SPAN";
+      root.name = "answer_question";
+      root.metadata = {};
+      // Alternate labeled children with a named boundary and unlabeled descendants.
+      if (index % 3 === 1) {
+        nodes.push(
+          {
+            key: "agent",
+            parent: "run",
+            name,
+            type: "AGENT",
+            metadata: identity(name, 0),
+            start: 20,
+            end: duration - 20,
+            error: failed,
+          },
+          {
+            key: "step",
+            parent: "agent",
+            name: "step",
+            type: "SPAN",
+            metadata: {},
+            start: 40,
+            end: duration - 40,
+          },
+        );
+        for (const call of calls) {
+          call.parent = "step";
+          call.metadata = {};
+        }
+      }
+    }
     return {
       key: `activity-${index}`,
       fixture: "activity",
       title: `${name}: ${failed ? "retry a delayed lookup" : "resolve a synthetic request"}`,
-      at,
-      nodes: [
-        {
-          ...runNode("run", null, name, index % 3, 0, duration),
-          error: failed,
-        },
-        first,
-        ...toolCalls(
-          (salt, max = 99) =>
-            jitter(seed, 1_000_000 + (day * 2000 + index) * 16 + salt, max),
-          name,
-          "run",
-          Math.round(duration * 0.38),
-          Math.round(duration * 0.22),
-          failed,
-        ),
-        last,
-      ],
+      at: showcase && day === 0 && index === 1 ? DAY_MS - 60_000 : at,
+      nodes: [...nodes, ...calls],
     };
   });
 }
@@ -1109,6 +1154,53 @@ function relationsDemoShapes(): Shape[] {
   }));
 }
 
+const replyPrompt = "demo/support-reply";
+const replyInstructions = [
+  "Answer the support question.",
+  "Answer in one sentence. Give the next action and name the relevant setting.",
+];
+const followUps = [
+  [
+    "What if I lost my recovery codes too?",
+    "Request an identity check from the sign-in page.",
+  ],
+  [
+    "Does this change past invoices?",
+    "Past invoices stay unchanged. Request a correction from Billing.",
+  ],
+  [
+    "Can they edit our workspace?",
+    "Viewers can read reports but cannot change settings.",
+  ],
+  [
+    "Can I schedule it every month?",
+    "Choose Monthly in the report's Delivery settings.",
+  ],
+];
+
+const demoRequests = [
+  [
+    "Recover account access",
+    "I lost my phone. How can I sign in?",
+    "Use a recovery code, then enroll your new device in Security settings.",
+  ],
+  [
+    "Correct a billing address",
+    "Can I change the address on my next invoice?",
+    "Update the billing profile before the next renewal.",
+  ],
+  [
+    "Invite a teammate",
+    "How do I give our new analyst read access?",
+    "Invite them from Members and select the Viewer role.",
+  ],
+  [
+    "Export a report",
+    "Where can I download last month's usage?",
+    "Choose Last month on the Usage page and select Export CSV.",
+  ],
+];
+
 export const buildAgentsMvpFixture = (
   ctx: ScenarioContext,
   params: Record<string, string | number | boolean>,
@@ -1155,8 +1247,17 @@ export const buildAgentsMvpFixture = (
     throw new SeedError("--extra-agents must be an integer between 0 and 200");
   }
 
+  const showcase = params.showcase === true;
+  if (
+    showcase &&
+    (extraAgents || params["relations-demo"] || params["mvp-cases"])
+  ) {
+    throw new SeedError(
+      "--showcase cannot be combined with --extra-agents, --relations-demo or --mvp-cases",
+    );
+  }
   const writtenAt = Date.now();
-  const traceShapes = shapes();
+  const traceShapes = showcase ? [] : shapes();
   for (let index = 0; index < extraAgents; index++) {
     const name = `Assistant ${String(index + 1).padStart(3, "0")}`;
     traceShapes.push({
@@ -1169,24 +1270,37 @@ export const buildAgentsMvpFixture = (
   }
 
   const traces = [];
+  const scores = [];
+  const sessions = new Map<string, Date>();
+  let firstConversation: string | undefined;
   const traceTimestamps: number[] = [];
   const observations: ObservationRecordInsertType[] = [];
   for (let day = 0; day < days; day++) {
     const dayShapes = [
       ...traceShapes,
+      ...(showcase && day === 0
+        ? relationsDemoShapes().filter(({ key }) =>
+            [
+              "relations-support-0",
+              "relations-policy-0",
+              "relations-siblings",
+            ].includes(key),
+          )
+        : []),
       ...activityShapes(
         ctx.seed,
         day,
         referenceDay - (day + 1) * DAY_MS,
         days,
-        activityPerDay,
+        showcase ? activityPerDay || 64 : activityPerDay,
+        showcase,
       ),
       ...workflowShapes(
         ctx.seed,
         day,
         referenceDay - (day + 1) * DAY_MS,
         days,
-        workflowsPerDay,
+        showcase ? workflowsPerDay || 120 : workflowsPerDay,
       ),
       ...(day === 0 && params["relations-demo"] === true
         ? relationsDemoShapes()
@@ -1195,8 +1309,23 @@ export const buildAgentsMvpFixture = (
         ? [inferredBucketCase()]
         : []),
     ];
+    // Pair consecutive turns within each hour without moving any event keys.
+    if (showcase) dayShapes.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+    const turns = new Map<number, number>();
     for (const [shapeIndex, shape] of dayShapes.entries()) {
-      const traceId = `${ctx.idPrefix}-d${day}-${shape.key}`;
+      const traceId = `${ctx.idPrefix}-d${day}-${showcase ? "demo-" : ""}${shape.key}`;
+      const hour = Math.floor((shape.at ?? 0) / 3_600_000);
+      const turn = turns.get(hour) ?? 0;
+      turns.set(hour, turn + 1);
+      const pair = Math.floor(turn / 2);
+      const sample = (day * 24 + hour) * 2000 + pair;
+      const topic = jitter(ctx.seed, sample, demoRequests.length - 1);
+      const [title, ...initial] = demoRequests[topic];
+      const [question, response] = turn % 2 ? followUps[topic] : initial;
+      const sessionId = `${ctx.idPrefix}-support-${day}-${hour}-${pair}`;
+      const failed = shape.nodes[0].error === true;
+      const answer = failed ? "Lookup timed out. Please try again." : response;
+      const version = day < 3 ? 2 : 1;
       const timestamp =
         referenceDay -
         (day + 1) * DAY_MS +
@@ -1204,17 +1333,50 @@ export const buildAgentsMvpFixture = (
           10 * 3_600_000 +
             shapeIndex * 60_000 +
             jitter(ctx.seed, day * 300 + shapeIndex, 5000));
+      if (showcase) {
+        if (!sessions.has(sessionId))
+          sessions.set(sessionId, new Date(timestamp));
+        if (turn % 2 && !firstConversation) firstConversation = sessionId;
+        scores.push(
+          createTraceScore({
+            id: `${traceId}-resolution`,
+            trace_id: traceId,
+            project_id: ctx.projectId,
+            environment: ctx.environment,
+            name: "Request completed",
+            timestamp,
+            data_type: "BOOLEAN",
+            value: failed ? 0 : 1,
+            string_value: failed ? "False" : "True",
+            source: "API",
+            comment: failed ? "Lookup timed out" : null,
+            metadata: {},
+            created_at: writtenAt,
+            updated_at: writtenAt,
+            event_ts: writtenAt,
+          }),
+        );
+      }
+      const defaultUser = day % 2 === 0 ? "synthetic-alex" : "synthetic-sam";
       const trace = createTrace({
         id: traceId,
         project_id: ctx.projectId,
         environment: ctx.environment,
-        name: shape.title ?? `agents: ${shape.key}`,
+        name: showcase ? title : (shape.title ?? `agents: ${shape.key}`),
         timestamp,
-        user_id: day % 2 === 0 ? "synthetic-alex" : "synthetic-sam",
-        session_id: null,
-        release: "agents-seed-1",
-        version: "1",
-        tags: ["seed", "agents-mvp", shape.key],
+        user_id: showcase
+          ? `member-${100 + jitter(ctx.seed, sample + 6000000, 79)}`
+          : defaultUser,
+        session_id: showcase ? sessionId : null,
+        release: showcase ? `support-v${version}` : "agents-seed-1",
+        version: showcase ? String(version) : "1",
+        tags: showcase
+          ? [
+              "support",
+              ["security", "billing", "workspace", "reporting"][topic],
+              failed ? "timeout" : "resolved",
+            ]
+          : ["seed", "agents-mvp", shape.key],
         public: false,
         bookmarked: false,
         metadata: {
@@ -1222,17 +1384,30 @@ export const buildAgentsMvpFixture = (
           fixture: shape.fixture ?? shape.key,
         },
         input: JSON.stringify({
-          task: "Summarize the synthetic policy guide.",
+          task: showcase ? question : "Summarize the synthetic policy guide.",
         }),
-        output: JSON.stringify({ result: "Synthetic reference summary." }),
+        output: JSON.stringify({
+          result: showcase ? answer : "Synthetic reference summary.",
+        }),
         created_at: writtenAt,
         updated_at: writtenAt,
         event_ts: writtenAt,
       });
       traces.push(trace);
       traceTimestamps.push(timestamp);
+      const reply = showcase
+        ? shape.nodes
+            .filter((node) => node.type === "GENERATION")
+            .sort((a, b) => b.end - a.end)[0]
+        : undefined;
       const byKey = new Map(shape.nodes.map((node) => [node.key, node]));
       for (const [nodeIndex, node] of shape.nodes.entries()) {
+        // The local dev-table rebuild preserves metadata but omits scope_name.
+        const agent = agentOf(node, byKey);
+        const metadata =
+          showcase && agent && node.metadata[OPERATION] === "invoke_agent"
+            ? { [NAME_KEYS[0]]: agent, [OPENINFERENCE_KIND]: "AGENT" }
+            : node.metadata;
         const usageInput =
           node.usageInput ??
           200 + jitter(ctx.seed, nodeIndex + shapeIndex * 50, 900);
@@ -1241,11 +1416,7 @@ export const buildAgentsMvpFixture = (
           50 + jitter(ctx.seed, nodeIndex + shapeIndex * 70, 400);
         const paid =
           node.type === "GENERATION" && node.price === "paid"
-            ? paidModel(
-                ctx.seed,
-                agentOf(node, byKey),
-                `d${day}-${shape.key}-${node.key}`,
-              )
+            ? paidModel(ctx.seed, agent, `d${day}-${shape.key}-${node.key}`)
             : undefined;
         let modelName: string | null = null;
         if (node.type === "GENERATION")
@@ -1275,6 +1446,8 @@ export const buildAgentsMvpFixture = (
         let totalCost = null;
         if (node.price === "paid") totalCost = usage.total_cost;
         if (node.price === "free") totalCost = 0;
+        const isReply = node === reply;
+        const result = node.error ? "Tool timeout" : response;
         observations.push(
           createObservation({
             id: `${traceId}-${node.key}`,
@@ -1293,12 +1466,27 @@ export const buildAgentsMvpFixture = (
             level: node.error ? "ERROR" : "DEFAULT",
             status_message: node.error ? "Synthetic tool timeout" : null,
             version: null,
-            input: JSON.stringify({ task: "Read the synthetic reference." }),
-            output: JSON.stringify({ result: "Synthetic result." }),
+            input: JSON.stringify(
+              isReply
+                ? [
+                    { role: "system", content: replyInstructions[version - 1] },
+                    { role: "user", content: question },
+                  ]
+                : {
+                    task: showcase ? question : "Read the synthetic reference.",
+                  },
+            ),
+            output: JSON.stringify(
+              isReply
+                ? { role: "assistant", content: answer }
+                : {
+                    result: showcase ? result : "Synthetic result.",
+                  },
+            ),
             metadata: {
               scenario: "agents-mvp",
               fixture: shape.fixture ?? shape.key,
-              ...node.metadata,
+              ...metadata,
             },
             provided_model_name: modelName,
             internal_model_id: null,
@@ -1311,8 +1499,8 @@ export const buildAgentsMvpFixture = (
             cost_details: costDetails,
             total_cost: totalCost,
             prompt_id: null,
-            prompt_name: null,
-            prompt_version: null,
+            prompt_name: isReply ? replyPrompt : null,
+            prompt_version: isReply ? version : null,
             created_at: writtenAt,
             updated_at: writtenAt,
             event_ts: writtenAt,
@@ -1343,6 +1531,11 @@ export const buildAgentsMvpFixture = (
     : [];
   const traceIds = traces.map((trace) => trace.id);
   const firstTraceId = traces[0].id;
+  const sessionIds = Array.from(sessions.keys());
+  if (firstConversation) {
+    sessionIds.splice(sessionIds.indexOf(firstConversation), 1);
+    sessionIds.unshift(firstConversation);
+  }
   const scopedRunsLink = (traceId: string, from: number) => {
     const query = new URLSearchParams({
       agent: "Researcher",
@@ -1364,12 +1557,13 @@ export const buildAgentsMvpFixture = (
     projectId: ctx.projectId,
     environment: ctx.environment,
     traceIds,
-    sessionIds: [],
+    sessionIds,
     counts: {
+      ...(showcase ? { sessions: sessions.size, scores: scores.length } : {}),
       traces: traces.length,
       observations: observations.length,
       events: events.length,
-      splitAliasRows: days * 6,
+      splitAliasRows: showcase ? 0 : days * 6,
       overlappingRows: observations.filter(
         (row) =>
           NAME_KEYS.filter((key) => row.metadata?.[key]).length >= 2 &&
@@ -1393,22 +1587,45 @@ export const buildAgentsMvpFixture = (
       workflowTraces: traces.filter(
         (trace) => trace.metadata?.fixture === "workflow",
       ).length,
-      missingParentTraces: days + (params["relations-demo"] === true ? 1 : 0),
-      siblingExecutions: days * 3 + (params["relations-demo"] === true ? 3 : 0),
+      missingParentTraces:
+        (showcase ? 0 : days) + (params["relations-demo"] === true ? 1 : 0),
+      siblingExecutions:
+        (showcase ? 3 : days * 3) + (params["relations-demo"] === true ? 3 : 0),
       mvpCaseTraces: params["mvp-cases"] === true ? 1 : 0,
-      relationsDemoTraces: params["relations-demo"] === true ? 8 : 0,
+      relationsDemoTraces: traces.filter(
+        (trace) => trace.metadata?.fixture === "relations-demo",
+      ).length,
     },
     verified: {},
     links: [
       `${ctx.baseUrl}/project/${ctx.projectId}/agents`,
-      `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=${encodeURIComponent("Policy desk")}`,
-      `${traceLink(ctx, firstTraceId, traceTimestamps[0])}&observation=${encodeURIComponent(`${firstTraceId}-researcher`)}`,
-      traceLink(
-        ctx,
-        `${ctx.idPrefix}-d0-sibling-executions`,
-        traceTimestamps[2],
-      ),
-      traceLink(ctx, `${ctx.idPrefix}-d0-boundary-only`, traceTimestamps[3]),
+      ...(showcase
+        ? [
+            `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=Support%20triage`,
+            `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=Help%20center`,
+            sessionLink(ctx, sessionIds[0]),
+            traceLink(
+              ctx,
+              `${ctx.idPrefix}-d0-demo-relations-support-0`,
+              traceTimestamps[
+                traceIds.indexOf(`${ctx.idPrefix}-d0-demo-relations-support-0`)
+              ],
+            ),
+          ]
+        : [
+            `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=${encodeURIComponent("Policy desk")}`,
+            `${traceLink(ctx, firstTraceId, traceTimestamps[0])}&observation=${encodeURIComponent(`${firstTraceId}-researcher`)}`,
+            traceLink(
+              ctx,
+              `${ctx.idPrefix}-d0-sibling-executions`,
+              traceTimestamps[2],
+            ),
+            traceLink(
+              ctx,
+              `${ctx.idPrefix}-d0-boundary-only`,
+              traceTimestamps[3],
+            ),
+          ]),
       ...(params["relations-demo"] === true
         ? [
             `${ctx.baseUrl}/project/${ctx.projectId}/agents?dateRange=${referenceDay - 5 * 60_000}-${referenceDay - 1}`,
@@ -1433,32 +1650,133 @@ export const buildAgentsMvpFixture = (
     dryRun: ctx.dryRun,
     durationMs: Date.now() - startedAt,
   };
-  return { summary, traces, observations, events };
+  return { summary, traces, observations, events, sessions, scores };
 };
+
+type AgentsFixture = ReturnType<typeof buildAgentsMvpFixture>;
+
+async function writeSessions(
+  ctx: ScenarioContext,
+  sessions: AgentsFixture["sessions"],
+) {
+  await prisma.traceSession.createMany({
+    data: Array.from(sessions, ([id, createdAt]) => ({
+      id,
+      createdAt,
+      projectId: ctx.projectId,
+      environment: ctx.environment,
+    })),
+    skipDuplicates: true,
+  });
+}
+
+async function writeReplyPrompts(ctx: ScenarioContext) {
+  const ids = new Map<number, string>();
+  for (const [index, instructions] of replyInstructions.entries()) {
+    const key = {
+      projectId: ctx.projectId,
+      name: replyPrompt,
+      version: index + 1,
+    };
+    const prompt = await prisma.prompt.upsert({
+      where: { projectId_name_version: key },
+      update: {},
+      create: {
+        ...key,
+        createdBy: "seed",
+        type: "chat",
+        tags: ["support"],
+        labels: index === 1 ? ["latest", "production"] : [],
+        prompt: [
+          { role: "system", content: instructions },
+          { role: "user", content: "{{question}}" },
+        ],
+      },
+    });
+
+    ids.set(key.version, prompt.id);
+  }
+  return ids;
+}
+
+async function queueTimeoutExamples(
+  ctx: ScenarioContext,
+  traces: AgentsFixture["traces"],
+) {
+  if (ctx.projectId !== "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a") return;
+  const projectId = ctx.projectId;
+  // The development reset seeds traces before the Postgres examples configure scoring.
+  const queue = await prisma.annotationQueue.upsert({
+    where: { projectId_name: { projectId, name: "Default" } },
+    create: { projectId, name: "Default", description: "Default queue" },
+    update: {},
+    select: { id: true },
+  });
+  const failed = traces
+    .filter((trace) => trace.tags?.includes("timeout"))
+    .slice(0, 8);
+  const items = failed.map((trace) => ({
+    id: `${projectId}-${trace.id}-review`,
+    projectId,
+    queueId: queue.id,
+    objectType: "TRACE" as const,
+    objectId: trace.id,
+  }));
+  if (items.length > 0) {
+    await prisma.annotationQueueItem.createMany({
+      data: items,
+      skipDuplicates: true,
+    });
+
+    return `${ctx.baseUrl}/project/${projectId}/annotation-queues/${queue.id}/items/${items[0].id}`;
+  }
+}
+
+async function writeFixture(
+  ctx: ScenarioContext,
+  fixture: AgentsFixture,
+  showcase: boolean,
+) {
+  const { sessions, observations, events, scores, traces } = fixture;
+  ctx.log(
+    `writing ${traces.length} traces and ${observations.length} observations`,
+  );
+  const prompts = showcase ? await writeReplyPrompts(ctx) : undefined;
+  function withPrompt<
+    T extends { prompt_name?: string | null; prompt_version?: number | null },
+  >(row: T): T {
+    const id =
+      row.prompt_name === replyPrompt && row.prompt_version != null
+        ? prompts?.get(row.prompt_version)
+        : undefined;
+    return id ? { ...row, prompt_id: id } : row;
+  }
+  if (showcase) {
+    await writeSessions(ctx, sessions);
+    for (const batch of chunk(scores, 1000)) await createScoresCh(batch);
+  }
+  for (const batch of chunk(traces, 1000)) await createTracesCh(batch);
+  for (const batch of chunk(observations, 1000))
+    await createObservationsCh(batch.map(withPrompt));
+  for (const batch of chunk(events, 500))
+    await createEventsCh(batch.map(withPrompt));
+  if (showcase) return queueTimeoutExamples(ctx, traces);
+}
 
 const run = async (
   ctx: ScenarioContext,
   params: Record<string, string | number | boolean>,
 ): Promise<SeedSummary> => {
   const startedAt = Date.now();
-  const { summary, traces, observations, events } = buildAgentsMvpFixture(
-    ctx,
-    params,
-  );
+  const fixture = buildAgentsMvpFixture(ctx, params);
+  const { summary, traces, observations, events, scores, sessions } = fixture;
   if (ctx.dryRun) return summary;
-  const days = params.days as number;
   const withV4 = params.v4 as boolean;
   const traceIds = summary.traceIds;
-
-  if (params["verify-only"] !== true) {
-    ctx.log(
-      `writing ${traces.length} traces and ${observations.length} observations`,
-    );
-    for (const batch of chunk(traces, 1000)) await createTracesCh(batch);
-    for (const batch of chunk(observations, 1000))
-      await createObservationsCh(batch);
-    for (const batch of chunk(events, 500)) await createEventsCh(batch);
-  }
+  const queueLink =
+    params["verify-only"] === true
+      ? undefined
+      : await writeFixture(ctx, fixture, params.showcase === true);
 
   // Fixture span IDs include their trace ID, so disjoint trace batches also have disjoint span IDs.
   const countFixtureRows = async (
@@ -1489,13 +1807,15 @@ const run = async (
     "uniqExact(id)",
   );
   if (withV4) {
+    // On a re-seed the same span may still have old labels pending a background merge.
+    const currentEvents = "events_full FINAL";
     summary.verified.events = await countFixtureRows(
-      "events_full",
+      currentEvents,
       where,
       "uniqExact(span_id)",
     );
     summary.verified.splitAliasRows = await countFixtureRows(
-      "events_full",
+      currentEvents,
       `${where} AND metadata_values[indexOf(metadata_names, 'fixture')] = 'split-aliases' AND parent_span_id != ''`,
       "uniqExact(span_id)",
     );
@@ -1504,33 +1824,46 @@ const run = async (
     );
     const nonemptyNames = `arrayFilter(value -> value != '', [${aliasValues.join(", ")}])`;
     summary.verified.overlappingRows = await countFixtureRows(
-      "events_full",
+      currentEvents,
       `${where} AND length(${nonemptyNames}) >= 2 AND length(arrayDistinct(${nonemptyNames})) = 1`,
       "uniqExact(span_id)",
     );
     summary.verified.conflictingRows = await countFixtureRows(
-      "events_full",
+      currentEvents,
       `${where} AND length(arrayDistinct(${nonemptyNames})) > 1`,
       "uniqExact(span_id)",
     );
     summary.verified.unknownPriceRows = await countFixtureRows(
-      "events_full",
+      currentEvents,
       `${where} AND type = 'GENERATION' AND provided_model_name = '${UNKNOWN_PRICE_MODEL}' AND length(cost_details) = 0`,
       "uniqExact(span_id)",
     );
     summary.verified.zeroPriceRows = await countFixtureRows(
-      "events_full",
+      currentEvents,
       `${where} AND type = 'GENERATION' AND provided_model_name = '${FREE_MODEL}' AND mapContains(cost_details, 'total') AND cost_details['total'] = 0`,
       "uniqExact(span_id)",
     );
   }
+  if (params.showcase) {
+    summary.verified.sessions = await prisma.traceSession.count({
+      where: { projectId: ctx.projectId, id: { in: summary.sessionIds } },
+    });
+    summary.verified.scores = await countFixtureRows(
+      "scores",
+      `${where} AND name = 'Request completed'`,
+      "uniqExact(id)",
+    );
+  }
   const expected = {
+    ...(params.showcase
+      ? { sessions: sessions.size, scores: scores.length }
+      : {}),
     traces: traces.length,
     observations: observations.length,
     ...(withV4
       ? {
           events: events.length,
-          splitAliasRows: days * 6,
+          splitAliasRows: summary.counts.splitAliasRows,
           overlappingRows: summary.counts.overlappingRows,
           conflictingRows: summary.counts.conflictingRows,
           unknownPriceRows: summary.counts.unknownPriceRows,
@@ -1545,8 +1878,11 @@ const run = async (
       );
     }
   }
-  summary.durationMs = Date.now() - startedAt;
-  return summary;
+  return {
+    ...summary,
+    links: queueLink ? [...summary.links, queueLink] : summary.links,
+    durationMs: Date.now() - startedAt,
+  };
 };
 
 export const agentsMvpScenario: ScenarioDefinition = {
@@ -1580,6 +1916,13 @@ export const agentsMvpScenario: ScenarioDefinition = {
       default: 0,
       description:
         "nominal multi-agent handoff traces per completed day, with hourly/weekday variation (0–1000; direct seed only)",
+    },
+    {
+      flag: "showcase",
+      type: "boolean",
+      default: false,
+      description:
+        "seed the default demo with handoffs and traces without recorded starts (direct seed only)",
     },
     {
       flag: "relations-demo",
