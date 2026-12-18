@@ -1,4 +1,4 @@
-import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { formatMetric } from "@/src/features/widgets/chart-library/utils";
 import { type AgentChartSpec } from "../components/AgentChart";
 import { type useAgentDashboard } from "../hooks/useAgentDashboard";
 
@@ -83,9 +83,8 @@ export function prepareAgentStatChart({
         metric: point.metric === null ? null : point.metric * MICROS_PER_USD,
       })),
       label: "Cost",
-      metricFormatter: (value) => ({
-        main: formatUsd(value / MICROS_PER_USD),
-      }),
+      metricFormatter: (value, options) =>
+        formatMetric(value / MICROS_PER_USD, { ...options, unit: "USD" }),
       missingValue: "gap",
       content: dashboard.cost.content,
     };
