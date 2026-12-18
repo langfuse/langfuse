@@ -103,11 +103,17 @@ struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
     #[serde(rename = "ref")]
-    completion_ref: Option<Value>,
+    completion_ref: Option<Box<RawValue>>,
     #[serde(rename = "protocolVersion")]
     protocol_version: Option<Value>,
     #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
+}
+
+#[derive(Deserialize)]
+struct CompletionRefHead {
+    #[serde(rename = "type")]
+    ref_type: Option<Value>,
 }
 
 pub(crate) struct ParsedMcpRequest {
@@ -312,16 +318,8 @@ pub(crate) fn parse_mcp_request(
         None => McpParamsHead::default(),
     };
     let target_name = extract_target_name(&method, &params_head);
-    let completion_ref_type = (method == "completion/complete")
-        .then(|| {
-            params_head
-                .completion_ref
-                .as_ref()
-                .and_then(|reference| reference.get("type"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
-        .flatten();
+    let completion_ref_type =
+        extract_completion_ref_type(&method, params_head.completion_ref.as_deref(), error_id)?;
     let params_meta = params_head.meta.as_ref();
     let params_protocol_version = params_head
         .protocol_version
@@ -868,6 +866,33 @@ fn extract_tool_error_text(result: &Value) -> Option<String> {
         })
 }
 
+fn extract_completion_ref_type(
+    method: &str,
+    raw_ref: Option<&RawValue>,
+    error_id: &Value,
+) -> Result<Option<String>, ProtocolRejection> {
+    if method != "completion/complete" {
+        return Ok(None);
+    }
+    let Some(raw_ref) = raw_ref else {
+        return Ok(None);
+    };
+    let parsed_ref: CompletionRefHead = serde_json::from_str(raw_ref.get()).map_err(|_| {
+        ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_PARAMS,
+            "Invalid params.ref: must be a JSON object without duplicate type fields",
+            None,
+        )
+    })?;
+    Ok(parsed_ref
+        .ref_type
+        .as_ref()
+        .and_then(Value::as_str)
+        .map(str::to_owned))
+}
+
 fn extract_target_name(method: &str, params: &McpParamsHead) -> Option<String> {
     let raw = match method {
         "tools/call" | "prompts/get" => params.name.as_ref().and_then(Value::as_str),
@@ -962,4 +987,27 @@ fn single_optional_header<'a>(
             None,
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_mcp_request_rejects_duplicate_type_key_in_completion_ref() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(
+            MCP_PROTOCOL_VERSION_HEADER,
+            HeaderValue::from_static(MCP_PROTOCOL_VERSION),
+        );
+        let body = Bytes::from_static(
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","type":"ref/other","name":"p"},"argument":{"name":"a","value":"v"}}}"#,
+        );
+        assert!(parse_mcp_request(&headers, body).is_err());
+    }
 }

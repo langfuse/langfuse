@@ -276,9 +276,16 @@ describe("AI Gateway MCP access policies", () => {
       { includes: ["*"], excludes: [] },
     ]);
 
-    // Member in Support group has Default replaced -> github is rejected with 403 mcp_server_not_allowed.
+    // Member in Support group has Default replaced -> disallowed existing AND nonexistent servers
+    // both fail closed with 403 mcp_server_not_allowed (preventing name enumeration).
     await expect(
       resolveServer(memberKey.fastHashedSecretKey, "github"),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "mcp_server_not_allowed",
+    });
+    await expect(
+      resolveServer(memberKey.fastHashedSecretKey, "does-not-exist"),
     ).rejects.toMatchObject({
       status: 403,
       code: "mcp_server_not_allowed",

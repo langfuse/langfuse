@@ -726,8 +726,7 @@ impl EphemeralLegacyTarget<'_> {
             self.remaining(),
             reservation,
         )
-        .await
-        .unwrap_or_default();
+        .await?;
         if !is_legacy_protocol_rejection(status, &err_bytes) {
             return Ok((
                 rebuild_buffered_response(status, &resp_headers, err_bytes, is_sse),

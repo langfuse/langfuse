@@ -825,6 +825,7 @@ export class GatewayMcpOAuthService {
       server: { ...server, url: server.url },
       oauthConfig: server.oauthConfig,
       clientSecret: tryDecrypt(server.encryptedCredential),
+      encryptedCredential,
       token: decryptJson(
         encryptedCredential,
         GatewayMcpOAuthTokenPayloadSchema,
@@ -844,6 +845,7 @@ export class GatewayMcpOAuthService {
     });
     if (
       !latest ||
+      !latest.encryptedCredential ||
       !isValidUserTokenForServer(
         latest.token,
         latest.oauthConfig,
@@ -852,7 +854,11 @@ export class GatewayMcpOAuthService {
     ) {
       return { status: "missing" };
     }
-    const { oauthConfig, token } = latest;
+    const {
+      oauthConfig,
+      token,
+      encryptedCredential: previousEncrypted,
+    } = latest;
     const issuer = oauthConfig.issuer!;
     if (
       !canRefreshToken(token, oauthConfig) ||
@@ -902,14 +908,25 @@ export class GatewayMcpOAuthService {
         token.resource,
         token.refreshToken,
       );
-      await this.repo.upsertUserCredential({
+      const nextEncryptedCredential = encrypt(JSON.stringify(nextToken));
+      const persisted = await this.repo.updateUserCredentialIfUnchanged({
         organizationId,
         serverId,
         userId,
-        encryptedCredential: encrypt(JSON.stringify(nextToken)),
+        expectedEncryptedCredential: previousEncrypted,
+        expectedServerUpdatedAt: latest.server.updatedAt,
+        encryptedCredential: nextEncryptedCredential,
         displaySecretKey: null,
         expiresAt: nextToken.expiresAt ? new Date(nextToken.expiresAt) : null,
       });
+      if (!persisted) {
+        this.scheduleRemovedOAuthRevocation({
+          oauthConfig,
+          encryptedCredential: latest.server.encryptedCredential,
+          userEncryptedCredentials: [nextEncryptedCredential],
+        });
+        return { status: "missing" };
+      }
       await invalidateGatewayMcpUserCredentialCache(
         organizationId,
         serverId,

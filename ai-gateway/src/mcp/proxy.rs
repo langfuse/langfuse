@@ -46,7 +46,7 @@ use super::{
     telemetry::McpTelemetrySession,
 };
 
-const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const FORWARDED_TRACE_HEADERS: &[&str] = &["traceparent", "tracestate", "baggage"];
 
 pub(super) struct EarlyResponse {

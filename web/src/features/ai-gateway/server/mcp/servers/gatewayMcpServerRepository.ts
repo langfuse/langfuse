@@ -514,6 +514,33 @@ export class GatewayMcpServerRepository {
     return { id: row.id, serverUpdatedAt: row.server.updatedAt };
   }
 
+  async updateUserCredentialIfUnchanged(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+    expectedEncryptedCredential: string;
+    expectedServerUpdatedAt: Date;
+    encryptedCredential: string;
+    displaySecretKey: string | null;
+    expiresAt?: Date | null;
+  }): Promise<boolean> {
+    const result = await this.prisma.gatewayMcpUserCredential.updateMany({
+      where: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+        userId: params.userId,
+        encryptedCredential: params.expectedEncryptedCredential,
+        server: { updatedAt: params.expectedServerUpdatedAt },
+      },
+      data: {
+        encryptedCredential: params.encryptedCredential,
+        displaySecretKey: params.displaySecretKey,
+        expiresAt: params.expiresAt ?? null,
+      },
+    });
+    return result.count > 0;
+  }
+
   async saveOAuthClientRegistration(params: {
     organizationId: string;
     serverId: string;

@@ -35,9 +35,9 @@ use super::{
         jsonrpc_result, rewrite_tools_call_name,
     },
     proxy::{
-        ForwardMode, McpPostHeaders, UpstreamBody, build_mcp_post_headers, forward_mcp_request,
-        is_sse_content_type, missing_credential_response, read_buffered_payload, send_upstream,
-        tool_rejection_response, validate_upstream_url,
+        ForwardMode, MAX_MCP_RESPONSE_BYTES, McpPostHeaders, UpstreamBody, build_mcp_post_headers,
+        forward_mcp_request, is_sse_content_type, missing_credential_response,
+        read_buffered_payload, send_upstream, tool_rejection_response, validate_upstream_url,
     },
 };
 
@@ -276,6 +276,14 @@ impl<'a> VirtualCtx<'a> {
                     correlation,
                 );
             }
+            Err(MergeOutcomesError::PayloadTooLarge) => {
+                return mcp_http_error(
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_response_too_large",
+                    "Virtual MCP server tools/list response exceeded size limit",
+                    correlation,
+                );
+            }
             Err(MergeOutcomesError::AllAuthRejected(server, status)) => {
                 return upstream_credential_error_response(
                     &UpstreamCredentialContext {
@@ -314,7 +322,7 @@ impl<'a> VirtualCtx<'a> {
         era: McpProtocolEra,
         started: Instant,
         max_execution_time: std::time::Duration,
-    ) -> Vec<Result<(Vec<Value>, usize), SourceToolsError>> {
+    ) -> Vec<Result<SourceToolsBatch, SourceToolsError>> {
         join_all(ready.into_iter().map(|(source, allowed)| async move {
             let url = validate_upstream_url(self.inference, source.server().url()).map_err(
                 |(code, msg)| SourceToolsError::Http((StatusCode::BAD_GATEWAY, code, msg)),
@@ -427,6 +435,12 @@ impl<'a> VirtualCtx<'a> {
     }
 }
 
+struct SourceToolsBatch {
+    tools: Vec<Value>,
+    estimated_bytes: usize,
+    reservation: MemoryReservation,
+}
+
 struct MergedTools {
     tools: Vec<Value>,
     succeeded: usize,
@@ -434,28 +448,34 @@ struct MergedTools {
 
 enum MergeOutcomesError<'a> {
     Capacity,
+    PayloadTooLarge,
     AllAuthRejected(&'a McpRemoteServerTarget, StatusCode),
     AllHttpFailed(HttpErr),
 }
 
 fn merge_source_tool_outcomes<'a>(
     ready_servers: &[&'a McpRemoteServerTarget],
-    outcomes: Vec<Result<(Vec<Value>, usize), SourceToolsError>>,
+    outcomes: Vec<Result<SourceToolsBatch, SourceToolsError>>,
     reservation: &mut MemoryReservation,
 ) -> Result<MergedTools, MergeOutcomesError<'a>> {
-    let (mut tools, mut succeeded) = (Vec::new(), 0usize);
+    let (mut tools, mut total_bytes, mut succeeded) = (Vec::new(), 0usize, 0usize);
     let mut seen_names = HashSet::new();
     let mut first_auth: Option<(&'a McpRemoteServerTarget, StatusCode)> = None;
     let mut first_http: Option<HttpErr> = None;
 
     for (server, outcome) in ready_servers.iter().zip(outcomes) {
         match outcome {
-            Ok((source_tools, estimated_bytes)) => {
+            Ok(batch) => {
+                total_bytes = total_bytes.saturating_add(batch.estimated_bytes);
+                if total_bytes > MAX_MCP_RESPONSE_BYTES {
+                    return Err(MergeOutcomesError::PayloadTooLarge);
+                }
                 reservation
-                    .try_reserve_additional(estimated_bytes, "mcp_virtual_tools_list")
+                    .try_reserve_additional(batch.estimated_bytes, "mcp_virtual_tools_list")
                     .map_err(|_| MergeOutcomesError::Capacity)?;
+                drop(batch.reservation);
                 succeeded += 1;
-                for tool in source_tools {
+                for tool in batch.tools {
                     if let Some(name) = tool.get("name").and_then(Value::as_str)
                         && seen_names.insert(name.to_owned())
                     {
@@ -495,7 +515,7 @@ async fn fetch_source_tools(
     target: &EphemeralLegacyTarget<'_>,
     allowed: Arc<HashSet<String>>,
     client_era: McpProtocolEra,
-) -> Result<(Vec<Value>, usize), SourceToolsError> {
+) -> Result<SourceToolsBatch, SourceToolsError> {
     let mut reservation = target
         .inference
         .try_reserve_memory("mcp_virtual_tools_list")
@@ -579,7 +599,11 @@ async fn fetch_source_tools(
     if let Some(guard) = legacy_guard {
         guard.close().await;
     }
-    Ok((collected, collected_bytes))
+    Ok(SourceToolsBatch {
+        tools: collected,
+        estimated_bytes: collected_bytes,
+        reservation,
+    })
 }
 
 #[expect(
@@ -705,7 +729,7 @@ async fn classify_tools_list_fallback_error(
     let read_budget = target
         .max_execution_time
         .saturating_sub(target.started.elapsed());
-    let err_bytes = read_buffered_payload(
+    let err_bytes = match read_buffered_payload(
         target.inference,
         resp,
         is_sse,
@@ -714,7 +738,10 @@ async fn classify_tools_list_fallback_error(
         reservation,
     )
     .await
-    .unwrap_or_default();
+    {
+        Ok(bytes) => bytes,
+        Err(err) => return SourceToolsError::Http(err),
+    };
     if is_legacy_protocol_rejection(status, &err_bytes) {
         return SourceToolsError::NeedsLegacyFallback;
     }
