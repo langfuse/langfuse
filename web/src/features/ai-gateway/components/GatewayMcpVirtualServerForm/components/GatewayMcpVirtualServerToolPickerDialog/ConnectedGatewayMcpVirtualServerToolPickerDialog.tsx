@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { getVirtualServerSourceAuthState } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/fns/getVirtualServerSourceAuthState";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
@@ -8,51 +6,37 @@ import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/ty
 import { api } from "@/src/utils/api";
 import { GatewayMcpVirtualServerToolPickerDialog } from "./GatewayMcpVirtualServerToolPickerDialog";
 
-export type ToolPickerDialogState =
-  | { step: "add-server" }
-  | { step: "choose-tools"; serverId: string; canGoBack: boolean };
+export type ToolPickerDialogState = {
+  mode: "add" | "edit";
+  server: GatewayMcpSelectableSourceRow;
+};
 
 export type ConnectedGatewayMcpVirtualServerToolPickerDialogProps = {
   organizationId: string;
-  initialState: ToolPickerDialogState;
-  availableServers: readonly GatewayMcpSelectableSourceRow[];
-  allServersById: ReadonlyMap<string, GatewayMcpSelectableSourceRow>;
-  isLoadingServers: boolean;
-  selectedToolsByServerId: ReadonlyMap<string, readonly string[]>;
-  onAddServer: (server: GatewayMcpSelectableSourceRow) => void;
-  onSetToolsForServer: (serverId: string, tools: string[]) => void;
+  state: ToolPickerDialogState;
+  initialSelectedTools: readonly string[];
+  isSubmitting?: boolean;
+  onConfirm: (server: GatewayMcpSelectableSourceRow, tools: string[]) => void;
   onToolsCountLoaded?: (serverId: string, count: number) => void;
   onClose: () => void;
 };
 
 export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
   organizationId,
-  initialState,
-  availableServers,
-  allServersById,
-  isLoadingServers,
-  selectedToolsByServerId,
-  onAddServer,
-  onSetToolsForServer,
+  state,
+  initialSelectedTools,
+  isSubmitting = false,
+  onConfirm,
   onToolsCountLoaded,
   onClose,
 }: ConnectedGatewayMcpVirtualServerToolPickerDialogProps) {
-  const [dialogState, setDialogState] =
-    useState<ToolPickerDialogState>(initialState);
-
-  const activeServer =
-    dialogState.step === "choose-tools"
-      ? (allServersById.get(dialogState.serverId) ?? null)
-      : null;
-
-  const authState = activeServer
-    ? getVirtualServerSourceAuthState(activeServer)
-    : "ready";
+  const { server, mode } = state;
+  const authState = getVirtualServerSourceAuthState(server);
 
   const toolsQuery = api.aiGateway.mcp.listTools.useQuery(
-    { orgId: organizationId, id: activeServer?.id ?? "" },
+    { orgId: organizationId, id: server.id },
     {
-      enabled: Boolean(activeServer) && authState === "ready",
+      enabled: authState === "ready",
       retry: false,
       meta: { silentHttpCodes: [404] },
     },
@@ -60,40 +44,21 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
 
   const userCredential = useGatewayMcpUserCredentialControl({
     organizationId,
-    server: activeServer,
+    server,
     openOAuthInNewTab: true,
   });
 
-  if (dialogState.step === "add-server" || !activeServer) {
-    return (
-      <GatewayMcpVirtualServerToolPickerDialog
-        step="add-server"
-        availableServers={availableServers}
-        isLoadingServers={isLoadingServers}
-        onSelectServer={(server) => {
-          onAddServer(server);
-          setDialogState({
-            step: "choose-tools",
-            serverId: server.id,
-            canGoBack: true,
-          });
-        }}
-      />
-    );
-  }
-
   const syncToolCount = () => {
     if (toolsQuery.data && !toolsQuery.data.error) {
-      onToolsCountLoaded?.(activeServer.id, toolsQuery.data.tools.length);
+      onToolsCountLoaded?.(server.id, toolsQuery.data.tools.length);
     }
   };
 
   return (
     <GatewayMcpVirtualServerToolPickerDialog
-      key={activeServer.id}
-      step="choose-tools"
-      server={activeServer}
-      canGoBack={dialogState.canGoBack}
+      key={`${mode}-${server.id}`}
+      mode={mode}
+      server={server}
       tools={toolsQuery.data?.tools ?? []}
       isLoadingTools={
         authState === "ready" &&
@@ -104,21 +69,19 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
           ? (toolsQuery.error?.message ?? "Could not load tools.")
           : (toolsQuery.data?.error ?? null)
       }
-      selectedTools={selectedToolsByServerId.get(activeServer.id) ?? []}
-      settingsHref={buildGatewayMcpServerPath(organizationId, activeServer.id, {
+      initialSelectedTools={initialSelectedTools}
+      isSubmitting={isSubmitting}
+      settingsHref={buildGatewayMcpServerPath(organizationId, server.id, {
         tab: GATEWAY_MCP_DETAIL_TABS.settings,
       })}
       userCredential={userCredential}
-      onBack={() => {
-        syncToolCount();
-        setDialogState({ step: "add-server" });
-      }}
-      onChangeSelectedTools={(tools) =>
-        onSetToolsForServer(activeServer.id, tools)
-      }
-      onDone={() => {
+      onCancel={() => {
         syncToolCount();
         onClose();
+      }}
+      onConfirm={(tools) => {
+        syncToolCount();
+        onConfirm(server, tools);
       }}
     />
   );

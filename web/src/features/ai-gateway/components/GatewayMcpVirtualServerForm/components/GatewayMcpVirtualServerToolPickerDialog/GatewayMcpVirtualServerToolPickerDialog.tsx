@@ -1,13 +1,11 @@
 import { useState } from "react";
-import { ArrowUpRight, Lock } from "@langfuse/icons";
+import { ArrowUpRight } from "@langfuse/icons";
 
-import { Avatar } from "@/src/components/design-system/Avatar/Avatar";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
-import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import {
   GatewayMcpUserCredentialSection,
   type GatewayMcpUserCredentialSectionProps,
@@ -15,7 +13,6 @@ import {
 import { GatewayMcpToolTypeBadge } from "@/src/features/ai-gateway/components/GatewayMcpToolTypeBadge/GatewayMcpToolTypeBadge";
 import { GatewayMcpToolsFilterBar } from "@/src/features/ai-gateway/components/GatewayMcpToolsFilterBar/GatewayMcpToolsFilterBar";
 import { getVirtualServerSourceAuthState } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/fns/getVirtualServerSourceAuthState";
-import { GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
   filterGatewayMcpTools,
   type GatewayMcpToolTypeFilter,
@@ -23,169 +20,36 @@ import {
 import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import type { GatewayMcpTool } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 
-export type GatewayMcpVirtualServerToolPickerDialogProps =
-  | {
-      step: "add-server";
-      availableServers: readonly GatewayMcpSelectableSourceRow[];
-      isLoadingServers: boolean;
-      onSelectServer: (server: GatewayMcpSelectableSourceRow) => void;
-    }
-  | {
-      step: "choose-tools";
-      server: GatewayMcpSelectableSourceRow;
-      canGoBack: boolean;
-      tools: readonly GatewayMcpTool[];
-      isLoadingTools: boolean;
-      toolsError: string | null;
-      selectedTools: readonly string[];
-      settingsHref?: string;
-      userCredential?: GatewayMcpUserCredentialSectionProps;
-      onBack?: () => void;
-      onChangeSelectedTools: (tools: string[]) => void;
-      onDone: () => void;
-    };
+export type GatewayMcpVirtualServerToolPickerDialogProps = {
+  mode: "add" | "edit";
+  server: GatewayMcpSelectableSourceRow;
+  tools: readonly GatewayMcpTool[];
+  isLoadingTools: boolean;
+  toolsError: string | null;
+  initialSelectedTools: readonly string[];
+  isSubmitting?: boolean;
+  settingsHref?: string;
+  userCredential?: GatewayMcpUserCredentialSectionProps;
+  onCancel: () => void;
+  onConfirm: (tools: string[]) => void;
+};
 
-export function GatewayMcpVirtualServerToolPickerDialog(
-  props: GatewayMcpVirtualServerToolPickerDialogProps,
-) {
-  return props.step === "add-server" ? (
-    <AddServerView {...props} />
-  ) : (
-    <ChooseToolsView {...props} />
-  );
-}
-
-function AddServerView({
-  availableServers,
-  isLoadingServers,
-  onSelectServer,
-}: Extract<
-  GatewayMcpVirtualServerToolPickerDialogProps,
-  { step: "add-server" }
->) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const query = searchQuery.trim().toLowerCase();
-  const servers = query
-    ? availableServers.filter((s) => s.name.toLowerCase().includes(query))
-    : availableServers;
-
-  return (
-    <Dialog
-      title="Add server"
-      description="Pick a server, then choose which of its tools to include."
-      size="md"
-      hideCloseButton
-      noCapture
-    >
-      <Dialog.Body>
-        <div className="flex flex-col gap-3">
-          {availableServers.length >
-          GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD ? (
-            <SearchInput
-              value={searchQuery}
-              placeholder="Search servers"
-              aria-label="Search servers"
-              onChange={setSearchQuery}
-              onSubmit={setSearchQuery}
-            />
-          ) : null}
-
-          {isLoadingServers ? (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="bg-skeleton h-16 rounded-lg" />
-              ))}
-            </div>
-          ) : null}
-
-          {!isLoadingServers && servers.length === 0 ? (
-            <div className="text-muted-foreground rounded-lg border border-dashed py-10 text-center text-sm">
-              {query
-                ? "No MCP servers match your search."
-                : "All configured MCP servers have already been added."}
-            </div>
-          ) : null}
-
-          {!isLoadingServers && servers.length > 0 ? (
-            <div className="grid max-h-[55vh] grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2">
-              {servers.map((server) => {
-                const authState = getVirtualServerSourceAuthState(server);
-                const subtitle = getPickerSubtitle(server, authState);
-
-                return (
-                  <button
-                    key={server.id}
-                    type="button"
-                    onClick={() => onSelectServer(server)}
-                    className="bg-card hover:bg-accent/50 focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-                  >
-                    <Avatar
-                      displayName={server.name}
-                      size="lg"
-                      shape="rounded"
-                      tone="tinted"
-                      shouldShowTooltip={false}
-                      aria-hidden
-                    />
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span
-                        className="ph-no-capture text-foreground truncate font-mono text-sm font-bold"
-                        title={server.name}
-                      >
-                        {server.name}
-                      </span>
-                      {subtitle ? (
-                        <span className="text-muted-foreground text-xs">
-                          {subtitle}
-                        </span>
-                      ) : null}
-                    </span>
-                    {authState !== "ready" ? (
-                      <Lock
-                        size="base"
-                        color="muted"
-                        aria-label="Authentication required"
-                      />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-      </Dialog.Body>
-    </Dialog>
-  );
-}
-
-function getPickerSubtitle(
-  server: GatewayMcpSelectableSourceRow,
-  authState: ReturnType<typeof getVirtualServerSourceAuthState>,
-): string | null {
-  if (authState === "needs_user_oauth" || authState === "needs_user_api_key") {
-    return "Needs sign-in";
-  }
-  if (authState === "needs_shared_credential") return "Needs credentials";
-  if (server.cachedToolCount === null) return null;
-  return `${server.cachedToolCount} ${server.cachedToolCount === 1 ? "tool" : "tools"}`;
-}
-
-function ChooseToolsView({
+export function GatewayMcpVirtualServerToolPickerDialog({
+  mode,
   server,
-  canGoBack,
   tools,
   isLoadingTools,
   toolsError,
-  selectedTools,
+  initialSelectedTools,
+  isSubmitting = false,
   settingsHref,
   userCredential,
-  onBack,
-  onChangeSelectedTools,
-  onDone,
-}: Extract<
-  GatewayMcpVirtualServerToolPickerDialogProps,
-  { step: "choose-tools" }
->) {
+  onCancel,
+  onConfirm,
+}: GatewayMcpVirtualServerToolPickerDialogProps) {
+  const [selectedTools, setSelectedTools] = useState<string[]>([
+    ...initialSelectedTools,
+  ]);
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<GatewayMcpToolTypeFilter>("all");
   const [showApiKeyEntry, setShowApiKeyEntry] = useState(false);
@@ -205,33 +69,53 @@ function ChooseToolsView({
     searchQuery.trim().length > 0 || effectiveTypeFilter !== "all";
 
   const toggleTool = (toolName: string) =>
-    onChangeSelectedTools(
-      selectedSet.has(toolName)
-        ? selectedTools.filter((name) => name !== toolName)
-        : [...selectedTools, toolName],
+    setSelectedTools((current) =>
+      current.includes(toolName)
+        ? current.filter((name) => name !== toolName)
+        : [...current, toolName],
     );
 
   const toggleAllVisible = () => {
     if (allVisibleSelected) {
       const visible = new Set(filteredTools.map((t) => t.name));
-      onChangeSelectedTools(selectedTools.filter((name) => !visible.has(name)));
-    } else {
-      onChangeSelectedTools([
-        ...selectedTools,
-        ...filteredTools
-          .map((t) => t.name)
-          .filter((name) => !selectedSet.has(name)),
-      ]);
+      setSelectedTools((current) =>
+        current.filter((name) => !visible.has(name)),
+      );
+      return;
     }
+    setSelectedTools((current) => {
+      const existing = new Set(current);
+      const additions = filteredTools
+        .map((t) => t.name)
+        .filter((name) => !existing.has(name));
+      return [...current, ...additions];
+    });
   };
+
+  const confirmLabel = mode === "add" ? "Add server" : "Save";
+  const confirmDisabled = selectedTools.length === 0 || isSubmitting;
 
   return (
     <Dialog
-      title={`Choose ${server.name} tools`}
-      back={canGoBack && onBack ? { onClick: onBack } : undefined}
+      title={
+        mode === "add" ? `Add ${server.name}` : `Edit ${server.name} tools`
+      }
       size="md"
       noCapture
-      actions={[{ label: "Done", onClick: onDone }]}
+      actions={[
+        {
+          label: "Cancel",
+          variant: "secondary",
+          onClick: onCancel,
+          disabled: isSubmitting,
+        },
+        {
+          label: confirmLabel,
+          onClick: () => onConfirm(selectedTools),
+          disabled: confirmDisabled,
+          loading: isSubmitting,
+        },
+      ]}
     >
       <Dialog.Body>
         <div className="flex flex-col gap-3">
@@ -365,7 +249,7 @@ function ChooseToolsView({
                       {selectedSet.size > 0 ? (
                         <InlineButton
                           text="Clear"
-                          onClick={() => onChangeSelectedTools([])}
+                          onClick={() => setSelectedTools([])}
                         />
                       ) : null}
                     </div>

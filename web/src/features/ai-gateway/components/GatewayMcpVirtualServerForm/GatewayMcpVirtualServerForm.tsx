@@ -1,7 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Plus, Trash2 } from "@langfuse/icons";
 import { z } from "zod/v4";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
@@ -13,13 +12,14 @@ import { Form } from "@/src/components/design-system/Form/Form";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
 import {
+  GatewayMcpVirtualSourcesTable,
+  type GatewayMcpVirtualSourceTableRow,
+} from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/GatewayMcpVirtualSourcesTable";
+import {
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
   GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
-import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
-import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { openGatewayMcpServerConnectInNewTab } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import {
   type GatewayMcpSelectableSourceRow,
   GatewayMcpServerNameSchema,
@@ -27,7 +27,6 @@ import {
   type GatewayMcpVirtualServerSourceInput,
   isWithinVirtualSourcesSizeLimit,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
-import { GatewayMcpVirtualServerSourceCard } from "./components/GatewayMcpVirtualServerSourceCard/GatewayMcpVirtualServerSourceCard";
 import {
   ConnectedGatewayMcpVirtualServerToolPickerDialog,
   type ToolPickerDialogState,
@@ -41,9 +40,16 @@ const virtualServerDraftSourceSchema = z.object({
 });
 
 function createFormSchema(mode: "create" | "edit") {
+  if (mode === "edit") {
+    return z.object({
+      name: z.string().trim().min(1),
+      instructions: GatewayMcpVirtualInstructionsSchema,
+      sources: z.array(virtualServerDraftSourceSchema),
+    });
+  }
+
   return z.object({
-    name:
-      mode === "create" ? GatewayMcpServerNameSchema : z.string().trim().min(1),
+    name: GatewayMcpServerNameSchema,
     instructions: GatewayMcpVirtualInstructionsSchema,
     sources: z
       .array(virtualServerDraftSourceSchema)
@@ -88,15 +94,14 @@ export type GatewayMcpVirtualServerFormProps = {
   organizationId: string;
   gatewayBaseUrl: string;
   initialValues: GatewayMcpVirtualServerFormDraft;
-  selectableServers: readonly GatewayMcpSelectableSourceRow[];
-  isLoadingSelectableServers: boolean;
+  selectableServers?: readonly GatewayMcpSelectableSourceRow[];
+  isLoadingSelectableServers?: boolean;
   readOnly?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
   savedNotice?: boolean;
   cancelHref?: string;
   onSubmit: (values: GatewayMcpVirtualServerFormSubmitValues) => void;
-  onRequestDelete?: () => void;
 };
 
 export function GatewayMcpVirtualServerForm({
@@ -104,15 +109,14 @@ export function GatewayMcpVirtualServerForm({
   organizationId,
   gatewayBaseUrl,
   initialValues,
-  selectableServers,
-  isLoadingSelectableServers,
+  selectableServers = [],
+  isLoadingSelectableServers = false,
   readOnly = false,
   isSubmitting,
   errorMessage,
   savedNotice = false,
   cancelHref,
   onSubmit,
-  onRequestDelete,
 }: GatewayMcpVirtualServerFormProps) {
   const formId = useId();
   const schema = useMemo(() => createFormSchema(mode), [mode]);
@@ -129,9 +133,6 @@ export function GatewayMcpVirtualServerForm({
   const selectableById = new Map(selectableServers.map((s) => [s.id, s]));
   const addedIds = new Set(watchedSources.map((s) => s.serverId));
   const availableServers = selectableServers.filter((s) => !addedIds.has(s.id));
-  const selectedToolsByServerId = new Map(
-    watchedSources.map((s) => [s.serverId, s.tools]),
-  );
 
   const isDirty = form.formState.isDirty;
   const endpointUrl = buildGatewayMcpEndpointUrl(
@@ -145,17 +146,6 @@ export function GatewayMcpVirtualServerForm({
     : (validation.error.issues[0]?.message ?? "Complete required fields.");
   const submitDisabledReason =
     mode === "edit" && !isDirty ? "No unsaved changes." : firstValidationError;
-
-  const canAddMoreServers =
-    !readOnly &&
-    watchedSources.length < GATEWAY_MCP_VIRTUAL_MAX_SOURCES &&
-    (isLoadingSelectableServers || availableServers.length > 0);
-  const addServerDisabledReason = getAddServerDisabledReason(
-    isLoadingSelectableServers,
-    selectableServers.length,
-    availableServers.length,
-    watchedSources.length,
-  );
 
   const updateSources = (
     updater: (
@@ -183,47 +173,109 @@ export function GatewayMcpVirtualServerForm({
     <Button
       type="submit"
       form={formId}
-      text={mode === "create" ? "Create virtual server" : "Save changes"}
+      text={mode === "create" ? "Create virtual server" : "Save"}
       loading={isSubmitting}
       disabled={Boolean(submitDisabledReason)}
     />
   );
 
+  const tableRows: GatewayMcpVirtualSourceTableRow[] = watchedSources.map(
+    (source) => {
+      const liveServer = selectableById.get(source.serverId);
+      return {
+        serverId: source.serverId,
+        serverName: liveServer?.name ?? source.serverName,
+        tools: source.tools,
+        totalToolCount:
+          toolCounts[source.serverId] ?? liveServer?.cachedToolCount ?? null,
+        authState: liveServer
+          ? getVirtualServerSourceAuthState(liveServer)
+          : "ready",
+      };
+    },
+  );
+
+  const identityFields = (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1.5">
+        <div className="max-w-sm">
+          <Form.InputField
+            control={form.control}
+            name="name"
+            label="Name"
+            placeholder="e.g. support-tools"
+            maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+            disabled={readOnly || mode === "edit"}
+            noCapture
+          />
+        </div>
+        <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+          <span>Endpoint</span>
+          <span className="ph-no-capture inline-flex max-w-full min-w-0">
+            <Badge color="filled" size="sm" text={endpointUrl} />
+          </span>
+        </div>
+      </div>
+
+      <Form.Field
+        control={form.control}
+        name="instructions"
+        label="Instructions"
+        description={[
+          { type: "text", text: "Sent to clients as the server's " },
+          { type: "code", text: "instructions" },
+          { type: "text", text: " when they connect." },
+        ]}
+      >
+        {(field) => (
+          <Textarea
+            aria-label="Instructions"
+            value={field.value}
+            placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
+            disabled={readOnly}
+            onChange={(e) => field.onChange(e.target.value)}
+          />
+        )}
+      </Form.Field>
+    </div>
+  );
+
   return (
     <DialogController<ToolPickerDialogState>
-      renderDialog={({ state, closeDialog }) => (
-        <ConnectedGatewayMcpVirtualServerToolPickerDialog
-          organizationId={organizationId}
-          initialState={state}
-          availableServers={availableServers}
-          allServersById={selectableById}
-          isLoadingServers={isLoadingSelectableServers}
-          selectedToolsByServerId={selectedToolsByServerId}
-          onAddServer={(server) =>
-            updateSources((current) =>
-              current.some((s) => s.serverId === server.id)
-                ? current
-                : [
-                    ...current,
-                    { serverId: server.id, serverName: server.name, tools: [] },
-                  ],
-            )
-          }
-          onSetToolsForServer={(serverId, tools) =>
-            updateSources((current) =>
-              current.map((s) =>
-                s.serverId === serverId ? { ...s, tools } : s,
-              ),
-            )
-          }
-          onToolsCountLoaded={(serverId, count) =>
-            setToolCounts((prev) =>
-              prev[serverId] === count ? prev : { ...prev, [serverId]: count },
-            )
-          }
-          onClose={closeDialog}
-        />
-      )}
+      renderDialog={({ state, closeDialog }) => {
+        const existingTools =
+          watchedSources.find((s) => s.serverId === state.server.id)?.tools ??
+          [];
+        return (
+          <ConnectedGatewayMcpVirtualServerToolPickerDialog
+            organizationId={organizationId}
+            state={state}
+            initialSelectedTools={existingTools}
+            onConfirm={(server, tools) => {
+              updateSources((current) => {
+                if (current.some((s) => s.serverId === server.id)) {
+                  return current.map((s) =>
+                    s.serverId === server.id ? { ...s, tools } : s,
+                  );
+                }
+                return [
+                  ...current,
+                  { serverId: server.id, serverName: server.name, tools },
+                ];
+              });
+              closeDialog();
+            }}
+            onToolsCountLoaded={(serverId, count) =>
+              setToolCounts((prev) =>
+                prev[serverId] === count
+                  ? prev
+                  : { ...prev, [serverId]: count },
+              )
+            }
+            onClose={closeDialog}
+          />
+        );
+      }}
     >
       {({ openDialog }) => (
         <form
@@ -232,7 +284,7 @@ export function GatewayMcpVirtualServerForm({
           className="flex min-h-0 flex-1 flex-col"
         >
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            <div className="flex max-w-3xl flex-col gap-6">
+            <div className="flex max-w-4xl flex-col gap-6">
               {errorMessage ? (
                 <Banner
                   variant="error"
@@ -246,173 +298,60 @@ export function GatewayMcpVirtualServerForm({
                 </Banner>
               ) : null}
 
-              <Stepper
-                number={1}
-                title="Servers and tools"
-                description="Add the servers to include, then choose which of their tools clients see."
-                variant="filled"
-                size="md"
-                isCollapsible={false}
-              >
-                <div className="flex flex-col gap-3 pt-1">
-                  {watchedSources.length === 0 ? (
-                    <div className="text-muted-foreground rounded-lg border border-dashed px-4 py-8 text-center text-sm">
-                      No servers yet. Add one to pick its tools.
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2.5">
-                      {watchedSources.map((source) => {
-                        const liveServer = selectableById.get(source.serverId);
-                        const authState = liveServer
-                          ? getVirtualServerSourceAuthState(liveServer)
-                          : "ready";
-                        const openChooseTools = () =>
-                          openDialog({
-                            step: "choose-tools",
-                            serverId: source.serverId,
-                            canGoBack: false,
-                          });
-
-                        return (
-                          <GatewayMcpVirtualServerSourceCard
-                            key={source.serverId}
-                            serverName={liveServer?.name ?? source.serverName}
-                            selectedTools={source.tools}
-                            totalToolCount={
-                              toolCounts[source.serverId] ??
-                              liveServer?.cachedToolCount ??
-                              null
-                            }
-                            authState={authState}
-                            settingsHref={buildGatewayMcpServerPath(
-                              organizationId,
-                              source.serverId,
-                              { tab: GATEWAY_MCP_DETAIL_TABS.settings },
-                            )}
-                            readOnly={readOnly}
-                            onChooseTools={openChooseTools}
-                            onAuthenticate={() => {
-                              if (authState === "needs_user_oauth") {
-                                openGatewayMcpServerConnectInNewTab(
-                                  organizationId,
-                                  source.serverId,
-                                );
-                              } else {
-                                openChooseTools();
-                              }
-                            }}
-                            onRemove={() =>
-                              updateSources((current) =>
-                                current.filter(
-                                  (s) => s.serverId !== source.serverId,
-                                ),
-                              )
-                            }
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {!readOnly ? (
-                    <div className="flex items-center">
-                      {canAddMoreServers ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          icon={Plus}
-                          text="Add server"
-                          onClick={() => openDialog({ step: "add-server" })}
-                        />
-                      ) : (
-                        <DisabledActionTooltip label={addServerDisabledReason}>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            icon={Plus}
-                            text="Add server"
-                            disabled
-                          />
-                        </DisabledActionTooltip>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-              </Stepper>
-
-              <Stepper
-                number={2}
-                title="Name it"
-                variant="filled"
-                size="md"
-                isCollapsible={false}
-              >
-                <div className="flex flex-col gap-5 pt-2">
-                  <div className="flex flex-col gap-1.5">
-                    <div className="max-w-sm">
-                      <Form.InputField
-                        control={form.control}
-                        name="name"
-                        label="Name"
-                        placeholder="e.g. support-tools"
-                        maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
-                        disabled={readOnly || mode === "edit"}
-                        noCapture
-                      />
-                    </div>
-                    <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
-                      <span>Endpoint</span>
-                      <span className="ph-no-capture inline-flex max-w-full min-w-0">
-                        <Badge color="filled" size="sm" text={endpointUrl} />
-                      </span>
-                    </div>
-                  </div>
-
-                  <Form.Field
-                    control={form.control}
-                    name="instructions"
-                    label="Instructions"
-                    description={[
-                      {
-                        type: "text",
-                        text: "Sent to clients as the server's ",
-                      },
-                      { type: "code", text: "instructions" },
-                      { type: "text", text: " when they connect." },
-                    ]}
+              {mode === "create" ? (
+                <>
+                  <Stepper
+                    number={1}
+                    title="Servers and tools"
+                    description="Add the servers to include, then choose which of their tools clients see."
+                    variant="filled"
+                    size="md"
+                    isCollapsible={false}
                   >
-                    {(field) => (
-                      <Textarea
-                        aria-label="Instructions"
-                        value={field.value}
-                        placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
-                        disabled={readOnly}
-                        onChange={(e) => field.onChange(e.target.value)}
+                    <div className="pt-1">
+                      <GatewayMcpVirtualSourcesTable
+                        tableName="gateway-mcp-virtual-create-sources"
+                        sources={tableRows}
+                        availableServers={availableServers}
+                        totalSelectableCount={selectableServers.length}
+                        isLoadingServers={isLoadingSelectableServers}
+                        canEdit={!readOnly}
+                        onSelectServerToAdd={(server) =>
+                          openDialog({ mode: "add", server })
+                        }
+                        onEditTools={(serverId) => {
+                          const target = selectableById.get(serverId);
+                          if (target) {
+                            openDialog({ mode: "edit", server: target });
+                          }
+                        }}
+                        onRemoveServer={(serverId) =>
+                          updateSources((current) =>
+                            current.filter((s) => s.serverId !== serverId),
+                          )
+                        }
                       />
-                    )}
-                  </Form.Field>
-                </div>
-              </Stepper>
+                    </div>
+                  </Stepper>
+
+                  <Stepper
+                    number={2}
+                    title="Name it"
+                    variant="filled"
+                    size="md"
+                    isCollapsible={false}
+                  >
+                    <div className="max-w-3xl pt-2">{identityFields}</div>
+                  </Stepper>
+                </>
+              ) : (
+                <div className="max-w-3xl">{identityFields}</div>
+              )}
             </div>
           </div>
 
           {!readOnly ? (
             <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">
-              {mode === "edit" && onRequestDelete ? (
-                <div className="mr-auto">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    icon={Trash2}
-                    text="Delete virtual server"
-                    disabled={isSubmitting}
-                    onClick={onRequestDelete}
-                  />
-                </div>
-              ) : null}
-
               {mode === "edit" && savedNotice && !isDirty ? (
                 <span className="text-muted-foreground text-xs">Saved</span>
               ) : null}
@@ -424,8 +363,8 @@ export function GatewayMcpVirtualServerForm({
               {mode === "edit" ? (
                 <Button
                   type="button"
-                  variant="outline"
-                  text="Discard"
+                  variant="ghost"
+                  text="Cancel"
                   disabled={!isDirty || isSubmitting}
                   onClick={() => form.reset(initialValues)}
                 />
@@ -444,22 +383,4 @@ export function GatewayMcpVirtualServerForm({
       )}
     </DialogController>
   );
-}
-
-function getAddServerDisabledReason(
-  isLoading: boolean,
-  selectableCount: number,
-  availableCount: number,
-  sourceCount: number,
-): string {
-  if (sourceCount >= GATEWAY_MCP_VIRTUAL_MAX_SOURCES) {
-    return `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`;
-  }
-  if (!isLoading && selectableCount === 0) {
-    return "Add a remote MCP server first before creating a virtual server.";
-  }
-  if (!isLoading && availableCount === 0) {
-    return "All configured MCP servers have already been added.";
-  }
-  return "Loading servers…";
 }

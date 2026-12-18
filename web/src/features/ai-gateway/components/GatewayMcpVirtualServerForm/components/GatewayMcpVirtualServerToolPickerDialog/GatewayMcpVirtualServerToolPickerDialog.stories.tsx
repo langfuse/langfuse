@@ -21,30 +21,19 @@ function makeSource(
   };
 }
 
-const SAMPLE_SERVERS: GatewayMcpSelectableSourceRow[] = [
-  makeSource({
-    id: "srv-github",
-    name: "github",
-    authType: "API_KEY_SHARED",
-    hasSharedCredential: true,
-    cachedToolCount: 40,
-  }),
-  makeSource({ id: "srv-linear", name: "linear", authType: "OAUTH_USER" }),
-  makeSource({ id: "srv-notion", name: "notion", authType: "OAUTH_USER" }),
-  makeSource({ id: "srv-context7", name: "context7", cachedToolCount: 2 }),
-  makeSource({
-    id: "srv-sentry",
-    name: "sentry",
-    authType: "API_KEY_SHARED",
-    hasSharedCredential: true,
-    cachedToolCount: 7,
-  }),
-  makeSource({
-    id: "srv-internal-docs",
-    name: "internal-docs",
-    cachedToolCount: 4,
-  }),
-];
+const GITHUB_SERVER = makeSource({
+  id: "srv-github",
+  name: "github",
+  authType: "API_KEY_SHARED",
+  hasSharedCredential: true,
+  cachedToolCount: 40,
+});
+
+const NOTION_SERVER = makeSource({
+  id: "srv-notion",
+  name: "notion",
+  authType: "OAUTH_USER",
+});
 
 const SAMPLE_TOOLS: GatewayMcpTool[] = [
   {
@@ -80,6 +69,17 @@ const SAMPLE_TOOLS: GatewayMcpTool[] = [
   },
 ];
 
+const BASE_ARGS = {
+  mode: "add" as const,
+  server: GITHUB_SERVER,
+  tools: SAMPLE_TOOLS,
+  isLoadingTools: false,
+  toolsError: null,
+  initialSelectedTools: ["search_repositories", "list_issues"],
+  onCancel: fn(),
+  onConfirm: fn(),
+};
+
 const meta = preview.meta({
   component: GatewayMcpVirtualServerToolPickerDialog,
   decorators: [
@@ -89,50 +89,21 @@ const meta = preview.meta({
       </DialogPrimitive.Root>
     ),
   ],
+  args: BASE_ARGS,
 });
 
-export const AddServerWithSearch = meta.story({
-  args: {
-    step: "add-server",
-    availableServers: SAMPLE_SERVERS,
-    isLoadingServers: false,
-    onSelectServer: fn(),
-  },
+export const AddServerTools = meta.story({ args: BASE_ARGS });
+
+export const EditServerTools = meta.story({
+  args: { ...BASE_ARGS, mode: "edit" },
 });
 
-export const AddServerWithoutSearch = meta.story({
+export const NeedsAuth = meta.story({
   args: {
-    step: "add-server",
-    availableServers: SAMPLE_SERVERS.slice(0, 4),
-    isLoadingServers: false,
-    onSelectServer: fn(),
-  },
-});
-
-export const ChooseTools = meta.story({
-  args: {
-    step: "choose-tools",
-    server: SAMPLE_SERVERS[0]!,
-    canGoBack: true,
-    tools: SAMPLE_TOOLS,
-    isLoadingTools: false,
-    toolsError: null,
-    selectedTools: ["search_repositories", "list_issues"],
-    onBack: fn(),
-    onChangeSelectedTools: fn(),
-    onDone: fn(),
-  },
-});
-
-export const ChooseToolsNeedsAuth = meta.story({
-  args: {
-    step: "choose-tools",
-    server: SAMPLE_SERVERS[2]!,
-    canGoBack: true,
+    ...BASE_ARGS,
+    server: NOTION_SERVER,
     tools: [],
-    isLoadingTools: false,
-    toolsError: null,
-    selectedTools: [],
+    initialSelectedTools: [],
     userCredential: {
       mode: "oauth",
       hasCredential: false,
@@ -142,8 +113,5 @@ export const ChooseToolsNeedsAuth = meta.story({
       onAuthorize: fn(),
       onDelete: fn(),
     },
-    onBack: fn(),
-    onChangeSelectedTools: fn(),
-    onDone: fn(),
   },
 });

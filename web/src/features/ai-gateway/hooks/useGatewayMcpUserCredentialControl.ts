@@ -23,7 +23,7 @@ export type GatewayMcpUserCredentialServerInput = Pick<
   "id" | "name" | "authType" | "hasUserCredential" | "userCredentialDisplayKey"
 >;
 
-export function openGatewayMcpServerConnectInNewTab(
+function openGatewayMcpServerConnectInNewTab(
   organizationId: string,
   serverId: string,
 ) {

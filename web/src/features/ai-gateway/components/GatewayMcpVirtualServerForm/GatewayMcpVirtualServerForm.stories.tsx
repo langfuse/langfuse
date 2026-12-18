@@ -75,7 +75,7 @@ export const WithSelectedTools = meta.story({
         {
           serverId: "srv-github",
           serverName: "github",
-          tools: ["search_repositories", "list_issues"],
+          tools: ["search_repositories", "get_file_contents", "list_issues"],
         },
         {
           serverId: "srv-linear",
@@ -87,18 +87,7 @@ export const WithSelectedTools = meta.story({
   },
 });
 
-export const WithUnauthenticatedSource = meta.story({
-  args: {
-    ...BASE_ARGS,
-    initialValues: {
-      name: "docs-agent",
-      instructions: "",
-      sources: [{ serverId: "srv-notion", serverName: "notion", tools: [] }],
-    },
-  },
-});
-
-export const EditMode = meta.story({
+export const EditSettings = meta.story({
   args: {
     ...BASE_ARGS,
     mode: "edit",
@@ -114,6 +103,5 @@ export const EditMode = meta.story({
       ],
     },
     savedNotice: true,
-    onRequestDelete: fn(),
   },
 });
