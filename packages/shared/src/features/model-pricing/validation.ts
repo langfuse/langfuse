@@ -25,6 +25,7 @@ function validateBaseRegexPattern(pattern: string): RegExp {
   // Syntax check
   let compiled: RegExp;
   try {
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     compiled = new RegExp(pattern);
   } catch (e) {
     throw new Error(
