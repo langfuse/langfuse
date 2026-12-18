@@ -1,7 +1,9 @@
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { isAgentTool } from "../fns/isAgentTool";
-import type { AgentTool } from "../types";
+import {
+  isAgentTool,
+  type AgentTool,
+} from "@/src/components/design-system/OpenInAgentButton/OpenInAgentButton";
 
 const REMEMBERED_TOOL_KEY = "langfuse-open-in-agent-tool";
 
