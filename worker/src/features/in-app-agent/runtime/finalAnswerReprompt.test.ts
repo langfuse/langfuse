@@ -102,7 +102,7 @@ describe("createFinalAnswerReprompt", () => {
     );
   });
 
-  it("resends a pause_turn step with tools and no new message", async () => {
+  it("resends a pause_turn step with tools, then still re-prompts an empty reply", async () => {
     const { calls, text } = await runTurn((callIndex) =>
       callIndex === 0
         ? [
@@ -122,17 +122,20 @@ describe("createFinalAnswerReprompt", () => {
             },
             finish("stop", "pause_turn"),
           ]
-        : [
-            { type: "text-start", id: "t1" },
-            { type: "text-delta", id: "t1", delta: "The answer is 42." },
-            { type: "text-end", id: "t1" },
-            finish("stop", "end_turn"),
-          ],
+        : callIndex === 1
+          ? [finish("stop", "end_turn")]
+          : [
+              { type: "text-start", id: "t1" },
+              { type: "text-delta", id: "t1", delta: "The answer is 42." },
+              { type: "text-end", id: "t1" },
+              finish("stop", "end_turn"),
+            ],
     );
 
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(calls[1].toolChoice).toEqual({ type: "auto" });
     expect(calls[1].prompt.at(-1)?.role).toBe("assistant");
+    expect(calls[2].toolChoice).toEqual({ type: "none" });
     expect(text).toBe("The answer is 42.");
   });
 });

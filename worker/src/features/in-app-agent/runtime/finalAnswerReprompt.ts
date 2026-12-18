@@ -15,7 +15,8 @@ type FinalAnswerRepromptKind = "empty-final-step" | "pause-turn";
 
 /**
  * Gives a turn one more model step when the step that ends it has no visible
- * text, at most once per turn.
+ * text. Each of the two cases below continues at most once per turn, so a
+ * resent `pause_turn` can still be followed by a final-answer re-prompt.
  *
  * - An empty `end_turn` or a reasoning-only reply finishes with `stop` and no
  *   tool calls. The next step gets a continuation signal with tools off.
@@ -33,7 +34,7 @@ export function createFinalAnswerReprompt(params: {
   signal?: AbortSignal;
   onReprompt?: (kind: FinalAnswerRepromptKind) => void;
 }) {
-  let used = false;
+  const used = new Set<FinalAnswerRepromptKind>();
   let pending: FinalAnswerRepromptKind | undefined;
 
   const processor = {
@@ -61,7 +62,6 @@ export function createFinalAnswerReprompt(params: {
       outcome: IterationOutcome,
     ): { continue: true } | undefined {
       if (
-        used ||
         params.signal?.aborted ||
         !outcome.isFinal ||
         outcome.finishReason !== "stop" ||
@@ -70,12 +70,17 @@ export function createFinalAnswerReprompt(params: {
         return undefined;
       }
 
-      used = true;
-      pending =
+      const kind: FinalAnswerRepromptKind =
         (outcome.toolCalls?.length ?? 0) > 0
           ? "pause-turn"
           : "empty-final-step";
-      params.onReprompt?.(pending);
+      if (used.has(kind)) {
+        return undefined;
+      }
+
+      used.add(kind);
+      pending = kind;
+      params.onReprompt?.(kind);
       return { continue: true };
     },
   };
