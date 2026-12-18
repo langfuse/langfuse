@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Card } from "@/src/components/design-system/Card/Card";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import {
   Stepper,
@@ -108,15 +109,14 @@ export function GatewayMcpConnectPanel({
         >
           <div className="flex flex-col gap-3 pt-1">
             {virtualUserCredentials.map((entry) => (
-              <div
-                key={entry.serverId}
-                className="flex flex-col gap-1.5 rounded-lg border p-3"
-              >
-                <span className="ph-no-capture font-mono text-xs font-bold">
-                  {entry.serverName}
-                </span>
-                <GatewayMcpUserCredentialSection {...entry.control} />
-              </div>
+              <Card key={entry.serverId}>
+                <div className="flex flex-col gap-1.5 p-3">
+                  <span className="ph-no-capture font-mono text-xs font-bold">
+                    {entry.serverName}
+                  </span>
+                  <GatewayMcpUserCredentialSection {...entry.control} />
+                </div>
+              </Card>
             ))}
           </div>
         </Stepper>

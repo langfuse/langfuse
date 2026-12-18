@@ -1,16 +1,16 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useId, useMemo, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { Plus, Trash2 } from "@langfuse/icons";
 import { z } from "zod/v4";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
-import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { Form } from "@/src/components/design-system/Form/Form";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
 import {
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
@@ -107,7 +107,6 @@ export function GatewayMcpVirtualServerForm({
   onRequestDelete,
 }: GatewayMcpVirtualServerFormProps) {
   const formId = useId();
-  const nameInputId = useId();
   const schema = useMemo(() => createFormSchema(mode), [mode]);
   const [toolCounts, setToolCounts] = useState<Record<string, number>>({});
 
@@ -343,75 +342,49 @@ export function GatewayMcpVirtualServerForm({
                 isCollapsible={false}
               >
                 <div className="flex flex-col gap-5 pt-2">
-                  <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[160px_1fr] sm:gap-4">
-                    <label
-                      htmlFor={nameInputId}
-                      className="text-foreground pt-1.5 text-sm font-bold"
-                    >
-                      Name
-                    </label>
-                    <Controller
-                      control={form.control}
-                      name="name"
-                      render={({ field, fieldState }) => (
-                        <div className="flex flex-col gap-1.5">
-                          <div className="max-w-sm">
-                            <Input
-                              id={nameInputId}
-                              value={field.value}
-                              placeholder="e.g. support-tools"
-                              maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
-                              disabled={readOnly || mode === "edit"}
-                              error={Boolean(
-                                fieldState.isTouched && fieldState.error,
-                              )}
-                              noCapture
-                              onChange={(e) => field.onChange(e.target.value)}
-                              onBlur={field.onBlur}
-                            />
-                          </div>
-                          {fieldState.isTouched && fieldState.error?.message ? (
-                            <FormError message={fieldState.error.message} />
-                          ) : null}
-                          <p className="text-muted-foreground text-xs">
-                            Endpoint{" "}
-                            <code className="ph-no-capture font-mono">
-                              {endpointUrl}
-                            </code>
-                          </p>
-                        </div>
-                      )}
-                    />
+                  <div className="flex flex-col gap-1.5">
+                    <div className="max-w-sm">
+                      <Form.InputField
+                        control={form.control}
+                        name="name"
+                        label="Name"
+                        placeholder="e.g. support-tools"
+                        maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+                        disabled={readOnly || mode === "edit"}
+                        noCapture
+                      />
+                    </div>
+                    <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                      <span>Endpoint</span>
+                      <span className="ph-no-capture inline-flex max-w-full min-w-0">
+                        <Badge color="filled" size="sm" text={endpointUrl} />
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[160px_1fr] sm:gap-4">
-                    <span className="text-foreground pt-1.5 text-sm font-bold">
-                      Instructions
-                    </span>
-                    <Controller
-                      control={form.control}
-                      name="instructions"
-                      render={({ field, fieldState }) => (
-                        <div className="flex flex-col gap-1.5">
-                          <Textarea
-                            aria-label="Instructions"
-                            value={field.value}
-                            placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
-                            disabled={readOnly}
-                            onChange={(e) => field.onChange(e.target.value)}
-                          />
-                          {fieldState.error?.message ? (
-                            <FormError message={fieldState.error.message} />
-                          ) : null}
-                          <p className="text-muted-foreground text-xs">
-                            Sent to clients as the server&apos;s{" "}
-                            <code className="font-mono">instructions</code> when
-                            they connect.
-                          </p>
-                        </div>
-                      )}
-                    />
-                  </div>
+                  <Form.Field
+                    control={form.control}
+                    name="instructions"
+                    label="Instructions"
+                    description={[
+                      {
+                        type: "text",
+                        text: "Sent to clients as the server's ",
+                      },
+                      { type: "code", text: "instructions" },
+                      { type: "text", text: " when they connect." },
+                    ]}
+                  >
+                    {(field) => (
+                      <Textarea
+                        aria-label="Instructions"
+                        value={field.value}
+                        placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
+                        disabled={readOnly}
+                        onChange={(e) => field.onChange(e.target.value)}
+                      />
+                    )}
+                  </Form.Field>
                 </div>
               </Stepper>
             </div>

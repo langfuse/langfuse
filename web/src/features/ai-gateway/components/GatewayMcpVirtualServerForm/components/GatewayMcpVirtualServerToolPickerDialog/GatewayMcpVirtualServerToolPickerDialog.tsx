@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight, Lock } from "@langfuse/icons";
 
+import { Avatar } from "@/src/components/design-system/Avatar/Avatar";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -19,10 +20,8 @@ import {
   filterGatewayMcpTools,
   type GatewayMcpToolTypeFilter,
 } from "@/src/features/ai-gateway/fns/filterGatewayMcpTools";
-import { getMcpServerInitialsBadge } from "@/src/features/ai-gateway/fns/getMcpServerInitialsBadge";
 import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import type { GatewayMcpTool } from "@/src/features/ai-gateway/types/gatewayMcpTool";
-import { cn } from "@/src/utils/tailwind";
 
 export type GatewayMcpVirtualServerToolPickerDialogProps =
   | {
@@ -110,9 +109,6 @@ function AddServerView({
           {!isLoadingServers && servers.length > 0 ? (
             <div className="grid max-h-[55vh] grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2">
               {servers.map((server) => {
-                const { initials, toneClassName } = getMcpServerInitialsBadge(
-                  server.name,
-                );
                 const authState = getVirtualServerSourceAuthState(server);
                 const subtitle = getPickerSubtitle(server, authState);
 
@@ -123,15 +119,14 @@ function AddServerView({
                     onClick={() => onSelectServer(server)}
                     className="bg-card hover:bg-accent/50 focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
                   >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        "flex size-9 shrink-0 items-center justify-center rounded-md font-mono text-xs font-bold",
-                        toneClassName,
-                      )}
-                    >
-                      {initials}
-                    </span>
+                    <Avatar
+                      displayName={server.name}
+                      size="lg"
+                      shape="rounded"
+                      tone="tinted"
+                      shouldShowTooltip={false}
+                      aria-hidden
+                    />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span
                         className="ph-no-capture text-foreground truncate font-mono text-sm font-bold"
