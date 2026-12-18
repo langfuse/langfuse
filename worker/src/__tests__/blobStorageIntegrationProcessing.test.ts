@@ -1045,6 +1045,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
     await prisma.blobStorageIntegration.create({
       data: {
         projectId,
+        exportSource: "TRACES_OBSERVATIONS",
         type: BlobStorageIntegrationType.S3,
         bucketName,
         prefix: s3Prefix,
@@ -1683,6 +1684,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: BlobStorageIntegrationType.S3,
           bucketName,
           prefix: "",
@@ -1750,6 +1752,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: BlobStorageIntegrationType.S3,
           bucketName,
           prefix: s3Prefix,
@@ -2052,6 +2055,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
         await prisma.blobStorageIntegration.create({
           data: {
             projectId,
+            exportSource: "TRACES_OBSERVATIONS",
             type: BlobStorageIntegrationType.S3,
             bucketName,
             prefix: s3Prefix,
@@ -2129,6 +2133,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: BlobStorageIntegrationType.S3,
           bucketName,
           prefix: s3Prefix,
@@ -2193,6 +2198,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: BlobStorageIntegrationType.S3,
           bucketName,
           prefix: s3Prefix,
@@ -2253,6 +2259,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
         await prisma.blobStorageIntegration.create({
           data: {
             projectId,
+            exportSource: "TRACES_OBSERVATIONS",
             type: BlobStorageIntegrationType.S3,
             bucketName,
             prefix: s3Prefix,
@@ -2332,6 +2339,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: BlobStorageIntegrationType.S3,
           bucketName,
           prefix: s3Prefix,
@@ -2389,6 +2397,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: BlobStorageIntegrationType.S3,
           bucketName,
           prefix: s3Prefix,
@@ -2464,6 +2473,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: BlobStorageIntegrationType.S3,
           bucketName,
           prefix: s3Prefix,
@@ -2528,6 +2538,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: BlobStorageIntegrationType.S3,
           bucketName,
           prefix: s3Prefix,
@@ -2595,6 +2606,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
         await prisma.blobStorageIntegration.create({
           data: {
             projectId,
+            exportSource: "TRACES_OBSERVATIONS",
             type: BlobStorageIntegrationType.S3,
             bucketName,
             prefix: s3Prefix,
@@ -2649,6 +2661,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
         await prisma.blobStorageIntegration.create({
           data: {
             projectId,
+            exportSource: "TRACES_OBSERVATIONS",
             type: BlobStorageIntegrationType.S3,
             bucketName,
             prefix: s3Prefix,
@@ -2713,6 +2726,7 @@ describe("BlobStorageIntegrationProcessingJob", () => {
         await prisma.blobStorageIntegration.create({
           data: {
             projectId,
+            exportSource: "TRACES_OBSERVATIONS",
             type: BlobStorageIntegrationType.S3,
             bucketName,
             prefix: s3Prefix,
