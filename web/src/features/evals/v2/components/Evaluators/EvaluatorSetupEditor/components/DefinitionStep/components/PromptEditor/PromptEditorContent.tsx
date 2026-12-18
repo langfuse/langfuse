@@ -39,7 +39,7 @@ import { splitStringByMediaReferences } from "@/src/components/ui/media/mediaUti
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { PromptVariableEditor } from "@/src/features/evals/v2/components/Evaluators/Judges/PromptVariableEditor/PromptVariableEditor";
 import { preparePromptEditorState } from "@/src/features/evals/v2/fns/promptEditor/preparePromptEditorState";
-import { variableFieldsForTarget } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { variableFieldsForTarget } from "@/src/features/evals/v2/fns/rules/variableFieldsForTarget";
 import {
   EMPTY_PROMPT_MESSAGE_ERROR,
   INVALID_SYSTEM_PROMPT_MESSAGE_ERROR,

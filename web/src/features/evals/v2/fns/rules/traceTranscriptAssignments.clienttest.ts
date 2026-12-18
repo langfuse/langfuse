@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  rulesNeedingOverride,
-  traceTranscriptAssignments,
-} from "./traceTranscriptAssignments";
+import { rulesNeedingOverride } from "./rulesNeedingOverride";
+import { traceTranscriptAssignments } from "./traceTranscriptAssignments";
 
 describe("traceTranscriptAssignments", () => {
   it("stores an override only when the rule changes the mapping", () => {

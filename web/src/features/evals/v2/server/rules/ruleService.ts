@@ -49,7 +49,7 @@ import {
 import * as repository from "./ruleRepository";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
-import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/rulesNeedingOverride";
 import {
   assertCompleteEvaluatorVariableMapping,
   extractEvaluatorPromptVariables,

@@ -8,10 +8,8 @@ import { describe, expect, it } from "vitest";
 
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 import { createEmptyQuestion } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
-import {
-  TRACE_TRANSCRIPT_DEFAULT_FIELD,
-  variableFieldsForTarget,
-} from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { traceTranscriptDefaultField } from "@/src/features/evals/v2/fns/rules/traceTranscriptDefaultField";
+import { variableFieldsForTarget } from "@/src/features/evals/v2/fns/rules/variableFieldsForTarget";
 import {
   createEvaluatorSetupStore,
   selectHasValidModel,
@@ -95,8 +93,8 @@ describe("createEvaluatorSetupStore", () => {
 
     actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().variableFields).toEqual({
-      input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
-      output: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      input: traceTranscriptDefaultField(),
+      output: traceTranscriptDefaultField(),
     });
 
     actions.setTargetObject(EvalTargetObject.EVENT);
@@ -116,7 +114,7 @@ describe("createEvaluatorSetupStore", () => {
       "{{messages}}",
     );
     expect(store.getState().variableFields).toEqual({
-      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      messages: traceTranscriptDefaultField(),
     });
 
     actions.setTargetObject(EvalTargetObject.EVENT);
@@ -139,12 +137,12 @@ describe("createEvaluatorSetupStore", () => {
     actions.setType("DECISION_MODEL");
     expect(store.getState().stateKeys).toEqual(["messages"]);
     expect(store.getState().variableFields).toEqual({
-      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      messages: traceTranscriptDefaultField(),
     });
 
     actions.setType("LLM_AS_JUDGE");
     expect(store.getState().variableFields).toEqual({
-      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      messages: traceTranscriptDefaultField(),
     });
   });
 
@@ -237,7 +235,7 @@ describe("createEvaluatorSetupStore", () => {
       ),
     ).toEqual({
       threads: storedFields.threads,
-      input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      input: traceTranscriptDefaultField(),
     });
 
     store.getState().actions.applyDefinition(definition);
@@ -247,7 +245,7 @@ describe("createEvaluatorSetupStore", () => {
     store.getState().actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().variableFields).toEqual({
       threads: storedFields.threads,
-      input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      input: traceTranscriptDefaultField(),
     });
 
     const withoutTarget = createEvaluatorSetupStore({

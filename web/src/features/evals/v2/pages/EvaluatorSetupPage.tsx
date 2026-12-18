@@ -39,8 +39,8 @@ import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/va
 import {
   type RuleNeedingOverride,
   rulesNeedingOverride,
-  variableFieldsForTarget,
-} from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+} from "@/src/features/evals/v2/fns/rules/rulesNeedingOverride";
+import { variableFieldsForTarget } from "@/src/features/evals/v2/fns/rules/variableFieldsForTarget";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
