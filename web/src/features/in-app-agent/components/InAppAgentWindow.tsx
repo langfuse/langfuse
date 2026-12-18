@@ -499,8 +499,7 @@ export type InAppAgentWindowProps = {
     messages: readonly InAppAgentQueuedMessage[];
     /** Null while the turn waits on a tool approval, which can't be queued behind. */
     onQueue: ((input: string) => Promise<boolean>) | null;
-    /** Resolves true once the message is off the queue. */
-    onRemove: (messageId: string) => Promise<boolean>;
+    onRemove: (messageId: string) => void;
   };
   onSubmitFeedback: (params: {
     messageId: string;
@@ -748,24 +747,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         if (queued) {
           clearInput(trimmedContent);
         }
-      })
-      .catch(() => undefined);
-  };
-
-  // Takes a queued message back into the composer, after any draft there.
-  const editQueuedMessage = (message: InAppAgentQueuedMessage) => {
-    messageQueue
-      ?.onRemove(message.id)
-      .then((removed) => {
-        if (!removed) {
-          return;
-        }
-        setInput((currentInput) =>
-          currentInput.trim()
-            ? `${currentInput}\n\n${message.content}`
-            : message.content,
-        );
-        inputRef.current?.focus();
       })
       .catch(() => undefined);
   };
@@ -1197,10 +1178,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             <InAppAgentQueuedMessages
               messages={messageQueue.messages}
               isPaused={!isAssistantTurnInProgress}
-              onEdit={editQueuedMessage}
-              onRemove={(messageId) => {
-                messageQueue.onRemove(messageId).catch(() => undefined);
-              }}
+              onRemove={messageQueue.onRemove}
             />
           </div>
         ) : null}

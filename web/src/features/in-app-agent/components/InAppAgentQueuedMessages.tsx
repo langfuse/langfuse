@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronRight, SquarePen, X } from "@langfuse/icons";
+import { ChevronRight, X } from "@langfuse/icons";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { cn } from "@/src/utils/tailwind";
@@ -17,14 +17,11 @@ export type InAppAgentQueuedMessage = {
 export function InAppAgentQueuedMessages({
   messages,
   isPaused,
-  onEdit,
   onRemove,
 }: {
   messages: readonly InAppAgentQueuedMessage[];
   /** The turn before them did not succeed, so they wait for the next one. */
   isPaused: boolean;
-  /** Takes the message off the queue and back into the composer. */
-  onEdit: (message: InAppAgentQueuedMessage) => void;
   onRemove: (messageId: string) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -66,14 +63,6 @@ export function InAppAgentQueuedMessages({
               >
                 {message.content}
               </p>
-              <IconButton
-                icon={SquarePen}
-                label="Edit queued message"
-                size="xs"
-                onClick={() => {
-                  onEdit(message);
-                }}
-              />
               <IconButton
                 icon={X}
                 label="Remove queued message"

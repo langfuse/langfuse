@@ -173,7 +173,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   submit: async () => false,
   queuedMessages: [],
   queueMessage: async () => false,
-  removeQueuedMessage: async () => false,
+  removeQueuedMessage: () => undefined,
   approveToolCall: async () => undefined,
   approvalMode: undefined,
   setApprovalMode: () => undefined,
@@ -258,8 +258,7 @@ type InAppAiAgentContextType = {
   queuedMessages: readonly InAppAgentQueuedMessage[];
   /** Queues behind the running turn, or sends now when nothing runs. */
   queueMessage: (content: string) => Promise<boolean>;
-  /** Resolves true once the message is off the queue, false if it had already started. */
-  removeQueuedMessage: (messageId: string) => Promise<boolean>;
+  removeQueuedMessage: (messageId: string) => void;
   approveToolCall: (approvalId: string) => Promise<void>;
   /** The selected conversation's mode; undefined until it is persisted. */
   approvalMode: InAppAgentApprovalMode | undefined;
@@ -1311,22 +1310,15 @@ function InAppAiAgentProviderInner({
   );
 
   const removeQueuedMessage = useCallback(
-    async (messageId: string) => {
+    (messageId: string) => {
       if (!selectedConversationId) {
-        return false;
+        return;
       }
       const conversationId = selectedConversationId;
-      try {
-        const { removed } = await removeQueuedMessageMutation.mutateAsync({
-          projectId,
-          conversationId,
-          messageId,
-        });
-        await invalidateSelectedConversation(conversationId);
-        return removed;
-      } catch {
-        return false;
-      }
+      removeQueuedMessageMutation
+        .mutateAsync({ projectId, conversationId, messageId })
+        .then(() => invalidateSelectedConversation(conversationId))
+        .catch(() => undefined);
     },
     [
       invalidateSelectedConversation,
