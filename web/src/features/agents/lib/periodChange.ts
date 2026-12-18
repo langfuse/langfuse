@@ -29,3 +29,16 @@ export function changeText(
   if (change === 0) return "0" + suffix;
   return (change > 0 ? "+" : "−") + Math.abs(change) + suffix;
 }
+
+/**
+ * How a signed change reads when `better` names the direction that is good
+ * news: more runs, less latency. Null when nothing changed.
+ */
+export function changeTone(
+  change: string,
+  better: "more" | "less",
+): "good" | "bad" | null {
+  if (change.startsWith("+")) return better === "more" ? "good" : "bad";
+  if (change.startsWith("−")) return better === "less" ? "good" : "bad";
+  return null;
+}

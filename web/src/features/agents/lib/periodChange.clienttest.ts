@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { changeText, previousRange } from "./periodChange";
+import { changeText, changeTone, previousRange } from "./periodChange";
 
 describe("period change", () => {
   it("takes the window of equal length that ends where the range starts", () => {
@@ -23,6 +23,14 @@ describe("period change", () => {
     expect(changeText(5, 3, "count")).toBe("+2");
     expect(changeText(2, 3, "count")).toBe("−1");
     expect(changeText(3, 3, "count")).toBe("0");
+  });
+
+  it("reads a change as good or bad by which direction is better", () => {
+    expect(changeTone("+12%", "more")).toBe("good");
+    expect(changeTone("−8%", "more")).toBe("bad");
+    expect(changeTone("+12%", "less")).toBe("bad");
+    expect(changeTone("−8%", "less")).toBe("good");
+    expect(changeTone("0%", "less")).toBeNull();
   });
 
   it("gives nothing when the previous value is 0 or either value is unknown", () => {

@@ -13,7 +13,7 @@ import {
   type AgentRecipe,
   agentQuery,
 } from "../lib/agentQueries";
-import { changeText, previousRange } from "../lib/periodChange";
+import { changeText, changeTone, previousRange } from "../lib/periodChange";
 import { type AgentStatTab } from "../components/AgentStatTabs";
 import { useAgentRunSummary } from "./useAgentRunSummary";
 
@@ -44,6 +44,7 @@ export function useAgentWidget(
   props: AgentDashboardContext,
   recipe: AgentRecipe,
   enabled = true,
+  queryId = "agents:" + recipe,
 ) {
   const [attempt, setAttempt] = useState(0);
   const query = useScheduledDashboardExecuteQuery(
@@ -59,7 +60,7 @@ export function useAgentWidget(
       version: "v2",
     },
     {
-      queryId: "agents:" + recipe,
+      queryId,
       enabled: enabled && !props.unsupported && !props.deferWidgets,
       refreshKey: attempt,
       retry: 1,
@@ -166,6 +167,28 @@ export function useAgentDashboard(
   const cost = useAgentWidget(context, "costByModel");
   const tools = useAgentWidget(context, "tools");
   const latency = useAgentWidget(context, "latency");
+  const before = useMemo(
+    () => ({ ...context, range: previous }),
+    [context, previous],
+  );
+  const runsBefore = useAgentWidget(
+    before,
+    "runsByLevel",
+    true,
+    "agents:runsByLevel:previous",
+  );
+  const costBefore = useAgentWidget(
+    before,
+    "costByModel",
+    true,
+    "agents:costByModel:previous",
+  );
+  const latencyBefore = useAgentWidget(
+    before,
+    "latency",
+    true,
+    "agents:latency:previous",
+  );
   const runRows = runs.data ?? [];
   // The category exists only when that cost entry was recorded, including zero.
   const costRows = (cost.data ?? []).filter((row) => row.costType === "total");
@@ -174,11 +197,6 @@ export function useAgentDashboard(
   const recordedModelCalls = sum(costRows, "count_count");
   const spend = sum(costRows, "sum_costByType");
   const priced = cost.isSuccess && recordedModelCalls > 0;
-  const change = changeText(
-    summary.data?.total,
-    previousSummary.data?.total,
-    "percent",
-  );
   const p95 = latency.data?.[0]?.p95_latency;
   const timed =
     summary.data !== undefined &&
@@ -186,6 +204,18 @@ export function useAgentDashboard(
     p95 !== null &&
     p95 !== undefined;
   const rated = runs.isSuccess && runCount > 0;
+  const runRowsBefore = runsBefore.data ?? [];
+  const runCountBefore = sum(runRowsBefore, "count_count");
+  const p95Before = latencyBefore.data?.[0]?.p95_latency;
+  /** The percent change against the period before; null when it cannot be told. */
+  const change = (
+    now: number | null | undefined,
+    then: number | null | undefined,
+    better: "more" | "less",
+  ) => {
+    const text = changeText(now, then, "percent");
+    return text === null ? null : { text, tone: changeTone(text, better) };
+  };
   const stats: AgentStatTab[] = [
     {
       label: "Runs",
@@ -194,24 +224,53 @@ export function useAgentDashboard(
         : "—",
       muted: !summary.data?.total,
       busy: summary.isPending,
+      change: change(summary.data?.total, previousSummary.data?.total, "more"),
     },
     {
       label: "Latency p95",
       value: timed ? formatLatency(Number(p95)) : "—",
       muted: !timed || Number(p95) === 0,
       busy: latency.isPending,
+      change: timed
+        ? change(
+            Number(p95),
+            p95Before === null || p95Before === undefined
+              ? null
+              : Number(p95Before),
+            "less",
+          )
+        : null,
     },
     {
       label: "Cost",
       value: priced ? formatUsd(spend, { style: "adaptive" }) : "—",
       muted: !priced || spend === 0,
       busy: cost.isPending,
+      change: priced
+        ? change(
+            spend,
+            sum(
+              (costBefore.data ?? []).filter((row) => row.costType === "total"),
+              "sum_costByType",
+            ),
+            "less",
+          )
+        : null,
     },
     {
       label: "Error rate",
       value: rated ? percent.format(errorCount / runCount) : "—",
       muted: !rated || errorCount === 0,
       busy: runs.isPending,
+      change:
+        rated && runCountBefore > 0
+          ? change(
+              errorCount / runCount,
+              sum(runRowsBefore.filter(isError), "count_count") /
+                runCountBefore,
+              "less",
+            )
+          : null,
     },
   ];
   const showTraceActivity =
@@ -231,8 +290,6 @@ export function useAgentDashboard(
   return {
     stats,
     showTraceActivity,
-    /** The Runs change against the period before, as text; null when it cannot be told. */
-    runsChange: change,
     runs: {
       /** Every run per bucket, whatever its level. */
       totals: buckets.map(([time, bucket]) => ({
