@@ -47,6 +47,7 @@ const BASE_ARGS: GatewayMcpVirtualServerFormProps = {
       availableServers={AVAILABLE_SERVERS}
       totalSelectableCount={AVAILABLE_SERVERS.length}
       canEdit
+      addButtonVariant="secondary"
       onSelectServerToAdd={fn()}
       onEditTools={fn()}
       onRemoveServer={fn()}

@@ -10,12 +10,11 @@ import {
   GatewayMcpVirtualSourcesTable,
   type GatewayMcpVirtualSourceTableRow,
 } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/GatewayMcpVirtualSourcesTable";
-import { GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import type {
   GatewayMcpAuthType,
   GatewayMcpSelectableSourceRow,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
-import { useDebounce } from "@/src/hooks/useDebounce";
 import { api } from "@/src/utils/api";
 
 type VirtualSourceEntry = {
@@ -44,6 +43,7 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
   organizationId,
   sources,
   canEdit,
+  addButtonVariant = "primary",
   isUpdating = false,
   limitAccessHref,
   onChangeSources,
@@ -54,6 +54,7 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
   organizationId: string;
   sources: readonly VirtualSourceEntry[];
   canEdit: boolean;
+  addButtonVariant?: "primary" | "secondary";
   isUpdating?: boolean;
   limitAccessHref?: string;
   onChangeSources: (next: SourceOutput[]) => Promise<void> | void;
@@ -61,17 +62,13 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
   const [pickedServersById, setPickedServersById] = useState<
     Record<string, GatewayMcpSelectableSourceRow>
   >({});
-  const [serverSearchQuery, setServerSearchQuery] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const scheduleSearch = useDebounce(setDebouncedSearch, 200, false);
 
   const excludeIds = sources.map((s) => s.serverId);
   const selectableQuery = api.aiGateway.mcp.listSelectableSources.useQuery(
     {
       orgId: organizationId,
-      searchQuery: debouncedSearch.trim() || undefined,
       excludeIds: excludeIds.length > 0 ? excludeIds : undefined,
-      limit: GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
+      limit: GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
     },
     {
       enabled: Boolean(organizationId) && canEdit,
@@ -116,16 +113,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
       }),
     };
   });
-
-  const handleServerSearchChange = (value: string) => {
-    setServerSearchQuery(value);
-    if (!value.trim()) {
-      scheduleSearch.cancel();
-      setDebouncedSearch("");
-    } else {
-      scheduleSearch(value);
-    }
-  };
 
   return (
     <DialogController<ToolPickerDialogState>
@@ -172,9 +159,8 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
           availableServers={availableServers}
           totalSelectableCount={selectableQuery.data?.totalCount ?? 0}
           isLoadingServers={selectableQuery.isFetching}
-          serverSearchQuery={serverSearchQuery}
-          onServerSearchChange={handleServerSearchChange}
           canEdit={canEdit}
+          addButtonVariant={addButtonVariant}
           isUpdating={isUpdating}
           limitAccessHref={limitAccessHref}
           onSelectServerToAdd={(server) => {

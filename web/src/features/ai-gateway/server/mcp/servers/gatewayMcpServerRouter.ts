@@ -5,7 +5,6 @@ import {
   GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE,
   GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
   GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
-  GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_MAX_LIMIT,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
   requireGatewayMcpAdmin,
@@ -79,7 +78,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
           .number()
           .int()
           .min(1)
-          .max(GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_MAX_LIMIT)
+          .max(GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION)
           .default(GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT),
       }),
     )

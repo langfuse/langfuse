@@ -16,7 +16,6 @@ import { env } from "@/src/env.mjs";
 import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
   GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
-  GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_MAX_LIMIT,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
@@ -157,7 +156,7 @@ export class GatewayMcpServerService {
         params.limit ?? GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
         1,
       ),
-      GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_MAX_LIMIT,
+      GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
     );
     const { servers: remoteServers, totalCount } =
       await this.repo.listSelectableRemote({

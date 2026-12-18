@@ -16,7 +16,10 @@ function createTemplateDropdownIcon(
         return (
           <span
             aria-hidden
-            className="inline-flex size-4 shrink-0 items-center justify-center"
+            className={cn(
+              "inline-flex size-4 shrink-0 items-center justify-center",
+              props.__rawClassName,
+            )}
           >
             <img
               src={logo.src}
@@ -39,8 +42,19 @@ function createTemplateDropdownIcon(
 
       const BrandIcon = logo.icon;
       return (
-        <span className={cn("inline-flex shrink-0", logo.colorClassName)}>
-          <BrandIcon {...props} ref={ref} size="base" />
+        <span
+          className={cn(
+            "inline-flex shrink-0",
+            logo.colorClassName,
+            props.__rawClassName,
+          )}
+        >
+          <BrandIcon
+            {...props}
+            __rawClassName={undefined}
+            ref={ref}
+            size="base"
+          />
         </span>
       );
     },

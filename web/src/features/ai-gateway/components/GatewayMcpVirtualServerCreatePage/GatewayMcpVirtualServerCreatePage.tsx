@@ -130,6 +130,7 @@ export function GatewayMcpVirtualServerCreatePage() {
             organizationId={organizationId}
             sources={sources}
             canEdit
+            addButtonVariant="secondary"
             onChangeSources={onChangeSources}
           />
         )}
