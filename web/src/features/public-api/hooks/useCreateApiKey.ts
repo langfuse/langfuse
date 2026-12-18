@@ -30,6 +30,9 @@ export function useCreateApiKey({
   const capture = usePostHogClientCapture();
   const dialogSessionRef = useRef(0);
   const pendingSessionRef = useRef(0);
+  // isPending reaches the dialog a render after the mutation starts, so a
+  // second Enter in that gap would mint a second key
+  const creatingRef = useRef(false);
 
   const [errorState, setErrorState] = useState<{
     entityId: string;
@@ -73,6 +76,8 @@ export function useCreateApiKey({
   };
 
   const createApiKey = async (values: ApiKeyCreateValues) => {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
     const targetEntityId = entityId;
     const requestSession = dialogSessionRef.current;
     pendingSessionRef.current = requestSession;
@@ -105,6 +110,8 @@ export function useCreateApiKey({
       });
     } catch (error) {
       reportNonTrpcError(error, "api-keys");
+    } finally {
+      creatingRef.current = false;
     }
   };
 
