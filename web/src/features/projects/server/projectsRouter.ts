@@ -22,7 +22,6 @@ import {
 import { StringNoHTMLNonEmpty } from "@langfuse/shared";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 import { createDefaultScoreConfigs } from "@/src/features/projects/server/defaultScoreConfigs";
-import { sessionAuthorizationContext } from "@/src/features/auth/policy/sessionAuthorizationContext";
 
 export const projectsRouter = createTRPCRouter({
   create: protectedOrganizationProcedure
@@ -193,7 +192,7 @@ export const projectsRouter = createTRPCRouter({
         organizationId: ctx.session.orgId,
         projectId: input.projectId,
         actor: { session: ctx.session },
-        context: sessionAuthorizationContext(ctx.session),
+        context: ctx.session,
         canManageGateway: hasOrganizationAccess({
           session: ctx.session,
           organizationId: ctx.session.orgId,

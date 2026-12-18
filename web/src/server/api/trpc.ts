@@ -336,13 +336,17 @@ export const publicProcedureWithoutTracing = t.procedure.use(withErrorHandling);
 
 /** Reusable middleware that enforces users are logged in before running the procedure. */
 const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
-  if (!ctx.session || !ctx.session.user) {
+  if (!ctx.session || !ctx.session.user || !ctx.session.principal) {
     throw signInRequiredError();
   }
   return next({
     ctx: {
       // infers the `session` as non-nullable
-      session: { ...ctx.session, user: ctx.session.user },
+      session: {
+        ...ctx.session,
+        user: ctx.session.user,
+        principal: ctx.session.principal,
+      },
     },
   });
 });
@@ -385,7 +389,7 @@ const enforceUserIsAuthedAndProjectMember = (
 ) =>
   t.middleware(async (opts) => {
     const { ctx, next } = opts;
-    if (!ctx.session || !ctx.session.user) {
+    if (!ctx.session || !ctx.session.user || !ctx.session.principal) {
       throw signInRequiredError();
     }
 
@@ -434,6 +438,7 @@ const enforceUserIsAuthedAndProjectMember = (
         session: {
           ...ctx.session,
           user: ctx.session.user,
+          principal: ctx.session.principal,
           orgId: sessionProject.organization.id,
           projectId: projectId,
         },
@@ -471,7 +476,7 @@ const inputOrganizationSchema = z.object({
 
 const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
   const { ctx, next } = opts;
-  if (!ctx.session || !ctx.session.user) {
+  if (!ctx.session || !ctx.session.user || !ctx.session.principal) {
     throw signInRequiredError();
   }
 
@@ -507,6 +512,7 @@ const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
       session: {
         ...ctx.session,
         user: ctx.session.user,
+        principal: ctx.session.principal,
         orgId: orgId,
       },
     },
@@ -814,6 +820,7 @@ type TRPCContext = Awaited<ReturnType<typeof createTRPCContext>>;
 // After `enforceUserIsAuthed`: session & user are non-null
 export type AuthedSession = NonNullable<TRPCContext["session"]> & {
   user: NonNullable<NonNullable<TRPCContext["session"]>["user"]>;
+  principal: NonNullable<NonNullable<TRPCContext["session"]>["principal"]>;
 };
 // After `enforceUserIsAuthedAndProjectMember`: extra fields guaranteed
 export type ProjectAuthedContext = Omit<TRPCContext, "session"> & {

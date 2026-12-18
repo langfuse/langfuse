@@ -26,7 +26,6 @@ import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/
 import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 import { GatewayConfigRepository } from "@/src/features/ai-gateway/server/config/gatewayConfigRepository";
 import { GatewayApiKeyRepository } from "./gatewayApiKeyRepository";
-import { sessionAuthorizationContext } from "@/src/features/auth/policy/sessionAuthorizationContext";
 
 type GatewayApiKeyIssuedAs = "user" | "serviceAccount";
 
@@ -206,7 +205,7 @@ export class GatewayApiKeyService {
       throw new LangfuseNotFoundError("Gateway key not found");
     }
     const [deleted] = await deleteApiKeys(
-      withPrisma(sessionAuthorizationContext(params.session), this.prisma),
+      withPrisma(params.session, this.prisma),
       {
         id: params.apiKeyId,
         isInAppAgentKey: false,

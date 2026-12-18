@@ -57,7 +57,6 @@ import {
 } from "@/src/features/rbac/server/ownershipChange";
 import { userFeaturePreviewFlags } from "@/src/features/feature-flags/available-flags";
 import { setUserFeaturePreviewWithAuthorization } from "@/src/features/feature-flags/server/organizationFeatureFlags";
-import { sessionAuthorizationContext } from "@/src/features/auth/policy/sessionAuthorizationContext";
 
 function buildUserSearchFilter(searchQuery: string | undefined | null) {
   if (searchQuery === undefined || searchQuery === null || searchQuery === "") {
@@ -149,10 +148,7 @@ export const membersRouter = createTRPCRouter({
           message: "You do not have access to delete organization members",
         });
 
-      const callerCtx = withPrisma(
-        sessionAuthorizationContext(ctx.session),
-        ctx.prisma,
-      );
+      const callerCtx = withPrisma(ctx.session, ctx.prisma);
       const deleted = await withTransaction(callerCtx, async (txCtx, tx) => {
         await assertValidOrgOwnershipChange({
           tx,

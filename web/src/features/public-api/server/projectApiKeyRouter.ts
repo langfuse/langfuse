@@ -16,7 +16,6 @@ import {
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
-import { sessionAuthorizationContext } from "@/src/features/auth/policy/sessionAuthorizationContext";
 
 export const projectApiKeysRouter = createTRPCRouter({
   byProjectId: protectedProjectProcedure
@@ -178,7 +177,7 @@ export const projectApiKeysRouter = createTRPCRouter({
         scope: "apiKeys:CUD",
       });
       const [deleted] = await deleteApiKeys(
-        withPrisma(sessionAuthorizationContext(ctx.session), ctx.prisma),
+        withPrisma(ctx.session, ctx.prisma),
         {
           id: input.id,
           isInAppAgentKey: false,

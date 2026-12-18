@@ -1,19 +1,17 @@
-import { logger, withTransaction } from "@langfuse/shared/src/server";
+import { logger } from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import {
-  type PrismaContext,
-  withPrisma,
-} from "@/src/features/context/withPrisma";
+import { type PrismaContext } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
 
 /** deleteApiKeys deletes the api keys and audits each delete as the caller */
 export async function deleteApiKeys(
   ctx: ServerContext,
   params: apiKeyRepository.DeleteApiKeysParams,
 ) {
-  return withTransaction(ctx.prisma, async (tx) => {
+  return withTransaction(ctx, async (txCtx, tx) => {
     const apiKeys = await apiKeyRepository.deleteApiKeys(tx, params);
     for (const apiKey of apiKeys) {
       const orgId = apiKey.orgId ?? apiKey.project?.orgId;
@@ -24,7 +22,7 @@ export async function deleteApiKeys(
         });
         continue;
       }
-      await auditLog(withPrisma(ctx, tx), {
+      await auditLog(txCtx, {
         resourceType: "apiKey",
         resourceId: apiKey.id,
         action: "delete",
