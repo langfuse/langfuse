@@ -31,20 +31,25 @@ export async function canListModels(params: {
     logContext: "LLM connection test",
     additionalSensitiveHeaders: ["x-api-key", ...Object.keys(extraHeaders)],
   });
-  const response = await secureFetch(
-    `${getApiBaseURL(params.adapter, params.baseURL)}/models`,
-    {
-      method: "GET",
-      headers: buildHeaders(
-        getAuthHeaders(params.adapter, params.secretKey),
-        extraHeaders,
-      ),
-      signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS),
-    },
-  );
-  if (!response.ok) return false;
-  const body: unknown = await response.json().catch(() => null);
-  return modelListSchema.safeParse(body).success;
+  try {
+    const response = await secureFetch(
+      `${getApiBaseURL(params.adapter, params.baseURL)}/models`,
+      {
+        method: "GET",
+        headers: buildHeaders(
+          getAuthHeaders(params.adapter, params.secretKey),
+          extraHeaders,
+        ),
+        signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS),
+      },
+    );
+    if (!response.ok) return false;
+    const body: unknown = await response.json();
+    return modelListSchema.safeParse(body).success;
+  } catch {
+    // The completion test reports base URL, network and timeout errors itself.
+    return false;
+  }
 }
 
 function getApiBaseURL(adapter: ModelListAdapter, baseURL?: string | null) {

@@ -821,31 +821,38 @@ describe("llmApiKey.all RPC", () => {
     }
   });
 
-  it("falls back to the default model test when the endpoint does not list models", async () => {
-    mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
-    mockEmbedLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
-    vi.stubGlobal("fetch", fetchMock);
+  it.each([
+    [
+      "answers 404",
+      () => Promise.resolve(new Response("Not Found", { status: 404 })),
+    ],
+    ["is unreachable", () => Promise.reject(new TypeError("fetch failed"))],
+  ])(
+    "falls back to the default model test when listing models %s",
+    async (_, listModels) => {
+      mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+      mockEmbedLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+      const fetchMock = vi.fn().mockImplementationOnce(listModels);
+      vi.stubGlobal("fetch", fetchMock);
 
-    try {
-      const result = await caller.llmApiKey.test({
-        projectId,
-        secretKey: "sk-test",
-        provider: "openai-wrong-path",
-        adapter: LLMAdapter.OpenAI,
-        baseURL: "https://example.com/gateway",
-        withDefaultModels: true,
-      });
+      try {
+        const result = await caller.llmApiKey.test({
+          projectId,
+          secretKey: "sk-test",
+          provider: "openai-wrong-path",
+          adapter: LLMAdapter.OpenAI,
+          baseURL: "https://example.com/gateway",
+          withDefaultModels: true,
+        });
 
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(mockGenerateLLMText).toHaveBeenCalledTimes(1);
-      expect(result).toMatchObject({ success: false });
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(mockGenerateLLMText).toHaveBeenCalledTimes(1);
+        expect(result).toMatchObject({ success: false });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("should block decision-model connections with an internal custom base URL", async () => {
     await expect(
