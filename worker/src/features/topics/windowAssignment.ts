@@ -26,16 +26,17 @@ import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 type WindowAssignmentPayload =
   TQueueJobTypes[QueueName.TopicsWindowAssignment]["payload"];
 
-// One read and one resume step.
-const SLICE_MS = 6 * 3_600_000;
+// One read and one resume step; each read also checks 2 days either side for newer versions.
+const SLICE_MS = 24 * 3_600_000;
 const WRITE_BATCH_ROWS = 20_000;
 // Rows classified between two yields to the event loop.
 const CLASSIFY_ROWS = 64;
 
 /**
  * Assigns the summaries of a refit's window that its fit did not sample to the
- * refit's map, slice by slice. `saveProgress` stores each finished slice on the
- * job, so a retry resumes after it. Stops once a newer map serves the rule.
+ * refit's map, slice by slice from the newest. `saveProgress` stores each
+ * finished slice on the job, so a retry resumes after it. Stops once a newer
+ * map serves the rule.
  */
 export async function processTopicWindowAssignment(
   payload: WindowAssignmentPayload,
@@ -97,16 +98,17 @@ export async function processTopicWindowAssignment(
       });
       const startedAt = performance.now();
       let rows = 0;
-      let from = payload.through ? new Date(payload.through) : window.from;
-      while (from < window.to) {
+      // Newest first, so the recent days are placed even if a newer map supersedes this one.
+      let to = payload.through ? new Date(payload.through) : window.to;
+      while (to > window.from) {
         const serving = await getTopicRuleMapRow(
           projectId,
           ruleId,
           facet.facetId,
         );
         if (serving?.id !== runId) break;
-        const to = new Date(
-          Math.min(window.to.getTime(), from.getTime() + SLICE_MS),
+        const from = new Date(
+          Math.max(window.from.getTime(), to.getTime() - SLICE_MS),
         );
         let batch: TopicAssignment[] = [];
         for await (const summaries of streamTopicWindowSummaries({
@@ -125,12 +127,12 @@ export async function processTopicWindowAssignment(
           }
         }
         await writeTopicAssignments(batch);
-        from = to;
+        to = from;
         await saveProgress({
           projectId,
           runId,
           sampleBound,
-          through: to.toISOString(),
+          through: from.toISOString(),
         });
       }
       span.setAttribute("langfuse.topics.window_assignment_rows", rows);
@@ -139,7 +141,7 @@ export async function processTopicWindowAssignment(
         ruleId,
         runId,
         rows,
-        superseded: from < window.to,
+        superseded: to > window.from,
         durationMs: Math.round(performance.now() - startedAt),
       });
     },

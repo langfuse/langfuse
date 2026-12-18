@@ -59,8 +59,8 @@ describe("Topics window assignment", () => {
         embeddingModel,
         dimensions: 2,
         timeRange: {
-          from: "2026-09-01T00:00:00.000Z",
-          to: "2026-09-01T12:00:00.000Z",
+          from: "2026-08-31T00:00:00.000Z",
+          to: "2026-09-02T00:00:00.000Z",
         },
       },
     });
@@ -117,10 +117,10 @@ describe("Topics window assignment", () => {
       metadata: {},
     });
     const sampled = summary("2026-09-01T01:00:00.000Z", [1, 0]);
-    const early = summary("2026-09-01T02:00:00.000Z", [1, 0]);
+    const early = summary("2026-08-31T02:00:00.000Z", [1, 0]);
     const late = summary("2026-09-01T08:00:00.000Z", [1, 0]);
     const outlier = summary("2026-09-01T09:00:00.000Z", [0, 1]);
-    const outside = summary("2026-09-01T13:00:00.000Z", [1, 0]);
+    const outside = summary("2026-09-02T01:00:00.000Z", [1, 0]);
     await writeTopicSummaries([sampled, early, late, outlier, outside]);
     await writeTopicAssignments([
       {
@@ -163,19 +163,18 @@ describe("Topics window assignment", () => {
     const progress: (string | undefined)[] = [];
     const job = { projectId, runId: run.id };
 
-    // A retry whose first slice is already stored only reads the second.
+    // A retry whose newest slice is already stored only reads the older one.
     await processTopicWindowAssignment(
-      { ...job, sampleBound: null, through: "2026-09-01T06:00:00.000Z" },
+      { ...job, sampleBound: null, through: "2026-09-01T00:00:00.000Z" },
       async (payload) => void progress.push(payload.through),
     );
     expect(await assignments()).toEqual(
       [
         [sampled.traceId, topicId, "initial"],
-        [late.traceId, topicId, "online"],
-        [outlier.traceId, "", "online"],
+        [early.traceId, topicId, "online"],
       ].sort(),
     );
-    expect(progress).toEqual(["2026-09-01T12:00:00.000Z"]);
+    expect(progress).toEqual(["2026-08-31T00:00:00.000Z"]);
 
     await processTopicWindowAssignment(job, async () => {});
     expect(await assignments()).toEqual(
