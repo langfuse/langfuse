@@ -1,4 +1,5 @@
-import type { AgentTool } from "../types";
+/** A coding tool that takes a prompt through a link and opens with it typed in. */
+export type AgentTool = "cursor" | "claudeCode" | "claudeDesktop" | "codex";
 
 type AgentToolInfo = {
   name: string;
@@ -41,3 +42,8 @@ export const AGENT_TOOL_ORDER: AgentTool[] = [
   "claudeDesktop",
   "codex",
 ];
+
+/** isAgentTool narrows a stored value back to a tool, so a stale or edited value is ignored. */
+export function isAgentTool(value: unknown): value is AgentTool {
+  return typeof value === "string" && Object.hasOwn(AGENT_TOOLS, value);
+}

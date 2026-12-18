@@ -278,6 +278,12 @@ describe("buildConversationDisplayItems", () => {
       status: "succeeded",
       args: JSON.stringify({ title: "Latency investigation" }),
       result: JSON.stringify({
+        _meta: {
+          "io.modelcontextprotocol/serverInfo": {
+            name: "langfuse",
+            version: "0.4.0-unstable",
+          },
+        },
         content: [
           {
             type: "text",

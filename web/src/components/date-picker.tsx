@@ -307,7 +307,7 @@ export function TimeRangePicker({
       }
       return (
         <div className="flex items-center gap-2">
-          <span className="bg-muted h-5 w-10 rounded px-1.5 text-center text-xs leading-5">
+          <span className="bg-muted h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
             {setting?.abbreviation || namedRangeValue}
           </span>
           <span>{setting?.label || namedRangeValue}</span>
@@ -350,6 +350,8 @@ export function TimeRangePicker({
               // a tight header instead of widening the row.
               compact && "min-w-0",
               triggerClassName,
+              // The preset chip sits as far from the left edge as from the top and bottom.
+              rangeType === "named" && !compact && "pl-0.75",
             )}
           >
             <div

@@ -9,7 +9,7 @@ const inputControlVariants = cva(
   {
     variants: {
       height: {
-        fixed: "h-8",
+        fixed: "h-7",
         auto: "h-auto",
       },
       showFocusWithin: {

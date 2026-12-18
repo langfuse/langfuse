@@ -97,6 +97,43 @@ export const isTrpcZodValidationError = (error: unknown): boolean => {
   return zodError !== null && formatFlattenedZodError(zodError) !== null;
 };
 
+/** Field-keyed Zod validation messages from a tRPC error, or null when not a Zod error. */
+export const getTrpcZodFieldErrors = (
+  error: unknown,
+): Record<string, string[]> | null => {
+  if (!(error instanceof TRPCClientError)) return null;
+
+  const issues = parseZodIssueList(error.message);
+  if (issues) {
+    const fieldErrors: Record<string, string[]> = {};
+    for (const issue of issues) {
+      const path = formatPath(issue.path);
+      if (!path) continue;
+      if (!fieldErrors[path]) {
+        fieldErrors[path] = [];
+      }
+      fieldErrors[path].push(issue.message);
+    }
+    return fieldErrors;
+  }
+
+  const zodError = getZodError(error);
+  if (!zodError || !isRecord(zodError.fieldErrors)) return null;
+
+  const fieldErrors: Record<string, string[]> = {};
+  for (const [field, messages] of Object.entries(zodError.fieldErrors)) {
+    if (!Array.isArray(messages)) continue;
+    const validMessages = messages.filter(
+      (message): message is string =>
+        typeof message === "string" && message.length > 0,
+    );
+    if (validMessages.length > 0) {
+      fieldErrors[field] = validMessages;
+    }
+  }
+  return Object.keys(fieldErrors).length > 0 ? fieldErrors : null;
+};
+
 /** Human-readable field messages, or null when this is not a Zod validation error. */
 export const formatTrpcZodValidationDescription = (
   error: unknown,

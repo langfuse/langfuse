@@ -534,17 +534,10 @@ const shapes = (): Shape[] => [
         error: true,
       },
       {
-        ...runNode(
-          "unsupported",
-          "workflow",
-          "Unsupported producer",
-          2,
-          300,
-          4500,
-        ),
+        ...runNode("unsupported", "workflow", "Agent setup", 2, 300, 4500),
         metadata: {
-          ...identity("Unsupported producer", 2),
-          [OPERATION]: "invoke_agent",
+          ...identity("Agent setup", 2),
+          [OPERATION]: "create_agent",
           "scope.name": "gen_ai",
         },
       },

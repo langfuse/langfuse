@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { TRPCClientError } from "@trpc/client";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
@@ -10,32 +11,57 @@ import { api } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 
 const IDLE_SECONDS_MIN = 60;
-const IDLE_SECONDS_MAX = 3_600;
+// Mirrors the server bounds, which live in a server-only module.
+const IDLE_TIME_BY_TARGET = {
+  [EvalTargetObject.TRACE_TRANSCRIPT]: {
+    noun: "trace",
+    setting: "traceIdleMs",
+    maxSeconds: 3_600,
+  },
+  [EvalTargetObject.SESSION_TRANSCRIPT]: {
+    noun: "session",
+    setting: "sessionIdleMs",
+    maxSeconds: 7_140,
+  },
+} as const;
 
-function secondsLabel(traceIdleMs: number | null | undefined) {
-  if (traceIdleMs == null) return "";
-  return String(Math.round(traceIdleMs / 1000));
+function secondsLabel(idleMs: number | null | undefined) {
+  if (idleMs == null) return "";
+  return String(Math.round(idleMs / 1000));
 }
 
-function formatProjectIdleTime(traceIdleMs: number | null | undefined) {
-  if (traceIdleMs == null) return "Default";
-  const seconds = Math.round(traceIdleMs / 1000);
+function formatProjectIdleTime(idleMs: number | null | undefined) {
+  if (idleMs == null) return "Default";
+  const seconds = Math.round(idleMs / 1000);
   if (seconds % 60 === 0) return `${seconds / 60} min`;
   return `${seconds} s`;
 }
 
 /**
- * How long a trace must be quiet before this project evaluates it.
+ * How long a trace or session must be quiet before this project evaluates it.
  * A blank value is the deployment default; this app does not know that default.
  */
-export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
+export function RuleIdleTime({
+  projectId,
+  targetObject,
+}: {
+  projectId: string;
+  targetObject:
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT
+    | typeof EvalTargetObject.SESSION_TRANSCRIPT;
+}) {
+  const { noun, setting, maxSeconds } = IDLE_TIME_BY_TARGET[targetObject];
   const utils = api.useUtils();
   const settings = api.evalsV2.rules.tracingReadinessSettings.useQuery({
     projectId,
   });
-  const saveIdleTime =
+  const saveTraceIdleTime =
     api.evalsV2.rules.saveTracingReadinessSettings.useMutation();
-  const projectSeconds = secondsLabel(settings.data?.traceIdleMs);
+  const saveSessionIdleTime =
+    api.evalsV2.rules.saveSessionIdleTime.useMutation();
+  const savePending =
+    saveTraceIdleTime.isPending || saveSessionIdleTime.isPending;
+  const projectSeconds = secondsLabel(settings.data?.[setting]);
   const [draft, setDraft] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const idleSeconds = draft ?? projectSeconds;
@@ -50,17 +76,26 @@ export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
     if (
       !Number.isInteger(seconds) ||
       seconds < IDLE_SECONDS_MIN ||
-      seconds > IDLE_SECONDS_MAX
+      seconds > maxSeconds
     ) {
-      setNote("Wait between 60 and 3,600 seconds.");
+      setNote(
+        `Wait between ${IDLE_SECONDS_MIN} and ${maxSeconds.toLocaleString("en-US")} seconds.`,
+      );
       return;
     }
     setNote(null);
     try {
-      const saved = await saveIdleTime.mutateAsync({
-        projectId,
-        traceIdleMs: seconds * 1000,
-      });
+      const idleMs = seconds * 1000;
+      const saved =
+        targetObject === EvalTargetObject.SESSION_TRANSCRIPT
+          ? await saveSessionIdleTime.mutateAsync({
+              projectId,
+              sessionIdleMs: idleMs,
+            })
+          : await saveTraceIdleTime.mutateAsync({
+              projectId,
+              traceIdleMs: idleMs,
+            });
       utils.evalsV2.rules.tracingReadinessSettings.setData(
         { projectId },
         saved,
@@ -85,7 +120,7 @@ export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
 
   const shown = settings.isPending
     ? "…"
-    : formatProjectIdleTime(settings.data?.traceIdleMs);
+    : formatProjectIdleTime(settings.data?.[setting]);
 
   return (
     <section className="mt-2 flex max-w-xl flex-col gap-2">
@@ -93,7 +128,7 @@ export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
         <h3 className="text-sm font-bold">Idle time</h3>
         <p className="text-muted-foreground text-sm">
           How long to wait after the last observation arrives before evaluating
-          the trace.
+          the {noun}.
         </p>
       </div>
       <PopoverController
@@ -110,9 +145,9 @@ export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
                   type="number"
                   inputMode="numeric"
                   min={IDLE_SECONDS_MIN}
-                  max={IDLE_SECONDS_MAX}
+                  max={maxSeconds}
                   value={idleSeconds}
-                  disabled={saveIdleTime.isPending}
+                  disabled={savePending}
                   onChange={(event) => {
                     setDraft(event.target.value);
                     setNote(null);
@@ -144,7 +179,7 @@ export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
               aria-label="Project-level idle time"
               className={cn(
                 selectTriggerButtonClassName,
-                "h-auto min-h-8 w-auto max-w-full min-w-0 justify-start",
+                "h-auto min-h-7 w-auto max-w-full min-w-0 justify-start",
               )}
             >
               <span className="flex min-w-0 items-center gap-2">
