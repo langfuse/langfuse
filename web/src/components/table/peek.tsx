@@ -439,10 +439,9 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                     // A bar on the panel's left edge; hidden at rest,
                     // neutral on hover/drag (the cursor signals the gesture).
                     "h-full w-1 transition-colors",
-                    "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
                     panel.isResizing
                       ? "bg-muted-foreground/50"
-                      : "bg-transparent",
+                      : "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
                   )}
                 />
               </div>

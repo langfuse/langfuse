@@ -448,8 +448,9 @@ export function ReportInboxSidebar({
           aria-hidden="true"
           className={cn(
             "h-full w-1 transition-colors",
-            "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
-            isResizing ? "bg-muted-foreground/50" : "bg-transparent",
+            isResizing
+              ? "bg-muted-foreground/50"
+              : "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
           )}
         />
       </div>
