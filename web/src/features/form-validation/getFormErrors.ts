@@ -19,6 +19,8 @@ export type ServerFieldPaths<TFieldValues extends FieldValues> = Readonly<
 type FormErrors<TFieldValues extends FieldValues> = {
   fieldErrors: Array<{ name: FieldPath<TFieldValues>; message: string }>;
   formError: string | null;
+  /** Every problem, field and form-level, as readable lines. */
+  summary: string;
 };
 
 type GetFormErrorsOptions<TFieldValues extends FieldValues> = {
@@ -61,10 +63,8 @@ export function getFormErrors<TFieldValues extends FieldValues>(
 ): FormErrors<TFieldValues> {
   const issues = getValidationIssues(error);
   if (!issues) {
-    return {
-      fieldErrors: [],
-      formError: formatInlineActionError(error, options.fallback),
-    };
+    const formError = formatInlineActionError(error, options.fallback);
+    return { fieldErrors: [], formError, summary: formError };
   }
 
   const fieldErrors: FormErrors<TFieldValues>["fieldErrors"] = [];
@@ -84,5 +84,6 @@ export function getFormErrors<TFieldValues extends FieldValues>(
       unmappedIssues.length > 0
         ? unmappedIssues.map(formatValidationIssueLine).join("\n")
         : null,
+    summary: issues.map(formatValidationIssueLine).join("\n"),
   };
 }

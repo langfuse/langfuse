@@ -468,7 +468,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
               initialPrompt={initialPrompt}
               getNewPromptValues={form.getValues}
               isLoading={submission.isSubmitting}
-              error={submission.formError}
+              error={submission.errorSummary}
               onConfirm={submission.handleSubmit}
             >
               {({ openDialog }) => (

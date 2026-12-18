@@ -158,5 +158,13 @@ export const ShowsServerValidationErrors = meta.story({
     );
     await expect(body.queryByText(/too_big/)).toBeNull();
     await expect(args.onFormSuccess).not.toHaveBeenCalled();
+
+    await userEvent.clear(body.getByRole("textbox", { name: "Name" }));
+    await userEvent.click(body.getByRole("button", { name: "Submit" }));
+
+    await expect(
+      await body.findByText("This field is required."),
+    ).toBeVisible();
+    await expect(body.getByRole("alert")).toBeEmptyDOMElement();
   },
 });

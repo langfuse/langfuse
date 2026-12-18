@@ -67,6 +67,14 @@ describe("getFormErrors", () => {
       ],
       formError:
         "Project ID: This field is required.\nLabels: Add no more than 1 item.",
+      summary: [
+        "Project ID: This field is required.",
+        "New name: Enter at least 3 characters.",
+        "Prompt content: This field is required.",
+        "Filter value: This field is required.",
+        "Categories label: This field is required.",
+        "Labels: Add no more than 1 item.",
+      ].join("\n"),
     });
   });
 
@@ -97,6 +105,7 @@ describe("getFormErrors", () => {
     ).toEqual({
       fieldErrors: [],
       formError: "A prompt with this name already exists",
+      summary: "A prompt with this name already exists",
     });
     expect(
       getFormErrors<FormValues>(

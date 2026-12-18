@@ -1,6 +1,6 @@
 import has from "lodash/has";
 import { TRPCClientError } from "@trpc/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type BaseSyntheticEvent } from "react";
 import {
   type FieldPath,
   type FieldValues,
@@ -60,7 +60,10 @@ export function useFormSubmission<
     successText = "Saved",
   }: UseFormSubmissionOptions<TFieldValues, TTransformedValues>,
 ) {
-  const [formError, setFormError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    formError: string | null;
+    summary: string;
+  } | null>(null);
   const [isShowingSuccess, setIsShowingSuccess] = useState(false);
   const successTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -94,7 +97,7 @@ export function useFormSubmission<
     );
 
   const showErrors = (error: unknown) => {
-    const { fieldErrors, formError: nextFormError } = getFormErrors(error, {
+    const { fieldErrors, formError, summary } = getFormErrors(error, {
       fallback: fallbackError,
       isField,
       fieldPaths,
@@ -106,12 +109,10 @@ export function useFormSubmission<
         { shouldFocus: index === 0 },
       ),
     );
-    setFormError(nextFormError);
+    setFailure({ formError, summary });
   };
 
-  const handleSubmit = form.handleSubmit(async (values) => {
-    hideSuccess();
-    setFormError(null);
+  const submitValidValues = async (values: TTransformedValues) => {
     try {
       await onSubmit(values);
     } catch (error) {
@@ -123,12 +124,23 @@ export function useFormSubmission<
       return;
     }
     if (!hasFieldErrors()) showSuccess();
-  });
+  };
+
+  // Clears the last outcome before client validation, so a resubmit that
+  // fails the resolver does not keep showing an earlier server error.
+  const handleSubmit = (event?: BaseSyntheticEvent) => {
+    hideSuccess();
+    setFailure(null);
+    return form.handleSubmit(submitValidValues)(event);
+  };
 
   return {
     handleSubmit,
     isSubmitting: form.formState.isSubmitting,
-    formError,
+    /** Problems from the last submit that no field shows. */
+    formError: failure?.formError ?? null,
+    /** Every problem from the last submit, for a surface that covers the form such as a confirmation dialog. */
+    errorSummary: failure?.summary ?? null,
     successText: isShowingSuccess ? successText : undefined,
   };
 }
