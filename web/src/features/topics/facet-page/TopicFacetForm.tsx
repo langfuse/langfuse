@@ -1,3 +1,4 @@
+import { type ReactNode } from "react";
 import { cn } from "@/src/utils/tailwind";
 import { ChevronDown } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -24,6 +25,8 @@ type TopicFacetFormProps = {
   isNew: boolean;
   /** Shows the Halo prompt field, disabled with AI features off; left out when the assistant is unavailable. */
   halo?: HaloComposerState;
+  /** A quiet action beside the instructions title, such as Improve with Halo. */
+  instructionsAction?: ReactNode;
   copyFrom?: {
     facets: CopyFromFacet[];
     copiedFrom: string | null;
@@ -57,6 +60,7 @@ export function TopicFacetForm({
   editable,
   isNew,
   halo,
+  instructionsAction,
   copyFrom,
   labelError,
   nameError,
@@ -128,6 +132,10 @@ export function TopicFacetForm({
                     </span>
                   )}
                 </DropdownMenu>
+              </div>
+            ) : instructionsAction ? (
+              <div className="flex flex-1 justify-end">
+                {instructionsAction}
               </div>
             ) : undefined
           }

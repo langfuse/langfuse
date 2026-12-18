@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useRouter } from "next/router";
-import { Sparkles } from "@langfuse/icons";
 import { type TopicFacet } from "@langfuse/shared/topics";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import Page from "@/src/components/layouts/Page";
@@ -9,6 +8,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Spinner } from "@/src/components/layouts/Spinner";
+import { InAppAgentTopicFacetImproveButton } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetComposer";
 import {
   useHaloComposer,
   visibleHaloComposer,
@@ -121,7 +121,7 @@ function TopicFacetPageContent({
   const router = useRouter();
   const utils = api.useUtils();
   const canWrite = useHasProjectAccess({ projectId, scope: "topics:CUD" });
-  const halo = useHaloComposer();
+  const halo = visibleHaloComposer(useHaloComposer());
   const [initialDraft, setInitialDraft] = useState<FacetDraft>(() => {
     if (facet) return facetDraftFromFacet(facet);
     return source ? copiedDraft(source) : EMPTY_FACET_DRAFT;
@@ -269,30 +269,20 @@ function TopicFacetPageContent({
                 {builtIn && <Tag text="built-in" />}
               </>
             ) : undefined,
-            actionButtonsRight: facet ? (
-              <span className="flex items-center gap-2">
-                {builtIn && (
-                  <Button
-                    text="Duplicate to customize"
-                    variant="outline"
-                    size="sm"
-                    disabled={!canWrite}
-                    onClick={() =>
-                      router.push(
-                        `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${facet.id}`,
-                      )
-                    }
-                  />
-                )}
+            actionButtonsRight:
+              facet && builtIn ? (
                 <Button
-                  text="Ask Halo"
-                  icon={Sparkles}
+                  text="Duplicate to customize"
                   variant="outline"
                   size="sm"
-                  disabled
+                  disabled={!canWrite}
+                  onClick={() =>
+                    router.push(
+                      `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${facet.id}`,
+                    )
+                  }
                 />
-              </span>
-            ) : undefined,
+              ) : undefined,
           }}
         >
           <div className="flex min-h-0 flex-1 flex-col">
@@ -310,8 +300,14 @@ function TopicFacetPageContent({
                   onChange={setDraft}
                   editable={editable}
                   isNew={isNew}
-                  halo={
-                    isNew && canWrite ? visibleHaloComposer(halo) : undefined
+                  halo={isNew && canWrite ? halo : undefined}
+                  instructionsAction={
+                    facet && editable === "all" && halo ? (
+                      <InAppAgentTopicFacetImproveButton
+                        halo={halo}
+                        facet={{ id: facet.id, name: facet.name, version }}
+                      />
+                    ) : undefined
                   }
                   labelError={labelTableError(draft)}
                   nameError={nameError}
