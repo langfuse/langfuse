@@ -31,19 +31,9 @@ export function prepareAgentStatChart({
   latency,
 }: AgentStatChartInput): AgentChartSpec {
   if (selected === "Error rate") {
-    // A flat rate would put the line chart's automatic padding outside 0–100%.
-    const rates = new Set(
-      dashboard.errorRate.data.flatMap(({ metric }) =>
-        metric === null ? [] : [metric],
-      ),
-    );
-    const [rate] = rates;
     return {
-      chartType: rates.size === 1 ? "NUMBER" : "LINE_TIME_SERIES",
-      data:
-        rates.size === 1
-          ? [{ time_dimension: undefined, dimension: undefined, metric: rate }]
-          : dashboard.errorRate.data,
+      chartType: "LINE_TIME_SERIES",
+      data: dashboard.errorRate.data,
       config: ERROR_RATE_COLORS,
       label: "Error rate",
       missingValue: "gap",

@@ -217,9 +217,7 @@ export function AgentDetail({
           />
         </div>
         <Button
-          text={
-            scope.selection ? "Named observations in Tracing" : "Open Tracing"
-          }
+          text="Open Tracing"
           variant="outline"
           href={agentRowsHref(projectId, { name }, range, filters, search)}
         />

@@ -99,9 +99,6 @@ export function AgentSummaryCardView({
                 formatUsd(cost.total, { style: "adaptive" })}
           </span>
         </div>
-        <p className="text-muted-foreground text-xs">
-          Only named model calls with recorded costs are included.
-        </p>
         {priced && (
           <span
             aria-hidden
