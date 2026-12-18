@@ -112,12 +112,30 @@ const lastTraceLabel = (lastTraceAt: Date | string | null | undefined) =>
     ? `Last trace ${formatCompactRelativeTime(new Date(lastTraceAt))}`
     : "No traces in the last 30d";
 
-/** Marks the project that receives the org's AI Gateway traces. */
-const GatewayProjectMark = () => (
-  <span className="flex shrink-0" title="Receives AI Gateway traces">
+/**
+ * Marks the project that receives the org's AI Gateway traces. With `href` it
+ * sits above the card link, so its tooltip shows, and opens the same project.
+ */
+const GatewayProjectMark = ({ href }: { href?: string }) => {
+  const title = "Receives AI Gateway traces";
+  const icon = (
     <Waypoints size="base" color="default" aria-label="AI Gateway project" />
-  </span>
-);
+  );
+  return href ? (
+    <Link
+      href={href}
+      tabIndex={-1}
+      className="relative flex shrink-0"
+      title={title}
+    >
+      {icon}
+    </Link>
+  ) : (
+    <span className="flex shrink-0" title={title}>
+      {icon}
+    </span>
+  );
+};
 
 const OrganizationProjectTiles = ({
   org,
@@ -175,8 +193,9 @@ const OrganizationProjectTiles = ({
               {!project.deletedAt && (
                 <Link
                   href={`/project/${project.id}`}
-                  className="absolute inset-0"
+                  className="focus-visible:inset-ring-foreground/40 absolute inset-0 rounded-[inherit] outline-none focus-visible:inset-ring"
                   aria-label={`Go to project ${project.name}`}
+                  title={project.name}
                 />
               )}
               <div className="flex min-h-28 flex-col justify-between gap-5 p-4">
@@ -194,10 +213,16 @@ const OrganizationProjectTiles = ({
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <div className="flex min-w-0 items-center gap-2">
                     {markGatewayProject && project.id === gatewayProjectId && (
-                      <GatewayProjectMark />
+                      <GatewayProjectMark
+                        href={
+                          project.deletedAt
+                            ? undefined
+                            : `/project/${project.id}`
+                        }
+                      />
                     )}
                     <h3
-                      className="line-clamp-2 text-sm leading-snug font-bold tracking-tight"
+                      className="line-clamp-2 text-sm leading-snug font-bold tracking-tight wrap-break-word"
                       title={project.name}
                     >
                       {project.name}

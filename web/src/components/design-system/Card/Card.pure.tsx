@@ -13,9 +13,12 @@ const cardVariants = cva(
          */
         tile: "bg-surface-tile before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:p-px before:content-[''] before:[background:linear-gradient(to_bottom,rgb(255_255_255/0.55)_3px,transparent_8px),hsl(var(--border)/0.7)] before:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)] dark:before:[background:linear-gradient(to_bottom,rgb(255_255_255/0.05)_3px,transparent_8px),hsl(var(--border)/0.7)]",
       },
-      /** Fills on hover, for a card that is one click target. */
+      /**
+       * Fills on hover, for a card that is one click target. Draws the focus
+       * halo of its link child, which the card itself would clip.
+       */
       interactive: {
-        true: "hover:bg-muted transition-colors",
+        true: "hover:bg-muted has-[>a:focus-visible]:ring-foreground/10 transition-colors has-[>a:focus-visible]:ring-3",
         false: "",
       },
       layout: {
