@@ -34,7 +34,7 @@ function skipAdvice(skipped: NonNullable<Sample["data"]>["skipped"]) {
     return "Some trace details didn’t load. Try again or choose a shorter period.";
   if (skipped.large || skipped.bytes)
     return "Try a period with smaller traces. Large traces can exceed the sample limits.";
-  return "Check that both agents and their parent spans were exported in the same trace.";
+  return "Check that agent spans and their parents were exported in the same trace.";
 }
 
 function Guidance({ sample }: { sample: Sample }) {
@@ -74,16 +74,24 @@ function Guidance({ sample }: { sample: Sample }) {
       </p>
     );
   }
+  if (data.inspectedTraceCount) {
+    return data.traces.some((trace) => trace.entries.length > 0) ? (
+      <p>No handoffs observed in the sampled paths.</p>
+    ) : (
+      <p>
+        No entry agent could be identified. Include the start of the trace in
+        the date range and check the parent spans.
+      </p>
+    );
+  }
   return (
     <div className="flex max-w-md flex-col items-start gap-1">
       <strong className="text-foreground text-sm font-bold">
-        {data.inspectedTraceCount
-          ? "No handoffs in this sample"
-          : "No recorded runs found in this sample"}
+        No recorded agent starts found in this sample
       </strong>
       <p>
-        To see a handoff, trace one agent calling another in the same trace.
-        Nest the child run under the caller and give each agent a distinct name.
+        A name on a model or tool can identify an agent. To show its path,
+        record a named agent span for each invocation, even when it runs alone.
       </p>
       <InlineButton
         text="How to nest observations"
@@ -140,8 +148,11 @@ export function AgentSampleStatus({ sample }: { sample: Sample }) {
                   <Progress value={(100 * progress.checked) / progress.total} />
                 </div>
                 <span className="tabular-nums">
-                  {progress.checked} of {progress.total} traces checked ·{" "}
-                  {progress.observations.toLocaleString()} observations verified
+                  {progress.checked} of {progress.total}{" "}
+                  {progress.total === 1 ? "trace" : "traces"} checked ·{" "}
+                  {progress.observations.toLocaleString()}{" "}
+                  {progress.observations === 1 ? "observation" : "observations"}{" "}
+                  verified
                 </span>
               </>
             )}
@@ -186,8 +197,9 @@ export function AgentSampleStatus({ sample }: { sample: Sample }) {
                   <p>
                     For OpenTelemetry, set <code>gen_ai.operation.name</code> to{" "}
                     <code>invoke_agent</code> and <code>gen_ai.agent.name</code>{" "}
-                    on each agent span. Keep the parent chain intact. Inferred
-                    runs don’t establish calls.
+                    on each agent span. A single agent counts as a path. For a
+                    handoff, nest the second agent’s run under the caller in the
+                    same trace. Inferred runs don’t establish calls.
                   </p>
                 </div>
               </Accordion.Content>

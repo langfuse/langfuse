@@ -1,3 +1,4 @@
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type useAgentDashboard } from "../hooks/useAgentDashboard";
 import { AgentChart, type AgentChartSpec } from "./AgentChart";
 import { AgentStatTabs } from "./AgentStatTabs";
@@ -44,10 +45,23 @@ export function AgentStatChartView({
     missingValue: "zero",
     content: dashboard.runs.content,
   };
+  // A flat rate would put the line chart's automatic padding outside 0–100%.
+  const rates = new Set(
+    dashboard.errorRate.data.flatMap(({ metric }) =>
+      metric === null ? [] : [metric],
+    ),
+  );
+  const [rate] = rates;
+  // The shared bar scale has a minimum upper bound of one unit. Plot
+  // microdollars so sub-cent calls remain visible, and label them in USD.
+  const micros = 1_000_000;
   const views: Record<string, AgentChartSpec> = {
     "Error rate": {
-      chartType: "LINE_TIME_SERIES",
-      data: dashboard.errorRate.data,
+      chartType: rates.size === 1 ? "NUMBER" : "LINE_TIME_SERIES",
+      data:
+        rates.size === 1
+          ? [{ time_dimension: undefined, dimension: undefined, metric: rate }]
+          : dashboard.errorRate.data,
       config: ERROR_RATE_COLORS,
       label: "Error rate",
       missingValue: "gap",
@@ -74,9 +88,14 @@ export function AgentStatChartView({
     },
     Cost: {
       chartType: "BAR_TIME_SERIES",
-      data: dashboard.cost.data,
+      data: dashboard.cost.data.map((point) => ({
+        ...point,
+        metric: point.metric === null ? null : point.metric * micros,
+      })),
       label: "Cost",
-      unit: "USD",
+      metricFormatter: (value) => ({
+        main: formatUsd(value / micros),
+      }),
       missingValue: "gap",
       content: dashboard.cost.content,
     },

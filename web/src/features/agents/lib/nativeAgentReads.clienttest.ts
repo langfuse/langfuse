@@ -385,3 +385,43 @@ it("resumes a failed candidate page and gives its first trace a fresh time budge
     vi.useRealTimers();
   }
 });
+
+it("shows a recorded agent under an unnamed request wrapper without inventing a handoff", async () => {
+  const startTime = new Date("2026-01-01");
+  const wrapper = {
+    traceId: "trace",
+    id: "request",
+    type: "AGENT",
+    parentObservationId: null,
+    startTime,
+  };
+  const run = { ...wrapper, id: "answer", parentObservationId: wrapper.id };
+  const reader: NativeAgentReader = {
+    list: async () => ({ observations: [run], hasMore: false }),
+    trace: async () => ({
+      observations: [wrapper, run],
+      cutoffObservationsAfterMaxCount: false,
+    }),
+    metadata: async () => [
+      { ...wrapper, metadata: {} },
+      {
+        ...run,
+        metadata: {
+          "attributes.gen_ai.agent.name": "Assistant",
+          "attributes.gen_ai.operation.name": "invoke_agent",
+        },
+      },
+    ],
+  };
+  const result = await readRecentAgentCalls(
+    reader,
+    "project",
+    { from: startTime, to: startTime },
+    new AbortController().signal,
+  );
+  expect(result.calls).toEqual([]);
+  expect(result.traces[0].entries).toEqual([{ name: "Assistant", runs: 1 }]);
+  expect(topAgentPaths(result.traces, 7)).toMatchObject([
+    { agents: ["Assistant"], traces: 1, example: { observationId: "answer" } },
+  ]);
+});

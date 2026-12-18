@@ -79,6 +79,7 @@ export function AgentFanOutPanel({
         traces: null,
       }
     : countFanOutTraces(traces, null, measure);
+  const entriesOnly = counts.calls.length === 0;
   const flows = fanOutFlows(counts, {
     traceSample: sample ? undefined : traces,
     measure,
@@ -129,6 +130,8 @@ export function AgentFanOutPanel({
         >
           {flows.nodes.length > 0 && (!fill || chartHeight !== undefined) && (
             <AgentFanOut
+              spread={entriesOnly}
+              steps={entriesOnly ? ["Sample", "Agent"] : undefined}
               nodes={flows.nodes}
               links={flows.links}
               colorMode={look.colorMode}

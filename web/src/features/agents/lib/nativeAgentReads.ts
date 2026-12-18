@@ -553,19 +553,21 @@ async function inspectTrace(
           values![key] !== undefined &&
           fullMetadataValue(values!, key) === null,
       );
+      // An unnamed request wrapper can be typed AGENT without starting a run.
+      // Only the exported root may be transparent. Never bridge two agents.
+      const parentObservationId =
+        roots.length === 1 && roots[0] === node && node.isRootObservation
+          ? null
+          : node.parentObservationId;
+      const unnamedRoot =
+        roots.length === 1 && roots[0] === node && names.size === 0;
       const potential =
-        ["AGENT", "CHAIN"].includes(node.type ?? "") ||
+        (["AGENT", "CHAIN"].includes(node.type ?? "") && !unnamedRoot) ||
         values!["attributes.gen_ai.operation.name"] === "invoke_agent" ||
         values!["attributes.openinference.span.kind"] === "AGENT";
       return {
         ...node,
-        parentObservationId:
-          roots.length === 1 &&
-          roots[0] === node &&
-          node.isRootObservation &&
-          node.parentObservationId
-            ? null
-            : node.parentObservationId,
+        parentObservationId,
         agentName: names.size === 1 && !incompleteName ? [...names][0] : null,
         recognized:
           recordedIds.has(node.id) && names.size === 1 && !incompleteName,

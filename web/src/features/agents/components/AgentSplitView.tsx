@@ -216,9 +216,10 @@ export function AgentSplitView({
 
   const countOf = (agent: string) => {
     const count = counts.data.get(agent);
-    return count === undefined
-      ? "—"
-      : formatNumber(count, { notation: "compact" });
+    const unit = count === 1 ? measure.slice(0, -1) : measure;
+    const value =
+      count === undefined ? "—" : formatNumber(count, { notation: "compact" });
+    return value + " " + unit;
   };
   const noMatch =
     search !== "" &&
