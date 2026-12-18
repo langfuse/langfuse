@@ -5,6 +5,7 @@ import { AGENT_NAME_KEYS } from "./discovery";
 import {
   readRecentAgentCalls,
   readAgentNameLabels,
+  AGENT_CALL_SAMPLE,
   AGENT_METADATA_VALUE_LIMIT,
   confirmAgentPrefix,
   type NativeAgentReader,
@@ -260,12 +261,10 @@ it("continues after skipped traces and counts each trace once across candidate p
       const trace = filters.find((f) => f.column === "traceId");
       if (trace && typeof trace.value === "string")
         return { observations: [node(trace.value)], hasMore: false };
+      const pages = [["a", "failed", "deferred"], ["a", "b"], ["b"], ["c"]];
       return {
-        observations: (page === 1
-          ? ["a", "failed", "deferred"]
-          : ["a", "b"]
-        ).map(node),
-        hasMore: page === 1,
+        observations: pages[page - 1].map(node),
+        hasMore: page < pages.length,
       };
     },
     trace: async (_, id) => {
@@ -282,7 +281,10 @@ it("continues after skipped traces and counts each trace once across candidate p
         metadata: {
           [AGENT_NAME_KEYS[0]]: "Planner",
           // Both traces fit individually but together exceed the batch budget.
-          payload: row.traceId === "b" ? "" : "x".repeat(1_100_000),
+          payload:
+            row.traceId === "b"
+              ? ""
+              : "x".repeat(Math.ceil(AGENT_CALL_SAMPLE.bytes / 2)),
         },
       })),
   };
@@ -305,5 +307,13 @@ it("continues after skipped traces and counts each trace once across candidate p
     first.next,
   );
   expect(second.traces.map((t) => t.traceId)).toEqual(["deferred", "b"]);
-  expect(second.next).toBeUndefined();
+  const third = await readRecentAgentCalls(
+    reader,
+    "project",
+    range,
+    signal,
+    second.next,
+  );
+  expect(third.traces.map((t) => t.traceId)).toEqual(["c"]);
+  expect(third.next).toBeUndefined();
 });

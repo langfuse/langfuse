@@ -1,3 +1,4 @@
+import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
 import { cva } from "class-variance-authority";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
@@ -147,31 +148,36 @@ export function AgentSampleStatus({ sample }: { sample: Sample }) {
           </p>
         )}
         {!denied && (
-          <details>
-            <summary className="hover:text-foreground w-fit cursor-pointer underline-offset-2 hover:underline">
-              How sampling works
-            </summary>
-            <div className="mt-1 flex max-w-md flex-col gap-1">
-              <p>
-                Each batch checks up to {limits.traces} recent traces in{" "}
-                {limits.milliseconds / 1000} seconds. Only complete traces with
-                up to {limits.spans} observations count. The sample covers up to{" "}
-                {limits.maxTraces} traces from the latest{" "}
-                {limits.candidates * limits.maxPages} recorded starts.
-              </p>
-              <p>
-                Choose Sample more to check older traces when available. Change
-                the date range to start a new sample. Each batch stops after 2
-                MB of observation details.
-              </p>
-              <p>
-                For OpenTelemetry, set <code>gen_ai.operation.name</code> to{" "}
-                <code>invoke_agent</code> and <code>gen_ai.agent.name</code> on
-                each agent span. Keep the parent chain intact. Inferred runs
-                don’t establish calls.
-              </p>
-            </div>
-          </details>
+          <Accordion type="single" collapsible>
+            <Accordion.Item value="sampling">
+              <Accordion.Trigger size="sm">
+                How sampling works
+              </Accordion.Trigger>
+              <Accordion.Content>
+                <div className="flex max-w-md flex-col gap-1 py-2 text-xs">
+                  <p>
+                    Each batch checks up to {limits.traces} recent traces in{" "}
+                    {limits.milliseconds / 1000} seconds. Only complete traces
+                    with up to {limits.spans} observations count. The sample
+                    covers up to {limits.maxTraces} traces from the latest{" "}
+                    {limits.candidates * limits.maxPages} recorded starts.
+                  </p>
+                  <p>
+                    Choose Sample more to check older traces when available.
+                    Change the date range to start a new sample. Each batch
+                    stops after {limits.bytes / 1_000_000} MB of observation
+                    details.
+                  </p>
+                  <p>
+                    For OpenTelemetry, set <code>gen_ai.operation.name</code> to{" "}
+                    <code>invoke_agent</code> and <code>gen_ai.agent.name</code>{" "}
+                    on each agent span. Keep the parent chain intact. Inferred
+                    runs don’t establish calls.
+                  </p>
+                </div>
+              </Accordion.Content>
+            </Accordion.Item>
+          </Accordion>
         )}
         {data?.capped && !loading && (
           <p>
