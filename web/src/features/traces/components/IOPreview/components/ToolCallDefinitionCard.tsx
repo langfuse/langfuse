@@ -2,6 +2,7 @@ import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import { ChevronDown, ChevronRight, Wrench } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { useState } from "react";
@@ -19,6 +20,8 @@ export interface ToolCallDefinitionCardProps {
   /** Rendered in order and numbered from 1. */
   tools: ToolDefinition[];
   toolCallsByName?: Map<string, ToolCallInvocation[]>;
+  /** Deferred tools that tool search brought into the model's context. */
+  searchLoadedToolNames?: ReadonlySet<string>;
 }
 
 function parseToolCallArguments(argumentsValue: unknown): unknown {
@@ -92,10 +95,12 @@ function ToolDefinitionRow({
   onToggle,
   toolCalls,
   rowNumber,
+  isSearchLoaded,
   currentView,
   setCurrentView,
 }: {
   tool: ToolDefinition;
+  isSearchLoaded: boolean;
   isExpanded: boolean;
   onToggle: () => void;
   toolCalls: ToolCallInvocation[];
@@ -120,12 +125,20 @@ function ToolDefinitionRow({
         <Caret size="base" color="default" aria-hidden />
         <Wrench size="base" color="muted" />
         <span
-          className="ph-no-capture text-foreground block truncate text-sm"
+          className="ph-no-capture text-foreground block min-w-0 truncate text-sm"
           title={tool.name}
         >
           <span className="mr-1">{rowNumber}.</span>
           {tool.name}
         </span>
+        {isSearchLoaded && (
+          <Badge
+            size="sm"
+            color="filled"
+            text="Loaded by tool search"
+            title="Deferred tool that tool search loaded into the model's context"
+          />
+        )}
       </button>
 
       {isExpanded && (
@@ -194,12 +207,13 @@ function ToolDefinitionRow({
 
 /**
  * ToolCallDefinitionCard renders tools as expandable rows numbered from 1.
- * The section header, its collapse and the Called / Not called switch
- * belong to the hosting IOSection in IOPreviewPretty.
+ * The section header, its collapse and the Called / Not called / Not loaded
+ * switch belong to the hosting IOSection in IOPreviewPretty.
  */
 export function ToolCallDefinitionCard({
   tools,
   toolCallsByName,
+  searchLoadedToolNames,
 }: ToolCallDefinitionCardProps) {
   const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
   const [currentView, setCurrentView] = useLocalStorage<"formatted" | "json">(
@@ -224,6 +238,7 @@ export function ToolCallDefinitionCard({
             }
             toolCalls={toolCallsByName?.get(tool.name) ?? []}
             rowNumber={index + 1}
+            isSearchLoaded={searchLoadedToolNames?.has(tool.name) ?? false}
             currentView={currentView}
             setCurrentView={setCurrentView}
           />

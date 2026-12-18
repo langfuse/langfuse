@@ -757,6 +757,92 @@ export const NoSwitchWhenOneSideEmpty = meta.story({
   },
 });
 
+const deferredToolOptions = { anthropic: { deferLoading: true } };
+const toolSearchTools = [
+  { name: "toolSearch" },
+  { name: "getProject" },
+  { name: "getTrace" },
+  { name: "listTraces" },
+  { name: "deleteDataset" },
+  { name: "getPrompt" },
+  { name: "listDatasets" },
+];
+const deferredToolSearchNames = new Set([
+  "getTrace",
+  "listTraces",
+  "deleteDataset",
+  "getPrompt",
+  "listDatasets",
+]);
+
+export const ToolSearchContext = meta.story({
+  name: "(Test) Tools split by whether tool search loaded them",
+  beforeEach: () => {
+    sessionStorage.setItem(TOOLS_COLLAPSED_KEY, "false");
+  },
+  args: {
+    ...toolPreviewArgs(
+      toolSearchTools,
+      new Map([
+        ["toolSearch", 1],
+        ["getTrace", 1],
+      ]),
+      new Map(),
+    ),
+    input: {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "srv_1",
+              toolName: "toolSearch",
+              output: {
+                type: "json",
+                value: [{ type: "tool_reference", toolName: "listTraces" }],
+              },
+            },
+          ],
+        },
+      ],
+      tools: toolSearchTools.map(({ name }) => ({
+        type: "function",
+        name,
+        ...(deferredToolSearchNames.has(name)
+          ? { providerOptions: deferredToolOptions }
+          : {}),
+      })),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("tab", { name: /^Called\s*2$/ }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      canvas.getByRole("button", { name: /getTrace\s*Loaded by tool search$/ }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("tab", { name: /^Not called\s*2$/ }),
+    );
+    await expect(
+      canvas.getByRole("button", {
+        name: /listTraces\s*Loaded by tool search$/,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /getProject$/ }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("tab", { name: /^Not loaded\s*3$/ }),
+    );
+    await expect(
+      canvas.getByRole("button", { name: /deleteDataset$/ }),
+    ).toBeVisible();
+  },
+});
+
 export const RowTogglesDetails = meta.story({
   name: "(Test) Row Toggles Details",
   beforeEach: () => {
