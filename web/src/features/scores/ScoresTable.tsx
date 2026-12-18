@@ -1413,6 +1413,12 @@ export default function ScoresTable({
             ) : (
               <DataTable
                 tableName="scores"
+                // The strip above carries the section line.
+                topRule={
+                  chartEnabled && chartTimeRange && !chartActive
+                    ? "hairline"
+                    : undefined
+                }
                 columns={columns}
                 getRowClassName={(row) =>
                   pendingDeletedScoreIds.has(row.id)
