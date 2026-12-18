@@ -178,26 +178,16 @@ impl McpVirtualServerTarget {
         &self.sources
     }
 
-    /// Resolves a `<source_name>__<tool_name>` call target against this virtual
-    /// server's hand-picked allowlist and source capability settings.
-    /// Matches each configured source's `<name>__` prefix rather than splitting on
-    /// the first `__` so source names ending in `_` (e.g. `github_`) resolve cleanly.
     pub(crate) fn find_source_for_tool<'a>(
         &self,
         prefixed_name: &'a str,
     ) -> Option<(&McpVirtualSourceTarget, &'a str)> {
         self.sources.iter().find_map(|source| {
             let tool_name = prefixed_name
-                .strip_prefix(source.server.name.as_str())
-                .and_then(|rest| rest.strip_prefix("__"))?;
-            if tool_name.is_empty()
-                || tool_name.trim() != tool_name
-                || source.server.is_disabled(McpCapability::Tools)
-                || !source.allows_tool(tool_name)
-            {
-                return None;
-            }
-            Some((source, tool_name))
+                .strip_prefix(source.server.name.as_str())?
+                .strip_prefix("__")?;
+            (!source.server.is_disabled(McpCapability::Tools) && source.allows_tool(tool_name))
+                .then_some((source, tool_name))
         })
     }
 }
