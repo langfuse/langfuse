@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { isoDateTime } from "@langfuse/shared";
-import { MAX_FACET_PROMPT_LENGTH } from "@/src/features/topics/facet-page/topic-facet-draft";
+import {
+  TOPICS_SNAPSHOT_MAX_DAYS,
+  topicFacetDescriptionSchema,
+  topicFacetPromptSchema,
+  topicNameSchema,
+} from "@/src/features/topics/topicInputSchemas";
 import {
   TOPICS_PREVIEW_MAX_DAYS,
   TOPICS_PREVIEW_MAX_EXAMPLES,
@@ -14,9 +19,9 @@ import {
 } from "@langfuse/shared/topics";
 
 const requestId = topicIdSchema;
-const name = z.string().trim().min(1).max(100);
+const name = topicNameSchema;
 const ifRevision = z.string().min(1).max(128);
-const prompt = z.string().trim().min(10).max(MAX_FACET_PROMPT_LENGTH);
+const prompt = topicFacetPromptSchema;
 // Reject unknown nested fields before applying domain defaults: a typo in a
 // label option or display setting must not silently change a paid evaluation.
 const labels = topicFacetOutputDefinitionSchema.shape.labels.unwrap();
@@ -56,7 +61,7 @@ const outputConfig = topicConfigInput
 export const CreateTopicFacetBody = z.strictObject({
   requestId,
   name,
-  description: z.string().max(500).default(""),
+  description: topicFacetDescriptionSchema.default(""),
   prompt,
   outputDefinition,
   outputConfig,
@@ -95,7 +100,7 @@ const windowOfDays = (days: number) =>
         from < to && to.getTime() - from.getTime() <= days * 86_400_000,
       `Provide an increasing time range of at most ${days} days.`,
     );
-const window = windowOfDays(14);
+const window = windowOfDays(TOPICS_SNAPSHOT_MAX_DAYS);
 const facets = z
   .array(topicFacetRefSchema.strict())
   .min(1)

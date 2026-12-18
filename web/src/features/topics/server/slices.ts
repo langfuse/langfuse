@@ -20,6 +20,7 @@ import {
   getTopicRuleRefreshStatuses,
   getTopicsModels,
   listTopicAnalysisExecutions,
+  listTopicFacets,
   listTopicRules,
   nightlyRefitSlot,
   readTopicExecution,
@@ -66,6 +67,28 @@ export async function topicMapsOverview(projectId: string) {
       ),
     })),
   };
+}
+
+/** Every ref must name a version of a facet in this project; only latest versions can summarize. */
+export async function requireTopicFacetVersions(
+  projectId: string,
+  facets: TopicFacetRef[],
+  { summarize = false }: { summarize?: boolean } = {},
+) {
+  const byId = new Map(
+    (await listTopicFacets(projectId)).map((f) => [f.id, f.versions]),
+  );
+  for (const { facetId, version } of facets) {
+    const versions = byId.get(facetId);
+    if (!versions?.some((v) => v.version === version))
+      throw new LangfuseNotFoundError(
+        "Facet version not found in this project.",
+      );
+    if (summarize && versions[0].version !== version)
+      throw new InvalidRequestError(
+        "Only the latest facet version can generate new summaries.",
+      );
+  }
 }
 
 export async function requireAnalysis(projectId: string, executionId: string) {
@@ -168,6 +191,9 @@ export async function startTopicAnalysis(
   },
   actor: string | (TopicRequestActor & { requestId: string }),
 ) {
+  await requireTopicFacetVersions(input.projectId, input.facets, {
+    summarize: input.summarize !== undefined,
+  });
   const preview = await previewTopicAnalysis(input, {
     unsummarized: input.summarize !== undefined,
   });
