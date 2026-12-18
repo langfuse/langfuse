@@ -13,6 +13,7 @@ import {
 } from "react";
 import { SessionProvider } from "next-auth/react";
 import { ClipboardProvider } from "../src/context/ClipboardContext/ClipboardProvider";
+import { installFriendlyZodErrorMap } from "../src/features/form-validation/friendlyZodErrorMap";
 import { LayerProvider } from "../src/context/LayerContext/LayerContext";
 import { ThemeProvider } from "../src/features/theming/ThemeProvider";
 import { fontVariables } from "../src/styles/fonts";
@@ -76,6 +77,9 @@ function StorybookThemeProvider({
 document.documentElement.classList.add(
   ...fontVariables.split(" ").filter(Boolean),
 );
+
+// Matches the app, so stories show its plain-language validation copy.
+installFriendlyZodErrorMap();
 
 const syncTheme = ({ globals }: { globals?: { theme?: unknown } }) => {
   document.documentElement.classList.toggle("dark", globals?.theme === "dark");
