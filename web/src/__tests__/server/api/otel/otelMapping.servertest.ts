@@ -1929,6 +1929,8 @@ describe("OTel Resource Span Mapping", () => {
       ["invoke_agent", "agent-create"],
       ["create_agent", "agent-create"],
       ["execute_tool", "tool-create"],
+      ["retrieval", "retriever-create"],
+      ["invoke_workflow", "chain-create"],
     ])(
       "should map OTel GenAI %s operation to %s event",
       async (operationName, expectedEventType) => {
