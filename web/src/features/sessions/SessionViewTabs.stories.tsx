@@ -9,6 +9,7 @@ const meta = preview.meta({
     hasUnsavedView: false,
     isMessagesPinned: true,
     customViewCount: 1,
+    manageDialogMounted: false,
     savedViews: [{ id: "saved", name: "Generations", canEdit: true }],
     canManageViews: true,
     onManageViews: fn(),
@@ -128,6 +129,31 @@ export const MessagesAndToolbar = meta.story({
       canvas.queryByRole("button", { name: "Manage views" }),
     ).not.toBeInTheDocument();
     await expect(args.onManageViews).not.toHaveBeenCalled();
+  },
+});
+
+export const ViewsLoading = meta.story({
+  name: "(Test) Manage views while views are loading",
+  args: { savedViews: [], customViewCount: undefined },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("button", { name: "Manage views" }),
+    ).toBeInTheDocument();
+  },
+});
+
+export const ManageDialogOpen = meta.story({
+  name: "(Test) Manage views stays while its dialog is open",
+  args: {
+    savedViews: [],
+    customViewCount: 0,
+    manageDialogMounted: true,
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Manage views" }));
+    await expect(args.onManageViews).toHaveBeenCalledOnce();
   },
 });
 

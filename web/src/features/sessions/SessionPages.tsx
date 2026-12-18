@@ -979,6 +979,7 @@ const SessionEventsPageContent: React.FC<{
   const annotationCount = session.scores.filter(
     (score) => score.source === "ANNOTATION",
   ).length;
+  const [manageDialogHeld, setManageDialogHeld] = useState(false);
 
   const [showCorrections, setShowCorrections] = useLocalStorage(
     "showCorrections",
@@ -1878,6 +1879,13 @@ const SessionEventsPageContent: React.FC<{
                   onCreate={
                     canSaveSessionView
                       ? () => {
+                          // The create control inside this dialog unmounts with it.
+                          // Point the next dialog at the tab-bar create button, which stays mounted.
+                          document
+                            .querySelector<HTMLElement>(
+                              '[aria-label="Create custom view"]',
+                            )
+                            ?.focus();
                           closeDialog();
                           openViewAction({ action: "customize" });
                         }
@@ -1907,7 +1915,13 @@ const SessionEventsPageContent: React.FC<{
               )
             }
           >
-            {({ openDialog: openSessionViewDialog }) => {
+            {({
+              openDialog: openSessionViewDialog,
+              isMounted: sessionViewDialogMounted,
+            }) => {
+              if (!sessionViewDialogMounted && manageDialogHeld) {
+                setManageDialogHeld(false);
+              }
               const sessionHeaderWorkflowProps = {
                 projectId,
                 sessionId,
@@ -2234,6 +2248,8 @@ const SessionEventsPageContent: React.FC<{
                             customViewCount: viewSelection.savedViews.isSuccess
                               ? customSessionViews.length
                               : undefined,
+                            manageDialogMounted:
+                              manageDialogHeld && sessionViewDialogMounted,
                             value: sessionViewId,
                             onSaveUnsaved: canSaveSessionView
                               ? () => {
@@ -2253,8 +2269,10 @@ const SessionEventsPageContent: React.FC<{
                               pinnedSessionViewIds.includes(view.id),
                             ),
                             onUnpin: unpinSessionView,
-                            onManageViews: () =>
-                              openSessionViewDialog({ type: "manage" }),
+                            onManageViews: () => {
+                              setManageDialogHeld(true);
+                              openSessionViewDialog({ type: "manage" });
+                            },
                             onValueChange: (id) => {
                               if (id === sessionViewId) return;
                               capture("saved_views:view_selected", {

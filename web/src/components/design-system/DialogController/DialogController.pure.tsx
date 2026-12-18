@@ -10,6 +10,8 @@ type DialogControllerProps<State = void> = {
   initialState?: () => State | undefined;
   children: (control: {
     isOpen: boolean;
+    /** True from open until close autofocus finishes, including the exit animation. */
+    isMounted: boolean;
     openDialog: (...args: [State] extends [void] ? [] : [state: State]) => void;
     /** Opens the dialog and uses the supplied element as the focus return target. */
     openDialogFrom: (
@@ -127,6 +129,7 @@ function DialogController<State = void>({
       {children({
         isOpen:
           controllerState.status === "initialized" && controllerState.isOpen,
+        isMounted: controllerState.status === "initialized",
         openDialog: (...args) =>
           openDialogFrom(document.activeElement, args[0] as State),
         openDialogFrom: (opener, ...args) =>

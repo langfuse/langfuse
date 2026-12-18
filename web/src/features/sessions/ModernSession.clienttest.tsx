@@ -42,6 +42,7 @@ const defaultProps = {
     hasUnsavedView: false,
     isMessagesPinned: true,
     customViewCount: 0,
+    manageDialogMounted: false,
     savedViews: [],
     onManageViews: vi.fn(),
     onUnpin: vi.fn(),

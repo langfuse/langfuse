@@ -2,13 +2,31 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { TabBar } from "@/src/components/design-system/TabBar/TabBar";
 import { Copy, Pin, PinOff, Pencil, Save, Trash2 } from "@langfuse/icons";
 import { type RouterOutputs } from "@/src/utils/api";
-import { shouldOfferManageSessionViews } from "@/src/features/sessions/fns/shouldOfferManageSessionViews";
+
+/**
+ * The manage dialog is the only place to pin Messages again or to reach
+ * custom views that are not on the tab bar. Creating a view stays on the
+ * tab bar when Messages is already pinned and no custom views exist.
+ * An unknown count (the list is still loading) keeps the action available.
+ */
+function shouldOfferManageSessionViews({
+  customViewCount,
+  isMessagesPinned,
+}: {
+  customViewCount: number | undefined;
+  isMessagesPinned: boolean;
+}): boolean {
+  if (!isMessagesPinned) return true;
+  if (customViewCount === undefined) return true;
+  return customViewCount > 0;
+}
 
 export function SessionViewTabs({
   value,
   hasUnsavedView,
   isMessagesPinned,
   customViewCount,
+  manageDialogMounted,
   savedViews,
   onManageViews,
   onUnpin,
@@ -28,6 +46,8 @@ export function SessionViewTabs({
   isMessagesPinned: boolean;
   /** Saved custom views in the project, including unpinned ones. Undefined while that list is loading. */
   customViewCount: number | undefined;
+  /** Keeps the opener mounted until the manage dialog's close autofocus finishes. */
+  manageDialogMounted: boolean;
   savedViews: (Pick<
     RouterOutputs["sessionViews"]["list"][number],
     "id" | "name" | "canEdit"
@@ -202,6 +222,7 @@ export function SessionViewTabs({
         ]}
         createAction={{ label: "Create custom view", onClick: onCreate }}
         manageAction={
+          manageDialogMounted ||
           shouldOfferManageSessionViews({ customViewCount, isMessagesPinned })
             ? { label: "Manage views", onClick: onManageViews }
             : undefined
