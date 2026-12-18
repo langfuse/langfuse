@@ -9,6 +9,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useRef, type ReactNode } from "react";
 
 interface VirtualizedListProps<T> {
+  estimatedItemSize?: number;
   items: T[];
   renderItem: (params: {
     item: T;
@@ -19,16 +20,15 @@ interface VirtualizedListProps<T> {
   selectedItemId?: string | null;
   onSelectItem: (id: string) => void;
   getItemId: (item: T) => string;
-  estimatedItemSize?: number;
 }
 
 export function VirtualizedList<T>({
+  estimatedItemSize = 48,
   items,
   renderItem,
   selectedItemId,
   onSelectItem,
   getItemId,
-  estimatedItemSize = 48,
 }: VirtualizedListProps<T>) {
   const parentRef = useRef<HTMLDivElement>(null);
 

@@ -113,6 +113,8 @@ export async function getAuthorizedTrace(params: {
   const clickhouseTrace = await getTraceByIdFromEventsTable({
     traceId,
     projectId,
+    excludeInputOutput: true,
+    excludeMetadata: true,
     renderingProps: {
       truncated: true,
       shouldJsonParse: false,

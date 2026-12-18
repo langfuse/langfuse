@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
   toEvalVariables,
 } from "@langfuse/shared";
@@ -71,7 +71,7 @@ export function useEvaluatorTraceSample(projectId: string) {
     (state) => state.selectedObservation,
   );
   const isTraceTarget = useEvaluatorSetupStore(
-    (state) => state.targetObject === TopicsTargetObject,
+    (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
   );
   return useTraceSampleTranscript({
     projectId,

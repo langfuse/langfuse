@@ -13,6 +13,7 @@ import {
   createInAppAgentLanguageModel,
   getBedrockReasoningProviderOptions,
   getInAppAgentReasoningProviderOptions,
+  getInAppAgentToolSearchTool,
 } from "./model";
 import { applyPromptCacheToCall } from "./promptCache";
 
@@ -32,11 +33,10 @@ describe("getBedrockReasoningProviderOptions", () => {
   it("sends adaptive thinking with medium effort and summarized display to Claude models", () => {
     // Adaptive thinking is the default for every Claude model, including
     // unrecognized future generations, so no model list needs maintenance.
-    // The config must go through additionalModelRequestFields, not
-    // reasoningConfig — @ai-sdk/amazon-bedrock overwrites
-    // additionalModelRequestFields.thinking when reasoningConfig is set,
-    // which would silently drop the summarized display and blank the
-    // reasoning UI.
+    // Claude on Bedrock runs the Anthropic Messages model, which reads the
+    // canonical "anthropic" options and sends `effort` as
+    // `output_config.effort`. Without "summarized" these models omit the
+    // thinking text and the reasoning UI renders blank blocks.
     for (const modelId of [
       "eu.anthropic.claude-opus-4-8",
       "us.anthropic.claude-sonnet-5",
@@ -44,11 +44,9 @@ describe("getBedrockReasoningProviderOptions", () => {
       "anthropic.claude-sonnet-6-20270101-v1:0",
     ]) {
       expect(getBedrockReasoningProviderOptions(modelId)).toEqual({
-        bedrock: {
-          additionalModelRequestFields: {
-            thinking: { type: "adaptive", display: "summarized" },
-            output_config: { effort: "medium" },
-          },
+        anthropic: {
+          thinking: { type: "adaptive", display: "summarized" },
+          effort: "medium",
         },
       });
     }
@@ -63,100 +61,91 @@ describe("getBedrockReasoningProviderOptions", () => {
   it("sends adaptive summarized thinking for an application inference profile ARN with a Claude capability hint", () => {
     // The ARN is opaque, so Claude detection runs against the capability
     // model id instead of the ARN.
-    const arn =
-      "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d";
-    const config = {
-      provider: "bedrock" as const,
-      modelId: arn,
-      titleModelId: arn,
-      region: "us-east-1",
-      capabilityModelId: "us.anthropic.claude-opus-5",
-    };
-
-    expect(getInAppAgentReasoningProviderOptions(config)).toEqual({
-      bedrock: {
-        additionalModelRequestFields: {
-          thinking: { type: "adaptive", display: "summarized" },
-          output_config: { effort: "medium" },
-        },
+    expect(
+      getInAppAgentReasoningProviderOptions(
+        bedrockArnConfig("us.anthropic.claude-opus-5"),
+      ),
+    ).toEqual({
+      anthropic: {
+        thinking: { type: "adaptive", display: "summarized" },
+        effort: "medium",
       },
     });
   });
 
   it("keeps an ARN non-Claude without a hint and with a non-Claude hint", () => {
-    // cachePoint and Anthropic thinking fields are rejected by non-Claude
-    // models, so an opaque ARN stays non-Claude unless the operator hints
-    // at a Claude id.
+    // Anthropic thinking fields are rejected by non-Claude models, so an
+    // opaque ARN stays non-Claude unless the operator hints at a Claude id.
     const arn =
       "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d";
 
     expect(getBedrockReasoningProviderOptions(arn)).toBeUndefined();
     expect(
-      getInAppAgentReasoningProviderOptions({
-        provider: "bedrock",
-        modelId: arn,
-        titleModelId: arn,
-        region: "us-east-1",
-        capabilityModelId: "meta.llama3-70b-instruct-v1:0",
-      }),
+      getInAppAgentReasoningProviderOptions(
+        bedrockArnConfig("meta.llama3-70b-instruct-v1:0"),
+      ),
     ).toBeUndefined();
   });
 });
 
-describe("Bedrock wire model id", () => {
+describe("Bedrock ARN tool search", () => {
+  it("returns the Bedrock tool search tool for an ARN with a Claude capability hint", () => {
+    const toolSearchTool = getInAppAgentToolSearchTool(
+      bedrockArnConfig("us.anthropic.claude-opus-5"),
+    );
+
+    expect(toolSearchTool?.name).toBe("toolSearch");
+    expect(toolSearchTool?.tool).toMatchObject({
+      type: "provider",
+      id: "anthropic.tool_search_bm25_20251119",
+    });
+  });
+
+  it("returns no Bedrock tool search tool without a hint or with a non-Claude hint", () => {
+    // Tool search is Anthropic-only; Converse has no server-side search tool,
+    // so an opaque ARN stays unnamed unless the hint names a Claude model.
+    expect(
+      getInAppAgentToolSearchTool(bedrockArnConfig(undefined)),
+    ).toBeUndefined();
+    expect(
+      getInAppAgentToolSearchTool(
+        bedrockArnConfig("meta.llama3-70b-instruct-v1:0"),
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("Bedrock ARN wire requests", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
 
-  it("keeps the application inference profile ARN as the invoked model", async () => {
-    // The capability hint only drives prompt-cache and reasoning detection;
-    // the ARN stays the model on the wire so per-application cost
-    // allocation tags keep working.
-    const config = {
-      provider: "bedrock" as const,
-      modelId:
-        "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
-      titleModelId:
-        "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
-      region: "us-east-1",
-      capabilityModelId: "us.anthropic.claude-opus-5",
-    };
-    const model = await createInAppAgentLanguageModel({ config });
+  it("keeps the application inference profile ARN as the invoked model on InvokeModel", async () => {
+    // The capability hint only drives routing and capability detection; the
+    // ARN stays the model on the wire so per-application cost allocation
+    // tags keep working.
+    const model = await createInAppAgentLanguageModel({
+      config: bedrockArnConfig("us.anthropic.claude-opus-5"),
+    });
 
     expect(model.modelId).toBe(
       "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
     );
-    expect(String(model.provider)).toBe("amazon-bedrock");
+    expect(String(model.provider)).toBe("bedrock.anthropic.messages");
   });
 
-  it("sends cachePoint, thinking, and effort on the ARN Converse wire request", async () => {
-    // Helper-only checks stay green when the SDK drops cachePoint or
-    // additionalModelRequestFields while building the Converse request for
-    // an opaque ARN, so capture the real request. Stubbed env credentials
-    // keep SigV4 signing off the network and away from ~/.aws.
-    const arn =
-      "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d";
-    const config = {
-      provider: "bedrock" as const,
-      modelId: arn,
-      titleModelId: arn,
-      region: "us-east-1",
-      capabilityModelId: "us.anthropic.claude-opus-5",
-    };
-    vi.stubEnv("AWS_ACCESS_KEY_ID", "test-access-key");
-    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "test-secret-key");
-    // A developer machine may point AWS at a local endpoint; pin the host.
-    vi.stubEnv("AWS_ENDPOINT_URL", undefined);
-    vi.stubEnv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", undefined);
+  it("sends thinking, effort, and cacheControl on the URL-encoded ARN InvokeModel request", async () => {
+    // Helper-only checks stay green when the SDK drops thinking, effort, or
+    // cacheControl while building the InvokeModel request for an opaque ARN,
+    // so capture the real request. Stubbed env credentials keep SigV4
+    // signing off the network and away from ~/.aws.
+    stubBedrockEnv();
 
-    const { calls, fetch } = createCaptureFetch({
-      output: { message: { role: "assistant", content: [{ text: "ok" }] } },
-      stopReason: "end_turn",
-      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-    });
+    const { calls, fetch } = createCaptureFetch(ANTHROPIC_MESSAGE_RESPONSE);
     vi.stubGlobal("fetch", fetch);
 
+    const config = bedrockArnConfig("us.anthropic.claude-opus-5");
     const model = await createInAppAgentLanguageModel({ config });
     await model.doGenerate(
       applyPromptCacheToCall({
@@ -164,70 +153,86 @@ describe("Bedrock wire model id", () => {
         modelId: model.modelId,
         capabilityModelId: config.capabilityModelId,
         options: {
-          prompt: [
-            {
-              role: "system" as const,
-              content: "You are the Langfuse assistant.",
-            },
-            {
-              role: "user" as const,
-              content: [{ type: "text" as const, text: "hello" }],
-            },
-          ],
+          prompt: twoMessageCallPrompt(),
           providerOptions: getInAppAgentReasoningProviderOptions(config),
         },
       }),
     );
 
     expect(calls).toHaveLength(1);
+    // InvokeModel URL-encodes the whole model id, so the ARN's ':' and '/'
+    // reach the path escaped.
     expect(calls[0]?.url).toBe(
-      `https://bedrock-runtime.us-east-1.amazonaws.com/model/${encodeURIComponent(arn)}/converse`,
+      `https://bedrock-runtime.us-east-1.amazonaws.com/model/${encodeURIComponent(
+        "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+      )}/invoke`,
     );
-    expect(calls[0]?.body.additionalModelRequestFields).toEqual({
-      thinking: { type: "adaptive", display: "summarized" },
-      output_config: { effort: "medium" },
+    expect(calls[0]?.body.thinking).toEqual({
+      type: "adaptive",
+      display: "summarized",
     });
+    // Adaptive thinking is inert without an effort level: the model answers
+    // with no thinking at all, so this field is what actually turns
+    // reasoning on.
+    expect(calls[0]?.body.output_config).toEqual({ effort: "medium" });
     expect(calls[0]?.body.system).toEqual([
-      { text: "You are the Langfuse assistant." },
-      { cachePoint: { type: "default" } },
+      {
+        type: "text",
+        text: "You are the Langfuse assistant.",
+        cache_control: { type: "ephemeral" },
+      },
     ]);
     expect(calls[0]?.body.messages).toEqual([
       {
         role: "user",
-        content: [{ text: "hello" }, { cachePoint: { type: "default" } }],
+        content: [
+          {
+            type: "text",
+            text: "hello",
+            cache_control: { type: "ephemeral" },
+          },
+        ],
       },
     ]);
   });
-});
 
-describe("Bedrock ARN model family on the wire", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-  });
-
-  it("sends Anthropic-only response field paths for an ARN with a Claude capability hint", async () => {
-    // modelFamily is what the AI SDK keys its Anthropic detection on, and an
-    // ARN hides the model, so without the hint-driven modelFamily the SDK
-    // never sends this Anthropic-only request field (and the response loses
-    // its stop_sequence delta).
-    const call = await captureArnConverseCall("us.anthropic.claude-opus-5");
-
-    expect(call.body.additionalModelResponseFieldPaths).toEqual([
-      "/delta/stop_sequence",
-    ]);
-  });
-
-  it("keeps an ARN without a Claude hint off the Anthropic-only response field paths", async () => {
+  it("keeps an ARN without a Claude hint on Converse without Anthropic features", async () => {
     // Non-Claude models reject Anthropic request features, so an unhinted
     // ARN and a non-Claude hint must both stay unnamed.
     for (const capabilityModelId of [
       undefined,
       "meta.llama3-70b-instruct-v1:0",
     ]) {
-      const call = await captureArnConverseCall(capabilityModelId);
+      stubBedrockEnv();
 
-      expect(call.body).not.toHaveProperty("additionalModelResponseFieldPaths");
+      const { calls, fetch } = createCaptureFetch(CONVERSE_RESPONSE);
+      vi.stubGlobal("fetch", fetch);
+
+      const config = bedrockArnConfig(capabilityModelId);
+      const model = await createInAppAgentLanguageModel({ config });
+      await model.doGenerate(
+        applyPromptCacheToCall({
+          provider: String(model.provider),
+          modelId: model.modelId,
+          capabilityModelId: config.capabilityModelId,
+          options: { prompt: twoMessageCallPrompt() },
+        }),
+      );
+
+      expect(String(model.provider)).toBe("amazon-bedrock");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe(
+        `https://bedrock-runtime.us-east-1.amazonaws.com/model/${encodeURIComponent(
+          "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+        )}/converse`,
+      );
+      expect(calls[0]?.body).not.toHaveProperty("additionalModelRequestFields");
+      expect(calls[0]?.body.system).toEqual([
+        { text: "You are the Langfuse assistant." },
+      ]);
+      expect(calls[0]?.body.messages).toEqual([
+        { role: "user", content: [{ text: "hello" }] },
+      ]);
     }
   });
 });
@@ -664,57 +669,59 @@ describe("Vertex Claude request shape", () => {
   });
 });
 
-// Generates once against an opaque application inference profile ARN and
-// returns the real Converse request the SDK built. Stubbed env credentials
-// keep SigV4 signing off the network and away from ~/.aws.
-async function captureArnConverseCall(capabilityModelId?: string) {
+// An application inference profile ARN is opaque: the serving model cannot
+// be read from it, so every capability check needs the hint.
+function bedrockArnConfig(capabilityModelId?: string) {
   const arn =
     "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d";
-  const config = {
+
+  return {
     provider: "bedrock" as const,
     modelId: arn,
     titleModelId: arn,
     region: "us-east-1",
     ...(capabilityModelId ? { capabilityModelId } : {}),
   };
+}
+
+// Stubbed env credentials keep SigV4 signing off the network and away from
+// ~/.aws. A developer machine may point AWS at a local endpoint; pin the host.
+function stubBedrockEnv() {
   vi.stubEnv("AWS_ACCESS_KEY_ID", "test-access-key");
   vi.stubEnv("AWS_SECRET_ACCESS_KEY", "test-secret-key");
-  // A developer machine may point AWS at a local endpoint; pin the host.
   vi.stubEnv("AWS_ENDPOINT_URL", undefined);
   vi.stubEnv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", undefined);
-
-  const { calls, fetch } = createCaptureFetch({
-    output: { message: { role: "assistant", content: [{ text: "ok" }] } },
-    stopReason: "end_turn",
-    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-  });
-  vi.stubGlobal("fetch", fetch);
-
-  const model = await createInAppAgentLanguageModel({ config });
-  await model.doGenerate(
-    applyPromptCacheToCall({
-      provider: String(model.provider),
-      modelId: model.modelId,
-      capabilityModelId: config.capabilityModelId,
-      options: {
-        prompt: [
-          {
-            role: "system" as const,
-            content: "You are the Langfuse assistant.",
-          },
-          {
-            role: "user" as const,
-            content: [{ type: "text" as const, text: "hello" }],
-          },
-        ],
-        providerOptions: getInAppAgentReasoningProviderOptions(config),
-      },
-    }),
-  );
-
-  expect(calls).toHaveLength(1);
-  return calls[0]!;
 }
+
+function twoMessageCallPrompt() {
+  return [
+    {
+      role: "system" as const,
+      content: "You are the Langfuse assistant.",
+    },
+    {
+      role: "user" as const,
+      content: [{ type: "text" as const, text: "hello" }],
+    },
+  ];
+}
+
+const ANTHROPIC_MESSAGE_RESPONSE = {
+  id: "msg_1",
+  type: "message",
+  role: "assistant",
+  model: "claude-opus-4-8",
+  content: [{ type: "text", text: "ok" }],
+  stop_reason: "end_turn",
+  stop_sequence: null,
+  usage: { input_tokens: 1, output_tokens: 1 },
+};
+
+const CONVERSE_RESPONSE = {
+  output: { message: { role: "assistant", content: [{ text: "ok" }] } },
+  stopReason: "end_turn",
+  usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+};
 
 function createCaptureFetch(response: unknown) {
   const calls: Array<{

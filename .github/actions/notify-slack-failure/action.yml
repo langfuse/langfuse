@@ -8,6 +8,10 @@ inputs:
   webhook-url:
     description: Slack Workflow webhook URL.
     required: true
+  severity:
+    description: "Severity prefix for the Slack headline: PROD, STAGING, or CI."
+    required: false
+    default: CI
   ignore-job:
     description: Name of a job to leave out of the failure reason, e.g. a gate job that fails itself whenever one of its dependencies fails.
     required: false
@@ -137,6 +141,15 @@ runs:
           echo "$REASON"
           echo "$DELIM"
         } >> "$GITHUB_OUTPUT"
+    - name: Resolve merged PR author
+      id: author
+      continue-on-error: true
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        result-encoding: string
+        script: |
+          const { resolveActor } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/notify-slack-failure.mjs`);
+          return resolveActor(context, github.rest.repos.listPullRequestsAssociatedWithCommit);
     - name: Notify Slack
       uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # v3.0.3
       with:
@@ -146,8 +159,8 @@ runs:
         # trigger. Slack rejects requests that omit a declared variable, so
         # remove a variable in Slack before removing its key here.
         payload: |
-          message: "${{ inputs.message }}"
-          actor: "${{ github.actor }}"
+          message: ${{ toJSON(format('[{0}] {1}', inputs.severity, inputs.message)) }}
+          actor: ${{ toJSON(steps.author.outputs.result || github.actor) }}
           commit: "${{ github.sha }}"
           workflow_url: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           failure_reason: ${{ toJSON(steps.failure-reason.outputs.reason) }}

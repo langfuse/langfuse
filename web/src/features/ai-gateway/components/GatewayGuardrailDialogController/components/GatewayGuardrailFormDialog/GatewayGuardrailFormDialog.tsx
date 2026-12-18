@@ -13,7 +13,7 @@ import {
   useForm,
   type Control,
 } from "react-hook-form";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 import {
   ControlledMultiSelectTagInput,
@@ -46,10 +46,8 @@ import type { GatewayBedrockRoleAuthState } from "@/src/features/ai-gateway/hook
 import { DecisionModelGuardrailFields } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailFields/DecisionModelGuardrailFields";
 import { DecisionModelGuardrailTestPanel } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailTestPanel/DecisionModelGuardrailTestPanel";
 import { GatewayGuardrailTestInput } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/GatewayGuardrailTestInput";
-import {
-  GatewayTargetsInput,
-  type GatewayTargetPicker,
-} from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
+import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
+import type { GatewayTargetPicker } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { toRegexPreviewConfig } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/toRegexPreviewConfig";
 import type { GatewayDecisionModelConnectionsState } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import {
@@ -108,6 +106,7 @@ import {
   type GatewayOpenAiModerationGuardrailConfig,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailScope } from "@langfuse/shared/src/db";
+import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { cn } from "@/src/utils/tailwind";
 
 function toActionOption(value: GatewayGuardrailUiAction) {
@@ -195,13 +194,10 @@ function createGuardrailFormSchema(
       action: z.enum(capabilities.actions),
       scope: z.enum(GATEWAY_GUARDRAIL_SCOPES),
       redactionLabel: z.string(),
-      targets: z
-        .array(z.custom<AsyncAutocompleteOption>())
-        .min(1, "Select who this guardrail applies to")
-        .max(
-          GATEWAY_GUARDRAIL_MAX_TARGETS,
-          `Select at most ${GATEWAY_GUARDRAIL_MAX_TARGETS} targets`,
-        ),
+      targets: createGatewayTargetsFormSchema({
+        emptyMessage: "Select who this guardrail applies to",
+        maxTargets: GATEWAY_GUARDRAIL_MAX_TARGETS,
+      }),
     })
     .superRefine((values, ctx) => {
       if (
@@ -986,18 +982,11 @@ export function GatewayGuardrailFormDialog({
               </CustomTooltip>
             ) : null}
 
-            <FormField control={form.control} name="targets" label="Applies to">
-              {({ id, inputDescribedById, error, value, onChange }) => (
-                <GatewayTargetsInput
-                  id={id}
-                  describedById={inputDescribedById}
-                  value={value}
-                  onChange={onChange}
-                  picker={targetPicker}
-                  error={Boolean(error)}
-                />
-              )}
-            </FormField>
+            <GatewayAppliesToField
+              control={form.control}
+              name="targets"
+              picker={targetPicker}
+            />
 
             {errorMessage !== null ? (
               <Banner

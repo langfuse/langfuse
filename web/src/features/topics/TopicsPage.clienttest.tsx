@@ -9,7 +9,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TopicsPage from "./TopicsPage";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useGlobalDateRangeStore } from "@/src/features/global-time-range/globalDateRangeStore";
-import { type TopicFacet } from "@langfuse/shared/topics";
+import {
+  DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
 import { type TopicRunCost } from "./topic-run-labels";
 import { type RouterOutputs } from "@/src/utils/api";
 
@@ -29,7 +32,7 @@ const state = vi.hoisted(() => ({
   hasStoredSummaries: true,
   resultsDataAvailable: true,
   mobileHeader: false,
-  resultFacets: [] as Array<{ facetId: string; name: string }>,
+  resultFacets: [] as Array<{ facetId: string; name: string; groups: [] }>,
   push: vi.fn(),
   replace: vi.fn(),
   openConfigure: vi.fn(),
@@ -430,7 +433,7 @@ it("shows Not found instead of the workspace when the Topics gate is closed", ()
 
 it("keeps the question picker reachable with the mobile header", () => {
   state.mobileHeader = true;
-  state.resultFacets = [{ facetId: "intent", name: "Intent" }];
+  state.resultFacets = [{ facetId: "intent", name: "Intent", groups: [] }];
   state.rules = [{ facetIds: ["intent"] }];
   renderTopicsPage();
   expect(screen.getByRole("combobox", { name: "Topics facet" })).toBeTruthy();
@@ -480,6 +483,7 @@ const facet = (id: string, versions: number[]): TopicFacet => ({
     prompt: "",
     createdAt: "2026-10-01T00:00:00Z",
   })),
+  outputConfig: DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
 });
 const execution = (status: string, summarizes: boolean) => ({
   id: `${summarizes ? "summarizing" : "grouping"}-${status}`,
@@ -570,7 +574,9 @@ it("keeps settled costs visible while fetching the final cost of a completed run
     .mockReturnValueOnce(finalCosts.promise);
   const view = renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "History" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Snapshot history" }),
+  );
   expect(await screen.findByText("~$0.12")).toBeVisible();
 
   state.executions = [settled, unpriced, { ...active, status: "completed" }];
@@ -617,16 +623,14 @@ it.each([
   },
 );
 
-it("shows Refresh map and Delete live map in the header menu while leaving creation to the map picker", async () => {
+it("leaves creating, refreshing and deleting maps out of the header menu while the map picker offers them", async () => {
   withSummaries();
   renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
   const items = await screen.findAllByRole("menuitem");
   expect(items.map((item) => item.textContent)).toEqual([
-    "History",
+    "Snapshot history",
     "Settings",
-    "Refresh mapTurn on Topics in Settings to refresh this map.",
-    "Delete live map",
   ]);
 });
 
@@ -677,7 +681,7 @@ it("offers creating maps in the menu while onboarding hides the map picker", asy
   expect(items.map((item) => item.textContent)).toEqual([
     "New live mapTurn on Topics in Settings to create live maps.",
     "New snapshotTurn on Topics in Settings to create snapshots.",
-    "History",
+    "Snapshot history",
     "Settings",
   ]);
 });
@@ -695,7 +699,7 @@ it("offers a new live map after the project's last map is deleted", async () => 
   expect(items.map((item) => item.textContent)).toEqual([
     "New live map",
     "New snapshot",
-    "History",
+    "Snapshot history",
     "Settings",
   ]);
 });
@@ -723,7 +727,7 @@ it.each([
         entry.textContent?.includes("You need permission to edit Topics."),
       ).toBe(!canWrite);
     }
-    // The preview card's actions menu at its top right carries Edit map, Refresh and Delete live map.
+    // The map's actions menu carries Edit map, Refresh and Delete live map.
     fireEvent.click(picker.getByRole("button", { name: "Actions for Rule" }));
     const refreshItem = await screen.findByRole("menuitem", {
       name: /^Refresh/,

@@ -7,10 +7,8 @@ import {
   type ScoreColumnDataType,
   type ScoreColumnSummary,
 } from "@/src/features/experiments/fns/summariseScoreColumn";
-import {
-  formatScoreColumnAggregate,
-  formatScoreValue,
-} from "@/src/features/experiments/fns/formatScoreColumnAggregate";
+import { formatScoreColumnAggregate } from "@/src/features/experiments/fns/formatScoreColumnAggregate";
+import { formatScoreValue } from "@/src/features/experiments/fns/formatScoreValue";
 
 const SummaryRow = ({ label, value }: { label: string; value: ReactNode }) => (
   <div className="flex items-baseline justify-between gap-4 text-xs">

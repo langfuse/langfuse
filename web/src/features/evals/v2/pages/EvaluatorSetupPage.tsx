@@ -13,7 +13,6 @@ import {
   type EvalTemplateType,
   type FilterState,
   type ObservationVariableMapping,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -47,7 +46,17 @@ import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallb
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
-import { api, reportNonTrpcError } from "@/src/utils/api";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
+import { EvaluatorRefreshErrorBanner } from "@/src/features/evals/components/EvaluatorRefreshErrorBanner";
+import type { EvaluatorRefreshError } from "@/src/features/evals/utils/evaluatorDetailLoadState";
+import {
+  formatReactivationError,
+  shouldReportReactivationError,
+} from "@/src/features/evals/utils/formatReactivationError";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
@@ -201,6 +210,11 @@ export function EvaluatorSetupPage(
         projectId: string;
         initialEvaluator: InitialEvaluator;
         initialTargetObject?: EvaluatorTargetObject;
+        refreshError?: {
+          error: EvaluatorRefreshError;
+          isRetrying: boolean;
+          onRetry: () => void;
+        } | null;
       },
 ) {
   const { projectId } = props;
@@ -209,6 +223,10 @@ export function EvaluatorSetupPage(
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   const initialEvaluator =
     props.mode === "edit" ? props.initialEvaluator : null;
   const initialDraft = props.mode === "create" ? props.initialDraft : null;
@@ -348,8 +366,37 @@ export function EvaluatorSetupPage(
   const hasRequestedName = useRef(false);
   const saveInFlightRef = useRef(false);
   const hasCreatedRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const savedConfirmationTimerRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
   const [saveInFlight, setSaveInFlight] = useState(false);
+  const [isRecentlySaved, setIsRecentlySaved] = useState(false);
+  const [reactivationError, setReactivationError] = useState<string | null>(
+    null,
+  );
   const [historyOpen, setHistoryOpen] = useState(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (savedConfirmationTimerRef.current) {
+        clearTimeout(savedConfirmationTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showSavedConfirmation = () => {
+    if (savedConfirmationTimerRef.current) {
+      clearTimeout(savedConfirmationTimerRef.current);
+    }
+    setIsRecentlySaved(true);
+    savedConfirmationTimerRef.current = setTimeout(() => {
+      savedConfirmationTimerRef.current = null;
+      setIsRecentlySaved(false);
+    }, 2_500);
+  };
   const [savedEvaluator, setSavedEvaluator] = useState<{
     id: string;
     name: string;
@@ -358,7 +405,9 @@ export function EvaluatorSetupPage(
     sampleFilter: FilterState;
     hasCompletedTestCall: boolean;
     testRunCostUsd: number | null;
-    targetObject: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+    targetObject:
+      | typeof EvalTargetObject.EVENT
+      | typeof EvalTargetObject.TRACE_TRANSCRIPT;
     rulesNeedingOverride: RuleNeedingOverride[];
   } | null>(null);
   const { timeRange, setTimeRange } = useTableDateRange(projectId);
@@ -415,12 +464,7 @@ export function EvaluatorSetupPage(
   });
   const reactivate = api.evalsV2.reactivate.useMutation({
     onSuccess: async () => {
-      showSuccessToast({
-        operation: "evaluator.reactivate",
-        title: "Evaluator reactivated",
-        description:
-          "The model test succeeded and the evaluator is active again.",
-      });
+      setReactivationError(null);
       if (initialEvaluator) {
         await utils.evalsV2.get.invalidate({
           projectId,
@@ -429,11 +473,10 @@ export function EvaluatorSetupPage(
       }
     },
     onError: (error) => {
-      showErrorToast(
-        "Reactivation failed",
-        error.message,
-        classifyTrpcToastError(error, "evaluator.reactivate"),
-      );
+      setReactivationError(formatReactivationError(error));
+      if (shouldReportReactivationError(error)) {
+        reportTrpcErrorWithoutToast(error, "evals");
+      }
     },
   });
   const deleteEvaluator = api.evalsV2.delete.useMutation({
@@ -593,6 +636,8 @@ export function EvaluatorSetupPage(
     if (saveInFlightRef.current || hasCreatedRef.current) return;
     saveInFlightRef.current = true;
     setSaveInFlight(true);
+    setIsRecentlySaved(false);
+    let showSavedOnComplete = false;
     try {
       let state = evaluatorSetupStore.getState();
       const metadata = await prepareEvaluatorMetadataForSave({
@@ -652,7 +697,8 @@ export function EvaluatorSetupPage(
       });
       if (!definition) return;
       const { name, description } = metadata;
-      const isTraceTranscript = state.targetObject === TopicsTargetObject;
+      const isTraceTranscript =
+        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
       const sampleFilter = isTraceTranscript
         ? state.traceSampleFilter
         : state.sampleFilter;
@@ -673,7 +719,7 @@ export function EvaluatorSetupPage(
           hasCompletedTestCall,
           testRunCostUsd: lastTestRunCostUsd,
           targetObject: isTraceTranscript
-            ? TopicsTargetObject
+            ? EvalTargetObject.TRACE_TRANSCRIPT
             : EvalTargetObject.EVENT,
           rulesNeedingOverride: overrideRules,
         });
@@ -696,12 +742,8 @@ export function EvaluatorSetupPage(
             ? getJudgePromptAnalyticsProperties(definition.promptMessages)
             : {}),
         });
-        showSuccessToast({
-          operation: "evaluator.save",
-          title: "Evaluator saved",
-          description: "Your evaluator changes are saved.",
-        });
         initialSnapshot.current = getCurrentSnapshot(state);
+        showSavedOnComplete = true;
         utils.evalsV2.get.setData(
           { projectId, evaluatorId: evaluator.id },
           (current) =>
@@ -738,14 +780,22 @@ export function EvaluatorSetupPage(
         const overrideRules = await findRulesNeedingOverride();
         // Evaluators opened on Trace messages already have trace rules.
         const switchedToTraceMessages =
-          isTraceTranscript && props.initialTargetObject !== TopicsTargetObject;
+          isTraceTranscript &&
+          props.initialTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
         const needsSavedDialog =
           overrideRules.length > 0 || switchedToTraceMessages;
         if (shouldOfferRuleAttachment(evaluator) && needsSavedDialog) {
           offerRuleAttachment(evaluator, overrideRules);
           return;
         }
-        await router.push(`/project/${projectId}/evals/${evaluator.id}`);
+        const canonicalPath = `/project/${projectId}/evals/${evaluator.id}`;
+        if (
+          router.pathname !== "/project/[projectId]/evals/[evaluatorId]" ||
+          router.query.evaluatorId !== evaluator.id
+        ) {
+          showSavedOnComplete = false;
+          await router.push(canonicalPath);
+        }
         return;
       }
 
@@ -811,6 +861,9 @@ export function EvaluatorSetupPage(
     } finally {
       saveInFlightRef.current = false;
       setSaveInFlight(false);
+      if (showSavedOnComplete && isMountedRef.current) {
+        showSavedConfirmation();
+      }
     }
   };
 
@@ -833,7 +886,8 @@ export function EvaluatorSetupPage(
     });
     const selectedObservation = state.selectedObservation;
     if (!definition || !selectedObservation?.traceId) return;
-    const isTraceTest = state.targetObject === TopicsTargetObject;
+    const isTraceTest =
+      state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
     capture("evaluators:test", {
       evaluatorType: state.type,
       targetObject: state.targetObject,
@@ -848,6 +902,16 @@ export function EvaluatorSetupPage(
       startTime: selectedObservation.startTime,
     });
   };
+
+  const reactivationDisabledReason = (() => {
+    if (!canReactivate) {
+      return "You don't have permission to reactivate this evaluator.";
+    }
+    if (initialEvaluator?.type === "CODE") {
+      return "Code evaluators can't be reactivated with a model test. Update and save the evaluator instead.";
+    }
+    return null;
+  })();
 
   const evaluatorEditor = (
     <DefaultModelChangeConfirmationDialog
@@ -880,7 +944,7 @@ export function EvaluatorSetupPage(
           onStepOpenChange={setStepOpen}
           nameAIAssistance={
             !nameAIAssistanceAvailable
-              ? { state: "unavailable" }
+              ? unavailableAIAssistance
               : suggestName.isPending
                 ? { state: "generating" }
                 : {
@@ -898,7 +962,7 @@ export function EvaluatorSetupPage(
           }
           descriptionAIAssistance={
             !nameAIAssistanceAvailable
-              ? { state: "unavailable" }
+              ? unavailableAIAssistance
               : suggestDescription.isPending
                 ? { state: "generating" }
                 : {
@@ -1071,6 +1135,15 @@ export function EvaluatorSetupPage(
                   setTimeRange={setTimeRange}
                 />
                 {traceEvalsAvailable ? <EvaluatorSetupFeedbackBanner /> : null}
+                {props.mode === "edit" && props.refreshError ? (
+                  <div className="mx-3 mt-3">
+                    <EvaluatorRefreshErrorBanner
+                      error={props.refreshError.error}
+                      isRetrying={props.refreshError.isRetrying}
+                      onRetry={props.refreshError.onRetry}
+                    />
+                  </div>
+                ) : null}
                 {initialEvaluator?.blockedAt && !draftResolvesEvaluatorBlock ? (
                   <div className="mx-3 mt-3">
                     <EvaluatorBlockedBanner
@@ -1080,7 +1153,10 @@ export function EvaluatorSetupPage(
                       blockMessage={initialEvaluator.blockMessage}
                       canReactivate={canReactivate}
                       reactivationPending={reactivate.isPending}
+                      reactivationDisabledReason={reactivationDisabledReason}
+                      reactivationError={reactivationError}
                       onReactivate={() => {
+                        setReactivationError(null);
                         capture("evaluators:reactivate", {
                           blockReason:
                             initialEvaluator.blockReason ??
@@ -1136,6 +1212,7 @@ export function EvaluatorSetupPage(
                         suggestName.isPending ||
                         suggestDescription.isPending
                       }
+                      isRecentlySaved={isRecentlySaved}
                       nameAIAssistanceAvailable={nameAIAssistanceAvailable}
                       codeValidation={
                         codeDraft.type === "CODE"

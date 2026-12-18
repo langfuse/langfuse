@@ -19,10 +19,12 @@ import { PostHogLogo } from "@/src/components/PostHogLogo";
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import { Card } from "@/src/components/ui/card";
 import { TransferProjectDialogController } from "@/src/features/projects/components/TransferProjectDialogController";
-import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
 import { useRouter } from "next/router";
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { ActionButton } from "@/src/components/ActionButton";
+import { isCloudPlan } from "@langfuse/shared";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { Webhook } from "@langfuse/icons";
 import { BatchExportsSettingsPage } from "@/src/features/batch-exports/components/BatchExportsSettingsPage";
 import { BatchActionsSettingsPage } from "@/src/features/batch-actions/components/BatchActionsSettingsPage";
@@ -65,10 +67,11 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
   const router = useRouter();
   const { project, organization } = useQueryProject();
   const showBillingSettings = useHasEntitlement("cloud-billing");
-  const showRetentionSettings = useHasEntitlement("data-retention");
-  const showProtectedLabelsSettings = useHasEntitlement(
-    "prompt-protected-labels",
-  );
+  // On Cloud, plan-gated settings are shown locked rather than hidden.
+  const isCloud = isCloudPlan(usePlan()) === true;
+  const showRetentionSettings = useHasEntitlement("data-retention") || isCloud;
+  const showProtectedLabelsSettings =
+    useHasEntitlement("prompt-protected-labels") || isCloud;
   const showProjectNotificationChannels = useHasProjectAccess({
     projectId: project?.id,
     scope: "automations:CUD",
@@ -559,19 +562,17 @@ const Integrations = (props: { projectId: string }) => {
             purposes.
           </p>
           <div className="flex items-center gap-2">
-            <ActionButton
+            <LockedActionButton
+              lock="blob-exports"
               variant="secondary"
               hasAccess={hasAccess}
               // An existing integration stays reachable after a downgrade so
               // its status is visible and it can be deleted.
-              hasEntitlement={
-                blobStorage.hasEntitlement ||
-                Boolean(blobStorage.query.data?.config)
-              }
+              isAlwaysOpen={Boolean(blobStorage.query.data?.config)}
               href={`/project/${props.projectId}/settings/integrations/blobstorage`}
             >
               Configure
-            </ActionButton>
+            </LockedActionButton>
             <Button asChild variant="ghost">
               <Link
                 href="https://langfuse.com/docs/query-traces#blob-storage"

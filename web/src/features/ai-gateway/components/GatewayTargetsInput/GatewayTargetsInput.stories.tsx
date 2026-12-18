@@ -3,7 +3,7 @@ import { KeyRound, User, Users } from "@langfuse/icons";
 
 import preview from "@/.storybook/preview";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { GatewayTargetsInput } from "./GatewayTargetsInput";
 
 const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
@@ -62,7 +62,7 @@ function StoryGatewayTargetsInput({
           isLoading: false,
           supportsGroups,
         }}
-        everyoneOption={{ label: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL }}
+        everyoneOption={{ label: GATEWAY_DEFAULT_EVERYONE_LABEL }}
         error={error}
       />
     </div>

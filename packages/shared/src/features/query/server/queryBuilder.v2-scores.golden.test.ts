@@ -24,15 +24,7 @@
 //
 // Legacy oddity pinned throughout: no `is_deleted` predicate anywhere, the
 // column is never written.
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { env } from "../../../env";
 import {
@@ -43,9 +35,8 @@ import {
 } from "../types";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "../../../server/repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse.
@@ -60,7 +51,12 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/clickhouse/queryOptions", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", async (importOriginal) => ({
+  SKIP_SCORES_DEDUP_REASON: (
+    await importOriginal<
+      typeof import("../../../server/clickhouse/queryOptions")
+    >()
+  ).SKIP_SCORES_DEDUP_REASON,
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
@@ -89,16 +85,6 @@ const BASE: QueryType = {
 async function golden(overrides: Partial<QueryType>, singleLevel = false) {
   await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel);
   return normalizeCapturedQueries(capturedQueries);
-}
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
 }
 
 // A trace-attributes dimension: joins `events_traces`, forcing two-level.
@@ -351,7 +337,7 @@ const TAG_FILTERS: ReadonlyArray<[string, Filter]> = [
   ],
 ];
 
-describeWithClickhouse("golden: executeQuery v2 scores", () => {
+describeGolden("golden: executeQuery v2 scores", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
 
@@ -362,7 +348,6 @@ describeWithClickhouse("golden: executeQuery v2 scores", () => {
   afterAll(() => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
   });
-  beforeEach(resetCaptures);
 
   describe("views", () => {
     // Alias, segment and FINAL per view: numeric and listable-count segment

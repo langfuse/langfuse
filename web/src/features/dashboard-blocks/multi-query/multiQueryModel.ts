@@ -9,6 +9,7 @@ import {
 import {
   getResultUnit,
   getViewDeclaration,
+  measureLabelOverride,
   resolveWidgetRenderVersion,
   validateQuery,
   type QueryType,
@@ -79,6 +80,8 @@ export const readableMultiQueryField = (field: string) => {
   const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
+export const readableMultiQueryMeasure = (measure: string) =>
+  measureLabelOverride(measure) ?? readableMultiQueryField(measure);
 export function multiQueryMetricLabel(
   metric: MultiQuerySource["metrics"][number],
 ) {
@@ -88,7 +91,7 @@ export function multiQueryMetricLabel(
   const aggregation = metric.aggregation.startsWith("p")
     ? metric.aggregation
     : readableMultiQueryField(metric.aggregation);
-  return `${aggregation} ${readableMultiQueryField(metric.measure).toLowerCase()}`;
+  return `${aggregation} ${readableMultiQueryMeasure(metric.measure).toLowerCase()}`;
 }
 
 export function createMultiQueryTab(): MultiQueryTab {

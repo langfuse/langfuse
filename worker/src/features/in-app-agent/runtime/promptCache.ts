@@ -1,25 +1,21 @@
 import { isRecord } from "@langfuse/shared/in-app-agent/server/toolErrors";
 
-import { isBedrockClaudeModelId } from "./bedrockCapabilities";
-
 type PromptCacheProvider =
-  | "bedrock"
   | "anthropic"
   | "openai-compatible"
   | "openai-responses";
 
 const ANTHROPIC_CLAUDE_MODEL_ID_PART = "claude";
 
-const BEDROCK_PROMPT_CACHE_POINT = { type: "default" as const };
 const ANTHROPIC_CACHE_CONTROL = { type: "ephemeral" as const };
 const OPENAI_PROMPT_CACHE_BREAKPOINT = { mode: "explicit" as const };
 
 /**
- * Prompt cache for Claude on Bedrock Converse, native Anthropic Messages,
- * and Claude behind an OpenAI-compatible gateway (Ramp Router, OpenRouter,
- * LiteLLM). Native Messages get `anthropic.cacheControl`. Compatible
- * Chat Completions get `openaiCompatible.cache_control` because that SDK
- * only forwards the `openaiCompatible` namespace. Responses get
+ * Prompt cache for Claude on Anthropic Messages (the Anthropic API and
+ * Bedrock InvokeModel) and Claude behind an OpenAI-compatible gateway (Ramp
+ * Router, OpenRouter, LiteLLM). Native Messages get `anthropic.cacheControl`.
+ * Compatible Chat Completions get `openaiCompatible.cache_control` because
+ * that SDK only forwards the `openaiCompatible` namespace. Responses get
  * `openai.promptCacheBreakpoint`, which the SDK emits as the
  * `prompt_cache_breakpoint` marker; a translating gateway maps it to
  * Anthropic `cache_control`.
@@ -28,8 +24,8 @@ const OPENAI_PROMPT_CACHE_BREAKPOINT = { mode: "explicit" as const };
  * cache-reads only if that prefix is byte-identical. Hits last 5 minutes
  * and refresh on read.
  *
- * Stamp only the matching provider field. Bedrock Converse ignores Anthropic
- * `cacheControl`; Anthropic Messages ignores Bedrock `cachePoint`.
+ * Stamp only the matching provider field: each SDK reads only its own
+ * namespace.
  *
  * Up to four checkpoints, each for a different prefix:
  *
@@ -60,7 +56,7 @@ export function applyPromptCacheToCall<T>({
 }: {
   provider: string;
   modelId: string;
-  /** Opaque model references (Bedrock inference profile ARNs) detect capabilities against this id instead. */
+  /** Opaque model references (Bedrock inference profile ARNs) detect Claude against this id instead. */
   capabilityModelId?: string;
   options: T;
 }): T {
@@ -176,15 +172,11 @@ function resolvePromptCacheProvider(
   modelId: string,
   capabilityModelId?: string,
 ): PromptCacheProvider | undefined {
-  if (
-    provider.includes("bedrock") &&
-    isBedrockClaudeModelId(modelId, capabilityModelId)
-  ) {
-    return "bedrock";
-  }
+  // Also Claude on Bedrock, which reports `bedrock.anthropic.messages`. The
+  // capability hint covers inference profile ARNs, whose id hides the model.
   if (
     provider.includes("anthropic") &&
-    modelId.includes(ANTHROPIC_CLAUDE_MODEL_ID_PART)
+    (capabilityModelId ?? modelId).includes(ANTHROPIC_CLAUDE_MODEL_ID_PART)
   ) {
     return "anthropic";
   }
@@ -269,9 +261,6 @@ function getMessageRole(message: unknown) {
 }
 
 function withPromptCache(message: unknown, cacheProvider: PromptCacheProvider) {
-  if (cacheProvider === "bedrock") {
-    return withBedrockCachePoint(message);
-  }
   if (cacheProvider === "openai-compatible") {
     return withOpenAICompatibleCacheControl(message);
   }
@@ -340,34 +329,6 @@ function withLastPartProviderOptions(
   return {
     ...message,
     content: nextContent,
-  };
-}
-
-function withBedrockCachePoint(message: unknown) {
-  if (!isRecord(message)) {
-    return message;
-  }
-
-  const providerOptions = isRecord(message.providerOptions)
-    ? message.providerOptions
-    : {};
-  const bedrock = isRecord(providerOptions.bedrock)
-    ? providerOptions.bedrock
-    : {};
-
-  if (isRecord(bedrock.cachePoint)) {
-    return message;
-  }
-
-  return {
-    ...message,
-    providerOptions: {
-      ...providerOptions,
-      bedrock: {
-        ...bedrock,
-        cachePoint: BEDROCK_PROMPT_CACHE_POINT,
-      },
-    },
   };
 }
 

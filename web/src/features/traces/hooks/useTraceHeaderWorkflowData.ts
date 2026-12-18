@@ -15,7 +15,7 @@ export function useTraceHeaderWorkflowData({
 }) {
   const session = api.sessions.byIdWithScoresFromEvents.useQuery(
     { projectId, sessionId: sessionId ?? "" },
-    { enabled: !!sessionId && isMember },
+    { enabled: !!sessionId && isMember, meta: { silentHttpCodes: [404] } },
   );
   const counts = api.comments.getCountByObjectId.useQuery(
     { projectId, objectId, objectType },

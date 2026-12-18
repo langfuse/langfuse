@@ -25,6 +25,9 @@
 /worker/src/features/traceDispatch/ @LysanderKie
 /packages/shared/src/server/eventsDispatch/ @LysanderKie
 
+# Database migrations
+/packages/shared/clickhouse/migrations/ @langfuse/maintainers
+
 # ---------------------------------------------------------------------------
 # Security-sensitive paths
 #

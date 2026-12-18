@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { type ComponentProps } from "react";
 import { type FilterState, type TimeFilter } from "@langfuse/shared";
 import { type views, type ViewVersion } from "@langfuse/shared/query";
 import { type z } from "zod";
@@ -80,7 +79,6 @@ type MetricsFilterFetcherProps = {
 
 type ConnectedMetricsFilterBuilderProps = MetricsFilterFetcherProps & {
   version: ViewVersion;
-  layout?: ComponentProps<typeof MetricsFilterBuilder>["layout"];
 };
 
 /** Connected filter builder for existing callers. */
@@ -91,7 +89,6 @@ export function ConnectedMetricsFilterBuilder({
   dateRange,
   filters,
   onChange,
-  layout,
 }: ConnectedMetricsFilterBuilderProps) {
   const data = useMetricsFilterBuilderData({
     version,
@@ -105,7 +102,7 @@ export function ConnectedMetricsFilterBuilder({
       view={view}
       filters={filters}
       onChange={onChange}
-      layout={layout}
+      layout="indented"
       {...data}
     />
   );

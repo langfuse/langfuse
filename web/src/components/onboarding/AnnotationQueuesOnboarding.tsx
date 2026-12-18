@@ -9,17 +9,17 @@ import {
   GitMerge,
   PlusIcon,
 } from "@langfuse/icons";
-import { type ComponentProps } from "react";
-import { ActionButton } from "@/src/components/ActionButton";
+import { LockedActionButton } from "@/src/features/plan-locks/components/LockedActionButton/LockedActionButton";
 import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 
 export function AnnotationQueuesOnboarding({
   disabled,
-  usageLimit,
+  queueCount,
   onClick,
 }: {
   disabled: { reason: string } | undefined;
-  usageLimit: ComponentProps<typeof ActionButton>["usageLimit"];
+  /** The project's queues, against its plan's limit; undefined while loading. */
+  queueCount: number | undefined;
   onClick: () => void;
 }) {
   const getValuePropositions = (
@@ -67,16 +67,17 @@ export function AnnotationQueuesOnboarding({
           primaryAction={{
             label: "Create Annotation Queue",
             component: (
-              <ActionButton
+              <LockedActionButton
+                lock="annotation-queues"
                 variant="default"
                 hasAccess={!disabled}
-                usageLimit={usageLimit}
+                used={queueCount}
                 onClick={onClick}
                 icon={<PlusIcon size="base" aria-hidden="true" />}
                 size="lg"
               >
                 <span className="ml-1 text-sm font-normal">New queue</span>
-              </ActionButton>
+              </LockedActionButton>
             ),
           }}
           secondaryAction={{

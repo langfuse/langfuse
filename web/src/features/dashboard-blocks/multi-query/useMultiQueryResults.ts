@@ -49,7 +49,11 @@ function useQuerySlot(
                 source.query,
                 scoreFilters,
               ),
-              { trpc: { context: { skipBatch: true } }, staleTime: 0 },
+              {
+                trpc: { context: { skipBatch: true } },
+                staleTime: 0,
+                meta: { silentAllErrors: true },
+              },
             );
             return homeScoreRows(source.query, rows);
           },
@@ -60,6 +64,7 @@ function useQuerySlot(
       projectId: context.projectId,
       version,
       query: source?.query ?? unusedQuery,
+      planHistory: true,
     },
     {
       queryId: context.slotId,
@@ -71,7 +76,11 @@ function useQuerySlot(
             fetch: async (query) => {
               const rows = await utils.dashboard.chart.fetch(
                 homeCategoryInput(context.projectId, query, category),
-                { trpc: { context: { skipBatch: true } }, staleTime: 0 },
+                {
+                  trpc: { context: { skipBatch: true } },
+                  staleTime: 0,
+                  meta: { silentAllErrors: true },
+                },
               );
               return rows.map((row) => ({
                 time_dimension: new Date(
@@ -84,7 +93,7 @@ function useQuerySlot(
           }
         : fetchScore,
       trpc: { context: { skipBatch: true } },
-      meta: { silentHttpCodes: [400, 412, 422] },
+      meta: { silentAllErrors: true },
       retry: false,
       useSSE: shouldUseWidgetSSE({
         isV4Enabled: context.readPath === "v4",

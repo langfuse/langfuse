@@ -121,7 +121,7 @@ describe("explainSegment", () => {
     );
     expect(explain("totalCost:>0.5")).toBe("Total cost is above $0.5.");
     // The label already says "per second" — don't spell the unit out twice.
-    expect(explain("tps:>=50")).toBe("Tokens per second is 50 or more.");
+    expect(explain("tps:>=50")).toBe("Output tokens per second is 50 or more.");
     expect(explain("refund policy")).toBe(
       'Full-text search for "refund policy" — matches ids, names, input & output.',
     );

@@ -7,6 +7,7 @@ import {
 import {
   assertRuleAssignmentsReplaceableViaMcp,
   createMcpRuleService,
+  getRuleChangeableViaMcp,
   toMcpEvaluationRule,
   toStoredAssignments,
 } from "../rule-service";
@@ -27,12 +28,13 @@ export const [updateEvaluationRuleTool, handleUpdateEvaluationRule] =
         fn: async () => {
           const { evaluationRuleId, evaluatorAssignments, ...patch } = input;
           const service = createMcpRuleService(context);
+          const current = await getRuleChangeableViaMcp(
+            service,
+            context.projectId,
+            evaluationRuleId,
+          );
           if (evaluatorAssignments !== undefined) {
-            await assertRuleAssignmentsReplaceableViaMcp(
-              service,
-              context.projectId,
-              evaluationRuleId,
-            );
+            assertRuleAssignmentsReplaceableViaMcp(current);
           }
           const rule = await service.update({
             projectId: context.projectId,

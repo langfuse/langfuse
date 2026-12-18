@@ -2,6 +2,7 @@ import { useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
 import { GroupMemberList } from "@/src/features/groups/components/GroupMemberList";
 import {
@@ -42,7 +43,7 @@ export function GroupMembersSection({
       ) : (
         <p className="text-muted-foreground">This group has no members.</p>
       )}
-      {error && <p className="text-destructive">{error}</p>}
+      <FormError message={error} announce />
     </section>
   );
 }

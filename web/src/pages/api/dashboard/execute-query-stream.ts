@@ -7,10 +7,12 @@ import {
   ClickHouseResourceError,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
+  agentScopeConditions,
   logger,
 } from "@langfuse/shared/src/server";
 
 import { getServerAuthSession } from "@/src/server/auth";
+import { clampQueryToDataAccess } from "@/src/features/dashboard/server/clampQueryToDataAccess";
 import {
   prepareExecuteQuery,
   toClickhouseQueryOpts,
@@ -82,7 +84,7 @@ export default async function handler(
     return;
   }
 
-  const { projectId, query, version, agentScope } = parsed.data;
+  const { projectId, query, version, agentScope, planHistory } = parsed.data;
 
   // Verify user is a member of this project (mirrors enforceUserIsAuthedAndProjectMember)
   const sessionProject = session.user.organizations
@@ -135,8 +137,10 @@ export default async function handler(
   try {
     const prepared = await prepareExecuteQuery({
       projectId,
-      agentScope,
-      query,
+      extraEventsConditions: agentScopeConditions(agentScope),
+      query: planHistory
+        ? clampQueryToDataAccess(query, sessionProject.organization.plan)
+        : query,
       version,
       enableSingleLevelOptimization: version === "v2",
     });

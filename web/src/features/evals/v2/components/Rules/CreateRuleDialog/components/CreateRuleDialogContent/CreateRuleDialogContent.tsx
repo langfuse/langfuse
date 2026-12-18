@@ -1,9 +1,8 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
   EvalTargetObject,
-  TopicsTargetObject,
   type FilterState,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import { useRef, useState } from "react";
 import { useStore } from "zustand";
@@ -23,7 +22,6 @@ import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetup
 import type {
   RuleDraft,
   RuleEvaluatorOption,
-  RuleTargetObject,
 } from "@/src/features/evals/v2/types/rules";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
@@ -49,7 +47,6 @@ export function CreateRuleDialogContent({
   targetObject,
   lockScope,
   evaluatorSearch,
-  successNotification,
   onCreated,
   onEvaluatorSearchChange,
 }: {
@@ -60,13 +57,12 @@ export function CreateRuleDialogContent({
   initialEvaluator: RuleEvaluatorOption | undefined;
   initialDraft: RuleDraft | undefined;
   initialFilter: FilterState | undefined;
-  initialTargetObject?: RuleTargetObject;
+  initialTargetObject?: EvalTargetObject;
   targetObject?:
-    | Extract<EvalTargetObject, "event" | "experiment">
-    | typeof TopicsTargetObject;
+    | ObservationEvalTargetObject
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   lockScope?: boolean;
   evaluatorSearch: string;
-  successNotification: "toast" | "none";
   onCreated?: () => void;
   onEvaluatorSearchChange: (search: string) => void;
 }) {
@@ -76,19 +72,26 @@ export function CreateRuleDialogContent({
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const observationTargetObject =
-    targetObject === TopicsTargetObject ? undefined : targetObject;
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? undefined
+      : targetObject;
   const [ruleSetupStore] = useState(() => {
     const ruleTargetObject =
       traceEvalsAvailable &&
-      (initialTargetObject === TopicsTargetObject ||
-        targetObject === TopicsTargetObject)
-        ? TopicsTargetObject
+      (initialTargetObject === EvalTargetObject.TRACE_TRANSCRIPT ||
+        targetObject === EvalTargetObject.TRACE_TRANSCRIPT)
+        ? EvalTargetObject.TRACE_TRANSCRIPT
         : (observationTargetObject ?? EvalTargetObject.EVENT);
-    const defaultFilterFor = (target: RuleTargetObject): FilterState =>
+    const defaultFilterFor = (target: EvalTargetObject): FilterState =>
       resolveInitialRuleFilters(
-        target === TopicsTargetObject && ruleTargetObject !== TopicsTargetObject
+        target === EvalTargetObject.TRACE_TRANSCRIPT &&
+          ruleTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT
           ? undefined
           : initialFilter,
         target,
@@ -123,7 +126,8 @@ export function CreateRuleDialogContent({
     ruleSetupStore,
     (state) => state.targetObject,
   );
-  const isTraceTranscript = currentTargetObject === TopicsTargetObject;
+  const isTraceTranscript =
+    currentTargetObject === EvalTargetObject.TRACE_TRANSCRIPT;
   useTargetMismatchCapture({
     store: ruleSetupStore,
     surface: "create_rule",
@@ -143,8 +147,8 @@ export function CreateRuleDialogContent({
       filter: state.filter,
       sampling: state.sampling,
       targetObject:
-        state.targetObject === TopicsTargetObject
-          ? TopicsTargetObject
+        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+          ? EvalTargetObject.TRACE_TRANSCRIPT
           : EvalTargetObject.EVENT,
     });
     const name = suggested?.trim() || null;
@@ -161,31 +165,32 @@ export function CreateRuleDialogContent({
 
   const create = async () => {
     const draft = ruleSetupStore.getState();
-    const rule =
-      draft.targetObject === TopicsTargetObject
-        ? await createTraceTranscriptRule.mutateAsync({
-            projectId,
-            name: draft.name.trim(),
-            targetObject: TopicsTargetObject,
-            filter: draft.filter,
-            sampling: draft.sampling,
-            enabled: true,
-            evaluatorAssignments: traceTranscriptAssignments(draft.assignments),
-          })
-        : await createRule.mutateAsync({
-            projectId,
-            name: draft.name.trim(),
-            filter: draft.filter,
-            sampling: draft.sampling,
-            enabled: true,
-            ...(observationTargetObject
-              ? { targetObject: observationTargetObject }
-              : {}),
-            evaluatorAssignments: draft.assignments.map((assignment) => ({
-              evaluatorId: assignment.evaluatorId,
-              variableMapping: assignment.variableMapping,
-            })),
-          });
+    if (draft.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
+      await createTraceTranscriptRule.mutateAsync({
+        projectId,
+        name: draft.name.trim(),
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+        filter: draft.filter,
+        sampling: draft.sampling,
+        enabled: true,
+        evaluatorAssignments: traceTranscriptAssignments(draft.assignments),
+      });
+    } else {
+      await createRule.mutateAsync({
+        projectId,
+        name: draft.name.trim(),
+        filter: draft.filter,
+        sampling: draft.sampling,
+        enabled: true,
+        ...(observationTargetObject
+          ? { targetObject: observationTargetObject }
+          : {}),
+        evaluatorAssignments: draft.assignments.map((assignment) => ({
+          evaluatorId: assignment.evaluatorId,
+          variableMapping: assignment.variableMapping,
+        })),
+      });
+    }
     capture("evaluation_rules:create", {
       assignmentCount: draft.assignments.length,
       ...getFilterAnalyticsProperties(draft.filter),
@@ -197,13 +202,6 @@ export function CreateRuleDialogContent({
       ],
     });
     onCreated?.();
-    if (successNotification === "toast") {
-      showSuccessToast({
-        operation: "evaluation_rule.create",
-        title: "Rule created",
-        description: `${rule.name} is active.`,
-      });
-    }
     await Promise.all([
       utils.evalsV2.rules.list.invalidate({ projectId }),
       utils.evalsV2.rules.filterOptions.invalidate({ projectId }),
@@ -260,7 +258,7 @@ export function CreateRuleDialogContent({
               onEvaluatorSearchChange={onEvaluatorSearchChange}
               nameAIAssistance={
                 !nameAIAssistanceAvailable
-                  ? { state: "unavailable" }
+                  ? unavailableAIAssistance
                   : suggestName.isPending
                     ? { state: "generating" }
                     : {

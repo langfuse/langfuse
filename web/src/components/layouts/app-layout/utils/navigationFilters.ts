@@ -11,6 +11,7 @@ import type { Session } from "next-auth";
 import { isInternalFeaturePreviewFlag } from "@/src/features/feature-flags/available-flags";
 import { getContextualFeatureFlags } from "@/src/features/feature-flags/utils";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { visibleGatewayPages } from "@/src/features/ai-gateway/fns/visibleGatewayPages";
 /** Organization type from user session (can be null when not in project/org context) */
 type Organization =
@@ -94,7 +95,8 @@ const filters = {
     if (route.featureFlag === undefined) return route;
 
     if (isInternalFeaturePreviewFlag(route.featureFlag)) {
-      return ctx.session?.user?.featureFlags?.[route.featureFlag] === true
+      return ctx.internalFeaturesEnabled &&
+        ctx.session?.user?.featureFlags?.[route.featureFlag] === true
         ? route
         : null;
     }
@@ -158,17 +160,20 @@ const filters = {
   },
 
   /**
-   * Filter routes based on organization-level RBAC scope
+   * Filter routes based on organization-level RBAC scope; on project pages,
+   * the scope is checked in the project's organization
    */
   organizationRbac: (
     route: Route,
     ctx: NavigationFilterContext,
+    organization: Organization,
   ): Route | null => {
-    if (!route.organizationRbacScope || !ctx.routerOrganizationId) return route;
+    const organizationId = ctx.routerOrganizationId ?? organization?.id;
+    if (!route.organizationRbacScope || !organizationId) return route;
 
     const hasScope = hasOrganizationAccess({
       session: ctx.session,
-      organizationId: ctx.routerOrganizationId,
+      organizationId,
       scope: route.organizationRbacScope,
     });
 
@@ -194,6 +199,7 @@ const filters = {
       organization: organization ?? undefined,
       projectId: ctx.routerProjectId,
       canViewTopics: canViewTopics(ctx.session, ctx.routerProjectId),
+      canViewAgents: canViewAgents(ctx.session, ctx.routerProjectId),
       visibleGatewayPages: gatewayPages,
       isLangfuseCloud: ctx.isLangfuseCloud,
       hasActiveCloudIncident: ctx.hasActiveCloudIncident,
@@ -226,7 +232,7 @@ function applyFiltersToRoute(
     filters.featureFlags,
     filters.entitlements,
     filters.projectRbac,
-    filters.organizationRbac,
+    (r: Route) => filters.organizationRbac(r, ctx, organization),
     (r: Route) => filters.customShow(r, ctx, organization),
   ];
 

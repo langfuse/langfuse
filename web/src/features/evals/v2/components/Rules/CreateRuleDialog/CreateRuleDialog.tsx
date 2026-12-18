@@ -1,7 +1,7 @@
 import {
   type EvalTargetObject,
   type FilterState,
-  type TopicsTargetObject,
+  type ObservationEvalTargetObject,
 } from "@langfuse/shared";
 import { useState } from "react";
 import { useDebounce } from "@/src/hooks/useDebounce";
@@ -24,7 +24,6 @@ export function CreateRuleDialog({
   initialFilter,
   targetObject,
   lockScope,
-  successNotification,
   onCreated,
 }: {
   projectId: string;
@@ -34,10 +33,9 @@ export function CreateRuleDialog({
   initialRule?: RuleTableRow;
   initialFilter?: FilterState;
   targetObject?:
-    | Extract<EvalTargetObject, "event" | "experiment">
-    | typeof TopicsTargetObject;
+    | ObservationEvalTargetObject
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   lockScope?: boolean;
-  successNotification: "toast" | "none";
   onCreated?: () => void;
 }) {
   const [evaluatorSearch, setEvaluatorSearch] = useState("");
@@ -117,7 +115,6 @@ export function CreateRuleDialog({
       targetObject={targetObject}
       lockScope={lockScope}
       evaluatorSearch={evaluatorSearch}
-      successNotification={successNotification}
       onCreated={onCreated}
       onEvaluatorSearchChange={(value) => {
         setEvaluatorSearch(value);

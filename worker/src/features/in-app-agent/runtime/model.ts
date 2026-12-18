@@ -1,4 +1,5 @@
 import { createAmazonBedrock } from "ai-sdk-amazon-bedrock-v4";
+import { createBedrockAnthropic } from "ai-sdk-amazon-bedrock-v4/anthropic";
 import { createAnthropic } from "ai-sdk-anthropic-v4";
 import { createVertex } from "ai-sdk-google-vertex-v4";
 import { createVertexAnthropic } from "ai-sdk-google-vertex-v4/anthropic";
@@ -60,25 +61,34 @@ export async function createInAppAgentLanguageModel(params: {
       )) as InAppAgentLanguageModel;
     }
     case "bedrock": {
-      const bedrock = createAmazonBedrock({
+      const settings = {
         ...(params.config.region ? { region: params.config.region } : {}),
         ...createDefaultBedrockProviderAuth(
           params.awsProfile ? { profile: params.awsProfile } : undefined,
         ),
-      });
+      };
 
-      // modelFamily marks models whose id does not reveal an Anthropic model,
-      // such as application inference profile ARNs, so the AI SDK uses
-      // Anthropic request features for them. The capability hint supplies
-      // what the ARN hides; non-Claude ARNs without a hint stay unnamed.
-      return isBedrockClaudeModelId(
-        params.config.modelId,
-        params.config.capabilityModelId,
-      )
-        ? bedrock(params.config.modelId as Parameters<typeof bedrock>[0], {
-            modelFamily: "anthropic",
-          })
-        : bedrock(params.config.modelId as Parameters<typeof bedrock>[0]);
+      // Claude goes through InvokeModel with the Anthropic Messages format,
+      // which supports native tool search; Converse does not. Inference
+      // profile ARNs are opaque, so the capability hint names the model the
+      // ARN serves; unhinted ARNs stay on Converse without Anthropic
+      // features.
+      if (
+        isBedrockClaudeModelId(
+          params.config.modelId,
+          params.config.capabilityModelId,
+        )
+      ) {
+        return withConfiguredResponseModelId(
+          createBedrockAnthropic(settings)(
+            params.config.modelId,
+          ) as InAppAgentLanguageModel,
+        );
+      }
+
+      const bedrock = createAmazonBedrock(settings);
+
+      return bedrock(params.config.modelId as Parameters<typeof bedrock>[0]);
     }
     default: {
       const _exhaustive: never = params.config;
@@ -117,6 +127,52 @@ async function createVertexInAppAgentLanguageModel(config: {
   const vertex = createVertex({ project, location });
 
   return vertex(config.modelId as Parameters<typeof vertex>[0]);
+}
+
+// Claude on Bedrock InvokeModel reports the Anthropic model name (for example
+// `claude-opus-5-5`) as the response model. Generations are traced with the
+// response model, and Bedrock prices match the configured Bedrock model id
+// (for example `eu.anthropic.claude-opus-5-5`), so report that id instead.
+function withConfiguredResponseModelId(
+  model: InAppAgentLanguageModel,
+): InAppAgentLanguageModel {
+  // Copy provider/supportedUrls explicitly: they are prototype getters, and
+  // object spread only copies own enumerable properties.
+  return {
+    ...model,
+    specificationVersion: model.specificationVersion,
+    provider: model.provider,
+    modelId: model.modelId,
+    supportedUrls: model.supportedUrls,
+    doGenerate: async (options) => {
+      const result = await model.doGenerate(options);
+
+      return result.response
+        ? {
+            ...result,
+            response: { ...result.response, modelId: model.modelId },
+          }
+        : result;
+    },
+    doStream: async (options) => {
+      const result = await model.doStream(options);
+
+      return {
+        ...result,
+        stream: result.stream.pipeThrough(
+          new TransformStream({
+            transform(part, controller) {
+              controller.enqueue(
+                part.type === "response-metadata"
+                  ? { ...part, modelId: model.modelId }
+                  : part,
+              );
+            },
+          }),
+        ),
+      };
+    },
+  };
 }
 
 function createOpenAIInAppAgentLanguageModel(config: {
@@ -162,6 +218,10 @@ function createOpenAIInAppAgentLanguageModel(config: {
 // work without maintaining a model list. Older models that only support
 // thinking.type.enabled (e.g. haiku 4.5) reject adaptive with a 400 — the
 // in-app agent must run on a model generation that supports it.
+//
+// Claude on Bedrock runs the Anthropic Messages model, which reads the
+// canonical "anthropic" provider options. Adaptive thinking only engages with
+// an effort level; the provider maps it onto the wire `output_config.effort`.
 /** @internal */
 export function getBedrockReasoningProviderOptions(
   modelId: string,
@@ -172,18 +232,44 @@ export function getBedrockReasoningProviderOptions(
   }
 
   return {
-    bedrock: {
-      // Passed as raw request fields instead of reasoningConfig because
-      // @ai-sdk/amazon-bedrock overwrites additionalModelRequestFields
-      // .thinking when reasoningConfig is set, and these models default
-      // display to "omitted" (empty thinking text) — without "summarized"
-      // the reasoning UI would render blank blocks.
-      additionalModelRequestFields: {
-        thinking: { type: "adaptive" as const, display: "summarized" },
-        output_config: { effort: "medium" as const },
+    anthropic: {
+      thinking: {
+        type: "adaptive" as const,
+        display: "summarized" as const,
       },
+      effort: "medium" as const,
     },
   };
+}
+
+/**
+ * Anthropic's server-side tool search for Claude on Bedrock and the Anthropic
+ * API. Tools marked `providerOptions.anthropic.deferLoading` stay out of the
+ * context until this tool returns them. Returns the tool with the name the
+ * agent registers it under; other providers get no search tool.
+ */
+export function getInAppAgentToolSearchTool(config: InAppAgentModelConfig) {
+  if (
+    config.provider === "bedrock" &&
+    isBedrockClaudeModelId(config.modelId, config.capabilityModelId)
+  ) {
+    return {
+      name: "toolSearch",
+      tool: createBedrockAnthropic().tools.toolSearchBm25_20251119(),
+    };
+  }
+
+  if (
+    config.provider === "anthropic" &&
+    config.modelId.includes(ANTHROPIC_CLAUDE_MODEL_ID_PART)
+  ) {
+    return {
+      name: "toolSearch",
+      tool: createAnthropic().tools.toolSearchBm25_20251119(),
+    };
+  }
+
+  return undefined;
 }
 
 export function getInAppAgentReasoningProviderOptions(

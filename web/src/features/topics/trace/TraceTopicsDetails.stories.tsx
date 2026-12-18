@@ -1,23 +1,31 @@
 import { expect, userEvent, within } from "storybook/test";
 import preview from "@/.storybook/preview";
 import { ObservabilityEntityDetailHeader } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
-import { traceTopicRows } from "./trace-topic-rows";
+import { labeledTopicName, traceTopicRows } from "./trace-topic-rows";
 
 type Result = Parameters<typeof traceTopicRows>[0][number];
 
 const intent = "Investigate webhook delivery failures caused by a TLS error.";
 const sentiment =
   "Neutral: user reported a webhook delivery failure without emotional cues.";
+// Sentiment's default colors.
+const SENTIMENT_COLORS: Record<string, Result["labelColor"]> = {
+  Negative: "pink",
+  Neutral: "blue",
+};
 const result = (
   facet: "intent" | "sentiment",
   ruleName: string,
   topic: { name: string; index: number } | { outcome: string },
+  label: string | null = null,
 ): Result => ({
   facetId: facet,
   name: facet === "intent" ? "Intent" : "Sentiment",
   runId: `${facet}-${ruleName}`,
   ruleName,
   summary: facet === "intent" ? intent : sentiment,
+  label,
+  labelColor: (label && SENTIMENT_COLORS[label]) || null,
   outcome: "name" in topic ? "assigned" : topic.outcome,
   topicId: "name" in topic ? topic.name : null,
   topicName: "name" in topic ? topic.name : null,
@@ -34,7 +42,7 @@ function header(results: Result[]) {
         id: "topics",
         type: "details" as const,
         text: assigned[0]?.topicName
-          ? `${assigned[0].topicName}${assigned.length > 1 ? ` +${assigned.length - 1}` : ""}`
+          ? `${labeledTopicName(assigned[0])}${assigned.length > 1 ? ` +${assigned.length - 1}` : ""}`
           : "Topics",
         title: "Topics",
         href: "#",
@@ -66,8 +74,34 @@ export const OneTopicPerQuestion = meta.story({
     );
     const card = within(document.body);
     await expect(await card.findByText(intent)).toBeInTheDocument();
-    await expect(card.getByText("outlier")).toBeInTheDocument();
+    await expect(card.getByText("Unassigned")).toBeInTheDocument();
     await expect(card.queryByText("All traces")).toBeNull();
+  },
+});
+
+/** A labelled facet shows its label before the topic, and alone when no topic took the trace. */
+export const LabelledFacets = meta.story({
+  name: "(Test) A labelled facet shows its label with or without a topic",
+  args: header([
+    result(
+      "sentiment",
+      "All traces",
+      { name: "Repeated webhook retries", index: 0 },
+      "Negative",
+    ),
+    result("intent", "All traces", { outcome: "outlier" }, "Billing"),
+  ]),
+  play: async ({ canvas }) => {
+    await userEvent.hover(
+      canvas.getAllByText("Negative: Repeated webhook retries")[0],
+    );
+    const card = within(document.body);
+    // The header badge and the card row both carry the label.
+    await expect(
+      await card.findAllByText("Negative: Repeated webhook retries"),
+    ).toHaveLength(2);
+    await expect(await card.findByText("Billing")).toBeInTheDocument();
+    await expect(card.queryByText("outlier")).toBeNull();
   },
 });
 
@@ -180,7 +214,8 @@ export const TwoTopicsInOneQuestion = meta.story({
     await expect(await card.findByText("Retry Exhaustion")).toBeInTheDocument();
     await expect(card.getByText("Billing agent")).toBeInTheDocument();
     await expect(card.queryByText("awaiting map")).toBeNull();
+    await expect(card.queryByText("Awaiting update")).toBeNull();
     await expect(card.getAllByText(intent)).toHaveLength(1);
-    await expect(card.getByText("outlier")).toBeInTheDocument();
+    await expect(card.getByText("Unassigned")).toBeInTheDocument();
   },
 });

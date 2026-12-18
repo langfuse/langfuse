@@ -265,9 +265,14 @@ it("gives every text size the bold weight for its size", () => {
       ([, name, weight]) => [name, Number(weight)],
     ),
   );
+  const boldWeightFor = (px: number) => {
+    if (px <= 14) return 500;
+    if (px < 24) return 480;
+    return 460;
+  };
   expect(boldWeights).toEqual(
     Object.fromEntries(
-      [...sizes].map(([name, px]) => [name, px <= 14 ? 500 : 480]),
+      [...sizes].map(([name, px]) => [name, boldWeightFor(px)]),
     ),
   );
 });
