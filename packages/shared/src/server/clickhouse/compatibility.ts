@@ -128,9 +128,29 @@ const SERVER_SETTINGS_TO_DETECT = CLICKHOUSE_COMPATIBILITY_RULES.filter(
   (rule) => rule.requiresServerSetting,
 ).map((rule) => rule.setting);
 
-let detectedClickHouseVersion: string | null = null;
-let detectedServerSettings: ReadonlySet<string> | null = null;
-let initializationPromise: Promise<void> | null = null;
+type ClickHouseCompatibilityState = {
+  version: string | null;
+  serverSettings: ReadonlySet<string> | null;
+  initialization: Promise<void> | null;
+};
+
+declare global {
+  var clickhouseCompatibilityState: ClickHouseCompatibilityState | undefined;
+}
+
+// One state per process, not per copy of this module: the web server bundles
+// its startup hook and its route handlers separately, and the settings
+// resolved at startup must be the ones the route handlers send.
+const getCompatibilityState = (): ClickHouseCompatibilityState => {
+  if (!globalThis.clickhouseCompatibilityState) {
+    globalThis.clickhouseCompatibilityState = {
+      version: null,
+      serverSettings: null,
+      initialization: null,
+    };
+  }
+  return globalThis.clickhouseCompatibilityState;
+};
 
 /** @internal */
 export const parseClickHouseVersion = (
@@ -234,7 +254,7 @@ export const resolveClickHouseJsonBadUnicodeEscapeMode = ({
 
 export const getClickHouseJsonBadUnicodeEscapeMode = () =>
   resolveClickHouseJsonBadUnicodeEscapeMode({
-    version: detectedClickHouseVersion,
+    version: getCompatibilityState().version,
     configuredMode: env.LANGFUSE_JSON_BAD_UNICODE_ESCAPE,
   });
 
@@ -286,23 +306,23 @@ export const resolveClickHouseCompatibility = ({
   return { settings, appliedRules, parsedVersion, flags };
 };
 
-export const getClickHouseCompatibilitySettings = (): ClickHouseSettings =>
-  resolveClickHouseCompatibility({
-    version: detectedClickHouseVersion,
-    serverSettings: detectedServerSettings,
-  }).settings;
+export const getClickHouseCompatibilitySettings = (): ClickHouseSettings => {
+  const { version, serverSettings } = getCompatibilityState();
+  return resolveClickHouseCompatibility({ version, serverSettings }).settings;
+};
 
 /**
  * ClickHouse server version detected at startup, or null when detection
  * failed or has not run.
  */
 export const getDetectedClickHouseVersion = (): string | null =>
-  detectedClickHouseVersion;
+  getCompatibilityState().version;
 
 export const initializeClickhouseCompatibility = async (): Promise<void> => {
-  if (initializationPromise) return initializationPromise;
+  const state = getCompatibilityState();
+  if (state.initialization) return state.initialization;
 
-  initializationPromise = (async () => {
+  state.initialization = (async () => {
     try {
       const clickHouseVersion = await fetchClickHouseVersion();
       const serverSettings = await fetchSettingsKnownByAllServers();
@@ -325,8 +345,8 @@ export const initializeClickhouseCompatibility = async (): Promise<void> => {
         );
       }
 
-      detectedClickHouseVersion = clickHouseVersion;
-      detectedServerSettings = serverSettings;
+      state.version = clickHouseVersion;
+      state.serverSettings = serverSettings;
 
       if (resolved.appliedRules.length > 0) {
         logger.info("Applying ClickHouse compatibility settings", {
@@ -353,7 +373,7 @@ export const initializeClickhouseCompatibility = async (): Promise<void> => {
     }
   })();
 
-  return initializationPromise;
+  return state.initialization;
 };
 
 const fetchClickHouseVersion = async (): Promise<string> => {
@@ -449,7 +469,9 @@ export const setClickHouseCompatibilityVersionForTests = (
   version: string | null,
   serverSettings: ReadonlySet<string> | null = null,
 ): void => {
-  detectedClickHouseVersion = version;
-  detectedServerSettings = serverSettings;
-  initializationPromise = null;
+  globalThis.clickhouseCompatibilityState = {
+    version,
+    serverSettings,
+    initialization: null,
+  };
 };
