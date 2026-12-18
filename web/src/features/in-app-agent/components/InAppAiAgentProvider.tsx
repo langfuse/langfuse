@@ -112,7 +112,13 @@ export type InAppAgentEntryPoint =
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor"
-  | "home_composer";
+  | "home_composer"
+  | "report_cta";
+
+export type InAppAgentComposerDraft = {
+  id: number;
+  text: string;
+};
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -136,6 +142,8 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
+  prefillAssistant: () => false,
+  composerDraft: null,
   isAiFeaturesOff: false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
@@ -203,6 +211,9 @@ type InAppAiAgentContextType = {
   setOpen: Dispatch<SetStateAction<boolean>>;
   /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
+  /** Opens a fresh conversation and prefills the composer without sending. */
+  prefillAssistant: (prompt: string, source: InAppAgentEntryPoint) => boolean;
+  composerDraft: InAppAgentComposerDraft | null;
   /** The organization has AI features off, so no run can start. */
   isAiFeaturesOff: boolean;
   /** Desktop only; a phone always shows the drawer. */
@@ -378,6 +389,9 @@ function InAppAiAgentProviderInner({
     () => new Set(),
   );
   const [error, setError] = useState<InAppAgentError | null>(null);
+  const [composerDraft, setComposerDraft] =
+    useState<InAppAgentComposerDraft | null>(null);
+  const composerDraftIdRef = useRef(0);
   const backgroundSessionRef = useRef<BackgroundExecutionSession | null>(null);
   const [backgroundSession, setBackgroundSession] =
     useState<BackgroundExecutionSession | null>(null);
@@ -1016,6 +1030,7 @@ function InAppAiAgentProviderInner({
 
   const selectConversation = useCallback(
     (conversationId: string | null) => {
+      setComposerDraft(null);
       if (conversationId === _selectedConversationId) {
         return;
       }
@@ -1176,6 +1191,7 @@ function InAppAiAgentProviderInner({
         }
         capture("in_app_agent:new_chat_turn", { entryPoint });
         startedRun = true;
+        setComposerDraft(null);
         clearLoadingEvents();
         execution.catch((error: unknown) => {
           if (backgroundSession.getSnapshot().attachment.status !== "error") {
@@ -1319,6 +1335,7 @@ function InAppAiAgentProviderInner({
           reopenInFullPageRef.current = layoutMode === "full";
         }
         leaveFullPage();
+        setComposerDraft(null);
 
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
@@ -1366,6 +1383,23 @@ function InAppAiAgentProviderInner({
       return true;
     },
     [capture, isAiFeaturesOff, setAgentOpen],
+  );
+
+  const prefillAssistant = useCallback(
+    (prompt: string, source: InAppAgentEntryPoint) => {
+      if (!openAssistant(source)) {
+        return false;
+      }
+
+      selectConversation(null);
+      composerDraftIdRef.current += 1;
+      setComposerDraft({
+        id: composerDraftIdRef.current,
+        text: prompt,
+      });
+      return true;
+    },
+    [openAssistant, selectConversation],
   );
 
   const isCancellingRun = Boolean(
@@ -1606,6 +1640,8 @@ function InAppAiAgentProviderInner({
       open,
       setOpen: setAgentOpen,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       layoutMode,
       setLayoutMode: setAgentLayoutMode,
@@ -1669,6 +1705,8 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       open,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       execution,
       effectivePendingToolApprovals,
