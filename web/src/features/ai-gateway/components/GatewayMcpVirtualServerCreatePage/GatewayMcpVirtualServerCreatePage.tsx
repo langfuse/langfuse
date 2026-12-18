@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import Page from "@/src/components/layouts/Page";
 import {
@@ -13,8 +13,7 @@ import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayP
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayMcpVirtualServerNewPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpVirtualServerNewPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
-import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
-import { startGatewayMcpOAuth } from "@/src/features/ai-gateway/fns/gatewayUrls/startGatewayMcpOAuth";
+import { getClientGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getClientGatewayBaseUrl";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
@@ -23,56 +22,12 @@ import {
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
-import { stripBasePath } from "@/src/utils/redirect";
 
 const EMPTY_DRAFT: GatewayMcpVirtualServerFormDraft = {
   name: "",
   instructions: "",
   sources: [],
 };
-
-function getDraftStorageKey(organizationId: string): string {
-  return `lf:ai-gateway:virtual-mcp-draft:${organizationId}`;
-}
-
-function readStoredDraft(
-  organizationId: string,
-): GatewayMcpVirtualServerFormDraft | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(
-      getDraftStorageKey(organizationId),
-    );
-    if (!raw) return null;
-    window.sessionStorage.removeItem(getDraftStorageKey(organizationId));
-    const parsed = JSON.parse(raw) as GatewayMcpVirtualServerFormDraft;
-    if (
-      typeof parsed?.name === "string" &&
-      typeof parsed?.instructions === "string" &&
-      Array.isArray(parsed?.sources)
-    ) {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveStoredDraft(
-  organizationId: string,
-  draft: GatewayMcpVirtualServerFormDraft,
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(
-      getDraftStorageKey(organizationId),
-      JSON.stringify(draft),
-    );
-  } catch {
-    // Session storage is best-effort for surviving OAuth redirects.
-  }
-}
 
 export function GatewayMcpVirtualServerCreatePage() {
   const router = useRouter();
@@ -81,13 +36,6 @@ export function GatewayMcpVirtualServerCreatePage() {
   const access = useGatewaySettingsAccess(organizationId);
   const invalidateMcpServers = useInvalidateGatewayMcpServers(
     organizationId ?? "",
-  );
-  const [authorizingServerId, setAuthorizingServerId] = useState<string | null>(
-    null,
-  );
-  const [oauthStartError, setOauthStartError] = useState<string | null>(null);
-  const [restoredDraft] = useState<GatewayMcpVirtualServerFormDraft | null>(
-    () => (organizationId ? readStoredDraft(organizationId) : null),
   );
 
   const shouldRedirectAway =
@@ -133,13 +81,6 @@ export function GatewayMcpVirtualServerCreatePage() {
   );
   const virtualServersHref = `${mcpListHref}?tab=${GATEWAY_MCP_TABS.virtualServers}`;
   const newPath = buildGatewayMcpVirtualServerNewPath(organizationId);
-
-  const resolvedGatewayBaseUrl =
-    selectableQuery.data?.gatewayBaseUrl ??
-    (typeof window !== "undefined"
-      ? getGatewayBaseUrl(new URL(window.location.origin))
-      : "https://gateway.cloud.langfuse.com/v1");
-
   const oauthCallbackError =
     router.query.oauth_status === "error"
       ? getGatewayMcpOAuthErrorMessage(
@@ -148,38 +89,6 @@ export function GatewayMcpVirtualServerCreatePage() {
             : undefined,
         )
       : null;
-
-  const handleAuthenticateOAuthServer = async (
-    serverId: string,
-    draft: GatewayMcpVirtualServerFormDraft,
-  ) => {
-    setAuthorizingServerId(serverId);
-    setOauthStartError(null);
-    saveStoredDraft(organizationId, draft);
-    try {
-      const destination = await startGatewayMcpOAuth({
-        organizationId,
-        serverId,
-        returnPath: newPath,
-      });
-      const isRelative = destination.startsWith("/");
-      await router.push(isRelative ? stripBasePath(destination) : destination);
-      if (isRelative) {
-        setAuthorizingServerId(null);
-      }
-    } catch (error) {
-      setAuthorizingServerId(null);
-      setOauthStartError(
-        error instanceof Error
-          ? error.message
-          : "Could not start OAuth sign-in.",
-      );
-    }
-  };
-
-  const handleSaveDraftForOAuth = (draft: GatewayMcpVirtualServerFormDraft) => {
-    saveStoredDraft(organizationId, draft);
-  };
 
   const handleSubmit = async (
     values: GatewayMcpVirtualServerFormSubmitValues,
@@ -210,24 +119,25 @@ export function GatewayMcpVirtualServerCreatePage() {
       }}
     >
       <GatewayMcpVirtualServerForm
+        key={organizationId}
         mode="create"
         organizationId={organizationId}
-        gatewayBaseUrl={resolvedGatewayBaseUrl}
-        initialValues={restoredDraft ?? EMPTY_DRAFT}
+        gatewayBaseUrl={getClientGatewayBaseUrl(
+          selectableQuery.data?.gatewayBaseUrl,
+        )}
+        initialValues={EMPTY_DRAFT}
         selectableServers={selectableQuery.data?.servers ?? []}
         isLoadingSelectableServers={selectableQuery.isPending}
         oauthReturnPath={newPath}
+        draftStorageKey={`lf:ai-gateway:virtual-mcp-draft:${organizationId}:new`}
         isSubmitting={createMutation.isPending}
         errorMessage={
           createMutation.isError
             ? (createMutation.error?.message ??
               "Could not create virtual server.")
-            : (oauthStartError ?? oauthCallbackError)
+            : oauthCallbackError
         }
         cancelHref={virtualServersHref}
-        authorizingServerId={authorizingServerId}
-        onAuthenticateOAuthServer={handleAuthenticateOAuthServer}
-        onSaveDraftForOAuth={handleSaveDraftForOAuth}
         onSubmit={handleSubmit}
       />
     </Page>

@@ -6,10 +6,10 @@ import { z } from "zod/v4";
 
 import type { GatewayMcpOAuthErrorCode } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
-import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { requireGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
+  buildMcpOAuthRedirectPath,
   isForbiddenError,
   isSameOriginJsonPost,
   sanitizeMcpOAuthReturnPath,
@@ -127,18 +127,15 @@ export default async function handler(
     });
 
     const errorCode = classifyStartError(error);
-    const basePath =
-      safeReturnPath ??
-      buildGatewayMcpServerPath(orgId, serverId, {
-        tab: returnTab,
-      });
-    const separator = basePath.includes("?") ? "&" : "?";
-    const serverParam = safeReturnPath
-      ? `&oauth_server=${encodeURIComponent(serverId)}`
-      : "";
     res.status(200).json({
       redirectUrl: getSafeRedirectPath(
-        `${basePath}${separator}oauth_status=error&oauth_error=${errorCode}${serverParam}`,
+        buildMcpOAuthRedirectPath({
+          organizationId: orgId,
+          serverId,
+          tab: returnTab,
+          returnPath: safeReturnPath,
+          query: { oauth_status: "error", oauth_error: errorCode },
+        }),
       ),
     });
   }

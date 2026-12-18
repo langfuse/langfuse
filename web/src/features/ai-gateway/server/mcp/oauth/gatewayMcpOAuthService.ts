@@ -25,8 +25,6 @@ import { randomBytes, timingSafeEqual } from "crypto";
 import { z } from "zod/v4";
 
 import { GATEWAY_MCP_OAUTH_CALLBACK_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
-import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
-import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
   GatewayMcpServerRepository,
@@ -47,6 +45,7 @@ import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import {
   assertSafeOAuthEndpointUrl,
   buildBaseClientMetadata,
+  buildMcpOAuthRedirectPath,
   createOAuthFetch,
   decryptJson,
   defaultStoredOAuthConfig,
@@ -475,19 +474,14 @@ export class GatewayMcpOAuthService {
         ?.authorization_response_iss_parameter_supported === true;
     const resource = pending.discoveryState.resourceMetadata!.resource;
 
-    const baseRedirectPath =
-      pending.returnPath ??
-      buildGatewayMcpServerPath(pending.organizationId, pending.serverId, {
-        tab: GATEWAY_MCP_DETAIL_TABS.connect,
-      });
-    const redirect = (query: Record<string, string>) => {
-      const url = new URL(baseRedirectPath, "http://langfuse.invalid");
-      if (pending.returnPath) {
-        url.searchParams.set("oauth_server", pending.serverId);
-      }
-      for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
-      return { redirectPath: `${url.pathname}${url.search}` };
-    };
+    const redirect = (query: Record<string, string>) => ({
+      redirectPath: buildMcpOAuthRedirectPath({
+        organizationId: pending.organizationId,
+        serverId: pending.serverId,
+        returnPath: pending.returnPath,
+        query,
+      }),
+    });
 
     try {
       validateAuthorizationResponseIssuer({

@@ -6,67 +6,44 @@ import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/ty
 import type { GatewayMcpTool } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 import { GatewayMcpVirtualServerToolPickerDialog } from "./GatewayMcpVirtualServerToolPickerDialog";
 
+function makeSource(
+  overrides: Partial<GatewayMcpSelectableSourceRow> &
+    Pick<GatewayMcpSelectableSourceRow, "id" | "name">,
+): GatewayMcpSelectableSourceRow {
+  return {
+    authType: "NONE",
+    hasSharedCredential: false,
+    hasUserCredential: false,
+    userCredentialDisplayKey: null,
+    userCredentialExpiresAt: null,
+    cachedToolCount: null,
+    ...overrides,
+  };
+}
+
 const SAMPLE_SERVERS: GatewayMcpSelectableSourceRow[] = [
-  {
+  makeSource({
     id: "srv-github",
     name: "github",
     authType: "API_KEY_SHARED",
     hasSharedCredential: true,
-    hasUserCredential: false,
-    userCredentialDisplayKey: null,
-    userCredentialExpiresAt: null,
     cachedToolCount: 40,
-  },
-  {
-    id: "srv-linear",
-    name: "linear",
-    authType: "OAUTH_USER",
-    hasSharedCredential: false,
-    hasUserCredential: false,
-    userCredentialDisplayKey: null,
-    userCredentialExpiresAt: null,
-    cachedToolCount: null,
-  },
-  {
-    id: "srv-notion",
-    name: "notion",
-    authType: "OAUTH_USER",
-    hasSharedCredential: false,
-    hasUserCredential: false,
-    userCredentialDisplayKey: null,
-    userCredentialExpiresAt: null,
-    cachedToolCount: null,
-  },
-  {
-    id: "srv-context7",
-    name: "context7",
-    authType: "NONE",
-    hasSharedCredential: false,
-    hasUserCredential: false,
-    userCredentialDisplayKey: null,
-    userCredentialExpiresAt: null,
-    cachedToolCount: 2,
-  },
-  {
+  }),
+  makeSource({ id: "srv-linear", name: "linear", authType: "OAUTH_USER" }),
+  makeSource({ id: "srv-notion", name: "notion", authType: "OAUTH_USER" }),
+  makeSource({ id: "srv-context7", name: "context7", cachedToolCount: 2 }),
+  makeSource({
     id: "srv-sentry",
     name: "sentry",
     authType: "API_KEY_SHARED",
     hasSharedCredential: true,
-    hasUserCredential: false,
-    userCredentialDisplayKey: null,
-    userCredentialExpiresAt: null,
     cachedToolCount: 7,
-  },
-  {
+  }),
+  makeSource({
     id: "srv-internal-docs",
     name: "internal-docs",
-    authType: "NONE",
-    hasSharedCredential: false,
-    hasUserCredential: false,
-    userCredentialDisplayKey: null,
-    userCredentialExpiresAt: null,
     cachedToolCount: 4,
-  },
+  }),
 ];
 
 const SAMPLE_TOOLS: GatewayMcpTool[] = [

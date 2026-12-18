@@ -26,7 +26,11 @@ import {
   GATEWAY_MCP_OAUTH_CALLBACK_PATH,
   GATEWAY_MCP_OAUTH_CLIENT_METADATA_PATH,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
-import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
+import {
+  GATEWAY_MCP_DETAIL_TABS,
+  type GatewayMcpDetailTab,
+} from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
+import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import type { GatewayMcpStoredOAuthConfig } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { getCookieName, getCookieOptions } from "@/src/server/utils/cookies";
 import { getProductBaseUrl } from "@/src/utils/base-url";
@@ -587,6 +591,28 @@ export function sanitizeMcpOAuthReturnPath(
   } catch {
     return undefined;
   }
+}
+
+export function buildMcpOAuthRedirectPath(params: {
+  organizationId: string;
+  serverId: string;
+  tab?: Extract<GatewayMcpDetailTab, "connect" | "settings">;
+  returnPath?: string;
+  query: Record<string, string>;
+}): string {
+  const basePath =
+    params.returnPath ??
+    buildGatewayMcpServerPath(params.organizationId, params.serverId, {
+      tab: params.tab ?? GATEWAY_MCP_DETAIL_TABS.connect,
+    });
+  const url = new URL(basePath, "http://langfuse.invalid");
+  if (params.returnPath) {
+    url.searchParams.set("oauth_server", params.serverId);
+  }
+  for (const [key, value] of Object.entries(params.query)) {
+    url.searchParams.set(key, value);
+  }
+  return `${url.pathname}${url.search}`;
 }
 
 export const isForbiddenError = (error: unknown): error is Error =>

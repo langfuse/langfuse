@@ -188,18 +188,7 @@ export class GatewayMcpServerRepository {
           name: params.name,
         },
       },
-      select: {
-        ...mcpServerSelectWithCredentials,
-        ...(params.userId
-          ? {
-              userCredentials: {
-                where: { userId: params.userId },
-                take: 1,
-                select: { encryptedCredential: true },
-              },
-            }
-          : {}),
-      },
+      select: selectWithUserEncryptedCredential(params.userId),
     });
     if (!row) return null;
 
@@ -226,20 +215,8 @@ export class GatewayMcpServerRepository {
       return matched ? [{ tools: source.tools, sourceServer: matched }] : [];
     });
 
-    const summaryById = new Map<string, SourceServerSummaryRow>(
-      sourceRows.map((source) => [
-        source.id,
-        {
-          id: source.id,
-          name: source.name,
-          authType: source.authType,
-          encryptedCredential: source.encryptedCredential,
-        },
-      ]),
-    );
-
     return {
-      ...toRecordWithCredentials(row, summaryById),
+      ...toRecordWithCredentials(row),
       resolvedVirtualSources,
     };
   }
@@ -262,18 +239,7 @@ export class GatewayMcpServerRepository {
         id: { in: [...params.ids] },
         type: "REMOTE",
       },
-      select: {
-        ...mcpServerSelectWithCredentials,
-        ...(params.userId
-          ? {
-              userCredentials: {
-                where: { userId: params.userId },
-                take: 1,
-                select: { encryptedCredential: true },
-              },
-            }
-          : {}),
-      },
+      select: selectWithUserEncryptedCredential(params.userId),
     });
     return rows.map((row) => ({
       ...toRecordWithCredentials(row),
@@ -317,19 +283,18 @@ export class GatewayMcpServerRepository {
     return toRecordWithCredentials(row, sourceSummaryById);
   }
 
-  async findRemoteServersByIds(
+  async countRemoteServersByIds(
     organizationId: string,
     ids: readonly string[],
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
-  ): Promise<Array<{ id: string; name: string }>> {
-    if (ids.length === 0) return [];
-    return db.gatewayMcpServer.findMany({
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+    return db.gatewayMcpServer.count({
       where: {
         organizationId,
         id: { in: [...ids] },
         type: "REMOTE",
       },
-      select: { id: true, name: true },
     });
   }
 
@@ -746,6 +711,21 @@ async function listUserEncryptedCredentials(
   return rows.map((row) => row.encryptedCredential);
 }
 
+function selectWithUserEncryptedCredential(userId?: string) {
+  return {
+    ...mcpServerSelectWithCredentials,
+    ...(userId
+      ? {
+          userCredentials: {
+            where: { userId },
+            take: 1,
+            select: { encryptedCredential: true },
+          },
+        }
+      : {}),
+  } satisfies Prisma.GatewayMcpServerSelect;
+}
+
 function selectWithUserCredentialHint(userId?: string) {
   return {
     ...mcpServerSelectWithCredentials,
@@ -784,6 +764,17 @@ function parseStoredOAuthConfig(
   return parsed.success ? parsed.data : null;
 }
 
+function hasConfiguredSharedCredential(row: {
+  authType: GatewayMcpAuthType;
+  encryptedCredential: string | null;
+}): boolean {
+  return (
+    (row.authType === "API_KEY_SHARED" ||
+      row.authType === "OAUTH_CLIENT_CREDENTIALS") &&
+    row.encryptedCredential !== null
+  );
+}
+
 function hydrateVirtualSources(
   raw: unknown,
   sourceSummaryById?: ReadonlyMap<string, SourceServerSummaryRow>,
@@ -801,10 +792,7 @@ function hydrateVirtualSources(
         serverId: summary.id,
         serverName: summary.name,
         authType: summary.authType,
-        hasSharedCredential:
-          (summary.authType === "API_KEY_SHARED" ||
-            summary.authType === "OAUTH_CLIENT_CREDENTIALS") &&
-          summary.encryptedCredential !== null,
+        hasSharedCredential: hasConfiguredSharedCredential(summary),
         hasUserCredential: userCredential !== undefined,
         userCredentialDisplayKey: userCredential?.displaySecretKey ?? null,
         userCredentialExpiresAt: userCredential?.expiresAt ?? null,
@@ -838,8 +826,7 @@ function toSafeRecord(
     authHeaderName: row.authHeaderName,
     authHeaderPrefix: row.authHeaderPrefix,
     oauthConfig: parseStoredOAuthConfig(row.oauthConfig),
-    hasSharedCredential:
-      row.authType === "API_KEY_SHARED" && row.encryptedCredential !== null,
+    hasSharedCredential: hasConfiguredSharedCredential(row),
     hasUserCredential: userCredential !== undefined,
     userCredentialDisplayKey: userCredential?.displaySecretKey ?? null,
     userCredentialExpiresAt: userCredential?.expiresAt ?? null,

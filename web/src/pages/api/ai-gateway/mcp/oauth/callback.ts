@@ -4,9 +4,9 @@ import { logger } from "@langfuse/shared/src/server";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
-import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import {
+  buildMcpOAuthRedirectPath,
   isForbiddenError,
   type OAuthFlowCookie,
   parseSingleQueryParam,
@@ -135,16 +135,13 @@ function buildErrorRedirectPath(params: {
 }): string {
   const memberOrgIds = new Set(params.userOrganizations.map((org) => org.id));
   if (params.cookie && memberOrgIds.has(params.cookie.orgId)) {
-    const basePath =
-      params.cookie.returnPath ??
-      buildGatewayMcpServerPath(params.cookie.orgId, params.cookie.serverId, {
-        tab: params.cookie.tab,
-      });
-    const separator = basePath.includes("?") ? "&" : "?";
-    const serverParam = params.cookie.returnPath
-      ? `&oauth_server=${encodeURIComponent(params.cookie.serverId)}`
-      : "";
-    return `${basePath}${separator}oauth_status=error&oauth_error=${params.errorCode}${serverParam}`;
+    return buildMcpOAuthRedirectPath({
+      organizationId: params.cookie.orgId,
+      serverId: params.cookie.serverId,
+      tab: params.cookie.tab,
+      returnPath: params.cookie.returnPath,
+      query: { oauth_status: "error", oauth_error: params.errorCode },
+    });
   }
   const firstOrgId = params.userOrganizations[0]?.id;
   if (firstOrgId) {

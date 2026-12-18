@@ -18,6 +18,7 @@ import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gat
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
+import { useGatewayMcpOAuthStart } from "@/src/features/ai-gateway/hooks/useGatewayMcpOAuthStart";
 import type {
   GatewayMcpSelectableSourceRow,
   GatewayMcpVirtualServerSourceInput,
@@ -53,17 +54,13 @@ export type GatewayMcpVirtualServerFormProps = {
   selectableServers: readonly GatewayMcpSelectableSourceRow[];
   isLoadingSelectableServers: boolean;
   oauthReturnPath: string;
+  /** Session-storage key for preserving unsaved form edits across an OAuth redirect. */
+  draftStorageKey?: string;
   readOnly?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
   savedNotice?: boolean;
   cancelHref?: string;
-  authorizingServerId?: string | null;
-  onAuthenticateOAuthServer?: (
-    serverId: string,
-    draft: GatewayMcpVirtualServerFormDraft,
-  ) => void;
-  onSaveDraftForOAuth?: (draft: GatewayMcpVirtualServerFormDraft) => void;
   onSubmit: (values: GatewayMcpVirtualServerFormSubmitValues) => void;
   onRequestDelete?: () => void;
 };
@@ -76,25 +73,26 @@ export function GatewayMcpVirtualServerForm({
   selectableServers,
   isLoadingSelectableServers,
   oauthReturnPath,
+  draftStorageKey,
   readOnly = false,
   isSubmitting,
   errorMessage,
   savedNotice = false,
   cancelHref,
-  authorizingServerId = null,
-  onAuthenticateOAuthServer,
-  onSaveDraftForOAuth,
   onSubmit,
   onRequestDelete,
 }: GatewayMcpVirtualServerFormProps) {
   const formId = useId();
   const nameInputId = useId();
-  const instructionsInputId = useId();
+  const oauth = useGatewayMcpOAuthStart(organizationId);
 
-  const [name, setName] = useState(initialValues.name);
+  const [initialDraft] = useState<GatewayMcpVirtualServerFormDraft>(
+    () => readStoredDraft(draftStorageKey) ?? initialValues,
+  );
+  const [name, setName] = useState(initialDraft.name);
   const [nameTouched, setNameTouched] = useState(false);
-  const [instructions, setInstructions] = useState(initialValues.instructions);
-  const [sources, setSources] = useState(initialValues.sources);
+  const [instructions, setInstructions] = useState(initialDraft.instructions);
+  const [sources, setSources] = useState(initialDraft.sources);
   const [toolCountOverrides, setToolCountOverrides] = useState<
     Record<string, number>
   >({});
@@ -163,6 +161,16 @@ export function GatewayMcpVirtualServerForm({
     sources,
   };
 
+  const oauthError =
+    Object.values(oauth.errorByServerId).find(
+      (message): message is string => message !== null,
+    ) ?? null;
+  const combinedErrorMessage = errorMessage ?? oauthError;
+
+  const handleSaveDraftForOAuth = () => {
+    writeStoredDraft(draftStorageKey, currentDraft);
+  };
+
   const handleAddServer = (server: GatewayMcpSelectableSourceRow) => {
     setSources((current) => {
       if (current.some((entry) => entry.serverId === server.id)) {
@@ -196,6 +204,7 @@ export function GatewayMcpVirtualServerForm({
   };
 
   const handleDiscard = () => {
+    clearStoredDraft(draftStorageKey);
     setName(initialValues.name);
     setInstructions(initialValues.instructions);
     setSources(initialValues.sources);
@@ -206,6 +215,7 @@ export function GatewayMcpVirtualServerForm({
     event.preventDefault();
     setNameTouched(true);
     if (submitDisabledReason || isSubmitting) return;
+    clearStoredDraft(draftStorageKey);
     const trimmedInstructions = instructions.trim();
     onSubmit({
       name: trimmedName,
@@ -228,7 +238,7 @@ export function GatewayMcpVirtualServerForm({
           isLoadingServers={isLoadingSelectableServers}
           selectedToolsByServerId={selectedToolsByServerId}
           oauthReturnPath={oauthReturnPath}
-          onBeforeOAuthRedirect={() => onSaveDraftForOAuth?.(currentDraft)}
+          onBeforeOAuthRedirect={handleSaveDraftForOAuth}
           onAddServer={handleAddServer}
           onSetToolsForServer={handleSetToolsForServer}
           onToolsCountLoaded={handleToolsCountLoaded}
@@ -244,7 +254,7 @@ export function GatewayMcpVirtualServerForm({
         >
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <div className="flex max-w-3xl flex-col gap-6">
-              {errorMessage ? (
+              {combinedErrorMessage ? (
                 <Banner
                   variant="error"
                   title={
@@ -253,7 +263,7 @@ export function GatewayMcpVirtualServerForm({
                       : "Could not save changes"
                   }
                 >
-                  {errorMessage}
+                  {combinedErrorMessage}
                 </Banner>
               ) : null}
 
@@ -291,14 +301,14 @@ export function GatewayMcpVirtualServerForm({
                         };
 
                         const handleAuthenticate = () => {
-                          if (
-                            authState === "needs_user_oauth" &&
-                            onAuthenticateOAuthServer
-                          ) {
-                            onAuthenticateOAuthServer(
-                              source.serverId,
-                              currentDraft,
-                            );
+                          if (authState === "needs_user_oauth") {
+                            oauth
+                              .startOAuth({
+                                serverId: source.serverId,
+                                returnPath: oauthReturnPath,
+                                onBeforeRedirect: handleSaveDraftForOAuth,
+                              })
+                              .catch(() => {});
                             return;
                           }
                           openDialog({
@@ -322,7 +332,7 @@ export function GatewayMcpVirtualServerForm({
                             )}
                             readOnly={readOnly}
                             isAuthorizing={
-                              authorizingServerId === source.serverId
+                              oauth.authorizingServerId === source.serverId
                             }
                             onChooseTools={handleChooseTools}
                             onAuthenticate={handleAuthenticate}
@@ -403,12 +413,9 @@ export function GatewayMcpVirtualServerForm({
                   </div>
 
                   <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[160px_1fr] sm:gap-4">
-                    <label
-                      htmlFor={instructionsInputId}
-                      className="text-foreground pt-1.5 text-sm font-bold"
-                    >
+                    <span className="text-foreground pt-1.5 text-sm font-bold">
                       Instructions
-                    </label>
+                    </span>
                     <div className="flex flex-col gap-1.5">
                       <Textarea
                         aria-label="Instructions"
@@ -497,6 +504,48 @@ export function GatewayMcpVirtualServerForm({
       )}
     </DialogController>
   );
+}
+
+function readStoredDraft(
+  storageKey?: string,
+): GatewayMcpVirtualServerFormDraft | null {
+  if (!storageKey || typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GatewayMcpVirtualServerFormDraft;
+    if (
+      typeof parsed?.name === "string" &&
+      typeof parsed?.instructions === "string" &&
+      Array.isArray(parsed?.sources)
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDraft(
+  storageKey: string | undefined,
+  draft: GatewayMcpVirtualServerFormDraft,
+): void {
+  if (!storageKey || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(storageKey, JSON.stringify(draft));
+  } catch {
+    // Session storage is best-effort for surviving OAuth redirects.
+  }
+}
+
+function clearStoredDraft(storageKey?: string): void {
+  if (!storageKey || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(storageKey);
+  } catch {
+    // Ignore storage cleanup errors.
+  }
 }
 
 function getSubmitDisabledReason({

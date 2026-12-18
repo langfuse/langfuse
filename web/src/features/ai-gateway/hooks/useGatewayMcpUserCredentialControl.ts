@@ -1,9 +1,11 @@
-import { useRouter } from "next/router";
 import { useState } from "react";
 
-import type { GatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
+import type {
+  GatewayMcpUserCredentialControl,
+  GatewayMcpVirtualUserCredentialEntry,
+} from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
-import { startGatewayMcpOAuth } from "@/src/features/ai-gateway/fns/gatewayUrls/startGatewayMcpOAuth";
+import { useGatewayMcpOAuthStart } from "@/src/features/ai-gateway/hooks/useGatewayMcpOAuthStart";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
@@ -11,12 +13,169 @@ import {
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
-import { stripBasePath } from "@/src/utils/redirect";
 
 export type GatewayMcpUserCredentialServerInput = Pick<
   GatewayMcpServerRow,
-  "id" | "authType" | "hasUserCredential" | "userCredentialDisplayKey"
+  "id" | "name" | "authType" | "hasUserCredential" | "userCredentialDisplayKey"
 >;
+
+export function useGatewayMcpUserCredentialControls({
+  organizationId,
+  servers,
+  alsoInvalidateServerId,
+  oauthErrorServerId,
+  oauthErrorMessage,
+  returnPath,
+  onAfterSave,
+  onAfterDelete,
+}: {
+  organizationId: string;
+  servers: readonly GatewayMcpUserCredentialServerInput[];
+  alsoInvalidateServerId?: string;
+  oauthErrorServerId?: string | null;
+  oauthErrorMessage?: string | null;
+  returnPath?: string;
+  onAfterSave?: () => void;
+  onAfterDelete?: () => void;
+}): GatewayMcpVirtualUserCredentialEntry[] {
+  const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
+  const oauth = useGatewayMcpOAuthStart(organizationId);
+  const [savingServerId, setSavingServerId] = useState<string | null>(null);
+  const [deletingServerId, setDeletingServerId] = useState<string | null>(null);
+  const [mutationErrorByServerId, setMutationErrorByServerId] = useState<
+    Record<string, string | null>
+  >({});
+
+  const setMutation = api.aiGateway.mcp.setUserCredential.useMutation({
+    onError: (error) =>
+      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-credentials"),
+  });
+  const deleteMutation = api.aiGateway.mcp.deleteUserCredential.useMutation({
+    onError: (error) =>
+      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-credentials"),
+  });
+
+  const setMutationError = (serverId: string, message: string | null) => {
+    setMutationErrorByServerId((current) => ({
+      ...current,
+      [serverId]: message,
+    }));
+  };
+
+  const invalidateAfterMutation = async (serverId: string) => {
+    await invalidateMcpServers({ updatedServerId: serverId });
+    if (alsoInvalidateServerId && alsoInvalidateServerId !== serverId) {
+      await invalidateMcpServers({ updatedServerId: alsoInvalidateServerId });
+    }
+  };
+
+  return servers
+    .filter(
+      (server) =>
+        server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER",
+    )
+    .map((server) => {
+      const oauthBannerError =
+        oauthErrorServerId === undefined || oauthErrorServerId === server.id
+          ? oauthErrorMessage
+          : null;
+      const errorMessage =
+        oauth.errorByServerId[server.id] ??
+        mutationErrorByServerId[server.id] ??
+        oauthBannerError ??
+        null;
+
+      const handleDelete = async () => {
+        setDeletingServerId(server.id);
+        oauth.clearServerError(server.id);
+        setMutationError(server.id, null);
+        try {
+          await deleteMutation.mutateAsync({
+            orgId: organizationId,
+            id: server.id,
+          });
+          await invalidateAfterMutation(server.id);
+          onAfterDelete?.();
+        } catch (error) {
+          const fallbackMessage =
+            server.authType === "OAUTH_USER"
+              ? "Could not disconnect OAuth."
+              : "Could not remove API key.";
+          setMutationError(
+            server.id,
+            error instanceof Error ? error.message : fallbackMessage,
+          );
+          reportNonTrpcError(error, "ai-gateway-mcp-credentials");
+          throw error;
+        } finally {
+          setDeletingServerId(null);
+        }
+      };
+
+      if (server.authType === "OAUTH_USER") {
+        const handleAuthorize = async () => {
+          setMutationError(server.id, null);
+          await oauth.startOAuth({
+            serverId: server.id,
+            tab: GATEWAY_MCP_DETAIL_TABS.connect,
+            returnPath,
+          });
+        };
+
+        return {
+          serverId: server.id,
+          serverName: server.name,
+          control: {
+            mode: "oauth" as const,
+            hasCredential: server.hasUserCredential,
+            isAuthorizing: oauth.authorizingServerId === server.id,
+            isDeleting: deletingServerId === server.id,
+            errorMessage,
+            onAuthorize: handleAuthorize,
+            onDelete: handleDelete,
+          },
+        };
+      }
+
+      const handleSave = async (apiKey: string) => {
+        setSavingServerId(server.id);
+        setMutationError(server.id, null);
+        try {
+          await setMutation.mutateAsync({
+            orgId: organizationId,
+            id: server.id,
+            apiKey,
+          });
+          await invalidateAfterMutation(server.id);
+          onAfterSave?.();
+        } catch (error) {
+          setMutationError(
+            server.id,
+            error instanceof Error ? error.message : "Could not save API key.",
+          );
+          reportNonTrpcError(error, "ai-gateway-mcp-credentials");
+          throw error;
+        } finally {
+          setSavingServerId(null);
+        }
+      };
+
+      return {
+        serverId: server.id,
+        serverName: server.name,
+        control: {
+          mode: "api_key" as const,
+          hasCredential: server.hasUserCredential,
+          displaySecretKey: server.userCredentialDisplayKey,
+          isSaving: savingServerId === server.id,
+          isDeleting: deletingServerId === server.id,
+          errorMessage,
+          onSave: handleSave,
+          onDelete: handleDelete,
+        },
+      };
+    });
+}
 
 export function useGatewayMcpUserCredentialControl({
   organizationId,
@@ -33,113 +192,13 @@ export function useGatewayMcpUserCredentialControl({
   onAfterSave?: () => void;
   onAfterDelete?: () => void;
 }): GatewayMcpUserCredentialControl | undefined {
-  const router = useRouter();
-  const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
-  const [isAuthorizing, setIsAuthorizing] = useState(false);
-  const [authorizeError, setAuthorizeError] = useState<string | null>(null);
-  const setMutation = api.aiGateway.mcp.setUserCredential.useMutation({
-    onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-credentials"),
+  const entries = useGatewayMcpUserCredentialControls({
+    organizationId,
+    servers: server ? [server] : [],
+    oauthErrorMessage,
+    returnPath,
+    onAfterSave,
+    onAfterDelete,
   });
-  const deleteMutation = api.aiGateway.mcp.deleteUserCredential.useMutation({
-    onError: (error) =>
-      reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-credentials"),
-  });
-
-  if (
-    !server ||
-    (server.authType !== "API_KEY_USER" && server.authType !== "OAUTH_USER")
-  ) {
-    return undefined;
-  }
-
-  const handleDelete = async () => {
-    setAuthorizeError(null);
-    try {
-      await deleteMutation.mutateAsync({
-        orgId: organizationId,
-        id: server.id,
-      });
-      await invalidateMcpServers({ updatedServerId: server.id });
-      onAfterDelete?.();
-    } catch (error) {
-      reportNonTrpcError(error, "ai-gateway-mcp-credentials");
-      throw error;
-    }
-  };
-
-  if (server.authType === "OAUTH_USER") {
-    const deleteError = deleteMutation.isError
-      ? (deleteMutation.error?.message ?? "Could not disconnect OAuth.")
-      : null;
-    const handleAuthorize = async () => {
-      setIsAuthorizing(true);
-      setAuthorizeError(null);
-      try {
-        const destination = await startGatewayMcpOAuth({
-          organizationId,
-          serverId: server.id,
-          tab: GATEWAY_MCP_DETAIL_TABS.connect,
-          returnPath,
-        });
-        const isRelative = destination.startsWith("/");
-        await router.push(
-          isRelative ? stripBasePath(destination) : destination,
-        );
-        if (isRelative) {
-          setIsAuthorizing(false);
-        }
-      } catch (error) {
-        setIsAuthorizing(false);
-        setAuthorizeError(
-          error instanceof Error
-            ? error.message
-            : "Could not start OAuth sign-in.",
-        );
-        throw error;
-      }
-    };
-    return {
-      mode: "oauth",
-      hasCredential: server.hasUserCredential,
-      isAuthorizing,
-      isDeleting: deleteMutation.isPending,
-      errorMessage: authorizeError ?? deleteError ?? oauthErrorMessage ?? null,
-      onAuthorize: handleAuthorize,
-      onDelete: handleDelete,
-    };
-  }
-
-  const handleSave = async (apiKey: string) => {
-    try {
-      await setMutation.mutateAsync({
-        orgId: organizationId,
-        id: server.id,
-        apiKey,
-      });
-      await invalidateMcpServers({ updatedServerId: server.id });
-      onAfterSave?.();
-    } catch (error) {
-      reportNonTrpcError(error, "ai-gateway-mcp-credentials");
-      throw error;
-    }
-  };
-
-  let errorMessage: string | null = null;
-  if (setMutation.isError) {
-    errorMessage = setMutation.error?.message ?? "Could not save API key.";
-  } else if (deleteMutation.isError) {
-    errorMessage = deleteMutation.error?.message ?? "Could not remove API key.";
-  }
-
-  return {
-    mode: "api_key",
-    hasCredential: server.hasUserCredential,
-    displaySecretKey: server.userCredentialDisplayKey,
-    isSaving: setMutation.isPending,
-    isDeleting: deleteMutation.isPending,
-    errorMessage,
-    onSave: handleSave,
-    onDelete: handleDelete,
-  };
+  return entries[0]?.control;
 }

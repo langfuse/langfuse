@@ -168,3 +168,61 @@ export const Loading = meta.story({
     data: { status: "loading" as const },
   },
 });
+
+const SAMPLE_VIRTUAL_SERVERS: GatewayMcpServerRow[] = [
+  {
+    id: "vs-1",
+    type: "VIRTUAL",
+    name: "support-tools",
+    url: null,
+    authType: "NONE",
+    authHeaderName: null,
+    authHeaderPrefix: null,
+    oauthConfig: null,
+    hasSharedCredential: false,
+    hasUserCredential: false,
+    userCredentialDisplayKey: null,
+    userCredentialExpiresAt: null,
+    disabledCapabilities: [],
+    instructions: "Use these read-only tools to triage support tickets.",
+    virtualSources: [
+      {
+        serverId: "mcp-3",
+        serverName: "linear",
+        authType: "OAUTH_USER",
+        hasSharedCredential: false,
+        hasUserCredential: true,
+        userCredentialDisplayKey: null,
+        userCredentialExpiresAt: null,
+        tools: ["list_issues", "get_issue"],
+      },
+      {
+        serverId: "mcp-2",
+        serverName: "sentry",
+        authType: "API_KEY_SHARED",
+        hasSharedCredential: true,
+        hasUserCredential: false,
+        userCredentialDisplayKey: null,
+        userCredentialExpiresAt: null,
+        tools: ["search_issues"],
+      },
+    ],
+    createdBy: "user-1",
+    createdAt: new Date("2026-12-18T10:00:00Z"),
+    updatedAt: new Date("2026-12-18T10:00:00Z"),
+  },
+];
+
+export const VirtualServersAdmin = meta.story({
+  args: {
+    serverType: "VIRTUAL",
+    data: { status: "success" as const, data: SAMPLE_VIRTUAL_SERVERS },
+    pagination: {
+      mode: "offset" as const,
+      totalCount: SAMPLE_VIRTUAL_SERVERS.length,
+      state: { pageIndex: 0, pageSize: 20 },
+      onChange: fn(),
+      pageSizeOptions: [20, 50],
+    },
+  },
+});

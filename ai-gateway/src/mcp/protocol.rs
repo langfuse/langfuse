@@ -603,6 +603,18 @@ fn method_capability_gate(
     }
 }
 
+pub(crate) fn empty_list_result(field: &'static str, era: McpProtocolEra) -> Value {
+    match era {
+        McpProtocolEra::Modern => json!({
+            "resultType": "complete",
+            "ttlMs": 0,
+            "cacheScope": "private",
+            field: [],
+        }),
+        McpProtocolEra::Legacy => json!({ field: [] }),
+    }
+}
+
 pub(crate) fn check_request_capabilities(
     request: &mut ParsedMcpRequest,
     server: &McpRemoteServerTarget,
@@ -614,18 +626,10 @@ pub(crate) fn check_request_capabilities(
     {
         let response_id = request.id.as_ref().unwrap_or(&Value::Null);
         return match action {
-            DisabledAction::EmptyList(field) => {
-                let result = match request.era {
-                    McpProtocolEra::Modern => json!({
-                        "resultType": "complete",
-                        "ttlMs": 0,
-                        "cacheScope": "private",
-                        field: [],
-                    }),
-                    McpProtocolEra::Legacy => json!({ field: [] }),
-                };
-                CapabilityDecision::Synthetic(jsonrpc_result(response_id, &result))
-            }
+            DisabledAction::EmptyList(field) => CapabilityDecision::Synthetic(jsonrpc_result(
+                response_id,
+                &empty_list_result(field, request.era),
+            )),
             DisabledAction::MethodNotFound => CapabilityDecision::Synthetic(jsonrpc_error(
                 response_id,
                 JSONRPC_METHOD_NOT_FOUND,

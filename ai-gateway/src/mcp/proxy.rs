@@ -26,10 +26,10 @@ use crate::{
 
 use super::{
     errors::{
-        CredentialErrorReason, ForwardedResponseHeaders, PENDING_AUTH_SESSION_ID,
+        CredentialErrorReason, ForwardedResponseHeaders, PENDING_AUTH_SESSION_ID, ToolRejection,
         UpstreamCredentialContext, UpstreamReadError, accepted_response, buffered_mcp_response,
         http_error_response, json_mcp_response, mcp_http_error, resolution_error_response,
-        tool_not_allowed_error_response, upstream_credential_error_response,
+        tool_rejection_error_response, upstream_credential_error_response,
         upstream_rejected_reason,
     },
     legacy_session::{McpSessionBinding, invalid_session_response},
@@ -182,11 +182,10 @@ pub(crate) async fn handle_mcp_post(
 
     match resolved.server() {
         McpServerTarget::Remote(remote) => {
-            let remote = remote.clone();
             handle_remote_mcp_post(
                 inference,
                 &parts.headers,
-                resolved,
+                &resolved,
                 remote,
                 parsed,
                 request_bytes,
@@ -195,11 +194,12 @@ pub(crate) async fn handle_mcp_post(
             )
             .await
         }
-        McpServerTarget::Virtual(_) => {
+        McpServerTarget::Virtual(virtual_server) => {
             super::virtual_proxy::handle_virtual_mcp_post(
                 inference,
                 &parts.headers,
-                resolved,
+                &resolved,
+                virtual_server,
                 parsed,
                 request_bytes,
                 reservation,
@@ -217,15 +217,15 @@ pub(crate) async fn handle_mcp_post(
 async fn handle_remote_mcp_post(
     inference: &InferenceService,
     incoming_headers: &HeaderMap,
-    resolved: McpResolvedContext,
-    remote: McpRemoteServerTarget,
+    resolved: &McpResolvedContext,
+    remote: &McpRemoteServerTarget,
     parsed: ParsedMcpRequest,
     request_bytes: usize,
     reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
     let (mut parsed, decision, reservation) =
-        match evaluate_capabilities_on_cpu(inference, parsed, &remote, request_bytes, reservation)
+        match evaluate_capabilities_on_cpu(inference, parsed, remote, request_bytes, reservation)
             .await
         {
             Ok(result) => result,
@@ -247,24 +247,24 @@ async fn handle_remote_mcp_post(
             .tool_policy()
             .allows_call(remote.name(), parsed.target_name.as_deref())
     {
-        return tool_not_allowed_response(inference, &resolved, &mut parsed, correlation);
+        return tool_rejection_response(
+            inference,
+            resolved,
+            &mut parsed,
+            ToolRejection::NotAllowed,
+            correlation,
+        );
     }
 
     if remote.credential_status() != McpCredentialStatus::Ready {
-        return missing_credential_response(
-            inference,
-            &resolved,
-            &remote,
-            &mut parsed,
-            correlation,
-        );
+        return missing_credential_response(inference, resolved, remote, &mut parsed, correlation);
     }
 
     forward_mcp_request(
         inference,
         incoming_headers,
-        &resolved,
-        &remote,
+        resolved,
+        remote,
         parsed,
         forward_body,
         None,
@@ -333,10 +333,11 @@ async fn parse_request_on_cpu(
     Ok((parsed, reservation))
 }
 
-pub(super) fn tool_not_allowed_response(
+pub(super) fn tool_rejection_response(
     inference: &InferenceService,
     resolved: &McpResolvedContext,
     parsed: &mut ParsedMcpRequest,
+    rejection: ToolRejection,
     correlation: &mut RequestCorrelation,
 ) -> Response {
     if parsed.is_notification() {
@@ -344,7 +345,8 @@ pub(super) fn tool_not_allowed_response(
     }
     let telemetry_session =
         McpTelemetrySession::start(inference.telemetry(), resolved, parsed, correlation);
-    let (message, response) = tool_not_allowed_error_response(
+    let (message, response) = tool_rejection_error_response(
+        rejection,
         resolved.server().name(),
         parsed.id.as_ref().unwrap_or(&Value::Null),
         parsed.target_name.as_deref().unwrap_or(""),

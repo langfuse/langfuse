@@ -413,20 +413,12 @@ function getMcpPageHeaderActions({
   if (!canManageGateway || showNotDeployedNotice || showsNotSetUpNotice) {
     return undefined;
   }
-  if (mcpTab === GATEWAY_MCP_TABS.servers) {
+  if (
+    mcpTab === GATEWAY_MCP_TABS.servers ||
+    mcpTab === GATEWAY_MCP_TABS.virtualServers
+  ) {
     return (
-      <GatewayMcpHeaderActions
-        organizationId={organizationId}
-        tab={GATEWAY_MCP_TABS.servers}
-      />
-    );
-  }
-  if (mcpTab === GATEWAY_MCP_TABS.virtualServers) {
-    return (
-      <GatewayMcpHeaderActions
-        organizationId={organizationId}
-        tab={GATEWAY_MCP_TABS.virtualServers}
-      />
+      <GatewayMcpHeaderActions organizationId={organizationId} tab={mcpTab} />
     );
   }
   if (mcpTab === GATEWAY_MCP_TABS.policies) {

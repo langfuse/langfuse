@@ -13,15 +13,11 @@ import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/com
 import { ConnectedGatewayMcpUserCredentialsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpUserCredentialsTab/ConnectedGatewayMcpUserCredentialsTab";
 import {
   GatewayMcpVirtualServerForm,
-  type GatewayMcpVirtualServerFormDraft,
   type GatewayMcpVirtualServerFormSubmitValues,
 } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
-import {
-  formatDeleteGatewayMcpServerText,
-  formatDeleteGatewayMcpVirtualServerText,
-} from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import { formatDeleteGatewayMcpServerText } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import {
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
   GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX,
@@ -35,13 +31,14 @@ import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayP
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
-import { startGatewayMcpOAuth } from "@/src/features/ai-gateway/fns/gatewayUrls/startGatewayMcpOAuth";
 import {
   type GatewayMcpServerFormValues,
   toGatewayMcpAuthInput,
 } from "@/src/features/ai-gateway/hooks/useGatewayMcpServerForm";
-import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
-import { useGatewayMcpVirtualUserCredentials } from "@/src/features/ai-gateway/hooks/useGatewayMcpVirtualUserCredentials";
+import {
+  useGatewayMcpUserCredentialControl,
+  useGatewayMcpUserCredentialControls,
+} from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type {
@@ -56,7 +53,6 @@ import {
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
-import { stripBasePath } from "@/src/utils/redirect";
 
 export function GatewayMcpServerDetailPage() {
   const router = useRouter();
@@ -68,12 +64,6 @@ export function GatewayMcpServerDetailPage() {
       : undefined;
   const requestedTab = toDetailTab(router.query.tab);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [authorizingVirtualSourceId, setAuthorizingVirtualSourceId] = useState<
-    string | null
-  >(null);
-  const [virtualOAuthStartError, setVirtualOAuthStartError] = useState<
-    string | null
-  >(null);
 
   const access = useGatewaySettingsAccess(organizationId);
   const invalidateMcpServers = useInvalidateGatewayMcpServers(
@@ -235,10 +225,18 @@ export function GatewayMcpServerDetailPage() {
         })
       : undefined;
 
-  const virtualUserCredentials = useGatewayMcpVirtualUserCredentials({
+  const virtualUserCredentials = useGatewayMcpUserCredentialControls({
     organizationId: organizationId ?? "",
-    virtualServerId: isVirtualServer ? serverId : undefined,
-    sources: isVirtualServer ? (loadedServer?.virtualSources ?? []) : [],
+    alsoInvalidateServerId: isVirtualServer ? serverId : undefined,
+    servers: isVirtualServer
+      ? (loadedServer?.virtualSources ?? []).map((source) => ({
+          id: source.serverId,
+          name: source.serverName,
+          authType: source.authType,
+          hasUserCredential: source.hasUserCredential,
+          userCredentialDisplayKey: source.userCredentialDisplayKey,
+        }))
+      : [],
     oauthErrorServerId:
       activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? oauthErrorServerId : null,
     oauthErrorMessage:
@@ -393,33 +391,6 @@ export function GatewayMcpServerDetailPage() {
     }
   };
 
-  const handleAuthenticateVirtualSourceOAuth = async (
-    sourceServerId: string,
-    _draft: GatewayMcpVirtualServerFormDraft,
-  ) => {
-    setAuthorizingVirtualSourceId(sourceServerId);
-    setVirtualOAuthStartError(null);
-    try {
-      const destination = await startGatewayMcpOAuth({
-        organizationId,
-        serverId: sourceServerId,
-        returnPath: settingsReturnPath,
-      });
-      const isRelative = destination.startsWith("/");
-      await router.push(isRelative ? stripBasePath(destination) : destination);
-      if (isRelative) {
-        setAuthorizingVirtualSourceId(null);
-      }
-    } catch (error) {
-      setAuthorizingVirtualSourceId(null);
-      setVirtualOAuthStartError(
-        error instanceof Error
-          ? error.message
-          : "Could not start OAuth sign-in.",
-      );
-    }
-  };
-
   const handleConfirmDelete = async () => {
     try {
       await deleteMutation.mutateAsync({
@@ -518,11 +489,7 @@ export function GatewayMcpServerDetailPage() {
       {activeTab === GATEWAY_MCP_DETAIL_TABS.settings ? (
         <ConfirmationDialogController
           title={`Delete ${server.name}`}
-          text={
-            isVirtual
-              ? formatDeleteGatewayMcpVirtualServerText(server.name)
-              : formatDeleteGatewayMcpServerText(server.name)
-          }
+          text={formatDeleteGatewayMcpServerText(server.name, server.type)}
           confirmLabel={isVirtual ? "Delete virtual server" : "Delete server"}
           variant="destructive"
           noCapture
@@ -554,20 +521,16 @@ export function GatewayMcpServerDetailPage() {
                 selectableServers={selectableSourcesQuery.data?.servers ?? []}
                 isLoadingSelectableServers={selectableSourcesQuery.isPending}
                 oauthReturnPath={settingsReturnPath}
+                draftStorageKey={`lf:ai-gateway:virtual-mcp-draft:${organizationId}:${server.id}`}
                 readOnly={!access.canManageGateway}
                 isSubmitting={updateVirtualMutation.isPending}
                 errorMessage={
                   updateVirtualMutation.isError
                     ? (updateVirtualMutation.error?.message ??
                       "Could not save changes.")
-                    : (virtualOAuthStartError ??
-                      (activeTab === GATEWAY_MCP_DETAIL_TABS.settings
-                        ? oauthErrorMessage
-                        : null))
+                    : oauthErrorMessage
                 }
                 savedNotice={savedNotice}
-                authorizingServerId={authorizingVirtualSourceId}
-                onAuthenticateOAuthServer={handleAuthenticateVirtualSourceOAuth}
                 onSubmit={handleSaveVirtualSettings}
                 onRequestDelete={
                   access.canManageGateway ? openDialog : undefined

@@ -3,18 +3,22 @@ import { Pencil, Trash2 } from "@langfuse/icons";
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
+import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
+import { hasUnauthenticatedVirtualSources } from "@/src/features/ai-gateway/fns/hasUnauthenticatedVirtualSources";
 import type {
   GatewayMcpAuthType,
   GatewayMcpServerRow,
+  GatewayMcpServerType,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 export type GatewayMcpServersTableProps = {
+  serverType?: GatewayMcpServerType;
   canManage: boolean;
   canConnect: boolean;
   data: AsyncTableData<GatewayMcpServerRow[]>;
@@ -39,7 +43,7 @@ const AUTH_BADGE_VARIANTS: Record<
   OAUTH_CLIENT_CREDENTIALS: "blue",
 };
 
-const serverColumn = createTextTableColumn<GatewayMcpServerRow, string>({
+const remoteServerColumn = createTextTableColumn<GatewayMcpServerRow, string>({
   accessorFn: (row) => row.name,
   id: "server",
   header: "Server",
@@ -66,12 +70,58 @@ const authColumn = createBadgeTableColumn<GatewayMcpServerRow>({
   },
 });
 
-const STATIC_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
-  serverColumn,
+const virtualServerColumn = createTextTableColumn<GatewayMcpServerRow, string>({
+  accessorFn: (row) => row.name,
+  id: "server",
+  header: "Virtual server",
+  size: 260,
+  minSize: 180,
+  enableResizing: false,
+  sensitive: true,
+});
+
+const virtualSourcesColumn = createBadgeListTableColumn<GatewayMcpServerRow>({
+  accessorFn: (row) => row.virtualSources.map((source) => source.serverName),
+  id: "sources",
+  header: "Servers",
+  size: 280,
+  minSize: 160,
+  enableResizing: false,
+  range: "neutral",
+  getBadge: (serverName) => ({
+    value: serverName,
+    variant: "secondary",
+  }),
+});
+
+const virtualToolsColumn = createTextTableColumn<GatewayMcpServerRow, string>({
+  accessorFn: (row) => {
+    const count = row.virtualSources.reduce(
+      (sum, source) => sum + source.tools.length,
+      0,
+    );
+    return count === 1 ? "1 tool" : `${count} tools`;
+  },
+  id: "tools",
+  header: "Tools",
+  size: 120,
+  minSize: 90,
+  enableResizing: false,
+});
+
+const REMOTE_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
+  remoteServerColumn,
   authColumn,
 ];
 
+const VIRTUAL_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
+  virtualServerColumn,
+  virtualSourcesColumn,
+  virtualToolsColumn,
+];
+
 export function GatewayMcpServersTable({
+  serverType = "REMOTE",
   canManage,
   canConnect,
   data,
@@ -84,20 +134,28 @@ export function GatewayMcpServersTable({
   onEditServer,
   onDeleteServer,
 }: GatewayMcpServersTableProps) {
+  const isVirtual = serverType === "VIRTUAL";
   const isFiltered = search.value.trim().length > 0;
   const handleRowClick = createGatewayTableRowClickHandler(onRowClick);
 
   return (
     <TableCard
-      tableName="gateway-mcp-servers"
+      tableName={
+        isVirtual ? "gateway-mcp-virtual-servers" : "gateway-mcp-servers"
+      }
       height="fill"
-      columns={[selectColumn, ...STATIC_COLUMNS]}
+      columns={[
+        selectColumn,
+        ...(isVirtual ? VIRTUAL_COLUMNS : REMOTE_COLUMNS),
+      ]}
       data={data}
       onRowClick={handleRowClick}
       primaryAction={(row) => {
-        const needsUserAuth =
-          (row.authType === "API_KEY_USER" || row.authType === "OAUTH_USER") &&
-          !row.hasUserCredential;
+        const needsUserAuth = isVirtual
+          ? hasUnauthenticatedVirtualSources(row.virtualSources)
+          : (row.authType === "API_KEY_USER" ||
+              row.authType === "OAUTH_USER") &&
+            !row.hasUserCredential;
         return {
           text: needsUserAuth ? "Authenticate" : "Connect",
           disabled: !canConnect,
@@ -111,16 +169,16 @@ export function GatewayMcpServersTable({
         canManage
           ? (row) => [
               {
-                id: "editServer",
+                id: isVirtual ? "editVirtualServer" : "editServer",
                 type: "item",
-                title: "Edit server",
+                title: isVirtual ? "Edit virtual server" : "Edit server",
                 icon: Pencil,
                 onClick: () => onEditServer(row),
               },
               {
-                id: "deleteServer",
+                id: isVirtual ? "deleteVirtualServer" : "deleteServer",
                 type: "item",
-                title: "Delete server",
+                title: isVirtual ? "Delete virtual server" : "Delete server",
                 icon: Trash2,
                 variant: "destructive",
                 onClick: () => onDeleteServer(row),
@@ -130,12 +188,22 @@ export function GatewayMcpServersTable({
       }
       pagination={pagination}
       multiSelect={multiSelect}
-      search={{ ...search, placeholder: "Search servers" }}
-      noResultsMessage={
-        isFiltered
-          ? "No MCP servers match your search."
-          : "No MCP servers configured yet."
-      }
+      search={{
+        ...search,
+        placeholder: isVirtual ? "Search virtual servers" : "Search servers",
+      }}
+      noResultsMessage={getNoResultsMessage(isVirtual, isFiltered)}
     />
   );
+}
+
+function getNoResultsMessage(isVirtual: boolean, isFiltered: boolean): string {
+  if (isVirtual) {
+    return isFiltered
+      ? "No virtual servers match your search."
+      : "No virtual servers configured yet.";
+  }
+  return isFiltered
+    ? "No MCP servers match your search."
+    : "No MCP servers configured yet.";
 }

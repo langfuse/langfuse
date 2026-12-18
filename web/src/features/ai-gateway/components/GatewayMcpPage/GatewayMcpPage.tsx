@@ -22,7 +22,6 @@ import { GatewayMcpCallsChart } from "./components/GatewayMcpCallsChart/GatewayM
 import { GatewayMcpServersEmptyState } from "./components/GatewayMcpServersEmptyState/GatewayMcpServersEmptyState";
 import { ConnectedGatewayMcpServersTable } from "./components/GatewayMcpServersTable/ConnectedGatewayMcpServersTable";
 import { GatewayMcpVirtualServersEmptyState } from "./components/GatewayMcpVirtualServersEmptyState/GatewayMcpVirtualServersEmptyState";
-import { ConnectedGatewayMcpVirtualServersTable } from "./components/GatewayMcpVirtualServersTable/ConnectedGatewayMcpVirtualServersTable";
 
 export type GatewayMcpPageProps = {
   organizationId: string;
@@ -151,21 +150,12 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
           />
         ) : null}
         <div className="flex min-h-64 flex-1 flex-col">
-          {isVirtualTab ? (
-            <ConnectedGatewayMcpVirtualServersTable
-              organizationId={organizationId}
-              canManage={canManageGateway}
-              canConnect={showApiKeys}
-              table={table}
-            />
-          ) : (
-            <ConnectedGatewayMcpServersTable
-              organizationId={organizationId}
-              canManage={canManageGateway}
-              canConnect={showApiKeys}
-              table={table}
-            />
-          )}
+          <ConnectedGatewayMcpServersTable
+            organizationId={organizationId}
+            canManage={canManageGateway}
+            canConnect={showApiKeys}
+            table={table}
+          />
         </div>
       </div>
     </>
