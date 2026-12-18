@@ -31,6 +31,7 @@ import {
   TopicMapIdQuery,
 } from "@/src/features/public-api/types/unstable-topics";
 import * as management from "@/src/features/topics/server/management";
+import { TOPICS_SNAPSHOT_MAX_DAYS } from "@/src/features/topics/topicInputSchemas";
 import { runFacetTest, testFacetBase, testFacetInput } from "./testTopicFacet";
 
 const read = {
@@ -130,7 +131,7 @@ const windowOfDays = (days: number) =>
   z
     .strictObject({ from: timestamp, to: timestamp })
     .describe(`Inclusive start, exclusive end, at most ${days} days.`);
-const window = windowOfDays(14);
+const window = windowOfDays(TOPICS_SNAPSHOT_MAX_DAYS);
 const [live, snapshot] = CreateTopicMapBody.options;
 const createLive = live.omit({ kind: true });
 const createSnapshot = snapshot.omit({ kind: true });

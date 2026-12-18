@@ -21,7 +21,6 @@ import {
   getTopicsModels,
   isTopicRuleInFacetBackfill,
   isTopicRuleSetupActive,
-  listTopicFacets,
   readTopicRuleSetup,
   readTopicsModelSettings,
   saveTopicRule,
@@ -57,7 +56,7 @@ import {
 } from "./publicApi";
 import { previewTopicSelection } from "./managementPreview";
 import { readRefreshReceipt, withTopicReceipt } from "./managementReceipt";
-import { startTopicAnalysis } from "./slices";
+import { requireTopicFacetVersions, startTopicAnalysis } from "./slices";
 
 type Actor = TopicRequestActor & {
   projectId: string;
@@ -244,35 +243,14 @@ export async function updateTopicFacet(
   return getTopicFacet(actor, { facetId });
 }
 
-async function checkCohort(
-  actor: Actor,
-  input: z.infer<typeof PreviewTopicMapBody>,
-  summarize = false,
-) {
+function requireDataAccessWindow(actor: Actor, window: { from: Date }) {
   if (
-    clampToDataAccessDays({
-      plan: actor.plan,
-      fromTimestamp: input.window.from,
-    }).wasClamped
+    clampToDataAccessDays({ plan: actor.plan, fromTimestamp: window.from })
+      .wasClamped
   )
     throw new InvalidRequestError(
       "Choose a window within the project's data access period.",
     );
-  if (!input.facets || input.facets.length === 0) return;
-  const byId = new Map(
-    (await listTopicFacets(actor.projectId)).map((f) => [f.id, f.versions]),
-  );
-  for (const { facetId, version } of input.facets) {
-    const versions = byId.get(facetId);
-    if (!versions?.some((v) => v.version === version))
-      throw new LangfuseNotFoundError(
-        "Facet version not found in this project.",
-      );
-    if (summarize && versions[0].version !== version)
-      throw new InvalidRequestError(
-        "Only the latest facet version can generate new summaries.",
-      );
-  }
 }
 
 export async function previewTopicMap(
@@ -280,7 +258,9 @@ export async function previewTopicMap(
   input: z.infer<typeof PreviewTopicMapBody>,
 ) {
   await assertTopicsConfigured(actor.projectId);
-  await checkCohort(actor, input);
+  requireDataAccessWindow(actor, input.window);
+  if (input.facets)
+    await requireTopicFacetVersions(actor.projectId, input.facets);
   return previewTopicSelection(actor.projectId, input);
 }
 
@@ -297,7 +277,7 @@ export async function createTopicMap(
     GetUnstableTopicMapResponse,
     async () => {
       if (input.kind === "snapshot") {
-        await checkCohort(actor, input, !!input.summarize);
+        requireDataAccessWindow(actor, input.window);
         const { id } = await startTopicAnalysis(
           {
             projectId,
