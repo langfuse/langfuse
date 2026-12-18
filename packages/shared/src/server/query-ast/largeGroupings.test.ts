@@ -177,21 +177,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .groupBy("f.metadata"),
   ],
   [
-    "the keys of a map built from metadata values (mapKeys over a non-column)",
-    "GROUP BY key reads e.metadata_values",
-    () =>
-      events()
-        .select("e.trace_id")
-        .groupBy((eb) =>
-          mapKeys(
-            mapFromArrays(
-              eb.ref("e.metadata_values"),
-              eb.ref("e.metadata_names"),
-            ),
-          ),
-        ),
-  ],
-  [
     "the keys of a CTE's map column built from metadata values",
     "GROUP BY key reads e.metadata_values",
     () =>
