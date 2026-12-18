@@ -180,94 +180,64 @@ export function useReportExport({
     status === "downloading-pdf" ||
     status === "copying";
 
-  const handleDownloadPdf = async () => {
+  const handleDownload = async (format: "markdown" | "pdf") => {
     if (isBusy) return;
     clearCopiedTimer();
-    setStatus("downloading-pdf");
+    const isPdf = format === "pdf";
+    setStatus(isPdf ? "downloading-pdf" : "downloading-markdown");
     try {
       const response = await fetchReportExport({
         projectId,
         reportId,
         revision,
         documentId: undefined,
-        format: "pdf",
+        format,
         mode: "download",
-        fallbackError: "Failed to export report as PDF.",
-      });
-      const blob = await response.blob();
-      const filename = parseContentDispositionFilename(
-        response.headers.get("Content-Disposition"),
-        "report.pdf",
-      );
-      triggerBlobDownload(blob, filename);
-      capture("reports:export_pdf", {
-        layout: layoutKind ?? "default",
-        isV4: readPath === "v4",
-      });
-    } catch (error) {
-      const httpStatus =
-        error instanceof ReportExportHttpError ? error.httpStatus : undefined;
-      showErrorToast(
-        "Failed to export report",
-        httpStatus !== undefined && error instanceof Error
-          ? error.message
-          : "Could not download the PDF export.",
-        {
-          errorOrigin: httpStatus !== undefined ? "backend" : "network",
-          errorCategory: httpStatus === 403 ? "permission" : "transient",
-          operation: "report.export",
-          httpStatus,
-        },
-      );
-    } finally {
-      setStatus("idle");
-    }
-  };
-
-  const handleDownloadMarkdown = async () => {
-    if (isBusy) return;
-    clearCopiedTimer();
-    setStatus("downloading-markdown");
-    try {
-      const response = await fetchReportExport({
-        projectId,
-        reportId,
-        revision,
-        documentId: undefined,
-        format: "markdown",
-        mode: "download",
-        fallbackError: "Failed to export report as Markdown.",
+        fallbackError: isPdf
+          ? "Failed to export report as PDF."
+          : "Failed to export report as Markdown.",
       });
       const blob = await response.blob();
       const contentType = response.headers.get("Content-Type") ?? "";
-      const fallbackFilename = contentType.includes("application/zip")
-        ? "report.zip"
-        : "report.md";
+      let fallbackFilename = "report.md";
+      if (isPdf) {
+        fallbackFilename = "report.pdf";
+      } else if (contentType.includes("application/zip")) {
+        fallbackFilename = "report.zip";
+      }
       const filename = parseContentDispositionFilename(
         response.headers.get("Content-Disposition"),
         fallbackFilename,
       );
       triggerBlobDownload(blob, filename);
-      capture("reports:export_markdown", {
-        mode: "download",
-        layout: layoutKind ?? "default",
-        isV4: readPath === "v4",
-      });
+      if (isPdf) {
+        capture("reports:export_pdf", {
+          layout: layoutKind ?? "default",
+          isV4: readPath === "v4",
+        });
+      } else {
+        capture("reports:export_markdown", {
+          mode: "download",
+          layout: layoutKind ?? "default",
+          isV4: readPath === "v4",
+        });
+      }
     } catch (error) {
       const httpStatus =
         error instanceof ReportExportHttpError ? error.httpStatus : undefined;
-      showErrorToast(
-        "Failed to export report",
+      const defaultErrorMessage = isPdf
+        ? "Could not download the PDF export."
+        : "Could not download the Markdown export.";
+      const errorDescription =
         httpStatus !== undefined && error instanceof Error
           ? error.message
-          : "Could not download the Markdown export.",
-        {
-          errorOrigin: httpStatus !== undefined ? "backend" : "network",
-          errorCategory: httpStatus === 403 ? "permission" : "transient",
-          operation: "report.export",
-          httpStatus,
-        },
-      );
+          : defaultErrorMessage;
+      showErrorToast("Failed to export report", errorDescription, {
+        errorOrigin: httpStatus !== undefined ? "backend" : "network",
+        errorCategory: httpStatus === 403 ? "permission" : "transient",
+        operation: "report.export",
+        httpStatus,
+      });
     } finally {
       setStatus("idle");
     }
@@ -327,10 +297,10 @@ export function useReportExport({
   return {
     status,
     onDownloadPdf: () => {
-      handleDownloadPdf();
+      handleDownload("pdf");
     },
     onDownloadMarkdown: () => {
-      handleDownloadMarkdown();
+      handleDownload("markdown");
     },
     onCopyMarkdown: () => {
       handleCopyMarkdown();

@@ -11,6 +11,7 @@ import {
   type ReportExportDocument,
   serializeReportDocumentToMarkdown,
 } from "./serializeReportDocumentToMarkdown";
+import { slugifyReportFilename } from "./slugifyReportFilename";
 
 export type ReportExportSnapshot = {
   projectId: string;
@@ -48,15 +49,6 @@ type InboxPropertyColumn = {
   label: string;
 };
 
-function slugifyFilename(value: string, fallback: string): string {
-  const slug = value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
-  return slug || fallback;
-}
-
 function escapeHeading(value: string): string {
   return value
     .replace(/\r?\n/g, " ")
@@ -91,7 +83,7 @@ function allocateDocumentFilename(
   usedFilenames: Set<string>,
 ): string {
   const prefix = String(index + 1).padStart(2, "0");
-  const slug = slugifyFilename(document.title, document.documentId);
+  const slug = slugifyReportFilename(document.title, document.documentId);
   let candidate = `${prefix}-${slug}.md`;
   let suffix = 2;
   while (usedFilenames.has(candidate)) {
@@ -355,7 +347,7 @@ export function buildReportMarkdownExport({
   snapshot: ReportExportSnapshot;
   mode: "download" | "copy";
 }): ReportMarkdownExportArtifact {
-  const reportSlug = slugifyFilename(snapshot.title, "report");
+  const reportSlug = slugifyReportFilename(snapshot.title, "report");
   if (mode === "copy") {
     return buildCopyExport({ snapshot, reportSlug });
   }
