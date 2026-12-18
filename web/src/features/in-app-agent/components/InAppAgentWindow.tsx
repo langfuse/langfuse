@@ -833,7 +833,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
       {showHeader ? (
         <header
           className={cn(
-            "bg-card border-section flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
+            "bg-card flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
             // Double-click toggles, so never let it select the title instead.
             !isHandheld && showLayoutToggle && "select-none",
           )}
