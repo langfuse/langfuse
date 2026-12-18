@@ -6,6 +6,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { handleBlobStorageIntegrationSchedule } from "../features/blobstorage/handleBlobStorageIntegrationSchedule";
 import { handleBlobStorageIntegrationProjectJob } from "../features/blobstorage/handleBlobStorageIntegrationProjectJob";
+import { handleBlobStorageIntegrationOrgJob } from "../features/blobstorage/handleBlobStorageIntegrationOrgJob";
 import { getBlobExportShutdownSignal } from "../features/blobstorage/inFlightExports";
 import { SpanKind } from "@opentelemetry/api";
 
@@ -21,19 +22,29 @@ export const blobStorageIntegrationProcessor: Processor = async (job) => {
   }
 };
 
+// Project exports and organization audit log exports share the queue; the job
+// name selects the handler.
 export const blobStorageIntegrationProcessingProcessor: Processor = async (
   job,
 ) => {
-  if (job.name === QueueJobs.BlobStorageIntegrationProcessingJob) {
+  const isProjectJob =
+    job.name === QueueJobs.BlobStorageIntegrationProcessingJob;
+  const isOrgJob =
+    job.name === QueueJobs.BlobStorageIntegrationOrgProcessingJob;
+  if (isProjectJob || isOrgJob) {
     return await instrumentAsync(
       {
-        name: "process blob-storage-project",
+        name: isProjectJob
+          ? "process blob-storage-project"
+          : "process blob-storage-org",
         startNewTrace: true,
         spanKind: SpanKind.CONSUMER,
       },
       async () => {
         try {
-          return await handleBlobStorageIntegrationProjectJob(job);
+          return isProjectJob
+            ? await handleBlobStorageIntegrationProjectJob(job)
+            : await handleBlobStorageIntegrationOrgJob(job);
         } catch (error) {
           // Hand the job back to the queue instead of letting ECS kill it
           // mid-export: a re-queue costs neither an attempt nor a stall.
@@ -47,7 +58,9 @@ export const blobStorageIntegrationProcessingProcessor: Processor = async (
             throw new DelayedError();
           }
           logger.error(
-            "Error executing BlobStorageIntegrationProcessingJob",
+            isProjectJob
+              ? "Error executing BlobStorageIntegrationProcessingJob"
+              : "Error executing BlobStorageIntegrationOrgProcessingJob",
             error,
           );
           throw error;

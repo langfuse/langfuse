@@ -172,7 +172,7 @@ async function sendEventAdminEmails({
     case "blob-export-failed": {
       await sendBlobStorageExportFailedEmail({
         env: emailEnv,
-        projectName: event.projectName,
+        subjectName: event.projectName,
         settingsUrl: `${emailEnv.NEXTAUTH_URL}/project/${event.projectId}/settings/integrations/blobstorage`,
         receiverEmails,
         disabledMessage: event.disabled ? event.message : undefined,
@@ -182,7 +182,7 @@ async function sendEventAdminEmails({
     case "posthog-export-failed": {
       await sendPostHogExportFailedEmail({
         env: emailEnv,
-        projectName: event.projectName,
+        subjectName: event.projectName,
         settingsUrl: `${emailEnv.NEXTAUTH_URL}/project/${event.projectId}/settings/integrations/posthog`,
         receiverEmails,
         disabledMessage: event.disabled ? event.message : undefined,
@@ -192,7 +192,7 @@ async function sendEventAdminEmails({
     case "mixpanel-export-failed": {
       await sendMixpanelExportFailedEmail({
         env: emailEnv,
-        projectName: event.projectName,
+        subjectName: event.projectName,
         settingsUrl: `${emailEnv.NEXTAUTH_URL}/project/${event.projectId}/settings/integrations/mixpanel`,
         receiverEmails,
         disabledMessage: event.disabled ? event.message : undefined,

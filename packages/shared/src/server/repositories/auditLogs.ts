@@ -3,11 +3,18 @@ import { createHash } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import {
+  BlobStorageIntegrationFileType,
   prisma,
   type AuditLog,
   type AuditLogStaging,
   type Prisma,
 } from "../../db";
+import { env } from "../../env";
+import {
+  AUDIT_LOG_EXPORT_CORE_FIELDS,
+  AUDIT_LOG_EXPORT_FIELD_GROUPS,
+  AUDIT_LOG_EXPORT_GROUP_FIELDS,
+} from "../../domain/export-field-groups";
 import {
   AuditLogEventSchema,
   AuditLogStagingPayloadSchema,
@@ -23,9 +30,14 @@ import {
   type PreferredClickhouseService,
 } from "../clickhouse/client";
 import {
+  BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
+  getClickHouseResultRowCount,
   parseClickhouseUTCDateTimeFormat,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- the audit log export reads a whole organization, and the query AST only compiles single-project reads
+  queryClickhouseExecRaw,
+  type ClickhouseExecRawResult,
 } from "./clickhouse";
 import type { AuditLogRecordInsertType } from "./definitions";
 
@@ -385,13 +397,16 @@ type AuditLogExportRow = Pick<
   (typeof AUDIT_LOG_EXPORT_COLUMNS)[number]
 >;
 
-// Events of users who acted through a support access grant are left out:
-// they record Langfuse staff, not members of the organisation.
+// Every customer-facing read leaves out events of users who acted through a
+// support access grant: they record Langfuse staff, not members of the
+// organisation.
+const CUSTOMER_VISIBLE_CONDITION = "support_access = false";
+
 const toScopeFilter = ({ orgId, projectId }: AuditLogScope) => ({
   condition: `
     org_id = {orgId: String}
     AND project_id = {projectId: String}
-    AND support_access = false
+    AND ${CUSTOMER_VISIBLE_CONDITION}
   `,
   params: { orgId, projectId: projectId ?? "" },
   tags: projectId ? { projectId } : undefined,
@@ -509,6 +524,174 @@ export async function getAuditLogsForExport(
     resourceRefs: row.resource_refs,
     params: emptyToNull(row.params),
   }));
+}
+
+/**
+ * The ClickHouse output format of each blob export file type, with the
+ * settings of the text formats. Keyed by every file type, so a new one fails
+ * the build here. Plain string keys, so loading this module does not read the
+ * Prisma enum.
+ */
+const AUDIT_LOG_BLOB_EXPORT_FORMATS = {
+  CSV: {
+    format: "CSVWithNames",
+    settings: { format_csv_null_representation: "" },
+  },
+  JSON: {
+    format: "JSONEachRow",
+    settings: { output_format_json_array_of_rows: 1 },
+  },
+  JSONL: {
+    format: "JSONEachRow",
+    settings: { output_format_json_array_of_rows: 0 },
+  },
+  PARQUET: { format: "Parquet", settings: {} },
+} as const satisfies Record<
+  BlobStorageIntegrationFileType,
+  { format: string; settings: Record<string, unknown> }
+>;
+
+// The text formats' encoding, as in the events batch export: unquoted 64-bit
+// integers and decimals, unescaped `/`, simple dates and valid UTF-8. Small
+// blocks bound the memory of formatting wide rows.
+const AUDIT_LOG_BLOB_EXPORT_TEXT_SETTINGS = {
+  max_block_size: "4096",
+  output_format_json_quote_64bit_integers: 0,
+  output_format_json_quote_decimals: 0,
+  output_format_json_escape_forward_slashes: 0,
+  output_format_json_validate_utf8: 1,
+  date_time_output_format: "simple",
+} as const;
+
+// The JSON snapshots stay JSON text, with empty values as null. CSV writes the
+// resource refs as JSON text; the other formats keep the array.
+const toAuditLogBlobExportColumnSql = (
+  column: keyof AuditLogRecordInsertType,
+  fileType: BlobStorageIntegrationFileType,
+): string => {
+  switch (column) {
+    case "before":
+    case "after":
+    case "params":
+      return `nullIf(${column}, '') AS ${column}`;
+    case "resource_refs":
+      return fileType === BlobStorageIntegrationFileType.CSV
+        ? "toJSONString(resource_refs) AS resource_refs"
+        : column;
+    default:
+      return column;
+  }
+};
+
+type AuditLogBlobExportScope = {
+  orgId: string;
+  /** Lower bound on event time, for exports that start at a date. */
+  minEventTimestamp?: Date;
+};
+
+const toAuditLogBlobExportFilter = ({
+  orgId,
+  minEventTimestamp,
+}: AuditLogBlobExportScope) => ({
+  condition: `
+    org_id = {orgId: String}
+    AND ${CUSTOMER_VISIBLE_CONDITION}
+    ${minEventTimestamp ? "AND timestamp >= {minEventTimestamp: DateTime64(3)}" : ""}
+  `,
+  params: {
+    orgId,
+    ...(minEventTimestamp
+      ? {
+          minEventTimestamp: convertDateToClickhouseDateTime(minEventTimestamp),
+        }
+      : {}),
+  },
+});
+
+/**
+ * Every customer-visible audit log event of an organization that ClickHouse
+ * stored in `[minInsertedAt, maxInsertedAt)`, across all its projects, as the
+ * raw bytes of a blob export file, with their row count. The windows are cut
+ * on insert time, so an event inserted late lands in a later window instead of
+ * being missed. An event inserted twice appears once per window, but can
+ * appear in two windows; consumers dedupe by `id`.
+ */
+export async function getAuditLogsForBlobStorageExport(
+  args: AuditLogBlobExportScope & {
+    minInsertedAt: Date;
+    maxInsertedAt: Date;
+    fileType: BlobStorageIntegrationFileType;
+    /** Stored group names; unknown ones are ignored. */
+    fieldGroups: readonly string[];
+    abortSignal?: AbortSignal;
+  },
+): Promise<
+  Pick<ClickhouseExecRawResult, "stream"> & { rowCount: number | null }
+> {
+  const columns = [
+    ...AUDIT_LOG_EXPORT_CORE_FIELDS,
+    ...AUDIT_LOG_EXPORT_FIELD_GROUPS.filter((group) =>
+      args.fieldGroups.includes(group),
+    ).flatMap((group) => AUDIT_LOG_EXPORT_GROUP_FIELDS[group]),
+  ];
+  const filter = toAuditLogBlobExportFilter(args);
+  const { format, settings } = AUDIT_LOG_BLOB_EXPORT_FORMATS[args.fileType];
+  const { stream, responseHeaders } = await queryClickhouseExecRaw({
+    query: `
+      SELECT
+        ${columns.map((column) => toAuditLogBlobExportColumnSql(column, args.fileType)).join(",\n        ")}
+      FROM audit_logs
+      WHERE ${filter.condition}
+      AND inserted_at >= {minInsertedAt: DateTime64(3)}
+      AND inserted_at < {maxInsertedAt: DateTime64(3)}
+      LIMIT 1 BY id
+    `,
+    params: {
+      ...filter.params,
+      minInsertedAt: convertDateToClickhouseDateTime(args.minInsertedAt),
+      maxInsertedAt: convertDateToClickhouseDateTime(args.maxInsertedAt),
+    },
+    format,
+    clickhouseSettings: {
+      ...(args.fileType === BlobStorageIntegrationFileType.PARQUET
+        ? BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS
+        : { ...AUDIT_LOG_BLOB_EXPORT_TEXT_SETTINGS, ...settings }),
+      // ClickHouse sends the headers after the query ends, so the summary
+      // header has the exact row count. ClickHouse buffers the window's
+      // result, in memory and then in a temporary file, until the query ends.
+      wait_end_of_query: 1,
+    },
+    tags: { surface: "worker", route: "blob_export" },
+    clickhouseConfigs: {
+      request_timeout: env.LANGFUSE_CLICKHOUSE_DATA_EXPORT_REQUEST_TIMEOUT_MS,
+    },
+    preferredClickhouseService: "ReadOnly",
+    abortSignal: args.abortSignal,
+  });
+  return { stream, rowCount: getClickHouseResultRowCount(responseHeaders) };
+}
+
+/**
+ * When ClickHouse stored the oldest customer-visible audit log event of an
+ * organization, or null when there is none. The start of an export that
+ * covers the organization's history.
+ */
+export async function getOldestAuditLogInsertedAt(
+  args: AuditLogBlobExportScope,
+): Promise<Date | null> {
+  const filter = toAuditLogBlobExportFilter(args);
+  const rows = await queryClickhouse<{ oldest: string | null }>({
+    query: `
+      SELECT minOrNull(inserted_at) AS oldest
+      FROM audit_logs
+      WHERE ${filter.condition}
+    `,
+    params: filter.params,
+    tags: { surface: "worker", route: "blob_export" },
+    preferredClickhouseService: "ReadOnly",
+  });
+  const oldest = rows[0]?.oldest;
+  return oldest ? parseClickhouseUTCDateTimeFormat(oldest) : null;
 }
 
 /** The columns an audit log export file has, in order. */
