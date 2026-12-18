@@ -221,11 +221,12 @@ export class GatewayMcpServerService {
       throw new InvalidRequestError("Gateway requests are not recorded");
     }
 
-    const serverIds = await this.resolveTimeSeriesServerIds(
-      params.organizationId,
-      params.selection,
-      params.type,
-    );
+    const { serverIds, excludeServerIds } =
+      await this.resolveTimeSeriesServerFilter(
+        params.organizationId,
+        params.selection,
+        params.type,
+      );
     if (serverIds !== undefined && serverIds.length === 0) {
       return { groupByServer: false, points: [] };
     }
@@ -241,29 +242,46 @@ export class GatewayMcpServerService {
       toTimestamp: params.toTimestamp,
       granularity: params.granularity,
       serverIds,
+      excludeServerIds,
       groupByServer,
     });
 
     return { groupByServer, points };
   }
 
-  private async resolveTimeSeriesServerIds(
+  private async resolveTimeSeriesServerFilter(
     organizationId: string,
     selection: GatewayMcpTimeSeriesSelection | undefined,
     type?: GatewayMcpServerType,
-  ): Promise<string[] | undefined> {
+  ): Promise<{ serverIds?: string[]; excludeServerIds?: string[] }> {
     if (!selection) {
-      if (!type) return undefined;
-      const typed = await this.repo.listMatching({ organizationId, type });
-      return typed.map(({ id }) => id);
+      if (!type) return {};
+      if (type === "REMOTE") {
+        // Exclude current virtual servers rather than filtering to current remote
+        // IDs so calls to deleted remote servers stay in the default org total.
+        const virtualServers = await this.repo.listMatching({
+          organizationId,
+          type: "VIRTUAL",
+        });
+        return virtualServers.length > 0
+          ? { excludeServerIds: virtualServers.map(({ id }) => id) }
+          : {};
+      }
+      const virtualServers = await this.repo.listMatching({
+        organizationId,
+        type: "VIRTUAL",
+      });
+      return { serverIds: virtualServers.map(({ id }) => id) };
     }
-    if (selection.type === "ids") return [...new Set(selection.ids)];
+    if (selection.type === "ids") {
+      return { serverIds: [...new Set(selection.ids)] };
+    }
     const matching = await this.repo.listMatching({
       organizationId,
       type,
       searchQuery: selection.searchQuery,
     });
-    return matching.map(({ id }) => id);
+    return { serverIds: matching.map(({ id }) => id) };
   }
 
   async create(params: {

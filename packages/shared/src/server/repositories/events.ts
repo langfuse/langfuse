@@ -4741,6 +4741,7 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
     | typeof AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY
     | typeof AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY;
   entityIds?: string[];
+  excludeEntityIds?: string[];
   groupByEntity?: boolean;
 }): Promise<{ timeDimension: string; entityId?: string; count: number }[]> => {
   if (params.entityIds !== undefined && params.entityIds.length === 0) {
@@ -4799,6 +4800,10 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
   }
 
   const entityKeys = params.entityIds?.map((id) => `${params.prefix}${id}`);
+  const excludeKeys =
+    !entityKeys && params.excludeEntityIds && params.excludeEntityIds.length > 0
+      ? params.excludeEntityIds.map((id) => `${params.prefix}${id}`)
+      : undefined;
 
   const builder = getClickhouseKysely()
     .selectFrom("events as e")
@@ -4816,6 +4821,16 @@ const getGatewayMetadataKeyTimeSeriesFromEvents = async (params: {
             typedValue<string[]>(entityKeys, "Array(String)"),
           )
         : has(eb.ref("e.metadata_names"), literal(params.anyKey)),
+    )
+    .$if(excludeKeys !== undefined, (qb) =>
+      qb.where((eb) =>
+        eb.not(
+          hasAny(
+            eb.ref("e.metadata_names"),
+            typedValue<string[]>(excludeKeys!, "Array(String)"),
+          ),
+        ),
+      ),
     )
     .groupBy(aliasRef("time_dimension"))
     .orderBy(aliasRef("time_dimension"), "asc")
@@ -4877,6 +4892,7 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
   toTimestamp: Date;
   granularity: GatewayGuardrailTimeBucket;
   serverIds?: string[];
+  excludeServerIds?: string[];
   groupByServer?: boolean;
 }): Promise<{ timeDimension: string; serverId?: string; count: number }[]> => {
   const rows = await getGatewayMetadataKeyTimeSeriesFromEvents({
@@ -4887,6 +4903,7 @@ export const getGatewayMcpCallsTimeSeriesFromEvents = async (params: {
     prefix: AI_GATEWAY_MCP_SERVER_METADATA_PREFIX,
     anyKey: AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY,
     entityIds: params.serverIds,
+    excludeEntityIds: params.excludeServerIds,
     groupByEntity: params.groupByServer,
   });
 
