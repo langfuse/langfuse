@@ -419,7 +419,7 @@
     --surface-code-header: 0 0% 86%;
     --surface-sunken: 0 0% 99%; /* between white and zinc-50 */
     --surface-section: 240 4.8% 96.5%; /* a hair lighter than zinc-100 */
-    --surface-tile: 60 9.1% 97.8%; /* stone-50: a filled tile on the page */
+    --surface-tile: 240 7.7% 97.5%; /* between zinc-50 and zinc-100: a filled tile on the page */
 
     --popover: 0 0% 100%;
     --popover-foreground: var(--foreground);
