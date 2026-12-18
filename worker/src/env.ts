@@ -48,7 +48,7 @@ const EnvSchema = z.object({
   NEXT_PUBLIC_BASE_PATH: z.string().optional(),
 
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: z
-    .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP"])
+    .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP", "IN"])
     .optional(),
 
   STRIPE_SECRET_KEY: z.string().optional(),
@@ -153,13 +153,6 @@ const EnvSchema = z.object({
   LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: z.enum(["ts", "rust"]).default("ts"),
   // Projects that use Rust while the deployment default is TypeScript.
   LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: projectIdList,
-  // Share of TypeScript-processed OTEL batches that the Rust path also
-  // processes, into events_native_test, for comparison.
-  LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE: z.coerce
-    .number()
-    .min(0)
-    .max(1)
-    .default(0),
   LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: z
     .enum(["true", "false"])
     .default("false"),

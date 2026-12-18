@@ -1,4 +1,5 @@
 import { Trace, type TraceProps } from "@/src/features/traces/components/Trace";
+import { type RootIOStatus } from "@/src/features/events/hooks/useEventsTraceData";
 import { type useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
 import { useLatched } from "@/src/hooks/useLatched";
 
@@ -20,6 +21,7 @@ export function TraceDetailBody({
   keySuffix,
   truncatedAtObservations,
   isPlaceholderData = false,
+  rootIOStatus,
   layout,
   header,
 }: {
@@ -32,6 +34,7 @@ export function TraceDetailBody({
   truncatedAtObservations?: number;
   /** `trace` is the previous trace, kept while the next one loads. */
   isPlaceholderData?: boolean;
+  rootIOStatus: RootIOStatus | undefined;
 }) {
   // Held while placeholder: `keySuffix` already names the next item, and a key
   // mixing it with the previous trace's id would remount twice per switch.
@@ -56,6 +59,7 @@ export function TraceDetailBody({
       header={header}
       truncatedAtObservations={truncatedAtObservations}
       isPlaceholderData={isPlaceholderData}
+      rootIOStatus={rootIOStatus}
     />
   );
 }

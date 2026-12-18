@@ -3,6 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { scaleLinear } from "d3-scale";
 
+import { BarChartLineOverlay } from "@/src/components/design-system/charts/internal/BarChartLineOverlay.pure";
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer.pure";
 import {
   BAR_RADIUS,
@@ -54,8 +55,17 @@ export type MultiSeriesBarChartCoreProps = {
     onActiveKeyChange: (key: string | undefined) => void;
   };
   legend?: LineChartLegend;
+  /** A line drawn over the bars on the same value axis, one value per data key. */
+  line?: {
+    label: string;
+    color: string;
+    values: Record<string, number | null>;
+  };
   layout: "stacked" | "grouped";
 };
+
+/** Tooltip and legend id of the overlay line; never a series id. */
+const LINE_ID = "__line";
 
 export function BarChartCore(
   props: SingleBarChartCoreProps | MultiSeriesBarChartCoreProps,
@@ -361,6 +371,7 @@ function MultiSeriesBarChart({
   hideXAxisLabels = false,
   sync,
   legend,
+  line,
   layout,
 }: MultiSeriesBarChartCoreProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number>();
@@ -434,7 +445,7 @@ function MultiSeriesBarChart({
   const showLegend =
     legend?.visibility === "visible" ||
     (legend?.visibility === "auto" &&
-      (series.length > 1 || hiddenIds.size > 0));
+      (series.length + (line ? 1 : 0) > 1 || hiddenIds.size > 0));
   const totals = useMemo(
     () =>
       data.map((datum) => {
@@ -462,14 +473,29 @@ function MultiSeriesBarChart({
       ),
     [data, visibleSeries],
   );
-  const min =
+  const lineValues = useMemo(
+    () =>
+      data.map((datum) => {
+        const value = line?.values[datum.key];
+        return typeof value === "number" && Number.isFinite(value)
+          ? value
+          : null;
+      }),
+    [data, line],
+  );
+  const drawnLineValues = lineValues.filter((value) => value !== null);
+  const min = Math.min(
     layout === "grouped"
       ? Math.min(0, ...individualValues)
-      : Math.min(0, ...totals.map((total) => total.negative));
-  const max =
+      : Math.min(0, ...totals.map((total) => total.negative)),
+    ...drawnLineValues,
+  );
+  const max = Math.max(
     layout === "grouped"
       ? Math.max(1, ...individualValues)
-      : Math.max(1, ...totals.map((total) => total.positive));
+      : Math.max(1, ...totals.map((total) => total.positive)),
+    ...drawnLineValues,
+  );
 
   return (
     <div className="flex size-full min-w-0 flex-col">
@@ -651,6 +677,18 @@ function MultiSeriesBarChart({
                                 ]
                               : [];
                           });
+                          const lineValue = lineValues[index];
+                          if (
+                            line &&
+                            lineValue !== null &&
+                            lineValue !== undefined
+                          )
+                            items.push({
+                              id: LINE_ID,
+                              label: line.label,
+                              value: valueFormatter(lineValue),
+                              color: line.color,
+                            });
                           const referenceProps = getReferenceProps(
                             items.length > 0
                               ? {
@@ -678,8 +716,10 @@ function MultiSeriesBarChart({
                                   },
                                   items: items.sort(
                                     (a, b) =>
+                                      Number(a.id === LINE_ID) -
+                                        Number(b.id === LINE_ID) ||
                                       (datum.values[b.id] ?? 0) -
-                                      (datum.values[a.id] ?? 0),
+                                        (datum.values[a.id] ?? 0),
                                   ),
                                 }
                               : {
@@ -872,6 +912,17 @@ function MultiSeriesBarChart({
                             </g>
                           );
                         })}
+                        {line ? (
+                          <BarChartLineOverlay
+                            values={lineValues}
+                            color={line.color}
+                            activeIndex={activeIndex}
+                            x={(index) =>
+                              (x(index) ?? plot.left) + x.bandwidth() / 2
+                            }
+                            y={y}
+                          />
+                        ) : null}
                       </CartesianChart>
                     )}
                   </ChartTooltip>
@@ -901,51 +952,57 @@ function MultiSeriesBarChart({
                 }
               : undefined
           }
-          items={series.map((item) => {
-            const hidden = hiddenIds.has(item.id);
-            const focused = highlightedId === item.id;
-            let label = `Show only ${item.label}`;
-            if (legend.interaction === "toggle")
-              label = hidden ? `Show ${item.label}` : `Hide ${item.label}`;
-            else if (focused) label = "Show all series";
-            const summary = summaries.get(item.id);
-            return {
-              id: item.id,
-              label: item.label,
-              color: item.color,
-              value:
-                legend.summary === "sum" &&
-                summary !== null &&
-                summary !== undefined
-                  ? { label: "Sum", value: valueFormatter(summary) }
-                  : undefined,
-              muted:
-                hidden ||
-                (legend.interaction === "highlight" &&
-                  highlightedId !== undefined &&
-                  !focused),
-              action: {
-                label,
-                pressed: legend.interaction === "toggle" ? !hidden : focused,
-                onClick: () => {
-                  if (legend.interaction === "toggle") {
-                    const next = new Map(visibilityOverrides);
-                    next.set(item.id, !hidden);
-                    setLegendState({
-                      ...effectiveState,
-                      visibilityOverrides: next,
-                    });
-                  } else {
-                    setLegendState({
-                      ...effectiveState,
-                      highlightedId: focused ? undefined : item.id,
-                    });
-                  }
-                  legend.onAfterInteraction?.("toggle");
+          items={series
+            .map<ChartLegendItem>((item) => {
+              const hidden = hiddenIds.has(item.id);
+              const focused = highlightedId === item.id;
+              let label = `Show only ${item.label}`;
+              if (legend.interaction === "toggle")
+                label = hidden ? `Show ${item.label}` : `Hide ${item.label}`;
+              else if (focused) label = "Show all series";
+              const summary = summaries.get(item.id);
+              return {
+                id: item.id,
+                label: item.label,
+                color: item.color,
+                value:
+                  legend.summary === "sum" &&
+                  summary !== null &&
+                  summary !== undefined
+                    ? { label: "Sum", value: valueFormatter(summary) }
+                    : undefined,
+                muted:
+                  hidden ||
+                  (legend.interaction === "highlight" &&
+                    highlightedId !== undefined &&
+                    !focused),
+                action: {
+                  label,
+                  pressed: legend.interaction === "toggle" ? !hidden : focused,
+                  onClick: () => {
+                    if (legend.interaction === "toggle") {
+                      const next = new Map(visibilityOverrides);
+                      next.set(item.id, !hidden);
+                      setLegendState({
+                        ...effectiveState,
+                        visibilityOverrides: next,
+                      });
+                    } else {
+                      setLegendState({
+                        ...effectiveState,
+                        highlightedId: focused ? undefined : item.id,
+                      });
+                    }
+                    legend.onAfterInteraction?.("toggle");
+                  },
                 },
-              },
-            };
-          })}
+              };
+            })
+            .concat(
+              line
+                ? [{ id: LINE_ID, label: line.label, color: line.color }]
+                : [],
+            )}
         />
       ) : null}
     </div>

@@ -337,7 +337,9 @@ function DatasetRunsTableInternal(
     {
       id: "select",
       accessorKey: "select",
-      size: 30,
+      size: 36,
+      headerClassName: "first:pl-3",
+      cellClassName: "first:pl-3",
       isFixedPosition: true,
       isPinnedLeft: true,
       header: ({ table }) => {
@@ -657,7 +659,7 @@ function DatasetRunsTableInternal(
           </div>
         </div>
       </ResizablePanel>
-      <ResizableHandle withHandle className="bg-border" />
+      <ResizableHandle />
       <ResizablePanel
         minSize="40%"
         className="flex h-full flex-1 flex-col overflow-hidden"

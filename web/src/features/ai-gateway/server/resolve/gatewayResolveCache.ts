@@ -22,8 +22,8 @@ import {
   GatewayResolveSpendLimitsSchema,
   GatewayResolveUserGroupsSchema,
   gatewayApiFormats,
-  gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { GatewayCachedRateLimitPolicySchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import { GatewayVirtualModelStoredConfigSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
@@ -118,6 +118,18 @@ export const CachedResolveContext = z.object({
     )
     .nullable(),
   /**
+   * Required, so entries cached before MCP access policies existed are
+   * refetched instead of bypassing MCP access enforcement. Patterns are
+   * pre-split into lowercased `includes`/`excludes` on cache miss so
+   * `/mcp/resolve` cache hits do zero pattern normalization.
+   */
+  mcpAccessPolicies: z.array(
+    z.object({
+      includes: z.array(z.string()),
+      excludes: z.array(z.string()),
+    }),
+  ),
+  /**
    * Required, so entries cached before spend limits existed are refetched
    * instead of letting the key spend without its limits.
    */
@@ -140,7 +152,7 @@ export const CachedResolveContext = z.object({
     z.object({
       id: z.string(),
       name: z.string(),
-      provider: z.enum(gatewayProviders),
+      provider: z.enum(GATEWAY_PROVIDER_NAMES),
       encryptedCredential: z.string(),
       externalId: z.string().nullable().default(null),
       config: GatewayProviderConfigSchema.nullable().default(null),

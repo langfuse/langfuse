@@ -172,7 +172,7 @@ export function TopicGroupsMenu({
           <button
             {...getTriggerProps()}
             type="button"
-            className="text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-bold whitespace-nowrap focus-visible:ring-2 focus-visible:outline-hidden"
+            className="text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-6 items-center gap-1.5 rounded-sm border px-2 text-xs font-bold whitespace-nowrap focus-visible:ring-2 focus-visible:outline-hidden"
           >
             {title}:{" "}
             {openGroup ? (

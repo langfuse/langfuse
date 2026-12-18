@@ -1295,6 +1295,92 @@ export async function getTopicSummaryCounts(
   }));
 }
 
+// Estimates hash at most this many traces, so their sets stay small at any cohort size.
+const TRACE_HASH_SAMPLE = 100_000;
+
+/** About `fraction` of traces have `cityHash64(trace_id) < bound`; small cohorts are counted whole. */
+export function topicTraceHashSample(cohortSize: number) {
+  const size = Math.round(cohortSize);
+  if (size <= TRACE_HASH_SAMPLE) return { fraction: 1, bound: null };
+  // k = sample / size * 2^64, as for clustering samples.
+  return {
+    fraction: TRACE_HASH_SAMPLE / size,
+    bound: ((BigInt(TRACE_HASH_SAMPLE) * 2n ** 64n) / BigInt(size)).toString(),
+  };
+}
+
+/**
+ * Cohort traces with a complete, compatible summary per facet version, scaled up
+ * from a trace hash sample. Unlike getTopicSummaryCounts, it does not resolve each
+ * trace's latest result. `cohort.query` selects one trace ID column, `id`.
+ */
+export async function estimateTopicSummaryCounts(input: {
+  projectId: string;
+  facets: TopicFacetRef[];
+  embeddingConfig: TopicEmbeddingConfig;
+  timeRange: TopicTimeRange;
+  cohort: TopicCohortTraces & { size: number };
+  clickhouseSettings?: ClickHouseSettings;
+}): Promise<{ facetId: string; facetVersion: number; count: number }[]> {
+  const { projectId, facets, cohort } = input;
+  if (facets.length === 0) return [];
+  const sample = topicTraceHashSample(cohort.size);
+  const bound = (column: string, keyword = "AND") =>
+    sample.bound ? `${keyword} ${column} < {sampleBound:UInt64}` : "";
+  const rows = await queryClickhouse<{
+    facetId: string;
+    facetVersion: number;
+    count: string;
+  }>({
+    query: `SELECT facet_id AS facetId, facet_version AS facetVersion, uniqExact(unit_hash) AS count
+      FROM topic_facet_summaries
+      WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND unit_type = 'trace'
+        AND (facet_id, facet_version) IN arrayZip({facetIds:Array(String)}, {facetVersions:Array(UInt32)})
+        AND processing_state = 'complete' AND embedding_model = {embeddingModel:String}
+        AND embedding.size0 = {embeddingDimensions:UInt32}
+        AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
+        AND environment NOT IN {publicInternalEnvironments:Array(String)}
+        ${bound("unit_hash")}
+        AND unit_hash IN (SELECT cityHash64(id) FROM (${cohort.query}) ${bound("cityHash64(id)", "WHERE")})
+      GROUP BY facet_id, facet_version`,
+    params: {
+      projectId,
+      ...cohort.params,
+      ...timeRangeParams(input.timeRange),
+      facetIds: facets.map(({ facetId }) => facetId),
+      facetVersions: facets.map(({ version }) => version),
+      ...input.embeddingConfig,
+      internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
+      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
+      ...(sample.bound ? { sampleBound: sample.bound } : {}),
+    },
+    tags: { route: "topics-summary-estimate", projectId },
+    preferredClickhouseService: "EventsReadOnly",
+    clickhouseConfigs: {
+      request_timeout: (COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS + 15) * 1000,
+    },
+    clickhouseSettings: {
+      max_threads: 2,
+      max_memory_usage: String(512 * 1024 ** 2),
+      ...input.clickhouseSettings,
+      max_execution_time: COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS,
+      timeout_overflow_mode: "throw",
+    },
+  });
+  return facets.map(({ facetId, version }) => {
+    const count = Number(
+      rows.find(
+        (row) => row.facetId === facetId && row.facetVersion === version,
+      )?.count ?? 0,
+    );
+    return {
+      facetId,
+      facetVersion: version,
+      count: Math.min(cohort.size, Math.round(count / sample.fraction)),
+    };
+  });
+}
+
 /**
  * Approximate distinct traces per facet with a complete summary at the facet
  * version and embedding, for setup's reuse and fit-size decisions. Unlike

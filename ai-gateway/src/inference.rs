@@ -53,6 +53,7 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::FastModeNotAllowed => (ErrorOrigin::Client, "fast_mode_not_allowed"),
         R::NoRoute => (ErrorOrigin::Client, "no_route"),
         R::McpNotEnabled => (ErrorOrigin::Client, "mcp_not_enabled"),
+        R::McpServerNotAllowed => (ErrorOrigin::Client, "mcp_server_not_allowed"),
         R::McpServerNotFound => (ErrorOrigin::Client, "mcp_server_not_found"),
         R::RateLimited(limit) => (ErrorOrigin::Client, rate_limited_reason(limit.kind())),
         R::GatewayRateLimited(_) => (ErrorOrigin::Client, "gateway_rate_limited"),
@@ -385,6 +386,10 @@ impl InferenceService {
 
     pub(crate) fn hop_token(&self) -> &str {
         self.control_plane.hop_token()
+    }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        self.control_plane.mcp_session_key()
     }
 
     pub(crate) async fn fetch_model_catalog(

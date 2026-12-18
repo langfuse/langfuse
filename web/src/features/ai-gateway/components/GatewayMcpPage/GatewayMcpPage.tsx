@@ -16,6 +16,7 @@ import {
   toAbsoluteTimeRange,
   type TimeRange,
 } from "@/src/utils/date-range-utils";
+import { GatewayMcpAccessPoliciesTab } from "./components/GatewayMcpAccessPoliciesTab/GatewayMcpAccessPoliciesTab";
 import { GatewayMcpCallsChart } from "./components/GatewayMcpCallsChart/GatewayMcpCallsChart";
 import { GatewayMcpServersEmptyState } from "./components/GatewayMcpServersEmptyState/GatewayMcpServersEmptyState";
 import { ConnectedGatewayMcpServersTable } from "./components/GatewayMcpServersTable/ConnectedGatewayMcpServersTable";
@@ -60,6 +61,10 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
     return <GatewayMcpVirtualServersEmptyState />;
   }
 
+  if (activeTab === GATEWAY_MCP_TABS.policies && canManageGateway) {
+    return <GatewayMcpAccessPoliciesTab organizationId={organizationId} />;
+  }
+
   if (table.servers.isPending) return <McpPageSkeleton />;
 
   if (table.servers.data?.organizationCount === 0) {
@@ -72,8 +77,12 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
         organizationId={organizationId}
         gatewayBaseUrl={table.servers.data.gatewayBaseUrl}
       >
-        {({ openDialog }) => (
-          <GatewayMcpServersEmptyState mode="manage" onAddServer={openDialog} />
+        {({ openDialog, openTemplateDialog }) => (
+          <GatewayMcpServersEmptyState
+            mode="manage"
+            onAddServer={openDialog}
+            onSelectTemplate={openTemplateDialog}
+          />
         )}
       </GatewayMcpServerDialogController>
     );

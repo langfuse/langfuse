@@ -23,6 +23,10 @@ const unusedQuery: QueryType = {
   orderBy: null,
 };
 
+type MultiQueryFetchQuery = NonNullable<
+  Parameters<typeof useScheduledDashboardExecuteQuery>[1]["fetchQuery"]
+>;
+
 function useQuerySlot(
   source: PlannedMultiQuery | undefined,
   context: {
@@ -31,6 +35,7 @@ function useQuerySlot(
     refreshKey: number;
     enabled: boolean;
     slotId: string;
+    fetchQuery?: MultiQueryFetchQuery;
   },
 ) {
   const version = source?.version ?? (context.readPath === "v4" ? "v2" : "v1");
@@ -49,7 +54,11 @@ function useQuerySlot(
                 source.query,
                 scoreFilters,
               ),
-              { trpc: { context: { skipBatch: true } }, staleTime: 0 },
+              {
+                trpc: { context: { skipBatch: true } },
+                staleTime: 0,
+                meta: { silentAllErrors: true },
+              },
             );
             return homeScoreRows(source.query, rows);
           },
@@ -66,26 +75,32 @@ function useQuerySlot(
       queryId: context.slotId,
       enabled: context.enabled && Boolean(source),
       refreshKey: context.refreshKey,
-      fetchQuery: category
-        ? {
-            key: category.queryName,
-            fetch: async (query) => {
-              const rows = await utils.dashboard.chart.fetch(
-                homeCategoryInput(context.projectId, query, category),
-                { trpc: { context: { skipBatch: true } }, staleTime: 0 },
-              );
-              return rows.map((row) => ({
-                time_dimension: new Date(
-                  String(row.intervalStart),
-                ).toISOString(),
-                [category.field]: row.key,
-                ["sum_" + category.measure]: row.sum,
-              }));
-            },
-          }
-        : fetchScore,
+      fetchQuery:
+        context.fetchQuery ??
+        (category
+          ? {
+              key: category.queryName,
+              fetch: async (query) => {
+                const rows = await utils.dashboard.chart.fetch(
+                  homeCategoryInput(context.projectId, query, category),
+                  {
+                    trpc: { context: { skipBatch: true } },
+                    staleTime: 0,
+                    meta: { silentAllErrors: true },
+                  },
+                );
+                return rows.map((row) => ({
+                  time_dimension: new Date(
+                    String(row.intervalStart),
+                  ).toISOString(),
+                  [category.field]: row.key,
+                  ["sum_" + category.measure]: row.sum,
+                }));
+              },
+            }
+          : fetchScore),
       trpc: { context: { skipBatch: true } },
-      meta: { silentHttpCodes: [400, 412, 422] },
+      meta: { silentAllErrors: true },
       retry: false,
       useSSE: shouldUseWidgetSSE({
         isV4Enabled: context.readPath === "v4",
@@ -103,6 +118,7 @@ export function useMultiQueryResults(
     readPath: ResolvedReadPath;
     refreshKey: number;
     enabled: boolean;
+    fetchQuery?: MultiQueryFetchQuery;
   },
 ) {
   const instance = useId();

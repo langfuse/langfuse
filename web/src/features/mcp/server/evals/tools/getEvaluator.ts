@@ -28,7 +28,7 @@ export const [getEvaluatorTool, handleGetEvaluator] = defineTool({
         const evaluator = await createMcpEvaluatorService(context).get(
           context.projectId,
           input.evaluatorId,
-          { includeTraceTranscriptAssignments: true },
+          { ruleVisibility: { includeTraceTranscriptRules: true } },
         );
 
         return {

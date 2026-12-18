@@ -83,6 +83,8 @@ export interface WindowCoordinationReturn {
   isExecutingAll: boolean;
   /** Whether any window has a model configured */
   hasAnyModelConfigured: boolean;
+  /** Whether any window has message content to run */
+  hasAnyContent: boolean;
 }
 
 /**

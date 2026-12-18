@@ -35,6 +35,13 @@ const cloudRegions = [
     isProduction: true,
   },
   {
+    name: "IN",
+    flag: "🇮🇳",
+    hostname: "in.cloud.langfuse.com",
+    rootUrl: "https://in.cloud.langfuse.com",
+    isProduction: true,
+  },
+  {
     name: "HIPAA",
     flag: "⚕️",
     hostname: "hipaa.cloud.langfuse.com",
@@ -52,9 +59,11 @@ type ProductionCloudRegionName = Extract<
   { isProduction: true }
 >["name"];
 
+// IN is not public yet, so only IN itself offers it.
 const availableRegionsByCurrentRegion = {
   STAGING: ["STAGING"],
   DEV: ["DEV"],
+  IN: ["IN"],
   default: ["US", "EU", "JP", "HIPAA"],
 } as const;
 
@@ -74,6 +83,10 @@ export const getAvailableCloudRegionOptions = (currentRegion?: string) => {
 
   if (currentRegion === "DEV") {
     return availableRegionsByCurrentRegion.DEV.map(getCloudRegion);
+  }
+
+  if (currentRegion === "IN") {
+    return availableRegionsByCurrentRegion.IN.map(getCloudRegion);
   }
 
   return availableRegionsByCurrentRegion.default.map(getCloudRegion);

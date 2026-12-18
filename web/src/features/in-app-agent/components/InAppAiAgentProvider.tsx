@@ -46,7 +46,10 @@ import {
   type InAppAgentActivityByConversationId,
 } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import { InAppAgentActivityNotifications } from "@/src/features/in-app-agent/components/InAppAgentActivityNotifications";
-import { InAppAgentBackgroundClient } from "@/src/features/in-app-agent/lib/backgroundAgentClient";
+import {
+  IN_APP_AGENT_TOOL_ERROR_METADATA_KEY,
+  InAppAgentBackgroundClient,
+} from "@/src/features/in-app-agent/lib/backgroundAgentClient";
 import {
   BackgroundExecutionSessionController,
   isCancellableBackgroundRun,
@@ -76,7 +79,7 @@ import {
 } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { evaluateSetStateAction } from "@/src/utils/evaluate-set-state-action";
-import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
+import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   getCompletedToolCalls,
@@ -101,6 +104,7 @@ const EMPTY_BACKGROUND_VIEW: BackgroundExecutionView = {
 
 export type InAppAgentEntryPoint =
   | "top_nav"
+  | "sidebar"
   | "keyboard_shortcut"
   | "command_menu"
   | "dashboard_widget"
@@ -108,7 +112,14 @@ export type InAppAgentEntryPoint =
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor"
-  | "home_composer";
+  | "topic_facet"
+  | "home_composer"
+  | "report_cta";
+
+export type InAppAgentComposerDraft = {
+  id: number;
+  text: string;
+};
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -132,6 +143,8 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
+  prefillAssistant: () => false,
+  composerDraft: null,
   isAiFeaturesOff: false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
@@ -145,6 +158,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   messages: [],
   liveMessageVersion: 0,
   conversations: [],
+  isLoadingConversations: false,
   hasMoreConversations: false,
   isLoadingMoreConversations: false,
   activityByConversationId: new Map(),
@@ -198,6 +212,9 @@ type InAppAiAgentContextType = {
   setOpen: Dispatch<SetStateAction<boolean>>;
   /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
+  /** Opens a fresh conversation and prefills the composer without sending. */
+  prefillAssistant: (prompt: string, source: InAppAgentEntryPoint) => boolean;
+  composerDraft: InAppAgentComposerDraft | null;
   /** The organization has AI features off, so no run can start. */
   isAiFeaturesOff: boolean;
   /** Desktop only; a phone always shows the drawer. */
@@ -214,6 +231,7 @@ type InAppAiAgentContextType = {
   messages: InAppAiAgentMessage[];
   liveMessageVersion: number;
   conversations: InAppAiAgentConversation[];
+  isLoadingConversations: boolean;
   hasMoreConversations: boolean;
   isLoadingMoreConversations: boolean;
   /** Conversations wanting attention, by id. */
@@ -346,6 +364,16 @@ function InAppAiAgentProviderInner({
     );
   const { layoutMode, setLayoutMode, leaveFullPage } =
     useInAppAgentLayoutMode();
+  // Remembers when the user minimizes from full-page mode so clicking the Halo
+  // launcher reopens in full-page mode instead of dropping back to the sidebar.
+  const reopenInFullPageRef = useRef(false);
+  const setAgentLayoutMode = useCallback(
+    (nextLayoutMode: InAppAgentLayoutMode) => {
+      reopenInFullPageRef.current = false;
+      setLayoutMode(nextLayoutMode);
+    },
+    [setLayoutMode],
+  );
   // Key by conversation so another conversation cannot release its submit lock.
   const [submittingConversationId, setSubmittingConversationId] = useState<
     string | null
@@ -362,6 +390,9 @@ function InAppAiAgentProviderInner({
     () => new Set(),
   );
   const [error, setError] = useState<InAppAgentError | null>(null);
+  const [composerDraft, setComposerDraft] =
+    useState<InAppAgentComposerDraft | null>(null);
+  const composerDraftIdRef = useRef(0);
   const backgroundSessionRef = useRef<BackgroundExecutionSession | null>(null);
   const [backgroundSession, setBackgroundSession] =
     useState<BackgroundExecutionSession | null>(null);
@@ -787,7 +818,8 @@ function InAppAiAgentProviderInner({
                 {
                   toolCallId,
                   toolName,
-                  toolError: event.metadata?.["langfuse.toolError"],
+                  toolError:
+                    event.metadata?.[IN_APP_AGENT_TOOL_ERROR_METADATA_KEY],
                   toolResult: event.content,
                 },
               ],
@@ -999,6 +1031,7 @@ function InAppAiAgentProviderInner({
 
   const selectConversation = useCallback(
     (conversationId: string | null) => {
+      setComposerDraft(null);
       if (conversationId === _selectedConversationId) {
         return;
       }
@@ -1159,6 +1192,7 @@ function InAppAiAgentProviderInner({
         }
         capture("in_app_agent:new_chat_turn", { entryPoint });
         startedRun = true;
+        setComposerDraft(null);
         clearLoadingEvents();
         execution.catch((error: unknown) => {
           if (backgroundSession.getSnapshot().attachment.status !== "error") {
@@ -1298,25 +1332,37 @@ function InAppAiAgentProviderInner({
       const nextOpen = evaluateSetStateAction(action, open);
 
       if (!nextOpen) {
-        // Full page does not outlive the open window.
+        if (open) {
+          reopenInFullPageRef.current = layoutMode === "full";
+        }
         leaveFullPage();
+        setComposerDraft(null);
 
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
       }
 
-      if (nextOpen && selectedConversationId) {
-        attachToConversation(selectedConversationId).catch(() => undefined);
+      if (nextOpen) {
+        if (!open && reopenInFullPageRef.current) {
+          reopenInFullPageRef.current = false;
+          setLayoutMode("full");
+        }
+
+        if (selectedConversationId) {
+          attachToConversation(selectedConversationId).catch(() => undefined);
+        }
       }
 
       setOpen(nextOpen);
     },
     [
       attachToConversation,
+      layoutMode,
       leaveFullPage,
       open,
       releaseSubmitLock,
       selectedConversationId,
+      setLayoutMode,
       setOpen,
     ],
   );
@@ -1338,6 +1384,23 @@ function InAppAiAgentProviderInner({
       return true;
     },
     [capture, isAiFeaturesOff, setAgentOpen],
+  );
+
+  const prefillAssistant = useCallback(
+    (prompt: string, source: InAppAgentEntryPoint) => {
+      if (!openAssistant(source)) {
+        return false;
+      }
+
+      selectConversation(null);
+      composerDraftIdRef.current += 1;
+      setComposerDraft({
+        id: composerDraftIdRef.current,
+        text: prompt,
+      });
+      return true;
+    },
+    [openAssistant, selectConversation],
   );
 
   const isCancellingRun = Boolean(
@@ -1578,9 +1641,11 @@ function InAppAiAgentProviderInner({
       open,
       setOpen: setAgentOpen,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       layoutMode,
-      setLayoutMode,
+      setLayoutMode: setAgentLayoutMode,
       isRunning,
       isSubmitting,
       pendingToolApprovals: isSelectedConversationNotFound
@@ -1595,6 +1660,7 @@ function InAppAiAgentProviderInner({
       messages: messagesWithUiState,
       liveMessageVersion,
       conversations,
+      isLoadingConversations: conversationListQuery.isLoading,
       hasMoreConversations,
       isLoadingMoreConversations,
       activityByConversationId,
@@ -1623,8 +1689,9 @@ function InAppAiAgentProviderInner({
       setApprovalMode,
       approveWithAutoMode,
       layoutMode,
-      setLayoutMode,
+      setAgentLayoutMode,
       conversations,
+      conversationListQuery.isLoading,
       effectiveError,
       hasMoreConversations,
       isLoadingMoreConversations,
@@ -1639,6 +1706,8 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       open,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       execution,
       effectivePendingToolApprovals,
@@ -1664,7 +1733,7 @@ function InAppAiAgentProviderInner({
           onDelivered={markDelivered}
           onOpenConversation={openConversationFromActivity}
         />
-        <InAppAgentDisabledDialogController
+        <EnableAiFeaturesDialogController
           organizationId={organization?.id}
           onEnabled={() => {
             setAgentOpen(true);
@@ -1674,7 +1743,7 @@ function InAppAiAgentProviderInner({
             openEnableDialogRef.current = openDialog;
             return null;
           }}
-        </InAppAgentDisabledDialogController>
+        </EnableAiFeaturesDialogController>
       </InAppAiAgentContext.Provider>
     </InAppAiAgentAvailabilityContext.Provider>
   );
@@ -1775,7 +1844,9 @@ function useCanUseInAppAgent() {
 /** Whether to show Assistant entry points (nav launcher, v4/eval CTAs).
  * Looser than useCanUseInAppAgent: with org AI Features off they still
  * show, and clicking opens the dialog that turns it on. Hidden entirely
- * when the instance-wide switch is off. */
+ * when the instance-wide switch is off. The home Ask box stays hidden until
+ * AI Features is on; new dashboard and add widget show their prompt
+ * disabled. */
 export function useIsInAppAgentLauncherVisible() {
   const isAvailable = useContext(InAppAiAgentAvailabilityContext);
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");

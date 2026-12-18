@@ -236,6 +236,10 @@ export const DEFAULT_TOPIC_RULE_NAME = "Default";
 export const TOPICS_SLICE_MAX_TRACES = 20_000;
 /** Most summaries of a refit's window that window assignment places; a larger window is cut to a stable subset. */
 export const TOPICS_WINDOW_ASSIGNMENT_MAX_TRACES = 1_000_000;
+/** Maximum number of trace references returned alongside a map preview's counts. */
+export const TOPICS_PREVIEW_MAX_EXAMPLES = 10;
+/** Longest map preview window; each preview scans every observation in it. */
+export const TOPICS_PREVIEW_MAX_DAYS = 7;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */
@@ -685,7 +689,6 @@ export interface TopicExecution {
 }
 
 export * from "./cost-estimate";
-export * from "./facet-labels";
 
 /** A project's re-summarize of recent traces after built-in facet updates, as the update notice shows it. */
 export type TopicFacetBackfill = {

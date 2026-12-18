@@ -46,7 +46,7 @@ import {
 import { eventsFieldLowering } from "./events-predicate-fields";
 import {
   clickhouseFormatAvailable,
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   formatSql,
   formatSqlBatch,
@@ -63,10 +63,6 @@ type Outcome =
       requiresEventsFull: boolean;
     }
   | { error: string };
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
 
 type Compiled = {
   sql: string;
@@ -284,7 +280,7 @@ const conditionCases: [string, FilterStateCondition][] = loweredFields.flatMap(
 const CORE_WHERE_LEGACY_READS_FULL =
   /^(input|output) (string = ""|string is not empty .*)$/;
 
-describeWithClickhouse("events predicate lowering vs FilterList", () => {
+describeGolden("events predicate lowering vs FilterList", () => {
   it.each(compared(conditionCases.map(([name, filter]) => [name, [filter]])))(
     "%s",
     (name, lowered, legacy) => {
@@ -512,7 +508,7 @@ const comparedSearches = (): [string, Outcome, Outcome][] => {
   ]);
 };
 
-describeWithClickhouse("events search lowering vs eventSearchCondition", () => {
+describeGolden("events search lowering vs eventSearchCondition", () => {
   it.each(comparedSearches())("%s", (_name, lowered, legacy) => {
     expect(lowered).toEqual(legacy);
   });
@@ -530,7 +526,7 @@ describe("events search lowering", () => {
   });
 });
 
-describeWithClickhouse("events predicate structure", () => {
+describeGolden("events predicate structure", () => {
   const formatted = (predicate: Predicate) => {
     const { sql, params } = compileForProject(predicate);
     return normalizeParams(
@@ -636,11 +632,7 @@ const numericMetadata = (
   value,
 });
 
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-describeWithClickhouseLocal("numeric metadata conditions", () => {
+describeGolden("numeric metadata conditions", { needs: "local" }, () => {
   // One row per case: `num` holds a number, `text` a non-number, `other`
   // another key, `dup` the key twice (the first entry counts), `inf` a value
   // that parses to infinity, `nan` one that parses to nan (no comparison
@@ -705,8 +697,9 @@ describeWithClickhouseLocal("numeric metadata conditions", () => {
   });
 });
 
-describeWithClickhouseLocal(
+describeGolden(
   "number conditions on a default-bound field",
+  { needs: "local" },
   () => {
     // A cost bound at or above 1e6 is valid input: it matches every stored cost
     // (`<=`) or none (`>=`), and must not fail the query.

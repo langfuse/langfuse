@@ -15,6 +15,7 @@ import {
   GATEWAY_RATE_LIMIT_MODEL_SCOPE_LABELS,
 } from "@/src/features/ai-gateway/constants/gatewayRateLimits";
 import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
+import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
 import type { GatewayRateLimitRow } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 
 export type GatewayRateLimitsTableProps = {
@@ -23,7 +24,6 @@ export type GatewayRateLimitsTableProps = {
   multiSelect?: TableCardProps<GatewayRateLimitRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
-  onRowClick?: (row: GatewayRateLimitRow) => void;
   onEditRateLimit: (rateLimit: GatewayRateLimitRow) => void;
   onDeleteRateLimit: (rateLimit: GatewayRateLimitRow) => void;
 };
@@ -108,11 +108,11 @@ export function GatewayRateLimitsTable({
   multiSelect,
   search,
   pagination,
-  onRowClick,
   onEditRateLimit,
   onDeleteRateLimit,
 }: GatewayRateLimitsTableProps) {
   const isFiltered = search.value.trim().length > 0;
+  const handleRowClick = createGatewayTableRowClickHandler(onEditRateLimit);
 
   const getRowActions = (row: GatewayRateLimitRow) => [
     {
@@ -146,7 +146,7 @@ export function GatewayRateLimitsTable({
       ]}
       data={data}
       actions={getRowActions}
-      onRowClick={onRowClick}
+      onRowClick={handleRowClick}
       search={{
         ...search,
         placeholder: "Search rate limits",

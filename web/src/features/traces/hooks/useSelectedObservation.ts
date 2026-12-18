@@ -126,9 +126,9 @@ export function useSelectedObservation({
         !loadedRow &&
         (!needsSessionTraceLookup || !!sessionTraces.data),
       staleTime: 5 * 60 * 1000,
-      // The panel renders the missing-observation state itself; a global error
-      // toast on top of it would just be alarming noise.
-      meta: { silentHttpCodes: [404] },
+      // The panel renders the missing/error observation state itself; a global
+      // error toast on top of it would just be alarming noise.
+      meta: { silentAllErrors: true },
     },
   );
 

@@ -35,7 +35,6 @@ import {
   checkUnsetTopicModelParams,
   getTopicsModels,
   type TopicsModels,
-  facetLabelsEnabled,
 } from "@langfuse/shared/topics/server";
 import {
   type TopicEmbeddingConfig,
@@ -86,8 +85,8 @@ import {
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
+import { env } from "../../env";
 import { topicRefitsStopping } from "./refitShutdown";
-import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   carryClaimedTopics,
   type ClaimBase,
@@ -293,14 +292,11 @@ function recordFitProfile(
   });
 }
 
+// Continued maps keep every previous topic and add only novel fit topics.
 function evaluateClaimCarry(
-  projectId: string,
   previous: TopicRun | null,
   compatiblePrevious: boolean,
 ): { applied: true } | { applied: false; reason: TopicClaimSkipReason } {
-  // Continued maps keep every previous topic and add only novel fit topics; experimental projects only.
-  if (!sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(projectId))
-    return { applied: false, reason: "not_allowlisted" };
   if (previous === null)
     return { applied: false, reason: "no_previous_topics" };
   if (!compatiblePrevious) return { applied: false, reason: "incompatible" };
@@ -387,11 +383,7 @@ function resolveClaim(input: {
     freshTopics,
     publishableFreshFit,
   } = input;
-  const eligibility = evaluateClaimCarry(
-    scope.projectId,
-    previous,
-    compatiblePrevious,
-  );
+  const eligibility = evaluateClaimCarry(previous, compatiblePrevious);
   const freshBase: ClaimBase = { cohort: fittedRows, runId, numericVersion };
   if (!eligibility.applied || previous === null)
     return { claim: eligibility, claimBase: freshBase };
@@ -482,11 +474,7 @@ async function carryAbsentLabels(input: {
   ].filter((label) => !presentLabels.includes(label));
   for (const label of labels) {
     const absent = labelMap(previous!, label, 0, input.exploratory);
-    const eligibility = evaluateClaimCarry(
-      scope.projectId,
-      absent,
-      input.compatiblePrevious,
-    );
+    const eligibility = evaluateClaimCarry(absent, input.compatiblePrevious);
     let kept: TopicDefinition[] = [];
     if (eligibility.applied) {
       const carried = await carryClaimedTopics(
@@ -567,9 +555,8 @@ async function clusterFacet(
     ...previousMap,
     topics: previousMap.topics.filter((topic) => topic.type !== "parent"),
   };
-  // Per label only when labels ship and the facet asks for it; otherwise one fit across all summaries.
+  // Per label only when the facet asks for it; otherwise one fit across all summaries.
   const perLabel =
-    facetLabelsEnabled(scope.projectId) &&
     topicFacetLabelValues(facet.outputDefinition).length > 0 &&
     definition?.outputConfig.clustering.mode === "per_label";
   // A map fit in the other clustering mode is not continued: the refit starts from scratch.
@@ -645,6 +632,32 @@ async function clusterFacet(
       summaries.length,
       scope.embeddingConfig.embeddingDimensions,
     );
+    // A refit continues the previous map's layout, so traces still in the window keep their place.
+    const previousCoordinates = new Map(
+      previous
+        ? (
+            await readTopicMapAssignments(
+              scope.projectId,
+              { facetId: facet.facetId, version: facet.version },
+              previous.id,
+              topicTimeRangeSchema.parse(previous.config.timeRange),
+            )
+          ).flatMap((row) =>
+            row.traceId !== null && row.coordinates
+              ? [[row.traceId, row.coordinates] as const]
+              : [],
+          )
+        : [],
+    );
+    // Below a single-topic partition's size the previous positions may be its placeholder disc, not a layout.
+    const previousLayout = (rows: TopicClusteringSummary[]) => {
+      const layout = rows.map(
+        (row) => previousCoordinates.get(row.traceId ?? "") ?? null,
+      );
+      return layout.filter(Boolean).length >= SINGLE_TOPIC_PARTITION_SIZE
+        ? layout
+        : undefined;
+    };
     const fit = (
       rows: TopicClusteringSummary[],
       settings: Parameters<typeof runTopicClustering>[1],
@@ -667,6 +680,7 @@ async function clusterFacet(
                 runTopicClustering(
                   rows.map((row) => row.embedding),
                   settings,
+                  previousLayout(rows),
                 ),
               "numerical",
             );
@@ -1365,48 +1379,37 @@ async function clusterFacet(
         metrics.result("naming", "name_kept");
     }
     // Topics of labels absent from this window have no members to judge; they join after merging.
-    if (
-      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
-        scope.projectId,
-      )
-    ) {
-      stopForShutdown(scope);
-      const merged = await mergeDuplicateLeaves({
-        models,
-        runId: run.id,
-        createdAt: run.createdAt,
-        facetName,
-        topics,
-        perLabel,
-        members: new Map(
-          topics.map((topic) => [
-            topic.topicId,
-            evidence.find((group) => group.id === topic.topicVersionId)
-              ?.members ?? [],
-          ]),
-        ),
-        otherNames: absentTopics.map((topic) => topic.name),
-        previousVerdicts:
-          (previous?.config.mergeVerdicts as
-            | Record<string, MergeVerdict>
-            | undefined) ?? {},
-      });
-      topics = merged.topics;
-      run = {
-        ...run,
-        config: {
-          ...run.config,
-          mergeVerdicts: merged.verdicts,
-          merge: merged.stats,
-        },
-      };
-    }
-    if (
-      !perLabel &&
-      sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(
-        scope.projectId,
-      )
-    ) {
+    stopForShutdown(scope);
+    const merged = await mergeDuplicateLeaves({
+      models,
+      runId: run.id,
+      createdAt: run.createdAt,
+      facetName,
+      topics,
+      perLabel,
+      members: new Map(
+        topics.map((topic) => [
+          topic.topicId,
+          evidence.find((group) => group.id === topic.topicVersionId)
+            ?.members ?? [],
+        ]),
+      ),
+      otherNames: absentTopics.map((topic) => topic.name),
+      previousVerdicts:
+        (previous?.config.mergeVerdicts as
+          | Record<string, MergeVerdict>
+          | undefined) ?? {},
+    });
+    topics = merged.topics;
+    run = {
+      ...run,
+      config: {
+        ...run.config,
+        mergeVerdicts: merged.verdicts,
+        merge: merged.stats,
+      },
+    };
+    if (!perLabel) {
       const counts = new Map(evidence.map((group) => [group.id, group.count]));
       stopForShutdown(scope);
       const built = await buildTopicHierarchy({
@@ -2142,11 +2145,11 @@ export async function processTopicRuleRefit({
     performance.now() - startedAt,
     failure,
   );
-  // Experimental: the published map also takes the window's summaries outside its sample.
+  // The published map also takes the window's summaries outside its sample, where window assignment runs.
   if (
     progress.outcome === "published" &&
     run.config.provisional !== true &&
-    sharedEnv.LANGFUSE_TOPICS_EXPERIMENTAL_PROJECT_IDS.includes(projectId)
+    env.QUEUE_CONSUMER_TOPICS_WINDOW_ASSIGNMENT_QUEUE_IS_ENABLED === "true"
   )
     await enqueueTopicWindowAssignment(projectId, runId).catch((error) =>
       logger.warn("Topics window assignment was not queued", {

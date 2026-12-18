@@ -281,7 +281,10 @@ export {
   lowerEventsSearch,
   type CompiledEventsCondition,
 } from "./repositories/events-predicate";
-export { agentScopeConditions } from "../features/agentScope/server/agentScopeConditions";
+export {
+  agentScopeConditions,
+  agentEventSelection,
+} from "../features/agentScope/server/agentScopeConditions";
 export * from "./clickhouse/queryOptions";
 export { searchExistingAnnotationScore } from "./repositories/scores";
 export { getScoreById } from "./repositories/scores";
@@ -341,7 +344,7 @@ export { scoreDomainToV3 } from "./repositories/scores";
 export { listScoresV3ForPublicApi } from "./repositories/scores";
 export { checkTraceExistsAndGetTimestamp } from "./repositories/traces";
 export { upsertTrace } from "./repositories/traces";
-export { getTracesByIds } from "./repositories/traces";
+export { getTracesByIds, getTraceNamesByIds } from "./repositories/traces";
 export { getTracesBySessionId } from "./repositories/traces";
 export { readProjectHasTracesFlag } from "./repositories/traces";
 export { persistProjectHasTracesFlag } from "./repositories/traces";
@@ -476,7 +479,10 @@ export { getEventsForBlobStorageExportRaw } from "./repositories/events";
 export { getEventsForBlobStorageExportParquet } from "./repositories/events";
 export { getEventsForAnalyticsIntegrations } from "./repositories/events";
 export { hasAnySessionFromEventsTable } from "./repositories/events";
-export { getTraceMetadataByIdsFromEvents } from "./repositories/events";
+export {
+  getObservationMetadataByIdsFromEvents,
+  getTraceMetadataByIdsFromEvents,
+} from "./repositories/events";
 export { getAvgCostByEvaluatorIds } from "./repositories/events";
 export { getTotalCostByRule } from "./repositories/events";
 export { getTotalCostByEvaluatorIds } from "./repositories/events";
@@ -494,6 +500,7 @@ export { getSessionMetricsFromEvents } from "./repositories/events";
 export { type SdkMetadata } from "./repositories/events";
 export { getLatestSdkVersionInfoFromEvents } from "./repositories/events";
 export { getTracesIdentifierForSessionFromEvents } from "./repositories/events";
+export { getSessionIdsFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
   getEventsDispatchEventStream,

@@ -12,6 +12,7 @@ import {
   type GatewayMcpServerTemplateCategory,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
+import { toGatewayMcpServerLogo } from "@/src/features/ai-gateway/fns/toGatewayMcpServerLogo";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayMcpServerTemplateGallery.module.css";
@@ -37,40 +38,6 @@ const MOBILE_CATEGORY_OPTIONS = SIDEBAR_ITEMS.map((item) => ({
   value: item.key,
   label: `${item.label} (${item.count})`,
 }));
-
-/**
- * Brand tints for single-color Simple Icons marks. Static SVGs carry their own
- * fills, and officially monochrome brands (github, notion, vercel, square, wix)
- * intentionally inherit `currentColor` for light/dark theme contrast.
- */
-const ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
-  linear: styles.linear,
-  slack: styles.slack,
-  sentry: styles.sentry,
-  stripe: styles.stripe,
-  cloudflare: styles.cloudflare,
-  clerk: styles.clerk,
-  prisma: styles.prisma,
-  hubspot: styles.hubspot,
-  asana: styles.asana,
-  paypal: styles.paypal,
-  intercom: styles.intercom,
-  box: styles.box,
-  netlify: styles.netlify,
-  upstash: styles.upstash,
-};
-
-/** Horizontal marks whose ~2:1 aspect ratio needs a wider box to match square icons' visual weight. */
-const WIDE_ICON_IDS = new Set([
-  "langfuse",
-  "langfuse-docs",
-  "cloudflare",
-  "posthog",
-  "semgrep",
-  "monday",
-  "box",
-  "wix",
-]);
 
 const START_OPTION_TONE_CLASSES: Record<StartOptionTone, string> = {
   violet: "bg-light-violet text-dark-violet",
@@ -134,7 +101,7 @@ export function GatewayMcpServerTemplateGallery({
         link={{ label: "request a new one", href: REQUEST_MCP_SERVER_URL }}
         bordered
       />
-      <div className="@container flex h-[70vh] min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden sm:h-[70vh] sm:flex-initial">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden @2xl:flex-row">
           <GallerySidebar
             activeTab={activeTab}
@@ -389,28 +356,13 @@ type McpTemplateCardProps = {
 
 function McpTemplateCard({ template, onSelect }: McpTemplateCardProps) {
   const handleSelect = () => onSelect(template);
-  const scale = WIDE_ICON_IDS.has(template.id) ? "wide" : "default";
 
   return (
     <GatewayTemplateCard
       name={template.name}
       description={template.description}
       previewHue="neutral"
-      preview={
-        template.logo.kind === "image"
-          ? {
-              kind: "image",
-              src: template.logo.src,
-              darkSrc: template.logo.darkSrc,
-              scale,
-            }
-          : {
-              kind: "icon",
-              icon: template.logo.icon,
-              colorClassName: ICON_COLOR_CLASSES[template.id],
-              scale,
-            }
-      }
+      preview={toGatewayMcpServerLogo(template)}
       onSelect={handleSelect}
     />
   );

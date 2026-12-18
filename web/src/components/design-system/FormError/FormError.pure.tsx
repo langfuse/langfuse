@@ -26,7 +26,7 @@ export function FormError({
     <p
       {...props}
       role={announce ? "alert" : undefined}
-      className="text-destructive text-sm empty:sr-only"
+      className="ph-no-capture text-destructive text-sm empty:sr-only"
     >
       {message}
     </p>

@@ -35,6 +35,8 @@ import { Input } from "@/src/components/ui/input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
 import { CollapsibleBadgeRow } from "@/src/features/traces/components/CollapsibleBadgeRow";
+import { AgentChip } from "@/src/features/agents/components/AgentChip";
+import { AgentMarkStack } from "@/src/features/agents/components/AgentMarkStack";
 import { CostBadge } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
 import { UsageCostWarningBadge } from "@/src/features/traces/components/UsageCostWarningBadge";
 
@@ -80,6 +82,12 @@ export type HeaderMetric = {
           priceSource?: React.ComponentProps<
             typeof BreakdownTooltip
           >["priceSource"];
+        }
+      | { type: "agent"; projectId: string; name: string; href: string }
+      | {
+          /** Several agents as one stack of marks. */
+          type: "agents";
+          agents: React.ComponentProps<typeof AgentMarkStack>["agents"];
         }
       | { type: "missing-cost"; projectId: string; hasUsage: boolean }
       | { type: "missing-usage"; projectId: string }
@@ -140,6 +148,8 @@ export type EntityDetailHeaderAction = {
   | {
       type: "button";
       label: string;
+      /** Supporting note shown in the button tooltip and overflow menu item. */
+      description?: string;
       icon: IconComponent;
       iconOnly?: boolean;
       disabled?: boolean;
@@ -440,6 +450,11 @@ function EntityDetailHeaderChrome({
     return (
       <HeaderActionButton
         label={action.label}
+        tooltip={
+          action.description
+            ? `${action.label}\n${action.description}`
+            : undefined
+        }
         icon={icon}
         count={action.count}
         showLabel={!action.iconOnly && !iconOnly}
@@ -484,6 +499,7 @@ function EntityDetailHeaderChrome({
           type: "item",
           id: action.id,
           title: action.label,
+          description: action.description,
           icon: action.icon,
           disabled,
           badge: (action.isLoading || !!action.count) && (
@@ -624,6 +640,16 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
         hasUsage={metric.hasUsage}
       />
     );
+  if (metric.type === "agent")
+    return (
+      <AgentChip
+        projectId={metric.projectId}
+        name={metric.name}
+        href={metric.href}
+      />
+    );
+  if (metric.type === "agents")
+    return <AgentMarkStack agents={metric.agents} />;
   if (metric.type === "missing-usage")
     return (
       <UsageCostWarningBadge
@@ -863,7 +889,7 @@ function EntityMetrics({ metrics }: { metrics: readonly HeaderMetric[] }) {
                     }}
                     placeholder="Search details"
                     aria-label="Search details"
-                    className="h-8 pl-8 text-xs"
+                    className="h-7 pl-8 text-xs"
                   />
                 </div>
                 <div
