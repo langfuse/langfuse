@@ -15,14 +15,40 @@ export interface ToolDefinition {
   parameters?: Record<string, unknown>;
 }
 
+/**
+ * Where a tool deferred to provider tool search stands: loaded into the
+ * model's context, never loaded, or unknown because the search result
+ * was not recorded.
+ */
+export type DeferredToolStatus = "loaded" | "not-loaded" | "unknown";
+
 // ToolCallDefinitionCard props
 export interface ToolCallDefinitionCardProps {
   /** Rendered in order and numbered from 1. */
   tools: ToolDefinition[];
   toolCallsByName?: Map<string, ToolCallInvocation[]>;
-  /** Deferred tools that tool search brought into the model's context. */
-  searchLoadedToolNames?: ReadonlySet<string>;
+  /** Status of each deferred tool; tools missing here were not deferred. */
+  deferredToolStatus?: ReadonlyMap<string, DeferredToolStatus>;
 }
+
+const DEFERRED_TOOL_BADGES = {
+  loaded: {
+    color: "filled",
+    text: "Loaded by tool search",
+    title: "Deferred tool that tool search loaded into the model's context",
+  },
+  "not-loaded": {
+    color: "outline",
+    text: "Deferred",
+    title: "Deferred to tool search and never loaded into the model's context",
+  },
+  unknown: {
+    color: "outline",
+    text: "Deferred",
+    title:
+      "Deferred to tool search. The search result was not recorded, so it may have been loaded.",
+  },
+} as const;
 
 function parseToolCallArguments(argumentsValue: unknown): unknown {
   if (typeof argumentsValue !== "string") {
@@ -95,12 +121,12 @@ function ToolDefinitionRow({
   onToggle,
   toolCalls,
   rowNumber,
-  isSearchLoaded,
+  deferredStatus,
   currentView,
   setCurrentView,
 }: {
   tool: ToolDefinition;
-  isSearchLoaded: boolean;
+  deferredStatus: DeferredToolStatus | undefined;
   isExpanded: boolean;
   onToggle: () => void;
   toolCalls: ToolCallInvocation[];
@@ -131,13 +157,8 @@ function ToolDefinitionRow({
           <span className="mr-1">{rowNumber}.</span>
           {tool.name}
         </span>
-        {isSearchLoaded && (
-          <Badge
-            size="sm"
-            color="filled"
-            text="Loaded by tool search"
-            title="Deferred tool that tool search loaded into the model's context"
-          />
+        {deferredStatus && (
+          <Badge size="sm" {...DEFERRED_TOOL_BADGES[deferredStatus]} />
         )}
       </button>
 
@@ -207,13 +228,13 @@ function ToolDefinitionRow({
 
 /**
  * ToolCallDefinitionCard renders tools as expandable rows numbered from 1.
- * The section header, its collapse and the Called / Not called / Not loaded
- * switch belong to the hosting IOSection in IOPreviewPretty.
+ * The section header, its collapse and the Called / Not called switch
+ * belong to the hosting IOSection in IOPreviewPretty.
  */
 export function ToolCallDefinitionCard({
   tools,
   toolCallsByName,
-  searchLoadedToolNames,
+  deferredToolStatus,
 }: ToolCallDefinitionCardProps) {
   const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
   const [currentView, setCurrentView] = useLocalStorage<"formatted" | "json">(
@@ -238,7 +259,7 @@ export function ToolCallDefinitionCard({
             }
             toolCalls={toolCallsByName?.get(tool.name) ?? []}
             rowNumber={index + 1}
-            isSearchLoaded={searchLoadedToolNames?.has(tool.name) ?? false}
+            deferredStatus={deferredToolStatus?.get(tool.name)}
             currentView={currentView}
             setCurrentView={setCurrentView}
           />

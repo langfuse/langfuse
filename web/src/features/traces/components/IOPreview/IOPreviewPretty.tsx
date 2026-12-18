@@ -50,6 +50,7 @@ import {
 } from "@/src/components/ui/markdown-media.utils";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import {
+  type DeferredToolStatus,
   ToolCallDefinitionCard,
   type ToolDefinition,
 } from "./components/ToolCallDefinitionCard";
@@ -77,13 +78,22 @@ const TOOLS_COLLAPSE_THRESHOLD = 5;
 const TOOL_TABS = [
   { value: "called", label: "Called" },
   { value: "not-called", label: "Not called" },
-  // Deferred to provider tool search and never loaded into context.
-  { value: "not-loaded", label: "Not loaded" },
 ] as const;
 type ToolTab = (typeof TOOL_TABS)[number]["value"];
 
 function isToolTab(value: string): value is ToolTab {
   return TOOL_TABS.some((tab) => tab.value === value);
+}
+
+function getDeferredToolStatus(
+  toolName: string,
+  wasCalled: boolean,
+  toolContext: ReturnType<typeof extractToolContext>,
+): DeferredToolStatus | undefined {
+  if (!toolContext?.deferredToolNames.has(toolName)) return undefined;
+  if (wasCalled || toolContext.loadedToolNames.has(toolName)) return "loaded";
+  // Without the search result, a deferred tool may have been loaded.
+  return toolContext.hasUnrecordedSearchResult ? "unknown" : "not-loaded";
 }
 
 // The user's collapse choice lasts the session, across observations.
@@ -423,31 +433,26 @@ export function IOPreviewPretty({
         : extractToolContext(parsedInput, parsedOutput),
     [parsedInput, parsedOutput],
   );
-  const { toolGroups, searchLoadedToolNames } = useMemo(() => {
-    const groups: Record<ToolTab, ToolDefinition[]> = {
-      called: [],
-      "not-called": [],
-      "not-loaded": [],
-    };
-    const loadedBySearch = new Set<string>();
+  const { toolGroups, deferredToolStatus } = useMemo(() => {
+    const called: ToolDefinition[] = [];
+    const inContext: ToolDefinition[] = [];
+    const deferred: ToolDefinition[] = [];
+    const statusByName = new Map<string, DeferredToolStatus>();
     for (const tool of allTools) {
       const wasCalled = (toolCallCounts.get(tool.name) ?? 0) > 0;
-      const isDeferred = toolContext?.deferredToolNames.has(tool.name) ?? false;
-      const isKnownLoaded =
-        wasCalled || (toolContext?.loadedToolNames.has(tool.name) ?? false);
-      if (isDeferred && isKnownLoaded) {
-        loadedBySearch.add(tool.name);
-      }
-      // Without the search result, a deferred tool may have been loaded.
-      const mayBeInContext =
-        !isDeferred ||
-        isKnownLoaded ||
-        (toolContext?.hasUnrecordedSearchResult ?? false);
-      if (wasCalled) groups.called.push(tool);
-      else if (mayBeInContext) groups["not-called"].push(tool);
-      else groups["not-loaded"].push(tool);
+      const status = getDeferredToolStatus(tool.name, wasCalled, toolContext);
+      if (status) statusByName.set(tool.name, status);
+      if (wasCalled) called.push(tool);
+      else if (status === undefined || status === "loaded")
+        inContext.push(tool);
+      else deferred.push(tool);
     }
-    return { toolGroups: groups, searchLoadedToolNames: loadedBySearch };
+    // Tools the model could have called come before deferred ones it never saw.
+    const groups: Record<ToolTab, ToolDefinition[]> = {
+      called,
+      "not-called": [...inContext, ...deferred],
+    };
+    return { toolGroups: groups, deferredToolStatus: statusByName };
   }, [allTools, toolCallCounts, toolContext]);
   const toolTabItems = TOOL_TABS.filter(
     (tab) => toolGroups[tab.value].length > 0,
@@ -725,7 +730,7 @@ export function IOPreviewPretty({
             key={selectedToolTab}
             tools={visibleTools}
             toolCallsByName={toolCallsByName}
-            searchLoadedToolNames={searchLoadedToolNames}
+            deferredToolStatus={deferredToolStatus}
           />
         </IOSection>
       ) : null}

@@ -776,7 +776,7 @@ const deferredToolSearchNames = new Set([
 ]);
 
 export const ToolSearchContext = meta.story({
-  name: "(Test) Tools split by whether tool search loaded them",
+  name: "(Test) Deferred tools show whether tool search loaded them",
   beforeEach: () => {
     sessionStorage.setItem(TOOLS_COLLAPSED_KEY, "false");
   },
@@ -824,7 +824,7 @@ export const ToolSearchContext = meta.story({
       canvas.getByRole("button", { name: /getTrace\s*Loaded by tool search$/ }),
     ).toBeVisible();
     await userEvent.click(
-      canvas.getByRole("tab", { name: /^Not called\s*2$/ }),
+      canvas.getByRole("tab", { name: /^Not called\s*5$/ }),
     );
     await expect(
       canvas.getByRole("button", {
@@ -832,19 +832,22 @@ export const ToolSearchContext = meta.story({
       }),
     ).toBeVisible();
     await expect(
-      canvas.getByRole("button", { name: /getProject$/ }),
+      canvas.getByRole("button", { name: /deleteDataset\s*Deferred$/ }),
     ).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole("tab", { name: /^Not loaded\s*3$/ }),
-    );
+    // Tools the model could call come before deferred ones it never saw.
+    const rowLabels = canvas
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "");
     await expect(
-      canvas.getByRole("button", { name: /deleteDataset$/ }),
-    ).toBeVisible();
+      rowLabels.findIndex((label) => label.includes("getProject")),
+    ).toBeLessThan(
+      rowLabels.findIndex((label) => label.includes("deleteDataset")),
+    );
   },
 });
 
 export const ToolSearchResultNotRecorded = meta.story({
-  name: "(Test) Tools stay under Not called when a search result is missing",
+  name: "(Test) Deferred tools stay unresolved when a search result is missing",
   beforeEach: () => {
     sessionStorage.setItem(TOOLS_COLLAPSED_KEY, "false");
   },
@@ -897,7 +900,6 @@ export const ToolSearchResultNotRecorded = meta.story({
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.queryByRole("tab", { name: /^Not loaded/ })).toBeNull();
     await userEvent.click(
       canvas.getByRole("tab", { name: /^Not called\s*6$/ }),
     );
@@ -906,9 +908,10 @@ export const ToolSearchResultNotRecorded = meta.story({
         name: /getPrompt\s*Loaded by tool search$/,
       }),
     ).toBeVisible();
+    // getTrace, listTraces, deleteDataset and listDatasets may have loaded.
     await expect(
-      canvas.getByRole("button", { name: /deleteDataset$/ }),
-    ).toBeVisible();
+      canvas.getAllByTitle(/search result was not recorded/),
+    ).toHaveLength(4);
   },
 });
 
