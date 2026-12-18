@@ -1,4 +1,6 @@
-FROM node:26-alpine
+# 26.15.1 fixes CVE-2026-143945. The digest is the multi-arch index, so amd64
+# e2e builds and the arm64 MicroVM image resolve the same manifest.
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 # GNU coreutils, findutils, and sed replace the matching BusyBox applets so
 # agent commands behave like on a standard GNU/Linux system.

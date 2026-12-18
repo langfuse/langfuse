@@ -18,9 +18,9 @@ COPY --from=migrate-builder /out/migrate /usr/local/bin/migrate
 # Install ClickHouse before switching to the development user.
 RUN curl https://clickhouse.com/ | sh && ./clickhouse install
 
-# Select Node 26 in the universal image's existing nvm installation.
+# Select patched Node 26.15.1 in the universal image's existing nvm installation.
 USER codespace
-RUN bash -c '. "$NVM_DIR/nvm.sh" && nvm install 26 && nvm alias default 26'
+RUN bash -c '. "$NVM_DIR/nvm.sh" && nvm install 26.15.1 && nvm alias default 26.15.1'
 
 # Activate the repo's pinned pnpm through a Corepack release compatible with pnpm 12.
 # Pass --build-arg NODE_USE_ENV_PROXY=1 when building behind a proxy.

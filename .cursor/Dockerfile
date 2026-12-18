@@ -32,7 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       fuse-overlayfs \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Node.js 26 from NodeSource and activate the repository's pinned pnpm.
+# Install patched Node.js 26.15.1 from NodeSource and activate the repository's pinned pnpm.
 # Pass --build-arg NODE_USE_ENV_PROXY=1 when building behind a proxy.
 ARG NODE_USE_ENV_PROXY
 RUN install -m 0755 -d /etc/apt/keyrings \
@@ -41,7 +41,7 @@ RUN install -m 0755 -d /etc/apt/keyrings \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_26.x nodistro main" \
       > /etc/apt/sources.list.d/nodesource.list \
     && apt-get update \
-    && apt-get install -y --no-install-recommends nodejs \
+    && apt-get install -y --no-install-recommends nodejs=26.15.1-1nodesource1 \
     && npm install --global corepack@0.36.0 \
     && corepack enable \
     && corepack prepare pnpm@12.23.0 --activate \
