@@ -1,13 +1,10 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
 import TagCommandItem from "@/src/features/tag/components/TagCommandItem";
 import { TagInput } from "@/src/features/tag/components/TagInput";
 import TagList from "@/src/features/tag/components/TagList";
 import { useTagManager } from "@/src/features/tag/hooks/useTagManager";
 import {
-  Popover,
-  PopoverAnchor,
-  PopoverTrigger,
-  PopoverContent,
+  PopoverController,
+  type PopoverTrigger,
 } from "@/src/components/ui/popover";
 import { Command, CommandGroup, CommandItem, CommandList } from "cmdk";
 import { cn } from "@/src/utils/tailwind";
@@ -21,10 +18,11 @@ type TagManagerProps = {
   hasAccess: boolean;
   isLoading: boolean;
   mutateTags: (value: string[]) => void;
-  className?: string;
   isTableCell?: boolean;
   allowTagRemoval?: boolean;
-  triggerButton?: React.ReactNode;
+  renderAddTagTrigger?: (control: {
+    Trigger: typeof PopoverTrigger;
+  }) => React.ReactNode;
   alignPopover?: "start" | "center" | "end";
 };
 
@@ -35,10 +33,9 @@ const TagManager = ({
   hasAccess,
   isLoading,
   mutateTags,
-  className,
   isTableCell = false,
   allowTagRemoval = true,
-  triggerButton,
+  renderAddTagTrigger,
   alignPopover,
 }: TagManagerProps) => {
   const {
@@ -71,112 +68,103 @@ const TagManager = ({
     }
   };
 
+  const tagEditor = (
+    <>
+      <Label className="text-base capitalize">{itemName} Tags</Label>
+      <Command
+        shouldFilter={false} // we do not use cmdk's filter feature as it does not support virtualization for large lists
+      >
+        <TagInput
+          value={inputValue}
+          onValueChange={setInputValue}
+          selectedTags={selectedTags}
+          setSelectedTags={setSelectedTags}
+          allowTagRemoval={allowTagRemoval}
+        />
+        <CommandList>
+          <CommandGroup
+            heading={filteredTags.length > 0 ? "Available Tags" : ""}
+            className={cn(
+              "mt-2 max-h-52 overflow-auto text-sm font-bold *:[[cmdk-group-heading]]:mb-2",
+              filteredTags.length > 0 && "mb-2",
+            )}
+          >
+            {filteredTags.slice(0, 20).map((value: string) => (
+              <TagCommandItem
+                key={value}
+                value={value}
+                selectedTags={selectedTags}
+                setSelectedTags={setSelectedTags}
+              />
+            ))}
+          </CommandGroup>
+          {canCreateTag && (
+            <CommandItem
+              key={inputValue}
+              value={inputValue.trim()}
+              className="text-muted-foreground hover:bg-secondary/80 flex min-h-8 cursor-pointer items-center rounded-sm px-3 py-1 text-sm"
+              onSelect={handleItemCreate}
+            >
+              Create new tag: &quot;{inputValue.trim()}&quot;
+            </CommandItem>
+          )}
+        </CommandList>
+      </Command>
+    </>
+  );
+
+  const stopTableCellEvent = (event: React.SyntheticEvent) => {
+    if (isTableCell) {
+      event.stopPropagation();
+    }
+  };
+
   if (!hasAccess) {
     return (
-      <div
-        className={cn(
-          "flex gap-x-1 gap-y-1",
-          !isTableCell && "flex-wrap",
-          className,
-        )}
-      >
+      <div className={cn("flex gap-x-1 gap-y-1", !isTableCell && "flex-wrap")}>
         <TagList selectedTags={selectedTags} isLoading={isLoading} viewOnly />
       </div>
     );
   }
 
   return (
-    <Popover onOpenChange={(open) => handlePopoverChange(open)}>
-      {triggerButton ? (
-        <PopoverTrigger className="select-none" asChild>
-          <div
-            className={cn("flex cursor-pointer items-start gap-1", className)}
-          >
-            <PopoverAnchor asChild>{triggerButton}</PopoverAnchor>
+    <PopoverController
+      align={alignPopover ?? "center"}
+      contentClassName="w-72 space-y-2"
+      disabled={false}
+      modal={false}
+      onOpenChange={handlePopoverChange}
+      renderContent={() => (
+        <div onClick={stopTableCellEvent} onKeyDown={stopTableCellEvent}>
+          {tagEditor}
+        </div>
+      )}
+    >
+      {({ Trigger }) =>
+        renderAddTagTrigger ? (
+          <div className="flex cursor-pointer items-start gap-1">
+            {renderAddTagTrigger({ Trigger })}
             {selectedTags.length > 0 && (
               <div className="flex flex-1 flex-wrap gap-1">
                 <TagList selectedTags={selectedTags} isLoading={isLoading} />
               </div>
             )}
           </div>
-        </PopoverTrigger>
-      ) : (
-        <PopoverTrigger
-          className="select-none"
-          asChild
-          onClick={(e) => {
-            if (isTableCell) {
-              e.stopPropagation();
-            }
-          }}
-        >
-          <div
-            className={cn(
-              "flex gap-x-1 gap-y-1",
-              !isTableCell && "flex-wrap",
-              className,
-            )}
-          >
-            <TagList selectedTags={selectedTags} isLoading={isLoading} />
-          </div>
-        </PopoverTrigger>
-      )}
-      <PopoverContent
-        align={alignPopover}
-        className="w-72 space-y-2"
-        onClick={(e) => {
-          if (isTableCell) {
-            e.stopPropagation();
-          }
-        }}
-        onKeyDown={(e) => {
-          if (isTableCell) {
-            e.stopPropagation();
-          }
-        }}
-      >
-        <Label className="text-base capitalize">{itemName} Tags</Label>
-        <Command
-          shouldFilter={false} // we do not use cmdk's filter feature as it does not support virtualization for large lists
-        >
-          <TagInput
-            value={inputValue}
-            onValueChange={setInputValue}
-            selectedTags={selectedTags}
-            setSelectedTags={setSelectedTags}
-            allowTagRemoval={allowTagRemoval}
-          />
-          <CommandList>
-            <CommandGroup
-              heading={filteredTags.length > 0 ? "Available Tags" : ""}
+        ) : (
+          <Trigger className="select-none" asChild>
+            <div
               className={cn(
-                "mt-2 max-h-52 overflow-auto text-sm font-bold *:[[cmdk-group-heading]]:mb-2",
-                filteredTags.length > 0 && "mb-2",
+                "flex gap-x-1 gap-y-1",
+                !isTableCell && "flex-wrap",
               )}
+              onClick={stopTableCellEvent}
             >
-              {filteredTags.slice(0, 20).map((value: string) => (
-                <TagCommandItem
-                  key={value}
-                  value={value}
-                  selectedTags={selectedTags}
-                  setSelectedTags={setSelectedTags}
-                />
-              ))}
-            </CommandGroup>
-            {canCreateTag && (
-              <CommandItem
-                key={inputValue}
-                value={inputValue.trim()}
-                className="text-muted-foreground hover:bg-secondary/80 flex min-h-8 cursor-pointer items-center rounded-sm px-3 py-1 text-sm"
-                onSelect={handleItemCreate}
-              >
-                Create new tag: &quot;{inputValue.trim()}&quot;
-              </CommandItem>
-            )}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+              <TagList selectedTags={selectedTags} isLoading={isLoading} />
+            </div>
+          </Trigger>
+        )
+      }
+    </PopoverController>
   );
 };
 

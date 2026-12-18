@@ -782,17 +782,19 @@ export const MonitorForm = ({
                           hasAccess={hasAccess}
                           isLoading={monitorFilterOptions.isPending}
                           mutateTags={field.onChange}
-                          triggerButton={
-                            <Button
-                              type="button"
-                              variant="default"
-                              size="sm"
-                              className="gap-1"
-                            >
-                              <Plus size="base" />
-                              Add tag
-                            </Button>
-                          }
+                          renderAddTagTrigger={({ Trigger }) => (
+                            <Trigger asChild>
+                              <Button
+                                type="button"
+                                variant="default"
+                                size="sm"
+                                className="gap-1"
+                              >
+                                <Plus size="base" />
+                                Add tag
+                              </Button>
+                            </Trigger>
+                          )}
                         />
                       </FormControl>
                       {monitorFilterOptions.isError ? (
