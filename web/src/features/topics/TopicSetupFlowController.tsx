@@ -345,6 +345,9 @@ function TopicSetupSession({
       error={error}
       slotErrors={slotErrors}
       questions={draft.questions}
+      savedQuestionIds={settings.facets
+        .filter((facet) => savedRule?.facetIds.includes(facet.id))
+        .map((facet) => (facet.isBuiltIn ? facet.name : facet.id))}
       summary={draft.summary}
       embedding={draft.embedding}
       clustering={draft.clustering}

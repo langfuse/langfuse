@@ -110,6 +110,7 @@ export type TopicSetupFlowDialogProps = {
   pastCount: TopicSetupPastCount;
   providerGroups: Array<[string, string[]]>;
   questions: TopicSetupQuestion[];
+  savedQuestionIds?: string[];
   samplePercent: number;
   /** The first rule's observation filter; empty means every trace. */
   projectId: string;
@@ -151,6 +152,7 @@ export function TopicSetupFlowDialog({
   pastCount,
   providerGroups,
   questions,
+  savedQuestionIds,
   samplePercent,
   filter,
   projectId,
@@ -218,6 +220,7 @@ export function TopicSetupFlowDialog({
             <>
               <TopicSliceFields.Facets
                 facets={facets}
+                savedIds={savedQuestionIds}
                 selectedIds={facets
                   .filter((facet) => facet.enabled)
                   .map((facet) => facet.id)}

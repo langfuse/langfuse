@@ -37,12 +37,14 @@ type TopicFacetOption = {
 function TopicFacetChecklist({
   facets,
   selectedIds,
+  savedIds,
   onChange,
   onCreateFacet,
   disabled,
 }: {
   facets: TopicFacetOption[];
   selectedIds: string[];
+  savedIds?: string[];
   onChange: (ids: string[]) => void;
   /** Opens the facet editor. */
   onCreateFacet?: () => void;
@@ -50,6 +52,11 @@ function TopicFacetChecklist({
 }) {
   const selected = new Set(selectedIds);
   const full = selected.size >= TOPICS_MAX_FACETS_PER_MAP;
+  const saved = new Set(savedIds);
+  // Restoring a removed facet above the cap is valid only for a subset of the saved map.
+  const allowedAtCapacity = selectedIds.every((id) => saved.has(id))
+    ? saved
+    : selected;
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -78,7 +85,7 @@ function TopicFacetChecklist({
           >
             <Checkbox
               checked={selected.has(facet.id)}
-              disabled={disabled || (full && !selected.has(facet.id))}
+              disabled={disabled || (full && !allowedAtCapacity.has(facet.id))}
               aria-label={facet.name}
               onCheckedChange={(next) =>
                 onChange(
