@@ -24,8 +24,8 @@ export const AutomationButton = ({ projectId }: AutomationButtonProps) => {
       <Spinner size="xxs" />
     </span>
   ) : (
-    <span className="ml-1.5 inline-flex w-6 -translate-y-px items-center justify-center @6xl:inline">
-      <CountChip value={numberOfAutomations.data ?? ""} />
+    <span className="ml-1.5 inline-flex -translate-y-px @6xl:inline">
+      <CountChip value={numberOfAutomations.data ?? ""} width="fixed" />
     </span>
   );
 

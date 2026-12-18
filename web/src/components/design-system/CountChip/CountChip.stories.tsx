@@ -12,6 +12,13 @@ export const Default = meta.story({
   },
 });
 
+export const FixedWidth = meta.story({
+  args: {
+    value: 3,
+    width: "fixed",
+  },
+});
+
 export const InButton = meta.story({
   render: () => (
     <div className="flex items-center gap-2">
