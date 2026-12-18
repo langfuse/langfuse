@@ -1582,6 +1582,22 @@ describe("MCP Read Tools", () => {
       },
     );
 
+    it("should list the adjacent windows to request when a list period is too long", async () => {
+      await expect(
+        handleListObservations(
+          {
+            fromStartTime: "2026-01-01T00:00:00.000Z",
+            toStartTime: "2026-01-31T00:00:00.000Z",
+            fields: ["id"],
+            limit: 1,
+          },
+          mockServerContext(),
+        ),
+      ).rejects.toThrow(
+        'newest first: {"fromStartTime":"2026-01-17T00:00:00.000Z","toStartTime":"2026-01-31T00:00:00.000Z"}, {"fromStartTime":"2026-01-03T00:00:00.000Z","toStartTime":"2026-01-17T00:00:00.000Z"}, {"fromStartTime":"2026-01-01T00:00:00.000Z","toStartTime":"2026-01-03T00:00:00.000Z"}.',
+      );
+    });
+
     it("should advertise required bounds for both tools", () => {
       for (const tool of [getObservationTool, listObservationsTool]) {
         expect(tool.inputSchema.required).toEqual(
@@ -2494,6 +2510,57 @@ describe("MCP Read Tools", () => {
       ]);
     });
 
+    it("should treat = with a string as any of on options columns", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const traceId = randomUUID();
+      const matchingTag = `mcp-filter-eq-tag-${nanoid()}`;
+      const matchingObservation = createObservationEvent({
+        projectId,
+        traceId,
+        name: `mcp-filter-eq-match-${nanoid()}`,
+        tags: [matchingTag],
+      });
+
+      await createEventsCh([
+        matchingObservation,
+        createObservationEvent({
+          projectId,
+          traceId,
+          name: matchingObservation.name,
+          tags: [`mcp-filter-eq-tag-miss-${nanoid()}`],
+        }),
+        createObservationEvent({
+          projectId,
+          traceId,
+          name: `mcp-filter-eq-miss-${nanoid()}`,
+          tags: [matchingTag],
+        }),
+      ]);
+
+      const result = (await handleListObservations(
+        {
+          traceId,
+          filter: [
+            { column: "name", operator: "=", value: matchingObservation.name },
+            {
+              type: "string",
+              column: "tags",
+              operator: "=",
+              value: matchingTag,
+            },
+          ],
+          fields: ["id"],
+          ...observationWindow,
+          limit: 100,
+        } as unknown as Parameters<typeof handleListObservations>[0],
+        context,
+      )) as { data: Array<{ id: string; url: string }> };
+
+      expect(result.data.map((observation) => observation.id)).toEqual([
+        matchingObservation.id,
+      ]);
+    });
+
     it("should return a cursor when more results are available", async () => {
       const { context, projectId } = await createMcpTestSetup();
       const traceId = randomUUID();
@@ -3042,22 +3109,75 @@ describe("MCP Read Tools", () => {
       expect(rows.length).toBeLessThanOrEqual(5);
     });
 
-    it("should validate high-cardinality queries before applying default row_limit", async () => {
-      const { context } = await createMcpTestSetup();
+    it("should apply the default top-N to high-cardinality groupings", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const name = `mcp-metrics-top-n-${nanoid()}`;
+      const busyTraceId = randomUUID();
+      const quietTraceId = randomUUID();
 
+      await createEventsCh(
+        [quietTraceId, busyTraceId, busyTraceId].map((traceId, index) =>
+          createObservationEvent({
+            projectId,
+            traceId,
+            name,
+            startTime: new Date(Date.UTC(2026, 0, 1, 0, index)),
+          }),
+        ),
+      );
+
+      const result = await handleQueryMetrics(
+        {
+          view: "observations",
+          dimensions: [{ field: "traceId" }],
+          metrics: [{ measure: "count", aggregation: "count" }],
+          filters: [
+            { type: "string", column: "name", operator: "=", value: name },
+          ],
+          ...metricsWindow,
+        } as unknown as Parameters<typeof handleQueryMetrics>[0],
+        context,
+      );
+
+      expect(
+        getMetricRows(result).map(
+          (row: { traceId: string; count_count: unknown }) => [
+            row.traceId,
+            Number(row.count_count),
+          ],
+        ),
+      ).toEqual([
+        [busyTraceId, 2],
+        [quietTraceId, 1],
+      ]);
+      expect(result).toMatchObject({
+        meta: {
+          notice: expect.stringContaining("top 100 rows by count_count desc"),
+        },
+      });
+    });
+
+    it("should suggest the intended field for unknown metrics field names", async () => {
       await expect(
         handleQueryMetrics(
           {
             view: "observations",
-            dimensions: [{ field: "traceId" }],
+            dimensions: [{ field: "modelId" }, { field: "totalTokens" }],
             metrics: [{ measure: "count", aggregation: "count" }],
-            orderBy: [{ field: "count_count", direction: "desc" }],
+            filters: [
+              {
+                type: "stringOptions",
+                column: "modelName",
+                operator: "any of",
+                value: ["gpt-4o"],
+              },
+            ],
             ...metricsWindow,
           } as unknown as Parameters<typeof handleQueryMetrics>[0],
-          context,
+          mockServerContext(),
         ),
       ).rejects.toThrow(
-        /require both 'config\.row_limit' and 'orderBy' with direction 'desc'/i,
+        /Invalid dimension 'modelId'.*Did you mean 'providedModelName'\?.*Invalid dimension 'totalTokens'.*'totalTokens' is a measure: add it to metrics.*Invalid filter column 'modelName'.*Did you mean 'providedModelName'\?/,
       );
     });
   });
@@ -4321,6 +4441,28 @@ describe("MCP Read Tools", () => {
           { label: "True", value: 1 },
           { label: "False", value: 0 },
         ],
+      });
+    });
+
+    it("should accept categorical categories sent as a JSON string", async () => {
+      const { context } = await createMcpTestSetup();
+      const categories = [
+        { label: "Good", value: 1 },
+        { label: "Bad", value: 0 },
+      ];
+
+      const result = await handleCreateScoreConfig(
+        {
+          name: `mcp-cat-string-${nanoid(8)}`,
+          dataType: "CATEGORICAL",
+          categoricalCategories: JSON.stringify(categories),
+        } as unknown as Parameters<typeof handleCreateScoreConfig>[0],
+        context,
+      );
+
+      expect(result).toMatchObject({
+        dataType: ScoreConfigDataType.CATEGORICAL,
+        categories,
       });
     });
 
