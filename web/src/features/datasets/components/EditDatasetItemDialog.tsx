@@ -2,7 +2,7 @@
 import { api } from "@/src/utils/api";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { type Control, useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { useMemo, useState } from "react";
 import { Form } from "@/src/components/ui/form";
 import { Button } from "@/src/components/ui/button";
@@ -16,10 +16,7 @@ import {
 } from "@/src/components/ui/dialog";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useDatasetItemValidation } from "../hooks/useDatasetItemValidation";
-import {
-  useDatasetItemMediaUpload,
-  type PendingMediaUpload,
-} from "../hooks/useDatasetItemMediaUpload";
+import { useDatasetItemMediaUpload } from "../hooks/useDatasetItemMediaUpload";
 import type { DatasetItemDomain } from "@langfuse/shared";
 import {
   DatasetItemFields,
@@ -69,52 +66,6 @@ type EditDatasetItemDialogProps = {
   dataset: DatasetSchema | null;
 };
 
-/**
- * Submit button isolated from the dialog so schema validation (which depends on
- * the live field values) re-renders only the button as the user types, not the
- * editors. Subscribes to the values via `useWatch` rather than `form.watch` at
- * the dialog level.
- */
-const SaveChangesButton = ({
-  control,
-  dataset,
-  disabled,
-  isPending,
-  pendingUploads,
-}: {
-  control: Control<DatasetItemFormValues, unknown, DatasetItemFormValues>;
-  dataset: DatasetSchema | null;
-  disabled: boolean;
-  isPending: boolean;
-  pendingUploads: PendingMediaUpload[];
-}) => {
-  const [input, expectedOutput] = useWatch({
-    control,
-    name: ["input", "expectedOutput"],
-  });
-
-  const datasets = useMemo(() => (dataset ? [dataset] : []), [dataset]);
-  const validation = useDatasetItemValidation(input, expectedOutput, datasets);
-
-  return (
-    <Button
-      type="submit"
-      loading={isPending}
-      // Block submit while uploads are in flight: the media reference is only
-      // inserted into the form value after the upload resolves, so submitting
-      // early would persist the item without the attachment and orphan the
-      // uploaded bytes on S3.
-      disabled={
-        disabled ||
-        (validation.hasSchemas && !validation.isValid) ||
-        pendingUploads.length > 0
-      }
-    >
-      Save changes
-    </Button>
-  );
-};
-
 const EditDatasetItemDialogForm = ({
   projectId,
   datasetItem,
@@ -147,6 +98,13 @@ const EditDatasetItemDialogForm = ({
     datasetId: datasetItem.datasetId,
     datasetItemId: datasetItem.id,
   });
+
+  const [input, expectedOutput] = useWatch({
+    control: form.control,
+    name: ["input", "expectedOutput"],
+  });
+  const datasets = useMemo(() => (dataset ? [dataset] : []), [dataset]);
+  const validation = useDatasetItemValidation(input, expectedOutput, datasets);
 
   const updateDatasetItemMutation = api.datasets.updateDatasetItem.useMutation({
     onSuccess: () => {
@@ -197,13 +155,22 @@ const EditDatasetItemDialogForm = ({
           >
             Cancel
           </Button>
-          <SaveChangesButton
-            control={form.control}
-            dataset={dataset}
-            disabled={!form.formState.isDirty || !hasAccess}
-            isPending={updateDatasetItemMutation.isPending}
-            pendingUploads={pendingUploads}
-          />
+          <Button
+            type="submit"
+            loading={updateDatasetItemMutation.isPending}
+            // Block submit while uploads are in flight: the media reference is only
+            // inserted into the form value after the upload resolves, so submitting
+            // early would persist the item without the attachment and orphan the
+            // uploaded bytes on S3.
+            disabled={
+              !form.formState.isDirty ||
+              !hasAccess ||
+              (validation.hasSchemas && !validation.isValid) ||
+              pendingUploads.length > 0
+            }
+          >
+            Save changes
+          </Button>
         </DialogFooter>
       </form>
     </Form>
