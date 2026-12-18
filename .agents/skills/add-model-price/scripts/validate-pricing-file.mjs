@@ -130,6 +130,9 @@ function validateUsageKeyCoverage(model) {
   const matchPattern = model.matchPattern.toLowerCase();
   const isGemini =
     modelName.includes("gemini") || matchPattern.includes("gemini");
+  // Live models bill audio well above text, and their total-count keys mix
+  // both, so they price only modality-specific keys.
+  const isGeminiLive = isGemini && modelName.includes("-live");
   const isClaude =
     modelName.startsWith("claude-") ||
     matchPattern.includes("anthropic\\.claude");
@@ -203,32 +206,34 @@ function validateUsageKeyCoverage(model) {
         false,
       );
     } else if (isGemini) {
-      requireAliasFamily(
-        model,
-        tier,
-        "Gemini input",
-        [
-          "input",
-          "input_text",
-          "input_modality_1",
-          "prompt_token_count",
-          "promptTokenCount",
-        ],
-        true,
-      );
-      requireAliasFamily(
-        model,
-        tier,
-        "Gemini output",
-        [
-          "output",
-          "output_text",
-          "output_modality_1",
-          "candidates_token_count",
-          "candidatesTokenCount",
-        ],
-        true,
-      );
+      if (!isGeminiLive) {
+        requireAliasFamily(
+          model,
+          tier,
+          "Gemini input",
+          [
+            "input",
+            "input_text",
+            "input_modality_1",
+            "prompt_token_count",
+            "promptTokenCount",
+          ],
+          true,
+        );
+        requireAliasFamily(
+          model,
+          tier,
+          "Gemini output",
+          [
+            "output",
+            "output_text",
+            "output_modality_1",
+            "candidates_token_count",
+            "candidatesTokenCount",
+          ],
+          true,
+        );
+      }
       requireAliasFamily(
         model,
         tier,

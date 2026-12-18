@@ -87,6 +87,14 @@ only when the official model pricing has those distinct dimensions. Use
 `gemini-3.1-pro-preview` as the mature reasoning, caching, and grounding
 template, but remove capability families that official docs mark unavailable.
 
+Live models (`gemini-*-live*`, `gemini-live-*`) are the exception: price only
+modality-specific keys (`input_text`, `input_audio`, `input_image`,
+`output_text`, `output_audio` and their `*_tokens` forms) and leave the input
+and output total-count aliases unpriced. Live audio costs several times the
+text rate, and those totals mix modalities, so pricing them at the text rate
+would undercount. The validator skips the input and output families for
+`-live` model names.
+
 ## Other Bedrock models
 
 There is no universal Bedrock price-key set. Bedrock hosts model families with
