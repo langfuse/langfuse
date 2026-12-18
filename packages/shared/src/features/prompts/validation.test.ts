@@ -61,4 +61,12 @@ describe("PromptNameSchema", () => {
   it("trims surrounding whitespace from valid names", () => {
     expect(PromptNameSchema.safeParse(" my-prompt ").data).toBe("my-prompt");
   });
+
+  it("rejects slashes hidden by surrounding whitespace", () => {
+    // The schema trims before storing, so these would otherwise be saved
+    // as "/a", "a/" and "/" even though the slash rules reject those names.
+    for (const name of [" /a", "a/ ", " / ", "a/ /b"]) {
+      expect(PromptNameSchema.safeParse(name).success).toBe(false);
+    }
+  });
 });
