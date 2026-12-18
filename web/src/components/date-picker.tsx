@@ -17,7 +17,8 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { type DateRange as RDPDateRange } from "react-day-picker";
 import { useEffect, useMemo, useState, useCallback } from "react";
-import { setBeginningOfDay, setEndOfDay } from "@/src/utils/dates";
+import { setEndOfDay } from "@/src/fns/dates/setEndOfDay.pure";
+import { setBeginningOfDay } from "@/src/fns/dates/setBeginningOfDay.pure";
 import { TimePicker } from "@/src/components/ui/TimePicker";
 import {
   TIME_RANGES,
