@@ -26,6 +26,241 @@ GROUP BY e.ingestion_api_key",
 ]
 `;
 
+exports[`golden: events AI gateway family > getGatewayGuardrailFlaggedTimeSeriesFromEvents groupByGuardrail=true 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": [
+        "langfuse.gateway.guardrails.golden-guardrail",
+        "langfuse.gateway.guardrails.golden-guardrail-b",
+      ],
+      "param5": [
+        "langfuse.gateway.guardrails.golden-guardrail",
+        "langfuse.gateway.guardrails.golden-guardrail-b",
+      ],
+      "param6": "2025-12-01 00:00:00.000",
+      "param7": "2026-01-01 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    toDate(e.start_time) AS time_dimension,
+    entity_key AS entity_key,
+    count() AS count
+FROM events_core AS e
+ARRAY JOIN arrayDistinct(e.metadata_names) AS entity_key
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND hasAny(e.metadata_names, {param4:Array(String)})
+    AND (entity_key IN ({param5:Array(String)}))
+GROUP BY
+    time_dimension,
+    entity_key
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param6:DateTime64(3)}) TO toDate({param7:DateTime64(3)}) STEP toIntervalDay(1)",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewayGuardrailFlaggedTimeSeriesFromEvents guardrailIds=set 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": [
+        "langfuse.gateway.guardrails.golden-guardrail",
+        "langfuse.gateway.guardrails.golden-guardrail-b",
+      ],
+      "param5": "2025-12-01 00:00:00.000",
+      "param6": "2026-01-01 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    toDate(e.start_time) AS time_dimension,
+    count() AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND hasAny(e.metadata_names, {param4:Array(String)})
+GROUP BY time_dimension
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param5:DateTime64(3)}) TO toDate({param6:DateTime64(3)}) STEP toIntervalDay(1)",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewayGuardrailFlaggedTimeSeriesFromEvents guardrailIds=unset 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2025-12-01 00:00:00.000",
+      "param5": "2026-01-01 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    toDate(e.start_time) AS time_dimension,
+    count() AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND has(e.metadata_names, 'langfuse.gateway.guardrails.outcome')
+GROUP BY time_dimension
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param4:DateTime64(3)}) TO toDate({param5:DateTime64(3)}) STEP toIntervalDay(1)",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewayMcpCallsTimeSeriesFromEvents selection=all serverType=REMOTE 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2025-12-01 00:00:00.000",
+      "param5": "2026-01-01 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    toDate(e.start_time) AS time_dimension,
+    count() AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND has(e.metadata_names, 'langfuse.gateway.mcp.server.id')
+    AND (NOT has(e.metadata_names, 'langfuse.gateway.mcp.server.virtual'))
+GROUP BY time_dimension
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param4:DateTime64(3)}) TO toDate({param5:DateTime64(3)}) STEP toIntervalDay(1)",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewayMcpCallsTimeSeriesFromEvents selection=all serverType=VIRTUAL 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2025-12-01 00:00:00.000",
+      "param5": "2026-01-01 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    toDate(e.start_time) AS time_dimension,
+    count() AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND has(e.metadata_names, 'langfuse.gateway.mcp.server.virtual')
+GROUP BY time_dimension
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param4:DateTime64(3)}) TO toDate({param5:DateTime64(3)}) STEP toIntervalDay(1)",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewayMcpCallsTimeSeriesFromEvents selection=ids+groupByServer serverType=REMOTE 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": [
+        "langfuse.gateway.mcp.servers.golden-server",
+        "langfuse.gateway.mcp.servers.golden-server-b",
+      ],
+      "param5": [
+        "langfuse.gateway.mcp.servers.golden-server",
+        "langfuse.gateway.mcp.servers.golden-server-b",
+      ],
+      "param6": "2025-12-01 00:00:00.000",
+      "param7": "2026-01-01 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    toDate(e.start_time) AS time_dimension,
+    entity_key AS entity_key,
+    count() AS count
+FROM events_core AS e
+ARRAY JOIN arrayDistinct(e.metadata_names) AS entity_key
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND hasAny(e.metadata_names, {param4:Array(String)})
+    AND (NOT has(e.metadata_names, 'langfuse.gateway.mcp.server.virtual'))
+    AND (entity_key IN ({param5:Array(String)}))
+GROUP BY
+    time_dimension,
+    entity_key
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param6:DateTime64(3)}) TO toDate({param7:DateTime64(3)}) STEP toIntervalDay(1)",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewayMcpCallsTimeSeriesFromEvents selection=ids+groupByServer serverType=VIRTUAL 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": [
+        "langfuse.gateway.mcp.servers.golden-server",
+        "langfuse.gateway.mcp.servers.golden-server-b",
+      ],
+      "param5": [
+        "langfuse.gateway.mcp.servers.golden-server",
+        "langfuse.gateway.mcp.servers.golden-server-b",
+      ],
+      "param6": "2025-12-01 00:00:00.000",
+      "param7": "2026-01-01 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    toDate(e.start_time) AS time_dimension,
+    entity_key AS entity_key,
+    count() AS count
+FROM events_core AS e
+ARRAY JOIN arrayDistinct(e.metadata_names) AS entity_key
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND hasAny(e.metadata_names, {param4:Array(String)})
+    AND has(e.metadata_names, 'langfuse.gateway.mcp.server.virtual')
+    AND (entity_key IN ({param5:Array(String)}))
+GROUP BY
+    time_dimension,
+    entity_key
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param6:DateTime64(3)}) TO toDate({param7:DateTime64(3)}) STEP toIntervalDay(1)",
+  },
+]
+`;
+
 exports[`golden: events AI gateway family > getGatewaySpendSinceFromEvents scope=API_KEY 1`] = `
 [
   {
@@ -5556,6 +5791,64 @@ LIMIT {param4:Int32}",
 ]
 `;
 
+exports[`golden: events metadata map and session resolution > getSessionIdsFromEvents filter=empty 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": 50,
+    },
+    "route": "events-session-ids",
+    "sql": "SELECT
+    e.session_id,
+    toUnixTimestamp64Milli(min(e.start_time)) AS firstMatchMs
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.session_id != '')
+GROUP BY e.session_id
+ORDER BY max(e.start_time) DESC
+LIMIT {param4:Int64}",
+  },
+]
+`;
+
+exports[`golden: events metadata map and session resolution > getSessionIdsFromEvents filter=set 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "golden-name",
+      "param5": 50,
+    },
+    "route": "events-session-ids",
+    "sql": "SELECT
+    e.session_id,
+    toUnixTimestamp64Milli(min(e.start_time)) AS firstMatchMs
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND ((lower(e.name) = lower({param4:String})) AND (e.name = {param4:String}))
+    AND (e.session_id != '')
+GROUP BY e.session_id
+ORDER BY max(e.start_time) DESC
+LIMIT {param5:Int64}",
+  },
+]
+`;
+
 exports[`golden: events point-reads & existence family > getAgentGraphDataFromEventsTable 1`] = `
 [
   {
@@ -5582,6 +5875,45 @@ WHERE (e.project_id = {param1:String})
     AND (e.start_time >= {param2:DateTime64(6)})
     AND (e.start_time <= {param3:DateTime64(6)})
     AND (e.trace_id = {param4:String})",
+  },
+]
+`;
+
+exports[`golden: events point-reads & existence family > getAgentGraphDataFromEventsTable target=session 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-01 01:00:00.000",
+      "param4": "golden-session",
+      "param5": 20000,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.parent_span_id AS parent_observation_id,
+    e.type AS type,
+    e.name AS name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values))['langgraph_node'] AS node,
+    mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values))['langgraph_step'] AS step
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time <= {param3:DateTime64(6)})
+    AND (e.session_id = {param4:String})
+ORDER BY
+    e.start_time ASC,
+    e.event_ts DESC
+LIMIT 1 BY
+    e.span_id,
+    e.trace_id,
+    e.project_id
+LIMIT {param5:Int64}",
   },
 ]
 `;
