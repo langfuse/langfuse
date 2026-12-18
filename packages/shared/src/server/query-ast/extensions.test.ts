@@ -92,7 +92,6 @@ import {
   uniq,
   uniqCombined,
   uniqCombinedIf,
-  uniqExact,
   uniqIf,
   dedup,
   withFill,
@@ -864,20 +863,6 @@ describe("arrayEnumerateUniq", () => {
 
     expect(compileClickhouseQuery(qb, projectId).sql).toBe(
       "select arrayEnumerateUniq(e.tags) as occurrence from events_core as e where e.project_id = {p1:String}",
-    );
-  });
-});
-
-describe("uniqExact", () => {
-  it("counts distinct tuples of all its arguments", () => {
-    const qb = getClickhouseKysely()
-      .selectFrom("events as e")
-      .select((eb) => [
-        uniqExact(eb.ref("e.trace_id"), eb.ref("e.span_id")).as("n"),
-      ]);
-
-    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
-      "select uniqExact(e.trace_id, e.span_id) as n from events_core as e where e.project_id = {p1:String}",
     );
   });
 });

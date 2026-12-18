@@ -86,7 +86,6 @@ import {
   tupleIn,
   typedValue,
   uniq,
-  uniqExact,
   withFill,
   xxHash32,
 } from "../query-ast/extensions";
@@ -711,8 +710,9 @@ export const getObservationsForSessionFromEventsTable = async (params: {
 };
 
 /**
- * Count and event bytes of a session's observations from one day before
- * `timestamp` onwards, with their first and last start time. Null when the
+ * Rows and event bytes of a session's observations from one day before
+ * `timestamp` onwards, with their first and last start time. Unmerged versions
+ * of an observation count as rows, as in the read that follows. Null when the
  * session has none there.
  */
 const getSessionSizeFromEvents = async (params: {
@@ -724,9 +724,7 @@ const getSessionSizeFromEvents = async (params: {
     .selectFrom("events as e")
     // No input, output or metadata, so `events` routes to `events_core`.
     .select((eb) => [
-      uniqExact(eb.ref("e.trace_id"), eb.ref("e.span_id")).as(
-        "observation_count",
-      ),
+      count().as("observation_count"),
       sum(eb.ref("e.event_bytes")).as("event_bytes"),
       eb.fn.min("e.start_time").as("first_start_time"),
       eb.fn.max("e.start_time").as("last_start_time"),
@@ -784,7 +782,7 @@ export const getObservationsWithIOForSessionFromEvents = async (params: {
         toTimestamp: new Date(size.lastStartTime.getTime() + 1),
         selectIOAndMetadata: true,
       });
-    // Unmerged versions are rows too; past the cap the read would cut some.
+    // Rows written after the size check can pass the cap; the read cuts them.
     return totalCount > MAX_OBSERVATIONS_PER_SESSION
       ? { unavailableReason: "too_many_observations" }
       : { observations };

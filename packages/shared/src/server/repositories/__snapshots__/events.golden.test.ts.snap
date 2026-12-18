@@ -604,7 +604,7 @@ exports[`golden: events IO payload reads family > getObservationsWithIOForSessio
     },
     "route": "events-session-size",
     "sql": "SELECT
-    uniqExact(e.trace_id, e.span_id) AS observation_count,
+    count() AS observation_count,
     sum(e.event_bytes) AS event_bytes,
     min(e.start_time) AS first_start_time,
     max(e.start_time) AS last_start_time
