@@ -9,6 +9,7 @@ import { type LangfuseItemType } from "@/src/components/ItemBadge";
 import type { ListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { cn } from "@/src/utils/tailwind";
 import { memo, useCallback, useEffect, useState } from "react";
+import { ResizeEdgeBar } from "@/src/components/ui/resizable";
 import { useRouter } from "next/router";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { getPathnameWithoutBasePath } from "@/src/utils/api";
@@ -433,17 +434,7 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
                 {...panel.resizeHandleProps}
                 className="group/resize absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
               >
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    // A bar on the panel's left edge; hidden at rest,
-                    // neutral on hover/drag (the cursor signals the gesture).
-                    "h-full w-1 transition-colors",
-                    panel.isResizing
-                      ? "bg-muted-foreground/50"
-                      : "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
-                  )}
-                />
+                <ResizeEdgeBar isResizing={panel.isResizing} />
               </div>
             </SheetPrimitive.Content>
           </SheetPortal>

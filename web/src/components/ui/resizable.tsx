@@ -39,7 +39,7 @@ function ResizablePanel({
 }
 
 const resizableHandleVariants = cva(
-  "group ring-offset-background focus-visible:ring-ring relative z-1 flex w-px items-center justify-center after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2 focus-visible:ring-1 focus-visible:outline-hidden aria-[orientation=horizontal]:h-px aria-[orientation=horizontal]:w-full aria-[orientation=horizontal]:after:left-0 aria-[orientation=horizontal]:after:h-1 aria-[orientation=horizontal]:after:w-full aria-[orientation=horizontal]:after:translate-x-0 aria-[orientation=horizontal]:after:-translate-y-1/2 [&[aria-orientation=horizontal]>div]:rotate-90",
+  "group/resize ring-offset-background focus-visible:ring-ring relative z-1 flex w-px items-center justify-center after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2 focus-visible:ring-1 focus-visible:outline-hidden aria-[orientation=horizontal]:h-px aria-[orientation=horizontal]:w-full aria-[orientation=horizontal]:after:left-0 aria-[orientation=horizontal]:after:h-1 aria-[orientation=horizontal]:after:w-full aria-[orientation=horizontal]:after:translate-x-0 aria-[orientation=horizontal]:after:-translate-y-1/2",
   {
     variants: {
       variant: {
@@ -53,32 +53,44 @@ const resizableHandleVariants = cva(
   },
 );
 
+/**
+ * The bar every draggable edge shows: nothing at rest, soft on hover or
+ * keyboard focus, darker while dragged. It fills a `group/resize` handle that
+ * carries `aria-orientation`.
+ *
+ * `ResizableHandle` renders it and the panel library reports the state. An edge
+ * with its own pointer code passes `isResizing`.
+ */
+function ResizeEdgeBar({ isResizing }: { isResizing?: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "h-full w-1 shrink-0 transition-colors group-aria-[orientation=horizontal]/resize:h-1 group-aria-[orientation=horizontal]/resize:w-full",
+        isResizing === undefined &&
+          "group-data-[separator=active]/resize:bg-muted-foreground/50 group-data-[separator=hover]/resize:bg-muted-foreground/30",
+        isResizing === true && "bg-muted-foreground/50",
+        isResizing === false &&
+          "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
+      )}
+    />
+  );
+}
+
+/** The divider between two panels. Hovering or dragging it shows `ResizeEdgeBar`. */
 function ResizableHandle({
-  withHandle,
   variant,
   className,
   ...props
 }: ResizablePrimitive.SeparatorProps &
-  VariantProps<typeof resizableHandleVariants> & {
-    /** `hover` shows the grip only while the handle is hovered, dragged or focused. */
-    withHandle?: boolean | "hover";
-  }) {
+  VariantProps<typeof resizableHandleVariants>) {
   return (
     <ResizablePrimitive.Separator
       data-slot="resizable-handle"
       className={cn(resizableHandleVariants({ variant }), className)}
       {...props}
     >
-      {withHandle && (
-        <div
-          className={cn(
-            "bg-border z-10 flex h-6 w-1 shrink-0 rounded-lg",
-            // Touch screens have no hover, so the grip stays visible there.
-            withHandle === "hover" &&
-              "opacity-0 transition-opacity group-focus-visible:opacity-100 group-data-[separator=active]:opacity-100 group-data-[separator=hover]:opacity-100 pointer-coarse:opacity-100",
-          )}
-        />
-      )}
+      <ResizeEdgeBar />
     </ResizablePrimitive.Separator>
   );
 }
@@ -108,6 +120,7 @@ function useDefaultLayout({
 
 export {
   ResizableHandle,
+  ResizeEdgeBar,
   ResizablePanel,
   ResizablePanelGroup,
   usePanelRef,

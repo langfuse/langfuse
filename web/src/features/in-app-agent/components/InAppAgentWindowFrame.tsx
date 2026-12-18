@@ -5,8 +5,8 @@ import {
   IN_APP_AGENT_DOCK_MIN_PAGE_WIDTH_PX,
   useInAppAgentDockWidth,
 } from "@/src/features/in-app-agent/lib/useInAppAgentDockWidth";
+import { ResizeEdgeBar } from "@/src/components/ui/resizable";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { cn } from "@/src/utils/tailwind";
 
 /** The column at the page's right edge, resized from its left edge. */
 function InAppAgentDockedFrame({
@@ -37,15 +37,7 @@ function InAppAgentDockedFrame({
         {...resizeHandleProps}
         className="group/resize absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
       >
-        <div
-          aria-hidden="true"
-          className={cn(
-            "h-full w-1 transition-colors",
-            isResizing
-              ? "bg-muted-foreground/50"
-              : "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
-          )}
-        />
+        <ResizeEdgeBar isResizing={isResizing} />
       </div>
     </aside>
   );
