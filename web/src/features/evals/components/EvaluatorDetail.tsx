@@ -16,6 +16,8 @@ import {
   validateEvaluatorFiltersForTarget,
 } from "@langfuse/shared";
 import { useLazyEvaluatorExecutionCounts } from "@/src/features/evals/hooks/useLazyEvaluatorExecutionCounts";
+import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilities";
+import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 
 export const EvaluatorDetail = () => {
@@ -41,6 +43,7 @@ export const EvaluatorDetail = () => {
     evaluatorId,
     evaluator: evaluator.data,
   });
+  const { allowLegacy } = useEvalCapabilities(projectId);
   const filterValidation = React.useMemo(() => {
     if (!evaluator.data) {
       return null;
@@ -184,7 +187,10 @@ export const EvaluatorDetail = () => {
                 projectId={projectId}
                 evalConfig={existingEvaluator}
                 blockedAt={existingEvaluator.blockedAt}
-                allowReactivation
+                allowReactivation={
+                  allowLegacy ||
+                  !isLegacyEvalTarget(existingEvaluator.targetObject)
+                }
               />
             </div>
           )}

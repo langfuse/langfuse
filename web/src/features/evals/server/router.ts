@@ -78,7 +78,10 @@ import {
   CodeEvalJobConfigError,
 } from "@/src/features/evals/server/codeEvalJobConfigValidation";
 import { getEvaluatorDefinitionPreflightError } from "@/src/features/evals/server/evaluator-preflight";
-import { assertCanCreateLegacyEvalJob } from "@/src/features/evals/server/legacyEvalGate";
+import {
+  assertCanCreateLegacyEvalJob,
+  assertCanUpdateLegacyEvalJob,
+} from "@/src/features/evals/server/legacyEvalGate";
 import { LegacyEvalCompatibilityService } from "@/src/features/evals/server/legacyCompatibilityService";
 import { reconcileEvaluatorPromptMessages } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 
@@ -933,6 +936,12 @@ export const evalRouter = createTRPCRouter({
           message: "Job not found",
         });
       }
+
+      assertCanUpdateLegacyEvalJob({
+        projectId,
+        target: existingJob.targetObject,
+        update: config,
+      });
 
       if (
         // check if:
