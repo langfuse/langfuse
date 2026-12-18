@@ -127,8 +127,7 @@ describe("redeemEnterpriseTrial", () => {
 
   it("keeps a CH organization id that a checkout saved after the trial read the org", async () => {
     const staleOrg = await dbOrg();
-    // A first CHB checkout claims the id with raw SQL, which leaves
-    // updated_at unchanged.
+    // A first CHB checkout claims the id between the trial's read and write.
     await prisma.$executeRaw`
       UPDATE organizations
       SET cloud_config = cloud_config || jsonb_build_object(

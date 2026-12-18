@@ -5,6 +5,7 @@ import {
   auditLog,
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
+import { assertValidPricingTierPatterns } from "@/src/features/models/server/assertValidPricingTierPatterns";
 import { isValidPostgresRegex } from "@/src/features/models/server/isValidPostgresRegex";
 import {
   ModelDefinitionSchema,
@@ -294,6 +295,7 @@ export async function upsertModelDefinition(params: {
 }) {
   const { owner, actor, input } = params;
   await assertValidMatchPattern(input.matchPattern);
+  assertValidPricingTierPatterns(input.pricingTiers);
 
   const modelId = input.modelId ?? uuidv4();
   const owned = ownedWhere(owner);
@@ -334,6 +336,7 @@ export async function putOrganizationModelDefinitionByName(params: {
   const { organizationId, actor, input } = params;
   const owner: ModelDefinitionOwner = { type: "organization", organizationId };
   await assertValidMatchPattern(input.matchPattern);
+  assertValidPricingTierPatterns(input.pricingTiers);
 
   const write = () =>
     prisma.$transaction(async (tx) => {

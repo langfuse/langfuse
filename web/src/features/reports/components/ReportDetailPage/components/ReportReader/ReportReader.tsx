@@ -13,12 +13,10 @@ import {
   type ReportLinkContext,
   type ReportVisibility,
 } from "@langfuse/shared";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { HeaderActionButton } from "@/src/components/HeaderActionButton";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
 import { type ComponentProps, useMemo, useRef } from "react";
@@ -199,11 +197,16 @@ export function ReportReader({
             )}
           >
             {({ openDialog }) => (
-              <Button
-                variant="outline"
-                size="sm"
-                icon={share.mode === "owner" ? Share2 : Lock}
-                text={share.mode === "owner" ? "Share" : "Unshare"}
+              <HeaderActionButton
+                label={share.mode === "owner" ? "Share" : "Unshare"}
+                icon={
+                  share.mode === "owner" ? (
+                    <Share2 size="base" />
+                  ) : (
+                    <Lock size="base" />
+                  )
+                }
+                showLabel
                 onClick={openDialog}
               />
             )}
@@ -234,10 +237,10 @@ export function ReportReader({
             ]}
           >
             {({ getTriggerProps }) => (
-              <IconButton
-                icon={Download}
-                label="Export report"
+              <HeaderActionButton
                 {...getTriggerProps()}
+                label="Export report"
+                icon={<Download size="base" />}
               />
             )}
           </DropdownMenu>
@@ -245,7 +248,10 @@ export function ReportReader({
         {state.history.length > 0 ? (
           <Sheet>
             <SheetTrigger asChild>
-              <IconButton icon={History} label="Revision history" />
+              <HeaderActionButton
+                label="Revision history"
+                icon={<History size="base" />}
+              />
             </SheetTrigger>
             <ReportRevisionHistorySheet
               reportPath={reportPath}
@@ -257,36 +263,31 @@ export function ReportReader({
           </Sheet>
         ) : null}
         {deleteAction.disabled ? (
-          <Tooltip label={deleteAction.disabled.reason}>
-            {({ getTriggerProps }) => (
-              <span {...getTriggerProps()}>
-                <IconButton icon={Trash2} label="Delete report" disabled />
-              </span>
-            )}
-          </Tooltip>
+          <DisabledActionTooltip label={deleteAction.disabled.reason}>
+            <HeaderActionButton
+              label="Delete report"
+              icon={<Trash2 size="base" />}
+              disabled
+            />
+          </DisabledActionTooltip>
         ) : (
-          <IconButton
-            icon={Trash2}
+          <HeaderActionButton
             label="Delete report"
+            icon={<Trash2 size="base" />}
             onClick={deleteAction.onDelete}
           />
         )}
       </div>
     ) : null;
 
-  const titleBadges = (
-    <>
-      <FeatureReleaseStatus status="internal" />
-      {visibilityBadge ? (
-        <Badge
-          size="md"
-          color={visibilityBadge.color}
-          leadingIcon={visibilityBadge.icon}
-          text={visibilityBadge.text}
-        />
-      ) : null}
-    </>
-  );
+  const titleBadges = visibilityBadge ? (
+    <Badge
+      size="md"
+      color={visibilityBadge.color}
+      leadingIcon={visibilityBadge.icon}
+      text={visibilityBadge.text}
+    />
+  ) : undefined;
   const documentTitle =
     state.type === "ready" ? state.document?.title : undefined;
   const showDocumentTitle =

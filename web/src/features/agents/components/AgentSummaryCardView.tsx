@@ -32,7 +32,7 @@ export type AgentSummaryCardViewProps = {
   name: string;
   /** The agent's picture: its avatar, its mark, or none. */
   mark: "avatar" | "mark" | null;
-  /** Unknown while it is read; null when the agent has no recorded run. */
+  /** Unknown while it is read; null when the agent has no run. */
   lastRun: Date | null | undefined;
   cost: ReturnType<typeof useAgentDashboard>["cost"];
   tools: ReturnType<typeof useAgentDashboard>["tools"];
@@ -99,6 +99,9 @@ export function AgentSummaryCardView({
                 formatUsd(cost.total, { style: "adaptive" })}
           </span>
         </div>
+        <p className="text-muted-foreground text-xs">
+          Only named model calls with recorded costs are included.
+        </p>
         {priced && (
           <span
             aria-hidden

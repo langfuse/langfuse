@@ -220,7 +220,7 @@ it("leaves the item open when a flushed comment save fails and keeps the draft",
   expect(failed).toEqual([
     {
       name: "Quality",
-      message: "comment: Text cannot contain HTML tags",
+      message: "Comment: Text cannot contain HTML tags",
     },
   ]);
   expect(scoreData[0]?.comment).toBeNull();

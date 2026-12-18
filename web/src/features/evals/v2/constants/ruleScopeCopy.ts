@@ -3,7 +3,7 @@ import { EvalTargetObject } from "@langfuse/shared";
 export const TRACE_FILTER_TOOLTIP =
   "A trace matches if at least one of its observations matches all filters. All filters must match that same observation. Example: name = llm-call and level = ERROR matches traces with a failed llm-call observation. A trace whose llm-call succeeded while a different observation failed does not match.";
 
-const SESSION_FILTER_TOOLTIP =
+export const SESSION_FILTER_TOOLTIP =
   "A session matches if at least one of its observations matches all filters. All filters must match that same observation. Example: name = llm-call and level = ERROR matches sessions with a failed llm-call observation. A session whose llm-call succeeded while a different observation failed does not match.";
 
 const OBSERVATION_FILTER_TOOLTIP =

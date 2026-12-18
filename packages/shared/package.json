@@ -267,6 +267,10 @@
       "import": "./dist/src/in-app-agent/server/systemPrompt.js",
       "require": "./dist/src/in-app-agent/server/systemPrompt.js"
     },
+    "./in-app-agent/server/sandboxEnvironment": {
+      "import": "./dist/src/in-app-agent/server/sandboxEnvironment.js",
+      "require": "./dist/src/in-app-agent/server/sandboxEnvironment.js"
+    },
     "./in-app-agent/server/modelProvider": {
       "import": "./dist/src/in-app-agent/server/modelProvider.js",
       "require": "./dist/src/in-app-agent/server/modelProvider.js"

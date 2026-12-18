@@ -1,10 +1,11 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { topAgentPaths } from "./agentPaths";
 import { agentScopeSchema, paginationZod } from "@langfuse/shared";
 import { AGENT_NAME_KEYS } from "./discovery";
 import {
   readRecentAgentCalls,
   readAgentNameLabels,
+  AGENT_CALL_SAMPLE,
   AGENT_METADATA_VALUE_LIMIT,
   confirmAgentPrefix,
   type NativeAgentReader,
@@ -73,7 +74,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
     startTime,
   });
   const complete = [
-    node("root", null),
+    { ...node("root", "external-request"), isRootObservation: true },
     node("planner", "root", "AGENT"),
     node("bridge", "planner", "EVENT"),
     node("researcher", "bridge", "AGENT"),
@@ -82,6 +83,13 @@ it("links only a child execution through complete unlabeled parent chains and sk
   ];
   const traces: Record<string, NativeAgentObservation[]> = {
     complete,
+    split: [
+      node("planner", null, "AGENT", "split"),
+      {
+        ...node("researcher", "missing", "AGENT", "split"),
+        isRootObservation: true,
+      },
+    ],
     orphan: [node("orphan-child", "missing", "AGENT", "orphan")],
     capped: [node("capped-child", null, "AGENT", "capped")],
   };
@@ -105,7 +113,13 @@ it("links only a child execution through complete unlabeled parent chains and sk
         observations:
           trace && typeof trace.value === "string"
             ? traces[trace.value].filter((value) => value.type === "AGENT")
-            : [complete[1], complete[3], traces.orphan[0], traces.capped[0]],
+            : [
+                complete[1],
+                complete[3],
+                traces.orphan[0],
+                traces.capped[0],
+                traces.split[0],
+              ],
         hasMore: false,
       };
     },
@@ -143,7 +157,8 @@ it("links only a child execution through complete unlabeled parent chains and sk
   ]);
   expect(result).toMatchObject({
     inspectedTraceCount: 1,
-    skippedTraceCount: 2,
+    observationCount: 6,
+    skippedTraceCount: 3,
     calls: [
       {
         from: "Planner",
@@ -227,5 +242,186 @@ it("reports each inspected trace's entry agents and caller and callee pairs, wit
       ],
       pairs: [{ from: "Router", to: "Writer", runs: 2 }],
     },
+  ]);
+});
+
+it("continues after skipped traces and counts each trace once across candidate pages", async () => {
+  const startTime = new Date("2026-01-01");
+  const range = { from: startTime, to: startTime };
+  const signal = new AbortController().signal;
+  const node = (traceId: string) => ({
+    id: "agent",
+    traceId,
+    startTime,
+    parentObservationId: null,
+    type: "AGENT",
+  });
+  const reader: NativeAgentReader = {
+    list: async (_, filters, _limit, _signal, _scope, page = 1) => {
+      const trace = filters.find((f) => f.column === "traceId");
+      if (trace && typeof trace.value === "string")
+        return { observations: [node(trace.value)], hasMore: false };
+      const pages = [["a", "failed", "deferred"], ["a", "b"], ["b"], ["c"]];
+      return {
+        observations: pages[page - 1].map(node),
+        hasMore: page < pages.length,
+      };
+    },
+    trace: async (_, id) => {
+      if (id === "failed") throw new Error("offline");
+      return {
+        observations: [node(id)],
+        cutoffObservationsAfterMaxCount: false,
+      };
+    },
+    metadata: async (_, rows) =>
+      rows.map((row) => ({
+        traceId: row.traceId!,
+        id: row.id,
+        metadata: {
+          [AGENT_NAME_KEYS[0]]: "Planner",
+          // Both traces fit individually but together exceed the batch budget.
+          payload:
+            row.traceId === "b"
+              ? ""
+              : "x".repeat(Math.ceil(AGENT_CALL_SAMPLE.bytes / 2)),
+        },
+      })),
+  };
+  const progress: number[] = [];
+  const first = await readRecentAgentCalls(
+    reader,
+    "project",
+    range,
+    signal,
+    undefined,
+    (p) => progress.push(p.checked),
+  );
+  expect(first).toMatchObject({ observationCount: 1, skipped: { request: 1 } });
+  expect(progress).toEqual([0, 1, 2]);
+  const second = await readRecentAgentCalls(
+    reader,
+    "project",
+    range,
+    signal,
+    first.next,
+  );
+  expect(second.traces.map((t) => t.traceId)).toEqual(["deferred", "b"]);
+  const third = await readRecentAgentCalls(
+    reader,
+    "project",
+    range,
+    signal,
+    second.next,
+  );
+  expect(third.traces.map((t) => t.traceId)).toEqual(["c"]);
+  expect(third.next).toBeUndefined();
+});
+
+it("resumes a failed candidate page and gives its first trace a fresh time budget", async () => {
+  const startTime = new Date("2026-01-01");
+  const range = { from: startTime, to: startTime };
+  const signal = new AbortController().signal;
+  const row = {
+    id: "agent",
+    traceId: "new",
+    startTime,
+    type: "AGENT",
+    parentObservationId: null,
+  };
+  const requests: number[] = [];
+  const reader: NativeAgentReader = {
+    list: async (_, filters, _limit, _signal, _scope, page = 1) => {
+      if (filters.some((f) => f.column === "traceId"))
+        return { observations: [row], hasMore: false };
+      requests.push(page);
+      if (requests.length === 2) throw new Error("offline");
+      return {
+        observations: [{ ...row, traceId: page === 1 ? "seen" : "new" }],
+        hasMore: true,
+      };
+    },
+    trace: async (_, _id, readSignal) => {
+      if (requests.length === 3) {
+        vi.advanceTimersByTime(AGENT_CALL_SAMPLE.milliseconds);
+        readSignal.throwIfAborted();
+      }
+      return { observations: [row], cutoffObservationsAfterMaxCount: false };
+    },
+    metadata: async () => [
+      { ...row, metadata: { [AGENT_NAME_KEYS[0]]: "Planner" } },
+    ],
+  };
+  vi.useFakeTimers();
+  try {
+    const interrupted = await readRecentAgentCalls(
+      reader,
+      "project",
+      range,
+      signal,
+      { pending: [], page: 1, seen: ["seen"] },
+    );
+    expect(interrupted.next?.page).toBe(2);
+    const slow = await readRecentAgentCalls(
+      reader,
+      "project",
+      range,
+      signal,
+      interrupted.next,
+    );
+    expect(slow.next?.pending).toEqual(["new"]);
+    expect(slow.skippedTraceCount).toBe(0);
+    const fresh = await readRecentAgentCalls(
+      reader,
+      "project",
+      range,
+      signal,
+      slow.next,
+    );
+    expect(fresh.skipped.timeout).toBe(1);
+    expect(fresh.next?.pending).toEqual([]);
+    expect(requests).toEqual([1, 2, 2]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows a recorded agent under an unnamed request wrapper without inventing a handoff", async () => {
+  const startTime = new Date("2026-01-01");
+  const wrapper = {
+    traceId: "trace",
+    id: "request",
+    type: "AGENT",
+    parentObservationId: null,
+    startTime,
+  };
+  const run = { ...wrapper, id: "answer", parentObservationId: wrapper.id };
+  const reader: NativeAgentReader = {
+    list: async () => ({ observations: [run], hasMore: false }),
+    trace: async () => ({
+      observations: [wrapper, run],
+      cutoffObservationsAfterMaxCount: false,
+    }),
+    metadata: async () => [
+      { ...wrapper, metadata: {} },
+      {
+        ...run,
+        metadata: {
+          "attributes.gen_ai.agent.name": "Assistant",
+          "attributes.gen_ai.operation.name": "invoke_agent",
+        },
+      },
+    ],
+  };
+  const result = await readRecentAgentCalls(
+    reader,
+    "project",
+    { from: startTime, to: startTime },
+    new AbortController().signal,
+  );
+  expect(result.calls).toEqual([]);
+  expect(result.traces[0].entries).toEqual([{ name: "Assistant", runs: 1 }]);
+  expect(topAgentPaths(result.traces, 7)).toMatchObject([
+    { agents: ["Assistant"], traces: 1, example: { observationId: "answer" } },
   ]);
 });
