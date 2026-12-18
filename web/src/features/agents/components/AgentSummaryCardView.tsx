@@ -24,7 +24,6 @@ const colorOf = (index: number) =>
   chartFillColors[index % chartFillColors.length];
 
 const SECTION = "flex flex-col gap-3 border-t px-4 pt-4 ";
-const COST_TOTAL = "text-muted-foreground font-mono text-xs tabular-nums";
 
 export type AgentCardPick = { model: string | null; tool: string | null };
 const ROW_BUTTON =
@@ -63,11 +62,7 @@ export function AgentSummaryCardView({
   const dimmed = (model: string) => shown !== null && shown !== model;
   const priced = cost.total !== null && cost.total > 0;
   const costTotal =
-    cost.total === null
-      ? null
-      : formatNumber(cost.recordedModelCalls, { notation: "compact" }) +
-        (cost.recordedModelCalls === 1 ? " call · " : " calls · ") +
-        formatUsd(cost.total, { style: "adaptive" });
+    cost.total === null ? null : formatUsd(cost.total, { style: "adaptive" });
   const mostCalls = Math.max(1, ...tools.data.map((tool) => tool.metric));
   const toolsNote =
     tools.content && "message" in tools.content ? tools.content.message : null;
@@ -91,26 +86,32 @@ export function AgentSummaryCardView({
       <section className={SECTION + "pb-6"}>
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-bold">Cost by model</h3>
-          {costTotal === null ? (
-            <span className={COST_TOTAL} aria-busy={cost.busy}>
-              —
-            </span>
-          ) : (
-            <Tooltip label="Only named model calls with recorded costs are included.">
-              {({ getTriggerProps }) => (
-                <span
-                  {...getTriggerProps({ tabIndex: 0 })}
-                  className={
-                    COST_TOTAL +
-                    " underline-dotted rounded-sm focus-visible:outline-2"
-                  }
-                  aria-busy={cost.busy}
-                >
-                  {costTotal}
+          <span
+            className="text-muted-foreground flex items-baseline gap-3 font-mono text-xs tabular-nums"
+            aria-busy={cost.busy}
+          >
+            {costTotal === null ? (
+              "—"
+            ) : (
+              <>
+                <span>
+                  {formatNumber(cost.recordedModelCalls, {
+                    notation: "compact",
+                  }) + (cost.recordedModelCalls === 1 ? " call" : " calls")}
                 </span>
-              )}
-            </Tooltip>
-          )}
+                <Tooltip label="Only named model calls with recorded costs are included.">
+                  {({ getTriggerProps }) => (
+                    <span
+                      {...getTriggerProps({ tabIndex: 0 })}
+                      className="underline-dotted rounded-sm focus-visible:outline-2"
+                    >
+                      {costTotal}
+                    </span>
+                  )}
+                </Tooltip>
+              </>
+            )}
+          </span>
         </div>
         {priced && (
           <span
