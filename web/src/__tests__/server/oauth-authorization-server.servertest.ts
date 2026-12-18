@@ -792,17 +792,22 @@ describe("OAuth authorization server", () => {
     ).toMatchObject({ success: false });
   });
 
-  it("lists only the user's own connections and lets only them disconnect one", async () => {
+  it("lists the user's own connections, one per application and organization with what they may do, and lets only them disconnect one", async () => {
     const { orgId, projectId, user } = await newMember();
     const client = documentClient();
-    const consent = await openConsent(client, {
-      scope: "traces:read",
-      resource: getMcpResource(),
-    });
-    const { tokens } = await approve(client, consent, {
-      organizationId: orgId,
-      access: "read",
-    });
+    const signIn = async (scope: string) =>
+      (
+        await approve(
+          client,
+          await openConsent(client, { scope, resource: getMcpResource() }),
+          { organizationId: orgId, access: "write" },
+        )
+      ).tokens;
+    // Signing in again, say from another machine, adds a sign-in, not a row.
+    const tokens = [
+      await signIn("traces:read"),
+      await signIn("prompts:read prompts:write"),
+    ];
 
     const callerFor = async (role: Role, userId?: string) => {
       const id =
@@ -832,21 +837,32 @@ describe("OAuth authorization server", () => {
     expect(connection).toMatchObject({
       clientName: "Example CIMD client",
       verified: false,
-      access: "read",
       organization: { id: orgId },
+      signIns: 2,
+      permissions: [
+        { label: "Traces and sessions", level: "read" },
+        { label: "Prompts", level: "write" },
+      ],
     });
+    const target = {
+      applicationId: connection.applicationId,
+      organizationId: orgId,
+    };
 
     // Connections belong to the user: not even an admin sees or revokes them.
     const admin = await callerFor(Role.ADMIN);
     expect((await admin.oauthConnections.list()).connections).toEqual([]);
-    await expect(
-      admin.oauthConnections.revoke({ grantId: connection.id }),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(admin.oauthConnections.revoke(target)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
 
-    await owner.oauthConnections.revoke({ grantId: connection.id });
-    expect(
-      await authenticateFor(tokens.access_token, getMcpResource()),
-    ).toMatchObject({ success: false });
+    await owner.oauthConnections.revoke(target);
+    for (const { access_token } of tokens) {
+      expect(
+        await authenticateFor(access_token, getMcpResource()),
+      ).toMatchObject({ success: false });
+    }
+    expect((await owner.oauthConnections.list()).connections).toEqual([]);
   });
 
   describe("clients identified by a metadata document URL", () => {
