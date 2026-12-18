@@ -100,6 +100,50 @@ export function agentQueryContent(
 const sum = (rows: Record<string, unknown>[], field: string) =>
   rows.reduce((total, row) => total + Number(row[field] ?? 0), 0);
 const isError = (row: Record<string, unknown>) => row.level === "ERROR";
+// The category exists only when that cost entry was recorded, including zero.
+const isTotalCost = (row: Record<string, unknown>) => row.costType === "total";
+
+/** A period's headline numbers; null where the period cannot tell. */
+type PeriodTotals = {
+  runs: number | null;
+  p95: number | null;
+  spend: number | null;
+  errorRate: number | null;
+};
+
+/** The headline numbers of the period before, from its widget rows. */
+function totalsBefore(
+  runs: number | undefined,
+  runRows: Record<string, unknown>[],
+  costRows: Record<string, unknown>[],
+  latencyRows: Record<string, unknown>[],
+): PeriodTotals {
+  const runCount = sum(runRows, "count_count");
+  const p95 = latencyRows[0]?.p95_latency;
+  return {
+    runs: runs ?? null,
+    p95: p95 === null || p95 === undefined ? null : Number(p95),
+    spend: sum(costRows.filter(isTotalCost), "sum_costByType"),
+    errorRate:
+      runCount > 0
+        ? sum(runRows.filter(isError), "count_count") / runCount
+        : null,
+  };
+}
+
+/** Each stat tab's percent change against the period before; null when it cannot be told. */
+function periodChanges(now: PeriodTotals, before: PeriodTotals) {
+  const change = (key: keyof PeriodTotals, better: "more" | "less") => {
+    const text = changeText(now[key], before[key], "percent");
+    return text === null ? null : { text, tone: changeTone(text, better) };
+  };
+  return {
+    runs: change("runs", "more"),
+    latency: change("p95", "less"),
+    cost: change("spend", "less"),
+    errorRate: change("errorRate", "less"),
+  };
+}
 
 /** Recorded starts per bucket, split into the runs that errored and the rest. */
 function runBuckets(rows: Record<string, unknown>[]) {
@@ -190,8 +234,7 @@ export function useAgentDashboard(
     "agents:latency:previous",
   );
   const runRows = runs.data ?? [];
-  // The category exists only when that cost entry was recorded, including zero.
-  const costRows = (cost.data ?? []).filter((row) => row.costType === "total");
+  const costRows = (cost.data ?? []).filter(isTotalCost);
   const runCount = sum(runRows, "count_count");
   const errorCount = sum(runRows.filter(isError), "count_count");
   const recordedModelCalls = sum(costRows, "count_count");
@@ -204,18 +247,20 @@ export function useAgentDashboard(
     p95 !== null &&
     p95 !== undefined;
   const rated = runs.isSuccess && runCount > 0;
-  const runRowsBefore = runsBefore.data ?? [];
-  const runCountBefore = sum(runRowsBefore, "count_count");
-  const p95Before = latencyBefore.data?.[0]?.p95_latency;
-  /** The percent change against the period before; null when it cannot be told. */
-  const change = (
-    now: number | null | undefined,
-    then: number | null | undefined,
-    better: "more" | "less",
-  ) => {
-    const text = changeText(now, then, "percent");
-    return text === null ? null : { text, tone: changeTone(text, better) };
-  };
+  const changes = periodChanges(
+    {
+      runs: summary.data?.total ?? null,
+      p95: timed ? Number(p95) : null,
+      spend: priced ? spend : null,
+      errorRate: rated ? errorCount / runCount : null,
+    },
+    totalsBefore(
+      previousSummary.data?.total,
+      runsBefore.data ?? [],
+      costBefore.data ?? [],
+      latencyBefore.data ?? [],
+    ),
+  );
   const stats: AgentStatTab[] = [
     {
       label: "Runs",
@@ -224,53 +269,28 @@ export function useAgentDashboard(
         : "—",
       muted: !summary.data?.total,
       busy: summary.isPending,
-      change: change(summary.data?.total, previousSummary.data?.total, "more"),
+      change: changes.runs,
     },
     {
       label: "Latency p95",
       value: timed ? formatLatency(Number(p95)) : "—",
       muted: !timed || Number(p95) === 0,
       busy: latency.isPending,
-      change: timed
-        ? change(
-            Number(p95),
-            p95Before === null || p95Before === undefined
-              ? null
-              : Number(p95Before),
-            "less",
-          )
-        : null,
+      change: changes.latency,
     },
     {
       label: "Cost",
       value: priced ? formatUsd(spend, { style: "adaptive" }) : "—",
       muted: !priced || spend === 0,
       busy: cost.isPending,
-      change: priced
-        ? change(
-            spend,
-            sum(
-              (costBefore.data ?? []).filter((row) => row.costType === "total"),
-              "sum_costByType",
-            ),
-            "less",
-          )
-        : null,
+      change: changes.cost,
     },
     {
       label: "Error rate",
       value: rated ? percent.format(errorCount / runCount) : "—",
       muted: !rated || errorCount === 0,
       busy: runs.isPending,
-      change:
-        rated && runCountBefore > 0
-          ? change(
-              errorCount / runCount,
-              sum(runRowsBefore.filter(isError), "count_count") /
-                runCountBefore,
-              "less",
-            )
-          : null,
+      change: changes.errorRate,
     },
   ];
   const showTraceActivity =
