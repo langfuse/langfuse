@@ -80,8 +80,6 @@ export function GatewayMcpVirtualServerForm({
 
   const watchedName = form.watch("name");
   const watchedSources = form.watch("sources");
-  const endpointUrl = buildGatewayMcpEndpointUrl(gatewayBaseUrl, watchedName);
-
   const validation = createVirtualServerFormSchema.safeParse({
     name: watchedName,
     instructions: form.watch("instructions"),
@@ -91,93 +89,75 @@ export function GatewayMcpVirtualServerForm({
     ? null
     : (validation.error.issues[0]?.message ?? "Complete required fields.");
 
-  const handleSubmit = form.handleSubmit((values) => {
-    const instructions = values.instructions.trim();
-    onSubmit({
-      name: values.name.trim(),
-      instructions: instructions.length > 0 ? instructions : null,
-      sources: values.sources.map(({ serverId, tools }) => ({
-        serverId,
-        tools,
-      })),
-    });
-  });
-
-  const submitButton = (
-    <Button
-      type="submit"
-      form={formId}
-      text="Create virtual server"
-      loading={isSubmitting}
-      disabled={Boolean(submitDisabledReason)}
-    />
-  );
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="flex w-full flex-col gap-6">
-          {errorMessage ? (
-            <Banner variant="error" title="Could not create virtual server">
-              {errorMessage}
-            </Banner>
-          ) : null}
+    <VirtualServerFormShell
+      formId={formId}
+      readOnly={readOnly}
+      isSubmitting={isSubmitting}
+      errorTitle="Could not create virtual server"
+      errorMessage={errorMessage}
+      submitText="Create virtual server"
+      submitDisabledReason={submitDisabledReason}
+      footerStart={
+        cancelHref ? (
+          <Button variant="ghost" text="Cancel" href={cancelHref} />
+        ) : null
+      }
+    >
+      <Stepper
+        number={1}
+        title="Servers and tools"
+        variant="filled"
+        size="md"
+        isCollapsible={false}
+      >
+        {renderSources({
+          sources: watchedSources,
+          onChangeSources: (next) =>
+            form.setValue("sources", next, {
+              shouldDirty: true,
+              shouldValidate: true,
+            }),
+        })}
+      </Stepper>
 
-          <Stepper
-            number={1}
-            title="Servers and tools"
-            variant="filled"
-            size="md"
-            isCollapsible={false}
-          >
-            {renderSources({
-              sources: watchedSources,
-              onChangeSources: (next) =>
-                form.setValue("sources", next, {
-                  shouldDirty: true,
-                  shouldValidate: true,
-                }),
-            })}
-          </Stepper>
-
-          <form id={formId} onSubmit={handleSubmit}>
-            <Stepper
-              number={2}
-              title="Name it"
-              variant="filled"
-              size="md"
-              isCollapsible={false}
-            >
-              <div className="pt-2">
-                <VirtualServerIdentityFields
-                  control={form.control}
-                  nameField="name"
-                  instructionsField="instructions"
-                  endpointUrl={endpointUrl}
-                  nameDisabled={readOnly}
-                  instructionsDisabled={readOnly}
-                />
-              </div>
-            </Stepper>
-          </form>
-        </div>
-      </div>
-
-      {!readOnly ? (
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">
-          {cancelHref ? (
-            <Button variant="ghost" text="Cancel" href={cancelHref} />
-          ) : null}
-          {submitDisabledReason && !isSubmitting ? (
-            <DisabledActionTooltip label={submitDisabledReason}>
-              {submitButton}
-            </DisabledActionTooltip>
-          ) : (
-            submitButton
-          )}
-        </div>
-      ) : null}
-    </div>
+      <form
+        id={formId}
+        onSubmit={form.handleSubmit((values) => {
+          const instructions = values.instructions.trim();
+          onSubmit({
+            name: values.name.trim(),
+            instructions: instructions.length > 0 ? instructions : null,
+            sources: values.sources.map(({ serverId, tools }) => ({
+              serverId,
+              tools,
+            })),
+          });
+        })}
+      >
+        <Stepper
+          number={2}
+          title="Name it"
+          variant="filled"
+          size="md"
+          isCollapsible={false}
+        >
+          <div className="pt-2">
+            <VirtualServerIdentityFields
+              control={form.control}
+              nameField="name"
+              instructionsField="instructions"
+              endpointUrl={buildGatewayMcpEndpointUrl(
+                gatewayBaseUrl,
+                watchedName,
+              )}
+              nameDisabled={readOnly}
+              instructionsDisabled={readOnly}
+            />
+          </div>
+        </Stepper>
+      </form>
+    </VirtualServerFormShell>
   );
 }
 
@@ -206,58 +186,24 @@ function GatewayMcpVirtualServerSettingsForm({
   });
 
   const watchedName = form.watch("name");
-  const watchedInstructions = form.watch("instructions");
   const isDirty = form.formState.isDirty;
-  const endpointUrl = buildGatewayMcpEndpointUrl(gatewayBaseUrl, watchedName);
-
   const validation = editVirtualServerFormSchema.safeParse({
     name: watchedName,
-    instructions: watchedInstructions,
+    instructions: form.watch("instructions"),
   });
   const submitDisabledReason = getEditSubmitDisabledReason(isDirty, validation);
 
-  const handleSubmit = form.handleSubmit((values) => {
-    const instructions = values.instructions.trim();
-    onSubmit({
-      instructions: instructions.length > 0 ? instructions : null,
-    });
-  });
-
-  const submitButton = (
-    <Button
-      type="submit"
-      form={formId}
-      text="Save"
-      loading={isSubmitting}
-      disabled={Boolean(submitDisabledReason)}
-    />
-  );
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="flex w-full flex-col gap-6">
-          {errorMessage ? (
-            <Banner variant="error" title="Could not save changes">
-              {errorMessage}
-            </Banner>
-          ) : null}
-
-          <form id={formId} onSubmit={handleSubmit}>
-            <VirtualServerIdentityFields
-              control={form.control}
-              nameField="name"
-              instructionsField="instructions"
-              endpointUrl={endpointUrl}
-              nameDisabled
-              instructionsDisabled={readOnly}
-            />
-          </form>
-        </div>
-      </div>
-
-      {!readOnly ? (
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">
+    <VirtualServerFormShell
+      formId={formId}
+      readOnly={readOnly}
+      isSubmitting={isSubmitting}
+      errorTitle="Could not save changes"
+      errorMessage={errorMessage}
+      submitText="Save"
+      submitDisabledReason={submitDisabledReason}
+      footerStart={
+        <>
           {savedNotice && !isDirty ? (
             <span className="text-muted-foreground text-xs">Saved</span>
           ) : null}
@@ -268,6 +214,78 @@ function GatewayMcpVirtualServerSettingsForm({
             disabled={!isDirty || isSubmitting}
             onClick={() => form.reset(initialValues)}
           />
+        </>
+      }
+    >
+      <form
+        id={formId}
+        onSubmit={form.handleSubmit((values) => {
+          const instructions = values.instructions.trim();
+          onSubmit({
+            instructions: instructions.length > 0 ? instructions : null,
+          });
+        })}
+      >
+        <VirtualServerIdentityFields
+          control={form.control}
+          nameField="name"
+          instructionsField="instructions"
+          endpointUrl={buildGatewayMcpEndpointUrl(gatewayBaseUrl, watchedName)}
+          nameDisabled
+          instructionsDisabled={readOnly}
+        />
+      </form>
+    </VirtualServerFormShell>
+  );
+}
+
+function VirtualServerFormShell({
+  formId,
+  readOnly,
+  isSubmitting,
+  errorTitle,
+  errorMessage,
+  submitText,
+  submitDisabledReason,
+  footerStart,
+  children,
+}: {
+  formId: string;
+  readOnly: boolean;
+  isSubmitting: boolean;
+  errorTitle: string;
+  errorMessage: string | null;
+  submitText: string;
+  submitDisabledReason: string | null;
+  footerStart?: ReactNode;
+  children: ReactNode;
+}) {
+  const submitButton = (
+    <Button
+      type="submit"
+      form={formId}
+      text={submitText}
+      loading={isSubmitting}
+      disabled={Boolean(submitDisabledReason)}
+    />
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex w-full flex-col gap-6">
+          {errorMessage ? (
+            <Banner variant="error" title={errorTitle}>
+              {errorMessage}
+            </Banner>
+          ) : null}
+          {children}
+        </div>
+      </div>
+
+      {!readOnly ? (
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">
+          {footerStart}
           {submitDisabledReason && !isSubmitting ? (
             <DisabledActionTooltip label={submitDisabledReason}>
               {submitButton}

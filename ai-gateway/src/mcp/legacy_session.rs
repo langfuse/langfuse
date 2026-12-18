@@ -388,6 +388,17 @@ pub(super) fn is_legacy_protocol_rejection(status: StatusCode, body: &[u8]) -> b
 }
 
 fn strip_modern_protocol_meta(body: &UpstreamBody) -> UpstreamBody {
+    #[derive(serde::Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: &'a serde_json::value::RawValue,
+    }
+    #[derive(serde::Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow, rename = "_meta")]
+        meta: &'a serde_json::value::RawValue,
+    }
+
     let raw: Vec<u8> = match body {
         UpstreamBody::Single(bytes) => bytes.to_vec(),
         UpstreamBody::Spliced(chunks) => {
@@ -398,40 +409,68 @@ fn strip_modern_protocol_meta(body: &UpstreamBody) -> UpstreamBody {
             out
         }
     };
-    let Ok(mut val) = serde_json::from_slice::<Value>(&raw) else {
+    let Ok(envelope) = serde_json::from_slice::<Envelope<'_>>(&raw) else {
         return body.clone();
     };
-    let Some(meta) = val
-        .get_mut("params")
-        .and_then(Value::as_object_mut)
-        .and_then(|params| params.get_mut("_meta"))
-        .and_then(Value::as_object_mut)
-    else {
+    let Ok(params) = serde_json::from_str::<Params<'_>>(envelope.params.get()) else {
         return body.clone();
     };
-    if meta
+    let meta_bytes = params.meta.get().as_bytes();
+    let Some(start) = (meta_bytes.as_ptr() as usize).checked_sub(raw.as_ptr() as usize) else {
+        return body.clone();
+    };
+    let Some(end) = start.checked_add(meta_bytes.len()) else {
+        return body.clone();
+    };
+    if raw.get(start..end) != Some(meta_bytes) {
+        return body.clone();
+    }
+    let Ok(mut meta_map) = serde_json::from_slice::<
+        std::collections::BTreeMap<String, &serde_json::value::RawValue>,
+    >(meta_bytes) else {
+        return body.clone();
+    };
+    if meta_map
         .remove("io.modelcontextprotocol/protocolVersion")
         .is_none()
     {
         return body.clone();
     }
-    serde_json::to_vec(&val).map_or_else(
-        |_| body.clone(),
-        |bytes| UpstreamBody::Single(Bytes::from(bytes)),
-    )
+    let Ok(encoded_meta) = serde_json::to_vec(&meta_map) else {
+        return body.clone();
+    };
+    let (Some(prefix), Some(suffix)) = (raw.get(..start), raw.get(end..)) else {
+        return body.clone();
+    };
+    let mut out = Vec::with_capacity(prefix.len() + encoded_meta.len() + suffix.len());
+    out.extend_from_slice(prefix);
+    out.extend_from_slice(&encoded_meta);
+    out.extend_from_slice(suffix);
+    UpstreamBody::Single(Bytes::from(out))
 }
 
 fn rebuild_buffered_response(
     status: StatusCode,
     headers: &HeaderMap,
     bytes: Vec<u8>,
+    unwrapped_sse: bool,
 ) -> reqwest::Response {
     let mut builder = axum::http::Response::builder().status(status);
     if let Some(map) = builder.headers_mut() {
         for (name, value) in headers {
-            if name != header::CONTENT_LENGTH && name != header::TRANSFER_ENCODING {
-                map.append(name, value.clone());
+            if name == header::CONTENT_LENGTH
+                || name == header::TRANSFER_ENCODING
+                || (unwrapped_sse && name == header::CONTENT_TYPE)
+            {
+                continue;
             }
+            map.append(name, value.clone());
+        }
+        if unwrapped_sse && !bytes.is_empty() {
+            map.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
         }
     }
     let http_resp = builder
@@ -753,14 +792,14 @@ impl EphemeralLegacyTarget<'_> {
         .unwrap_or_default();
         if !is_legacy_protocol_rejection(status, &err_bytes) {
             return Ok((
-                rebuild_buffered_response(status, &resp_headers, err_bytes),
+                rebuild_buffered_response(status, &resp_headers, err_bytes, is_sse),
                 None,
             ));
         }
 
         let Ok(guard) = self.init_session(reservation).await else {
             return Ok((
-                rebuild_buffered_response(status, &resp_headers, err_bytes),
+                rebuild_buffered_response(status, &resp_headers, err_bytes, is_sse),
                 None,
             ));
         };
