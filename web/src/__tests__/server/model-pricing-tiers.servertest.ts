@@ -17,6 +17,7 @@ import {
   validateRegexPattern,
   validatePricingTiers,
   validatePricingMethod,
+  PricingTierConditionSchema,
   PricingTierInputSchema,
   type PricingTierInput,
 } from "@langfuse/shared";
@@ -40,7 +41,7 @@ describe("validation methods", () => {
       expect(() => validateRegexPattern("^input")).not.toThrow();
       expect(() => validateRegexPattern("^(input|prompt)")).not.toThrow();
       expect(() => validateRegexPattern("_cache")).not.toThrow();
-      expect(() => validateRegexPattern(".*")).not.toThrow();
+      expect(() => validateRegexPattern(".+")).not.toThrow();
     });
 
     it("should reject empty patterns", () => {
@@ -74,6 +75,34 @@ describe("validation methods", () => {
       expect(() => validateRegexPattern("(x+x+)+y")).toThrow(
         "catastrophic backtracking",
       );
+    });
+
+    it("should reject empty-matching patterns and Unicode property escapes on writes while keeping legacy rows readable", () => {
+      expect(() => validateRegexPattern(".*")).toThrow(
+        "must not match the empty string",
+      );
+      expect(() => validateRegexPattern("\\p{L}+")).toThrow(
+        "Unicode character classes",
+      );
+
+      const legacyCondition = {
+        usageDetailPattern: ".*",
+        operator: "gt" as const,
+        value: 1000,
+        caseSensitive: false,
+      };
+      expect(
+        PricingTierConditionSchema.safeParse(legacyCondition).success,
+      ).toBe(true);
+      expect(
+        PricingTierInputSchema.safeParse({
+          name: "Legacy",
+          isDefault: false,
+          priority: 1,
+          conditions: [legacyCondition],
+          prices: { input: 0.01 },
+        }).success,
+      ).toBe(false);
     });
   });
 
