@@ -204,6 +204,12 @@ function isToolCallLike(value: unknown): boolean {
   const hasResponsesShape = Boolean(
     call.call_id && call.name && "arguments" in call,
   );
+  const hasResponsesCustomToolCallShape = Boolean(
+    call.type === "custom_tool_call" &&
+    (call.call_id || call.id) &&
+    call.name &&
+    "input" in call,
+  );
   const hasAnthropicToolUseShape = Boolean(
     call.type === "tool_use" && call.name && "input" in call,
   );
@@ -221,6 +227,7 @@ function isToolCallLike(value: unknown): boolean {
     hasOpenAiShape ||
     hasAiSdkToolCallShape ||
     hasResponsesShape ||
+    hasResponsesCustomToolCallShape ||
     hasAnthropicToolUseShape ||
     hasFlatToolCallShape
   );
