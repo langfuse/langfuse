@@ -90,7 +90,7 @@ export function ModernSessionSaveViewDialogContent({
           </>
         )}
         {error ? (
-          <p role="alert" className="text-destructive">
+          <p role="alert" className="ph-no-capture text-destructive">
             {error}
           </p>
         ) : null}

@@ -26,6 +26,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ScoreBadge } from "@/src/components/ScoreBadge/ScoreBadge";
+import { TopicSummaryBadge } from "@/src/features/topics/TopicSummaryBadge";
 import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -34,6 +35,8 @@ import { Input } from "@/src/components/ui/input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
 import { CollapsibleBadgeRow } from "@/src/features/traces/components/CollapsibleBadgeRow";
+import { AgentChip } from "@/src/features/agents/components/AgentChip";
+import { AgentMarkStack } from "@/src/features/agents/components/AgentMarkStack";
 import { CostBadge } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
 import { UsageCostWarningBadge } from "@/src/features/traces/components/UsageCostWarningBadge";
 
@@ -80,6 +83,12 @@ export type HeaderMetric = {
             typeof BreakdownTooltip
           >["priceSource"];
         }
+      | { type: "agent"; projectId: string; name: string; href: string }
+      | {
+          /** Several agents as one stack of marks. */
+          type: "agents";
+          agents: React.ComponentProps<typeof AgentMarkStack>["agents"];
+        }
       | { type: "missing-cost"; projectId: string; hasUsage: boolean }
       | { type: "missing-usage"; projectId: string }
       | { type: "model"; model: string; onCreate: () => void }
@@ -105,6 +114,8 @@ export type HeaderMetric = {
               text: string;
               caption?: string;
               color?: React.ComponentProps<typeof Badge>["color"];
+              leadingIcon?: IconComponent;
+              description?: string;
             }[];
             description?: string;
           }[];
@@ -137,6 +148,8 @@ export type EntityDetailHeaderAction = {
   | {
       type: "button";
       label: string;
+      /** Supporting note shown in the button tooltip and overflow menu item. */
+      description?: string;
       icon: IconComponent;
       iconOnly?: boolean;
       disabled?: boolean;
@@ -437,6 +450,11 @@ function EntityDetailHeaderChrome({
     return (
       <HeaderActionButton
         label={action.label}
+        tooltip={
+          action.description
+            ? `${action.label}\n${action.description}`
+            : undefined
+        }
         icon={icon}
         count={action.count}
         showLabel={!action.iconOnly && !iconOnly}
@@ -481,6 +499,7 @@ function EntityDetailHeaderChrome({
           type: "item",
           id: action.id,
           title: action.label,
+          description: action.description,
           icon: action.icon,
           disabled,
           badge: (action.isLoading || !!action.count) && (
@@ -621,6 +640,16 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
         hasUsage={metric.hasUsage}
       />
     );
+  if (metric.type === "agent")
+    return (
+      <AgentChip
+        projectId={metric.projectId}
+        name={metric.name}
+        href={metric.href}
+      />
+    );
+  if (metric.type === "agents")
+    return <AgentMarkStack agents={metric.agents} />;
   if (metric.type === "missing-usage")
     return (
       <UsageCostWarningBadge
@@ -740,11 +769,20 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
                           </span>
                         )}
                         <span className="flex min-w-0 justify-end">
-                          <Badge
-                            text={value.text}
-                            color={value.color}
-                            shouldWrap
-                          />
+                          {value.description ? (
+                            <TopicSummaryBadge
+                              badge={value}
+                              size="default"
+                              shouldWrap
+                            />
+                          ) : (
+                            <Badge
+                              text={value.text}
+                              color={value.color}
+                              leadingIcon={value.leadingIcon}
+                              shouldWrap
+                            />
+                          )}
                         </span>
                       </Fragment>
                     ))}

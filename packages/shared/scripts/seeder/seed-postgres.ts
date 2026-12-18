@@ -562,17 +562,22 @@ async function seedAiGateway(params: {
   }
 
   if (
-    (await prisma.gatewayModelAccessPolicy.count({
-      where: { organizationId: params.organizationId },
+    (await prisma.gatewayPolicy.count({
+      where: { organizationId: params.organizationId, type: "MODEL_ACCESS" },
     })) === 0
   ) {
-    await prisma.gatewayModelAccessPolicy.create({
+    await prisma.gatewayPolicy.create({
       data: {
         id: "seed-gateway-default-model-access",
         organizationId: params.organizationId,
+        type: "MODEL_ACCESS",
         name: "Default",
-        allowedModels: ["*"],
-        onlyPricedModels: true,
+        config: {
+          modelPatterns: ["*"],
+          onlyPricedModels: true,
+          allowFastMode: true,
+          maxReasoningLevel: null,
+        },
         createdBy: params.userId,
         assignments: {
           create: {
@@ -1367,7 +1372,7 @@ async function generateQueues(
     projectId: project.id,
   };
 
-  await prisma.annotationQueue.upsert({
+  const saved = await prisma.annotationQueue.upsert({
     where: {
       projectId_name: {
         projectId: queue.projectId,
@@ -1378,9 +1383,9 @@ async function generateQueues(
       ...queue,
     },
     update: {
-      id: queue.id,
+      scoreConfigIds: queue.scoreConfigIds,
     },
   });
 
-  return [queue.id];
+  return [saved.id];
 }

@@ -1,6 +1,8 @@
+import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 import { useEffect } from "react";
 
+import { ErrorPage } from "@/src/components/ErrorPage";
 import Page from "@/src/components/layouts/Page";
 import {
   GATEWAY_PAGE_SLUGS,
@@ -21,6 +23,7 @@ export type GatewayPageProps = {
 /** An AI Gateway sub-page; the sidebar lists the sub-pages. */
 export function GatewayPage({ slug }: GatewayPageProps = {}) {
   const router = useRouter();
+  const session = useSession();
   const organization = useQueryOrganization();
   const pages = useGatewayPages();
 
@@ -41,6 +44,20 @@ export function GatewayPage({ slug }: GatewayPageProps = {}) {
   useEffect(() => {
     if (redirectPath) router.replace(redirectPath);
   }, [redirectPath, router]);
+
+  if (session.status === "authenticated" && router.isReady && !organization) {
+    return (
+      <ErrorPage
+        title="Organization not found"
+        message="This organization does not exist or you do not have access to it."
+        showSwitchAccount
+        additionalButton={{
+          label: "Go to home",
+          href: "/",
+        }}
+      />
+    );
+  }
 
   if (!organization || !page || redirectPath) {
     return (

@@ -293,6 +293,13 @@ encode/decode round-trip. The flat URL contract (`FilterState` + `searchQuery`
   interleave is preserved only in the recent-searches entry (`planCommit`'s
   `canonical`), not in the live bar.
 
+On authorized Tracing and Observations pages, `withAgentSearchField` exposes
+`agentName:` (alias `agent:`) and `isAgentRun:true`. `splitAgentSearchFilters`
+validates the single name and separates the selection from ordinary filters.
+The search bar and the filter sidebar's two agent facets share one name lookup
+and the same URL selection. Both send `agentScope` on the request. Clearing the
+run filter removes `requireRun`. Clearing both omits the scope.
+
 ## Host-provided query presets
 
 Views can inject complete-query sections through `EventsSearchBarRow`'s
@@ -321,8 +328,8 @@ traces table). Self-hosted uses Ask AI on this bar only.
   to autocomplete navigation, so forward-tab just moves focus from the field
   onto the button. `EventsSearchBarRow` owns the `'grammar' | 'ai'` mode and
   gates availability on `organization.aiFeaturesEnabled` (the server enforces it
-  too). `SearchComposer` only takes an `onActivateAi` callback
-  - renders the affordance; it stays grammar-only.
+  too). `SearchComposer` takes an `onActivateAi` callback
+  - renders the affordance; it stays grammar-only. It also takes `aiFeaturesOffOrganizationId`: when only that organization setting is off, the button shows disabled inside `AiFeaturesOffHint`.
 - **The component.** `components/SearchBarAiPrompt.tsx` — a plain NL input (not
   the contenteditable). Enter generates; Esc or the back arrow exits (no
   blur-to-exit — leaving is explicit so a stray click never loses your prompt).

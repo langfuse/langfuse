@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 
-import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
+import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
 import { InAppAgentHomeComposerView } from "@/src/features/in-app-agent/components/InAppAgentHomeComposerView";
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useNewConversationRequest } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
@@ -71,7 +71,7 @@ export function InAppAgentHomeComposer({
   return (
     // With AI features off the request stays in the field and is sent once
     // they are turned on from the dialog.
-    <InAppAgentDisabledDialogController
+    <EnableAiFeaturesDialogController
       organizationId={organization?.id}
       onEnabled={sendRequest}
     >
@@ -108,6 +108,6 @@ export function InAppAgentHomeComposer({
           }}
         />
       )}
-    </InAppAgentDisabledDialogController>
+    </EnableAiFeaturesDialogController>
   );
 }

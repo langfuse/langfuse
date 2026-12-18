@@ -1,7 +1,7 @@
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { env } from "../../../env";
 import { getInAppAgentPromptClient } from "./promptClient";
-import { InAppAgentSkillSource } from "./skill-source";
+import { InAppAgentSkillSource } from "./skills/skill-source";
 
 export function getInAppAgentPromptAndSkills(signal: AbortSignal) {
   const useLocalPrompt =

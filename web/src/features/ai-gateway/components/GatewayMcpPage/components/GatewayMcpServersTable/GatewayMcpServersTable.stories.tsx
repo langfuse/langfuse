@@ -78,6 +78,7 @@ const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
       clientId: "Iv1.1234567890abcdef",
       hasClientSecret: true,
       scopes: "repo",
+      tokenUrlOverride: null,
     },
     hasSharedCredential: false,
     hasUserCredential: false,

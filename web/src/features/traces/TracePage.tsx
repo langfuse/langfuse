@@ -30,10 +30,9 @@ export function TracePage({
   const session = useSession();
   const { isV4 } = useReadPath();
   const routeProjectId = (router.query.projectId as string) ?? "";
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId: routeProjectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId: routeProjectId,
+  });
 
   // Shared, beta-aware fetch (same hook the peek uses).
   const trace = useTraceDetailData({
@@ -124,7 +123,7 @@ export function TracePage({
   const sessionId = trace.data?.sessionId;
   const { canSelectSession, isSessionScope, showScopeToggle } =
     resolveTraceScope({
-      unifiedTraceSessionViewEnabled,
+      sessionTimelineEnabled,
       isV4,
       isProjectMember: hasProjectAccess,
       sessionId,
@@ -238,6 +237,7 @@ export function TracePage({
               context={traceContext}
               truncatedAtObservations={trace.truncatedAtObservations}
               isPlaceholderData={trace.isPlaceholderData}
+              rootIOStatus={trace.rootIOStatus}
               header={{
                 variant: "page",
                 headerProps: {

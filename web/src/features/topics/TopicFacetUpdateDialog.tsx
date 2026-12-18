@@ -31,6 +31,7 @@ export function TopicFacetUpdateDialog({
         facetIds: rule.facetIds,
         filters: rule.filter.map(formatFilter),
       }))}
+      processingOn={data?.canBackfill ?? false}
       costEstimate={sample ? forecast : null}
       submitting={apply.isPending}
       error={apply.error?.message ?? error}

@@ -1,12 +1,12 @@
 // Golden SQL for the Topics lookups in topics/clickhouse.ts.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
+  queueQueryResult,
 } from "../repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse. The factory is hoisted
@@ -29,6 +29,7 @@ import {
   hasStoredTopicSummaries,
   hasTopicEmbeddings,
 } from "./clickhouse";
+import { selectTopicTracePreview } from "../repositories/topic-trace-preview";
 
 const FIXED_PROJECT_ID = "golden-project";
 const FIXED_RANGE = {
@@ -36,18 +37,44 @@ const FIXED_RANGE = {
   to: new Date("2026-01-02T00:00:00.000Z"),
 };
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
+describeGolden("golden: topics lookups", () => {
+  it("counts matching traces without returning examples", async () => {
+    await selectTopicTracePreview({
+      projectId: FIXED_PROJECT_ID,
+      window: FIXED_RANGE,
+      filter: [],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
-
-describeWithClickhouse("golden: topics lookups", () => {
-  beforeEach(resetCaptures);
+  it("samples matching traces and checks pinned summary versions", async () => {
+    queueQueryResult([{ matched: 100_000, sampled: 10_000 }]);
+    await selectTopicTracePreview({
+      projectId: FIXED_PROJECT_ID,
+      window: FIXED_RANGE,
+      filter: [
+        {
+          column: "traceName",
+          type: "stringOptions",
+          operator: "any of",
+          value: ["support"],
+        },
+      ],
+      sampling: 0.1,
+      sampleLimit: 2,
+      facets: [{ facetId: "golden-facet", version: 2 }],
+      embeddingConfig: { embeddingModel: "test", embeddingDimensions: 256 },
+    });
+    const queries = normalizeCapturedQueries(capturedQueries);
+    // Escape the sampling domain separator so the snapshot stays a text file.
+    for (const { params } of queries) {
+      for (const [key, value] of Object.entries(params)) {
+        if (typeof value === "string")
+          params[key] = value.replaceAll("\0", "\\0");
+      }
+    }
+    expect(queries).toMatchSnapshot();
+  });
 
   it("getTopicDefinitions ids=one", async () => {
     await getTopicDefinitions(

@@ -2,6 +2,7 @@ import type { PrismaClient } from "@langfuse/shared/src/db";
 import { z } from "zod/v4";
 
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
+import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayPolicyForServer";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -36,6 +37,7 @@ const GatewayMcpAuthTypeWireSchema = z.enum([
   "api_key_shared",
   "api_key_user",
   "oauth_user",
+  "oauth_client_credentials",
 ]);
 
 const MCP_AUTH_TYPE_META = {
@@ -57,6 +59,12 @@ const MCP_AUTH_TYPE_META = {
     setupTab: GATEWAY_MCP_DETAIL_TABS.connect,
     missingStatus: "missing_user_credential" as const,
   },
+  OAUTH_CLIENT_CREDENTIALS: {
+    wireAuthType: "oauth_client_credentials" as const,
+    scope: "shared" as const,
+    setupTab: GATEWAY_MCP_DETAIL_TABS.settings,
+    missingStatus: "missing_shared_credential" as const,
+  },
 };
 
 const GatewayMcpCredentialStatusWireSchema = z.enum([
@@ -70,6 +78,13 @@ const GatewayMcpAuthHeaderWireSchema = z
   .object({
     name: z.string().min(1),
     value: z.string().min(1),
+  })
+  .strict();
+
+const GatewayMcpToolPolicyWireSchema = z
+  .object({
+    includes: z.array(z.string()),
+    excludes: z.array(z.string()),
   })
   .strict();
 
@@ -88,6 +103,7 @@ export const GatewayMcpResolveResponseSchema = z
         disabled_capabilities: z.array(GatewayMcpCapabilityWireSchema),
       })
       .strict(),
+    tool_policies: z.array(GatewayMcpToolPolicyWireSchema),
     attribution: GatewayResolveBaseAttributionSchema,
     ...gatewayResolveIngestionFields,
   })
@@ -165,17 +181,28 @@ export class GatewayMcpResolveService {
       );
     }
 
+    const { server } = resolvedServer;
+    const matchingToolPolicies = context.mcpAccessPolicies.flatMap((policy) => {
+      const narrowed = filterGatewayPolicyForServer(policy, server.name);
+      return narrowed ? [narrowed] : [];
+    });
+    if (matchingToolPolicies.length === 0) {
+      throw new GatewayControlPlaneError(
+        `MCP server '${server.name}' is not allowed by your access policy`,
+        403,
+        "mcp_server_not_allowed",
+      );
+    }
+
     const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
       requireGatewayIngestionConfig(context);
 
     const credential = await this.resolveCredential({
       organizationId: context.organizationId,
       userId: context.userId,
-      server: resolvedServer.server,
+      server,
       loadedUserCredential: resolvedServer.userCredential,
     });
-
-    const { server } = resolvedServer;
 
     return {
       version: 1,
@@ -191,6 +218,7 @@ export class GatewayMcpResolveService {
             >,
         ),
       },
+      tool_policies: matchingToolPolicies,
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,
@@ -323,6 +351,13 @@ export class GatewayMcpResolveService {
         userEncryptedCredential,
         isResolvePath: true,
       });
+    } else if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
+      const m2m = await this.oauthService.resolveClientCredentialsBearerHeader({
+        organizationId,
+        server,
+        isResolvePath: true,
+      });
+      authHeader = m2m.status === "ready" ? m2m.header : null;
     } else {
       authHeader = this.credentialService.decryptHeader({
         encryptedCredential:

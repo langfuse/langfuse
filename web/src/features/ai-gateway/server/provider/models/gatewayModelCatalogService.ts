@@ -22,11 +22,11 @@ import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEm
 import { resolveGatewayModelApiFormats } from "@/src/features/ai-gateway/fns/resolveGatewayModelApiFormats";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
   type GatewayApiFormat,
   type GatewayProviderName,
   gatewayApiFormats,
-  gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
@@ -753,7 +753,9 @@ function isGatewayModelCatalog(
         "id" in model &&
         typeof model.id === "string" &&
         "provider" in model &&
-        gatewayProviders.includes(model.provider as GatewayProviderName) &&
+        GATEWAY_PROVIDER_NAMES.includes(
+          model.provider as GatewayProviderName,
+        ) &&
         "canonicalSlug" in model &&
         typeof model.canonicalSlug === "string" &&
         "displayName" in model &&

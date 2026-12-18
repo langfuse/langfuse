@@ -7,6 +7,7 @@ import {
   TraceDataProvider,
   useTraceData,
 } from "@/src/features/traces/contexts/TraceDataProvider";
+import { type RootIOStatus } from "@/src/features/events/hooks/useEventsTraceData";
 import { ViewPreferencesProvider } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import {
   SelectionProvider,
@@ -79,6 +80,7 @@ export type TraceProps = {
   truncatedAtObservations?: number;
   /** This is the previous trace, kept on screen while the next one loads. */
   isPlaceholderData?: boolean;
+  rootIOStatus: RootIOStatus | undefined;
 };
 
 const DESKTOP_LAYOUTS = {
@@ -313,6 +315,7 @@ function TraceWithSelection({
   projectId,
   truncatedAtObservations,
   isPlaceholderData = false,
+  rootIOStatus,
   desktopLayout,
   context,
   header,
@@ -325,6 +328,7 @@ function TraceWithSelection({
   | "projectId"
   | "truncatedAtObservations"
   | "isPlaceholderData"
+  | "rootIOStatus"
   | "context"
   | "header"
 > & {
@@ -333,13 +337,12 @@ function TraceWithSelection({
   const { selectedNodeId } = useSelection();
   const { isV4 } = useReadPath();
   const isProjectMember = useIsAuthenticatedAndProjectMember(projectId);
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const [aggregation] = useQueryParam("aggregation", StringParam);
   const { isSessionScope: scopeToSession } = resolveTraceScope({
-    unifiedTraceSessionViewEnabled,
+    sessionTimelineEnabled,
     isV4,
     isProjectMember,
     sessionId: trace.sessionId,
@@ -460,6 +463,7 @@ function TraceWithSelection({
           detachedObservationIsMisplaced={detachedIsMisplaced}
           truncatedAtObservations={scopedTruncation}
           isPlaceholderData={isPlaceholderData}
+          rootIOStatus={rootIOStatus}
           isNavigationReady={
             !isPlaceholderData &&
             (!scopeToSession || !!sessionData || sessionQuery.isError)
@@ -575,15 +579,14 @@ function TraceContent({
       shallow: true,
     });
   };
-  const unifiedTraceSessionViewEnabled = useIsFeatureEnabled(
-    "unifiedTraceSessionView",
-    { projectId },
-  );
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
   const { isV4 } = useReadPath();
   // The embedded eval panel decides its own gate and asks for the transcript.
   const showMessagesTab =
     presentation === "messages" ||
-    (!isEmbedded && isV4 && unifiedTraceSessionViewEnabled);
+    (!isEmbedded && isV4 && sessionTimelineEnabled);
   const activeView = traceTab({
     showMessagesTab,
     traceView,
@@ -941,12 +944,19 @@ function MobileTraceContent() {
   const {
     isGraphViewAvailable,
     isLoading: isGraphLoading,
-    agentGraphData,
+    isError: isGraphError = false,
+    isTooLargeError: isGraphTooLarge = false,
+    isRetrying: isGraphRetrying = false,
+    refetch: refetchGraph,
+    agentGraphData = [],
   } = useTraceGraphData();
-  const showGraphTab = isGraphViewAvailable || isGraphLoading;
+  const showGraphError = isGraphError && agentGraphData.length === 0;
+  const showGraphTab = isGraphViewAvailable || isGraphLoading || showGraphError;
   const hasGraphContent =
     showGraphTab &&
-    (isGraphLoading || (isGraphViewAvailable && agentGraphData.length > 0));
+    (isGraphLoading ||
+      showGraphError ||
+      (isGraphViewAvailable && agentGraphData.length > 0));
   const graph = useMemo((): ReactNode => {
     if (!hasGraphContent) {
       return null;
@@ -954,8 +964,28 @@ function MobileTraceContent() {
     if (isGraphLoading) {
       return <TraceGraphView variant="loading" />;
     }
+    if (showGraphError) {
+      if (isGraphTooLarge) {
+        return <TraceGraphView variant="too-large" />;
+      }
+      return (
+        <TraceGraphView
+          variant="error"
+          onRetry={refetchGraph}
+          isRetrying={isGraphRetrying}
+        />
+      );
+    }
     return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
-  }, [agentGraphData, hasGraphContent, isGraphLoading]);
+  }, [
+    agentGraphData,
+    hasGraphContent,
+    isGraphLoading,
+    isGraphRetrying,
+    isGraphTooLarge,
+    refetchGraph,
+    showGraphError,
+  ]);
 
   return (
     <TraceLayoutMobile

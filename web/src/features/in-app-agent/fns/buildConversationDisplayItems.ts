@@ -1,4 +1,5 @@
 import {
+  IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   type InAppAgentQuestionnaireResult,
 } from "@langfuse/shared/in-app-agent";
@@ -7,6 +8,10 @@ import type { InAppAgentWindowMessage } from "@/src/features/in-app-agent/compon
 import type { InAppAgentMessageSource } from "@/src/features/in-app-agent/schema";
 import type { InAppAgentToolCallContent } from "@/src/features/in-app-agent/components/utils/utils";
 import { parseQuestionnaireToolResult } from "@/src/features/in-app-agent/fns/parseQuestionnaireToolResult";
+import {
+  readReportLinkFromToolCall,
+  type InAppAgentReportLink,
+} from "@/src/features/in-app-agent/fns/readReportLinkFromToolCall";
 import { deduplicateBy } from "@/src/utils/arrays";
 import type { WidgetPayload } from "@/src/features/mcp/core/widget-payload";
 import {
@@ -48,6 +53,12 @@ export type ConversationDisplayItem =
       type: "widget";
       key: string;
       payload: WidgetPayload;
+    }
+  | {
+      /** A report created or edited via `patchReportDraft`, shown outside the collapsed activity group. */
+      type: "report";
+      key: string;
+      report: InAppAgentReportLink;
     };
 
 type QuestionnaireDisplayItem = Extract<
@@ -180,12 +191,14 @@ export function buildConversationDisplayItems(
       precedingMessage?.role === "user" ||
       Boolean(getQuestionnaireBoundaryTool(precedingMessage));
 
+    const turnKey = getActivityKey(
+      followsUser ? precedingMessage?.id : turnMessages[0]?.id,
+    );
+
     if (activityMessages.length > 0) {
       items.push({
         type: "activity",
-        key: getActivityKey(
-          followsUser ? precedingMessage?.id : turnMessages[0]?.id,
-        ),
+        key: turnKey,
         messages: activityMessages,
         startTimestamp: turnMessages.find(
           (turnMessage) => turnMessage.timestamp !== undefined,
@@ -198,6 +211,7 @@ export function buildConversationDisplayItems(
     }
 
     items.push(...getWidgetItems(turnMessages));
+    items.push(...getReportItems(turnMessages, turnKey));
 
     if (joinedAnswer) {
       items.push({
@@ -257,6 +271,51 @@ function getWidgetItems(
     });
   }
   return items;
+}
+
+/** Deduplicated links to reports created or updated by `patchReportDraft` in a turn. */
+function getReportItems(
+  turnMessages: InAppAgentWindowMessage[],
+  turnKey: string,
+): ConversationDisplayItem[] {
+  const reportsById = new Map<
+    string,
+    { reportId: string; title?: string; url: string }
+  >();
+
+  for (const message of turnMessages) {
+    if (message.content.type !== "toolGroup") {
+      continue;
+    }
+    for (const tool of message.content.tools) {
+      if (
+        tool.name !== IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME ||
+        tool.status !== "succeeded"
+      ) {
+        continue;
+      }
+      const parsed = readReportLinkFromToolCall(tool);
+      if (!parsed) {
+        continue;
+      }
+      const existing = reportsById.get(parsed.reportId);
+      reportsById.set(parsed.reportId, {
+        reportId: parsed.reportId,
+        url: parsed.url,
+        title: parsed.title ?? existing?.title,
+      });
+    }
+  }
+
+  return [...reportsById.values()].map((report) => ({
+    type: "report" as const,
+    key: `${turnKey}-report-${report.reportId}`,
+    report: {
+      reportId: report.reportId,
+      title: report.title ?? "Report",
+      url: report.url,
+    },
+  }));
 }
 
 /**

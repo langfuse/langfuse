@@ -118,9 +118,12 @@ const projectId = "project-a";
 const facetId = "facet-a";
 const facetVersion = 1;
 const selectedFacets = [{ facetId, version: facetVersion }];
+// facetResultWindow keeps a published cohort only while it sits inside the
+// last 93 days, and uses the last 7 days when the run has no cohort. A 10-day
+// cohort anchored to now stays inside the cap and cannot pass as that fallback.
 const timeRange = {
-  from: new Date("2026-09-16T00:00:00Z"),
-  to: new Date("2026-09-23T00:00:00Z"),
+  from: new Date(Date.now() - 10 * 86_400_000),
+  to: new Date(),
 };
 // A snapshot that summarizes traces before it groups them.
 const input: TopicExecutionInput = {

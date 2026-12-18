@@ -20,6 +20,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
   GATEWAY_MCP_DETAIL_TABS,
+  GATEWAY_MCP_TABS,
   type GatewayMcpDetailTab,
 } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
@@ -350,6 +351,11 @@ export function GatewayMcpServerDetailPage() {
             "TOOLS",
           )}
           canManage={canRefreshTools}
+          accessPoliciesHref={
+            access.canManageGateway
+              ? `${listHref}?tab=${GATEWAY_MCP_TABS.policies}`
+              : undefined
+          }
           requiredAuthMode={requiredAuthMode}
         />
       ) : null}
@@ -410,14 +416,17 @@ export function GatewayMcpServerDetailPage() {
                 authHeaderName:
                   server.authHeaderName ?? GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
                 authHeaderPrefix:
-                  server.authType === "NONE" || server.authType === "OAUTH_USER"
+                  server.authType === "NONE" ||
+                  server.authType === "OAUTH_USER" ||
+                  server.authType === "OAUTH_CLIENT_CREDENTIALS"
                     ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
                     : (server.authHeaderPrefix ?? ""),
                 authHeaderValue: "",
                 oauthRegistrationMode:
-                  server.authType === "OAUTH_USER"
-                    ? (server.oauthConfig?.registrationMode ?? "automatic")
-                    : "automatic",
+                  server.authType === "OAUTH_CLIENT_CREDENTIALS"
+                    ? "static"
+                    : (server.oauthConfig?.registrationMode ?? "automatic"),
+                oauthTokenUrl: server.oauthConfig?.tokenUrlOverride ?? "",
                 oauthClientId: server.oauthConfig?.clientId ?? "",
                 oauthClientSecret: "",
                 oauthScopes: server.oauthConfig?.scopes ?? "",
@@ -494,6 +503,16 @@ function hasAuthChanged(
       (values.oauthRegistrationMode === "static" &&
         (values.oauthClientId.trim() !== (server.oauthConfig?.clientId ?? "") ||
           values.oauthClientSecret.trim().length > 0)) ||
+      (values.oauthScopes.trim() || null) !==
+        (server.oauthConfig?.scopes ?? null)
+    );
+  }
+  if (values.authType === "OAUTH_CLIENT_CREDENTIALS") {
+    return (
+      values.oauthClientId.trim() !== (server.oauthConfig?.clientId ?? "") ||
+      values.oauthClientSecret.trim().length > 0 ||
+      (values.oauthTokenUrl.trim() || null) !==
+        (server.oauthConfig?.tokenUrlOverride ?? null) ||
       (values.oauthScopes.trim() || null) !==
         (server.oauthConfig?.scopes ?? null)
     );

@@ -189,6 +189,7 @@ function SpendBudgetSections({
       <SpendBudgetControls
         budget={budget}
         label={label}
+        required={!budget.disabled}
         registerLabelTooltip={registerLabelTooltip}
       />
       <DisabledReasonTooltip reason={budget.disabledReason}>
@@ -205,10 +206,12 @@ function SpendBudgetSections({
 function SpendBudgetControls({
   budget,
   label,
+  required,
   registerLabelTooltip,
 }: {
   budget: SpendBudget;
   label: string;
+  required?: boolean;
   registerLabelTooltip?: TooltipTriggerPropsGetter;
 }) {
   const { control, description, disabled } = budget;
@@ -230,6 +233,7 @@ function SpendBudgetControls({
           <BudgetFieldSection
             label={label}
             htmlFor={amountId}
+            required={required}
             description={description}
             descriptionId={descriptionId}
             errorMessage={errorMessage}
@@ -245,6 +249,7 @@ function SpendBudgetControls({
                     field={amountField}
                     hasError={!!fieldState.error}
                     disabled={disabled}
+                    required={required}
                   />
                 </div>
                 <div className="min-w-[min(100%,22rem)] flex-1">
@@ -326,6 +331,7 @@ function AlertThresholdField({
 function BudgetFieldSection({
   label,
   htmlFor,
+  required,
   description,
   descriptionId,
   errorMessage,
@@ -335,6 +341,7 @@ function BudgetFieldSection({
 }: {
   label: string;
   htmlFor?: string;
+  required?: boolean;
   description: ReactNode;
   descriptionId: string;
   errorMessage?: string;
@@ -349,6 +356,11 @@ function BudgetFieldSection({
           {htmlFor ? (
             <label htmlFor={htmlFor} className="text-sm leading-none font-bold">
               {label}
+              {required ? (
+                <span aria-hidden className="text-destructive ml-1">
+                  *
+                </span>
+              ) : null}
             </label>
           ) : (
             <span className="text-sm leading-none font-bold">{label}</span>
@@ -468,6 +480,7 @@ function AmountInput({
   field,
   hasError,
   disabled,
+  required,
 }: {
   id: string;
   ariaDescribedBy?: string;
@@ -477,19 +490,21 @@ function AmountInput({
   >;
   hasError: boolean;
   disabled: boolean;
+  required?: boolean;
 }) {
   return (
     <Input
       id={id}
       valuePrefix="$"
       inputMode="decimal"
-      placeholder="100"
+      placeholder="e.g. 100"
       name={field.name}
       value={field.value}
       onChange={field.onChange}
       onBlur={field.onBlur}
       ref={field.ref}
       disabled={disabled}
+      required={required}
       error={hasError}
       aria-describedby={ariaDescribedBy}
       aria-invalid={hasError}

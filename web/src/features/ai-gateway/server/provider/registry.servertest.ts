@@ -10,8 +10,8 @@ import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/pro
 import { GatewayModelsService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelsService";
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
-  gatewayProviders,
   getGatewayProviderDefinition,
   getGatewayUpstream,
   providerSupportsApiFormat,
@@ -57,11 +57,12 @@ describe("AI gateway provider registry", () => {
     expect(getGatewayProviderDefinition("OPENAI")).toMatchObject({
       baseUrl: "https://api.openai.com/v1",
       authType: "bearer",
+      credentialCheck: { path: "/models" },
     });
     expect(getGatewayProviderDefinition("ANTHROPIC")).toMatchObject({
       baseUrl: "https://api.anthropic.com/v1",
       authType: "x-api-key",
-      credentialCheck: { model: "claude-haiku-4-5-20251001" },
+      credentialCheck: { path: "/models" },
     });
     expect(providerSupportsApiFormat("OPENAI", "openai.responses")).toBe(true);
     expect(providerSupportsApiFormat("ANTHROPIC", "anthropic.messages")).toBe(
@@ -71,7 +72,7 @@ describe("AI gateway provider registry", () => {
 
   it("routes Decisions only to OpenAI and Vercel", () => {
     expect(
-      gatewayProviders.filter((provider) =>
+      GATEWAY_PROVIDER_NAMES.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.decisions"),
       ),
     ).toEqual(["OPENAI", "VERCEL"]);
@@ -79,7 +80,7 @@ describe("AI gateway provider registry", () => {
 
   it("routes Embeddings to OpenAI, Azure, aggregators, Google AI Studio and Alibaba Cloud", () => {
     expect(
-      gatewayProviders.filter((provider) =>
+      GATEWAY_PROVIDER_NAMES.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.embeddings"),
       ),
     ).toEqual([
@@ -351,7 +352,7 @@ describe("AI gateway provider registry", () => {
           };
         }),
       },
-      gatewayModelAccessPolicy: {
+      gatewayPolicy: {
         count: vi.fn().mockResolvedValue(0),
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "pol-default" }),

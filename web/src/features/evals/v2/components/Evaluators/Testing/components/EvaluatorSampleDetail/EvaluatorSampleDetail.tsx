@@ -217,6 +217,7 @@ export function EvaluatorSampleDetail({
               >
                 <TraceDetailBody
                   trace={undefined}
+                  rootIOStatus={undefined}
                   context="peek"
                   header={{
                     variant: "page",
@@ -314,6 +315,7 @@ export function EvaluatorSampleDetail({
             >
               <TraceDetailBody
                 trace={detail.data}
+                rootIOStatus={detail.rootIOStatus}
                 context="peek"
                 truncatedAtObservations={detail.truncatedAtObservations}
                 isPlaceholderData={detail.isPlaceholderData}

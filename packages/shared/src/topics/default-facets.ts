@@ -2,7 +2,6 @@ import type {
   TopicFacetOutputDefinition,
   TopicFacetOutputConfig,
 } from "./index";
-import { topicFacetLabels } from "./facet-labels";
 
 export type BuiltInTopicFacetVersion = {
   version: number;
@@ -122,7 +121,14 @@ Examples:
         },
         outputConfig: {
           clustering: { mode: "per_label" },
-          display: { hiddenLabels: ["Neutral"] },
+          display: {
+            hiddenLabels: ["Neutral"],
+            labelColors: {
+              Negative: "pink",
+              Positive: "green",
+              Neutral: "blue",
+            },
+          },
         },
         prompt: `Describe how the end user felt about the responses they got, from an assistant, agent or application, and how they expressed it. Do not describe what the conversation was about.
 
@@ -241,7 +247,17 @@ Examples:
         },
         outputConfig: {
           clustering: { mode: "per_label" },
-          display: { hiddenLabels: ["Completed"] },
+          display: {
+            hiddenLabels: ["Completed"],
+            labelColors: {
+              "Not supported": "violet",
+              Partial: "amber",
+              "Needs input": "blue",
+              Unconfirmed: "teal",
+              Completed: "green",
+              "Not completed": "pink",
+            },
+          },
         },
         prompt: `Describe where this run ended: what was delivered or done, and whether the transcript confirms it.
 
@@ -317,15 +333,13 @@ Examples:
   },
 ];
 
-// Versions with labels stay unreleased for a project until facet labels are on for it.
-const isReleased = (version: BuiltInTopicFacetVersion, labels: boolean) =>
-  version.released !== false && (labels || !version.outputDefinition?.labels);
+const isReleased = (version: BuiltInTopicFacetVersion) =>
+  version.released !== false;
 
 /** The newest released version, as new projects get it and updates offer it. */
 export const latestReleasedBuiltInTopicFacetVersion = (
   facet: BuiltInTopicFacet,
-  labels = topicFacetLabels.enabled,
-) => facet.versions.filter((version) => isReleased(version, labels)).at(-1)!;
+) => facet.versions.filter(isReleased).at(-1)!;
 
 /** The newest released version of each built-in facet, as new projects get it. */
 export const DEFAULT_TOPIC_FACETS = BUILT_IN_TOPIC_FACETS.map((facet) => ({
@@ -348,11 +362,10 @@ export type TopicFacetUpdate = {
 export function resolveBuiltInTopicFacetUpdate(
   facet: { id: string; name: string; version: number },
   catalog: BuiltInTopicFacet[] = BUILT_IN_TOPIC_FACETS,
-  labels = topicFacetLabels.enabled,
 ): TopicFacetUpdate | null {
   const entry = catalog.find(({ name }) => name === facet.name);
   if (!entry) return null;
-  const latest = latestReleasedBuiltInTopicFacetVersion(entry, labels);
+  const latest = latestReleasedBuiltInTopicFacetVersion(entry);
   if (facet.version >= latest.version) return null;
   return {
     facetId: facet.id,
@@ -364,7 +377,7 @@ export function resolveBuiltInTopicFacetUpdate(
         (version) =>
           version.version > facet.version &&
           version.version <= latest.version &&
-          isReleased(version, labels),
+          isReleased(version),
       )
       .flatMap(({ changes }) => changes),
   };

@@ -10,7 +10,7 @@ import {
 } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { cn } from "@/src/utils/tailwind";
 import { createTracesTimeFilter } from "@/src/features/dashboard/lib/dashboard-utils";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
@@ -20,6 +20,7 @@ import {
   isNumericDataType,
 } from "@/src/features/scores/lib/helpers";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 const dropValuesForCategoricalScores = (
   value: number,
@@ -27,7 +28,7 @@ const dropValuesForCategoricalScores = (
 ): string => {
   if (isCategoricalDataType(scoreDataType)) return "-";
   if (isBooleanDataType(scoreDataType) || isNumericDataType(scoreDataType)) {
-    return compactNumberFormatter(value);
+    return formatNumber(value, { notation: "compact" });
   }
   return "-";
 };
@@ -91,6 +92,7 @@ export const ScoresTableCard = ({
       version: metricsVersion,
     },
     {
+      meta: { silentAllErrors: true },
       trpc: {
         context: {
           skipBatch: true,
@@ -136,6 +138,7 @@ export const ScoresTableCard = ({
         version: metricsVersion,
       },
       {
+        meta: { silentAllErrors: true },
         trpc: {
           context: {
             skipBatch: true,
@@ -217,6 +220,25 @@ export const ScoresTableCard = ({
               collapse: { collapsed: 5, expanded: 20 },
               progress: { type: "spinner" },
             };
+          const missingDataError = (() => {
+            if (metrics.isError && !metrics.data) return metrics.error;
+            if (zeroValueScores.isError && !zeroValueScores.data)
+              return zeroValueScores.error;
+            if (oneValueScores.isError && !oneValueScores.data)
+              return oneValueScores.error;
+            return null;
+          })();
+          if (missingDataError)
+            return {
+              type: "error",
+              title: "Couldn't load scores",
+              message: formatDashboardQueryError(missingDataError),
+              onRetry: () => {
+                if (metrics.isError) metrics.refetch();
+                if (zeroValueScores.isError) zeroValueScores.refetch();
+                if (oneValueScores.isError) oneValueScores.refetch();
+              },
+            };
           if (data.length === 0)
             return {
               type: "empty",
@@ -240,7 +262,9 @@ export const ScoresTableCard = ({
                 },
                 {
                   columnId: "count",
-                  value: compactNumberFormatter(item.countScoreId as number),
+                  value: formatNumber(item.countScoreId as number, {
+                    notation: "compact",
+                  }),
                 },
                 {
                   columnId: "average",
@@ -269,7 +293,9 @@ export const ScoresTableCard = ({
           };
         })()}
         metric={{
-          value: totalScores ? compactNumberFormatter(totalScores) : "0",
+          value: totalScores
+            ? formatNumber(totalScores, { notation: "compact" })
+            : "0",
           description: "Total scores tracked",
         }}
       />

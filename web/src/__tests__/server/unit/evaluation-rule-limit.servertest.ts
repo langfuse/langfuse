@@ -17,7 +17,7 @@ function prismaWithActiveCount(activeCount: number) {
 }
 
 describe("active evaluation rule limit", () => {
-  it("counts active writable rules, including trace transcript but not facet", async () => {
+  it("counts active writable rules, including transcript rules but not facet", async () => {
     const { prisma, count } = prismaWithActiveCount(7);
 
     await expect(
@@ -30,7 +30,7 @@ describe("active evaluation rule limit", () => {
         OR: [
           { targetObject: { in: ["event", "experiment"] } },
           {
-            targetObject: "trace_transcript",
+            targetObject: { in: ["trace_transcript", "session_transcript"] },
             assignments: { none: { evaluator: { type: "FACET" } } },
           },
         ],

@@ -9,7 +9,7 @@ import {
 import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import Link from "next/link";
-import type { RuleNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import type { RuleNeedingOverride } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import { getRuleNavigationUrl } from "@/src/features/evals/v2/utils/ruleNavigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { PopoverTrigger } from "@/src/components/ui/popover";
@@ -757,12 +757,11 @@ export function EvaluatorSavedDialogContainer({
         initialEvaluator={{ ...evaluator, initialVariableMapping: null }}
         {...(isTraceTranscript
           ? {
-              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+              requestedTargetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               lockScope: true,
               initialFilter: supportedRuleFilters,
             }
           : {})}
-        successNotification="none"
       />
     );
   }

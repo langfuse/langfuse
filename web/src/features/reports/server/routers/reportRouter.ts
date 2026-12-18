@@ -10,7 +10,10 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { env } from "@/src/env.mjs";
 import { auditedQuery } from "@/src/features/audit-logs/server/auditedQuery";
-import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import {
+  hasProjectAccess,
+  throwIfNoProjectAccess,
+} from "@/src/features/rbac/utils/checkProjectAccess";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
 import {
   createTRPCRouter,
@@ -22,6 +25,12 @@ import {
   queryReportChart,
   queryReportTable,
 } from "../services/reportBlockService";
+import {
+  EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
+  extractReportBlockEntityRefs,
+  getReportAppOrigin,
+  resolveReportEntityLinks,
+} from "../services/reportEntityLinksService";
 
 import {
   readReport,
@@ -34,6 +43,8 @@ const ref = projectInput.extend({ reportId: ReportDocumentIdSchema });
 const viewInput = ref.extend({
   documentId: ReportDocumentIdSchema.optional(),
   revision: ReportVersionSchema.optional(),
+  // Selects the entity-title read path (capped to v3 when write mode is legacy) and keeps client caches separate.
+  readPath: z.enum(["v3", "v4"]).optional(),
 });
 
 const project = protectedProjectProcedureWithoutTracing
@@ -81,8 +92,6 @@ const read = project.use(({ ctx, input, next }) => {
 const blockInput = viewInput.extend({
   blockId: ReportDocumentIdSchema,
   expectedRevision: ReportVersionSchema,
-  // Keeps client caches separate across read paths; the session selects the source.
-  readPath: z.enum(["v3", "v4"]).optional(),
 });
 
 function requireLiveReportAccess(v4BetaEnabled: boolean | undefined) {
@@ -118,11 +127,57 @@ export const reportRouter = createTRPCRouter({
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     }),
   ),
-  view: read
-    .input(viewInput)
-    .query(({ ctx, input }) =>
-      readReport(ctx.prisma, { ...input, ownerId: ctx.session.user.id }),
-    ),
+  view: read.input(viewInput).query(async ({ ctx, input }) => {
+    const appOrigin = getReportAppOrigin();
+    const { documentBlocks, ...report } = await readReport(ctx.prisma, {
+      ...input,
+      ownerId: ctx.session.user.id,
+    });
+    if (!documentBlocks) {
+      return {
+        ...report,
+        appOrigin,
+        resolvedEntities: EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
+      };
+    }
+
+    const refs = extractReportBlockEntityRefs(documentBlocks, {
+      projectId: input.projectId,
+      reportId: input.reportId,
+      origin: appOrigin,
+      basePath: env.NEXT_PUBLIC_BASE_PATH,
+    });
+    const canReadTraces = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "traces:read",
+    });
+    const canReadSkills = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "skills:read",
+    });
+    const useV4 =
+      env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
+      (input.readPath === "v4" ||
+        (input.readPath === undefined &&
+          ctx.session.user.v4BetaEnabled === true));
+    const resolvedEntities = await resolveReportEntityLinks({
+      projectId: input.projectId,
+      useV4,
+      canReadTraces,
+      canReadSkills,
+      traceIds: refs.traceIds,
+      observations: refs.observations,
+      skillRefs: refs.skillRefs,
+    });
+
+    return {
+      ...report,
+      appOrigin,
+      resolvedEntities,
+    };
+  }),
   history: read
     .input(ref)
     .query(({ ctx, input }) =>

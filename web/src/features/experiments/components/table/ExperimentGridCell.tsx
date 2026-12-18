@@ -26,7 +26,7 @@ import {
 } from "@/src/features/experiments/components/table/types";
 import { markerColors } from "@/src/components/design-system/Tag/Tag";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { SquarePen } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { decomposeAggregateScoreKey } from "@/src/features/scores/lib/aggregateScores";
@@ -97,7 +97,8 @@ type GridCellData = {
 };
 
 const formatLatency = (value: number) => `${(value / 1000).toFixed(4)}s`;
-const formatCost = (value: number) => usdFormatter(value, 4, 4);
+const formatCost = (value: number) =>
+  formatUsd(value, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
 const valueColumnsClass = (showBaselineDelta: boolean) =>
   showBaselineDelta

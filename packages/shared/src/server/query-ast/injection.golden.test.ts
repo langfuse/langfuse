@@ -3,19 +3,19 @@
 // with the input confined to the one literal or name it was passed as.
 
 import { type Expression, type SelectQueryBuilder } from "kysely";
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
 import {
-  clickhouseFormatAvailable,
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   formatSql,
 } from "../repositories/__tests__/goldenHarness";
 import { compileClickhouseQuery } from "./compile";
 import { getClickhouseKysely } from "./dialect";
 import { QueryCompileError } from "./errors";
-import { cast, literal } from "./extensions";
+import { cast, literal, withoutDedup } from "./extensions";
 import { type ChExpression } from "./extensions/builders";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const db = getClickhouseKysely();
 
@@ -25,17 +25,6 @@ const db = getClickhouseKysely();
  */
 const inlined = <T extends string | number | bigint>(value: T) =>
   literal(value as never) as ChExpression<T>;
-
-const describeWithClickhouse =
-  clickhouseFormatAvailable() && clickhouseLocalAvailable()
-    ? describe
-    : describe.skip;
-
-if (!clickhouseFormatAvailable() || !clickhouseLocalAvailable()) {
-  console.warn(
-    "[injection] `clickhouse format` / `clickhouse local` unavailable — skipping SQL injection tests.",
-  );
-}
 
 // A string literal as `clickhouse format` prints it: quoted, `\`-escaped.
 const STRING_TOKEN = /^'(?:[^'\\]|\\.)*'$/;
@@ -87,6 +76,7 @@ function evaluate(token: string): unknown {
 const query = (value: Expression<string>) =>
   db
     .selectFrom("traces as t")
+    .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
     .select("t.id")
     .where("t.id", "=", value)
     .where("t.environment", "=", "production");
@@ -123,7 +113,7 @@ const HOSTILE_STRINGS: [string, string][] = [
   ["a long string of quotes", "'".repeat(1000)],
 ];
 
-describeWithClickhouse("SQL injection through literal(...)", () => {
+describeGolden("SQL injection through literal(...)", { needs: "both" }, () => {
   it.each(HOSTILE_STRINGS)(
     "keeps %s inside one string literal",
     (_name, value) => {
@@ -154,6 +144,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
       sqlOf(
         db
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select((eb) => [
             eb(inlined<number | bigint>(10), "-", inlined(n)).as("a"),
             "t.id",
@@ -164,6 +155,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
       sqlOf(
         db
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select((eb) => [eb.neg(inlined(n)).as("a"), "t.id"])
           .where("t.environment", "=", "production"),
       );
@@ -180,6 +172,7 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
     const castQuery = (type: string) =>
       db
         .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .select((eb) => [cast(eb.ref("t.timestamp"), type).as("ts"), "t.id"])
         .where("t.environment", "=", "production");
     const token = swappedToken(
@@ -192,17 +185,19 @@ describeWithClickhouse("SQL injection through literal(...)", () => {
   });
 });
 
-describeWithClickhouse("SQL injection through bound values", () => {
+describeGolden("SQL injection through bound values", { needs: "both" }, () => {
   // A bound value never reaches the SQL text, so one hostile input covers it.
   it("binds a hostile value and project id as parameters, never as SQL text", () => {
     const value = "' or 1=1 --";
     const hostile = db
       .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select("t.id")
       .where("t.id", "=", value)
       .where("t.id", "in", [value, "b"]);
     const benign = db
       .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
       .select("t.id")
       .where("t.id", "=", "a")
       .where("t.id", "in", ["a", "b"]);
@@ -256,7 +251,7 @@ const KEYWORDS = [
   "desc",
 ];
 
-describeWithClickhouse("SQL injection through names", () => {
+describeGolden("SQL injection through names", { needs: "both" }, () => {
   const sameTreeWithName = (
     build: (name: string) => SelectQueryBuilder<any, any, any>,
     name: string,
@@ -287,6 +282,7 @@ describeWithClickhouse("SQL injection through names", () => {
       (n) =>
         db
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select((eb) => [eb.ref("t.id").as(n), "t.environment"])
           .where("t.environment", "=", "production"),
       name,
@@ -311,6 +307,7 @@ describeWithClickhouse("SQL injection through names", () => {
           .with(n as "c", (qb) =>
             qb
               .selectFrom("traces as t")
+              .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
               .select("t.id")
               .where("t.environment", "=", "production"),
           )

@@ -142,6 +142,7 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
     },
     context,
   );
+  expect(created).toMatchObject({ title: "Inbox" });
   const { reportId } = created as { reportId: string };
   const snapshot = await handleGetReport({ reportId }, context);
   expect(snapshot).toMatchObject({
@@ -184,7 +185,10 @@ it("applies MCP block edits in batches without losing hidden documents or inbox 
     },
     context,
   );
-  expect(first).toMatchObject({ revision: revision + 1 });
+  expect(first).toMatchObject({
+    revision: revision + 1,
+    title: "Inbox",
+  });
   const secondPatch = {
     reportId,
     baseRevision: revision + 1,

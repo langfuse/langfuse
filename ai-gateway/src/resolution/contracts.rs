@@ -540,6 +540,9 @@ struct WireResolutionResponse {
     /// Empty when the key has no limits or its spend is not recorded.
     #[serde(default)]
     spend_limits: Vec<SpendLimit>,
+    /// Checked on requests in every ingestion mode; absent from Web versions without rate limits.
+    #[serde(default)]
+    rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
     /// Present on version 1 responses; absent when the key has no limits or the
     /// model has no prices.
     #[serde(default)]
@@ -577,6 +580,7 @@ struct ResolutionResponse {
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
     spend_limits: Vec<SpendLimit>,
+    rate_limits: Vec<crate::rate_limits::GatewayRateLimit>,
     guardrails: Vec<crate::guardrails::Guardrail>,
     response_guardrails: Vec<crate::guardrails::Guardrail>,
     request_limits: RequestPolicyLimits,
@@ -879,6 +883,9 @@ impl ResolvedRequestContext {
     pub(crate) fn spend_limits(&self) -> &[SpendLimit] {
         &self.0.spend_limits
     }
+    pub(crate) fn rate_limits(&self) -> &[crate::rate_limits::GatewayRateLimit] {
+        &self.0.rate_limits
+    }
     pub(crate) fn pricing(&self) -> Option<&ModelPricing> {
         match &self.0.target {
             ResolvedTarget::Direct { pricing, .. } => pricing.as_ref(),
@@ -1093,6 +1100,10 @@ pub(super) fn decode(
         .iter()
         .chain(&wire.response_guardrails)
         .all(crate::guardrails::Guardrail::is_valid_from_resolve)
+        || !wire
+            .rate_limits
+            .iter()
+            .all(crate::rate_limits::GatewayRateLimit::is_valid)
         || !attribution.gateway.has_valid_identifiers()
         || attribution.provider_connection_id.trim().is_empty()
     {
@@ -1104,6 +1115,7 @@ pub(super) fn decode(
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,
         spend_limits: wire.spend_limits,
+        rate_limits: wire.rate_limits,
         guardrails: wire.guardrails,
         response_guardrails: wire.response_guardrails,
         request_limits: wire.request_limits,

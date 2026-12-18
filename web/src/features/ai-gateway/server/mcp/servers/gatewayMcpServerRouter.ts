@@ -201,6 +201,11 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         organizationId: input.orgId,
         serverId: input.id,
         userId: ctx.session.user.id,
+        canManage: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: input.orgId,
+          scope: "gateway:manage",
+        }),
         canInvoke: hasOrganizationAccess({
           session: ctx.session,
           organizationId: input.orgId,
@@ -222,6 +227,11 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         serverId: input.id,
         userId: ctx.session.user.id,
         forceRefresh: true,
+        canManage: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: input.orgId,
+          scope: "gateway:manage",
+        }),
         canInvoke: true,
         authorize: (server) => {
           if (

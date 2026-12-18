@@ -20,7 +20,8 @@ use crate::{
 };
 
 use super::protocol::{
-    MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error, jsonrpc_result,
+    JSONRPC_INVALID_PARAMS, MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, jsonrpc_error,
+    jsonrpc_result,
 };
 
 const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
@@ -229,7 +230,10 @@ fn describe_credential_failure(
 }
 
 fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDetails {
-    let is_oauth = matches!(server.auth_type(), McpAuthType::OauthUser);
+    let is_oauth = matches!(
+        server.auth_type(),
+        McpAuthType::OauthUser | McpAuthType::OauthClientCredentials
+    );
     match server.credential_status() {
         McpCredentialStatus::MissingUserIdentity => CredentialFailureDetails {
             origin: ErrorOrigin::Client,
@@ -250,11 +254,22 @@ fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDet
         McpCredentialStatus::MissingSharedCredential => CredentialFailureDetails {
             origin: ErrorOrigin::Client,
             code: "mcp_upstream_credential_required",
-            telemetry_reason: "Missing shared API key for MCP server",
-            base_message: format!(
-                "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
-                server.name()
-            ),
+            telemetry_reason: if is_oauth {
+                "Missing shared OAuth client credentials for MCP server"
+            } else {
+                "Missing shared API key for MCP server"
+            },
+            base_message: if is_oauth {
+                format!(
+                    "OAuth client credentials required for MCP server \"{}\". Ask an organization admin to configure OAuth credentials in Langfuse",
+                    server.name()
+                )
+            } else {
+                format!(
+                    "API key required for MCP server \"{}\". Ask an organization admin to configure the server's API key in Langfuse",
+                    server.name()
+                )
+            },
         },
         McpCredentialStatus::MissingUserCredential | McpCredentialStatus::Ready => {
             CredentialFailureDetails {
@@ -306,6 +321,15 @@ fn describe_rejected_credential(
                 server.name()
             ),
         },
+        McpAuthType::OauthClientCredentials => CredentialFailureDetails {
+            origin: ErrorOrigin::Provider,
+            code: "mcp_upstream_credential_invalid",
+            telemetry_reason,
+            base_message: format!(
+                "Upstream MCP server \"{}\" rejected the organization's OAuth token (HTTP {status_code}). Ask an organization admin to check OAuth client credentials in Langfuse",
+                server.name()
+            ),
+        },
         McpAuthType::ApiKeyShared | McpAuthType::None => CredentialFailureDetails {
             origin: ErrorOrigin::Provider,
             code: "mcp_upstream_credential_invalid",
@@ -324,7 +348,7 @@ pub(super) fn upstream_credential_error_response(
 ) -> (&'static str, Response) {
     let auth_scope = match ctx.server.auth_type() {
         McpAuthType::ApiKeyUser | McpAuthType::OauthUser => "user",
-        McpAuthType::ApiKeyShared => "shared",
+        McpAuthType::ApiKeyShared | McpAuthType::OauthClientCredentials => "shared",
         McpAuthType::None => "none",
     };
     let setup_url = ctx.server.setup_url();
@@ -407,6 +431,33 @@ fn build_unauthenticated_discover_result(server: &McpServerTarget, instructions:
         "ttlMs": 0,
         "cacheScope": "private",
     })
+}
+
+pub(super) fn tool_not_allowed_error_response(
+    server_name: &str,
+    request_id: &Value,
+    tool_name: &str,
+    correlation: &RequestCorrelation,
+) -> (String, Response) {
+    let message = if tool_name.is_empty() {
+        "Tool call is not allowed by your MCP access policy".to_owned()
+    } else {
+        format!("Tool '{tool_name}' is not allowed by your MCP access policy")
+    };
+    correlation
+        .observation()
+        .record_error(ErrorOrigin::Client, "mcp_tool_not_allowed");
+    let body = jsonrpc_error(
+        request_id,
+        JSONRPC_INVALID_PARAMS,
+        &message,
+        Some(json!({
+            "code": "mcp_tool_not_allowed",
+            "server": server_name,
+            "tool": tool_name,
+        })),
+    );
+    (message, json_mcp_response(StatusCode::OK, body))
 }
 
 fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {

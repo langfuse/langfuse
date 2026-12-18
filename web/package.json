@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "4.99.0",
+  "version": "4.101.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -237,7 +237,7 @@
     "tailwindcss": "^4.2.2",
     "tsx": "^4.20.5",
     "typescript": "^7.0.2",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^4.1.12",
     "wait-for-expect": "^3.0.2"

@@ -16,7 +16,12 @@ import {
   type Operation,
   type TRPCLink,
 } from "@trpc/client";
-import { QueryCache } from "@tanstack/react-query";
+import {
+  QueryCache,
+  type Query,
+  type QueryClientConfig,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { createTRPCNext } from "@trpc/next";
 import { type inferRouterInputs, type inferRouterOutputs } from "@trpc/server";
 import { observable } from "@trpc/server/observable";
@@ -514,11 +519,7 @@ const shouldShowToast = (error: unknown): boolean => {
   return true;
 };
 
-const handleTrpcError = (
-  error: unknown,
-  operation: ToastOperation,
-  shouldSilenceError = false,
-) => {
+const reportTrpcClientError = (error: unknown, shouldSilenceError = false) => {
   if (error instanceof TRPCClientError) {
     const httpStatus: number =
       typeof error.data?.httpStatus === "number" ? error.data.httpStatus : 500;
@@ -602,6 +603,14 @@ const handleTrpcError = (
     // For non-TRPC errors, still send to Sentry (coerced to a real Error).
     reportError(error, { area: "trpc" });
   }
+};
+
+const handleTrpcError = (
+  error: unknown,
+  operation: ToastOperation,
+  shouldSilenceError = false,
+) => {
+  reportTrpcClientError(error, shouldSilenceError);
 
   if (!shouldSilenceError && shouldShowToast(error)) {
     trpcErrorToast(error, operation);
@@ -627,29 +636,43 @@ export const reportNonTrpcError = (
 };
 
 /**
- * Error handler for `mutateAsync` catch blocks whose mutation defines a local
- * `onError` (which REPLACES the react-query default): nothing classified or
- * captured the failure, so route it through the seam here — with the standard
- * error toast silenced, since the local `onError` owns the UX (form errors,
- * custom toasts). Replaces the `console.error(error)` anti-pattern, which
- * minted unclassified Sentry events via `captureConsoleIntegration`.
- * Non-tRPC errors (thrown by the catch's own post-success work) were never a
- * tRPC failure, so they are reported with the caller's `area` — mirroring
- * `reportNonTrpcError` — instead of the seam's generic `trpc` area.
+ * Error handler for `mutateAsync` catch blocks or local `onError` callbacks
+ * (which REPLACE the react-query default): routes the failure through the tRPC
+ * error seam so Sentry classification and fingerprinting match the default
+ * path. Pass `{ showToast: false }` when an inline surface owns the error UX;
+ * pass `{ showToast: true }` (default) when no inline surface remains visible
+ * (for example, after a dialog, drawer, or popover was dismissed while pending).
+ * Non-tRPC errors are reported with the caller's `area` instead of `"trpc"`.
+ */
+export const reportTrpcError = (
+  error: unknown,
+  area: string,
+  options?: { showToast?: boolean },
+): void => {
+  const showToast = options?.showToast ?? true;
+  if (error instanceof TRPCClientError) {
+    handleTrpcError(
+      error,
+      resolveToastOperation(error, undefined, "mutation.execute"),
+      !showToast,
+    );
+    return;
+  }
+  reportError(error, { area });
+  if (showToast && shouldShowToast(error)) {
+    trpcErrorToast(error, "mutation.execute");
+  }
+};
+
+/**
+ * Convenience wrapper around {@link reportTrpcError} that always suppresses the
+ * standard error toast when an inline surface owns the error UX.
  */
 export const reportTrpcErrorWithoutToast = (
   error: unknown,
   area: string,
 ): void => {
-  if (error instanceof TRPCClientError) {
-    handleTrpcError(
-      error,
-      resolveToastOperation(error, undefined, "mutation.execute"),
-      true,
-    );
-    return;
-  }
-  reportError(error, { area });
+  reportTrpcError(error, area, { showToast: false });
 };
 
 // Reads the `x-build-id` response header (the build id serving this response)
@@ -818,6 +841,50 @@ export const shouldRetryResourceQuery = (
 /** APIError is returned by api.*.*.useQuery */
 export type APIError = TRPCClientErrorLike<AppRouter>;
 
+const isBackgroundRefetchWithData = (
+  query: Query<unknown, unknown, unknown, QueryKey>,
+): boolean =>
+  query.state.data !== undefined && !query.state.fetchMeta?.fetchMore;
+
+/** @internal */
+export const createAppQueryClientConfig = (): QueryClientConfig => ({
+  defaultOptions: {
+    queries: {
+      // react query defaults to `online`, but we want to disable it as it caused issues for some users
+      networkMode: "always",
+      retry: shouldRetryQuery,
+    },
+    mutations: {
+      onError: (error) =>
+        handleTrpcError(
+          error,
+          resolveToastOperation(error, undefined, "mutation.execute"),
+        ),
+      // react query defaults to `online`, but we want to disable it as it caused issues for some users
+      networkMode: "always",
+    },
+  },
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      const isSilenced = shouldSilenceError(query.meta ?? {}, error);
+      reportTrpcClientError(error, isSilenced);
+
+      // Keep background refetches quiet while stale cached data is still on screen.
+      if (isSilenced || isBackgroundRefetchWithData(query)) {
+        return;
+      }
+
+      if (shouldShowToast(error)) {
+        trpcErrorToast(
+          error,
+          resolveToastOperation(error, query.meta, "query.execute"),
+        );
+      }
+    },
+  }),
+  mutationCache: createToastOperationMutationCache(),
+});
+
 /** A set of type-safe react-query hooks for your tRPC API. */
 export const api = createTRPCNext<AppRouter>({
   config() {
@@ -867,34 +934,7 @@ export const api = createTRPCNext<AppRouter>({
           }),
         }),
       ],
-      queryClientConfig: {
-        defaultOptions: {
-          queries: {
-            // react query defaults to `online`, but we want to disable it as it caused issues for some users
-            networkMode: "always",
-            retry: shouldRetryQuery,
-          },
-          mutations: {
-            onError: (error) =>
-              handleTrpcError(
-                error,
-                resolveToastOperation(error, undefined, "mutation.execute"),
-              ),
-            // react query defaults to `online`, but we want to disable it as it caused issues for some users
-            networkMode: "always",
-          },
-        },
-        queryCache: new QueryCache({
-          onError: (error, query) => {
-            handleTrpcError(
-              error,
-              resolveToastOperation(error, query.meta, "query.execute"),
-              shouldSilenceError(query.meta ?? {}, error),
-            );
-          },
-        }),
-        mutationCache: createToastOperationMutationCache(),
-      },
+      queryClientConfig: createAppQueryClientConfig(),
     };
   },
   /**
