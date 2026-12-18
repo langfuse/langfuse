@@ -432,6 +432,8 @@ pub fn compile_redactor(pattern: &str) -> Result<Redactor, String> {
     let pikevm = PikeVM::new_from_nfa(pikevm_nfa).map_err(|error| describe(&error))?;
     // `hybrid::dfa::DFA::memory_usage` omits its embedded NFA (returning 0),
     // so sum the owned NFAs and prefilter explicitly for cache eviction weight.
+    // `BoundedBacktracker` holds a clone of `pikevm_nfa` (`Arc`-backed), so it
+    // adds no separate heap NFA allocation beyond `pikevm_nfa_bytes`.
     let memory_bytes = fwd_dfa
         .memory_usage()
         .saturating_add(fwd_dfa.get_nfa().memory_usage())
