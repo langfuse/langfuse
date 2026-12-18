@@ -3,7 +3,7 @@ import { type ComponentProps } from "react";
 import { InAppAgentHaloComposer } from "@/src/features/in-app-agent/components/InAppAgentHaloComposer";
 
 const getTopicFacetCreationPrompt = (request: string) =>
-  `Help me create a custom Topics facet for this request:\n\n${request}\n\nCheck the existing facets first so you do not duplicate one, and confirm with me what each trace should be summarized by. Then draft the facet prompt, with labels only if they help. Test the draft with testTopicFacet on a few relevant traces, show me the results, and create the facet only after I confirm.`;
+  `Help me create a custom Topics facet for this request:\n\n${request}\n\nCheck the existing facets first so you do not duplicate one, and confirm with me what each trace should be summarized by. Then draft the facet prompt, with labels only if they help. Test the draft with testTopicFacet on a few relevant traces and show me the results.`;
 
 export function InAppAgentTopicFacetComposer(
   props: Pick<
