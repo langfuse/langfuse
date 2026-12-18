@@ -25,7 +25,7 @@ const buttonVariants = cva(
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         outline:
-          "border border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
+          "border border-border-hairline bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-foreground/20",
         ghost:
@@ -43,7 +43,7 @@ const buttonVariants = cva(
       {
         variant: ["primary", "secondary", "outline", "destructive", "ghost"],
         size: "default",
-        class: "h-8 px-3 py-1",
+        class: "h-7 px-2.5 py-1",
       },
       {
         variant: ["primary", "secondary", "outline", "destructive", "ghost"],

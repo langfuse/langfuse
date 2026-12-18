@@ -445,7 +445,7 @@ function VirtualModelTargetRow({
             ) : null}
             <label
               className={clsx(
-                "bg-background flex h-8 cursor-text items-center justify-between gap-1 rounded-sm border px-2.5 focus-within:ring-3",
+                "bg-background flex h-7 cursor-text items-center justify-between gap-1 rounded-sm border px-2.5 focus-within:ring-3",
                 weightSumError
                   ? "border-destructive focus-within:ring-destructive/40"
                   : "border-input focus-within:border-foreground/40 focus-within:ring-foreground/10",
@@ -476,7 +476,7 @@ function VirtualModelTargetRow({
         />
 
         {isWeightedSplit ? (
-          <div className="flex h-8 items-center justify-center">
+          <div className="flex h-7 items-center justify-center">
             <IconButton
               type="button"
               icon={X}

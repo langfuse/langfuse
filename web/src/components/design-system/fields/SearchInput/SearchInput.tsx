@@ -16,7 +16,7 @@ const searchInputVariants = cva(
   {
     variants: {
       size: {
-        default: "h-8",
+        default: "h-7",
         large: "h-9",
       },
     },
