@@ -605,6 +605,8 @@ export async function deleteDatasetItem(props: {
  *   When enabled, the return type changes:
  *   - `success: true` with `validationErrors` array (partial success)
  *   - `successCount` and `failedCount` indicate how many items were created vs failed
+ * @param props.tx - Writes the items in this transaction instead of opening one, so the
+ *   caller's own writes commit or roll back together with them.
  * @returns When allowPartialSuccess=false: success with all items OR failure with all errors.
  *          When allowPartialSuccess=true: success with created items AND any validation errors.
  */
@@ -614,6 +616,7 @@ export async function createManyDatasetItems(props: {
   normalizeOpts?: { sanitizeControlChars?: boolean };
   validateOpts?: { normalizeUndefinedToNull?: boolean };
   allowPartialSuccess?: boolean;
+  tx?: Prisma.TransactionClient;
 }): Promise<
   | {
       success: true;
@@ -827,9 +830,13 @@ export async function createManyDatasetItems(props: {
       "langfuse.dataset_items.create.media_item_count": mediaItems.length,
     });
 
+    const inTransaction = (
+      write: (tx: Prisma.TransactionClient) => Promise<void>,
+    ) => (props.tx ? write(props.tx) : prisma.$transaction(write));
+
     await executeWithDatasetServiceStrategy(OperationType.WRITE, {
       [Implementation.STATEFUL]: async () => {
-        await prisma.$transaction(async (tx) => {
+        await inTransaction(async (tx) => {
           const createResult = await tx.datasetItem.createMany({
             data: preparedItems.map((item) => ({
               ...item,
@@ -855,7 +862,7 @@ export async function createManyDatasetItems(props: {
         // - Existing IDs: Replaces with new version (invalidates old, creates new)
         //
         // Note: This is replace semantics, NOT merge. Existing items are fully overwritten.
-        await prisma.$transaction(async (tx) => {
+        await inTransaction(async (tx) => {
           // 1. Get unique IDs from preparedItems
           const itemIds = [...new Set(preparedItems.map((item) => item.id))];
           addTagsToCurrentSpan({
