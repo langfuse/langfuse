@@ -1,5 +1,7 @@
 import { useSession } from "next-auth/react";
 import { isReportsEnabled } from "@/src/features/feature-flags/utils";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import Page from "@/src/components/layouts/Page";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
@@ -7,8 +9,15 @@ import { ConnectedReportTable } from "./components/ConnectedReportTable/Connecte
 
 export default function ReportsPage() {
   const { data: session, status } = useSession();
-  if (status === "loading") return <RouteParamsPendingFallback />;
-  if (!isReportsEnabled(session))
+  const projectId = useProjectIdFromURL();
+  const hasReadAccess = useHasProjectAccess({
+    projectId,
+    scope: "reports:read",
+  });
+  if (status === "loading" || !projectId) {
+    return <RouteParamsPendingFallback />;
+  }
+  if (!isReportsEnabled(session) || !hasReadAccess)
     return (
       <Page headerProps={{ title: "Reports" }}>
         <p>Reports unavailable.</p>
