@@ -133,9 +133,22 @@ function getProjectPlan(
   );
 }
 
+function maskOwnerEmail<T extends { owner: { email: string | null } | null }>(
+  report: T,
+  canReadProjectMembers: boolean,
+): T {
+  if (canReadProjectMembers || !report.owner) return report;
+  return { ...report, owner: { ...report.owner, email: null } };
+}
+
 export const reportRouter = createTRPCRouter({
-  list: read.query(({ ctx, input }) =>
-    ctx.prisma.report.findMany({
+  list: read.query(async ({ ctx, input }) => {
+    const canReadProjectMembers = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "projectMembers:read",
+    });
+    const reports = await ctx.prisma.report.findMany({
       where: buildReadableReportWhere(input.projectId, ctx.session.user.id),
       select: {
         id: true,
@@ -154,14 +167,24 @@ export const reportRouter = createTRPCRouter({
         updatedAt: true,
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-    }),
-  ),
+    });
+    // Owner email follows projectMembers:read, the same scope as the members list.
+    return reports.map((report) =>
+      maskOwnerEmail(report, canReadProjectMembers),
+    );
+  }),
   view: read.input(viewInput).query(async ({ ctx, input }) => {
     const appOrigin = getReportAppOrigin();
-    const { documentBlocks, ...report } = await readReport(ctx.prisma, {
+    const canReadProjectMembers = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "projectMembers:read",
+    });
+    const { documentBlocks, ...rawReport } = await readReport(ctx.prisma, {
       ...input,
       viewerId: ctx.session.user.id,
     });
+    const report = maskOwnerEmail(rawReport, canReadProjectMembers);
     if (!documentBlocks) {
       return {
         ...report,

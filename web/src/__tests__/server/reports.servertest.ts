@@ -578,6 +578,7 @@ it("shares and unshares reports with project members, enforces RBAC, and deletes
   });
 
   // Teammate and viewer can now list, view, and read history, while NONE is still forbidden.
+  // VIEWER lacks projectMembers:read so owner email is masked, whereas MEMBER sees it.
   const listed = await viewer.caller.list({ projectId: project.id });
   expect(listed).toEqual([
     expect.objectContaining({
@@ -588,6 +589,7 @@ it("shares and unshares reports with project members, enforces RBAC, and deletes
       owner: expect.objectContaining({
         id: creator.user.id,
         name: "User MEMBER",
+        email: null,
       }),
     }),
   ]);
@@ -596,6 +598,25 @@ it("shares and unshares reports with project members, enforces RBAC, and deletes
     visibility: "PROJECT",
     isOwner: false,
     isOrphaned: false,
+    owner: expect.objectContaining({
+      name: "User MEMBER",
+      email: null,
+    }),
+  });
+  await expect(
+    teammate.caller.list({ projectId: project.id }),
+  ).resolves.toEqual([
+    expect.objectContaining({
+      id: reportId,
+      owner: expect.objectContaining({
+        email: creator.user.email,
+      }),
+    }),
+  ]);
+  await expect(teammate.caller.view(ref)).resolves.toMatchObject({
+    owner: expect.objectContaining({
+      email: creator.user.email,
+    }),
   });
   await expect(viewer.caller.history(ref)).resolves.toHaveLength(1);
   await expect(noAccess.caller.view(ref)).rejects.toMatchObject({
