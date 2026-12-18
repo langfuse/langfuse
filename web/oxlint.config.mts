@@ -142,6 +142,67 @@ const componentPrivacyRoots = [
   "src/components/design-system",
 ];
 
+// Explicit allowlist of files permitted to import or call `showSuccessToast`.
+// New code must render success inline (visible state update or micro-confirmation
+// like `CopyIconButton`); see `web/docs/error-feedback.md`. Only off-screen or
+// destructive-exit results belong here, and legacy entries should be removed as
+// their surfaces move to inline feedback.
+const SHOW_SUCCESS_TOAST_ALLOWLIST = [
+  // Destructive exits & full-page reloads
+  "src/ee/features/billing/components/StripeCancellationButton.tsx", // subscription cancel/reactivate triggers full reload
+  "src/ee/features/billing/hooks/usePlanChange.ts", // Stripe plan change/keep/reactivate triggers full reload
+  "src/features/account/AccountSettingsPage.tsx", // account delete & revoke all sessions sign out (also retains display-name save toast)
+  "src/features/evals/v2/pages/EvaluatorSetupPage.tsx", // evaluator delete navigates back to evals list
+  "src/features/organizations/useDeleteOrganization.ts", // org delete redirects to `/`
+  "src/features/projects/components/TransferProjectDialogController.tsx", // project transfer redirects to `/`
+
+  // Off-screen async jobs with a destination link
+  "src/ee/features/audit-log-viewer/AuditLogsTable/ConnectedAuditLogsTable.tsx", // queued audit log export with "View exports" link
+  "src/features/batch-exports/hooks/useBatchExportAction.ts", // unmounted fallback for queued batch export with "View exports" link
+  "src/features/events/hooks/useEventsTableData.ts", // queued observation batch add to annotation queue with "View queue" link
+  "src/features/sessions/SessionsTable.tsx", // queued session batch add to annotation queue with "View queue" link
+  "src/features/traces/TracesTable.tsx", // queued trace batch add to annotation queue with "View queue" link
+  "src/features/tracing-tables/observations/ObservationsTable.tsx", // queued observation batch add to annotation queue with "View queue" link
+
+  // External side effects, async propagation, & dismissed-dialog fallbacks
+  "src/ee/features/billing/components/BillingDiscountCodeDialogController.tsx", // Stripe promotion code applied after dialog closes
+  "src/ee/features/billing/components/EnterpriseTrialPage.tsx", // Enterprise trial activation shows end date while refreshing session
+  "src/ee/features/sso-settings/components/SsoConfigsTable/ConnectedSsoConfigsTable.tsx", // SSO config communicates async IdP activation ("within 1 hour")
+  "src/features/ai-gateway/components/GatewayApiKeysPage/components/TeamInviteDialogController/fns/showInviteOutcome.ts", // team invite emails sent after dialog closes
+  "src/features/ai-gateway/components/GatewayFeedbackSidebarCard/GatewayFeedbackSidebarCard.tsx", // feedback submitted after dialog closes
+  "src/features/background-migrations/components/RetryBackgroundMigrationPopoverController.tsx", // async worker migration retry scheduled as popover closes
+  "src/features/blobstorage-integration/components/BlobStorageIntegrationContainer.tsx", // external blob storage validation reports generated test filename
+  "src/features/evals/components/EvalTemplateForm.tsx", // reports off-screen updates to other running evaluators (`updatedConfigCount > 0`)
+  "src/features/feature-enablement-requests/hooks/useRequestFeatureFromAdmins.ts", // admin feature-enablement request email sent
+  "src/features/monitors/automations/NewMonitorAutomationDialogController.tsx", // fallback only when caller has no visible on-screen outcome (`!hasVisibleOutcome`)
+  "src/features/pagerduty/hooks/usePagerDutyTestEvent.ts", // external PagerDuty test alert triggered or resolved
+  "src/features/rbac/components/ConnectedCreateProjectMemberDialog.tsx", // member invite emails sent from non-settings surfaces
+  "src/features/slack/components/SlackDisconnectDialogController.tsx", // external Slack workspace disconnected
+  "src/features/slack/hooks/useSlackConnect.ts", // external Slack OAuth popup completed
+  "src/features/slack/hooks/useSlackTestMessage.ts", // test message posted to an external Slack channel
+  "src/features/web-callouts/components/useWebCalloutAction.ts", // outbound customer webhook callout completed with user-configured copy
+
+  // Legacy call sites (shrink over time as surfaces adopt inline feedback; do not copy)
+  "src/components/table/peek/TablePeekViewEvaluatorConfigDetail.tsx", // legacy evals v1 peek form update
+  "src/ee/features/external-media-storage/ExternalMediaStoragePage.tsx", // external media storage settings save/delete
+  "src/ee/features/sso-settings/components/DeleteSsoConfigDialogController.tsx", // SSO disable confirmation dialog
+  "src/ee/features/verified-domains/components/VerifiedDomainsSettings.tsx", // domain add dialog with DNS verification next step
+  "src/ee/features/verified-domains/components/VerifiedDomainsSettingsTable/ConnectedVerifiedDomainsSettingsTable.tsx", // domain DNS verify/remove
+  "src/features/ai-gateway/components/GatewaySetupPage/components/IngestionDialogController/IngestionDialogController.tsx", // gateway ingestion dialog save
+  "src/features/annotation-queues/hooks/useQueueUserAssignments.ts", // queue user assignment removal
+  "src/features/dashboard/DashboardDetailPage.tsx", // dashboard JSON import widget count summary
+  "src/features/datasets/components/DatasetVersionHistoryPanel.tsx", // copy version timestamp from closing dropdown menu
+  "src/features/evals/components/DeleteEvalTemplateDialogController.tsx", // legacy evals v1 template delete dialog
+  "src/features/evals/components/EvalsTemplateTable.tsx", // legacy evals v1 template clone dialog
+  "src/features/evals/components/SelectEvaluatorList.tsx", // legacy evals v1 template create form
+  "src/features/experiments/components/RemoteExperimentUpsertForm.tsx", // remote experiment setup/delete form
+  "src/features/in-app-agent/lib/useCopyAdminRequest.ts", // copy admin request confirmation
+  "src/features/reports/components/ReportDetailPage/components/ReportReader/hooks/useReportExport.ts", // async Markdown fetch-and-copy from closing dropdown menu
+  "src/features/web-callouts/components/WebCalloutSettingsPage.tsx", // web callout endpoint upsert dialog
+  "src/features/web-callouts/components/WebCalloutSettingsTable/ConnectedWebCalloutSettingsTable.tsx", // web callout endpoint delete dialog
+  "src/features/widgets/components/WidgetTable/ConnectedDashboardWidgetTable.tsx", // widget clone in paginated/sorted table
+];
+
 const componentPrivacyPathPatterns = componentPrivacyRoots.map(
   (root) => `${root}/**`,
 );
@@ -1119,6 +1180,25 @@ export default defineConfig({
       jsPlugins: ["@repo/eslint-plugin"],
       rules: {
         "@repo/no-restricted-clickhouse-imports": "error",
+      },
+    },
+    {
+      // Flags new imports or calls to `showSuccessToast` (and `showToast({ type: "SUCCESS" })`)
+      // outside `SHOW_SUCCESS_TOAST_ALLOWLIST`. See `web/docs/error-feedback.md`.
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
+        "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
+        "src/features/notifications/showSuccessToast.tsx",
+      ],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-show-success-toast": [
+          "error",
+          {
+            allow: SHOW_SUCCESS_TOAST_ALLOWLIST,
+          },
+        ],
       },
     },
   ],
