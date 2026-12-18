@@ -30,10 +30,10 @@ type ZodIssueLike = {
 const REQUIRED_MESSAGE = "This field is required.";
 const GENERIC_INVALID_MESSAGE = "Enter a valid value.";
 
-// Zod's built-in English, which is written for developers. Anything else was
-// authored on purpose by a schema and is shown as-is.
+// Zod's built-in English that is written for developers. Readable defaults
+// such as "Invalid email address" and schema-authored messages are shown as-is.
 const ZOD_DEFAULT_MESSAGE =
-  /^(?:Too (?:small|big): expected |Invalid input(?:$|: expected )|Invalid option: expected |Invalid (?:string|number): |Invalid (?:email address|URL)$|Unrecognized keys? in object)/;
+  /^(?:Too (?:small|big): expected |Invalid input(?:$|: expected )|Invalid option: expected |Invalid string: must match pattern |Invalid number: |Unrecognized keys? in object)/;
 
 const LABEL_ACRONYMS: Record<string, string> = {
   api: "API",
@@ -129,17 +129,11 @@ function describeInvalidType(issue: ZodIssueLike): string | undefined {
   return undefined;
 }
 
+/** Only the pattern dump needs rewording; Zod's other format messages read fine. */
 function describeInvalidFormat(issue: ZodIssueLike): string | undefined {
-  switch (issue.format) {
-    case "email":
-      return "Enter a valid email address.";
-    case "url":
-      return "Enter a valid URL.";
-    case "regex":
-      return "Enter a value in the expected format.";
-    default:
-      return undefined;
-  }
+  return issue.format === "regex"
+    ? "Enter a value in the expected format."
+    : undefined;
 }
 
 /**

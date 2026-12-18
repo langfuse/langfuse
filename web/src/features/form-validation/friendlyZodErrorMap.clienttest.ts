@@ -27,5 +27,6 @@ describe("installFriendlyZodErrorMap", () => {
     expect(firstMessage(z.string(), 42)).toBe(
       "Invalid input: expected string, received number",
     );
+    expect(firstMessage(z.email(), "notanemail")).toBe("Invalid email address");
   });
 });
