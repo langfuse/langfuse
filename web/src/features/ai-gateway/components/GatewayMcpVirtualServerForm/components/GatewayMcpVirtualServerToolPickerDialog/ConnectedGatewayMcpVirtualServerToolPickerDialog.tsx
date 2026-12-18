@@ -30,10 +30,34 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
   onConfirm,
   onToolsCountLoaded,
 }: ConnectedGatewayMcpVirtualServerToolPickerDialogProps) {
-  const authState = getVirtualServerSourceAuthState(server);
+  // Subscribe to the live source server so saving an API key or completing OAuth
+  // in a new tab immediately updates authState and enables tool loading.
+  const liveServerQuery = api.aiGateway.mcp.getById.useQuery(
+    { orgId: organizationId, id: server.id },
+    {
+      enabled: Boolean(organizationId && server.id),
+      retry: false,
+      meta: { silentHttpCodes: [404] },
+    },
+  );
+  const live = liveServerQuery.data?.server;
+  const effectiveServer: GatewayMcpSelectableSourceRow = live
+    ? {
+        id: live.id,
+        name: live.name,
+        authType: live.authType,
+        hasSharedCredential: live.hasSharedCredential,
+        hasUserCredential: live.hasUserCredential,
+        userCredentialDisplayKey: live.userCredentialDisplayKey,
+        userCredentialExpiresAt: live.userCredentialExpiresAt,
+        cachedToolCount: server.cachedToolCount,
+      }
+    : server;
+
+  const authState = getVirtualServerSourceAuthState(effectiveServer);
 
   const toolsQuery = api.aiGateway.mcp.listTools.useQuery(
-    { orgId: organizationId, id: server.id },
+    { orgId: organizationId, id: effectiveServer.id },
     {
       enabled: authState === "ready",
       retry: false,
@@ -43,21 +67,21 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
 
   const userCredential = useGatewayMcpUserCredentialControl({
     organizationId,
-    server,
+    server: effectiveServer,
     openOAuthInNewTab: true,
   });
 
   const syncToolCount = () => {
     if (toolsQuery.data && !toolsQuery.data.error) {
-      onToolsCountLoaded?.(server.id, toolsQuery.data.tools.length);
+      onToolsCountLoaded?.(effectiveServer.id, toolsQuery.data.tools.length);
     }
   };
 
   return (
     <GatewayMcpVirtualServerToolPickerDialog
-      key={`${mode}-${server.id}`}
+      key={`${mode}-${effectiveServer.id}`}
       mode={mode}
-      server={server}
+      server={effectiveServer}
       tools={toolsQuery.data?.tools ?? []}
       isLoadingTools={
         authState === "ready" &&
@@ -70,13 +94,17 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
       }
       initialSelectedTools={initialSelectedTools}
       isSubmitting={isSubmitting}
-      settingsHref={buildGatewayMcpServerPath(organizationId, server.id, {
-        tab: GATEWAY_MCP_DETAIL_TABS.settings,
-      })}
+      settingsHref={buildGatewayMcpServerPath(
+        organizationId,
+        effectiveServer.id,
+        {
+          tab: GATEWAY_MCP_DETAIL_TABS.settings,
+        },
+      )}
       userCredential={userCredential}
       onConfirm={(tools) => {
         syncToolCount();
-        onConfirm(server, tools);
+        onConfirm(effectiveServer, tools);
       }}
     />
   );

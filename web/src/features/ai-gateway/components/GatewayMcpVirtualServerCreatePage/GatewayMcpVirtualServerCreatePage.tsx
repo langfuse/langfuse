@@ -49,8 +49,8 @@ export function GatewayMcpVirtualServerCreatePage() {
     }
   }, [shouldRedirectAway, organizationId, router]);
 
-  const selectableQuery = api.aiGateway.mcp.listSelectableSources.useQuery(
-    { orgId: organizationId ?? "" },
+  const gatewayBaseUrlQuery = api.aiGateway.mcp.listSelectableSources.useQuery(
+    { orgId: organizationId ?? "", limit: 1 },
     {
       enabled:
         organizationId !== undefined &&
@@ -112,11 +112,9 @@ export function GatewayMcpVirtualServerCreatePage() {
         mode="create"
         organizationId={organizationId}
         gatewayBaseUrl={getClientGatewayBaseUrl(
-          selectableQuery.data?.gatewayBaseUrl,
+          gatewayBaseUrlQuery.data?.gatewayBaseUrl,
         )}
         initialValues={EMPTY_DRAFT}
-        selectableServers={selectableQuery.data?.servers ?? []}
-        isLoadingSelectableServers={selectableQuery.isPending}
         isSubmitting={createMutation.isPending}
         errorMessage={
           createMutation.isError

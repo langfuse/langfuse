@@ -85,8 +85,7 @@ export type GatewayMcpVirtualServerFormProps = {
   organizationId: string;
   gatewayBaseUrl: string;
   initialValues: GatewayMcpVirtualServerFormDraft;
-  selectableServers?: readonly GatewayMcpSelectableSourceRow[];
-  isLoadingSelectableServers?: boolean;
+  staticSelectableServers?: readonly GatewayMcpSelectableSourceRow[];
   readOnly?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -100,8 +99,7 @@ export function GatewayMcpVirtualServerForm({
   organizationId,
   gatewayBaseUrl,
   initialValues,
-  selectableServers = [],
-  isLoadingSelectableServers = false,
+  staticSelectableServers,
   readOnly = false,
   isSubmitting,
   errorMessage,
@@ -233,8 +231,7 @@ export function GatewayMcpVirtualServerForm({
                     tableName="gateway-mcp-virtual-create-sources"
                     organizationId={organizationId}
                     sources={watchedSources}
-                    selectableServers={selectableServers}
-                    isLoadingServers={isLoadingSelectableServers}
+                    staticSelectableServers={staticSelectableServers}
                     canEdit={!readOnly}
                     onChangeSources={(next) =>
                       form.setValue("sources", next, {

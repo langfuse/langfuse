@@ -1,13 +1,10 @@
 import { useMemo, useState } from "react";
-import { ArrowUpRight, Lock, Plus, Trash2 } from "@langfuse/icons";
+import { ArrowUpRight, Trash2 } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
-import {
-  DropdownMenu,
-  type DropdownMenuItemDefinition,
-} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Table } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
@@ -40,6 +37,8 @@ export type GatewayMcpVirtualSourcesTableProps = {
   availableServers: readonly GatewayMcpSelectableSourceRow[];
   totalSelectableCount: number;
   isLoadingServers?: boolean;
+  serverSearchQuery?: string;
+  onServerSearchChange?: (query: string) => void;
   canEdit: boolean;
   canRemoveLastSource?: boolean;
   isUpdating?: boolean;
@@ -69,6 +68,16 @@ function formatSelectedCell(row: GatewayMcpVirtualSourceTableRow): string {
   return `${row.tools.length} ${row.tools.length === 1 ? "tool" : "tools"}`;
 }
 
+function formatAuthSecondaryLabel(
+  authState: VirtualServerSourceAuthState,
+): string | undefined {
+  if (authState === "needs_user_oauth" || authState === "needs_user_api_key") {
+    return "Needs sign-in";
+  }
+  if (authState === "needs_shared_credential") return "Needs credentials";
+  return undefined;
+}
+
 function getEmptyMessage(hasSearchQuery: boolean, canEdit: boolean): string {
   if (hasSearchQuery) return "No servers or tools match your search.";
   if (canEdit) {
@@ -80,19 +89,21 @@ function getEmptyMessage(hasSearchQuery: boolean, canEdit: boolean): string {
 function getAddDisabledReason(params: {
   isLoadingServers: boolean;
   totalSelectableCount: number;
-  availableCount: number;
   sourceCount: number;
-}): string {
+}): string | null {
   if (params.sourceCount >= GATEWAY_MCP_VIRTUAL_MAX_SOURCES) {
     return `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`;
   }
   if (!params.isLoadingServers && params.totalSelectableCount === 0) {
     return "Add a remote MCP server first before creating a virtual server.";
   }
-  if (!params.isLoadingServers && params.availableCount === 0) {
+  if (
+    !params.isLoadingServers &&
+    params.totalSelectableCount <= params.sourceCount
+  ) {
     return "All configured MCP servers have already been added.";
   }
-  return "Loading servers…";
+  return null;
 }
 
 export function GatewayMcpVirtualSourcesTable({
@@ -102,6 +113,8 @@ export function GatewayMcpVirtualSourcesTable({
   availableServers,
   totalSelectableCount,
   isLoadingServers = false,
+  serverSearchQuery = "",
+  onServerSearchChange,
   canEdit,
   canRemoveLastSource = true,
   isUpdating = false,
@@ -110,9 +123,11 @@ export function GatewayMcpVirtualSourcesTable({
   onEditTools,
   onRemoveServer,
 }: GatewayMcpVirtualSourcesTableProps) {
-  const [searchQuery, setSearchQuery] = useState("");
+  const [tableSearchQuery, setTableSearchQuery] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+
   const isPageLayout = layout === "page";
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const normalizedQuery = tableSearchQuery.trim().toLowerCase();
   const visibleSources =
     isPageLayout && normalizedQuery
       ? sources.filter(
@@ -123,42 +138,26 @@ export function GatewayMcpVirtualSourcesTable({
             ),
         )
       : sources;
-  const canAddMore =
-    canEdit &&
-    !isUpdating &&
-    sources.length < GATEWAY_MCP_VIRTUAL_MAX_SOURCES &&
-    !isLoadingServers &&
-    availableServers.length > 0;
 
   const addDisabledReason = getAddDisabledReason({
     isLoadingServers,
     totalSelectableCount,
-    availableCount: availableServers.length,
     sourceCount: sources.length,
   });
+  const canAddMore = canEdit && !isUpdating && addDisabledReason === null;
 
-  const dropdownItems = useMemo<DropdownMenuItemDefinition[]>(
+  const selectOptions = useMemo(
     () =>
       availableServers.map((server) => {
         const authState = getVirtualServerSourceAuthState(server);
         return {
-          id: server.id,
-          type: "item",
-          title: server.name,
-          noCapture: true,
+          value: server.id,
+          label: server.name,
           icon: getGatewayMcpServerIcon(server.name),
-          badge:
-            authState !== "ready" ? (
-              <Lock
-                size="sm"
-                color="muted"
-                aria-label="Authentication required"
-              />
-            ) : undefined,
-          onClick: () => onSelectServerToAdd(server),
+          secondaryLabel: formatAuthSecondaryLabel(authState),
         };
       }),
-    [availableServers, onSelectServerToAdd],
+    [availableServers],
   );
 
   const columns = useMemo(() => {
@@ -247,6 +246,45 @@ export function GatewayMcpVirtualSourcesTable({
     isPageLayout && Boolean(normalizedQuery),
     canEdit,
   );
+  const showPickerSearch =
+    Boolean(onServerSearchChange) &&
+    (totalSelectableCount > GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD ||
+      serverSearchQuery.length > 0);
+
+  const serverPicker = (
+    <div className="w-44">
+      <ControlledSelectInput
+        aria-label="Add server"
+        noCapture
+        value={null}
+        placeholder="Add server"
+        align="end"
+        dropdownWidth="wide"
+        disabled={!canAddMore}
+        options={selectOptions}
+        openState={{ open: pickerOpen, onOpenChange: setPickerOpen }}
+        loading={isLoadingServers ? { message: "Loading servers…" } : undefined}
+        emptyMessage={
+          serverSearchQuery.trim()
+            ? "No MCP servers match your search."
+            : "All configured MCP servers have already been added."
+        }
+        search={
+          showPickerSearch && onServerSearchChange
+            ? {
+                placeholder: "Search servers",
+                value: serverSearchQuery,
+                onValueChange: onServerSearchChange,
+              }
+            : false
+        }
+        onValueChange={(option) => {
+          const target = availableServers.find((s) => s.id === option.value);
+          if (target) onSelectServerToAdd(target);
+        }}
+      />
+    </div>
+  );
 
   return (
     <div
@@ -261,11 +299,11 @@ export function GatewayMcpVirtualSourcesTable({
           {isPageLayout ? (
             <div className="w-full max-w-sm">
               <SearchInput
-                value={searchQuery}
+                value={tableSearchQuery}
                 placeholder="Search servers or tools"
                 aria-label="Search servers or tools"
-                onChange={setSearchQuery}
-                onSubmit={setSearchQuery}
+                onChange={setTableSearchQuery}
+                onSubmit={setTableSearchQuery}
               />
             </div>
           ) : null}
@@ -281,47 +319,13 @@ export function GatewayMcpVirtualSourcesTable({
               />
             ) : null}
 
-            {canEdit && canAddMore ? (
-              <DropdownMenu
-                ariaLabel="Add server"
-                noCapture
-                width="wide"
-                placement="bottom-end"
-                maxHeight="18rem"
-                emptyText="No MCP servers match your search."
-                search={
-                  availableServers.length >
-                  GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD
-                    ? { placeholder: "Search servers" }
-                    : undefined
-                }
-                items={dropdownItems}
-              >
-                {({ getTriggerProps }) => (
-                  <Button
-                    {...getTriggerProps()}
-                    type="button"
-                    variant="outline"
-                    size={toolbarButtonSize}
-                    icon={Plus}
-                    text="Add server"
-                  />
-                )}
-              </DropdownMenu>
-            ) : null}
-
-            {canEdit && !canAddMore ? (
+            {canEdit && addDisabledReason ? (
               <DisabledActionTooltip label={addDisabledReason}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size={toolbarButtonSize}
-                  icon={Plus}
-                  text="Add server"
-                  disabled
-                />
+                {serverPicker}
               </DisabledActionTooltip>
             ) : null}
+
+            {canEdit && !addDisabledReason ? serverPicker : null}
           </div>
         </div>
       ) : null}

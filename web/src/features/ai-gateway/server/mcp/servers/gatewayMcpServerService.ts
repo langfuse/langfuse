@@ -15,6 +15,8 @@ import {
 import { env } from "@/src/env.mjs";
 import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
+  GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
+  GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_MAX_LIMIT,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
@@ -144,14 +146,29 @@ export class GatewayMcpServerService {
   async listSelectableSources(params: {
     organizationId: string;
     userId: string;
+    searchQuery?: string;
+    excludeIds?: readonly string[];
+    limit?: number;
   }): Promise<{
     servers: GatewayMcpSelectableSourceRow[];
+    totalCount: number;
     gatewayBaseUrl: string;
   }> {
-    const remoteServers = await this.repo.listAllRemote({
-      organizationId: params.organizationId,
-      userId: params.userId,
-    });
+    const limit = Math.min(
+      Math.max(
+        params.limit ?? GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
+        1,
+      ),
+      GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_MAX_LIMIT,
+    );
+    const { servers: remoteServers, totalCount } =
+      await this.repo.listSelectableRemote({
+        organizationId: params.organizationId,
+        userId: params.userId,
+        searchQuery: params.searchQuery,
+        excludeIds: params.excludeIds,
+        limit,
+      });
     const cachedToolNames = await Promise.all(
       remoteServers.map((server) =>
         this.toolCatalog.readCachedToolNames({
@@ -172,6 +189,7 @@ export class GatewayMcpServerService {
         userCredentialExpiresAt: server.userCredentialExpiresAt,
         cachedToolCount: cachedToolNames[index]?.length ?? null,
       })),
+      totalCount,
       gatewayBaseUrl: this.getGatewayBaseUrl(),
     };
   }

@@ -147,16 +147,38 @@ export class GatewayMcpServerRepository {
     };
   }
 
-  async listAllRemote(params: {
+  async listSelectableRemote(params: {
     organizationId: string;
     userId?: string;
-  }): Promise<GatewayMcpServerRecord[]> {
-    const rows = await this.prisma.gatewayMcpServer.findMany({
-      where: { organizationId: params.organizationId, type: "REMOTE" },
-      orderBy: [{ name: "asc" }],
-      select: selectWithUserCredentialHint(params.userId),
-    });
-    return rows.map((row) => toSafeRecord(row));
+    searchQuery?: string;
+    excludeIds?: readonly string[];
+    limit: number;
+  }): Promise<{ servers: GatewayMcpServerRecord[]; totalCount: number }> {
+    const baseWhere = buildSearchWhere(
+      params.organizationId,
+      params.searchQuery,
+      "REMOTE",
+    );
+    const where: Prisma.GatewayMcpServerWhereInput =
+      params.excludeIds && params.excludeIds.length > 0
+        ? { ...baseWhere, id: { notIn: [...params.excludeIds] } }
+        : baseWhere;
+
+    const [rows, totalCount] = await Promise.all([
+      this.prisma.gatewayMcpServer.findMany({
+        where,
+        orderBy: [{ name: "asc" }],
+        take: params.limit,
+        select: selectWithUserCredentialHint(params.userId),
+      }),
+      this.prisma.gatewayMcpServer.count({
+        where: { organizationId: params.organizationId, type: "REMOTE" },
+      }),
+    ]);
+    return {
+      servers: rows.map((row) => toSafeRecord(row)),
+      totalCount,
+    };
   }
 
   async listMatching(params: {

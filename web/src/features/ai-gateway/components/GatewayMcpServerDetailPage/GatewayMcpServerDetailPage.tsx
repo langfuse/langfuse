@@ -169,17 +169,6 @@ export function GatewayMcpServerDetailPage() {
     },
   );
 
-  const selectableSourcesQuery =
-    api.aiGateway.mcp.listSelectableSources.useQuery(
-      { orgId: organizationId ?? "" },
-      {
-        enabled:
-          isServerQueryEnabled &&
-          isVirtualServer &&
-          activeTab === GATEWAY_MCP_DETAIL_TABS.tools,
-      },
-    );
-
   const oauthErrorMessage =
     router.query.oauth_status === "error"
       ? getGatewayMcpOAuthErrorMessage(
@@ -483,8 +472,6 @@ export function GatewayMcpServerDetailPage() {
             layout="page"
             organizationId={organizationId}
             sources={server.virtualSources}
-            selectableServers={selectableSourcesQuery.data?.servers ?? []}
-            isLoadingServers={selectableSourcesQuery.isPending}
             canEdit={access.canManageGateway}
             canRemoveLastSource={false}
             isUpdating={updateVirtualMutation.isPending}

@@ -16,7 +16,7 @@ function createTemplateDropdownIcon(
         return (
           <span
             aria-hidden
-            className="mr-2 inline-flex size-4 shrink-0 items-center justify-center"
+            className="inline-flex size-4 shrink-0 items-center justify-center"
           >
             <img
               src={logo.src}

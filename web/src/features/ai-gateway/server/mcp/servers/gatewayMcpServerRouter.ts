@@ -3,6 +3,9 @@ import { z } from "zod/v4";
 import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
   GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE,
+  GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
+  GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
+  GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_MAX_LIMIT,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
   requireGatewayMcpAdmin,
@@ -64,12 +67,29 @@ export const gatewayMcpServerRouter = createTRPCRouter({
     }),
 
   listSelectableSources: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        searchQuery: z.string().trim().optional(),
+        excludeIds: z
+          .array(z.string().min(1))
+          .max(GATEWAY_MCP_VIRTUAL_MAX_SOURCES)
+          .optional(),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_MAX_LIMIT)
+          .default(GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).listSelectableSources({
         organizationId: input.orgId,
         userId: ctx.session.user.id,
+        searchQuery: input.searchQuery || undefined,
+        excludeIds: input.excludeIds,
+        limit: input.limit,
       });
     }),
 
