@@ -24,6 +24,7 @@
 - Public eval APIs: `src/pages/api/public/v2/{evaluators,evaluation-rules}/*`
 - Feature modules: `src/features/*`
 - Topics: read [`src/features/topics/README.md`](src/features/topics/README.md) before changing access, result queries, run controls, or map interactions.
+- Topics management: `src/features/topics/server/management.ts` serves the unstable `topic-facets` and `topic-maps` routes and MCP. Derive the actor from the authorized project, not the body. Trace previews and single-trace MCP tests also require `traces:read`.
 - Reusable UI components: `src/components/*`
 - Tests:
   - Server integration tests: `src/__tests__/server/*.servertest.ts`
@@ -104,6 +105,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   cross-view extension playbook — the bar is intended to become the primary
   filter interface for every filterable view, so new filtering work extends it
   through that contract rather than forking it.
+- A draggable panel edge has one look, defined once by `ResizeEdgeBar`: nothing at rest, a soft bar on hover or keyboard focus, darker while dragged; touch screens show the soft bar at rest. Split panels use `ResizableHandle`, which renders it. Any other edge renders `ResizeEdgeBar` inside a `group/resize` handle that sets `aria-orientation`, and passes `isResizing` when it tracks the drag itself. Do not add grips, colours, or a hand-written hover style to a resize edge.
 - When fixing an isolated styling issue in an individual component, create or
   update a component story first, following
   `../.agents/skills/storybook/SKILL.md`.

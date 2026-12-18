@@ -397,7 +397,7 @@ export default function AutomationsPage() {
         ],
         actionButtonsRight: (
           <Button onClick={handleCreateAutomation}>
-            <Plus size="base" color="default" __rawClassName="mr-2" />
+            <Plus size="base" color="inherit" __rawClassName="mr-2" />
             Create Automation
           </Button>
         ),

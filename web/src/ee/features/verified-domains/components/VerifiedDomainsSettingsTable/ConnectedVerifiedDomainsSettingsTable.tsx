@@ -27,6 +27,7 @@ export function ConnectedVerifiedDomainsSettingsTable({
       utils.verifiedDomain.list.invalidate({ orgId });
       utils.ssoConfig.get.invalidate({ orgId });
       const domain = query.data?.find((row) => row.id === variables.id);
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy domain verification confirmation toast.
       showSuccessToast({
         operation: "verified_domain.verify",
         title: "Domain verified",
@@ -46,6 +47,7 @@ export function ConnectedVerifiedDomainsSettingsTable({
     onSuccess: (_, variables) => {
       utils.verifiedDomain.list.invalidate({ orgId });
       const domain = query.data?.find((row) => row.id === variables.id);
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy domain removal confirmation toast.
       showSuccessToast({
         operation: "verified_domain.remove",
         title: "Domain removed",

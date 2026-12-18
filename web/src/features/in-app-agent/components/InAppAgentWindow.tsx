@@ -371,7 +371,7 @@ function ConversationScroller({
           variant="outline"
           size="sm"
           aria-label="Scroll to latest message"
-          className="bg-background absolute bottom-3 left-1/2 z-10 h-8 -translate-x-1/2 rounded-full px-3 shadow-sm"
+          className="bg-background absolute bottom-3 left-1/2 z-10 h-7 -translate-x-1/2 rounded-full px-3 shadow-sm"
           onClick={() => {
             isAutoScrollAttachedRef.current = true;
             isScrollingToLatestRef.current = true;
@@ -775,7 +775,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
       {showHeader ? (
         <header
           className={cn(
-            "bg-card flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
+            "bg-card border-section flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
             // Double-click toggles, so never let it select the title instead.
             !isHandheld && showLayoutToggle && "select-none",
           )}

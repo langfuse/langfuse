@@ -39,10 +39,12 @@ vi.mock("../clickhouse/client", () => ({
   clickhouseClient: () => ({ insert: mocks.insert, exec: mocks.exec }),
   convertDateToClickhouseDateTime: (date: Date) => date.toISOString(),
 }));
-vi.mock("../clickhouse/queryTags", () => ({
+vi.mock("../clickhouse/queryTags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../clickhouse/queryTags")>()),
   buildClickHouseLogComment: () => "{}",
 }));
-vi.mock("../repositories/clickhouse", () => ({
+vi.mock("../repositories/clickhouse", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../repositories/clickhouse")>()),
   queryClickhouse: mocks.query,
   queryClickhouseStream: mocks.queryStream,
 }));
@@ -60,7 +62,7 @@ beforeEach(() => {
 describe("Topics execution estimates", () => {
   it("rejects an oversized coverage set instead of returning partial preview counts", async () => {
     mocks.query.mockImplementation(async ({ tags }) => {
-      if (tags.route === "topics-summary-counts") {
+      if (tags.route === "topics-summary-estimate") {
         throw Object.assign(new Error("Set size limit exceeded"), {
           type: "SET_SIZE_LIMIT_EXCEEDED",
         });

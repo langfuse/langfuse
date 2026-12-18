@@ -13,13 +13,6 @@ const ERROR_RATE_COLORS = {
   "Error rate": { color: "hsl(var(--destructive))" },
 };
 
-/** Fewer runs than the period before read red, more read green. */
-function changeTone(change: string) {
-  if (change.startsWith("−")) return "text-dark-red";
-  if (change.startsWith("+")) return "text-dark-green";
-  return "";
-}
-
 type Dashboard = ReturnType<typeof useAgentDashboard>;
 
 /** The agent's four numbers; the picked one is charted over the period under them. */
@@ -31,7 +24,7 @@ export function AgentStatChartView({
 }: {
   dashboard: Pick<
     Dashboard,
-    "showTraceActivity" | "stats" | "runsChange" | "runs" | "errorRate" | "cost"
+    "showTraceActivity" | "stats" | "runs" | "errorRate" | "cost"
   >;
   selected: string;
   onSelect: (label: string) => void;
@@ -98,20 +91,11 @@ export function AgentStatChartView({
           missingValue: "zero",
         }
       : runs);
-  const change = dashboard.runsChange;
   return (
     <div className="relative">
       <AgentPanel>
         <AgentStatTabs
-          stats={dashboard.stats.map((stat) => ({
-            ...stat,
-            corner: stat.label === "Runs" && change !== null && (
-              <>
-                <span className={changeTone(change)}>{change}</span> vs. prev
-                period
-              </>
-            ),
-          }))}
+          stats={dashboard.stats}
           selected={selected}
           onSelect={onSelect}
         />

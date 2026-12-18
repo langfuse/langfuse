@@ -129,4 +129,43 @@ describe("OpenAI usage schemas with nested cache_write_tokens_details", () => {
       total: 1050,
     });
   });
+
+  it("ignores unknown non-integer and deeply nested fields inside token details instead of falling back to raw usage", () => {
+    const parsed = UsageDetails.parse({
+      input_tokens: 1000,
+      output_tokens: 50,
+      total_tokens: 1050,
+      input_tokens_details: {
+        cached_tokens: 100,
+        cache_write_tokens: 300,
+        cache_write_tokens_details: {
+          ttl_30m_tokens: 100,
+          ttl_12h_tokens: 200,
+          metadata: { region: "us" },
+          label: "extended",
+        },
+        cache_hit: true,
+        tier: "priority",
+        ratio: 0.75,
+        negative: -5,
+        segments: [1, 2, 3],
+        deep_nested: { level1: { level2: 42 } },
+      },
+      output_tokens_details: {
+        reasoning_tokens: 10,
+        mode: "high",
+        nested: { deep: { count: 3 } },
+      },
+    });
+
+    expect(parsed).toEqual({
+      input: 600,
+      input_cached_tokens: 100,
+      input_cache_write_30m_tokens: 100,
+      input_cache_write_12h_tokens: 200,
+      output: 40,
+      output_reasoning_tokens: 10,
+      total: 1050,
+    });
+  });
 });
