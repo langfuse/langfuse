@@ -45,6 +45,8 @@ type UseFormSubmissionOptions<
   fallbackError: string;
   /** Maps request input paths that differ from form field names. */
   fieldPaths?: ServerFieldPaths<TFieldValues>;
+  /** Field that shows a tRPC `CONFLICT`, such as a name that is already taken. */
+  conflictField?: FieldPath<TFieldValues>;
   /** Shown next to the submit button for a moment after success. */
   successText?: string;
 };
@@ -73,6 +75,7 @@ export function useFormSubmission<
     area,
     fallbackError,
     fieldPaths,
+    conflictField,
     successText = "Saved",
   }: UseFormSubmissionOptions<TFieldValues, TTransformedValues>,
 ) {
@@ -114,6 +117,7 @@ export function useFormSubmission<
       fallback: fallbackError,
       isField,
       fieldPaths,
+      conflictField,
     });
     fieldErrors.forEach(({ name, message }, index) =>
       form.setError(

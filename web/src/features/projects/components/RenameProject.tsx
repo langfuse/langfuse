@@ -38,6 +38,7 @@ export default function RenameProject() {
     area: "projects",
     fallbackError: "Couldn't rename the project. Try again.",
     fieldPaths: { newName: "name" },
+    conflictField: "name",
     onSubmit: async (values) => {
       if (!project) {
         throw new Error("Rename submitted before the project loaded");

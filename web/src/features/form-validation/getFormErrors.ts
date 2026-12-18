@@ -5,6 +5,7 @@ import {
   getValidationIssues,
   type ValidationIssue,
 } from "@/src/features/form-validation/validationIssues";
+import { getTrpcErrorCode } from "@/src/utils/api";
 import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 
 /**
@@ -28,6 +29,8 @@ type GetFormErrorsOptions<TFieldValues extends FieldValues> = {
   fallback: string;
   isField: (name: string) => name is FieldPath<TFieldValues>;
   fieldPaths?: ServerFieldPaths<TFieldValues>;
+  /** Field that shows a tRPC `CONFLICT`, such as a name that is already taken. */
+  conflictField?: FieldPath<TFieldValues>;
 };
 
 /**
@@ -70,8 +73,15 @@ export function getFormErrors<TFieldValues extends FieldValues>(
 ): FormErrors<TFieldValues> {
   const issues = getValidationIssues(error);
   if (!issues) {
-    const formError = formatInlineActionError(error, options.fallback);
-    return { fieldErrors: [], formError, summary: formError };
+    const message = formatInlineActionError(error, options.fallback);
+    if (options.conflictField && getTrpcErrorCode(error) === "CONFLICT") {
+      return {
+        fieldErrors: [{ name: options.conflictField, message }],
+        formError: null,
+        summary: message,
+      };
+    }
+    return { fieldErrors: [], formError: message, summary: message };
   }
 
   const fieldErrors: FormErrors<TFieldValues>["fieldErrors"] = [];

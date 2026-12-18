@@ -94,6 +94,23 @@ describe("getFormErrors", () => {
     ).toEqual([{ name: "name", message: "Enter at least 3 characters." }]);
   });
 
+  it("shows a conflict on the conflict field when the form names one", () => {
+    const message =
+      "A project with this name already exists in your organization";
+
+    expect(
+      getFormErrors<FormValues>(makeTrpcError(message, "CONFLICT"), {
+        fallback: FALLBACK,
+        isField,
+        conflictField: "name",
+      }),
+    ).toEqual({
+      fieldErrors: [{ name: "name", message }],
+      formError: null,
+      summary: message,
+    });
+  });
+
   it("shows other failures as a readable form-level error, never raw data", () => {
     const options = { fallback: FALLBACK, isField };
 

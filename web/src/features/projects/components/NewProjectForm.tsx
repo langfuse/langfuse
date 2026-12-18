@@ -42,6 +42,7 @@ export const NewProjectForm = ({
   const submission = useFormSubmission(form, {
     area: "projects",
     fallbackError: "Couldn't create the project. Try again.",
+    conflictField: "name",
     onSubmit: async (values) => {
       capture("projects:new_form_submit");
       const project = await createProjectMutation.mutateAsync({
