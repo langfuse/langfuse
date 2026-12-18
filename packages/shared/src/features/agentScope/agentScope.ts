@@ -11,15 +11,15 @@ export const agentScopeSchema = z
   .strictObject({
     name: z.string().min(1).optional(),
     requireRun: z.boolean().optional(),
-    // Derived subsets used by the Agents page only. Tracing's positive
+    // All starts or one named observation per trace without a start. Tracing's
     // requireRun filter always means a recorded execution.
-    selection: z.enum(["runs", "recorded", "attributed"]).optional(),
+    selection: z.literal("runs").optional(),
   })
   .refine(
     (scope) => !scope.selection || (Boolean(scope.name) && !scope.requireRun),
     {
       message:
-        "Derived rows require one agent name and no recorded-only filter.",
+        "Run selection requires one agent name and no recorded-only filter.",
     },
   );
 

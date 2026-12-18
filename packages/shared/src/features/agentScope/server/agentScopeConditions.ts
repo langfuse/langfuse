@@ -12,8 +12,6 @@ import type { PredicateOr } from "../../../query-ast/predicate";
 import {
   array,
   arrayDistinct,
-  arrayConcat,
-  has,
   arrayJoinElements,
   argMax,
   groupArrayIf,
@@ -66,20 +64,6 @@ const AGENT_RUN_MARKERS = {
 } as const;
 
 /**
- * The `scope_name` of the gen_ai producers whose `invoke_agent` span is a run
- * boundary. A producer missing here loses its runs silently; whoever ships
- * agent support for a framework adds it. A producer version that names its
- * run span without `invoke_agent` (pydantic-ai 1.26) has no verified runs.
- */
-const GEN_AI_RUN_PRODUCERS = [
-  "pydantic-ai",
-  "gcp.vertex.agent",
-  "strands.telemetry.tracer",
-  "eve.agent",
-  "agent_framework",
-] as const;
-
-/**
  * Either run marker, as a predicate: the generic metadata lowering keeps
  * its metadata skip-index prefilter, which the run condition lacks.
  */
@@ -119,13 +103,13 @@ function nameCount(eb: EventsExpressionBuilder) {
 /**
  * A verified agent run: exactly one distinct non-empty name across
  * {@link AGENT_SCOPE_METADATA_KEYS}, and either a gen_ai `invoke_agent`
- * span from a known producer or an openinference `AGENT` span named under
+ * span from any producer or an openinference `AGENT` span named under
  * `attributes.agent.name`. Every key is a code constant, so it renders
  * inline:
  *
  *   length(arrayDistinct(arrayFilter(x -> x != '',
  *     arrayMap(v -> <first value of v>, array('attributes.agent.name', …))))) = 1
- *   and ((<gen_ai marker> and e.scope_name in ('pydantic-ai', …))
+ *   and (<gen_ai marker>
  *     or (<openinference marker> and <first value of 'attributes.agent.name'> != ''))
  */
 const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
@@ -142,14 +126,7 @@ const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
   return eb.and([
     eb(nameCount(eb), "=", literal(1)),
     eb.or([
-      eb.and([
-        marked(AGENT_RUN_MARKERS.genAi),
-        eb(
-          eb.ref("e.scope_name"),
-          "in",
-          GEN_AI_RUN_PRODUCERS.map((scope) => literal(scope)),
-        ),
-      ]),
+      marked(AGENT_RUN_MARKERS.genAi),
       eb.and([
         marked(AGENT_RUN_MARKERS.openInference),
         eb(valueOf(literal("attributes.agent.name")), "!=", empty),
@@ -169,11 +146,7 @@ function eventKey(eb: EventsExpressionBuilder) {
 
 // Select keys independently of display filters. Hiding a recorded start
 // must never promote a different matching row to an inferred run.
-function selectedKeys(
-  name: string,
-  selection: NonNullable<AgentScope["selection"]>,
-  { from, to }: StartTimeBounds,
-) {
+function selectedKeys(name: string, { from, to }: StartTimeBounds) {
   if (
     from === undefined ||
     to === undefined ||
@@ -203,7 +176,6 @@ function selectedKeys(
     eb.ref("e.span_id"),
   );
   const candidates = source.where(named);
-  const marker = lowerEventsPredicate(eb, agentRunMarkerPredicate);
   const events = source
     .groupBy(["e.trace_id", "e.start_time", "e.span_id"])
     .having(eb(argMax(eb.ref("e.is_deleted"), version), "=", literal(0)));
@@ -213,105 +185,28 @@ function selectedKeys(
     eb.ref("e.span_id"),
     eb.fn.max("e.event_ts"),
   );
-  const recorded = agentRunCondition(eb);
-  const names = nameCount(eb);
-  const identified = eb.and([named, eb(names, "=", literal(1))]);
-  const spans = (rows: typeof candidates) =>
-    events.where(eb(span, "in", rows.select(span.as("span_key"))));
-
-  switch (selection) {
-    case "recorded":
-      return spans(candidates.where(marker))
-        .having(latest(eb.and([identified, recorded])))
-        .select(key.as("event_key"));
-    case "runs":
-      return runKeys();
-    case "attributed":
-      return attributedKeys();
-    default:
-      throw new InvalidRequestError(
-        `Unknown selection: ${selection satisfies never}`,
+  const identified = eb.and([named, eb(nameCount(eb), "=", literal(1))]);
+  const observations = events
+    .where(eb(span, "in", candidates.select(span.as("span_key"))))
+    .having(latest(identified))
+    .select([
+      "e.trace_id",
+      key.as("versioned_key"),
+      latest(agentRunCondition(eb)).as("recorded"),
+    ]);
+  return getClickhouseKysely()
+    .selectFrom(observations.as("o"))
+    .groupBy("o.trace_id")
+    .select((b) => {
+      const starts = groupArrayIf(
+        b.ref("o.versioned_key"),
+        b.ref("o.recorded"),
       );
-  }
-
-  function runKeys() {
-    const observations = spans(candidates)
-      .having(latest(identified))
-      .select([
-        "e.trace_id",
-        key.as("versioned_key"),
-        latest(recorded).as("recorded"),
-      ]);
-    return getClickhouseKysely()
-      .selectFrom(observations.as("o"))
-      .groupBy("o.trace_id")
-      .select((b) => {
-        const starts = groupArrayIf(
-          b.ref("o.versioned_key"),
-          b.ref("o.recorded"),
-        );
-        const first = b.fn.min("o.versioned_key");
-        return arrayJoinElements(
-          ifElse(b(arrayLength(starts), ">", literal(0)), starts, array(first)),
-        ).as("event_key");
-      });
-  }
-
-  function attributedKeys() {
-    // Resolve both parent hops within each trace. Keep the candidate rows
-    // in one grouped read instead of repeating a subquery for every hop.
-    const validId = eb("e.span_id", "!=", literal(""));
-    const unnamed = eb(names, "=", literal(0));
-    const call = eb("e.type", "in", ["GENERATION", "TOOL"]);
-    const observations = events
-      .where(eb("e.trace_id", "in", candidates.select("e.trace_id")))
-      .select([
-        "e.trace_id",
-        "e.span_id",
-        key.as("versioned_key"),
-        argMax(eb.ref("e.parent_span_id"), version).as("parent"),
-        latest(
-          eb.and([
-            validId,
-            identified,
-            eb.or([recorded, eb("e.type", "=", literal("AGENT"))]),
-          ]),
-        ).as("root"),
-        latest(
-          eb.and([
-            validId,
-            unnamed,
-            eb("e.type", "=", literal("SPAN")),
-            eb.not(marker),
-          ]),
-        ).as("step"),
-        latest(eb.and([call, identified])).as("named_call"),
-        latest(eb.and([call, unnamed])).as("unnamed_call"),
-      ]);
-    return getClickhouseKysely()
-      .selectFrom(observations.as("o"))
-      .groupBy("o.trace_id")
-      .select((b) => {
-        const id = b.ref("o.span_id");
-        const parent = b.ref("o.parent");
-        const key = b.ref("o.versioned_key");
-        const roots = groupArrayIf(id, b.ref("o.root"));
-        const step = b.ref("o.step");
-        const steps = arrayFilter(
-          (_, parentId) => has(roots, parentId),
-          [groupArrayIf(id, step), groupArrayIf(parent, step)],
-        );
-        const owners = arrayConcat(roots, steps);
-        const indirect = b.ref("o.unnamed_call");
-        const children = arrayFilter(
-          (_, parentId) => has(owners, parentId),
-          [groupArrayIf(key, indirect), groupArrayIf(parent, indirect)],
-        );
-        return arrayJoinElements(
-          arrayConcat(groupArrayIf(key, b.ref("o.named_call")), children),
-        ).as("event_key");
-      });
-  }
+      const first = b.fn.min("o.versioned_key");
+      return arrayJoinElements(
+        ifElse(b(arrayLength(starts), ">", literal(0)), starts, array(first)),
+      ).as("event_key");
+    });
 }
 
 /** The legacy events host compiles key sets separately from its row predicate. */
@@ -323,9 +218,9 @@ export function agentEventSelection(scope: AgentScope | undefined) {
   return {
     eventKeys: {
       key: eventKey(eb),
-      query: (bounds: StartTimeBounds) => selectedKeys(name, selection, bounds),
+      query: (bounds: StartTimeBounds) => selectedKeys(name, bounds),
     },
-    rowFlag: selection === "runs" ? eb.not(agentRunCondition(eb)) : undefined,
+    rowFlag: eb.not(agentRunCondition(eb)),
   };
 }
 
@@ -353,7 +248,7 @@ export function agentScopeConditions(
       eb(
         eventKey(eb),
         "in",
-        selectedKeys(scope.name, scope.selection, {
+        selectedKeys(scope.name, {
           from: Date.parse(range.fromTimestamp),
           to: Date.parse(range.toTimestamp),
         }),

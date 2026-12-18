@@ -100,8 +100,7 @@ export function AgentSummaryCardView({
           </span>
         </div>
         <p className="text-muted-foreground text-xs">
-          Recorded costs for named model calls and calls beneath a named agent,
-          directly or through one step.
+          Only named model calls with recorded costs are included.
         </p>
         {priced && (
           <span

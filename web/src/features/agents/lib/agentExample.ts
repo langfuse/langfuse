@@ -257,22 +257,22 @@ export function agentExample(now: Date) {
       { label: "Cost", value: formatUsd(TOTAL_COST, { style: "adaptive" }) },
       { label: "Error rate", value: percent.format(errorCount / runCount) },
     ],
+    showTraceActivity: false,
     runsChange: null,
     runs: {
       recorded: runCount,
-      inferred: 0,
       totals: days.map((day, index) => ({
         time_dimension: day,
-        dimension: "Recorded",
+        dimension: "Runs",
         metric: RUNS[index] ?? 0,
       })),
       config: RUN_SERIES_COLORS,
       line: {
-        label: "Traces",
+        label: "Named traces",
         color: TRACES_LINE_COLOR,
         data: days.map((day, index) => ({
           time_dimension: day,
-          dimension: "Traces",
+          dimension: "Named traces",
           metric: Math.round((RUNS[index] ?? 0) * (0.7 + 0.02 * (index % 5))),
         })),
       },

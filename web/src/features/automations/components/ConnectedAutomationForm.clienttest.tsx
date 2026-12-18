@@ -7,6 +7,10 @@ const createAutomationMutateAsync = vi.fn().mockResolvedValue({
 });
 
 vi.mock("@/src/utils/api", () => ({
+  getTrpcErrorCode: () => undefined,
+  reportNonTrpcError: vi.fn(),
+  reportTrpcError: vi.fn(),
+  reportTrpcErrorWithoutToast: vi.fn(),
   api: {
     useUtils: () => ({ automations: { invalidate: vi.fn() } }),
     automations: {

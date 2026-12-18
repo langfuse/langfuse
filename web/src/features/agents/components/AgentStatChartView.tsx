@@ -31,7 +31,7 @@ export function AgentStatChartView({
 }: {
   dashboard: Pick<
     Dashboard,
-    "stats" | "runsChange" | "runs" | "errorRate" | "cost"
+    "showTraceActivity" | "stats" | "runsChange" | "runs" | "errorRate" | "cost"
   >;
   selected: string;
   onSelect: (label: string) => void;
@@ -41,6 +41,7 @@ export function AgentStatChartView({
     content: AgentChartSpec["content"];
   };
 }) {
+  const { showTraceActivity } = dashboard;
   const runs: AgentChartSpec = {
     chartType: "BAR_TIME_SERIES",
     data: dashboard.runs.totals,
@@ -87,7 +88,16 @@ export function AgentStatChartView({
       content: dashboard.cost.content,
     },
   };
-  const chart = views[selected] ?? runs;
+  const chart: AgentChartSpec =
+    views[selected] ??
+    (showTraceActivity && runs.line
+      ? {
+          chartType: "BAR_TIME_SERIES",
+          data: runs.line.data,
+          label: runs.line.label,
+          missingValue: "zero",
+        }
+      : runs);
   const change = dashboard.runsChange;
   return (
     <div className="relative">
@@ -107,14 +117,11 @@ export function AgentStatChartView({
         />
         <div className="flex h-64 flex-col px-4 pt-2 pb-4">
           <div className="text-muted-foreground min-h-6 text-xs">
-            {selected === "Runs" && Boolean(dashboard.runs.inferred) && (
-              <span>
-                {dashboard.runs.inferred} inferred · One per trace without a
-                recorded start in this period
-              </span>
-            )}
+            {selected === "Runs" &&
+              (showTraceActivity
+                ? "No matching runs. Showing traces with this agent."
+                : "Each trace without a recorded start for this agent counts as one run.")}
             {(selected === "Latency p95" || selected === "Error rate") &&
-              Boolean(dashboard.runs.inferred) &&
               "Recorded runs only"}
             {selected === "Cost" && "Recorded generation costs only"}
           </div>

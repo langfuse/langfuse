@@ -187,6 +187,11 @@ import { useEffectiveRefreshInterval } from "@/src/components/table/hooks/useEff
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
+import {
+  formatQueuedEvaluationMessage,
+  QueuedEvaluationStatus,
+} from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { AddObservationsToDatasetDialog } from "@/src/features/batch-actions/components/AddObservationsToDatasetDialog/AddObservationsToDatasetDialog";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import {
@@ -436,6 +441,7 @@ export default function ObservationsEventsTable({
 
   const { selectAll, setSelectAll } = useSelectAll(projectId, "observations");
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   const [showAddToDatasetDialog, setShowAddToDatasetDialog] = useState(false);
 
   const [paginationState, setPaginationState] = usePaginationState(
@@ -2157,8 +2163,8 @@ export default function ObservationsEventsTable({
               release: observation.release ?? "",
               providedModelName: measured?.model ?? "",
               modelId: measured?.internalModelId ?? undefined,
-              level: observation.level,
-              statusMessage: observation.statusMessage ?? undefined,
+              level: measured?.level,
+              statusMessage: measured?.statusMessage ?? undefined,
               usage: {
                 inputUsage: measured?.inputUsage,
                 outputUsage: measured?.outputUsage,
@@ -2568,6 +2574,17 @@ export default function ObservationsEventsTable({
                       key="batchExport"
                     />
                   ) : null,
+                  queuedEvaluation.status.kind === "started" ? (
+                    <QueuedEvaluationStatus
+                      key="queued-evaluation-status"
+                      ref={queuedEvaluation.setStatusRef}
+                      projectId={projectId}
+                      label={queuedEvaluation.status.label}
+                      onDismiss={queuedEvaluation.dismiss}
+                      onPauseReset={queuedEvaluation.onPauseReset}
+                      onResumeReset={queuedEvaluation.onResumeReset}
+                    />
+                  ) : null,
                   !chartActive &&
                   !effectiveAgentScope &&
                   (selectedObservationIds.length > 0 || selectAll) ? (
@@ -2883,9 +2900,15 @@ export default function ObservationsEventsTable({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
-          onSuccess={() => {
+          onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
+          onSuccess={(summary) => {
             setSelectedRows({});
             setSelectAll(false);
+            if (summary) {
+              queuedEvaluation.markStarted({
+                label: formatQueuedEvaluationMessage(summary),
+              });
+            }
           }}
           exampleObservation={exampleObservation}
         />

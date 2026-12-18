@@ -11,7 +11,7 @@ export function useAgentLatencyP95(
   const query = api.dashboard.executeQuery.useQuery(
     {
       projectId,
-      agentScope: { name, selection: "recorded" },
+      agentScope: { name, requireRun: true },
       version: "v2",
       query: agentQuery(range, "latency"),
     },

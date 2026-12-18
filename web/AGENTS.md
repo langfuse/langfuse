@@ -208,7 +208,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Observations v2 pages can be short or empty while `meta.cursor` exists because
   the endpoint bounds scan work. End pagination only when the cursor is absent;
   never derive completion from the number of returned rows.
-- Internal `events.all`, `listCursor`, `countAll`, `sessionAll` and bulk `filterOptions` accept `agentScope` alongside ordinary filters. An exact `name` and positive `requireRun` independently restrict rows. Only `all`, `countAll` and v2 observation dashboards (tRPC and SSE) accept the additional named `selection` modes `runs`, `recorded` and `attributed`. Gate these with `canViewAgents` and supply the effective bounded period. Use `agentEventSelection` for events lists and counts and `agentScopeConditions` for direct predicates and dashboard conditions. Keep derived selections out of native Tracing URLs, persisted filters and public requests.
+- Internal `events.all`, `listCursor`, `countAll`, `sessionAll` and bulk `filterOptions` accept `agentScope` alongside ordinary filters. An exact `name` and positive `requireRun` independently restrict rows. Only `all`, `countAll` and v2 observation dashboards (tRPC and SSE) accept `selection: "runs"` for a named agent. Gate this with `canViewAgents` and supply the effective bounded period. Use `agentEventSelection` for events lists and counts and `agentScopeConditions` for direct predicates and dashboard conditions. Keep derived selections out of native Tracing URLs, persisted filters and public requests.
 - Public eval endpoints should keep the split between reusable `evaluators`
   and ingestion-scoped `evaluation-rules`; do not leak `EvalTemplate` or
   `JobConfiguration` naming into the public contract.

@@ -2,12 +2,10 @@ import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { openAIFeaturesSettings } from "@/src/features/organizations/components/AIFeaturesDisabledNotice";
 import {
   useOrgAiFeaturesEnabled,
   useQueryProjectOrOrganization,
 } from "@/src/features/projects/hooks";
-import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 
 /** Halo prompt for dashboard create flows.
  * Pending until org AI Features is known, so the field does not change shape
@@ -19,10 +17,6 @@ export function useDashboardHaloComposer() {
   const isLauncherVisible = useIsInAppAgentLauncherVisible();
   const { isAvailable, openAssistant, submit } = useInAppAiAgent();
   const { organization } = useQueryProjectOrOrganization();
-  const canUpdateOrgSettings = useHasOrganizationAccess({
-    organizationId: organization?.id,
-    scope: "organization:update",
-  });
 
   if (aiFeaturesEnabled === undefined) {
     return { status: "pending" as const };
@@ -31,12 +25,9 @@ export function useDashboardHaloComposer() {
     return { status: "hidden" as const };
   }
   if (!aiFeaturesEnabled) {
-    const organizationId = organization.id;
     return {
       status: "aiFeaturesOff" as const,
-      onOpenSettings: canUpdateOrgSettings
-        ? () => openAIFeaturesSettings(organizationId)
-        : undefined,
+      organizationId: organization.id,
     };
   }
   return { status: "ready" as const, openAssistant, submit };

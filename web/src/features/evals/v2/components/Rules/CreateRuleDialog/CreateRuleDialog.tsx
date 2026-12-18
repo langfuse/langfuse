@@ -22,7 +22,7 @@ export function CreateRuleDialog({
   initialEvaluator,
   initialRule,
   initialFilter,
-  targetObject,
+  requestedTargetObject,
   lockScope,
   onCreated,
 }: {
@@ -32,7 +32,7 @@ export function CreateRuleDialog({
   initialEvaluator?: RuleEvaluatorOption;
   initialRule?: RuleTableRow;
   initialFilter?: FilterState;
-  targetObject?:
+  requestedTargetObject?:
     | ObservationEvalTargetObject
     | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   lockScope?: boolean;
@@ -112,7 +112,7 @@ export function CreateRuleDialog({
       initialDraft={initialDraft}
       initialFilter={initialFilter}
       initialTargetObject={initialRule?.targetObject}
-      targetObject={targetObject}
+      requestedTargetObject={requestedTargetObject}
       lockScope={lockScope}
       evaluatorSearch={evaluatorSearch}
       onCreated={onCreated}

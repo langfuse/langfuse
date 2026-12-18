@@ -57,6 +57,7 @@ export function useGatewaySettingsAccess(organizationId: string | undefined) {
           showMcp ||
           showApiKeys ||
           showGuardrails),
+      meta: { silentAllErrors: true },
     },
   );
 

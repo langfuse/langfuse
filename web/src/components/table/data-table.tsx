@@ -250,15 +250,18 @@ const getPinningClasses = <TData,>(
   { followRowHighlight = false }: { followRowHighlight?: boolean } = {},
 ): string => {
   const isPinned = column.getIsPinned();
-  const isLastLeftPinnedColumn =
-    isPinned === "left" && column.getIsLastColumn("left");
+  // A pinned checkbox column on its own needs no edge line.
+  const drawsLeftPinnedEdge =
+    isPinned === "left" &&
+    column.getIsLastColumn("left") &&
+    column.id !== "select";
 
   return cn(
     isPinned && "bg-surface",
     isPinned &&
       followRowHighlight &&
       "transition-colors group-hover/row:bg-accent group-data-[row-highlighted=true]/row:bg-accent",
-    isLastLeftPinnedColumn && "border-r border-border",
+    drawsLeftPinnedEdge && "border-r border-border",
   );
 };
 

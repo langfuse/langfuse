@@ -17,6 +17,7 @@ import { createUserTableColumn } from "@/src/components/design-system/table/colu
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type GroupMember } from "@/src/features/groups/groupMember";
 import { RoleCellTrigger } from "@/src/features/rbac/components/RoleCellTrigger";
+import { getRemoveMemberDisabledReason } from "@/src/features/rbac/fns/getRemoveMemberDisabledReason";
 import { directRoleColumns } from "./directRoleColumns";
 import { byPermissionCount } from "@/src/features/rbac/utils/byPermissionCount";
 import { orderedRoles } from "@/src/features/rbac/constants/orderedRoles";
@@ -88,6 +89,7 @@ type MembersSettingsTableProps = Pick<
   hasProjectCudAccess: boolean;
   canManageOrgOwnership: boolean;
   canManageProjectOwnership: boolean;
+  orgOwnerCount?: number;
   isAiGatewayEnabled: boolean;
   isGroupsEnabled: boolean;
   projectRolesEntitlement: boolean;
@@ -316,6 +318,7 @@ export function MembersSettingsTable({
   hasProjectCudAccess,
   canManageOrgOwnership,
   canManageProjectOwnership,
+  orgOwnerCount,
   isAiGatewayEnabled,
   isGroupsEnabled,
   projectRolesEntitlement,
@@ -438,24 +441,35 @@ export function MembersSettingsTable({
   const actions = useCallback<
     NonNullable<TableProps<MembersSettingsTableRow>["actions"]>
   >(
-    (member) => [
-      {
-        id: "delete",
-        type: "item",
-        title:
-          member.meta.userId === currentUserId
-            ? "Leave organization"
-            : "Remove member",
-        icon: Trash,
-        variant: "destructive",
-        disabled:
-          hasOrgCudAccess || member.meta.userId === currentUserId
-            ? undefined
-            : { reason: "You do not have permission to remove this member" },
-        onClick: () => onDelete(member),
-      },
+    (member) => {
+      const isCurrentUser = member.meta.userId === currentUserId;
+      const disabledReason = getRemoveMemberDisabledReason({
+        memberOrgRole: member.orgRole,
+        isCurrentUser,
+        hasOrgCudAccess,
+        canManageOrgOwnership,
+        orgOwnerCount,
+      });
+
+      return [
+        {
+          id: "delete",
+          type: "item",
+          title: isCurrentUser ? "Leave organization" : "Remove member",
+          icon: Trash,
+          variant: "destructive",
+          disabled: disabledReason ? { reason: disabledReason } : undefined,
+          onClick: () => onDelete(member),
+        },
+      ];
+    },
+    [
+      canManageOrgOwnership,
+      currentUserId,
+      hasOrgCudAccess,
+      onDelete,
+      orgOwnerCount,
     ],
-    [currentUserId, hasOrgCudAccess, onDelete],
   );
 
   const projectRoleFilterLabel = isGroupsEnabled

@@ -10,15 +10,21 @@ import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { api, getTrpcErrorCode, type RouterOutputs } from "@/src/utils/api";
+import {
+  api,
+  getTrpcErrorCode,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+  type RouterOutputs,
+} from "@/src/utils/api";
 
 import { LocalSkillImportSource } from "./LocalSkillImportSource";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
 import { CliSkillImportInstructions } from "./CliSkillImportInstructions";
 import type { ComparedSkill, SkillImportDiscovery } from "./skillImportTypes";
 import { compareImportedSkills } from "../utils/compare-imported-skills";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 
 type ImportResult =
   | { status: "success"; version: number }
@@ -41,7 +47,9 @@ export function ImportSkillsDialog({
   >();
   const [scanError, setScanError] = useState<string>();
   const [isScanning, setIsScanning] = useState(false);
-  const createVersion = api.skills.createVersion.useMutation();
+  const createVersion = api.skills.createVersion.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "skills"),
+  });
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [results, setResults] = useState<Record<string, ImportResult>>({});
@@ -165,15 +173,16 @@ export function ImportSkillsDialog({
             return next;
           });
         } catch (error) {
+          reportNonTrpcError(error, "skills");
           // Preserve successful imports so retrying only submits remaining skills.
           setResults((current) => ({
             ...current,
             [skill.path]: {
               status: "error",
-              message:
-                error instanceof Error
-                  ? error.message
-                  : "Import failed. Please try again.",
+              message: formatInlineActionError(
+                error,
+                "Couldn't import this skill. Try again.",
+              ),
             },
           }));
         }
@@ -184,11 +193,6 @@ export function ImportSkillsDialog({
           source: source.source,
         });
         utils.skills.invalidate();
-        showSuccessToast({
-          operation: "skills.import",
-          title: `Imported ${importedCount} ${importedCount === 1 ? "skill" : "skills"}`,
-          description: "The imported copies are available in your skills list.",
-        });
       }
     } finally {
       inFlight.current = false;

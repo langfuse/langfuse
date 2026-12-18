@@ -18,11 +18,9 @@ import { changeText, previousRange } from "../lib/periodChange";
 import { type AgentStatTab } from "../components/AgentStatTabs";
 import { useAgentRunSummary } from "./useAgentRunSummary";
 
-const RUNS = "Recorded";
-const INFERRED = "Inferred";
+const RUNS = "Runs";
 export const RUN_SERIES_COLORS = {
   [RUNS]: { color: "hsl(var(--chart-fill-1) / 0.5)" },
-  [INFERRED]: { color: "hsl(var(--chart-fill-2) / 0.5)" },
 };
 export const TRACES_LINE_COLOR = "hsl(var(--chart-1))";
 const percent = new Intl.NumberFormat("en-US", {
@@ -38,16 +36,12 @@ export type AgentDashboardContext = {
   searchQuery: string | null;
   searchType: TracingSearchType[];
   unsupported: boolean;
+  deferWidgets?: boolean;
 };
 
 function agentWidgetScope(name: string, recipe: AgentRecipe): AgentScope {
   if (recipe === "runs") return { name, selection: "runs" };
-  if (recipe === "traces") return { name };
-  if (recipe === "tools" || recipe === "cost" || recipe === "costByModel")
-    return { name, selection: "attributed" };
-  return AGENT_RUN_RECIPES.has(recipe)
-    ? { name, selection: "recorded" }
-    : { name };
+  return AGENT_RUN_RECIPES.has(recipe) ? { name, requireRun: true } : { name };
 }
 
 export function useAgentWidget(
@@ -65,7 +59,7 @@ export function useAgentWidget(
     },
     {
       queryId: "agents:" + recipe,
-      enabled: enabled && !props.unsupported,
+      enabled: enabled && !props.unsupported && !props.deferWidgets,
       refreshKey: attempt,
       retry: 1,
       useSSE: true,
@@ -117,24 +111,6 @@ function runBuckets(rows: Record<string, unknown>[]) {
   return Array.from(buckets);
 }
 
-/** A bucket's total includes both starts and named traces without a start. */
-function runSeries(
-  buckets: ReturnType<typeof runBuckets>,
-  combined: Record<string, unknown>[],
-) {
-  const starts = new Map(buckets);
-  return combined.flatMap((row) => {
-    const time_dimension = String(row.time_dimension);
-    const bucket = starts.get(time_dimension);
-    const recorded = bucket ? bucket.ok + bucket.error : 0;
-    const inferred = Number(row.count_count ?? 0) - recorded;
-    return [
-      { time_dimension, dimension: RUNS, metric: recorded },
-      { time_dimension, dimension: INFERRED, metric: Math.max(0, inferred) },
-    ];
-  });
-}
-
 /** Calls per tool over the period, most called first. */
 function toolSeries(rows: Record<string, unknown>[]) {
   const calls = new Map<string, number>();
@@ -173,10 +149,12 @@ function costSeries(rows: Record<string, unknown>[]) {
 }
 
 /** One agent's numbers and chart series over a period. */
-export function useAgentDashboard(context: AgentDashboardContext) {
+export function useAgentDashboard(
+  context: AgentDashboardContext,
+  summary: ReturnType<typeof useAgentRunSummary>,
+) {
   const { projectId, name, range, unsupported } = context;
   const previous = useMemo(() => previousRange(range), [range]);
-  const summary = useAgentRunSummary(context);
   const previousSummary = useAgentRunSummary({
     ...context,
     range: previous,
@@ -233,35 +211,41 @@ export function useAgentDashboard(context: AgentDashboardContext) {
       busy: runs.isPending,
     },
   ];
-  const buckets = runBuckets(runRows);
   const totalRuns = sum(combined.data ?? [], "count_count");
+  const showTraceActivity =
+    summary.data?.total === 0 &&
+    combined.isSuccess &&
+    totalRuns === 0 &&
+    traces.isSuccess &&
+    Boolean(traces.data?.some((row) => Number(row.uniq_traceId) > 0));
+  const buckets = runBuckets(runRows);
   const costs = costSeries(costRows);
   const toolData = toolSeries(tools.data ?? []);
   const runContent =
     agentQueryContent(combined, unsupported) ??
-    agentQueryContent(runs, unsupported) ??
     (totalRuns === 0
       ? { type: "empty" as const, message: "No runs in this period" }
       : undefined);
   return {
     stats,
+    showTraceActivity,
     /** The Runs change against the period before, as text; null when it cannot be told. */
     runsChange: change,
     runs: {
-      totals: runSeries(buckets, combined.data ?? []),
-      inferred:
-        runs.isSuccess && combined.isSuccess
-          ? Math.max(0, totalRuns - runCount)
-          : undefined,
+      totals: (combined.data ?? []).map((row) => ({
+        time_dimension: String(row.time_dimension),
+        dimension: RUNS,
+        metric: Number(row.count_count ?? 0),
+      })),
       recorded: runs.isSuccess ? runCount : undefined,
       config: RUN_SERIES_COLORS,
       line: traces.isSuccess
         ? {
-            label: "Traces",
+            label: "Named traces",
             color: TRACES_LINE_COLOR,
             data: (traces.data ?? []).map((row) => ({
               time_dimension: String(row.time_dimension),
-              dimension: "Traces",
+              dimension: "Named traces",
               metric: Number(row.uniq_traceId ?? 0),
             })),
           }

@@ -11,7 +11,6 @@ import {
   DASHBOARD_AGGREGATION_OPTIONS,
   TIME_RANGES,
   rangeToString,
-  toAbsoluteTimeRange,
   type AbsoluteTimeRange,
   type TimeRange,
 } from "@/src/utils/date-range-utils";
@@ -24,9 +23,13 @@ import {
   type AgentDiscovery,
   useAgentDiscovery,
 } from "./hooks/useAgentDiscovery";
+import { AGENT_SWITCH_KEYS } from "./lib/agentViewSwitches";
 import { agentNameSnapshotScope } from "./lib/nameSnapshot";
-import { AgentDetail } from "./components/AgentDetail";
+import { resolvePeriodRange } from "./lib/periodRange";
 import { AgentGallery } from "./components/AgentGallery";
+import { AgentDetail } from "./components/AgentDetail";
+import { AgentSplitView } from "./components/AgentSplitView";
+import { AgentViewToggle } from "./components/AgentViewToggle";
 import {
   AGENT_NAVIGATION_PARAMS,
   CLEAR_AGENT_SELECTION,
@@ -71,10 +74,10 @@ const NO_PERIOD: AbsoluteTimeRange = { from: new Date(0), to: new Date(0) };
 function usePeriodRange(period: string, timeRange: TimeRange) {
   const [resolved, setResolved] = useState(() => ({
     period,
-    range: toAbsoluteTimeRange(timeRange),
+    range: resolvePeriodRange(period, timeRange),
   }));
   if (resolved.period === period) return resolved.range;
-  const next = { period, range: toAbsoluteTimeRange(timeRange) };
+  const next = { period, range: resolvePeriodRange(period, timeRange) };
   setResolved(next);
   return next.range;
 }
@@ -95,11 +98,16 @@ function AgentsWorkspace({
     persistAsDefault: false,
   });
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
+  // The card gallery stays reachable for comparison while the list layout is reviewed.
   const query = useRouter().query;
+  const cards = query.layout === "cards" && name === undefined;
+  const all = name === undefined && !cards;
   // An agent's page has no heading of its own, so the top bar names the way back.
   const backParams = new URLSearchParams();
-  if (typeof query.dateRange === "string")
-    backParams.set("dateRange", query.dateRange);
+  for (const key of ["dateRange", ...AGENT_SWITCH_KEYS]) {
+    const value = query[key];
+    if (typeof value === "string") backParams.set(key, value);
+  }
   const breadcrumb =
     name !== undefined
       ? [
@@ -119,12 +127,18 @@ function AgentsWorkspace({
     setNavigation(CLEAR_AGENT_SELECTION);
   };
   const rangeToken = rangeToString(timeRange);
-  const period = projectId + ":" + rangeToken;
+  const period =
+    projectId + ":" + (cards ? "cards" : "list") + ":" + rangeToken;
   const range = usePeriodRange(period, timeRange);
   const scope = agentNameSnapshotScope(userId, projectId, rangeToken);
   const discovery = useAgentDiscovery(projectId, scope, range ?? NO_PERIOD, {
-    enabled: name === undefined && range !== null,
+    enabled: all && range !== null,
   });
+  // The switcher lays out a list: it waits for the first names and stays away when there are none.
+  const showSwitcher =
+    all &&
+    (discovery.names.length > 0 ||
+      (!discovery.isPending && discovery.failed > 0));
   const preset = DASHBOARD_AGGREGATION_OPTIONS.find(
     (option) => "range" in timeRange && option === timeRange.range,
   );
@@ -142,6 +156,7 @@ function AgentsWorkspace({
         hideTitleRow: name !== undefined,
         breadcrumb,
         titleBadges: <FeatureReleaseStatus status="internal" />,
+        actionButtonsLeft: showSwitcher ? <AgentViewToggle /> : undefined,
       }}
     >
       <PageHeaderControlsPortal>
@@ -156,6 +171,8 @@ function AgentsWorkspace({
         key={period}
         projectId={projectId}
         name={name}
+        cards={cards}
+        scope={scope}
         range={range}
         discovery={discovery}
         changePeriod={
@@ -172,6 +189,8 @@ function AgentsWorkspace({
 function AgentPeriod({
   projectId,
   name,
+  cards,
+  scope,
   range,
   discovery,
   changePeriod,
@@ -179,8 +198,10 @@ function AgentPeriod({
 }: {
   projectId: string;
   name: string | undefined;
+  cards: boolean;
+  scope: string;
   range: AbsoluteTimeRange | null;
-  /** The list's names for this period. */
+  /** The list's names, read by the page so its header can follow them. */
   discovery: AgentDiscovery;
   changePeriod?: () => void;
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
@@ -190,6 +211,21 @@ function AgentPeriod({
     return (
       <p className="p-3 text-sm">Select a bounded period to view agents.</p>
     );
+  const list = cards ? (
+    <AgentGallery
+      projectId={projectId}
+      scope={scope}
+      range={range}
+      changePeriod={changePeriod}
+    />
+  ) : (
+    <AgentSplitView
+      projectId={projectId}
+      discovery={discovery}
+      range={range}
+      changePeriod={changePeriod}
+    />
+  );
   return (
     <DashboardQuerySchedulerProvider store={scheduler}>
       {name !== undefined ? (
@@ -204,12 +240,7 @@ function AgentPeriod({
           />
         </div>
       ) : (
-        <AgentGallery
-          projectId={projectId}
-          discovery={discovery}
-          range={range}
-          changePeriod={changePeriod}
-        />
+        list
       )}
     </DashboardQuerySchedulerProvider>
   );

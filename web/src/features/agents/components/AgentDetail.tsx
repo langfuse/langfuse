@@ -13,6 +13,8 @@ import { toObservedOptions } from "@/src/features/search-bar/lib/observed-option
 import { lockedQuery } from "@/src/features/search-bar/lib/fns/lockedQuery";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { agentTimeFilter } from "../hooks/useAgentDiscovery";
+import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
+import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { AgentDetailSplit } from "./AgentDetailSplit";
 import {
   AGENT_TRACE_ID_FILTER,
@@ -61,13 +63,11 @@ export function AgentDetail({
     ...AGENT_NAVIGATION_PARAMS,
     cardPick: StringParam,
   });
-  const rows = tab === "observations" ? "observations" : "runs";
   // Kept in the address only, so filters set on the Tracing table never follow the user back here.
   const core = useSidebarFilterStateCore(FILTER_CONFIG, {
     stateLocation: "url",
   });
   const search = useFullTextSearch();
-  const scope = scopeOf(rows, name);
   const filters = useMemo(
     () => splitAgentSearchFilters(core.filterState, false).filters,
     [core.filterState],
@@ -76,17 +76,44 @@ export function AgentDetail({
     () => agentDashboardFilters(filters, cardPick),
     [filters, cardPick],
   );
+  const context = {
+    projectId,
+    name,
+    range,
+    filters: dashboardFilters,
+    searchQuery: search.searchQuery,
+    searchType: search.searchType,
+    unsupported:
+      Boolean(search.searchQuery?.trim()) ||
+      dashboardFilters.some(
+        (filter) => chartConditionExclusionReason(filter) !== null,
+      ),
+  };
+  const summary = useAgentRunSummary(context);
+  // Only a filtered deep link without an explicit tab needs a separate period count.
+  const needsPeriodCount =
+    !tab &&
+    (dashboardFilters.length > 0 || Boolean(search.searchQuery?.trim()));
+  const period = useAgentRunSummary({
+    projectId,
+    name,
+    range,
+    enabled: needsPeriodCount,
+    queryId: "agents:summary:period:" + projectId + ":" + name,
+  });
+  const initialRows = needsPeriodCount ? period : summary;
+  // Child widgets register first. Let the count that selects the tab claim a slot before them.
+  const deferWidgets = !tab && initialRows.isPending && !initialRows.isFetching;
+  const rows =
+    tab === "observations" || (!tab && initialRows.data?.total === 0)
+      ? "observations"
+      : "runs";
+  const scope = scopeOf(rows, name);
   const listFilters = useMemo(
     () => [...filters, ...(rows === "runs" ? AGENT_TRACE_ID_FILTER : [])],
     [filters, rows],
   );
   const picked = agentDrilldownPick(filters);
-  const tableScope: AgentScope =
-    rows === "observations" &&
-    (cardPick === "model" || cardPick === "tool") &&
-    picked[cardPick] !== null
-      ? { name, selection: "attributed" }
-      : scope;
   const options = useEventsFilterOptions({
     projectId,
     agentScope: { name },
@@ -109,7 +136,7 @@ export function AgentDetail({
     [name],
   );
   // A changed list starts at its first page with no row open.
-  const restart = () => setNavigation(CLEAR_AGENT_SELECTION);
+  const restart = () => setNavigation({ ...CLEAR_AGENT_SELECTION, tab: rows });
   // A model or tool picked in the agent's card is an ordinary filter on the rows.
   const togglePick = (kind: "model" | "tool", value: string) => {
     const next = agentDrilldownFilters(filters, kind, value);
@@ -123,19 +150,8 @@ export function AgentDetail({
   };
   return (
     <AgentDetailSplit
-      context={{
-        projectId,
-        name,
-        range,
-        filters: dashboardFilters,
-        searchQuery: search.searchQuery,
-        searchType: search.searchType,
-        unsupported:
-          Boolean(search.searchQuery?.trim()) ||
-          dashboardFilters.some(
-            (filter) => chartConditionExclusionReason(filter) !== null,
-          ),
-      }}
+      context={{ ...context, deferWidgets }}
+      summary={summary}
       mark={mark}
       picked={picked}
       onPick={togglePick}
@@ -173,6 +189,7 @@ export function AgentDetail({
                   agentDrilldownPick(filters)[cardPick];
               setNavigation({
                 ...CLEAR_AGENT_SELECTION,
+                tab: rows,
                 cardPick: retain ? cardPick : undefined,
               });
             }}
@@ -201,29 +218,35 @@ export function AgentDetail({
         </div>
         <Button
           text={
-            tableScope.selection
-              ? "Named observations in Tracing"
-              : "Open Tracing"
+            scope.selection ? "Named observations in Tracing" : "Open Tracing"
           }
           variant="outline"
           href={agentRowsHref(projectId, { name }, range, filters, search)}
         />
       </div>
       <div className="grid flex-1 grid-cols-1">
-        <ObservationsEventsTable
-          key={rows}
-          projectId={projectId}
-          agentScope={tableScope}
-          externalFilterState={listFilters}
-          omittedFilter={AGENT_OMITTED_FILTERS}
-          externalDateRange={range}
-          onDateRangeChange={onDateRangeChange}
-          defaultPageSize={PAGE_SIZE}
-          showSearchBar={false}
-          showToolbar={false}
-          showFilterSidebar={false}
-          showAllEnvironments
-        />
+        {!tab && initialRows.isPending ? (
+          <SkeletonGroup className="flex flex-col gap-2 pt-1">
+            {Array.from({ length: 8 }, (_, index) => (
+              <div key={index} className="bg-skeleton h-6 rounded" />
+            ))}
+          </SkeletonGroup>
+        ) : (
+          <ObservationsEventsTable
+            key={rows}
+            projectId={projectId}
+            agentScope={scope}
+            externalFilterState={listFilters}
+            omittedFilter={AGENT_OMITTED_FILTERS}
+            externalDateRange={range}
+            onDateRangeChange={onDateRangeChange}
+            defaultPageSize={PAGE_SIZE}
+            showSearchBar={false}
+            showToolbar={false}
+            showFilterSidebar={false}
+            showAllEnvironments
+          />
+        )}
       </div>
     </AgentDetailSplit>
   );

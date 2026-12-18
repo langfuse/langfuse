@@ -10,6 +10,8 @@ export type SidebarNotification = {
     src: string;
   };
   ttlMs?: number;
+  /** Not shown on `next dev`, where every port has its own dismissal state. */
+  hiddenInDevelopment?: boolean;
 };
 
 export const SIDEBAR_NOTIFICATIONS: SidebarNotification[] = [
@@ -67,5 +69,6 @@ export const SIDEBAR_NOTIFICATIONS: SidebarNotification[] = [
       alt: "Langfuse GitHub stars",
       src: "https://img.shields.io/github/stars/langfuse/langfuse?label=langfuse&style=social",
     },
+    hiddenInDevelopment: true,
   },
 ];
