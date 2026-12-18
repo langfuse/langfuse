@@ -37,8 +37,18 @@ export async function register() {
     // Shared requires dd-trace on the first metric; load it here so replicas
     // that skip init do not pay that synchronous load while serving traffic.
     await import("dd-trace");
-    const { installProcessErrorHandlers, initializeClickhouseAuth } =
-      await import("@langfuse/shared/src/server");
+    const {
+      installProcessErrorHandlers,
+      initializeClickhouseAuth,
+      PromptService,
+    } = await import("@langfuse/shared/src/server");
+    if (process.env.NODE_ENV === "production") {
+      const { createWorkerTask } =
+        await import("@/src/server/createWorkerTask");
+      PromptService.registerPromptGraphWorker(
+        createWorkerTask("expandPromptGraph.js", 1),
+      );
+    }
     installProcessErrorHandlers({
       onFatal: async () => {
         const { drainAndClose } = await import("./utils/shutdown");

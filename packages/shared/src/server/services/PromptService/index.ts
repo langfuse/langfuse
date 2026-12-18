@@ -6,12 +6,15 @@ import {
   addTagsToCurrentSpan,
   recordDistribution,
 } from "../../instrumentation";
-import { escapeRegex } from "./utils";
+import expandPromptGraph, {
+  type DependencyPrompt,
+  type LoadedPromptGraph,
+  getDependencyFetchKey,
+  MAX_PROMPT_NESTING_DEPTH,
+} from "../../../domain/expandPromptGraph";
 import { LangfuseConflictError } from "../../../errors/ConflictError";
-import { InternalServerError } from "../../../errors/InternalServerError";
 import { type Prisma, type PrismaClient, type Prompt } from "../../../db";
 import {
-  PromptGraph,
   PromptParams,
   PartialPrompt,
   ResolvedPromptGraph,
@@ -21,15 +24,31 @@ import {
 
 import { ParsedPromptDependencyTag } from "../../../features/prompts/parsePromptDependencyTags";
 
-export const MAX_PROMPT_NESTING_DEPTH = 5;
-// Measured on the JSON-serialized prompt. A dependency tag repeated N times
-// expands to N copies of the child, so this bounds the resolved output.
-export const MAX_RESOLVED_PROMPT_LENGTH = 10_000_000;
+export {
+  MAX_PROMPT_NESTING_DEPTH,
+  MAX_RESOLVED_PROMPT_LENGTH,
+} from "../../../domain/expandPromptGraph";
+
+// Each dependency scans the growing prompt. Avoid cloning small graphs across threads.
+const MIN_WORKER_DEPENDENCIES = 100;
 // Keeps bind parameters per query far below the Postgres limit of 32767.
 const MAX_ROWS_PER_QUERY = 1000;
 type PrismaClientOrTransaction = PrismaClient | Prisma.TransactionClient;
+type PromptGraphWorker = (
+  input: LoadedPromptGraph,
+) => Promise<ReturnType<typeof expandPromptGraph>>;
+
+// Next.js loads instrumentation and API routes in separate module bundles.
+const workerKey = Symbol.for("langfuse.promptGraphWorker");
+const runtime = globalThis as typeof globalThis & {
+  [workerKey]?: PromptGraphWorker;
+};
 
 export class PromptService {
+  static registerPromptGraphWorker(worker: PromptGraphWorker) {
+    if (!runtime[workerKey]) runtime[workerKey] = worker;
+  }
+
   private cacheEnabled: boolean;
   private ttlSeconds: number;
 
@@ -306,138 +325,57 @@ export class PromptService {
     try {
       const { projectId, parentPrompt, dependencies } = params;
 
-      const { promptsByFetchKey, tagsByPromptId, fetchedPromptCount } =
-        await this.loadPromptGraph(projectId, parentPrompt.id, dependencies);
+      const { promptsByFetchKey, tagsByPromptId } = await this.loadPromptGraph(
+        projectId,
+        parentPrompt.id,
+        dependencies,
+      );
 
-      const graph: PromptGraph = {
-        root: {
-          name: parentPrompt.name,
-          version: parentPrompt.version,
-          id: parentPrompt.id,
-        },
-        dependencies: {},
-      };
-      const seen = new Set<string>();
-
-      const resolve = (
-        currentPrompt: PartialPrompt,
-        level: number,
-      ): PartialPrompt["prompt"] => {
-        // Nesting depth check
-        if (level >= MAX_PROMPT_NESTING_DEPTH) {
-          throw new LangfuseConflictError(
-            `Maximum nesting depth exceeded (${MAX_PROMPT_NESTING_DEPTH})`,
-          );
-        }
-
-        // Circular dependency check
-        if (
-          seen.has(currentPrompt.id) ||
-          (currentPrompt.name === parentPrompt.name &&
-            currentPrompt.id !== parentPrompt.id) // ensure that the parent prompt cannot reference a prompt of the same name but different version
-        ) {
-          throw new LangfuseConflictError(
-            `Circular dependency detected involving prompt '${currentPrompt.name}' version ${currentPrompt.version}`,
-          );
-        }
-
-        // loadPromptGraph loads every prompt reachable below the nesting limit.
-        const promptDependencies = tagsByPromptId.get(currentPrompt.id);
-        if (!promptDependencies) {
-          throw new InternalServerError(
-            `Prompt dependencies were not loaded for prompt '${currentPrompt.name}' version ${currentPrompt.version}`,
-          );
-        }
-
-        // Skip the stringify/parse overhead for prompts without dependencies
-        if (promptDependencies.length === 0) return currentPrompt.prompt;
-
-        seen.add(currentPrompt.id);
-
-        // A prompt shared by several parents is resolved once per path; its
-        // edges are recorded on the first visit only.
-        const recordEdges = graph.dependencies[currentPrompt.id] === undefined;
-        const edges = graph.dependencies[currentPrompt.id] ?? [];
-        graph.dependencies[currentPrompt.id] = edges;
-
-        // Use the stringified prompt for regex replacements
-        let resolvedPrompt = JSON.stringify(currentPrompt.prompt);
-
-        for (const dep of promptDependencies) {
-          const depPrompt = promptsByFetchKey.get(getDependencyFetchKey(dep));
-
-          const logName = `${dep.name} - ${dep.type} ${dep.type === "version" ? dep.version : dep.label}`;
-
-          if (!depPrompt)
-            throw new LangfuseConflictError(
-              `Prompt dependency not found: ${logName}`,
-            );
-          if (depPrompt.type !== "text")
-            throw new LangfuseConflictError(
-              `Prompt dependency is not a text prompt: ${logName}`,
-            );
-
-          if (recordEdges) {
-            edges.push({
-              id: depPrompt.id,
-              name: depPrompt.name,
-              version: depPrompt.version,
-            });
-          }
-
-          const resolvedDepPrompt = resolve(depPrompt, level + 1);
-
-          const versionPattern = `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|version=${escapeRegex(depPrompt.version)}@@@`;
-          const labelPatterns = depPrompt.labels.map(
-            (label) =>
-              `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|label=${escapeRegex(label)}@@@`,
-          );
-          const combinedPattern = [versionPattern, ...labelPatterns].join("|");
-          const regex = new RegExp(combinedPattern, "g");
-
-          const replaceValue = JSON.stringify(resolvedDepPrompt)
-            .slice(1, -1) // this is necessary to avoid parsing errors as resolved value is unstringified
-            .replace(/\$/g, "$$$$"); // Escape dollar signs in replacement string. $ has special meaning in replace(), so we need to escape it with $$. Since we're in a string that will be used as a replacement, we need to double escape it (hence $$$$)
-
-          const occurrences = resolvedPrompt.match(regex)?.length ?? 0;
-          if (
-            resolvedPrompt.length + occurrences * replaceValue.length >
-            MAX_RESOLVED_PROMPT_LENGTH
-          ) {
-            throw new LangfuseConflictError(
-              `Resolved prompt exceeds maximum size (${MAX_RESOLVED_PROMPT_LENGTH} characters)`,
-            );
-          }
-
-          resolvedPrompt = resolvedPrompt.replace(regex, replaceValue);
-        }
-
-        seen.delete(currentPrompt.id);
-
-        return JSON.parse(resolvedPrompt);
-      };
-
-      const resolvedPrompt = resolve(parentPrompt, 0);
-
-      if (graph.dependencies[parentPrompt.id] !== undefined) {
+      const result = await this.expandGraph({
+        parentPrompt,
+        promptsByFetchKey,
+        tagsByPromptId,
+      });
+      if ("conflict" in result)
+        throw new LangfuseConflictError(result.conflict);
+      if (result.resolvedLength !== null) {
         recordDistribution(
           "langfuse.prompts.resolved_length",
-          JSON.stringify(resolvedPrompt).length,
+          result.resolvedLength,
         );
         recordDistribution(
           "langfuse.prompts.resolved_dependency_count",
-          fetchedPromptCount,
+          promptsByFetchKey.size,
         );
       }
 
-      return {
-        graph: Object.keys(graph.dependencies).length > 0 ? graph : null,
-        resolvedPrompt,
-      };
+      return { graph: result.graph, resolvedPrompt: result.resolvedPrompt };
     } catch (err) {
       console.error(err);
 
       throw err;
+    }
+  }
+
+  private async expandGraph(input: LoadedPromptGraph) {
+    const worker = runtime[workerKey];
+    if (!worker || input.promptsByFetchKey.size < MIN_WORKER_DEPENDENCIES) {
+      return expandPromptGraph(input);
+    }
+
+    // Callers can pass a whole Prisma row, including unrelated config and tags.
+    const { id, name, version, labels, prompt } = input.parentPrompt;
+    try {
+      return await worker({
+        ...input,
+        parentPrompt: { id, name, version, labels, prompt },
+      });
+    } catch (error) {
+      // Keep serving requests if the worker is unavailable or its queue is full.
+      this.logError("Prompt worker unavailable; expanding inline", {
+        errorType: error instanceof Error ? error.name : "unknown",
+      });
+      return expandPromptGraph(input);
     }
   }
 
@@ -455,15 +393,10 @@ export class PromptService {
     projectId: string,
     rootId: string,
     rootDependencies: ParsedPromptDependencyTag[] | undefined,
-  ): Promise<{
-    promptsByFetchKey: Map<string, Prompt | null>;
-    tagsByPromptId: Map<string, ParsedPromptDependencyTag[]>;
-    fetchedPromptCount: number;
-  }> {
-    const promptsByFetchKey = new Map<string, Prompt | null>();
+  ) {
+    const promptsByFetchKey = new Map<string, DependencyPrompt | null>();
     const tagsByPromptId = new Map<string, ParsedPromptDependencyTag[]>();
     if (rootDependencies) tagsByPromptId.set(rootId, rootDependencies);
-    let fetchedPromptCount = 0;
 
     let frontier = [rootId];
     for (
@@ -489,7 +422,6 @@ export class PromptService {
         levelTagLists.flat(),
         promptsByFetchKey,
       );
-      fetchedPromptCount += newlyFetched.size;
 
       const nextIds = new Set<string>();
       for (const [fetchKey, prompt] of newlyFetched) {
@@ -501,7 +433,7 @@ export class PromptService {
       frontier = Array.from(nextIds);
     }
 
-    return { promptsByFetchKey, tagsByPromptId, fetchedPromptCount };
+    return { promptsByFetchKey, tagsByPromptId };
   }
 
   /**
@@ -549,20 +481,28 @@ export class PromptService {
   private async fetchMissingDependencyPrompts(
     projectId: string,
     dependencies: ParsedPromptDependencyTag[],
-    promptsByFetchKey: ReadonlyMap<string, Prompt | null>,
-  ): Promise<Map<string, Prompt | null>> {
+    promptsByFetchKey: ReadonlyMap<string, DependencyPrompt | null>,
+  ): Promise<Map<string, DependencyPrompt | null>> {
     const missingDeps = new Map<string, ParsedPromptDependencyTag>();
     for (const dep of dependencies) {
       const fetchKey = getDependencyFetchKey(dep);
       if (!promptsByFetchKey.has(fetchKey)) missingDeps.set(fetchKey, dep);
     }
-    const newlyFetched = new Map<string, Prompt | null>();
+    const newlyFetched = new Map<string, DependencyPrompt | null>();
     if (missingDeps.size === 0) return newlyFetched;
 
     const missing = Array.from(missingDeps.values());
-    const rowsByName = new Map<string, Prompt[]>();
+    const rowsByName = new Map<string, DependencyPrompt[]>();
     for (let start = 0; start < missing.length; start += MAX_ROWS_PER_QUERY) {
       const rows = await this.prisma.prompt.findMany({
+        select: {
+          id: true,
+          name: true,
+          type: true,
+          version: true,
+          labels: true,
+          prompt: true,
+        },
         where: {
           projectId,
           OR: missing.slice(start, start + MAX_ROWS_PER_QUERY).map((dep) => ({
@@ -614,10 +554,6 @@ function tagPromptCacheOutcome(
   outcome: "hit" | "miss" | "bypass" | "disabled",
 ) {
   addTagsToCurrentSpan({ "langfuse.prompt.cache": outcome });
-}
-
-function getDependencyFetchKey(dep: ParsedPromptDependencyTag) {
-  return `${dep.name}|${dep.type}|${dep.type === "version" ? dep.version : dep.label}`;
 }
 
 function toDependencyTag(dep: {

@@ -1,10 +1,6 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
-
-import { logger } from "@langfuse/shared/src/server";
 import PQueue from "p-queue";
-import Piscina from "piscina";
 
+import { createWorkerTask } from "@/src/server/createWorkerTask";
 import type {
   OtelIngestionWorkerRequest,
   OtelIngestionWorkerResult,
@@ -12,71 +8,13 @@ import type {
 
 const MAX_WORKER_QUEUE_DEPTH = 2;
 
-let workerPool:
-  | Piscina<OtelIngestionWorkerRequest, OtelIngestionWorkerResult>
-  | undefined;
 let workerPreloadPromise: Promise<void> | undefined;
 const workerQueue = new PQueue({ concurrency: 1 });
 
-function getWorkerFilename(): string {
-  const serverEntry = process.argv[1];
-  const candidates = [
-    ...(serverEntry
-      ? [
-          path.join(
-            path.dirname(path.resolve(serverEntry)),
-            "otelIngestionWorker.js",
-          ),
-        ]
-      : []),
-    path.join(process.cwd(), "web", "otelIngestionWorker.js"),
-    path.join(
-      process.cwd(),
-      ".next",
-      "standalone",
-      "web",
-      "otelIngestionWorker.js",
-    ),
-  ];
-  const filename = candidates.find((candidate) => existsSync(candidate));
-
-  if (!filename) {
-    throw new Error(
-      "OTel ingestion worker artifact is missing; run the web build before enabling worker ingestion",
-    );
-  }
-
-  return filename;
-}
-
-function getWorkerPool(): Piscina<
+export const dispatchOtelIngestionWorkerTask = createWorkerTask<
   OtelIngestionWorkerRequest,
   OtelIngestionWorkerResult
-> {
-  if (!workerPool) {
-    workerPool = new Piscina({
-      filename: getWorkerFilename(),
-      minThreads: 1,
-      maxThreads: 1,
-      maxQueue: 0,
-      atomics: "disabled",
-    });
-    workerPool.on("error", (error) => {
-      logger.error("OTel ingestion worker pool error", error);
-    });
-  }
-
-  return workerPool;
-}
-
-export function dispatchOtelIngestionWorkerTask(
-  request: OtelIngestionWorkerRequest,
-  options?: Parameters<
-    Piscina<OtelIngestionWorkerRequest, OtelIngestionWorkerResult>["run"]
-  >[1],
-): Promise<OtelIngestionWorkerResult> {
-  return getWorkerPool().run(request, options);
-}
+>("otelIngestionWorker.js", 0);
 
 /**
  * Owns admission for both shadow and real worker ingestion. The task must cover

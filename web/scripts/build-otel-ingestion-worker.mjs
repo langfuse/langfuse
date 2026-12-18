@@ -1,22 +1,21 @@
+import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { build } from "esbuild";
 import Piscina from "piscina";
 
-const outfile = path.resolve(
-  ".next",
-  "standalone",
-  "web",
-  "otelIngestionWorker.js",
-);
+const outdir = path.resolve(".next", "standalone", "web");
 
-await mkdir(path.dirname(outfile), { recursive: true });
+await mkdir(outdir, { recursive: true });
 
 await build({
   absWorkingDir: process.cwd(),
-  entryPoints: ["src/server/otel/otelIngestionWorker.ts"],
-  outfile,
+  entryPoints: {
+    otelIngestionWorker: "src/server/otel/otelIngestionWorker.ts",
+    expandPromptGraph: "../packages/shared/src/domain/expandPromptGraph.ts",
+  },
+  outdir,
   bundle: true,
   format: "cjs",
   platform: "node",
@@ -26,14 +25,18 @@ await build({
   sourcemap: false,
 });
 
-const pool = new Piscina({
-  filename: outfile,
-  minThreads: 1,
-  maxThreads: 1,
-  maxQueue: 0,
-  atomics: "disabled",
-});
+/** @param {string} filename */
+function createPool(filename) {
+  return new Piscina({
+    filename: path.join(outdir, filename),
+    minThreads: 1,
+    maxThreads: 1,
+    maxQueue: 0,
+    atomics: "disabled",
+  });
+}
 
+const pool = createPool("otelIngestionWorker.js");
 try {
   const warmup = await pool.run({ type: "warmup" });
   if (warmup?.kind !== "warmup") {
@@ -56,4 +59,48 @@ try {
   await pool.destroy();
 }
 
-console.log(`OTel ingestion worker built and smoke tested: ${outfile}`);
+const promptWorker = createPool("expandPromptGraph.js");
+try {
+  const child = {
+    id: "child",
+    name: "child",
+    version: 1,
+    labels: ["production"],
+    type: "text",
+    prompt: 'Use "$1"',
+  };
+  const input = {
+    parentPrompt: {
+      id: "root",
+      name: "root",
+      version: 1,
+      labels: [],
+      prompt: [
+        { role: "user", content: "@@@langfusePrompt:name=child|version=1@@@" },
+      ],
+    },
+    promptsByFetchKey: new Map([["child|version|1", child]]),
+    tagsByPromptId: new Map([
+      ["root", [{ name: "child", type: "version", version: 1 }]],
+      ["child", []],
+    ]),
+  };
+  const result = await promptWorker.run(input);
+  assert.deepEqual(result.resolvedPrompt, [
+    { role: "user", content: child.prompt },
+  ]);
+  assert.deepEqual(result.graph.dependencies.root, [
+    { id: child.id, name: child.name, version: child.version },
+  ]);
+
+  input.promptsByFetchKey.clear();
+  assert.deepEqual(await promptWorker.run(input), {
+    conflict: "Prompt dependency not found: child - version 1",
+  });
+} finally {
+  await promptWorker.destroy();
+}
+
+console.log(
+  `OTel ingestion and prompt expansion workers built and smoke tested: ${outdir}`,
+);
