@@ -301,7 +301,7 @@ impl ExternalGuardrail {
         match self {
             Self::Bedrock(_) => bedrock::serialize_blocks(texts, location),
             Self::OpenAiModeration(_) => openai_moderation::serialize_blocks(texts),
-            Self::Lakera(_) => lakera::serialize_blocks(blocks),
+            Self::Lakera(_) => lakera::serialize_blocks(blocks, location),
             Self::DecisionModel(_) => decision_model::serialize_blocks(blocks),
         }
     }

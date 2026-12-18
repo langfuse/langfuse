@@ -3,6 +3,8 @@ import { type ComponentProps } from "react";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { env } from "@/src/env.mjs";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { api } from "@/src/utils/api";
 import { ConnectedDeleteReportDialogController } from "../../../ConnectedDeleteReportDialogController/ConnectedDeleteReportDialogController";
 import {
   useInAppAiAgent,
@@ -53,6 +55,18 @@ export function ConnectedReportReader({
     revision,
     readPath,
   );
+  const utils = api.useUtils();
+  const canCud = useHasProjectAccess({ projectId, scope: "reports:CUD" });
+  const canUnshareAny = useHasProjectAccess({
+    projectId,
+    scope: "reports:unshare",
+  });
+  const shareMutation = api.reports.share.useMutation({
+    meta: { silentAllErrors: true },
+  });
+  const unshareMutation = api.reports.unshare.useMutation({
+    meta: { silentAllErrors: true },
+  });
   const origin =
     view.data?.appOrigin ??
     (typeof window !== "undefined" ? window.location.origin : undefined);
@@ -66,6 +80,7 @@ export function ConnectedReportReader({
   const reportPath = `${reportsPath}/${encodeURIComponent(reportId)}`;
   const listSearch = new URLSearchParams(search);
   listSearch.delete("revision");
+  const reportsHref = withReportSearch(reportsPath, listSearch.toString());
 
   const peek = useReportEntityPeek({
     projectId,
@@ -129,6 +144,60 @@ export function ConnectedReportReader({
     };
   })();
 
+  const handleShare = async () => {
+    await shareMutation.mutateAsync(ref);
+    await Promise.all([
+      utils.reports.view.invalidate({ projectId, reportId }),
+      utils.reports.list.invalidate({ projectId }),
+    ]);
+  };
+
+  const handleUnshare = async () => {
+    const isOwner = view.data?.isOwner ?? false;
+    const result = await unshareMutation.mutateAsync(ref);
+    if (result.outcome === "deleted" || !isOwner) {
+      await utils.reports.list.invalidate({ projectId });
+      await router.replace(reportsHref);
+      await Promise.all([
+        utils.reports.view.reset({ projectId, reportId }),
+        utils.reports.history.reset({ projectId, reportId }),
+      ]);
+      return;
+    }
+    await Promise.all([
+      utils.reports.view.invalidate({ projectId, reportId }),
+      utils.reports.list.invalidate({ projectId }),
+    ]);
+  };
+
+  const share = ((): ComponentProps<typeof ReportReader>["share"] => {
+    const report = view.data;
+    if (!report || view.isPending) return null;
+    const isPending = shareMutation.isPending || unshareMutation.isPending;
+
+    if (report.isOwner && (canCud || report.visibility === "PROJECT")) {
+      return {
+        mode: "owner",
+        visibility: report.visibility,
+        canShare: canCud,
+        isPending,
+        onShare: handleShare,
+        onUnshare: handleUnshare,
+      };
+    }
+
+    if (!report.isOwner && report.visibility === "PROJECT" && canUnshareAny) {
+      return {
+        mode: "adminUnshare",
+        isOrphaned: report.isOrphaned,
+        isPending,
+        onUnshare: handleUnshare,
+      };
+    }
+
+    return null;
+  })();
+
   const exportActions = useReportExport({
     projectId,
     reportId,
@@ -144,55 +213,62 @@ export function ConnectedReportReader({
       ? view.data?.resolvedEntities
       : undefined;
 
-  const reportsListHref = withReportSearch(reportsPath, listSearch.toString());
-
   return (
     <>
       <ConnectedDeleteReportDialogController
         projectId={projectId}
         surface="detail"
         onAfterDelete={async () => {
-          await router.replace(reportsListHref);
+          await router.replace(reportsHref);
         }}
       >
-        {({ deleteDisabled, openDeleteDialog }) => (
-          <ReportReader
-            reportsPath={reportsListHref}
-            search={search}
-            reportPath={reportPath}
-            revision={revision}
-            linkContext={linkContext}
-            resolvedEntities={resolvedEntities}
-            onPeekEntity={peek.openPeekEntity}
-            cta={cta}
-            exportActions={exportActions}
-            deleteAction={{
-              disabled: deleteDisabled,
-              onDelete: () => {
-                if (state.type !== "ready") return;
-                openDeleteDialog({
-                  id: reportId,
-                  title: state.report.title,
-                });
-              },
-            }}
-            state={state}
-            renderBlock={(block) =>
-              state.type === "ready" && state.document ? (
-                <ConnectedReportBlock
-                  block={block}
-                  snapshot={{
-                    ...ref,
-                    documentId: state.document.id,
-                    revision,
-                    expectedRevision: state.report.number,
-                    readPath,
-                  }}
-                />
-              ) : null
-            }
-          />
-        )}
+        {({ deleteDisabled, openDeleteDialog }) => {
+          const effectiveDeleteDisabled =
+            deleteDisabled ??
+            (view.data && !view.data.isOwner
+              ? { reason: "Only the report creator can delete this report." }
+              : undefined);
+
+          return (
+            <ReportReader
+              reportsPath={reportsHref}
+              search={search}
+              reportPath={reportPath}
+              revision={revision}
+              linkContext={linkContext}
+              resolvedEntities={resolvedEntities}
+              onPeekEntity={peek.openPeekEntity}
+              cta={cta}
+              exportActions={exportActions}
+              share={share}
+              deleteAction={{
+                disabled: effectiveDeleteDisabled,
+                onDelete: () => {
+                  if (state.type !== "ready") return;
+                  openDeleteDialog({
+                    id: reportId,
+                    title: state.report.title,
+                  });
+                },
+              }}
+              state={state}
+              renderBlock={(block) =>
+                state.type === "ready" && state.document ? (
+                  <ConnectedReportBlock
+                    block={block}
+                    snapshot={{
+                      ...ref,
+                      documentId: state.document.id,
+                      revision,
+                      expectedRevision: state.report.number,
+                      readPath,
+                    }}
+                  />
+                ) : null
+              }
+            />
+          );
+        }}
       </ConnectedDeleteReportDialogController>
       {peek.peekType && (
         <ConnectedReportEntityPeek

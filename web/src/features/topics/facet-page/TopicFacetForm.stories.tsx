@@ -87,6 +87,23 @@ export const WithLabels = meta.story({
   },
 });
 
+export const ExistingFacetWithHalo = meta.story({
+  name: "Existing facet: improve with Halo",
+  args: {
+    editable: "all",
+    isNew: false,
+    initialDraft: escalation,
+    improveWithHalo: {
+      halo: {
+        status: "ready",
+        openAssistant: fn(() => true),
+        submit: fn(async () => true),
+      },
+      facet: { id: "facet-1", name: "Escalation risk", version: 3 },
+    },
+  },
+});
+
 export const BuiltIn = meta.story({
   name: "Built-in: only label display changes",
   args: {
