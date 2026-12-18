@@ -515,7 +515,7 @@ export type RetryBaggage = z.infer<typeof RetryBaggage>;
 export enum QueueName {
   TopicsUpdate = "topics-update",
   TopicsSetup = "topics-setup",
-  TopicsWindowAssignment = "topics-window-assignment-queue",
+  TopicsWindowAssignment = "topic-assignment-queue",
   TraceUpsert = "trace-upsert", // Ingestion pipeline adds events on each Trace upsert
   TraceDelete = "trace-delete",
   ProjectDelete = "project-delete",

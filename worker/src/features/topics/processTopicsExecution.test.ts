@@ -1405,7 +1405,7 @@ describe("Topics execution", () => {
   });
 
   it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {
-    workerEnv.QUEUE_CONSUMER_TOPICS_WINDOW_ASSIGNMENT_QUEUE_IS_ENABLED = "true";
+    workerEnv.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED = "true";
     try {
       seedSummaries(100);
       await updateSelection("first");
@@ -1447,8 +1447,7 @@ describe("Topics execution", () => {
       expect(added.centroid[2]).toBeGreaterThan(0.9);
       expect(state.name).toHaveBeenCalledTimes(3);
     } finally {
-      workerEnv.QUEUE_CONSUMER_TOPICS_WINDOW_ASSIGNMENT_QUEUE_IS_ENABLED =
-        "false";
+      workerEnv.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED = "false";
     }
   });
 

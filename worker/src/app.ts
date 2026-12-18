@@ -513,7 +513,7 @@ if (env.QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED === "true") {
   topicsNightlyRefitRunner.start();
 }
 
-if (env.QUEUE_CONSUMER_TOPICS_WINDOW_ASSIGNMENT_QUEUE_IS_ENABLED === "true") {
+if (env.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED === "true") {
   WorkerManager.register(
     QueueName.TopicsWindowAssignment,
     topicsWindowAssignmentQueueProcessor,

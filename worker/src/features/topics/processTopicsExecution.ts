@@ -2149,7 +2149,7 @@ export async function processTopicRuleRefit({
   if (
     progress.outcome === "published" &&
     run.config.provisional !== true &&
-    env.QUEUE_CONSUMER_TOPICS_WINDOW_ASSIGNMENT_QUEUE_IS_ENABLED === "true"
+    env.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED === "true"
   )
     await enqueueTopicWindowAssignment(projectId, runId).catch((error) =>
       logger.warn("Topics window assignment was not queued", {
