@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
+import type sharp from "sharp";
 import { type applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
 import { renderReportChartSvg } from "./renderReportChartSvg";
 
@@ -22,33 +22,19 @@ export type RenderedChartPng = {
 };
 
 const DEFAULT_CHART_PNG_SCALE = 2;
-const BUNDLED_FONT_FILES = [
-  "IBMPlexSans-Regular.ttf",
-  "IBMPlexSans-SemiBold.ttf",
-  "IBMPlexSans-Bold.ttf",
-] as const;
+const BASE_SVG_DPI = 72;
+const PRIMARY_FONT_FILE = "IBMPlexSans-Regular.ttf";
 
-let resvgInitPromise: Promise<void> | null = null;
-let cachedFontBuffers: Uint8Array[] | null = null;
+let fontconfigReady = false;
+let sharpPromise: Promise<typeof sharp> | null = null;
 
-function resolveResvgWasmPath(): string {
-  try {
-    const req = createRequire(import.meta.url);
-    const resolved = req.resolve("@resvg/resvg-wasm/index_bg.wasm");
-    if (existsSync(resolved)) return resolved;
-  } catch {
-    // Fall back to explicit standalone/dev candidate paths below.
-  }
-
-  const candidate = [
-    join(process.cwd(), "node_modules/@resvg/resvg-wasm/index_bg.wasm"),
-    join(process.cwd(), "web/node_modules/@resvg/resvg-wasm/index_bg.wasm"),
-  ].find(existsSync);
-
-  if (!candidate) {
-    throw new Error("@resvg/resvg-wasm index_bg.wasm binary is missing");
-  }
-  return candidate;
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }
 
 function resolveFontDir(): string {
@@ -66,7 +52,7 @@ function resolveFontDir(): string {
   }
 
   const found = candidates.find((dir) =>
-    existsSync(join(dir, BUNDLED_FONT_FILES[0])),
+    existsSync(join(dir, PRIMARY_FONT_FILE)),
   );
   if (!found) {
     throw new Error("Bundled IBM Plex Sans TTF font assets are missing");
@@ -74,26 +60,44 @@ function resolveFontDir(): string {
   return found;
 }
 
-function loadBundledFontBuffers(): Uint8Array[] {
-  if (cachedFontBuffers) return cachedFontBuffers;
-  const fontDir = resolveFontDir();
-  cachedFontBuffers = BUNDLED_FONT_FILES.map(
-    (file) => new Uint8Array(readFileSync(join(fontDir, file))),
-  );
-  return cachedFontBuffers;
+function ensureBundledFontconfig(): void {
+  if (fontconfigReady) return;
+  if (!process.env.FONTCONFIG_FILE) {
+    const fontDir = resolveFontDir();
+    const cacheDir = join(tmpdir(), "langfuse-fontconfig-cache");
+    const configPath = join(tmpdir(), "langfuse-report-fonts.conf");
+    const tmpPath = `${configPath}.${process.pid}.tmp`;
+    mkdirSync(cacheDir, { recursive: true });
+    const xml = [
+      '<?xml version="1.0"?>',
+      '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">',
+      "<fontconfig>",
+      `  <dir>${escapeXml(fontDir)}</dir>`,
+      `  <cachedir>${escapeXml(cacheDir)}</cachedir>`,
+      "  <alias>",
+      "    <family>sans-serif</family>",
+      "    <prefer><family>IBM Plex Sans</family></prefer>",
+      "  </alias>",
+      "</fontconfig>",
+    ].join("\n");
+    writeFileSync(tmpPath, xml, "utf8");
+    renameSync(tmpPath, configPath);
+    process.env.FONTCONFIG_FILE = configPath;
+  }
+  fontconfigReady = true;
 }
 
-async function ensureResvgInitialized(): Promise<void> {
-  if (!resvgInitPromise) {
-    resvgInitPromise = (async () => {
-      const wasmBytes = readFileSync(resolveResvgWasmPath());
-      await initWasm(wasmBytes);
-    })().catch((error) => {
-      resvgInitPromise = null;
-      throw error;
-    });
+async function loadSharp(): Promise<typeof sharp> {
+  ensureBundledFontconfig();
+  if (!sharpPromise) {
+    sharpPromise = import("sharp")
+      .then((mod) => mod.default)
+      .catch((error) => {
+        sharpPromise = null;
+        throw error;
+      });
   }
-  await resvgInitPromise;
+  return sharpPromise;
 }
 
 export async function renderReportChartPng({
@@ -117,35 +121,20 @@ export async function renderReportChartPng({
   });
   if (!svg) return null;
 
-  await ensureResvgInitialized();
-  const fontBuffers = loadBundledFontBuffers();
+  const sharp = await loadSharp();
   const safeScale =
     Number.isFinite(scale) && scale > 0 ? scale : DEFAULT_CHART_PNG_SCALE;
+  const density = Math.max(1, Math.round(BASE_SVG_DPI * safeScale));
 
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: "zoom", value: safeScale },
-    font: {
-      fontBuffers,
-      defaultFontFamily: "IBM Plex Sans",
-      sansSerifFamily: "IBM Plex Sans",
-    },
-  });
+  const { data, info } = await sharp(Buffer.from(svg, "utf8"), { density })
+    .png()
+    .toBuffer({ resolveWithObject: true });
 
-  try {
-    const rendered = resvg.render();
-    try {
-      const png = Buffer.from(rendered.asPng());
-      return {
-        png,
-        width: rendered.width / safeScale,
-        height: rendered.height / safeScale,
-        pixelWidth: rendered.width,
-        pixelHeight: rendered.height,
-      };
-    } finally {
-      rendered.free();
-    }
-  } finally {
-    resvg.free();
-  }
+  return {
+    png: data,
+    width: info.width / safeScale,
+    height: info.height / safeScale,
+    pixelWidth: info.width,
+    pixelHeight: info.height,
+  };
 }
