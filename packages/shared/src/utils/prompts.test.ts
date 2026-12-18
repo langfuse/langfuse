@@ -12,6 +12,12 @@ describe("compileTemplateString", () => {
     ).toBe("Hello Ada, 1 / {{missing}}");
   });
 
+  it("preserves missing placeholders named like Object.prototype members", () => {
+    expect(
+      compileTemplateString("{{constructor}} {{toString}} {{__proto__}}", {}),
+    ).toBe("{{constructor}} {{toString}} {{__proto__}}");
+  });
+
   it("uses the generic template string conversion behavior", () => {
     expect(
       compileTemplateString("{{object}} {{empty}}", {
