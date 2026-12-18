@@ -88,6 +88,7 @@ import {
   getInAppAgentReasoningProviderOptions,
   getInAppAgentToolSearchTool,
   type InAppAgentLanguageModel,
+  supportsInAppAgentToolChoiceNone,
 } from "./model";
 import { resolveRuntimeSkillSource } from "./skills";
 
@@ -1399,6 +1400,7 @@ async function createMastraAdapter(params: {
     const toolInputRetry = createToolInputRetry();
     const finalAnswerReprompt = createFinalAnswerReprompt({
       signal: params.signal,
+      disableTools: supportsInAppAgentToolChoiceNone(params.options.model),
       onReprompt: (kind) => {
         logger.info("In-app agent final-answer re-prompt", {
           runId: params.input.runId,
@@ -1442,6 +1444,7 @@ async function createMastraAdapter(params: {
             }
           },
         },
+        finalAnswerReprompt.processor,
         new UserContextProcessor(params.runContext.userContext),
         new EnsureFinalResponseProcessor(IN_APP_AGENT_MAX_STEPS, () => {
           params.stepLimitState.wrapUp = true;
@@ -1451,7 +1454,6 @@ async function createMastraAdapter(params: {
             maxSteps: IN_APP_AGENT_MAX_STEPS,
           });
         }),
-        finalAnswerReprompt.processor,
       ],
       defaultOptions: {
         abortSignal: params.signal,

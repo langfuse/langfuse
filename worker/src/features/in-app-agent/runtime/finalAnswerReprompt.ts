@@ -1,7 +1,9 @@
 import type { ProcessInputStepArgs, Processor } from "@mastra/core/processors";
 
-const FINAL_ANSWER_REPROMPT_INSTRUCTION =
-  "Your previous step ended without a reply to the user, and your reasoning is not shown to them. Tools are unavailable for this step. Write your final reply to the user now.";
+const FINAL_ANSWER_REPROMPT_PREFIX =
+  "Your previous step ended without a reply to the user, and your reasoning is not shown to them.";
+const FINAL_ANSWER_REPROMPT_WITHOUT_TOOLS = `${FINAL_ANSWER_REPROMPT_PREFIX} Tools are unavailable for this step. Write your final reply to the user now.`;
+const FINAL_ANSWER_REPROMPT_WITH_TOOLS = `${FINAL_ANSWER_REPROMPT_PREFIX} Do not call any more tools. Write your final reply to the user now.`;
 
 /** The fields of Mastra's `onIterationComplete` context this guard reads. */
 type IterationOutcome = {
@@ -19,7 +21,9 @@ type FinalAnswerRepromptKind = "empty-final-step" | "pause-turn";
  * resent `pause_turn` can still be followed by a final-answer re-prompt.
  *
  * - An empty `end_turn` or a reasoning-only reply finishes with `stop` and no
- *   tool calls. The next step gets a continuation signal with tools off.
+ *   tool calls. The next step gets a continuation signal, with tools off when
+ *   `disableTools` is set; providers that cannot keep the tool history under
+ *   `toolChoice: "none"` get the signal alone.
  * - A `pause_turn` after a provider-executed tool, such as tool search, also
  *   finishes with `stop`, but with only those tool calls: client tool calls
  *   keep the loop going. Anthropic expects that step resent as it is, so the
@@ -32,6 +36,7 @@ type FinalAnswerRepromptKind = "empty-final-step" | "pause-turn";
  */
 export function createFinalAnswerReprompt(params: {
   signal?: AbortSignal;
+  disableTools: boolean;
   onReprompt?: (kind: FinalAnswerRepromptKind) => void;
 }) {
   const used = new Set<FinalAnswerRepromptKind>();
@@ -49,10 +54,12 @@ export function createFinalAnswerReprompt(params: {
       await sendSignal?.({
         type: "reactive",
         tagName: "final_answer_reprompt",
-        contents: FINAL_ANSWER_REPROMPT_INSTRUCTION,
+        contents: params.disableTools
+          ? FINAL_ANSWER_REPROMPT_WITHOUT_TOOLS
+          : FINAL_ANSWER_REPROMPT_WITH_TOOLS,
         attributes: { reason: kind },
       });
-      return { toolChoice: "none" as const };
+      return params.disableTools ? { toolChoice: "none" as const } : undefined;
     },
   } satisfies Processor<"final-answer-reprompt">;
 
