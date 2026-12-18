@@ -9,6 +9,7 @@ import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavi
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { ScatterTopicsView } from "./scatter/ScatterTopicsView";
 import { TopicTreemapView } from "./TopicTreemapView";
+import { TopicSankeyView } from "./sankey/TopicSankeyView";
 import {
   type MobileTopicsVisualization,
   type TopicsResultsView,
@@ -203,6 +204,20 @@ function CurrentFacet({
           tracePanelRef={tracePanelRef}
           useTraces={useFacetTopicTraces}
           onOpenTrace={peekNavigation.openPeek}
+        />
+      );
+    if (view === "sankey")
+      return (
+        <TopicSankeyView
+          projectId={projectId}
+          scope={scope}
+          facetIds={allFacets.map((each) => each.facetId)}
+          // Flat in the groups menu arrives as no group controls.
+          grouped={
+            groupControls !== undefined ||
+            (resultFacet.groups?.length ?? 0) === 0
+          }
+          showUnassigned={groupControls?.showUnassigned ?? showUnassigned}
         />
       );
     return (
