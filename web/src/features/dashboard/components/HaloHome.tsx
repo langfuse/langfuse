@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/router";
 
 import Page from "@/src/components/layouts/Page";
+import { HomeBackground } from "@/src/features/dashboard/components/HomeBackground";
 import { HomeBannerCarouselView } from "@/src/features/dashboard/components/HomeBannerCarouselView";
 import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
 import { InAppAgentHomeComposer } from "@/src/features/in-app-agent/components/InAppAgentHomeComposer";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
-
-import styles from "./HaloHome.module.css";
 
 /** Home for people who have Halo: the Ask box, centred, over a banner. */
 export function HaloHome() {
@@ -55,10 +54,9 @@ export function HaloHome() {
     <Page headerProps={{ title: "Home", hideTitleRow: true }}>
       <div className="bg-background h-full overflow-y-auto">
         <div className="relative flex min-h-full flex-col">
-          <div
-            aria-hidden
-            className={`pointer-events-none absolute inset-0 ${styles.dots}`}
-          />
+          <div className="pointer-events-none absolute inset-0">
+            <HomeBackground calmRef={contentRef} />
+          </div>
           {/* More room below than above: the content sits a little above the
               middle, where it reads as centred. */}
           <div className="relative flex flex-1 flex-col items-center justify-center px-4 pt-16 pb-32 sm:px-6">
