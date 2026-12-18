@@ -216,8 +216,16 @@ export class GatewayMcpResolveService {
     }
 
     const { server } = resolvedServer;
+    const virtualSourceNames =
+      server.type === "VIRTUAL"
+        ? server.sources.map((source) => source.serverName)
+        : undefined;
     const matchingToolPolicies = context.mcpAccessPolicies.flatMap((policy) => {
-      const narrowed = filterGatewayPolicyForServer(policy, server.name);
+      const narrowed = filterGatewayPolicyForServer(
+        policy,
+        server.name,
+        virtualSourceNames,
+      );
       return narrowed ? [narrowed] : [];
     });
     if (matchingToolPolicies.length === 0) {
@@ -295,13 +303,18 @@ export class GatewayMcpResolveService {
 
     const resolvedSources = await Promise.all(
       sourceEntries.map(async (entry) => ({
-        // Map every source's setup URL onto the virtual server's own path so
-        // clients authenticate and manage issues from the virtual endpoint.
+        // User-scoped setup URLs point at the virtual server's Connect tab so
+        // callers authenticate all included sources in one place; shared
+        // credentials are edited on the source server's own Settings tab.
         ...(await this.resolveRemoteTargetWireFields({
           organizationId: params.organizationId,
           userId: params.userId,
           server: entry.server,
-          setupServerId: params.server.id,
+          setupServerId:
+            entry.server.authType === "API_KEY_USER" ||
+            entry.server.authType === "OAUTH_USER"
+              ? params.server.id
+              : entry.server.id,
           loadedUserCredential: entry.userCredential,
         })),
         tools: entry.tools,

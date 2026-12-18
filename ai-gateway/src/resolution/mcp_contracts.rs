@@ -197,22 +197,25 @@ impl McpVirtualServerTarget {
 
     /// Resolves a `<source_name>__<tool_name>` call target against this virtual
     /// server's hand-picked allowlist and source capability settings.
+    /// Matches each configured source's `<name>__` prefix rather than splitting on
+    /// the first `__` so source names ending in `_` (e.g. `github_`) resolve cleanly.
     pub(crate) fn find_source_for_tool<'a>(
         &self,
         prefixed_name: &'a str,
     ) -> Option<(&McpVirtualSourceTarget, &'a str)> {
-        let (source_name, tool_name) = prefixed_name.split_once("__")?;
-        if source_name.is_empty() || tool_name.is_empty() || tool_name.trim() != tool_name {
-            return None;
-        }
-        let source = self
-            .sources
-            .iter()
-            .find(|candidate| candidate.server.name == source_name)?;
-        if source.server.is_disabled(McpCapability::Tools) || !source.allows_tool(tool_name) {
-            return None;
-        }
-        Some((source, tool_name))
+        self.sources.iter().find_map(|source| {
+            let tool_name = prefixed_name
+                .strip_prefix(source.server.name.as_str())
+                .and_then(|rest| rest.strip_prefix("__"))?;
+            if tool_name.is_empty()
+                || tool_name.trim() != tool_name
+                || source.server.is_disabled(McpCapability::Tools)
+                || !source.allows_tool(tool_name)
+            {
+                return None;
+            }
+            Some((source, tool_name))
+        })
     }
 
     fn is_valid(&self) -> bool {
@@ -333,4 +336,47 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn virtual_source_lookup_handles_trailing_underscore_in_source_name() {
+        let payload = json!({
+            "version": 1,
+            "server": {
+                "type": "virtual",
+                "id": "vs-1",
+                "name": "bundle",
+                "sources": [{
+                    "id": "src-1",
+                    "name": "github_",
+                    "url": "https://example.com/mcp",
+                    "auth_type": "none",
+                    "tools": ["list_issues"],
+                }],
+            },
+            "tool_policies": [{"includes": ["*"], "excludes": []}],
+            "attribution": {
+                "organization_id": "org-1",
+                "project_id": "proj-1",
+                "key_id": "key-1",
+                "user_groups": [],
+            },
+            "ingestion_mode": "none",
+            "ingestion": null,
+        });
+        let resolved = decode_mcp(payload.to_string().as_bytes(), 0).unwrap();
+        let McpServerTarget::Virtual(virtual_server) = resolved.server() else {
+            panic!("expected virtual server");
+        };
+        let (source, tool) = virtual_server
+            .find_source_for_tool("github___list_issues")
+            .expect("should match trailing-underscore source");
+        assert_eq!(source.server().name(), "github_");
+        assert_eq!(tool, "list_issues");
+    }
 }

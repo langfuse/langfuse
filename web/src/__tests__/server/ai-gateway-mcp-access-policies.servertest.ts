@@ -414,7 +414,7 @@ describe("AI Gateway MCP access policies", () => {
       ],
     });
 
-    // Resolve returns tagged virtual payload and maps missing credential setup_url to virtual server path.
+    // Resolve returns tagged virtual payload and maps user setup_url to virtual server Connect tab.
     await createOrgMembership(prisma, {
       orgId,
       userId: admin.id,
@@ -422,11 +422,23 @@ describe("AI Gateway MCP access policies", () => {
     });
     const adminKey = await createGatewayKey(orgId, admin.id);
     const resolveService = new GatewayMcpResolveService(prisma);
+
+    // Source-server excludes in an access policy translate onto the virtual server's tool policies.
+    await adminCaller.aiGateway.mcpAccessPolicies.create({
+      orgId,
+      name: "No Linear deletes",
+      patterns: ["*", "-linear:delete_*"],
+      assignments: [{ scope: "API_KEY", apiKeyId: adminKey.id }],
+    });
+
     const resolved = await resolveService.resolve({
       fastHashedSecretKey: adminKey.fastHashedSecretKey,
       serverName: "support-tools",
       requestBytes: 64,
     });
+    expect(resolved.tool_policies).toEqual([
+      { includes: ["*"], excludes: ["support-tools:linear__delete_*"] },
+    ]);
     expect(resolved.server.type).toBe("virtual");
     if (resolved.server.type === "virtual") {
       expect(resolved.server.instructions).toBe(

@@ -151,6 +151,7 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
         ) : null}
         <div className="flex min-h-64 flex-1 flex-col">
           <ConnectedGatewayMcpServersTable
+            key={table.type}
             organizationId={organizationId}
             canManage={canManageGateway}
             canConnect={showApiKeys}

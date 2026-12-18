@@ -522,6 +522,7 @@ export function GatewayMcpServerDetailPage() {
                 isLoadingSelectableServers={selectableSourcesQuery.isPending}
                 oauthReturnPath={settingsReturnPath}
                 draftStorageKey={`lf:ai-gateway:virtual-mcp-draft:${organizationId}:${server.id}`}
+                restoreDraftFromOAuth={router.query.oauth_status !== undefined}
                 readOnly={!access.canManageGateway}
                 isSubmitting={updateVirtualMutation.isPending}
                 errorMessage={

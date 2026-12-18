@@ -1,5 +1,8 @@
-import { useId, useMemo, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 import { Plus, Trash2 } from "@langfuse/icons";
+import { z } from "zod/v4";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -11,17 +14,17 @@ import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
 import {
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
-  GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH,
   GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { useGatewayMcpOAuthStart } from "@/src/features/ai-gateway/hooks/useGatewayMcpOAuthStart";
-import type {
-  GatewayMcpSelectableSourceRow,
-  GatewayMcpVirtualServerSourceInput,
+import {
+  type GatewayMcpSelectableSourceRow,
+  GatewayMcpServerNameSchema,
+  GatewayMcpVirtualInstructionsSchema,
+  type GatewayMcpVirtualServerSourceInput,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { GatewayMcpVirtualServerSourceCard } from "./components/GatewayMcpVirtualServerSourceCard/GatewayMcpVirtualServerSourceCard";
 import {
@@ -29,6 +32,36 @@ import {
   type ToolPickerDialogState,
 } from "./components/GatewayMcpVirtualServerToolPickerDialog/ConnectedGatewayMcpVirtualServerToolPickerDialog";
 import { getVirtualServerSourceAuthState } from "./fns/getVirtualServerSourceAuthState";
+
+const virtualServerDraftSourceSchema = z.object({
+  serverId: z.string().min(1),
+  serverName: z.string().min(1),
+  tools: z.array(z.string()),
+});
+
+function createVirtualServerFormSchema(mode: "create" | "edit") {
+  return z.object({
+    name:
+      mode === "create" ? GatewayMcpServerNameSchema : z.string().trim().min(1),
+    instructions: GatewayMcpVirtualInstructionsSchema,
+    sources: z
+      .array(virtualServerDraftSourceSchema)
+      .min(1, "Add at least one MCP server.")
+      .max(
+        GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
+        `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`,
+      )
+      .superRefine((sources, ctx) => {
+        const emptySource = sources.find((source) => source.tools.length === 0);
+        if (emptySource) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Select at least one tool from ${emptySource.serverName}.`,
+          });
+        }
+      }),
+  });
+}
 
 export type GatewayMcpVirtualServerFormDraft = {
   name: string;
@@ -56,6 +89,8 @@ export type GatewayMcpVirtualServerFormProps = {
   oauthReturnPath: string;
   /** Session-storage key for preserving unsaved form edits across an OAuth redirect. */
   draftStorageKey?: string;
+  /** Only restore a stored draft when returning from an OAuth redirect so stale drafts never overwrite later visits. */
+  restoreDraftFromOAuth?: boolean;
   readOnly?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -74,6 +109,7 @@ export function GatewayMcpVirtualServerForm({
   isLoadingSelectableServers,
   oauthReturnPath,
   draftStorageKey,
+  restoreDraftFromOAuth = false,
   readOnly = false,
   isSubmitting,
   errorMessage,
@@ -85,17 +121,31 @@ export function GatewayMcpVirtualServerForm({
   const formId = useId();
   const nameInputId = useId();
   const oauth = useGatewayMcpOAuthStart(organizationId);
+  const schema = useMemo(() => createVirtualServerFormSchema(mode), [mode]);
 
-  const [initialDraft] = useState<GatewayMcpVirtualServerFormDraft>(
-    () => readStoredDraft(draftStorageKey) ?? initialValues,
+  const [restoredDraft] = useState<GatewayMcpVirtualServerFormDraft | null>(
+    () => (restoreDraftFromOAuth ? readStoredDraft(draftStorageKey) : null),
   );
-  const [name, setName] = useState(initialDraft.name);
-  const [nameTouched, setNameTouched] = useState(false);
-  const [instructions, setInstructions] = useState(initialDraft.instructions);
-  const [sources, setSources] = useState(initialDraft.sources);
   const [toolCountOverrides, setToolCountOverrides] = useState<
     Record<string, number>
   >({});
+
+  // Consume any stored browser sessionStorage draft once mounted so later
+  // visits to create/edit never load a stale OAuth snapshot.
+  useEffect(() => {
+    clearStoredDraft(draftStorageKey);
+  }, [draftStorageKey]);
+
+  const form = useForm<GatewayMcpVirtualServerFormDraft>({
+    resolver: zodResolver(schema),
+    defaultValues: initialValues,
+    values: restoredDraft ?? undefined,
+    resetOptions: { keepDirtyValues: true },
+    mode: "onChange",
+  });
+
+  const watchedName = form.watch("name");
+  const watchedSources = form.watch("sources");
 
   const selectableById = useMemo(
     () => new Map(selectableServers.map((server) => [server.id, server])),
@@ -103,8 +153,8 @@ export function GatewayMcpVirtualServerForm({
   );
 
   const addedServerIds = useMemo(
-    () => new Set(sources.map((source) => source.serverId)),
-    [sources],
+    () => new Set(watchedSources.map((source) => source.serverId)),
+    [watchedSources],
   );
 
   const availableServers = useMemo(
@@ -113,53 +163,37 @@ export function GatewayMcpVirtualServerForm({
   );
 
   const selectedToolsByServerId = useMemo(
-    () => new Map(sources.map((source) => [source.serverId, source.tools])),
-    [sources],
+    () =>
+      new Map(watchedSources.map((source) => [source.serverId, source.tools])),
+    [watchedSources],
   );
 
-  const trimmedName = name.trim();
-  const nameError =
-    mode === "create" ? getGatewayMcpServerNameError(trimmedName) : null;
-  const instructionsError =
-    instructions.trim().length > GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH
-      ? `Instructions can be at most ${GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH} characters.`
-      : null;
-
-  const isDirty = useMemo(
-    () => !areDraftsEqual({ name, instructions, sources }, initialValues),
-    [name, instructions, sources, initialValues],
-  );
-
+  const isDirty = form.formState.isDirty || restoredDraft !== null;
+  const trimmedName = watchedName.trim();
   const endpointUrl = buildGatewayMcpEndpointUrl(
     gatewayBaseUrl,
     trimmedName || "<name>",
   );
 
-  const submitDisabledReason = getSubmitDisabledReason({
-    mode,
-    isDirty,
-    sources,
-    nameError,
-    instructionsError,
-  });
+  const parsedValidation = schema.safeParse(form.getValues());
+  const firstValidationError = parsedValidation.success
+    ? null
+    : (parsedValidation.error.issues[0]?.message ??
+      "Complete required fields.");
+  const submitDisabledReason =
+    mode === "edit" && !isDirty ? "No unsaved changes." : firstValidationError;
 
   const canAddMoreServers =
     !readOnly &&
-    sources.length < GATEWAY_MCP_VIRTUAL_MAX_SOURCES &&
+    watchedSources.length < GATEWAY_MCP_VIRTUAL_MAX_SOURCES &&
     (isLoadingSelectableServers || availableServers.length > 0);
 
   const addServerDisabledReason = getAddServerDisabledReason({
     isLoadingSelectableServers,
     selectableCount: selectableServers.length,
     availableCount: availableServers.length,
-    sourceCount: sources.length,
+    sourceCount: watchedSources.length,
   });
-
-  const currentDraft: GatewayMcpVirtualServerFormDraft = {
-    name,
-    instructions,
-    sources,
-  };
 
   const oauthError =
     Object.values(oauth.errorByServerId).find(
@@ -168,32 +202,36 @@ export function GatewayMcpVirtualServerForm({
   const combinedErrorMessage = errorMessage ?? oauthError;
 
   const handleSaveDraftForOAuth = () => {
-    writeStoredDraft(draftStorageKey, currentDraft);
+    writeStoredDraft(draftStorageKey, form.getValues());
   };
 
   const handleAddServer = (server: GatewayMcpSelectableSourceRow) => {
-    setSources((current) => {
-      if (current.some((entry) => entry.serverId === server.id)) {
-        return current;
-      }
-      return [
-        ...current,
-        { serverId: server.id, serverName: server.name, tools: [] },
-      ];
-    });
+    const current = form.getValues("sources");
+    if (current.some((entry) => entry.serverId === server.id)) return;
+    form.setValue(
+      "sources",
+      [...current, { serverId: server.id, serverName: server.name, tools: [] }],
+      { shouldDirty: true, shouldValidate: true },
+    );
   };
 
   const handleRemoveServer = (serverId: string) => {
-    setSources((current) =>
+    const current = form.getValues("sources");
+    form.setValue(
+      "sources",
       current.filter((entry) => entry.serverId !== serverId),
+      { shouldDirty: true, shouldValidate: true },
     );
   };
 
   const handleSetToolsForServer = (serverId: string, tools: string[]) => {
-    setSources((current) =>
+    const current = form.getValues("sources");
+    form.setValue(
+      "sources",
       current.map((entry) =>
         entry.serverId === serverId ? { ...entry, tools } : entry,
       ),
+      { shouldDirty: true, shouldValidate: true },
     );
   };
 
@@ -205,27 +243,23 @@ export function GatewayMcpVirtualServerForm({
 
   const handleDiscard = () => {
     clearStoredDraft(draftStorageKey);
-    setName(initialValues.name);
-    setInstructions(initialValues.instructions);
-    setSources(initialValues.sources);
-    setNameTouched(false);
+    form.reset(initialValues);
   };
 
-  const handleFormSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setNameTouched(true);
-    if (submitDisabledReason || isSubmitting) return;
+  const handleValidSubmit = (values: GatewayMcpVirtualServerFormDraft) => {
     clearStoredDraft(draftStorageKey);
-    const trimmedInstructions = instructions.trim();
+    const trimmedInstructions = values.instructions.trim();
     onSubmit({
-      name: trimmedName,
+      name: values.name.trim(),
       instructions: trimmedInstructions.length > 0 ? trimmedInstructions : null,
-      sources: sources.map((source) => ({
+      sources: values.sources.map((source) => ({
         serverId: source.serverId,
         tools: source.tools,
       })),
     });
   };
+
+  const handleSubmit = form.handleSubmit(handleValidSubmit);
 
   return (
     <DialogController<ToolPickerDialogState>
@@ -249,7 +283,7 @@ export function GatewayMcpVirtualServerForm({
       {({ openDialog }) => (
         <form
           id={formId}
-          onSubmit={handleFormSubmit}
+          onSubmit={handleSubmit}
           className="flex min-h-0 flex-1 flex-col"
         >
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
@@ -276,13 +310,13 @@ export function GatewayMcpVirtualServerForm({
                 isCollapsible={false}
               >
                 <div className="flex flex-col gap-3 pt-1">
-                  {sources.length === 0 ? (
+                  {watchedSources.length === 0 ? (
                     <div className="text-muted-foreground rounded-lg border border-dashed px-4 py-8 text-center text-sm">
                       No servers yet. Add one to pick its tools.
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2.5">
-                      {sources.map((source) => {
+                      {watchedSources.map((source) => {
                         const liveServer = selectableById.get(source.serverId);
                         const authState = liveServer
                           ? getVirtualServerSourceAuthState(liveServer)
@@ -386,55 +420,71 @@ export function GatewayMcpVirtualServerForm({
                     >
                       Name
                     </label>
-                    <div className="flex flex-col gap-1.5">
-                      <div className="max-w-sm">
-                        <Input
-                          id={nameInputId}
-                          value={name}
-                          placeholder="e.g. support-tools"
-                          maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
-                          disabled={readOnly || mode === "edit"}
-                          error={Boolean(nameTouched && nameError)}
-                          noCapture
-                          onChange={(event) => setName(event.target.value)}
-                          onBlur={() => setNameTouched(true)}
-                        />
-                      </div>
-                      {nameTouched && nameError ? (
-                        <FormError message={nameError} />
-                      ) : null}
-                      <p className="text-muted-foreground text-xs">
-                        Endpoint{" "}
-                        <code className="ph-no-capture font-mono">
-                          {endpointUrl}
-                        </code>
-                      </p>
-                    </div>
+                    <Controller
+                      control={form.control}
+                      name="name"
+                      render={({ field, fieldState }) => (
+                        <div className="flex flex-col gap-1.5">
+                          <div className="max-w-sm">
+                            <Input
+                              id={nameInputId}
+                              value={field.value}
+                              placeholder="e.g. support-tools"
+                              maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
+                              disabled={readOnly || mode === "edit"}
+                              error={Boolean(
+                                fieldState.isTouched && fieldState.error,
+                              )}
+                              noCapture
+                              onChange={(event) =>
+                                field.onChange(event.target.value)
+                              }
+                              onBlur={field.onBlur}
+                            />
+                          </div>
+                          {fieldState.isTouched && fieldState.error?.message ? (
+                            <FormError message={fieldState.error.message} />
+                          ) : null}
+                          <p className="text-muted-foreground text-xs">
+                            Endpoint{" "}
+                            <code className="ph-no-capture font-mono">
+                              {endpointUrl}
+                            </code>
+                          </p>
+                        </div>
+                      )}
+                    />
                   </div>
 
                   <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[160px_1fr] sm:gap-4">
                     <span className="text-foreground pt-1.5 text-sm font-bold">
                       Instructions
                     </span>
-                    <div className="flex flex-col gap-1.5">
-                      <Textarea
-                        aria-label="Instructions"
-                        value={instructions}
-                        placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
-                        disabled={readOnly}
-                        onChange={(event) =>
-                          setInstructions(event.target.value)
-                        }
-                      />
-                      {instructionsError ? (
-                        <FormError message={instructionsError} />
-                      ) : null}
-                      <p className="text-muted-foreground text-xs">
-                        Sent to clients as the server&apos;s{" "}
-                        <code className="font-mono">instructions</code> when
-                        they connect.
-                      </p>
-                    </div>
+                    <Controller
+                      control={form.control}
+                      name="instructions"
+                      render={({ field, fieldState }) => (
+                        <div className="flex flex-col gap-1.5">
+                          <Textarea
+                            aria-label="Instructions"
+                            value={field.value}
+                            placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
+                            disabled={readOnly}
+                            onChange={(event) =>
+                              field.onChange(event.target.value)
+                            }
+                          />
+                          {fieldState.error?.message ? (
+                            <FormError message={fieldState.error.message} />
+                          ) : null}
+                          <p className="text-muted-foreground text-xs">
+                            Sent to clients as the server&apos;s{" "}
+                            <code className="font-mono">instructions</code> when
+                            they connect.
+                          </p>
+                        </div>
+                      )}
+                    />
                   </div>
                 </div>
               </Stepper>
@@ -548,34 +598,6 @@ function clearStoredDraft(storageKey?: string): void {
   }
 }
 
-function getSubmitDisabledReason({
-  mode,
-  isDirty,
-  sources,
-  nameError,
-  instructionsError,
-}: {
-  mode: "create" | "edit";
-  isDirty: boolean;
-  sources: GatewayMcpVirtualServerFormDraft["sources"];
-  nameError: string | null;
-  instructionsError: string | null;
-}): string | null {
-  if (mode === "edit" && !isDirty) {
-    return "No unsaved changes.";
-  }
-  if (sources.length === 0) {
-    return "Add at least one MCP server.";
-  }
-  const emptySource = sources.find((source) => source.tools.length === 0);
-  if (emptySource) {
-    return `Select at least one tool from ${emptySource.serverName}.`;
-  }
-  if (nameError) return nameError;
-  if (instructionsError) return instructionsError;
-  return null;
-}
-
 function getAddServerDisabledReason({
   isLoadingSelectableServers,
   selectableCount,
@@ -597,21 +619,4 @@ function getAddServerDisabledReason({
     return "All configured MCP servers have already been added.";
   }
   return "Loading servers…";
-}
-
-function areDraftsEqual(
-  left: GatewayMcpVirtualServerFormDraft,
-  right: GatewayMcpVirtualServerFormDraft,
-): boolean {
-  if (left.name !== right.name) return false;
-  if (left.instructions !== right.instructions) return false;
-  if (left.sources.length !== right.sources.length) return false;
-  return left.sources.every((source, index) => {
-    const other = right.sources[index];
-    if (!other || source.serverId !== other.serverId) return false;
-    if (source.tools.length !== other.tools.length) return false;
-    return source.tools.every(
-      (tool, toolIndex) => tool === other.tools[toolIndex],
-    );
-  });
 }
