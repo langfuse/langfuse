@@ -1,4 +1,10 @@
-import { isValidElement, useEffect, useState, type ReactElement } from "react";
+import {
+  isValidElement,
+  useEffect,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Trash, Plus, type IconComponent } from "@langfuse/icons";
 import {
   type TableAction,
@@ -22,6 +28,8 @@ type TableActionMenuProps = {
   tableName: BatchExportTableName;
   onClearSelection: () => void;
   onCustomAction?: (actionType: CustomDialogTableAction["id"]) => void;
+  /** Receives the bar, or null when nothing is selected. Dialogs stay mounted here. */
+  children: (selectionBar: ReactNode) => ReactNode;
 } & (
   | { selectionScope: "page"; selectedCount: number }
   | { selectionScope: "crossPage"; selection: CrossPageSelection }
@@ -49,8 +57,14 @@ function barSelection(
 }
 
 export function TableActionMenu(props: TableActionMenuProps) {
-  const { projectId, actions, tableName, onClearSelection, onCustomAction } =
-    props;
+  const {
+    projectId,
+    actions,
+    tableName,
+    onClearSelection,
+    onCustomAction,
+    children,
+  } = props;
   const [selectedActionId, setSelectedActionId] = useState<
     TableAction["id"] | null
   >(null);
@@ -100,15 +114,17 @@ export function TableActionMenu(props: TableActionMenuProps) {
     onClick: () => handleActionSelect(action),
   }));
 
+  const bar = resolved ? (
+    <SelectionBar
+      {...resolved}
+      actions={barActions}
+      onClear={onClearSelection}
+    />
+  ) : null;
+
   return (
     <>
-      {resolved ? (
-        <SelectionBar
-          {...resolved}
-          actions={barActions}
-          onClear={onClearSelection}
-        />
-      ) : null}
+      {children(bar)}
       {selectedAction && (
         <TableActionDialog
           isOpen={isDialogOpen}

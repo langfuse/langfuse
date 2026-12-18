@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Ban, ListTree, Pencil, RotateCcw, Users } from "@langfuse/icons";
 
 import {
@@ -73,6 +74,7 @@ type GatewayBudgetsTableProps = Pick<TableProps<GatewayBudgetRow>, "data"> & {
   getGroupHref?: (groupId: string) => string;
   /** Right of the search and filter, e.g. the default budget. */
   toolbarActions?: TableCardProps<GatewayBudgetRow>["toolbarActions"];
+  selectionBar?: ReactNode;
 };
 
 const statusOptions: { value: GatewayBudgetStatus; label: string }[] = [
@@ -339,6 +341,7 @@ export function GatewayBudgetsTable({
   ingestionProjectId,
   getGroupHref,
   toolbarActions,
+  selectionBar,
 }: GatewayBudgetsTableProps) {
   const copy = copyByTab[tab];
   const isFiltered =
@@ -460,6 +463,7 @@ export function GatewayBudgetsTable({
 
   return (
     <TableCard
+      selectionBar={selectionBar}
       tableName={GATEWAY_SPEND_TABS[tab].tableName}
       height="fill"
       columns={[selectColumn, ...columnsByTab[tab]]}

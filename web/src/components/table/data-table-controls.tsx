@@ -82,8 +82,6 @@ import { type FilterState } from "@langfuse/shared";
 
 import { ControlsContext } from "./ControlsContext";
 
-import { SelectionBarSlotProvider } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
-
 export function DataTableControlsProvider({
   children,
   tableName,
@@ -119,7 +117,7 @@ export function DataTableControlsProvider({
         className="group/controls contents"
         data-expanded={open}
       >
-        <SelectionBarSlotProvider>{children}</SelectionBarSlotProvider>
+        {children}
       </div>
     </ControlsContext.Provider>
   );

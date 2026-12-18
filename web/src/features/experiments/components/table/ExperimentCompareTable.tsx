@@ -57,6 +57,7 @@ type ExperimentCompareTableProps = {
   peekView?: DataTablePeekViewProps;
   noResultsMessage?: ReactNode;
   highlightAllRows?: boolean;
+  selectionBar?: ReactNode;
 };
 
 export const ExperimentCompareTable = ({
@@ -81,10 +82,12 @@ export const ExperimentCompareTable = ({
   peekView,
   noResultsMessage,
   highlightAllRows,
+  selectionBar,
 }: ExperimentCompareTableProps) => {
   return (
     <DataTable
       key={`experiment-items-table-${dataUpdatedAt}`}
+      selectionBar={selectionBar}
       tableName="experiment-items"
       columns={columns}
       peekView={peekView}

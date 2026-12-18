@@ -616,96 +616,100 @@ function RulesTableContent({
             queryFilter={queryFilter}
           />
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <DataTable
-              tableName="evaluation-rules-v2"
-              columns={columns}
-              data={
-                rules.isPending || isViewLoading
-                  ? { isLoading: true, isError: false }
-                  : rules.isError
-                    ? {
-                        isLoading: false,
-                        isError: true,
-                        error: rules.error.message,
-                      }
-                    : {
-                        isLoading: false,
-                        isError: false,
-                        data: rules.data.rules,
-                      }
-              }
+            <RulesOverviewSelectionBar
+              projectId={projectId}
+              hasWriteAccess={hasWriteAccess}
+              searchQuery={searchQuery ?? undefined}
+              totalCount={rules.data?.totalItems ?? null}
+              pageRowIds={rules.data?.rules.map(({ id }) => id) ?? []}
+              pageSize={pagination.limit}
+              pageIndex={pagination.page - 1}
               selectionStore={selectionStore}
-              columnVisibility={columnVisibility}
-              onColumnVisibilityChange={handleColumnVisibilityChange}
-              columnOrder={columnOrder}
-              onColumnOrderChange={handleColumnOrderChange}
-              rowHeight={rowHeight}
-              customRowHeightPx={rowHeights.activeHeightPx}
-              onCustomRowHeightChange={rowHeights.setCustomPx}
-              onSelectRowHeight={setRowHeight}
-              orderBy={orderBy}
-              setOrderBy={handleOrderByChange}
-              pagination={{
-                totalCount: rules.data?.totalItems ?? null,
-                state: {
-                  pageIndex: pagination.page - 1,
-                  pageSize: pagination.limit,
-                },
-                onChange: (updater) => {
-                  const next =
-                    typeof updater === "function"
-                      ? updater({
-                          pageIndex: pagination.page - 1,
-                          pageSize: pagination.limit,
-                        })
-                      : updater;
-                  setPagination({
-                    page: next.pageIndex + 1,
-                    limit: next.pageSize,
-                  });
-                },
-              }}
-              noResultsMessage="No evaluation rules found."
-              onRowClick={(rule) => {
-                const navigationAction = getRuleNavigationAction(rule);
-                if (navigationAction === "remap") {
-                  router.push(
-                    getRuleNavigationUrl({
-                      projectId,
-                      ruleId: rule.id,
-                      targetObject: rule.targetObject,
-                      enabled: rule.enabled,
-                    }),
-                  );
-                  return;
-                }
+              filterState={filterState}
+            >
+              {(selectionBar) => (
+                <DataTable
+                  selectionBar={selectionBar}
+                  tableName="evaluation-rules-v2"
+                  columns={columns}
+                  data={
+                    rules.isPending || isViewLoading
+                      ? { isLoading: true, isError: false }
+                      : rules.isError
+                        ? {
+                            isLoading: false,
+                            isError: true,
+                            error: rules.error.message,
+                          }
+                        : {
+                            isLoading: false,
+                            isError: false,
+                            data: rules.data.rules,
+                          }
+                  }
+                  selectionStore={selectionStore}
+                  columnVisibility={columnVisibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
+                  columnOrder={columnOrder}
+                  onColumnOrderChange={handleColumnOrderChange}
+                  rowHeight={rowHeight}
+                  customRowHeightPx={rowHeights.activeHeightPx}
+                  onCustomRowHeightChange={rowHeights.setCustomPx}
+                  onSelectRowHeight={setRowHeight}
+                  orderBy={orderBy}
+                  setOrderBy={handleOrderByChange}
+                  pagination={{
+                    totalCount: rules.data?.totalItems ?? null,
+                    state: {
+                      pageIndex: pagination.page - 1,
+                      pageSize: pagination.limit,
+                    },
+                    onChange: (updater) => {
+                      const next =
+                        typeof updater === "function"
+                          ? updater({
+                              pageIndex: pagination.page - 1,
+                              pageSize: pagination.limit,
+                            })
+                          : updater;
+                      setPagination({
+                        page: next.pageIndex + 1,
+                        limit: next.pageSize,
+                      });
+                    },
+                  }}
+                  noResultsMessage="No evaluation rules found."
+                  onRowClick={(rule) => {
+                    const navigationAction = getRuleNavigationAction(rule);
+                    if (navigationAction === "remap") {
+                      router.push(
+                        getRuleNavigationUrl({
+                          projectId,
+                          ruleId: rule.id,
+                          targetObject: rule.targetObject,
+                          enabled: rule.enabled,
+                        }),
+                      );
+                      return;
+                    }
 
-                if (navigationAction === "peek") {
-                  setEditRuleId(null);
-                  legacyPeekNavigation.openPeek(rule.id, rule);
-                  return;
-                }
+                    if (navigationAction === "peek") {
+                      setEditRuleId(null);
+                      legacyPeekNavigation.openPeek(rule.id, rule);
+                      return;
+                    }
 
-                setEditRuleId(rule.id);
-              }}
-            />
+                    setEditRuleId(rule.id);
+                  }}
+                />
+              )}
+            </RulesOverviewSelectionBar>
           </div>
         </SearchableTableFilterLayout>
         <TablePeekViewEvaluatorConfigDetail
           {...legacyPeekConfig}
           projectId={projectId}
           readOnly
-        />
-        <RulesOverviewSelectionBar
-          projectId={projectId}
-          hasWriteAccess={hasWriteAccess}
-          searchQuery={searchQuery ?? undefined}
-          totalCount={rules.data?.totalItems ?? null}
-          pageRowIds={rules.data?.rules.map(({ id }) => id) ?? []}
-          pageSize={pagination.limit}
-          pageIndex={pagination.page - 1}
-          selectionStore={selectionStore}
-          filterState={filterState}
         />
         {editRuleId ? (
           <EditRuleDialog

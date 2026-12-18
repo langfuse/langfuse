@@ -82,6 +82,7 @@ export function SelectionBar({
 
   return (
     <div
+      data-selection-bar={isHidden ? undefined : ""}
       className={`bg-muted flex h-9 items-center border-b px-2${isHidden ? " hidden" : ""}`}
     >
       <span className="text-muted-foreground text-xs leading-none font-normal whitespace-nowrap">

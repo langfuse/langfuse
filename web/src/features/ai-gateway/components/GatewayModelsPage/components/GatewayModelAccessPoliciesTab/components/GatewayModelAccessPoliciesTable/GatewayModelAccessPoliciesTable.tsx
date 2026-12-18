@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
@@ -13,6 +14,7 @@ export type GatewayModelAccessPoliciesTableProps = {
   pagination: PaginationBarProps;
   onEditPolicy: (policy: GatewayModelAccessPolicyRow) => void;
   onDeletePolicy: (policy: GatewayModelAccessPolicyRow) => void;
+  selectionBar?: ReactNode;
 };
 
 type PolicyModelBadge = {

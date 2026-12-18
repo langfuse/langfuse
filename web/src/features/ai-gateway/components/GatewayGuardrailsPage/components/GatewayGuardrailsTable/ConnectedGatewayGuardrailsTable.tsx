@@ -1,5 +1,4 @@
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { SelectionBarSlotProvider } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 import { GatewayConnectedTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayConnectedTargetsSelectionBar/GatewayConnectedTargetsSelectionBar";
 import { GatewayGuardrailDialogController } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/GatewayGuardrailDialogController";
 import { GatewayGuardrailsTable } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/components/GatewayGuardrailsTable/GatewayGuardrailsTable";
@@ -88,28 +87,26 @@ export function ConnectedGatewayGuardrailsTable({
             };
 
             return (
-              <SelectionBarSlotProvider>
-                <>
-                  <GatewayGuardrailsTable
-                    canManage={canManageGateway}
-                    ingestionProjectId={ingestionProjectId}
-                    tracesTarget={isV3Legacy ? "observations" : "traces"}
-                    data={toAsyncTableData(
-                      guardrails,
-                      rows,
-                      "Guardrails could not be loaded.",
-                    )}
-                    selectColumn={selectColumn}
-                    onEditGuardrail={handleEditGuardrail}
-                    onDeleteGuardrail={handleDeleteGuardrail}
-                    search={table.search}
-                    pagination={{
-                      mode: "offset",
-                      totalCount,
-                      ...table.pagination,
-                    }}
-                  />
-                  {canManageGateway ? (
+              <GatewayGuardrailsTable
+                canManage={canManageGateway}
+                ingestionProjectId={ingestionProjectId}
+                tracesTarget={isV3Legacy ? "observations" : "traces"}
+                data={toAsyncTableData(
+                  guardrails,
+                  rows,
+                  "Guardrails could not be loaded.",
+                )}
+                selectColumn={selectColumn}
+                onEditGuardrail={handleEditGuardrail}
+                onDeleteGuardrail={handleDeleteGuardrail}
+                search={table.search}
+                pagination={{
+                  mode: "offset",
+                  totalCount,
+                  ...table.pagination,
+                }}
+                selectionBar={
+                  canManageGateway ? (
                     <GatewayConnectedTargetsSelectionBar
                       rows={rows}
                       totalCount={totalCount}
@@ -141,9 +138,9 @@ export function ConnectedGatewayGuardrailsTable({
                         })
                       }
                     />
-                  ) : null}
-                </>
-              </SelectionBarSlotProvider>
+                  ) : null
+                }
+              />
             );
           }}
         </ConfirmationDialogController>

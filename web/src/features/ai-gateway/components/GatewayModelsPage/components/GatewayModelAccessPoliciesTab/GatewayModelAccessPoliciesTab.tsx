@@ -83,8 +83,9 @@ export function GatewayModelAccessPoliciesTab({
             })
           }
         >
-          {({ selectColumn, onDeleteRow }) => (
+          {({ selectColumn, onDeleteRow, selectionBar }) => (
             <GatewayModelAccessPoliciesTable
+              selectionBar={selectionBar}
               data={toAsyncTableData(policies, rows)}
               selectColumn={selectColumn}
               search={table.search}

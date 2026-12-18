@@ -66,8 +66,9 @@ export function GatewayRateLimitsTab({
             })
           }
         >
-          {({ selectColumn, onDeleteRow }) => (
+          {({ selectColumn, onDeleteRow, selectionBar }) => (
             <GatewayRateLimitsTable
+              selectionBar={selectionBar}
               data={toAsyncTableData(rateLimits, rows)}
               selectColumn={selectColumn}
               search={table.search}

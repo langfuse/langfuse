@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pause, Play, Trash2 } from "@langfuse/icons";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
@@ -16,6 +17,7 @@ export function RulesOverviewSelectionBarView({
   onEnable,
   onDisable,
   onConfirmDelete,
+  children,
 }: {
   selectedCount: number;
   selection: CrossPageSelection;
@@ -26,25 +28,26 @@ export function RulesOverviewSelectionBarView({
   onEnable: () => void;
   onDisable: () => void;
   onConfirmDelete: () => Promise<unknown>;
+  children: (selectionBar: ReactNode) => ReactNode;
 }) {
   const resolved = resolveSelectionBarState(selection);
 
   return (
-    <span className="contents">
-      {resolved ? (
-        <ConfirmationDialogController<number>
-          title="Delete evaluation rules?"
-          text={(count) =>
-            `This permanently deletes ${count} rule${count === 1 ? "" : "s"} and its evaluator assignments.`
-          }
-          confirmLabel="Delete"
-          variant="destructive"
-          loading={deletePending}
-          onConfirm={async () => {
-            await onConfirmDelete();
-          }}
-        >
-          {({ openDialog }) => (
+    <ConfirmationDialogController<number>
+      title="Delete evaluation rules?"
+      text={(count) =>
+        `This permanently deletes ${count} rule${count === 1 ? "" : "s"} and its evaluator assignments.`
+      }
+      confirmLabel="Delete"
+      variant="destructive"
+      loading={deletePending}
+      onConfirm={async () => {
+        await onConfirmDelete();
+      }}
+    >
+      {({ openDialog }) =>
+        children(
+          resolved ? (
             <SelectionBar
               {...resolved}
               onClear={onClear}
@@ -76,9 +79,9 @@ export function RulesOverviewSelectionBarView({
                 },
               ]}
             />
-          )}
-        </ConfirmationDialogController>
-      ) : null}
-    </span>
+          ) : null,
+        )
+      }
+    </ConfirmationDialogController>
   );
 }

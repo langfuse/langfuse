@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useStore } from "zustand";
 import { RulesOverviewSelectionBarView } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewSelectionBarView";
 import type { RulesTableStore } from "@/src/features/evals/v2/types/rules";
@@ -17,6 +18,7 @@ export function RulesOverviewSelectionBar({
   pageIndex,
   selectionStore,
   filterState,
+  children,
 }: {
   projectId: string;
   hasWriteAccess: boolean;
@@ -27,6 +29,7 @@ export function RulesOverviewSelectionBar({
   pageIndex: number;
   selectionStore: RulesTableStore;
   filterState: FilterState;
+  children: (selectionBar: ReactNode) => ReactNode;
 }) {
   const capture = useEvalCapture();
   const utils = api.useUtils();
@@ -95,6 +98,8 @@ export function RulesOverviewSelectionBar({
       onEnable={() => setEnabled.mutate({ ...selection, enabled: true })}
       onDisable={() => setEnabled.mutate({ ...selection, enabled: false })}
       onConfirmDelete={() => deleteMany.mutateAsync(selection)}
-    />
+    >
+      {children}
+    </RulesOverviewSelectionBarView>
   );
 }

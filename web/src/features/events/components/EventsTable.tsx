@@ -2570,66 +2570,7 @@ export default function ObservationsEventsTable({
                       onResumeReset={queuedEvaluation.onResumeReset}
                     />
                   ) : null,
-                  !chartActive &&
-                  !effectiveAgentScope &&
-                  (selectedObservationIds.length > 0 || selectAll) ? (
-                    <ConnectedAddTracesToAnnotationQueueDialogController
-                      key="observations-multi-select-actions"
-                      projectId={projectId}
-                      actionId={ActionId.ObservationAddToAnnotationQueue}
-                      tableName={BatchExportTableName.Events}
-                      alternateTableName={BatchExportTableName.Observations}
-                      objectLabel="observations"
-                      description={`Add ${itemCountDisplay} selected observations to an annotation queue.`}
-                      onAddToQueue={handleAddToAnnotationQueue}
-                      onSuccess={() => {
-                        setSelectedRows({});
-                        setSelectAll(false);
-                      }}
-                    >
-                      {({ openDialog }) => (
-                        <TableActionMenu
-                          projectId={projectId}
-                          actions={tableActions}
-                          tableName={BatchExportTableName.Observations}
-                          selectionScope="crossPage"
-                          selection={{
-                            selectAll,
-                            onSelectAll: () => setSelectAll(true),
-                            selectedCount: selectedObservationIds.length,
-                            pageSelectedCount: selectedObservationIds.length,
-                            pageSize: paginationState.limit,
-                            pageIndex: paginationState.page - 1,
-                            totalCount,
-                            hasNextPage: hasMore,
-                            isApproximate: false,
-                          }}
-                          onClearSelection={() => {
-                            setSelectedRows({});
-                            setSelectAll(false);
-                          }}
-                          onCustomAction={(actionType) => {
-                            if (
-                              actionType ===
-                              ActionId.ObservationAddToAnnotationQueue
-                            ) {
-                              openDialog();
-                            }
-                            if (
-                              actionType === ActionId.ObservationBatchEvaluation
-                            ) {
-                              setShowRunEvaluationDialog(true);
-                            }
-                            if (
-                              actionType === ActionId.ObservationAddToDataset
-                            ) {
-                              setShowAddToDatasetDialog(true);
-                            }
-                          }}
-                        />
-                      )}
-                    </ConnectedAddTracesToAnnotationQueueDialogController>
-                  ) : null,
+                  null,
                 ]}
                 // No row selection in chart mode — the table is hidden, so a stale
                 // selection must not keep the batch menu (incl. Delete) operable.
@@ -2725,130 +2666,194 @@ export default function ObservationsEventsTable({
               // No remount key: keying this on the fetch timestamp threw the
               // table (and its scroll position) away on every refresh. The body
               // re-renders on the new row array by itself.
-              <DataTable
-                tableName="observations"
-                // The strip above carries the section line.
-                topRule={showPulseStrip ? "hairline" : undefined}
-                columns={columns}
-                peekView={peekConfig}
-                isFetching={isFetching}
-                noResultsMessage={noResultsMessage}
-                errorMessage={errorMessage}
-                errorDescription={(() => {
-                  if (errorHttpStatus === 422) {
-                    return (
-                      observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE
-                    );
-                  }
-                  if (
-                    errorHttpStatus &&
-                    errorHttpStatus >= 400 &&
-                    errorHttpStatus < 500
-                  ) {
-                    return observationsError?.message || undefined;
-                  }
-                  return undefined;
-                })()}
-                onRetry={refetchObservations}
-                data={(() => {
-                  if (observations.status === "loading" || isViewLoading) {
-                    return { isLoading: true, isError: false };
-                  }
-                  if (observations.status === "error") {
-                    return { isLoading: false, isError: true };
-                  }
-                  return {
-                    isLoading: false,
-                    isError: false,
-                    data: visibleRows,
-                  };
-                })()}
-                pagination={
-                  limitRows
-                    ? undefined
-                    : {
-                        totalCount,
-                        hasNextPage: hasMore,
-                        hideTotalCount: !effectiveAgentScope,
-                        canJumpPages: false,
-                        // Approx observation count ("Total ≈ X"), rides the filter-options scan (async).
-                        approxTotalCount,
-                        isApproxTotalCountLoading,
-                        approxTotalCountIsPartialScope:
-                          approxTotalCountIsPartial,
-                        onChange: (updater) => {
-                          const newState =
-                            typeof updater === "function"
-                              ? updater({
+              <ConnectedAddTracesToAnnotationQueueDialogController
+                projectId={projectId}
+                actionId={ActionId.ObservationAddToAnnotationQueue}
+                tableName={BatchExportTableName.Events}
+                alternateTableName={BatchExportTableName.Observations}
+                objectLabel="observations"
+                description={`Add ${itemCountDisplay} selected observations to an annotation queue.`}
+                onAddToQueue={handleAddToAnnotationQueue}
+                onSuccess={() => {
+                  setSelectedRows({});
+                  setSelectAll(false);
+                }}
+              >
+                {({ openDialog }) => (
+                  <TableActionMenu
+                    projectId={projectId}
+                    actions={tableActions}
+                    tableName={BatchExportTableName.Observations}
+                    selectionScope="crossPage"
+                    selection={{
+                      selectAll,
+                      onSelectAll: () => setSelectAll(true),
+                      selectedCount: selectedObservationIds.length,
+                      pageSelectedCount: selectedObservationIds.length,
+                      pageSize: paginationState.limit,
+                      pageIndex: paginationState.page - 1,
+                      totalCount,
+                      hasNextPage: hasMore,
+                      isApproximate: false,
+                    }}
+                    onClearSelection={() => {
+                      setSelectedRows({});
+                      setSelectAll(false);
+                    }}
+                    onCustomAction={(actionType) => {
+                      if (
+                        actionType === ActionId.ObservationAddToAnnotationQueue
+                      ) {
+                        openDialog();
+                      }
+                      if (actionType === ActionId.ObservationBatchEvaluation) {
+                        setShowRunEvaluationDialog(true);
+                      }
+                      if (actionType === ActionId.ObservationAddToDataset) {
+                        setShowAddToDatasetDialog(true);
+                      }
+                    }}
+                  >
+                    {(selectionBar) => (
+                      <DataTable
+                        selectionBar={
+                          chartActive || effectiveAgentScope
+                            ? null
+                            : selectionBar
+                        }
+                        tableName="observations"
+                        // The strip above carries the section line.
+                        topRule={showPulseStrip ? "hairline" : undefined}
+                        columns={columns}
+                        peekView={peekConfig}
+                        isFetching={isFetching}
+                        noResultsMessage={noResultsMessage}
+                        errorMessage={errorMessage}
+                        errorDescription={(() => {
+                          if (errorHttpStatus === 422) {
+                            return (
+                              observationsError?.message ||
+                              RESOURCE_LIMIT_ERROR_MESSAGE
+                            );
+                          }
+                          if (
+                            errorHttpStatus &&
+                            errorHttpStatus >= 400 &&
+                            errorHttpStatus < 500
+                          ) {
+                            return observationsError?.message || undefined;
+                          }
+                          return undefined;
+                        })()}
+                        onRetry={refetchObservations}
+                        data={(() => {
+                          if (
+                            observations.status === "loading" ||
+                            isViewLoading
+                          ) {
+                            return { isLoading: true, isError: false };
+                          }
+                          if (observations.status === "error") {
+                            return { isLoading: false, isError: true };
+                          }
+                          return {
+                            isLoading: false,
+                            isError: false,
+                            data: visibleRows,
+                          };
+                        })()}
+                        pagination={
+                          limitRows
+                            ? undefined
+                            : {
+                                totalCount,
+                                hasNextPage: hasMore,
+                                hideTotalCount: !effectiveAgentScope,
+                                canJumpPages: false,
+                                // Approx observation count ("Total ≈ X"), rides the filter-options scan (async).
+                                approxTotalCount,
+                                isApproxTotalCountLoading,
+                                approxTotalCountIsPartialScope:
+                                  approxTotalCountIsPartial,
+                                onChange: (updater) => {
+                                  const newState =
+                                    typeof updater === "function"
+                                      ? updater({
+                                          pageIndex: paginationState.page - 1,
+                                          pageSize: paginationState.limit,
+                                        })
+                                      : updater;
+                                  // Leaving page 1 freezes both bounds at the newest
+                                  // row still on screen. Later pages pass their own
+                                  // top row; the hook keeps the page-1 snapshot.
+                                  pinOnLeavingFirstPage(
+                                    newState.pageIndex,
+                                    rows[0]?.startTime ?? undefined,
+                                  );
+                                  setPaginationState({
+                                    page: newState.pageIndex + 1,
+                                    limit: newState.pageSize,
+                                  });
+                                },
+                                state: {
                                   pageIndex: paginationState.page - 1,
                                   pageSize: paginationState.limit,
-                                })
-                              : updater;
-                          // Leaving page 1 freezes both bounds at the newest
-                          // row still on screen. Later pages pass their own
-                          // top row; the hook keeps the page-1 snapshot.
-                          pinOnLeavingFirstPage(
-                            newState.pageIndex,
-                            rows[0]?.startTime ?? undefined,
-                          );
-                          setPaginationState({
-                            page: newState.pageIndex + 1,
-                            limit: newState.pageSize,
-                          });
-                        },
-                        state: {
-                          pageIndex: paginationState.page - 1,
-                          pageSize: paginationState.limit,
-                        },
-                        options: TRACING_PAGE_SIZE_OPTIONS,
-                      }
-                }
-                rowSelection={selectedRows}
-                highlightAllRows={selectAll}
-                setRowSelection={setSelectedRows}
-                setOrderBy={handleOrderByChange}
-                orderBy={orderByState}
-                columnOrder={columnOrder}
-                onColumnOrderChange={handleColumnOrderChange}
-                columnVisibility={columnVisibility}
-                onColumnVisibilityChange={handleColumnVisibilityChange}
-                rowHeight={rowHeight}
-                customRowHeightPx={rowHeights.activeHeightPx}
-                onCustomRowHeightChange={
-                  showToolbar ? rowHeights.setCustomPx : undefined
-                }
-                onSelectRowHeight={showToolbar ? setRowHeight : undefined}
-                onRowClick={(row, event) => {
-                  // Handle Command/Ctrl+click to open observation in new tab
-                  if (event && (event.metaKey || event.ctrlKey)) {
-                    // Prevent the default peek behavior
-                    event.preventDefault();
+                                },
+                                options: TRACING_PAGE_SIZE_OPTIONS,
+                              }
+                        }
+                        rowSelection={selectedRows}
+                        highlightAllRows={selectAll}
+                        setRowSelection={setSelectedRows}
+                        setOrderBy={handleOrderByChange}
+                        orderBy={orderByState}
+                        columnOrder={columnOrder}
+                        onColumnOrderChange={handleColumnOrderChange}
+                        columnVisibility={columnVisibility}
+                        onColumnVisibilityChange={handleColumnVisibilityChange}
+                        rowHeight={rowHeight}
+                        customRowHeightPx={rowHeights.activeHeightPx}
+                        onCustomRowHeightChange={
+                          showToolbar ? rowHeights.setCustomPx : undefined
+                        }
+                        onSelectRowHeight={
+                          showToolbar ? setRowHeight : undefined
+                        }
+                        onRowClick={(row, event) => {
+                          // Handle Command/Ctrl+click to open observation in new tab
+                          if (event && (event.metaKey || event.ctrlKey)) {
+                            // Prevent the default peek behavior
+                            event.preventDefault();
 
-                    // Construct the observation URL directly to avoid race conditions
-                    const observationId = row.id;
-                    const traceId = row.traceId;
-                    const timestamp = row.timestamp;
+                            // Construct the observation URL directly to avoid race conditions
+                            const observationId = row.id;
+                            const traceId = row.traceId;
+                            const timestamp = row.timestamp;
 
-                    if (traceId) {
-                      const observationUrl = buildEventsTableTracePath({
-                        projectId,
-                        traceId,
-                        observationId,
-                        timestamp,
-                        agentScope: effectiveAgentScope,
-                        dateRange: chartTimeWindow,
-                      });
+                            if (traceId) {
+                              const observationUrl = buildEventsTableTracePath({
+                                projectId,
+                                traceId,
+                                observationId,
+                                timestamp,
+                                agentScope: effectiveAgentScope,
+                                dateRange: chartTimeWindow,
+                              });
 
-                      window.open(
-                        getSafeRedirectPath(observationUrl),
-                        "_blank",
-                        "noopener,noreferrer",
-                      );
-                    }
-                  }
-                  // For normal clicks, let the data-table handle opening the peek view
-                }}
-              />
+                              window.open(
+                                getSafeRedirectPath(observationUrl),
+                                "_blank",
+                                "noopener,noreferrer",
+                              );
+                            }
+                          }
+                          // For normal clicks, let the data-table handle opening the peek view
+                        }}
+                      />
+                    )}
+                  </TableActionMenu>
+                )}
+              </ConnectedAddTracesToAnnotationQueueDialogController>
             )}
           </div>
         </ResizableFilterLayout>

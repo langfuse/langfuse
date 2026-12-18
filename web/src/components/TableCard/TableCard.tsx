@@ -70,7 +70,7 @@ type TableCardFilterBase = {
 
 export type TableCardProps<TData extends object> = Omit<
   TableProps<TData>,
-  "columns"
+  "columns" | "children"
 > & {
   columns: LangfuseColumnDef<TData>[];
   columnOrderKey?: string;
@@ -89,6 +89,8 @@ export type TableCardProps<TData extends object> = Omit<
     onRowHeightChange: (height: RowHeight) => void;
   };
   pagination?: PaginationBarProps;
+  /** Attached above the table header. Pass null when nothing is selected. */
+  selectionBar?: ReactNode;
   /** `"capped"` bounds scrollable-page cards to `60dvh` with bottom margin; `"fill"` lets a bounded flex parent size the card. */
   height?: TableCardHeight;
 };
@@ -129,6 +131,7 @@ export function TableCard<TData extends object>({
   rowHeightControl,
   pagination,
   height = "capped",
+  selectionBar,
   ...tableProps
 }: TableCardProps<TData>) {
   const capture = usePostHogClientCapture();
@@ -296,7 +299,9 @@ export function TableCard<TData extends object>({
               columnOrder={columnOrder}
               onColumnOrderChange={setColumnOrder}
               {...tableProps}
-            />
+            >
+              {selectionBar}
+            </Table>
             {pagination && <PaginationBar {...pagination} />}
           </TableCardContainer>
         </div>

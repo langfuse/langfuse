@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
@@ -16,6 +17,7 @@ export type GatewayMcpAccessPoliciesTableProps = {
   pagination: PaginationBarProps;
   onEditPolicy: (policy: GatewayMcpAccessPolicyRow) => void;
   onDeletePolicy: (policy: GatewayMcpAccessPolicyRow) => void;
+  selectionBar?: ReactNode;
 };
 
 type ToolPatternBadge = {

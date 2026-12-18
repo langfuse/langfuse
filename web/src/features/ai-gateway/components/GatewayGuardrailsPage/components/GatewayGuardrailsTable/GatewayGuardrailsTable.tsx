@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ArrowUpRight, Pencil, Trash2 } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
@@ -38,6 +39,7 @@ export type GatewayGuardrailsTableProps = Pick<
   tracesTarget?: GatewayTracesTarget;
   pagination: PaginationBarProps;
   search: { value: string; onChange: (value: string) => void };
+  selectionBar?: ReactNode;
   selectColumn: LangfuseColumnDef<GatewayGuardrailRow>;
   onEditGuardrail: (row: GatewayGuardrailRow) => void;
   onDeleteGuardrail: (row: GatewayGuardrailRow) => void;
@@ -115,6 +117,7 @@ export function GatewayGuardrailsTable({
   pagination,
   search,
   selectColumn,
+  selectionBar,
   onEditGuardrail,
   onDeleteGuardrail,
 }: GatewayGuardrailsTableProps) {
@@ -125,6 +128,7 @@ export function GatewayGuardrailsTable({
 
   return (
     <TableCard
+      selectionBar={selectionBar}
       tableName="gateway-guardrails"
       height="fill"
       columns={[

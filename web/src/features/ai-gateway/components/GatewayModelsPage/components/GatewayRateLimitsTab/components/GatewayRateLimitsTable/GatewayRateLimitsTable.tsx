@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pencil, Trash2 } from "@langfuse/icons";
 
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -22,6 +23,7 @@ export type GatewayRateLimitsTableProps = {
   pagination: PaginationBarProps;
   onEditRateLimit: (rateLimit: GatewayRateLimitRow) => void;
   onDeleteRateLimit: (rateLimit: GatewayRateLimitRow) => void;
+  selectionBar?: ReactNode;
 };
 
 type RateLimitBadge = {
@@ -105,6 +107,7 @@ export function GatewayRateLimitsTable({
   pagination,
   onEditRateLimit,
   onDeleteRateLimit,
+  selectionBar,
 }: GatewayRateLimitsTableProps) {
   const isFiltered = search.value.trim().length > 0;
   const handleRowClick = createGatewayTableRowClickHandler(onEditRateLimit);
@@ -129,6 +132,7 @@ export function GatewayRateLimitsTable({
 
   return (
     <TableCard
+      selectionBar={selectionBar}
       tableName="gateway-rate-limits"
       height="fill"
       columns={[

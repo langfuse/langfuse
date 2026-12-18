@@ -25,6 +25,7 @@ const defaultArgs = {
   onEnable: fn(),
   onDisable: fn(),
   onConfirmDelete: fn(async () => {}),
+  children: (selectionBar) => selectionBar,
 } satisfies ComponentProps<typeof RulesOverviewSelectionBarView>;
 
 export const Default = meta.story({

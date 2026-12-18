@@ -12,7 +12,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical } from "@langfuse/icons";
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps, type ReactNode, useMemo } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -21,7 +21,6 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { useHorizontalOverflowEnd } from "@/src/components/design-system/table/hooks/useHorizontalOverflowEnd";
-import { useSelectionBarSlotNode } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 // eslint-disable-next-line boundaries/dependencies -- Existing column help popup.
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
@@ -76,6 +75,8 @@ export interface TableProps<TData> {
   topBorder?: boolean;
   /** `muted` paints the header row darker than the body. */
   headerTone?: "muted";
+  /** Attached above the header. Pass null when nothing is selected. */
+  children?: ReactNode;
 }
 
 // A new empty array on every loading render counts as new data, and TanStack
@@ -112,6 +113,7 @@ export function Table<TData extends object>({
   enableColumnResizing = true,
   topBorder = true,
   headerTone,
+  children,
 }: TableProps<TData>) {
   const hasPrimaryAction = Boolean(primaryAction);
   const hasActions = Boolean(actions);
@@ -168,20 +170,21 @@ export function Table<TData extends object>({
 
   const visibleColumns = table.getVisibleLeafColumns();
   const overflow = useHorizontalOverflowEnd<HTMLDivElement>();
-  const selectionBar = useSelectionBarSlotNode();
+  const hasSelectionBar =
+    children !== null && children !== undefined && children !== false;
 
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
         ref={overflow.register}
         className={clsx(
-          "relative min-h-full w-full overflow-auto @container",
+          "relative min-h-full w-full overflow-auto @container has-[[data-selection-bar]]:[&_thead]:top-9!",
           topBorder && "border-t",
         )}
       >
-        {selectionBar ? (
-          <div className="sticky top-0 left-0 z-20 h-9">
-            <div className="h-9 w-[100cqw]">{selectionBar}</div>
+        {hasSelectionBar ? (
+          <div className="sticky top-0 left-0 z-20 empty:hidden">
+            <div className="w-[100cqw] empty:hidden">{children}</div>
           </div>
         ) : null}
         <table
@@ -189,13 +192,7 @@ export function Table<TData extends object>({
           data-overflow-end={overflow.isOverflowingEnd ? "" : undefined}
           className="group/table w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm"
         >
-          <thead
-            className={
-              selectionBar
-                ? "sticky top-9 z-20 [&_tr]:border-b"
-                : "sticky top-0 z-20 [&_tr]:border-b"
-            }
-          >
+          <thead className="sticky top-0 z-20 [&_tr]:border-b">
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id} className="border-b transition-colors">
                 {headerGroup.headers.map((header) => {
