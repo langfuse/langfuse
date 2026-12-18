@@ -17,12 +17,20 @@ const ACTIVATION_OFFSET_PX = 96;
 const SCROLL_MARGIN_TOP_PX = 24;
 const SCROLL_LOCK_MS = 600;
 
-const barWidthClasses = {
-  0: "w-4",
-  1: "w-3",
-  2: "w-2.5",
-  3: "w-2",
-  4: "w-1.5",
+const idleBarWidthClasses = {
+  0: "w-2.5",
+  1: "w-2",
+  2: "w-1.5",
+  3: "w-1",
+  4: "w-1",
+} as const satisfies Record<HeadingDepth, string>;
+
+const expandedBarWidthClasses = {
+  0: "w-3.5",
+  1: "w-2.5",
+  2: "w-2",
+  3: "w-1.5",
+  4: "w-1",
 } as const satisfies Record<HeadingDepth, string>;
 
 function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>) {
@@ -242,10 +250,10 @@ export function ReportTableOfContents({
         onKeyDown={handleKeyDown}
         onWheel={handleWheel}
         className={cn(
-          "pointer-events-auto min-h-0 overflow-y-auto rounded-lg border pr-3.5 transition-[background-color,border-color,padding,box-shadow] duration-150 ease-out motion-reduce:transition-none",
+          "pointer-events-auto min-h-0 overflow-y-auto rounded-lg border pr-2.5 transition-[background-color,border-color,padding,box-shadow] duration-150 ease-out motion-reduce:transition-none",
           isExpanded
             ? "bg-popover/95 border-border/80 py-3.5 pl-6 shadow-md backdrop-blur-sm"
-            : "border-transparent bg-transparent py-2 pl-2",
+            : "border-transparent bg-transparent py-2 pl-1.5",
         )}
       >
         <ul
@@ -283,8 +291,10 @@ export function ReportTableOfContents({
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "block h-0.5 shrink-0 rounded-full transition-colors duration-150 ease-out motion-reduce:transition-none",
-                      barWidthClasses[depth],
+                      "block h-0.5 shrink-0 rounded-full transition-[width,background-color] duration-150 ease-out motion-reduce:transition-none",
+                      isExpanded
+                        ? expandedBarWidthClasses[depth]
+                        : idleBarWidthClasses[depth],
                       isActive
                         ? "bg-foreground"
                         : "bg-muted-foreground/35 group-hover/toc-item:bg-foreground group-focus-visible/toc-item:bg-foreground",
