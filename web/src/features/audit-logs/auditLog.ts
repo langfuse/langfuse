@@ -490,9 +490,9 @@ function userAccess(
   };
 }
 
-/** formatRoleIds joins each policy set's roles with "," and the sets with "|" */
+/** formatRoleIds joins each policy set's roles with "," and the sets with "&" */
 function formatRoleIds(roleIds: RoleIds): string | undefined {
-  return roleIds.map((set) => [...set].sort().join(",")).join("|") || undefined;
+  return roleIds.map((set) => [...set].sort().join(",")).join("&") || undefined;
 }
 
 /** joinRoles records role ids as one sorted, comma-separated value, or none. */
