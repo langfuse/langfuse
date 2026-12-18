@@ -436,8 +436,8 @@ export class GatewayMcpServerRepository {
     params: {
       organizationId: string;
       id: string;
-      instructions: string | null;
-      sources: ReadonlyArray<{ serverId: string; tools: string[] }>;
+      instructions?: string | null;
+      sources?: ReadonlyArray<{ serverId: string; tools: string[] }>;
       userId?: string;
     },
     tx?: Prisma.TransactionClient,
@@ -446,8 +446,15 @@ export class GatewayMcpServerRepository {
     const row = await db.gatewayMcpServer.update({
       where: { id: params.id, organizationId: params.organizationId },
       data: {
-        instructions: params.instructions,
-        virtualSources: params.sources as unknown as Prisma.InputJsonValue,
+        ...(params.instructions !== undefined
+          ? { instructions: params.instructions }
+          : {}),
+        ...(params.sources !== undefined
+          ? {
+              virtualSources:
+                params.sources as unknown as Prisma.InputJsonValue,
+            }
+          : {}),
       },
       select: selectWithUserCredentialHint(params.userId),
     });

@@ -8,12 +8,13 @@ import { GatewayMcpVirtualServerToolPickerDialog } from "./GatewayMcpVirtualServ
 
 export type ToolPickerDialogState = {
   mode: "add" | "edit";
-  server: GatewayMcpSelectableSourceRow;
+  serverId: string;
 };
 
 export type ConnectedGatewayMcpVirtualServerToolPickerDialogProps = {
   organizationId: string;
-  state: ToolPickerDialogState;
+  mode: "add" | "edit";
+  server: GatewayMcpSelectableSourceRow;
   initialSelectedTools: readonly string[];
   isSubmitting?: boolean;
   onConfirm: (server: GatewayMcpSelectableSourceRow, tools: string[]) => void;
@@ -23,14 +24,14 @@ export type ConnectedGatewayMcpVirtualServerToolPickerDialogProps = {
 
 export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
   organizationId,
-  state,
+  mode,
+  server,
   initialSelectedTools,
   isSubmitting = false,
   onConfirm,
   onToolsCountLoaded,
   onClose,
 }: ConnectedGatewayMcpVirtualServerToolPickerDialogProps) {
-  const { server, mode } = state;
   const authState = getVirtualServerSourceAuthState(server);
 
   const toolsQuery = api.aiGateway.mcp.listTools.useQuery(

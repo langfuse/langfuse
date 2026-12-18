@@ -529,7 +529,7 @@ export class GatewayMcpServerService {
     organizationId: string;
     id: string;
     instructions?: string | null;
-    sources: readonly GatewayMcpVirtualServerSourceInput[];
+    sources?: readonly GatewayMcpVirtualServerSourceInput[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayMcpServerRow> {
     const existing = await this.repo.findByIdWithCredentials({
@@ -543,19 +543,36 @@ export class GatewayMcpServerService {
       );
     }
 
-    const normalizedInstructions = validateOptionalWithSchema(
-      GatewayMcpVirtualInstructionsSchema,
-      params.instructions,
-      "Invalid virtual server instructions.",
-    );
-    const normalizedSources = normalizeVirtualSources(params.sources);
+    const normalizedInstructions =
+      params.instructions !== undefined
+        ? validateOptionalWithSchema(
+            GatewayMcpVirtualInstructionsSchema,
+            params.instructions,
+            "Invalid virtual server instructions.",
+          )
+        : undefined;
+    const normalizedSources =
+      params.sources !== undefined
+        ? normalizeVirtualSources(params.sources)
+        : undefined;
+
+    if (
+      normalizedInstructions === undefined &&
+      normalizedSources === undefined
+    ) {
+      throw new InvalidRequestError(
+        "Provide instructions or sources to update a virtual MCP server.",
+      );
+    }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      await this.assertValidRemoteSources(
-        params.organizationId,
-        normalizedSources,
-        tx,
-      );
+      if (normalizedSources !== undefined) {
+        await this.assertValidRemoteSources(
+          params.organizationId,
+          normalizedSources,
+          tx,
+        );
+      }
       return this.repo.updateVirtual(
         {
           organizationId: params.organizationId,

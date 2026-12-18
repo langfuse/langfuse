@@ -361,10 +361,6 @@ export function GatewayMcpServerDetailPage() {
         orgId: organizationId,
         id: server.id,
         instructions: values.instructions,
-        sources: server.virtualSources.map((source) => ({
-          serverId: source.serverId,
-          tools: source.tools,
-        })),
       });
       await invalidateMcpServers({ updatedServerId: server.id });
       setSavedNotice(true);
@@ -380,7 +376,6 @@ export function GatewayMcpServerDetailPage() {
       await updateVirtualMutation.mutateAsync({
         orgId: organizationId,
         id: server.id,
-        instructions: server.instructions,
         sources: nextSources,
       });
       await invalidateMcpServers({ updatedServerId: server.id });

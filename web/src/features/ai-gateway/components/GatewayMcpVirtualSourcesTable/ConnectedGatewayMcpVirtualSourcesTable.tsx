@@ -20,6 +20,7 @@ type VirtualSourceEntry = {
   serverName: string;
   tools: string[];
   authType?: GatewayMcpAuthType;
+  hasSharedCredential?: boolean;
   hasUserCredential?: boolean;
   userCredentialDisplayKey?: string | null;
 };
@@ -61,9 +62,10 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
     const live = selectableById.get(source.serverId);
     const authState = getVirtualServerSourceAuthState({
       authType: live?.authType ?? source.authType ?? "NONE",
-      hasSharedCredential: live?.hasSharedCredential ?? true,
+      hasSharedCredential:
+        live?.hasSharedCredential ?? source.hasSharedCredential ?? false,
       hasUserCredential:
-        live?.hasUserCredential ?? source.hasUserCredential ?? true,
+        live?.hasUserCredential ?? source.hasUserCredential ?? false,
     });
     return {
       serverId: source.serverId,
@@ -86,8 +88,8 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
       id: existing.serverId,
       name: existing.serverName,
       authType: existing.authType ?? "NONE",
-      hasSharedCredential: true,
-      hasUserCredential: existing.hasUserCredential ?? true,
+      hasSharedCredential: existing.hasSharedCredential ?? false,
+      hasUserCredential: existing.hasUserCredential ?? false,
       userCredentialDisplayKey: existing.userCredentialDisplayKey ?? null,
       userCredentialExpiresAt: null,
       cachedToolCount: null,
@@ -97,12 +99,15 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
   return (
     <DialogController<ToolPickerDialogState>
       renderDialog={({ state, closeDialog }) => {
+        const liveServer = resolveSelectable(state.serverId);
+        if (!liveServer) return null;
         const existingTools =
-          sources.find((s) => s.serverId === state.server.id)?.tools ?? [];
+          sources.find((s) => s.serverId === state.serverId)?.tools ?? [];
         return (
           <ConnectedGatewayMcpVirtualServerToolPickerDialog
             organizationId={organizationId}
-            state={state}
+            mode={state.mode}
+            server={liveServer}
             initialSelectedTools={existingTools}
             isSubmitting={isUpdating}
             onConfirm={(server, tools) => {
@@ -146,11 +151,10 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
           canRemoveLastSource={canRemoveLastSource}
           isUpdating={isUpdating}
           limitAccessHref={limitAccessHref}
-          onSelectServerToAdd={(server) => openDialog({ mode: "add", server })}
-          onEditTools={(serverId) => {
-            const target = resolveSelectable(serverId);
-            if (target) openDialog({ mode: "edit", server: target });
-          }}
+          onSelectServerToAdd={(server) =>
+            openDialog({ mode: "add", serverId: server.id })
+          }
+          onEditTools={(serverId) => openDialog({ mode: "edit", serverId })}
           onRemoveServer={(serverId) => {
             const next = sources
               .filter((s) => s.serverId !== serverId)

@@ -146,7 +146,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
     .input(
       mcpServerIdInput.extend({
         instructions: GatewayMcpVirtualInstructionsSchema.nullish(),
-        sources: GatewayMcpVirtualServerSourcesInputSchema,
+        sources: GatewayMcpVirtualServerSourcesInputSchema.optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
