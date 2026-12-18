@@ -143,6 +143,7 @@ export default {
         "prefer-exponentiation-operator": "warn",
         "no-param-reassign": "warn",
         "unicorn/no-useless-length-check": "warn",
+        "unicorn/prefer-includes": "warn",
         "no-throw-literal": "warn",
         "no-use-before-define": [
           "warn",
