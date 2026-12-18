@@ -421,6 +421,8 @@ async function testLlmConnection(
         bedrockIamRole: params.bedrockIamRole,
       });
     }
+    // One deadline for all provider calls keeps the request under the load balancer timeout.
+    const deadline = Date.now() + getClientInitiatedNonStreamingLlmTimeoutMs();
     // Without custom models the test below calls a fixed default model, which
     // gateways and compatible endpoints may not serve. A `{model}` URL needs a
     // model. Endpoints that don't list models still get the completion test.
@@ -518,12 +520,12 @@ async function testLlmConnection(
       },
       messages,
     });
-    const timeout = getClientInitiatedNonStreamingLlmTimeoutMs();
-    // One deadline for both calls keeps the request under the load balancer timeout.
-    const deadline = Date.now() + timeout;
-
     try {
-      await generateLLMText({ ...request, maxRetries: 1, timeout });
+      await generateLLMText({
+        ...request,
+        maxRetries: 1,
+        timeout: deadline - Date.now(),
+      });
     } catch (chatError) {
       // Embedding-only deployments (e.g. Azure) reject chat requests; accept them if they embed.
       // A hang says nothing about embeddings, so it keeps the chat error.
