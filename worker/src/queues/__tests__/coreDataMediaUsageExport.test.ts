@@ -16,14 +16,12 @@ import {
   type StorageService,
 } from "@langfuse/shared/src/server";
 import { env } from "../../env";
-import { coreDataTableExports } from "../coreDataS3ExportQueue";
+import { exportMediaUsageHourly } from "../coreDataMediaUsageExport";
 
-// The media usage export is the last core-data table export and is exercised
-// only through that public entry.
 const exportMediaUsage = (args: {
   s3Client: StorageService;
   uploadPrefix: string;
-}) => coreDataTableExports[coreDataTableExports.length - 1](args);
+}) => exportMediaUsageHourly(args);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const todayUtc = new Date(

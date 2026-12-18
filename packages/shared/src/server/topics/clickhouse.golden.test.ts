@@ -24,6 +24,7 @@ vi.mock("../redis/redis", () => ({ redis: null }));
 
 import {
   getTopicDefinitions,
+  getTopicFacetSummariesHourlyForProject,
   getTopicNames,
   getTopicTraceUnitTimeRange,
   hasStoredTopicSummaries,
@@ -125,6 +126,15 @@ describeGolden("golden: topics lookups", () => {
       ["golden-trace"],
       FIXED_RANGE,
     );
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getTopicFacetSummariesHourlyForProject", async () => {
+    await getTopicFacetSummariesHourlyForProject({
+      projectId: FIXED_PROJECT_ID,
+      start: FIXED_RANGE.from,
+      end: FIXED_RANGE.to,
+    });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 });
