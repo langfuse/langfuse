@@ -631,6 +631,64 @@ describe("BackgroundExecutionSessionController", () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it("notifies store listeners once for a streamed event burst", async () => {
+    let subscriber: AgentSubscriber | undefined;
+    const agent = {
+      ...createAgent(),
+      subscribe: vi.fn((nextSubscriber: AgentSubscriber) => {
+        subscriber = nextSubscriber;
+        return { unsubscribe: vi.fn() };
+      }),
+    };
+    const session = new BackgroundExecutionSessionController({
+      agent,
+      hydrate: vi.fn().mockResolvedValue(runningView),
+      cancelRun: vi.fn(),
+      decideApproval: vi.fn(),
+    });
+
+    // React aborts after 50 nested updates; a burst of AG-UI events must
+    // reach store listeners as one notification per turn.
+    const nestedUpdateLimit = 50;
+    let notifications = 0;
+    session.subscribe(() => {
+      notifications += 1;
+      if (notifications > nestedUpdateLimit) {
+        throw new Error("Maximum update depth exceeded");
+      }
+    });
+
+    const burst = nestedUpdateLimit + 5;
+    for (let index = 0; index < burst; index++) {
+      // Fire the burst on one turn, matching a synchronous AG-UI apply.
+      // Awaiting here would flush the batched notification between events.
+      subscriber?.onMessagesChanged?.({
+        messages: [
+          {
+            id: `message-${index}`,
+            role: "assistant",
+            content: `chunk ${index}`,
+          },
+        ],
+      } as never);
+    }
+
+    expect(notifications).toBe(0);
+    expect(session.getSnapshot().liveMessageRevision).toBe(burst);
+    await Promise.resolve();
+    expect(notifications).toBe(1);
+    expect(session.getSnapshot()).toMatchObject({
+      liveMessageRevision: burst,
+      messages: [
+        {
+          id: `message-${burst - 1}`,
+          role: "assistant",
+          content: `chunk ${burst - 1}`,
+        },
+      ],
+    });
+  });
+
   it("reattaches an accepted approval from a coherent persisted snapshot", async () => {
     let installedMessages: AgUiMessage[] = [];
     let installedCursor = -1;

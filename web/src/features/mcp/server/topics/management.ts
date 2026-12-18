@@ -31,6 +31,7 @@ import {
   TopicMapIdQuery,
 } from "@/src/features/public-api/types/unstable-topics";
 import * as management from "@/src/features/topics/server/management";
+import { TOPICS_SNAPSHOT_MAX_DAYS } from "@/src/features/topics/topicInputSchemas";
 import { runFacetTest, testFacetBase, testFacetInput } from "./testTopicFacet";
 
 const read = {
@@ -130,7 +131,7 @@ const windowOfDays = (days: number) =>
   z
     .strictObject({ from: timestamp, to: timestamp })
     .describe(`Inclusive start, exclusive end, at most ${days} days.`);
-const window = windowOfDays(14);
+const window = windowOfDays(TOPICS_SNAPSHOT_MAX_DAYS);
 const [live, snapshot] = CreateTopicMapBody.options;
 const createLive = live.omit({ kind: true });
 const createSnapshot = snapshot.omit({ kind: true });
@@ -139,7 +140,7 @@ export const topicManagementTools = [
   topicTool({
     name: "getTopicFacet",
     description:
-      "Read a saved facet by ID, including its latest prompt, version, revision, settings and affected live maps.",
+      "Get one Topics facet by ID with its latest prompt, version, revision, settings and connected live maps.",
     access: read,
     inputSchema: facetId,
     run: (context, input) => management.getTopicFacet(actor(context), input),
@@ -147,14 +148,14 @@ export const topicManagementTools = [
   topicTool({
     name: "getTopicMap",
     description:
-      "Read one live_<id> or snapshot_<id> map, its settings, revision and per-facet results. Pass the original requestId as refreshRequestId to poll a live refresh within 24 hours as the same Halo user or API key.",
+      "Get one Topics map (live_<id> or snapshot_<id>) with its settings, revision and per-facet results. Pass the original requestId as refreshRequestId to poll a live map refresh within 24 hours as the same Halo user or API key.",
     access: read,
     inputSchema: GetUnstableTopicMapQuery.safeExtend(mapId.shape).strict(),
     run: (context, input) => management.getTopicMap(actor(context), input),
   }),
   topicTool({
     name: "previewTopicMap",
-    description: `Estimate matching and sampled trace counts without model calls. Optional sampling is a rate (0,1]. Set sampleLimit (1–${TOPICS_PREVIEW_MAX_EXAMPLES}) for real sampled traceId/startTime examples or pass saved facet versions to estimate reusable summary coverage. If query limits are exceeded, narrow the window or add filters.`,
+    description: `Preview a Topics map before creating it: estimate matching and sampled trace counts without model calls. Optional sampling is a rate (0,1]. Set sampleLimit (1–${TOPICS_PREVIEW_MAX_EXAMPLES}) for real sampled traceId/startTime examples or pass existing facet versions to estimate reusable summary coverage. If query limits are exceeded, narrow the window or add filters.`,
     access: preview,
     baseSchema: z.strictObject({
       ...PreviewTopicMapBody.shape,
@@ -180,7 +181,7 @@ export const topicManagementTools = [
   topicTool({
     name: "testTopicFacet",
     description:
-      "Test one trace using the latest saved facetId OR a draft prompt and optional outputDefinition. Pass traceId and startTime from previewTopicMap. May incur model charges; saves no facet, summary, embedding, map or score.",
+      "Test a Topics facet prompt on one trace, using an existing facetId (latest version) OR a draft prompt and optional outputDefinition. Test drafts on several traces before createTopicFacet or updateTopicFacet. Pass traceId and startTime from previewTopicMap. May incur model charges; creates no facet, summary, embedding, map or score.",
     access: test,
     baseSchema: testFacetBase,
     inputSchema: testFacetInput,
@@ -189,7 +190,7 @@ export const topicManagementTools = [
   topicTool({
     name: "createTopicFacet",
     description:
-      "Save a custom facet without attaching it to a map. Use a new requestId; reuse it with identical arguments on retry.",
+      "Create a custom Topics facet: a name, prompt and optional labels that summarize each trace along one dimension. Test the draft prompt with testTopicFacet first. It starts unattached; add it to a map with createLiveTopicMap, updateTopicMap or createTopicSnapshot. Use a new requestId; reuse it with identical arguments on retry.",
     access: write,
     baseSchema: z.strictObject({
       ...CreateTopicFacetBody.shape,
@@ -203,7 +204,7 @@ export const topicManagementTools = [
   topicTool({
     name: "updateTopicFacet",
     description:
-      "Pass ifRevision from getTopicFacet. Prompt or label edits create a version for future traces on all connected live maps; clustering or display edits do not. No backfill or changes to pinned snapshots.",
+      "Update or edit a Topics facet's prompt, labels, clustering or display settings. Pass ifRevision from getTopicFacet. Prompt or label edits create a new version for future traces on all connected live maps; clustering or display edits do not. No backfill or changes to pinned snapshots.",
     access: write,
     baseSchema: z.strictObject({
       ...updateFacet.shape,
@@ -220,7 +221,7 @@ export const topicManagementTools = [
   topicTool({
     name: "createLiveTopicMap",
     description:
-      "Track future matching traces using the latest versions of saved facetIds. Set sampling (0,1] and enabled. No backfill; ongoing processing may incur charges. Reuse requestId only for identical retries.",
+      "Create a live Topics map that tracks future matching traces with the latest versions of existing facetIds. Set sampling (0,1] and enabled. No backfill; ongoing processing may incur charges. Reuse requestId only for identical retries.",
     access: write,
     baseSchema: createLive.extend({ filter }),
     inputSchema: createLive,
@@ -230,7 +231,7 @@ export const topicManagementTools = [
   topicTool({
     name: "createTopicSnapshot",
     description:
-      "Group historical traces once for a window and pinned facetId/version pairs. Reuses summaries unless summarize requests up to 1,000 new traces. Summarizing and clustering may incur charges. Reuse requestId only for identical retries.",
+      "Create a one-off Topics snapshot that groups historical traces in a window by pinned facetId/version pairs. Reuses existing summaries unless summarize requests up to 1,000 new traces. Summarizing and clustering may incur charges. Reuse requestId only for identical retries.",
     access: write,
     baseSchema: createSnapshot.extend({ filter, window }),
     inputSchema: createSnapshot,
@@ -240,7 +241,7 @@ export const topicManagementTools = [
   topicTool({
     name: "updateTopicMap",
     description:
-      "Edit a live map using ifRevision from getTopicMap. Supplied lists replace the full list. Pausing retains results; enabling or raising sampling may incur ongoing charges.",
+      "Update or edit a live Topics map: name, filter, sampling, enabled or facetIds. Pass ifRevision from getTopicMap. Supplied lists replace the full list. Pausing keeps results; enabling or raising sampling may incur ongoing charges.",
     access: write,
     baseSchema: z.strictObject({
       ...updateMap.shape,
@@ -252,7 +253,7 @@ export const topicManagementTools = [
   topicTool({
     name: "refreshTopicMap",
     description:
-      "Start a fit for every live map facet using existing summaries and embeddings. Naming may incur charges. Save requestId for retries and pass it as refreshRequestId to getTopicMap within 24 hours.",
+      "Refresh a live Topics map now: re-cluster every facet from existing summaries and embeddings. Naming may incur charges. Keep requestId for retries and pass it as refreshRequestId to getTopicMap within 24 hours.",
     access: write,
     inputSchema: RefreshTopicMapBody.safeExtend(mapId.shape),
     run: (context, input) => management.refreshTopicMap(actor(context), input),
@@ -260,7 +261,7 @@ export const topicManagementTools = [
   topicTool({
     name: "deleteTopicMap",
     description:
-      "Delete a live map or snapshot and its runs, not shared summaries, source traces or past charges. Requires confirm: true and ifRevision from getTopicMap. Busy maps cannot be deleted.",
+      "Delete a live Topics map or snapshot and its runs, not shared summaries, source traces or past charges. Requires confirm: true and ifRevision from getTopicMap. Busy maps cannot be deleted.",
     access: write,
     inputSchema: DeleteTopicMapBody.safeExtend(mapId.shape),
     run: (context, input) => management.deleteTopicMap(actor(context), input),

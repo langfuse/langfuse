@@ -1032,7 +1032,7 @@ export async function createAgUiStream(params: {
 // and `cache_control`, so these tools must never carry a cache marker.
 function withDeferredLoading<TTool extends object>(
   tools: Record<string, TTool>,
-  shouldDefer: (toolName: string) => boolean = () => true,
+  shouldDefer: (toolName: string) => boolean,
 ): Record<string, TTool> {
   return Object.fromEntries(
     Object.entries(tools).map(([toolName, tool]) => {
@@ -1278,7 +1278,7 @@ async function createMastraAdapter(params: {
     const toolSearchTool = getInAppAgentToolSearchTool(params.options.model);
     const deferMcpTools = <TTool extends object>(
       mcpTools: Record<string, TTool>,
-      shouldDefer?: (toolName: string) => boolean,
+      shouldDefer: (toolName: string) => boolean,
     ) =>
       toolSearchTool ? withDeferredLoading(mcpTools, shouldDefer) : mcpTools;
     const langfuseTools = withModelHiddenMcpResultMeta(
@@ -1327,16 +1327,13 @@ async function createMastraAdapter(params: {
               }),
               isDeferredLangfuseMcpTool,
             ),
-            ...deferMcpTools(
-              withOptionalSilentMcpOutput({
-                tools: prefixToolsetTools(
-                  "langfuseDocs",
-                  toolsets.langfuseDocs,
-                ),
-                sandbox: params.options.sandbox,
-                onToolCallCompleted: params.options.onMcpToolCallCompleted,
-              }),
-            ),
+            // The docs tools stay loaded: tool search matches keywords, so
+            // a general Langfuse question could otherwise miss them.
+            ...withOptionalSilentMcpOutput({
+              tools: prefixToolsetTools("langfuseDocs", toolsets.langfuseDocs),
+              sandbox: params.options.sandbox,
+              onToolCallCompleted: params.options.onMcpToolCallCompleted,
+            }),
             [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
               projectId: params.options.productUrl.projectId,
               isV4Enabled: params.options.productUrl.isV4Enabled,

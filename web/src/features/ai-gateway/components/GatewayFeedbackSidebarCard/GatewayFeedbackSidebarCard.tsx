@@ -123,6 +123,7 @@ export function GatewayFeedbackSidebarCard({
         hasNote: trimmedMessage.length > 0,
       });
       closeDialog();
+      // oxlint-disable-next-line typescript/no-deprecated -- Feedback submitted after dialog closes.
       showSuccessToast({
         title: "Feedback sent",
         description: "Thanks — Tobias got your note.",
