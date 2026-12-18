@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Plus, Trash2 } from "@langfuse/icons";
 import { z } from "zod/v4";
@@ -19,7 +19,7 @@ import {
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { useGatewayMcpOAuthStart } from "@/src/features/ai-gateway/hooks/useGatewayMcpOAuthStart";
+import { openGatewayMcpServerConnectInNewTab } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import {
   type GatewayMcpSelectableSourceRow,
   GatewayMcpServerNameSchema,
@@ -82,9 +82,6 @@ export type GatewayMcpVirtualServerFormProps = {
   initialValues: GatewayMcpVirtualServerFormDraft;
   selectableServers: readonly GatewayMcpSelectableSourceRow[];
   isLoadingSelectableServers: boolean;
-  oauthReturnPath: string;
-  draftStorageKey?: string;
-  restoreDraftFromOAuth?: boolean;
   readOnly?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -101,9 +98,6 @@ export function GatewayMcpVirtualServerForm({
   initialValues,
   selectableServers,
   isLoadingSelectableServers,
-  oauthReturnPath,
-  draftStorageKey,
-  restoreDraftFromOAuth = false,
   readOnly = false,
   isSubmitting,
   errorMessage,
@@ -114,24 +108,12 @@ export function GatewayMcpVirtualServerForm({
 }: GatewayMcpVirtualServerFormProps) {
   const formId = useId();
   const nameInputId = useId();
-  const oauth = useGatewayMcpOAuthStart(organizationId);
   const schema = useMemo(() => createFormSchema(mode), [mode]);
-
-  const [restoredDraft, setRestoredDraft] =
-    useState<GatewayMcpVirtualServerFormDraft | null>(() =>
-      restoreDraftFromOAuth ? readDraft(draftStorageKey) : null,
-    );
   const [toolCounts, setToolCounts] = useState<Record<string, number>>({});
-
-  useEffect(() => {
-    clearDraft(draftStorageKey);
-  }, [draftStorageKey]);
 
   const form = useForm<GatewayMcpVirtualServerFormDraft>({
     resolver: zodResolver(schema),
     defaultValues: initialValues,
-    values: restoredDraft ?? undefined,
-    resetOptions: { keepDirtyValues: true },
     mode: "onChange",
   });
 
@@ -144,7 +126,7 @@ export function GatewayMcpVirtualServerForm({
     watchedSources.map((s) => [s.serverId, s.tools]),
   );
 
-  const isDirty = form.formState.isDirty || restoredDraft !== null;
+  const isDirty = form.formState.isDirty;
   const endpointUrl = buildGatewayMcpEndpointUrl(
     gatewayBaseUrl,
     watchedName.trim() || "<name>",
@@ -168,11 +150,6 @@ export function GatewayMcpVirtualServerForm({
     watchedSources.length,
   );
 
-  const combinedErrorMessage =
-    errorMessage ??
-    Object.values(oauth.errorByServerId).find((m): m is string => m !== null) ??
-    null;
-
   const updateSources = (
     updater: (
       current: GatewayMcpVirtualServerFormDraft["sources"],
@@ -183,11 +160,7 @@ export function GatewayMcpVirtualServerForm({
       shouldValidate: true,
     });
 
-  const saveDraftForOAuth = () => writeDraft(draftStorageKey, form.getValues());
-
   const handleSubmit = form.handleSubmit((values) => {
-    clearDraft(draftStorageKey);
-    setRestoredDraft(null);
     const instructions = values.instructions.trim();
     onSubmit({
       name: values.name.trim(),
@@ -199,13 +172,11 @@ export function GatewayMcpVirtualServerForm({
     });
   });
 
-  const submitLabel =
-    mode === "create" ? "Create virtual server" : "Save changes";
   const submitButton = (
     <Button
       type="submit"
       form={formId}
-      text={submitLabel}
+      text={mode === "create" ? "Create virtual server" : "Save changes"}
       loading={isSubmitting}
       disabled={Boolean(submitDisabledReason)}
     />
@@ -221,8 +192,6 @@ export function GatewayMcpVirtualServerForm({
           allServersById={selectableById}
           isLoadingServers={isLoadingSelectableServers}
           selectedToolsByServerId={selectedToolsByServerId}
-          oauthReturnPath={oauthReturnPath}
-          onBeforeOAuthRedirect={saveDraftForOAuth}
           onAddServer={(server) =>
             updateSources((current) =>
               current.some((s) => s.serverId === server.id)
@@ -257,7 +226,7 @@ export function GatewayMcpVirtualServerForm({
         >
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <div className="flex max-w-3xl flex-col gap-6">
-              {combinedErrorMessage ? (
+              {errorMessage ? (
                 <Banner
                   variant="error"
                   title={
@@ -266,7 +235,7 @@ export function GatewayMcpVirtualServerForm({
                       : "Could not save changes"
                   }
                 >
-                  {combinedErrorMessage}
+                  {errorMessage}
                 </Banner>
               ) : null}
 
@@ -314,19 +283,13 @@ export function GatewayMcpVirtualServerForm({
                               { tab: GATEWAY_MCP_DETAIL_TABS.settings },
                             )}
                             readOnly={readOnly}
-                            isAuthorizing={
-                              oauth.authorizingServerId === source.serverId
-                            }
                             onChooseTools={openChooseTools}
                             onAuthenticate={() => {
                               if (authState === "needs_user_oauth") {
-                                oauth
-                                  .startOAuth({
-                                    serverId: source.serverId,
-                                    returnPath: oauthReturnPath,
-                                    onBeforeRedirect: saveDraftForOAuth,
-                                  })
-                                  .catch(() => {});
+                                openGatewayMcpServerConnectInNewTab(
+                                  organizationId,
+                                  source.serverId,
+                                );
                               } else {
                                 openChooseTools();
                               }
@@ -483,11 +446,7 @@ export function GatewayMcpVirtualServerForm({
                   variant="outline"
                   text="Discard"
                   disabled={!isDirty || isSubmitting}
-                  onClick={() => {
-                    clearDraft(draftStorageKey);
-                    setRestoredDraft(null);
-                    form.reset(initialValues);
-                  }}
+                  onClick={() => form.reset(initialValues)}
                 />
               ) : null}
 
@@ -504,43 +463,6 @@ export function GatewayMcpVirtualServerForm({
       )}
     </DialogController>
   );
-}
-
-function readDraft(key?: string): GatewayMcpVirtualServerFormDraft | null {
-  if (!key || typeof window === "undefined") return null;
-  try {
-    const parsed = JSON.parse(
-      window.sessionStorage.getItem(key) ?? "null",
-    ) as GatewayMcpVirtualServerFormDraft | null;
-    return typeof parsed?.name === "string" &&
-      typeof parsed?.instructions === "string" &&
-      Array.isArray(parsed?.sources)
-      ? parsed
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeDraft(
-  key: string | undefined,
-  draft: GatewayMcpVirtualServerFormDraft,
-) {
-  if (!key || typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(key, JSON.stringify(draft));
-  } catch {
-    // Best-effort draft preservation across OAuth redirect.
-  }
-}
-
-function clearDraft(key?: string) {
-  if (!key || typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(key);
-  } catch {
-    // Ignore storage cleanup errors.
-  }
 }
 
 function getAddServerDisabledReason(

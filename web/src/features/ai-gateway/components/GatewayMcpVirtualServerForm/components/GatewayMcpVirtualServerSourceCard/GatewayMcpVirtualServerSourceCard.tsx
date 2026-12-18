@@ -1,4 +1,4 @@
-import { Trash2 } from "@langfuse/icons";
+import { ArrowUpRight, Trash2 } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -12,7 +12,6 @@ export type GatewayMcpVirtualServerSourceCardProps = {
   authState: VirtualServerSourceAuthState;
   settingsHref?: string;
   readOnly?: boolean;
-  isAuthorizing?: boolean;
   onChooseTools: () => void;
   onAuthenticate: () => void;
   onRemove: () => void;
@@ -25,7 +24,6 @@ export function GatewayMcpVirtualServerSourceCard({
   authState,
   settingsHref,
   readOnly = false,
-  isAuthorizing = false,
   onChooseTools,
   onAuthenticate,
   onRemove,
@@ -87,7 +85,10 @@ export function GatewayMcpVirtualServerSourceCard({
               ? [
                   {
                     text: "Authenticate",
-                    isLoading: isAuthorizing,
+                    icon:
+                      authState === "needs_user_oauth"
+                        ? ArrowUpRight
+                        : undefined,
                     onClick: onAuthenticate,
                   },
                 ]

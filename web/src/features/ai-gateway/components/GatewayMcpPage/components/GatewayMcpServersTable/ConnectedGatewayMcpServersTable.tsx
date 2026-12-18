@@ -192,9 +192,6 @@ function ConnectedServerConnectDialog({
           userCredentialDisplayKey: source.userCredentialDisplayKey,
         }))
       : [],
-    returnPath: buildGatewayMcpServerPath(organizationId, server.id, {
-      tab: GATEWAY_MCP_DETAIL_TABS.connect,
-    }),
   });
 
   return (

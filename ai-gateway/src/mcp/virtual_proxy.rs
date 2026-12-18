@@ -115,7 +115,7 @@ impl UpstreamTarget<'_> {
             self.incoming_headers,
             Some(protocol_version),
             session_id,
-            era == McpProtocolEra::Modern,
+            false,
             self.server,
             self.inference.hop_token(),
         );

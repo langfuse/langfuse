@@ -186,18 +186,12 @@ export function GatewayMcpServerDetailPage() {
         )
       : null;
 
-  const oauthErrorServerId =
-    typeof router.query.oauth_server === "string"
-      ? router.query.oauth_server
-      : null;
-
   const clearOAuthQueryParams = (tab: GatewayMcpDetailTab) => {
     if (
       !organizationId ||
       !serverId ||
       (router.query.oauth_status === undefined &&
-        router.query.oauth_error === undefined &&
-        router.query.oauth_server === undefined)
+        router.query.oauth_error === undefined)
     ) {
       return;
     }
@@ -218,13 +212,6 @@ export function GatewayMcpServerDetailPage() {
     onAfterDelete: () => clearOAuthQueryParams(GATEWAY_MCP_DETAIL_TABS.connect),
   });
 
-  const virtualConnectReturnPath =
-    organizationId && serverId
-      ? buildGatewayMcpServerPath(organizationId, serverId, {
-          tab: GATEWAY_MCP_DETAIL_TABS.connect,
-        })
-      : undefined;
-
   const virtualUserCredentials = useGatewayMcpUserCredentialControls({
     organizationId: organizationId ?? "",
     alsoInvalidateServerId: isVirtualServer ? serverId : undefined,
@@ -237,12 +224,6 @@ export function GatewayMcpServerDetailPage() {
           userCredentialDisplayKey: source.userCredentialDisplayKey,
         }))
       : [],
-    oauthErrorServerId:
-      activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? oauthErrorServerId : null,
-    oauthErrorMessage:
-      activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? oauthErrorMessage : null,
-    returnPath: virtualConnectReturnPath,
-    onAfterDelete: () => clearOAuthQueryParams(GATEWAY_MCP_DETAIL_TABS.connect),
   });
 
   if (
@@ -346,12 +327,6 @@ export function GatewayMcpServerDetailPage() {
           onAuthorize: oauthControl?.onAuthorize,
         })
       : null;
-
-  const settingsReturnPath = buildGatewayMcpServerPath(
-    organizationId,
-    server.id,
-    { tab: GATEWAY_MCP_DETAIL_TABS.settings },
-  );
 
   const handleSaveRemoteSettings = async (
     values: GatewayMcpServerFormValues,
@@ -520,16 +495,13 @@ export function GatewayMcpServerDetailPage() {
                 }}
                 selectableServers={selectableSourcesQuery.data?.servers ?? []}
                 isLoadingSelectableServers={selectableSourcesQuery.isPending}
-                oauthReturnPath={settingsReturnPath}
-                draftStorageKey={`lf:ai-gateway:virtual-mcp-draft:${organizationId}:${server.id}`}
-                restoreDraftFromOAuth={router.query.oauth_status !== undefined}
                 readOnly={!access.canManageGateway}
                 isSubmitting={updateVirtualMutation.isPending}
                 errorMessage={
                   updateVirtualMutation.isError
                     ? (updateVirtualMutation.error?.message ??
                       "Could not save changes.")
-                    : oauthErrorMessage
+                    : null
                 }
                 savedNotice={savedNotice}
                 onSubmit={handleSaveVirtualSettings}

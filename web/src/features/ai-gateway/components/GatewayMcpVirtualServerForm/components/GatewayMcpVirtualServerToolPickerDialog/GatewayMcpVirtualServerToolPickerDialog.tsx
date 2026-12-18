@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Lock } from "@langfuse/icons";
+import { ArrowUpRight, Lock } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
@@ -251,9 +251,10 @@ function ChooseToolsView({
                     ? [
                         {
                           text: "Authenticate",
-                          isLoading:
-                            userCredential.mode === "oauth" &&
-                            userCredential.isAuthorizing,
+                          icon:
+                            userCredential.mode === "oauth"
+                              ? ArrowUpRight
+                              : undefined,
                           onClick: () => {
                             if (userCredential.mode === "oauth") {
                               Promise.resolve(

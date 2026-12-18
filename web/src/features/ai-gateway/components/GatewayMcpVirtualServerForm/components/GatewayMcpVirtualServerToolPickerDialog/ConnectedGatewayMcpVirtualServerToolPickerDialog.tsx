@@ -19,8 +19,6 @@ export type ConnectedGatewayMcpVirtualServerToolPickerDialogProps = {
   allServersById: ReadonlyMap<string, GatewayMcpSelectableSourceRow>;
   isLoadingServers: boolean;
   selectedToolsByServerId: ReadonlyMap<string, readonly string[]>;
-  oauthReturnPath: string;
-  onBeforeOAuthRedirect?: () => void;
   onAddServer: (server: GatewayMcpSelectableSourceRow) => void;
   onSetToolsForServer: (serverId: string, tools: string[]) => void;
   onToolsCountLoaded?: (serverId: string, count: number) => void;
@@ -34,8 +32,6 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
   allServersById,
   isLoadingServers,
   selectedToolsByServerId,
-  oauthReturnPath,
-  onBeforeOAuthRedirect,
   onAddServer,
   onSetToolsForServer,
   onToolsCountLoaded,
@@ -62,22 +58,11 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
     },
   );
 
-  const baseCredentialControl = useGatewayMcpUserCredentialControl({
+  const userCredential = useGatewayMcpUserCredentialControl({
     organizationId,
     server: activeServer,
-    returnPath: oauthReturnPath,
+    openOAuthInNewTab: true,
   });
-
-  const userCredential =
-    baseCredentialControl?.mode === "oauth"
-      ? {
-          ...baseCredentialControl,
-          onAuthorize: async () => {
-            onBeforeOAuthRedirect?.();
-            await baseCredentialControl.onAuthorize();
-          },
-        }
-      : baseCredentialControl;
 
   if (dialogState.step === "add-server" || !activeServer) {
     return (

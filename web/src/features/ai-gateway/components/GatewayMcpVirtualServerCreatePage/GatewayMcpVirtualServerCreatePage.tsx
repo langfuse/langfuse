@@ -7,11 +7,9 @@ import {
   type GatewayMcpVirtualServerFormDraft,
   type GatewayMcpVirtualServerFormSubmitValues,
 } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
-import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { GATEWAY_MCP_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { buildGatewayMcpVirtualServerNewPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpVirtualServerNewPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { getClientGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getClientGatewayBaseUrl";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
@@ -80,15 +78,6 @@ export function GatewayMcpVirtualServerCreatePage() {
     GATEWAY_PAGE_SLUGS.mcp,
   );
   const virtualServersHref = `${mcpListHref}?tab=${GATEWAY_MCP_TABS.virtualServers}`;
-  const newPath = buildGatewayMcpVirtualServerNewPath(organizationId);
-  const oauthCallbackError =
-    router.query.oauth_status === "error"
-      ? getGatewayMcpOAuthErrorMessage(
-          typeof router.query.oauth_error === "string"
-            ? router.query.oauth_error
-            : undefined,
-        )
-      : null;
 
   const handleSubmit = async (
     values: GatewayMcpVirtualServerFormSubmitValues,
@@ -128,15 +117,12 @@ export function GatewayMcpVirtualServerCreatePage() {
         initialValues={EMPTY_DRAFT}
         selectableServers={selectableQuery.data?.servers ?? []}
         isLoadingSelectableServers={selectableQuery.isPending}
-        oauthReturnPath={newPath}
-        draftStorageKey={`lf:ai-gateway:virtual-mcp-draft:${organizationId}:new`}
-        restoreDraftFromOAuth={router.query.oauth_status !== undefined}
         isSubmitting={createMutation.isPending}
         errorMessage={
           createMutation.isError
             ? (createMutation.error?.message ??
               "Could not create virtual server.")
-            : oauthCallbackError
+            : null
         }
         cancelHref={virtualServersHref}
         onSubmit={handleSubmit}

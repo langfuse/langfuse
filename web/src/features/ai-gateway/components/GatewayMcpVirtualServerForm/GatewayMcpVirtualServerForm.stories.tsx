@@ -51,7 +51,6 @@ const BASE_ARGS: GatewayMcpVirtualServerFormProps = {
   initialValues: { name: "", instructions: "", sources: [] },
   selectableServers: SAMPLE_SELECTABLE_SERVERS,
   isLoadingSelectableServers: false,
-  oauthReturnPath: "/organization/org-1/ai-gateway/mcp/virtual/new",
   isSubmitting: false,
   errorMessage: null,
   cancelHref: "/organization/org-1/ai-gateway/mcp?tab=virtual-servers",

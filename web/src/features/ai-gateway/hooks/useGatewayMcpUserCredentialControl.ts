@@ -1,11 +1,14 @@
+import { useRouter } from "next/router";
 import { useState } from "react";
 
+import { env } from "@/src/env.mjs";
 import type {
   GatewayMcpUserCredentialControl,
   GatewayMcpVirtualUserCredentialEntry,
 } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
-import { useGatewayMcpOAuthStart } from "@/src/features/ai-gateway/hooks/useGatewayMcpOAuthStart";
+import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
+import { startGatewayMcpOAuth } from "@/src/features/ai-gateway/fns/gatewayUrls/startGatewayMcpOAuth";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import {
@@ -13,36 +16,49 @@ import {
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
+import { stripBasePath } from "@/src/utils/redirect";
 
 export type GatewayMcpUserCredentialServerInput = Pick<
   GatewayMcpServerRow,
   "id" | "name" | "authType" | "hasUserCredential" | "userCredentialDisplayKey"
 >;
 
+export function openGatewayMcpServerConnectInNewTab(
+  organizationId: string,
+  serverId: string,
+) {
+  const basePath = (env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
+  const path = buildGatewayMcpServerPath(organizationId, serverId, {
+    tab: GATEWAY_MCP_DETAIL_TABS.connect,
+  });
+  window.open(`${basePath}${path}`, "_blank", "noopener,noreferrer");
+}
+
 export function useGatewayMcpUserCredentialControls({
   organizationId,
   servers,
   alsoInvalidateServerId,
-  oauthErrorServerId,
   oauthErrorMessage,
-  returnPath,
+  openOAuthInNewTab = true,
   onAfterSave,
   onAfterDelete,
 }: {
   organizationId: string;
   servers: readonly GatewayMcpUserCredentialServerInput[];
   alsoInvalidateServerId?: string;
-  oauthErrorServerId?: string | null;
   oauthErrorMessage?: string | null;
-  returnPath?: string;
+  openOAuthInNewTab?: boolean;
   onAfterSave?: () => void;
   onAfterDelete?: () => void;
 }): GatewayMcpVirtualUserCredentialEntry[] {
+  const router = useRouter();
   const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
-  const oauth = useGatewayMcpOAuthStart(organizationId);
   const [savingServerId, setSavingServerId] = useState<string | null>(null);
+  const [authorizingServerId, setAuthorizingServerId] = useState<string | null>(
+    null,
+  );
   const [deletingServerId, setDeletingServerId] = useState<string | null>(null);
-  const [mutationErrorByServerId, setMutationErrorByServerId] = useState<
+  const [errorByServerId, setErrorByServerId] = useState<
     Record<string, string | null>
   >({});
 
@@ -55,12 +71,8 @@ export function useGatewayMcpUserCredentialControls({
       reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-credentials"),
   });
 
-  const setMutationError = (serverId: string, message: string | null) => {
-    setMutationErrorByServerId((current) => ({
-      ...current,
-      [serverId]: message,
-    }));
-  };
+  const setServerError = (serverId: string, message: string | null) =>
+    setErrorByServerId((current) => ({ ...current, [serverId]: message }));
 
   const invalidateAfterMutation = async (serverId: string) => {
     await invalidateMcpServers({ updatedServerId: serverId });
@@ -75,20 +87,12 @@ export function useGatewayMcpUserCredentialControls({
         server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER",
     )
     .map((server) => {
-      const oauthBannerError =
-        oauthErrorServerId === undefined || oauthErrorServerId === server.id
-          ? oauthErrorMessage
-          : null;
       const errorMessage =
-        oauth.errorByServerId[server.id] ??
-        mutationErrorByServerId[server.id] ??
-        oauthBannerError ??
-        null;
+        errorByServerId[server.id] ?? oauthErrorMessage ?? null;
 
       const handleDelete = async () => {
         setDeletingServerId(server.id);
-        oauth.clearServerError(server.id);
-        setMutationError(server.id, null);
+        setServerError(server.id, null);
         try {
           await deleteMutation.mutateAsync({
             orgId: organizationId,
@@ -101,7 +105,7 @@ export function useGatewayMcpUserCredentialControls({
             server.authType === "OAUTH_USER"
               ? "Could not disconnect OAuth."
               : "Could not remove API key.";
-          setMutationError(
+          setServerError(
             server.id,
             error instanceof Error ? error.message : fallbackMessage,
           );
@@ -114,12 +118,33 @@ export function useGatewayMcpUserCredentialControls({
 
       if (server.authType === "OAUTH_USER") {
         const handleAuthorize = async () => {
-          setMutationError(server.id, null);
-          await oauth.startOAuth({
-            serverId: server.id,
-            tab: GATEWAY_MCP_DETAIL_TABS.connect,
-            returnPath,
-          });
+          if (openOAuthInNewTab) {
+            openGatewayMcpServerConnectInNewTab(organizationId, server.id);
+            return;
+          }
+          setAuthorizingServerId(server.id);
+          setServerError(server.id, null);
+          try {
+            const destination = await startGatewayMcpOAuth({
+              organizationId,
+              serverId: server.id,
+              tab: GATEWAY_MCP_DETAIL_TABS.connect,
+            });
+            const isRelative = destination.startsWith("/");
+            await router.push(
+              isRelative ? stripBasePath(destination) : destination,
+            );
+            if (isRelative) setAuthorizingServerId(null);
+          } catch (error) {
+            setAuthorizingServerId(null);
+            setServerError(
+              server.id,
+              error instanceof Error
+                ? error.message
+                : "Could not start OAuth sign-in.",
+            );
+            throw error;
+          }
         };
 
         return {
@@ -128,7 +153,7 @@ export function useGatewayMcpUserCredentialControls({
           control: {
             mode: "oauth" as const,
             hasCredential: server.hasUserCredential,
-            isAuthorizing: oauth.authorizingServerId === server.id,
+            isAuthorizing: authorizingServerId === server.id,
             isDeleting: deletingServerId === server.id,
             errorMessage,
             onAuthorize: handleAuthorize,
@@ -139,7 +164,7 @@ export function useGatewayMcpUserCredentialControls({
 
       const handleSave = async (apiKey: string) => {
         setSavingServerId(server.id);
-        setMutationError(server.id, null);
+        setServerError(server.id, null);
         try {
           await setMutation.mutateAsync({
             orgId: organizationId,
@@ -149,7 +174,7 @@ export function useGatewayMcpUserCredentialControls({
           await invalidateAfterMutation(server.id);
           onAfterSave?.();
         } catch (error) {
-          setMutationError(
+          setServerError(
             server.id,
             error instanceof Error ? error.message : "Could not save API key.",
           );
@@ -181,14 +206,14 @@ export function useGatewayMcpUserCredentialControl({
   organizationId,
   server,
   oauthErrorMessage,
-  returnPath,
+  openOAuthInNewTab = false,
   onAfterSave,
   onAfterDelete,
 }: {
   organizationId: string;
   server: GatewayMcpUserCredentialServerInput | null;
   oauthErrorMessage?: string | null;
-  returnPath?: string;
+  openOAuthInNewTab?: boolean;
   onAfterSave?: () => void;
   onAfterDelete?: () => void;
 }): GatewayMcpUserCredentialControl | undefined {
@@ -196,7 +221,7 @@ export function useGatewayMcpUserCredentialControl({
     organizationId,
     servers: server ? [server] : [],
     oauthErrorMessage,
-    returnPath,
+    openOAuthInNewTab,
     onAfterSave,
     onAfterDelete,
   });

@@ -6,13 +6,12 @@ import { z } from "zod/v4";
 
 import type { GatewayMcpOAuthErrorCode } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
+import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { requireGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
-  buildMcpOAuthRedirectPath,
   isForbiddenError,
   isSameOriginJsonPost,
-  sanitizeMcpOAuthReturnPath,
   serializeFlowCookie,
 } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
@@ -26,7 +25,6 @@ const AuthorizeBodySchema = z.object({
   tab: z
     .enum([GATEWAY_MCP_DETAIL_TABS.connect, GATEWAY_MCP_DETAIL_TABS.settings])
     .optional(),
-  returnPath: z.string().trim().min(1).max(512).optional(),
 });
 
 export default async function handler(
@@ -54,10 +52,6 @@ export default async function handler(
 
   const { orgId, serverId } = parsedBody.data;
   const returnTab = parsedBody.data.tab ?? GATEWAY_MCP_DETAIL_TABS.connect;
-  const safeReturnPath = sanitizeMcpOAuthReturnPath(
-    orgId,
-    parsedBody.data.returnPath,
-  );
 
   const session = await getServerAuthSession({ req, res });
   if (!session?.user) {
@@ -94,7 +88,6 @@ export default async function handler(
       await new GatewayMcpOAuthService(prisma).startAuthorization({
         organizationId: orgId,
         serverId,
-        returnPath: safeReturnPath,
         session: orgSession,
       });
 
@@ -106,7 +99,6 @@ export default async function handler(
         orgId,
         serverId,
         tab: returnTab,
-        ...(safeReturnPath ? { returnPath: safeReturnPath } : {}),
       }),
     );
     res.status(200).json({ authorizationUrl });
@@ -127,15 +119,13 @@ export default async function handler(
     });
 
     const errorCode = classifyStartError(error);
+    const serverPath = buildGatewayMcpServerPath(orgId, serverId, {
+      tab: returnTab,
+    });
+    const separator = serverPath.includes("?") ? "&" : "?";
     res.status(200).json({
       redirectUrl: getSafeRedirectPath(
-        buildMcpOAuthRedirectPath({
-          organizationId: orgId,
-          serverId,
-          tab: returnTab,
-          returnPath: safeReturnPath,
-          query: { oauth_status: "error", oauth_error: errorCode },
-        }),
+        `${serverPath}${separator}oauth_status=error&oauth_error=${errorCode}`,
       ),
     });
   }
