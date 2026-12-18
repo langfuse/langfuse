@@ -356,6 +356,12 @@ export async function upsertBlobStorageIntegration(params: {
     ) {
       throw new InvalidRequestError("Secret access key is required");
     }
+    // Without a full key pair the S3 client signs as the deployment and
+    // ignores the endpoint, so none is stored.
+    const storedEndpoint =
+      hostCredentialsAllowed && !secretAccessKey && !canKeepStoredSecret
+        ? null
+        : endpoint;
 
     // A new external ID cannot be in the customer's trust policy yet, so the
     // first export would fail with AccessDenied and auto-disable the
@@ -394,6 +400,7 @@ export async function upsertBlobStorageIntegration(params: {
       where: { projectId },
       create: {
         ...writeData,
+        endpoint: storedEndpoint,
         enabled,
         exportSource: params.createExportSource,
         // Parquet is the default export format; apply it when the caller omits
@@ -406,6 +413,7 @@ export async function upsertBlobStorageIntegration(params: {
       },
       update: {
         ...writeData,
+        endpoint: storedEndpoint,
         enabled,
         secretAccessKey: nextSecretAccessKey,
         externalId,

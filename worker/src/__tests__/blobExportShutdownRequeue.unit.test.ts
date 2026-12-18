@@ -46,6 +46,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 
 import { DelayedError, type Job } from "bullmq";
 import { prisma } from "@langfuse/shared/src/db";
+import { encrypt } from "@langfuse/shared/encryption";
 import { QueueJobs } from "@langfuse/shared/src/server";
 import { blobStorageIntegrationProcessingProcessor } from "../queues/blobStorageIntegrationQueue";
 import {
@@ -66,7 +67,7 @@ describe("blob export on worker shutdown", () => {
       bucketName: "bucket",
       prefix: "",
       accessKeyId: "k",
-      secretAccessKey: null,
+      secretAccessKey: encrypt("s"),
       region: "auto",
       endpoint: null,
       forcePathStyle: false,

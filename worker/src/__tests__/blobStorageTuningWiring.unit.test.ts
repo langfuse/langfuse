@@ -72,6 +72,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 });
 
 import { prisma } from "@langfuse/shared/src/db";
+import { encrypt } from "@langfuse/shared/encryption";
 import { handleBlobStorageIntegrationProjectJob } from "../features/blobstorage/handleBlobStorageIntegrationProjectJob";
 import type { Job } from "bullmq";
 
@@ -90,7 +91,7 @@ function baseRow(exportTuning: unknown) {
     bucketName: "bucket",
     prefix: "",
     accessKeyId: "k",
-    secretAccessKey: null,
+    secretAccessKey: encrypt("s"),
     region: "auto",
     endpoint: null,
     forcePathStyle: false,

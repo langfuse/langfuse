@@ -50,6 +50,7 @@ import { createRequire } from "node:module";
 import { prisma } from "@langfuse/shared/src/db";
 import { encrypt } from "@langfuse/shared/encryption";
 import { handleBlobStorageIntegrationProjectJob } from "../features/blobstorage/handleBlobStorageIntegrationProjectJob";
+import { env as workerEnv } from "../env";
 import type { Job } from "bullmq";
 
 // The compiled @langfuse/shared reads its env through Node's require cache, a
@@ -198,11 +199,13 @@ describe("handleBlobStorageIntegrationProjectJob — GOOGLE_CLOUD_STORAGE", () =
 describe("handleBlobStorageIntegrationProjectJob — S3 host credentials", () => {
   const originalWhitelistedHosts =
     sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST;
+  const originalRegion = workerEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
 
   beforeEach(() => {
     factoryCalls.length = 0;
     uploadCalls.length = 0;
     vi.clearAllMocks();
+    (workerEnv as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     // Turns on self-hosted endpoint validation, which rejects the stored
     // loopback endpoint below if anything still checks it.
     sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST = [
@@ -213,6 +216,7 @@ describe("handleBlobStorageIntegrationProjectJob — S3 host credentials", () =>
   afterEach(() => {
     sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST =
       originalWhitelistedHosts;
+    (workerEnv as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
   });
 
   it("ignores a stored endpoint and exports to AWS", async () => {
@@ -232,5 +236,22 @@ describe("handleBlobStorageIntegrationProjectJob — S3 host credentials", () =>
       endpoint: undefined,
     });
     expect(uploadCalls.length).toBeGreaterThan(0);
+  });
+
+  it("disables a keyless row that is not Amazon S3 instead of exporting to AWS", async () => {
+    (prisma.blobStorageIntegration.findUnique as any).mockResolvedValue({
+      ...gcsRow("test-bucket"),
+      type: "S3_COMPATIBLE",
+      endpoint: "https://minio.internal",
+    });
+
+    await handleBlobStorageIntegrationProjectJob(makeJob());
+
+    expect(factoryCalls).toHaveLength(0);
+    expect(uploadCalls).toHaveLength(0);
+    expect(prisma.blobStorageIntegration.updateMany).toHaveBeenCalledWith({
+      where: { projectId: "project-1", enabled: true },
+      data: { enabled: false },
+    });
   });
 });

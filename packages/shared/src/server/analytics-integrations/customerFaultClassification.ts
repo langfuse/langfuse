@@ -38,6 +38,8 @@ const CREDENTIAL_FAULT_CODES = new Set<string>([
   "InsufficientAccountPermissions",
   // GCS — stored secret is not a service account JSON key (worker guard)
   "InvalidGcsServiceAccountKey",
+  // Keyless integration other than self-hosted Amazon S3 (worker guard)
+  "BlobStorageKeysRequired",
 ]);
 
 const BUCKET_FAULT_CODES = new Set<string>([

@@ -679,24 +679,30 @@ describe("Blob Storage Integration tRPC Router", () => {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
     });
 
-    it("does not store a custom endpoint", async () => {
-      const { caller, project } = await prepare({
-        plan: "self-hosted:enterprise",
-      });
+    it.each([
+      { keys: "no access keys", accessKeyId: "" },
+      { keys: "an access key ID without a secret", accessKeyId: "AKIA" },
+    ])(
+      "does not store a custom endpoint with $keys",
+      async ({ accessKeyId }) => {
+        const { caller, project } = await prepare({
+          plan: "self-hosted:enterprise",
+        });
 
-      await caller.blobStorageIntegration.update({
-        projectId: project.id,
-        ...baseConfig,
-        endpoint: callerEndpoint,
-        accessKeyId: "",
-        secretAccessKey: "",
-      });
+        await caller.blobStorageIntegration.update({
+          projectId: project.id,
+          ...baseConfig,
+          endpoint: callerEndpoint,
+          accessKeyId,
+          secretAccessKey: "",
+        });
 
-      const saved = await prisma.blobStorageIntegration.findUnique({
-        where: { projectId: project.id },
-      });
-      expect(saved).toMatchObject({ accessKeyId: null, endpoint: null });
-    });
+        const saved = await prisma.blobStorageIntegration.findUnique({
+          where: { projectId: project.id },
+        });
+        expect(saved).toMatchObject({ secretAccessKey: null, endpoint: null });
+      },
+    );
 
     it("validates a stored endpoint row against AWS without a signed URL", async () => {
       const uploadFile = vi.fn().mockResolvedValue(undefined);

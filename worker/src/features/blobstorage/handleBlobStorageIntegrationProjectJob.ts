@@ -121,6 +121,21 @@ const createBlobStorageService = (
   const keys = useGoogleCloudStorage
     ? undefined
     : storageKeys(config.accessKeyId, config.secretAccessKey);
+  // The deployment's own AWS identity is only for self-hosted Amazon S3, as
+  // the save path allows; any other keyless row is refused, not sent to AWS.
+  if (
+    !useGoogleCloudStorage &&
+    !config.credentials &&
+    !keys &&
+    (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION ||
+      config.type !== BlobStorageIntegrationType.S3)
+  ) {
+    // Named so classifyCustomerFault disables the integration instead of retrying.
+    throw Object.assign(
+      new Error("Access Key ID and Secret Access Key are required"),
+      { name: "BlobStorageKeysRequired" },
+    );
+  }
   return StorageServiceFactory.getInstance({
     credentials: config.credentials
       ? { type: "role", provider: config.credentials }
