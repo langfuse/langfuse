@@ -1,3 +1,4 @@
+import { ConnectedHaloAutomations } from "@/src/features/in-app-agent/components/HaloAutomations/ConnectedHaloAutomations";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import Header from "@/src/components/layouts/header";
 import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
@@ -18,7 +19,11 @@ import { PostHogLogo } from "@/src/components/PostHogLogo";
 import { MixpanelLogo } from "@/src/components/MixpanelLogo";
 import { Card } from "@/src/components/ui/card";
 import { TransferProjectDialogController } from "@/src/features/projects/components/TransferProjectDialogController";
-import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
+import {
+  useEntitlements,
+  useHasEntitlement,
+  usePlan,
+} from "@/src/features/entitlements/hooks";
 import { useRouter } from "next/router";
 import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { ActionButton } from "@/src/components/ActionButton";
@@ -50,6 +55,9 @@ import { useExternalMediaStorage } from "@/src/ee/features/external-media-storag
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
+import { useSession } from "next-auth/react";
 
 type ProjectSettingsPageEntry = {
   title: string;
@@ -60,8 +68,11 @@ type ProjectSettingsPageEntry = {
 } & ({ content: React.ReactNode } | { href: string });
 
 export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
+  const { data: session } = useSession();
   const router = useRouter();
   const { project, organization } = useQueryProject();
+  const entitlements = useEntitlements();
+  const internalFeaturesEnabled = useInternalFeaturesEnabled();
   const showBillingSettings = useHasEntitlement("cloud-billing");
   // On Cloud, plan-gated settings are shown locked rather than hidden.
   const isCloud = isCloudPlan(usePlan()) === true;
@@ -82,6 +93,16 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "projectGroups:read",
   });
   const showGroups = canReadGroups;
+  const haloSectionAccess = getHaloSectionAccess({
+    session,
+    projectId: project?.id,
+    hasOrganization: Boolean(organization),
+    entitlements,
+    internalFeaturesEnabled,
+  });
+  const showHaloAutomations =
+    haloSectionAccess.canViewAutomations &&
+    !haloSectionAccess.canViewHaloSection;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -97,6 +118,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showScoreConfigSettings,
     showV4Migration,
     showGroups,
+    showHaloAutomations,
   });
 }
 
@@ -111,6 +133,7 @@ const getProjectSettingsPages = ({
   showScoreConfigSettings,
   showV4Migration,
   showGroups,
+  showHaloAutomations,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -122,6 +145,7 @@ const getProjectSettingsPages = ({
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
   showGroups: boolean;
+  showHaloAutomations: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -314,6 +338,15 @@ const getProjectSettingsPages = ({
     slug: "audit-logs",
     cmdKKeywords: ["trail"],
     content: <AuditLogsSettingsPage projectId={project.id} />,
+  },
+  {
+    title: "Halo automations",
+    slug: "halo-automations",
+    isInternalFeature: true,
+    content: (
+      <ConnectedHaloAutomations key={project.id} projectId={project.id} />
+    ),
+    show: showHaloAutomations,
   },
   {
     title: "Notifications",
