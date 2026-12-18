@@ -1,6 +1,7 @@
 import { EvalTargetObject } from "@langfuse/shared";
 import { useShallow } from "zustand/react/shallow";
 
+import { ruleMappingTargetLabel } from "@/src/features/evals/v2/fns/rules/ruleMappingTargetLabel";
 import { findUnreadableAssignments } from "@/src/features/evals/v2/stores/createRuleSetupStore";
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 
@@ -11,19 +12,22 @@ export function useEvaluatorTargetWarnings(): Record<string, string> {
       Object.fromEntries(
         findUnreadableAssignments(state).map(({ evaluatorId, variables }) => [
           evaluatorId,
-          mappingWarning(
-            variables,
-            state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
-          ),
+          mappingWarning(variables, state.targetObject),
         ]),
       ),
     ),
   );
 }
 
-function mappingWarning(variables: string[], isTraceTranscript: boolean) {
+function mappingWarningReason(targetObject: EvalTargetObject) {
+  if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT)
+    return "Traces only provide threads.";
+  if (targetObject === EvalTargetObject.SESSION_TRANSCRIPT)
+    return "Sessions only provide threads.";
+  return "This mapping reads trace threads, which observations do not provide.";
+}
+
+function mappingWarning(variables: string[], targetObject: EvalTargetObject) {
   const names = variables.map((variable) => `{{${variable}}}`).join(", ");
-  return isTraceTranscript
-    ? `Traces only provide threads. Map ${names} to trace threads.`
-    : `This mapping reads trace threads, which observations do not provide. Map ${names} to observation fields.`;
+  return `${mappingWarningReason(targetObject)} Map ${names} to ${ruleMappingTargetLabel(targetObject)}.`;
 }

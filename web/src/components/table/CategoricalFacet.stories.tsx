@@ -1,6 +1,13 @@
 import { useState } from "react";
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
-import { expect, fn, userEvent } from "storybook/test";
+import {
+  expect,
+  fireEvent,
+  fn,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test";
 import preview from "../../../.storybook/preview";
 import { CategoricalFacet } from "./data-table-controls";
 
@@ -64,5 +71,46 @@ export const TestLoadErrorWithSelectedValues = meta.story({
       canvas.queryByText("No options found"),
     ).not.toBeInTheDocument();
     await expect(canvas.getByText("Couldn't load values")).toBeVisible();
+  },
+});
+
+export const TestHelpOpensFromKeyboard = meta.story({
+  name: "(Test) Help Opens From Keyboard",
+  args: {
+    label: "Environment",
+    help: { description: "Where the trace was recorded" },
+    filterKey: "environment",
+    expanded: false,
+    loading: false,
+    options: ["production"],
+    counts: new Map(),
+    value: [],
+    onChange: fn(),
+    isActive: false,
+    isDisabled: false,
+    onReset: fn(),
+  },
+  render: (args) => (
+    <div className="w-72">
+      <AccordionPrimitive.Root type="multiple" defaultValue={[]}>
+        <CategoricalFacet {...args} />
+      </AccordionPrimitive.Root>
+    </div>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvasElement.querySelector("button button")).toBeNull();
+
+    await fireEvent.keyDown(
+      canvas.getByRole("button", { name: "More information" }),
+      { key: "Enter" },
+    );
+
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(body.getByText("Where the trace was recorded")).toBeVisible(),
+    );
+    await expect(
+      canvas.getByRole("button", { name: /^Environment/ }),
+    ).toHaveAttribute("aria-expanded", "false");
   },
 });

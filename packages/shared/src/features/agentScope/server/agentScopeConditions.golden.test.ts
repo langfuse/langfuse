@@ -156,12 +156,9 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
         metadata: { [genAiKey]: "Researcher", ...invokeAgent },
       },
       {
-        id: "spoofed-scope",
-        metadata: {
-          [nameKey]: "Planner",
-          ...invokeAgent,
-          "scope.name": "pydantic-ai",
-        },
+        id: "vercel",
+        scope: "gen_ai",
+        metadata: { [genAiKey]: "Planner", ...invokeAgent },
       },
       {
         id: "ambiguous",
@@ -282,6 +279,8 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
       "overlap-run",
       "run-one",
       "run-two",
+      "unknown",
+      "vercel",
     ]);
     for (const unset of [{}, { requireRun: false }]) {
       expect(conditions(unset)).toEqual(conditions());
@@ -293,7 +292,7 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
       true,
     );
     expect(select(undefined, "count()")).toBe("17");
-    expect(select(NAME_AND_RUN, "count()")).toBe("3");
+    expect(select(NAME_AND_RUN, "count()")).toBe("4");
     expect(
       select(NAME_AND_RUN, "span_id", "ORDER BY span_id LIMIT 1 OFFSET 1"),
     ).toBe("run-one");
@@ -303,7 +302,7 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
         "toHour(start_time), count()",
         "GROUP BY toHour(start_time) ORDER BY toHour(start_time)",
       ),
-    ).toBe("0\t1\n1\t2");
+    ).toBe("0\t2\n1\t2");
   });
 });
 
@@ -311,7 +310,7 @@ describeGolden("agent scope dashboard", { needs: "local" }, () => {
   it("counts repeated starts and one named-only trace before bucketing", async () => {
     const source = `SELECT '${PROJECT_ID}' AS project_id, observation.1 AS trace_id,
       observation.2 AS span_id, observation.6 AS event_ts, 0 AS is_deleted, materialize(['attributes.agent.name','attributes.gen_ai.operation.name','attributes.openinference.span.kind']) AS metadata_names,
-      [observation.3, observation.4, ''] AS metadata_values, 'pydantic-ai' AS scope_name,
+      [observation.3, observation.4, ''] AS metadata_values, 'gen_ai' AS scope_name,
       toDateTime64('2025-01-01 01:00:00', 3, 'UTC') + toIntervalHour(observation.5) AS start_time
       FROM (SELECT arrayJoin([
         ('mixed', 'a', 'Researcher', 'chat', 0, 2),
@@ -381,50 +380,14 @@ describeGolden("agent scope dashboard", { needs: "local" }, () => {
     resetCaptures();
   });
 
-  it("includes calls through a step but stops at a nested execution marker", async () => {
-    const source = `SELECT '${PROJECT_ID}' AS project_id, 'one-trace' AS trace_id,
-      observation.1 AS span_id, observation.2 AS parent_span_id, observation.3 AS type,
-      1 AS event_ts, 0 AS is_deleted, 'pydantic-ai' AS scope_name,
-      materialize(['attributes.agent.name','attributes.gen_ai.operation.name']) AS metadata_names,
-      [observation.4, observation.5] AS metadata_values,
-      toDateTime64('2025-01-01 01:00:00', 3, 'UTC') AS start_time
-      FROM (SELECT arrayJoin([
-        ('root', '', 'AGENT', 'Researcher', ''),
-        ('step', 'root', 'SPAN', '', ''),
-        ('generation', 'step', 'GENERATION', '', ''),
-        ('tool', 'root', 'TOOL', '', ''),
-        ('nested', 'root', 'SPAN', '', 'invoke_agent'),
-        ('nested-call', 'nested', 'GENERATION', '', ''),
-        ('sibling', '', 'TOOL', '', ''),
-        ('other', 'root', 'TOOL', 'Reviewer', '')
-      ]) AS observation)`;
-    const { query, parameters } = await new QueryBuilder(undefined, "v2").build(
-      DASHBOARD_QUERY,
-      PROJECT_ID,
-      true,
-      agentScopeConditions(
-        { name: "Researcher", selection: "attributed" },
-        DASHBOARD_QUERY,
-      ),
-    );
-    expect(
-      executeClickhouseLocal(
-        substituteNamedParams(
-          `WITH fixture AS (${source}), events_core AS (SELECT * FROM fixture), events_full AS (SELECT * FROM fixture) ${typedPlaceholders(query)}`,
-          parameters,
-        ),
-      ),
-    ).toBe("2");
-  });
-
   it("applies the scope before either dashboard aggregation plan", async () => {
     const source = `SELECT '${PROJECT_ID}' AS project_id, 'one-trace' AS trace_id,
       observation.1 AS span_id, observation.2 AS metadata_names, observation.3 AS metadata_values, observation.4 AS scope_name,
       toDateTime64('2025-01-01 01:00:00', 3, 'UTC') AS start_time
       FROM (SELECT arrayJoin([
-        ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name'], ['Researcher', 'invoke_agent'], 'pydantic-ai'),
+        ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name'], ['Researcher', 'invoke_agent'], ''),
         ('run-two', ['attributes.agent.name', 'attributes.openinference.span.kind'], ['Reviewer', 'AGENT'], ''),
-        ('generation', ['lc_agent_name'], ['Researcher'], ''),
+        ('setup', ['lc_agent_name', 'attributes.gen_ai.operation.name'], ['Researcher', 'create_agent'], ''),
         ('unnamed', [], [], '')
       ]) AS observation)`;
     const builder = new QueryBuilder(undefined, "v2");

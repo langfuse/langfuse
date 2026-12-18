@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   DataCard,
   type DataCardActions,
@@ -9,6 +10,7 @@ import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 import DocPopup from "@/src/components/layouts/doc-popup";
 
 export const ModelCostTableCard = ({
@@ -55,6 +57,8 @@ export const ModelCostTableCard = ({
     chartConfig: { type: "table", row_limit: 20 },
   });
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const metrics = useScheduledDashboardExecuteQuery(
     {
       projectId,
@@ -67,6 +71,8 @@ export const ModelCostTableCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${schedulerId ?? "home:model-costs"}:metrics`,
       enabled: !isLoading,
     },
@@ -131,6 +137,15 @@ export const ModelCostTableCard = ({
                   columns,
                   collapse: { collapsed: 5, expanded: 20 },
                   progress: { type: "spinner" },
+                };
+              if (metrics.isError && !metrics.data)
+                return {
+                  type: "error",
+                  title: "Couldn't load model costs",
+                  message: formatDashboardQueryError(
+                    metrics.errorCause ?? metrics.error,
+                  ),
+                  onRetry: () => setRetryCount((c) => c + 1),
                 };
               if (metricsData.length === 0) return { type: "empty" };
               return {

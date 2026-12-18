@@ -9,15 +9,20 @@ import {
   readNameSnapshot,
 } from "../lib/nameSnapshot";
 import { orderByAgentCount, useAgentListCounts } from "./useAgentListCounts";
+import { useHeldAgentOrder } from "./useHeldAgentOrder";
+import { useAgentSortValues } from "./useAgentSortValues";
 import { useAgentDiscovery } from "./useAgentDiscovery";
 
-const { fetchFacet, count } = vi.hoisted(() => ({
+const { fetchFacet, count, fetchCost } = vi.hoisted(() => ({
   fetchFacet: vi.fn(),
   count: vi.fn(),
+  fetchCost: vi.fn(),
 }));
 vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({
+      dashboard: { executeQuery: { fetch: fetchCost } },
+      events: { all: { fetch: () => new Promise<never>(() => {}) } },
       client: {
         events: {
           countAll: { query: count },
@@ -46,6 +51,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   fetchFacet.mockReset();
+  fetchCost.mockReset();
 });
 
 function mountDiscovery(client: QueryClient) {
@@ -328,4 +334,79 @@ it("keeps a completed trace count visible during slow and failed sibling request
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect([...result.current.data!]).toEqual([["Ready", 4]]);
   client.clear();
+});
+
+it("holds the card order while counts load or refresh, then ranks once", () => {
+  const agents = [{ name: "First" }, { name: "Second" }, { name: "Third" }];
+  const loaded = new Map([
+    ["First", 1],
+    ["Second", 5],
+    ["Third", 9],
+  ]);
+  const refreshed = new Map([...loaded, ["First", 100]]);
+  const { result, rerender } = renderHook(
+    (counts: {
+      data: Map<string, number>;
+      isPending: boolean;
+      isFetching: boolean;
+    }) => useHeldAgentOrder(agents, counts),
+    {
+      initialProps: {
+        data: new Map([["Third", 9]]),
+        isPending: true,
+        isFetching: true,
+      },
+    },
+  );
+  expect(result.current).toEqual(agents);
+
+  const ranked = [{ name: "Third" }, { name: "Second" }, { name: "First" }];
+  rerender({ data: loaded, isPending: false, isFetching: false });
+  expect(result.current).toEqual(ranked);
+
+  rerender({ data: refreshed, isPending: false, isFetching: true });
+  expect(result.current).toEqual(ranked);
+
+  rerender({ data: refreshed, isPending: false, isFetching: false });
+  expect(result.current).toEqual([
+    { name: "First" },
+    { name: "Third" },
+    { name: "Second" },
+  ]);
+});
+
+it("keeps known sort values while adding names only within the same metric, period and project", async () => {
+  const client = new QueryClient();
+  fetchCost
+    .mockResolvedValueOnce([{ costType: "total", sum_costByType: 8 }])
+    .mockImplementation(() => new Promise<never>(() => {}));
+  const initial = {
+    projectId: "p",
+    names: ["Ready"],
+    range: RANGE,
+    sort: "cost" as "cost" | "lastRun",
+  };
+  const { result, rerender } = renderHook(
+    ({ projectId, names, range, sort }) =>
+      useAgentSortValues(projectId, names, range, sort),
+    {
+      initialProps: initial,
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await waitFor(() => expect(result.current.data?.get("Ready")).toBe(8));
+  rerender({ ...initial, names: ["Ready", "Loading"] });
+  expect(result.current.data?.get("Ready")).toBe(8);
+  expect(result.current.data?.has("Loading")).toBe(false);
+  rerender({ ...initial, projectId: "other" });
+  expect(result.current.data?.has("Ready")).toBeFalsy();
+  rerender({
+    ...initial,
+    range: { ...RANGE, from: new Date("2026-12-02T00:00:00Z") },
+  });
+  expect(result.current.data?.has("Ready")).toBeFalsy();
+  rerender({ ...initial, sort: "lastRun" });
+  expect(result.current.data?.has("Ready")).toBeFalsy();
 });

@@ -51,8 +51,6 @@ export function ConnectedGatewayGuardrailsTable({
       selectionStore,
     });
 
-  const handleRowClick = (row: GatewayGuardrailRow) => table.toggleRow(row.id);
-
   return (
     <GatewayGuardrailDialogController organizationId={organizationId}>
       {({ openDialog }) => (
@@ -103,7 +101,6 @@ export function ConnectedGatewayGuardrailsTable({
                     rows,
                     "Guardrails could not be loaded.",
                   )}
-                  onRowClick={handleRowClick}
                   selectColumn={selectColumn}
                   multiSelect={multiSelect}
                   onEditGuardrail={handleEditGuardrail}

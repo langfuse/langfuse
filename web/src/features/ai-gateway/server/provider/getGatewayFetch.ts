@@ -9,6 +9,7 @@ import { env } from "@/src/env.mjs";
 
 const ANTHROPIC_API_KEY_HEADER = "x-api-key";
 const AZURE_API_KEY_HEADER = "api-key";
+const MCP_SESSION_ID_HEADER = "mcp-session-id";
 const GATEWAY_HOP_HEADER = "langfuse-gateway-hop";
 const HOP_TOKEN_DOMAIN = "langfuse-gateway-hop-v1";
 const FALLBACK_HOP_TOKEN = "0000000000000000";
@@ -40,16 +41,19 @@ export function getGatewayFetch(params: {
   extraHeaders: Record<string, string>;
   logContext: string;
   hopChain?: string;
+  followRedirects?: boolean;
 }): typeof fetch {
   if (!params.baseURL) return allowlistedFetch;
   // A cross-origin redirect strips only `authorization`-style headers by
-  // default, so the Anthropic and Azure keys and extra headers that can carry
-  // proxy credentials are listed explicitly.
+  // default, so the Anthropic and Azure keys, MCP session IDs, and extra
+  // headers that can carry proxy credentials are listed explicitly.
   const secureFetch = createSecureLlmFetch({
     logContext: params.logContext,
+    followRedirects: params.followRedirects,
     additionalSensitiveHeaders: [
       ANTHROPIC_API_KEY_HEADER,
       AZURE_API_KEY_HEADER,
+      MCP_SESSION_ID_HEADER,
       ...Object.keys(params.extraHeaders),
     ],
   });

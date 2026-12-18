@@ -77,7 +77,6 @@ export function GatewayRateLimitsTab({
                 totalCount,
                 ...table.pagination,
               }}
-              onRowClick={(row) => table.toggleRow(row.id)}
               onEditRateLimit={(rateLimit) =>
                 openDialog({ mode: "edit", rateLimit })
               }

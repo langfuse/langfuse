@@ -78,6 +78,14 @@ export const AI_GATEWAY_MCP_SERVER_ID_METADATA_KEY =
   "langfuse.gateway.mcp.server.id";
 
 /**
+ * Metadata key holding the MCP server name stamped by the gateway on every MCP
+ * call span (`langfuse.gateway.mcp.server.name`). Always overwritten by the
+ * gateway, never caller-controlled.
+ */
+export const AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY =
+  "langfuse.gateway.mcp.server.name";
+
+/**
  * Metadata key prefix stamped by the gateway for each MCP server called by a
  * request: `langfuse.gateway.mcp.servers.<serverId> = "<serverName>"`.
  * Presence in `metadata_names` lets ClickHouse filter and group on

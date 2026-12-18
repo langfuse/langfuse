@@ -13,6 +13,7 @@ import {
 import {
   clearAgentNameSnapshots,
   createNameSnapshotWriter,
+  isNameSnapshotEmpty,
   readNameSnapshot,
 } from "../lib/nameSnapshot";
 
@@ -42,19 +43,22 @@ type DiscoveryCycle = {
   scope: string;
   snapshot: boolean;
   order: string[];
+  knownEmpty: boolean;
   successful: Map<AgentNameKey, NameFacet[]>;
-  persist: (names: string[]) => void;
+  persist: (names: string[], empty: boolean) => void;
   generation: number;
 };
 
 function createDiscoveryCycle(scope: string, snapshot: boolean) {
   let order: string[] = [];
-  let persist = (_names: string[]) => {};
+  let knownEmpty = false;
+  let persist = (_names: string[], _empty: boolean) => {};
   if (snapshot)
     try {
       order = readNameSnapshot(localStorage, scope, Date.now());
+      knownEmpty = isNameSnapshotEmpty(localStorage, scope, Date.now());
       const write = createNameSnapshotWriter(localStorage, scope);
-      persist = (names) => write(names, Date.now());
+      persist = (names, empty) => write(names, Date.now(), empty);
     } catch {
       /* SSR and blocked browser storage use a cold visit. */
     }
@@ -62,6 +66,7 @@ function createDiscoveryCycle(scope: string, snapshot: boolean) {
     scope,
     snapshot,
     order,
+    knownEmpty,
     successful: new Map(),
     persist,
     generation: 0,
@@ -133,6 +138,7 @@ export function useAgentDiscovery(
           ).map((agent) => agent.name);
           cycle.persist(
             cycle.order.filter((name) => !isCappedFacetValue(name)),
+            cycle.order.length === 0,
           );
         }
         return values;
@@ -157,6 +163,8 @@ export function useAgentDiscovery(
       ? []
       : mergeAgentNames(cycle.order, facets, !allSuccessful),
     accessDenied,
+    /** The scope's last complete lookup found no names. */
+    knownEmpty: cycle.knownEmpty,
     isPending: queries.some((query) => query.isPending),
     isRefreshing: queries.some((query) => query.isFetching),
     failed: queries.filter((query) => query.isError).length,

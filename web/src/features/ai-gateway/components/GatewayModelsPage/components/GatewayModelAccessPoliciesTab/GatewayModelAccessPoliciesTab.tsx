@@ -94,7 +94,6 @@ export function GatewayModelAccessPoliciesTab({
                 totalCount,
                 ...table.pagination,
               }}
-              onRowClick={(row) => table.toggleRow(row.id)}
               onEditPolicy={(policy) => openDialog({ mode: "edit", policy })}
               onDeletePolicy={onDeleteRow}
             />

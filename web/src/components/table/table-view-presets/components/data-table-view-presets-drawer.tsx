@@ -2,6 +2,7 @@
 /* eslint-disable no-nested-ternary, @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
 import {
+  Check,
   X,
   Plus,
   Link,
@@ -11,7 +12,9 @@ import {
   TrashIcon,
 } from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
   DrawerTrigger,
   DrawerContent,
@@ -54,11 +57,21 @@ import {
   buildCurrentPageSavedViewPermalink,
   tableViewPresetPermalinkUsesCurrentPath,
 } from "@langfuse/shared";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { api } from "@/src/utils/api";
+import { api, reportNonTrpcError } from "@/src/utils/api";
 import {
   Form,
   FormControl,
@@ -70,9 +83,8 @@ import {
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { useUniqueNameValidation } from "@/src/hooks/useUniqueNameValidation";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -90,29 +102,6 @@ const SYSTEM_PRESET_ID_PREFIX = "__langfuse_";
 /** Check if a view ID is a system preset (defined in code, not stored in DB) */
 export const isSystemPresetId = (id: string | undefined | null): boolean =>
   !!id?.startsWith(SYSTEM_PRESET_ID_PREFIX);
-
-const copyPermalinkAndToast = (href: string) => {
-  copyTextToClipboard(href)
-    .then(() =>
-      showSuccessToast({
-        operation: "saved_view.permalink_copy",
-        title: "Permalink copied to clipboard",
-        description: "You can now share the permalink with others",
-      }),
-    )
-    .catch(() =>
-      showErrorToast(
-        "Failed to copy permalink",
-        "Could not write to the clipboard. Please copy the page URL manually.",
-        {
-          operation: "saved_view.permalink_copy",
-          errorOrigin: "frontend",
-          errorCategory: "permission",
-        },
-        "WARNING",
-      ),
-    );
-};
 
 interface SystemPreset {
   id: string;
@@ -176,11 +165,10 @@ interface TableViewPresetsDrawerProps extends TableViewPresetsDrawerContentProps
 
 type TableViewPresetsDrawerRootProps = {
   tableName: TableViewPresetTableName;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   children: ReactNode;
-} & (
-  | { open?: never; onOpenChange?: never }
-  | { open: boolean; onOpenChange: (open: boolean) => void }
-);
+};
 
 const useTableViewPresetsDrawerData = ({
   tableName,
@@ -215,24 +203,65 @@ function buildSystemFilterPresetState(
   };
 }
 
+type TableViewPresetsDrawerContextValue = {
+  generation: number;
+  generationRef: RefObject<number>;
+};
+
+const DEFAULT_DRAWER_GENERATION_REF: RefObject<number> = { current: 0 };
+
+const TableViewPresetsDrawerContext =
+  createContext<TableViewPresetsDrawerContextValue>({
+    generation: 0,
+    generationRef: DEFAULT_DRAWER_GENERATION_REF,
+  });
+
 export function TableViewPresetsDrawerRoot({
   tableName,
+  open,
   onOpenChange,
-  ...props
+  children,
 }: TableViewPresetsDrawerRootProps) {
   const capture = usePostHogClientCapture();
+  const [drawerGeneration, setDrawerGeneration] = useState(0);
+  const drawerGenerationRef = useRef(drawerGeneration);
+
+  useEffect(() => {
+    return () => {
+      drawerGenerationRef.current += 1;
+    };
+  }, []);
+
+  const drawerContextValue = useMemo(
+    () => ({
+      generation: drawerGeneration,
+      generationRef: drawerGenerationRef,
+    }),
+    [drawerGeneration],
+  );
 
   return (
-    <Drawer
-      {...props}
-      forceDirection="responsive-left"
-      onOpenChange={(open) => {
-        onOpenChange?.(open);
-        capture(open ? "saved_views:drawer_open" : "saved_views:drawer_close", {
-          tableName,
-        });
-      }}
-    />
+    <TableViewPresetsDrawerContext.Provider value={drawerContextValue}>
+      <Drawer
+        open={open}
+        forceDirection="responsive-left"
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            drawerGenerationRef.current += 1;
+            setDrawerGeneration((generation) => generation + 1);
+          }
+          onOpenChange(nextOpen);
+          capture(
+            nextOpen ? "saved_views:drawer_open" : "saved_views:drawer_close",
+            {
+              tableName,
+            },
+          );
+        }}
+      >
+        {children}
+      </Drawer>
+    </TableViewPresetsDrawerContext.Provider>
   );
 }
 
@@ -242,6 +271,7 @@ export function TableViewPresetsDrawer({
   systemFilterPresets,
   triggerId,
 }: TableViewPresetsDrawerProps) {
+  const [open, setOpen] = useState(false);
   const { tableName, projectId, controllers } = viewConfig;
   const { TableViewPresetsList, defaultAssignments } =
     useTableViewPresetsDrawerData({ tableName, projectId });
@@ -261,7 +291,11 @@ export function TableViewPresetsDrawer({
     systemFilterPresets?.find((view) => view.id === controllers.selectedViewId);
 
   return (
-    <TableViewPresetsDrawerRoot tableName={tableName}>
+    <TableViewPresetsDrawerRoot
+      tableName={tableName}
+      open={open}
+      onOpenChange={setOpen}
+    >
       <DrawerTrigger asChild>
         <TableViewPresetsButton
           id={triggerId}
@@ -322,6 +356,47 @@ function TableViewPresetsDrawerContentBody({
 }: TableViewPresetsDrawerContentProps &
   ReturnType<typeof useTableViewPresetsDrawerData>) {
   const [searchQuery, setSearchQueryLocal] = useState("");
+  const { generation: drawerGeneration, generationRef: drawerGenerationRef } =
+    useContext(TableViewPresetsDrawerContext);
+  const [drawerErrorState, setDrawerErrorState] = useState<{
+    message: string;
+    generation: number;
+  } | null>(null);
+  const drawerError =
+    drawerErrorState && drawerErrorState.generation === drawerGeneration
+      ? drawerErrorState.message
+      : null;
+  const setDrawerError = useCallback(
+    (message: string | null) =>
+      setDrawerErrorState(
+        message ? { message, generation: drawerGeneration } : null,
+      ),
+    [drawerGeneration],
+  );
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [copiedViewId, setCopiedViewId] = useState<string | null>(null);
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  const isMountedRef = useRef(true);
+  const createDialogSessionRef = useRef(0);
+  const pendingCreateSessionRef = useRef(0);
+  const renameDialogSessionRef = useRef(0);
+  const pendingRenameSessionRef = useRef(0);
+  const pendingUpdateGenerationRef = useRef(0);
+  const pendingPermalinkGenerationRef = useRef(0);
+  const pendingDefaultGenerationRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      createDialogSessionRef.current += 1;
+      renameDialogSessionRef.current += 1;
+    };
+  }, []);
+
+  const { copy: copyToClipboard, isCopied: isPermalinkRecentlyCopied } =
+    useCopyToClipboard({ successDuration: 1500 });
   const { tableName, projectId, controllers } = viewConfig;
   const {
     handleSetViewId,
@@ -337,7 +412,52 @@ function TableViewPresetsDrawerContentBody({
     updateNameMutation,
     deleteMutation,
     generatePermalinkMutation,
-  } = useViewMutations({ handleSetViewId, applyViewState });
+  } = useViewMutations({
+    handleSetViewId,
+    applyViewState,
+    onError: (error, action) => {
+      if (action === "create") {
+        const isInlineVisible =
+          pendingCreateSessionRef.current === createDialogSessionRef.current;
+        if (!isInlineVisible) return false;
+        setCreateError(
+          formatActionError(error, "Couldn't save view. Try again."),
+        );
+        return true;
+      }
+      if (action === "rename") {
+        const isInlineVisible =
+          pendingRenameSessionRef.current === renameDialogSessionRef.current;
+        if (!isInlineVisible) return false;
+        setRenameError(
+          formatActionError(error, "Couldn't rename view. Try again."),
+        );
+        return true;
+      }
+      if (action === "update") {
+        const isInlineVisible =
+          pendingUpdateGenerationRef.current === drawerGenerationRef.current;
+        if (!isInlineVisible) return false;
+        setDrawerError(
+          formatActionError(error, "Couldn't update view. Try again."),
+        );
+        return true;
+      }
+      if (action === "permalink") {
+        const isInlineVisible =
+          pendingPermalinkGenerationRef.current === drawerGenerationRef.current;
+        if (!isInlineVisible) return false;
+        setDrawerError(
+          formatActionError(error, "Couldn't generate permalink. Try again."),
+        );
+        return true;
+      }
+      if (action === "delete") {
+        return isMountedRef.current;
+      }
+      return false;
+    },
+  });
   const capture = usePostHogClientCapture();
 
   const form = useForm({
@@ -353,9 +473,25 @@ function TableViewPresetsDrawerContentBody({
   });
 
   const { setViewAsDefault, clearViewDefault, isSettingDefault } =
-    useDefaultViewMutations({ tableName, projectId });
+    useDefaultViewMutations({
+      tableName,
+      projectId,
+      onError: (error, action) => {
+        const isInlineVisible =
+          pendingDefaultGenerationRef.current === drawerGenerationRef.current;
+        if (!isInlineVisible) return false;
+        setDrawerError(
+          formatActionError(
+            error,
+            action === "set"
+              ? "Couldn't set default view. Try again."
+              : "Couldn't clear default view. Try again.",
+          ),
+        );
+        return true;
+      },
+    });
 
-  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [dropdownId, setDropdownId] = useState<string | null>(null);
   const [activeDropdownItem, setActiveDropdownItem] = useState<{
     viewId: string;
@@ -402,6 +538,7 @@ function TableViewPresetsDrawerContentBody({
   });
 
   const handleSelectView = (view: TableViewPresetState & { id: string }) => {
+    setDrawerError(null);
     capture("saved_views:view_selected", {
       tableName,
       viewId: view.id,
@@ -413,6 +550,7 @@ function TableViewPresetsDrawerContentBody({
 
   const handleSelectSystemFilterPreset = useCallback(
     (preset: SystemFilterPreset) => {
+      setDrawerError(null);
       capture("saved_views:system_preset_selected", {
         tableName,
         presetId: preset.id,
@@ -423,32 +561,43 @@ function TableViewPresetsDrawerContentBody({
         viewId: preset.id,
       });
     },
-    [capture, tableName, handleSetViewId, applyViewState],
+    [capture, tableName, handleSetViewId, applyViewState, setDrawerError],
   );
 
-  const handleCreateView = (createdView: { name: string }) => {
+  const handleCreateView = async (createdView: { name: string }) => {
+    setCreateError(null);
+    const requestSession = createDialogSessionRef.current;
+    pendingCreateSessionRef.current = requestSession;
     capture("saved_views:create", {
       tableName,
     });
 
-    createMutation.mutate({
-      name: createdView.name,
-      tableName,
-      projectId,
-      orderBy: currentState.orderBy,
-      filters: currentState.filters,
-      columnOrder: currentState.columnOrder,
-      columnVisibility: currentState.columnVisibility,
-      searchQuery: currentState.searchQuery,
-    });
-
-    setIsCreateDialogOpen(false);
+    try {
+      await createMutation.mutateAsync({
+        name: createdView.name,
+        tableName,
+        projectId,
+        orderBy: currentState.orderBy,
+        filters: currentState.filters,
+        columnOrder: currentState.columnOrder,
+        columnVisibility: currentState.columnVisibility,
+        searchQuery: currentState.searchQuery,
+      });
+      if (createDialogSessionRef.current === requestSession) {
+        createDialogSessionRef.current += 1;
+        setIsCreateDialogOpen(false);
+      }
+    } catch (error) {
+      reportNonTrpcError(error, "saved_views");
+    }
   };
 
   const handleUpdateViewConfig = (updatedView: {
     id: string;
     name: string;
   }) => {
+    setDrawerError(null);
+    pendingUpdateGenerationRef.current = drawerGenerationRef.current;
     capture("saved_views:update_config", {
       tableName,
       viewId: updatedView.id,
@@ -491,18 +640,30 @@ function TableViewPresetsDrawerContentBody({
     });
   };
 
-  const handleUpdateViewName = (updatedView: { id: string; name: string }) => {
+  const handleUpdateViewName = async (updatedView: {
+    id: string;
+    name: string;
+  }) => {
+    setRenameError(null);
+    const requestSession = renameDialogSessionRef.current;
+    pendingRenameSessionRef.current = requestSession;
     capture("saved_views:update_name", {
       tableName,
       viewId: updatedView.id,
     });
 
-    updateNameMutation.mutate({
-      id: updatedView.id,
-      name: updatedView.name,
-      tableName,
-      projectId,
-    });
+    try {
+      await updateNameMutation.mutateAsync({
+        id: updatedView.id,
+        name: updatedView.name,
+        tableName,
+        projectId,
+      });
+      return renameDialogSessionRef.current === requestSession;
+    } catch (error) {
+      reportNonTrpcError(error, "saved_views");
+      return false;
+    }
   };
 
   const handleDeleteView = async (viewId: string) => {
@@ -511,13 +672,31 @@ function TableViewPresetsDrawerContentBody({
       viewId,
     });
 
-    await deleteMutation.mutateAsync({
-      projectId,
-      tableViewPresetsId: viewId,
-    });
+    try {
+      await deleteMutation.mutateAsync({
+        projectId,
+        tableViewPresetsId: viewId,
+      });
+    } catch (error) {
+      reportNonTrpcError(error, "saved_views");
+      throw error;
+    }
   };
 
-  const handleGeneratePermalink = (viewId: string) => {
+  const copyPermalink = async (viewId: string, href: string) => {
+    setDrawerError(null);
+    try {
+      await copyToClipboard(href);
+      setCopiedViewId(viewId);
+    } catch {
+      setDrawerError(
+        "Couldn't copy permalink to clipboard. Copy the page URL manually.",
+      );
+    }
+  };
+
+  const handleGeneratePermalink = async (viewId: string) => {
+    setDrawerError(null);
     capture("saved_views:permalink_generate", {
       tableName,
       viewId,
@@ -534,9 +713,7 @@ function TableViewPresetsDrawerContentBody({
       typeof window !== "undefined" &&
       window.location?.href
     ) {
-      // Toast on the clipboard write's resolution: a permission failure must
-      // surface an error instead of falsely reporting success.
-      copyPermalinkAndToast(window.location.href);
+      await copyPermalink(viewId, window.location.href);
       return;
     }
 
@@ -550,7 +727,8 @@ function TableViewPresetsDrawerContentBody({
       window.location?.origin &&
       window.location?.pathname
     ) {
-      copyPermalinkAndToast(
+      await copyPermalink(
+        viewId,
         buildCurrentPageSavedViewPermalink({
           origin: window.location.origin,
           pathname: window.location.pathname,
@@ -560,24 +738,21 @@ function TableViewPresetsDrawerContentBody({
       return;
     }
 
-    if (window.location.origin) {
-      generatePermalinkMutation.mutate({
-        viewId,
-        projectId,
-        tableName,
-        baseUrl: window.location.origin,
-      });
+    if (typeof window !== "undefined" && window.location?.origin) {
+      pendingPermalinkGenerationRef.current = drawerGenerationRef.current;
+      try {
+        const permalink = await generatePermalinkMutation.mutateAsync({
+          viewId,
+          projectId,
+          tableName,
+          baseUrl: window.location.origin,
+        });
+        await copyPermalink(viewId, permalink);
+      } catch (error) {
+        reportNonTrpcError(error, "saved_views");
+      }
     } else {
-      showErrorToast(
-        "Failed to generate permalink",
-        "Please reach out to langfuse support and report this issue.",
-        {
-          operation: "saved_view.permalink_generate",
-          errorOrigin: "frontend",
-          errorCategory: "internal",
-        },
-        "WARNING",
-      );
+      setDrawerError("Couldn't generate permalink. Try again.");
     }
   };
 
@@ -607,6 +782,10 @@ function TableViewPresetsDrawerContentBody({
             </DrawerClose>
           </DrawerHeader>
           <Separator />
+
+          <div className={drawerError ? "px-3 pt-2" : undefined}>
+            <FormError message={drawerError} announce />
+          </div>
 
           <Command className="h-fit rounded-none border-none pb-1 shadow-none">
             <CommandInput
@@ -676,6 +855,8 @@ function TableViewPresetsDrawerContentBody({
                   const isProjectDefault =
                     defaultAssignments?.projectDefaultViewId === view.id;
                   const isSystemView = view.isSystem === true;
+                  const isPermalinkCopied =
+                    isPermalinkRecentlyCopied && copiedViewId === view.id;
                   const previewText = summarizeTableViewPreset(view);
 
                   return (
@@ -742,17 +923,47 @@ function TableViewPresetsDrawerContentBody({
                         )}
                       </div>
                       <div className="flex flex-row gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleGeneratePermalink(view.id);
-                          }}
-                          className="w-4 opacity-0 group-hover:opacity-100 peer-data-[state=open]:opacity-100"
+                        <Tooltip
+                          label={
+                            isPermalinkCopied ? "Copied" : "Copy permalink"
+                          }
                         >
-                          <Link size="base" color="default" />
-                        </Button>
+                          {({ getTriggerProps }) => (
+                            <Button
+                              {...getTriggerProps({
+                                onClick: (e) => {
+                                  e.stopPropagation();
+                                  handleGeneratePermalink(view.id);
+                                },
+                                onKeyDown: (event) => {
+                                  if (
+                                    event.key === "Enter" ||
+                                    event.key === " "
+                                  ) {
+                                    event.stopPropagation();
+                                  }
+                                },
+                              })}
+                              aria-label={
+                                isPermalinkCopied
+                                  ? "Permalink copied"
+                                  : "Copy permalink"
+                              }
+                              variant="ghost"
+                              size="icon"
+                              className={cn(
+                                "w-4 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 peer-data-[state=open]:opacity-100",
+                                isPermalinkCopied && "opacity-100",
+                              )}
+                            >
+                              {isPermalinkCopied ? (
+                                <Check size="base" color="default" />
+                              ) : (
+                                <Link size="base" color="default" />
+                              )}
+                            </Button>
+                          )}
+                        </Tooltip>
                         <ConfirmationDialogController
                           title="Delete view?"
                           text="This action cannot be undone. It removes all the data associated with this view. If this is the project default, it will be deleted for all users."
@@ -760,6 +971,15 @@ function TableViewPresetsDrawerContentBody({
                           variant="destructive"
                           disabled={!hasWriteAccess}
                           loading={deleteMutation.isPending}
+                          error={
+                            deleteMutation.error
+                              ? formatActionError(
+                                  deleteMutation.error,
+                                  "Couldn't delete view. Try again.",
+                                )
+                              : undefined
+                          }
+                          onAfterDismiss={deleteMutation.reset}
                           onConfirm={() => handleDeleteView(view.id)}
                         >
                           {({ openDialog }) => {
@@ -810,6 +1030,7 @@ function TableViewPresetsDrawerContentBody({
                                             icon: hasWriteAccess ? Pen : Lock,
                                             disabled: permissionDenied,
                                             onClick: () => {
+                                              setRenameError(null);
                                               form.reset({ name: view.name });
                                               openRenameDialog(view.id);
                                               capture(
@@ -837,6 +1058,9 @@ function TableViewPresetsDrawerContentBody({
                                           }
                                         : undefined,
                                       onClick: () => {
+                                        setDrawerError(null);
+                                        pendingDefaultGenerationRef.current =
+                                          drawerGenerationRef.current;
                                         if (isUserDefault) {
                                           clearViewDefault("user");
                                         } else {
@@ -860,6 +1084,9 @@ function TableViewPresetsDrawerContentBody({
                                             }
                                           : undefined),
                                       onClick: () => {
+                                        setDrawerError(null);
+                                        pendingDefaultGenerationRef.current =
+                                          drawerGenerationRef.current;
                                         if (isProjectDefault) {
                                           clearViewDefault("project");
                                         } else {
@@ -950,6 +1177,7 @@ function TableViewPresetsDrawerContentBody({
             <DrawerClose asChild>
               <Button
                 onClick={() => {
+                  setCreateError(null);
                   form.reset({ name: "" });
                   setIsCreateDialogOpen(true);
                   capture("saved_views:create_form_open", { tableName });
@@ -966,7 +1194,16 @@ function TableViewPresetsDrawerContentBody({
       </DrawerContent>
 
       {/* Create View Dialog */}
-      <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+      <Dialog
+        open={isCreateDialogOpen}
+        onOpenChange={(open) => {
+          setIsCreateDialogOpen(open);
+          if (!open) {
+            createDialogSessionRef.current += 1;
+            setCreateError(null);
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Save Current Table View</DialogTitle>
@@ -1006,12 +1243,21 @@ function TableViewPresetsDrawerContentBody({
                     {currentState.searchQuery && <li>Search term</li>}
                   </ul>
                 </div>
+
+                <div className={createError ? "mt-3" : undefined}>
+                  <FormError message={createError} announce />
+                </div>
               </DialogBody>
 
               <DialogFooter>
                 <Button
+                  type="button"
                   variant="outline"
-                  onClick={() => setIsCreateDialogOpen(false)}
+                  onClick={() => {
+                    createDialogSessionRef.current += 1;
+                    setCreateError(null);
+                    setIsCreateDialogOpen(false);
+                  }}
                 >
                   Cancel
                 </Button>
@@ -1038,6 +1284,10 @@ function TableViewPresetsDrawerContentBody({
 
   return (
     <DialogController<string>
+      onDismiss={() => {
+        renameDialogSessionRef.current += 1;
+        setRenameError(null);
+      }}
       renderDialog={({ state: viewId, closeDialog }) => (
         <DialogContent>
           <DialogHeader>
@@ -1045,9 +1295,15 @@ function TableViewPresetsDrawerContentBody({
           </DialogHeader>
           <Form {...form}>
             <form
-              onSubmit={form.handleSubmit(({ name }) => {
-                handleUpdateViewName({ id: viewId, name });
-                closeDialog();
+              onSubmit={form.handleSubmit(async ({ name }) => {
+                const updated = await handleUpdateViewName({
+                  id: viewId,
+                  name,
+                });
+                if (updated) {
+                  renameDialogSessionRef.current += 1;
+                  closeDialog();
+                }
               })}
             >
               <DialogBody>
@@ -1064,6 +1320,9 @@ function TableViewPresetsDrawerContentBody({
                     </FormItem>
                   )}
                 />
+                <div className={renameError ? "mt-3" : undefined}>
+                  <FormError message={renameError} announce />
+                </div>
               </DialogBody>
               <DialogFooter>
                 <Button
@@ -1079,7 +1338,7 @@ function TableViewPresetsDrawerContentBody({
         </DialogContent>
       )}
     >
-      {renderDrawer}
+      {({ openDialog }) => renderDrawer({ openDialog })}
     </DialogController>
   );
 }
