@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ArrowUpRight, Lock, Plus, Trash2 } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -8,10 +8,12 @@ import {
   type DropdownMenuItemDefinition,
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Table } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
+import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import {
   getVirtualServerSourceAuthState,
   type VirtualServerSourceAuthState,
@@ -33,6 +35,7 @@ export type GatewayMcpVirtualSourceTableRow = {
 
 export type GatewayMcpVirtualSourcesTableProps = {
   tableName: string;
+  layout?: "embedded" | "page";
   sources: readonly GatewayMcpVirtualSourceTableRow[];
   availableServers: readonly GatewayMcpSelectableSourceRow[];
   totalSelectableCount: number;
@@ -66,6 +69,14 @@ function formatSelectedCell(row: GatewayMcpVirtualSourceTableRow): string {
   return `${row.tools.length} ${row.tools.length === 1 ? "tool" : "tools"}`;
 }
 
+function getEmptyMessage(hasSearchQuery: boolean, canEdit: boolean): string {
+  if (hasSearchQuery) return "No servers or tools match your search.";
+  if (canEdit) {
+    return "No servers yet. Use Add server to pick one and choose its tools.";
+  }
+  return "No servers configured yet.";
+}
+
 function getAddDisabledReason(params: {
   isLoadingServers: boolean;
   totalSelectableCount: number;
@@ -86,6 +97,7 @@ function getAddDisabledReason(params: {
 
 export function GatewayMcpVirtualSourcesTable({
   tableName,
+  layout = "embedded",
   sources,
   availableServers,
   totalSelectableCount,
@@ -98,6 +110,19 @@ export function GatewayMcpVirtualSourcesTable({
   onEditTools,
   onRemoveServer,
 }: GatewayMcpVirtualSourcesTableProps) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const isPageLayout = layout === "page";
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleSources =
+    isPageLayout && normalizedQuery
+      ? sources.filter(
+          (row) =>
+            row.serverName.toLowerCase().includes(normalizedQuery) ||
+            row.tools.some((tool) =>
+              tool.toLowerCase().includes(normalizedQuery),
+            ),
+        )
+      : sources;
   const canAddMore =
     canEdit &&
     !isUpdating &&
@@ -216,78 +241,106 @@ export function GatewayMcpVirtualSourcesTable({
     sources.length,
   ]);
 
-  const showToolbar = canEdit || Boolean(limitAccessHref);
+  const showToolbar = isPageLayout || canEdit || Boolean(limitAccessHref);
+  const toolbarButtonSize = isPageLayout ? "default" : "sm";
+  const emptyMessage = getEmptyMessage(
+    isPageLayout && Boolean(normalizedQuery),
+    canEdit,
+  );
 
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      className={
+        isPageLayout
+          ? "flex h-full min-h-0 flex-1 flex-col gap-3"
+          : "flex flex-col gap-3"
+      }
+    >
       {showToolbar ? (
-        <div className="flex items-center justify-end gap-2">
-          {limitAccessHref ? (
-            <Button
-              variant="outline"
-              size="sm"
-              icon={ArrowUpRight}
-              text="Limit access"
-              href={limitAccessHref}
-            />
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          {isPageLayout ? (
+            <div className="w-full max-w-sm">
+              <SearchInput
+                value={searchQuery}
+                placeholder="Search servers or tools"
+                aria-label="Search servers or tools"
+                onChange={setSearchQuery}
+                onSubmit={setSearchQuery}
+              />
+            </div>
           ) : null}
 
-          {canEdit && canAddMore ? (
-            <DropdownMenu
-              ariaLabel="Add server"
-              noCapture
-              width="wide"
-              placement="bottom-end"
-              maxHeight="18rem"
-              emptyText="No MCP servers match your search."
-              search={
-                availableServers.length >
-                GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD
-                  ? { placeholder: "Search servers" }
-                  : undefined
-              }
-              items={dropdownItems}
-            >
-              {({ getTriggerProps }) => (
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {limitAccessHref ? (
+              <Button
+                variant="outline"
+                size={toolbarButtonSize}
+                icon={ArrowUpRight}
+                text="Limit access"
+                href={limitAccessHref}
+              />
+            ) : null}
+
+            {canEdit && canAddMore ? (
+              <DropdownMenu
+                ariaLabel="Add server"
+                noCapture
+                width="wide"
+                placement="bottom-end"
+                maxHeight="18rem"
+                emptyText="No MCP servers match your search."
+                search={
+                  availableServers.length >
+                  GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD
+                    ? { placeholder: "Search servers" }
+                    : undefined
+                }
+                items={dropdownItems}
+              >
+                {({ getTriggerProps }) => (
+                  <Button
+                    {...getTriggerProps()}
+                    type="button"
+                    variant="outline"
+                    size={toolbarButtonSize}
+                    icon={Plus}
+                    text="Add server"
+                  />
+                )}
+              </DropdownMenu>
+            ) : null}
+
+            {canEdit && !canAddMore ? (
+              <DisabledActionTooltip label={addDisabledReason}>
                 <Button
-                  {...getTriggerProps()}
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size={toolbarButtonSize}
                   icon={Plus}
                   text="Add server"
+                  disabled
                 />
-              )}
-            </DropdownMenu>
-          ) : null}
-
-          {canEdit && !canAddMore ? (
-            <DisabledActionTooltip label={addDisabledReason}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                icon={Plus}
-                text="Add server"
-                disabled
-              />
-            </DisabledActionTooltip>
-          ) : null}
+              </DisabledActionTooltip>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-lg border">
-        <Table
-          tableName={tableName}
-          columns={columns}
-          data={{ status: "success", data: [...sources] }}
-          topBorder={false}
-          noResultsMessage={
-            canEdit
-              ? "No servers yet. Use Add server to pick one and choose its tools."
-              : "No servers configured yet."
-          }
-        />
+      <div
+        className={
+          isPageLayout
+            ? "ph-no-capture flex min-h-64 flex-1 flex-col"
+            : "ph-no-capture flex flex-col"
+        }
+      >
+        <TableCardContainer height={isPageLayout ? "fill" : undefined}>
+          <Table
+            tableName={tableName}
+            columns={columns}
+            data={{ status: "success", data: [...visibleSources] }}
+            noResultsMessage={emptyMessage}
+          />
+        </TableCardContainer>
       </div>
     </div>
   );

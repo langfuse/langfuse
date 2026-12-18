@@ -27,6 +27,7 @@ type VirtualSourceEntry = {
 
 export type ConnectedGatewayMcpVirtualSourcesTableProps = {
   tableName: string;
+  layout?: "embedded" | "page";
   organizationId: string;
   sources: readonly VirtualSourceEntry[];
   selectableServers: readonly GatewayMcpSelectableSourceRow[];
@@ -42,6 +43,7 @@ export type ConnectedGatewayMcpVirtualSourcesTableProps = {
 
 export function ConnectedGatewayMcpVirtualSourcesTable({
   tableName,
+  layout,
   organizationId,
   sources,
   selectableServers,
@@ -142,6 +144,7 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
       {({ openDialog }) => (
         <GatewayMcpVirtualSourcesTable
           tableName={tableName}
+          layout={layout}
           sources={tableRows}
           availableServers={availableServers}
           totalSelectableCount={selectableServers.length}

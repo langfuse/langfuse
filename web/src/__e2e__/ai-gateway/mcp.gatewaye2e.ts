@@ -1285,6 +1285,7 @@ describe("AI gateway MCP end-to-end", () => {
             ],
           });
         createdServerIds.push(virtualServer.id);
+        const deletesBeforeVirtualCalls = statefulMock.deletedSessionIds.length;
 
         await withGatewayApiKey("openai.responses", async (key) => {
           const endpoint = `${suite.gatewayBaseUrl}/mcp/${virtualName}`;
@@ -1414,7 +1415,9 @@ describe("AI gateway MCP end-to-end", () => {
           expect(statefulCallBody.result?.content?.[0]?.text).toContain(
             "msg=from-virtual",
           );
-          expect(statefulMock.deletedSessionIds.length).toBe(2);
+          expect(statefulMock.deletedSessionIds.length).toBe(
+            deletesBeforeVirtualCalls + 2,
+          );
           expect(statefulMock.activeSessions.size).toBe(0);
 
           // 5. Unpicked tools on a source server are rejected without hitting upstream.

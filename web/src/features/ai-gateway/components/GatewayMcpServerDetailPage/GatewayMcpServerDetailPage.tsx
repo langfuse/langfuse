@@ -475,38 +475,37 @@ export function GatewayMcpServerDetailPage() {
       }}
     >
       {activeTab === GATEWAY_MCP_DETAIL_TABS.tools && isVirtual ? (
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <div className="flex w-full flex-col gap-4">
-            {updateVirtualMutation.isError ? (
-              <Banner variant="error" title="Could not update virtual server">
-                {updateVirtualMutation.error?.message ??
-                  "Could not update virtual server."}
-              </Banner>
-            ) : null}
-            <ConnectedGatewayMcpVirtualSourcesTable
-              tableName="gateway-mcp-virtual-detail-sources"
-              organizationId={organizationId}
-              sources={server.virtualSources}
-              selectableServers={selectableSourcesQuery.data?.servers ?? []}
-              isLoadingServers={selectableSourcesQuery.isPending}
-              canEdit={access.canManageGateway}
-              canRemoveLastSource={false}
-              isUpdating={updateVirtualMutation.isPending}
-              limitAccessHref={
-                access.canManageGateway
-                  ? `${listHref}?tab=${GATEWAY_MCP_TABS.policies}`
-                  : undefined
-              }
-              onChangeSources={(next) =>
-                handleSaveVirtualSources(
-                  next.map(({ serverId: id, tools }) => ({
-                    serverId: id,
-                    tools,
-                  })),
-                )
-              }
-            />
-          </div>
+        <div className="flex h-full min-h-0 flex-1 flex-col gap-3 p-4">
+          {updateVirtualMutation.isError ? (
+            <Banner variant="error" title="Could not update virtual server">
+              {updateVirtualMutation.error?.message ??
+                "Could not update virtual server."}
+            </Banner>
+          ) : null}
+          <ConnectedGatewayMcpVirtualSourcesTable
+            tableName="gateway-mcp-virtual-detail-sources"
+            layout="page"
+            organizationId={organizationId}
+            sources={server.virtualSources}
+            selectableServers={selectableSourcesQuery.data?.servers ?? []}
+            isLoadingServers={selectableSourcesQuery.isPending}
+            canEdit={access.canManageGateway}
+            canRemoveLastSource={false}
+            isUpdating={updateVirtualMutation.isPending}
+            limitAccessHref={
+              access.canManageGateway
+                ? `${listHref}?tab=${GATEWAY_MCP_TABS.policies}`
+                : undefined
+            }
+            onChangeSources={(next) =>
+              handleSaveVirtualSources(
+                next.map(({ serverId: id, tools }) => ({
+                  serverId: id,
+                  tools,
+                })),
+              )
+            }
+          />
         </div>
       ) : null}
 
