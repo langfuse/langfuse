@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { Card } from "@/src/components/design-system/Card/Card";
@@ -71,11 +72,14 @@ export function AgentSplitView({
   discovery,
   range,
   changePeriod,
+  headerSlot,
 }: {
   projectId: string;
   discovery: AgentDiscovery;
   range: AbsoluteTimeRange;
   changePeriod?: () => void;
+  /** The spot in the page's title row that holds the search and the table's sort. */
+  headerSlot: HTMLElement | null;
 }) {
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(PAGE_SIZE);
@@ -265,24 +269,17 @@ export function AgentSplitView({
       aria-label="Find a discovered agent"
     />
   );
-  // The search stays put while the list scrolls with the page under it.
-  const listColumn = (
-    <>
-      <div
-        className={
-          boxed
-            ? "pb-3"
-            : "bg-background z-10 -mx-2 px-2 pb-3 @5xl:sticky @5xl:top-0"
-        }
-      >
-        {searchInput}
-      </div>
-      {galleryItems}
-    </>
-  );
 
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
+      {headerSlot &&
+        createPortal(
+          <>
+            {view === "table" && <AgentSortMenu measure={measure} />}
+            <div className="w-64">{searchInput}</div>
+          </>,
+          headerSlot,
+        )}
       {discovery.failed > 0 && (
         <div
           role="status"
@@ -304,12 +301,6 @@ export function AgentSplitView({
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
-            {gallery !== "side" && (
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">{searchInput}</div>
-                {view === "table" && <AgentSortMenu measure={measure} />}
-              </div>
-            )}
             {counts.isError && (
               <div
                 role="status"
@@ -369,10 +360,10 @@ export function AgentSplitView({
                   <div className="flex flex-col @5xl:w-80 @5xl:shrink-0 @5xl:self-start">
                     {boxed ? (
                       <Card>
-                        <div className="flex flex-col p-3">{listColumn}</div>
+                        <div className="flex flex-col p-3">{galleryItems}</div>
                       </Card>
                     ) : (
-                      <div className="flex flex-col">{listColumn}</div>
+                      <div className="flex flex-col">{galleryItems}</div>
                     )}
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col @5xl:sticky @5xl:top-0 @5xl:min-h-0">
