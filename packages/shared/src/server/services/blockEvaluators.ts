@@ -11,6 +11,7 @@ import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
 import { recordIncrement } from "../instrumentation";
 import { logger } from "../logger";
 import { dispatchProjectNotification } from "../notifications/dispatchProjectNotification";
+import { buildProductUrl } from "../utils/productUrl";
 
 export const EvaluatorBlockSource = {
   DEFAULT_EVAL_MODEL_DELETION: "default_eval_model_deletion",
@@ -368,9 +369,7 @@ export async function notifyBlockedEvaluators({
           resourceId: evaluator.id,
           resourceName: evaluator.name,
           message: blockMessage,
-          url: env.NEXTAUTH_URL
-            ? `${env.NEXTAUTH_URL}${resolutionPath}`
-            : undefined,
+          url: env.NEXTAUTH_URL ? buildProductUrl(resolutionPath) : undefined,
           projectName: project.name,
           blockReason,
           evaluatorId: evaluator.id,

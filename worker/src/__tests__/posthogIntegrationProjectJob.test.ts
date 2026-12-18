@@ -182,6 +182,9 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   classifyCustomerFault: (
     await importOriginal<typeof import("@langfuse/shared/src/server")>()
   ).classifyCustomerFault,
+  // Base-path handling is tested in shared; here we only check the link goes
+  // through buildProductUrl rather than raw NEXTAUTH_URL.
+  buildProductUrl: (path: string) => `https://example.com/langfuse${path}`,
   QueueName: { PostHogIntegrationProcessingQueue: "posthog" },
   QueueJobs: {
     PostHogIntegrationProcessingJob: "posthog-integration-processing-job",
@@ -631,6 +634,26 @@ describe("handlePostHogIntegrationProjectJob customer-fault auto-disable", () =>
       true,
     );
     expect(disableNotifications()).toBe(1);
+  });
+
+  it("builds the notification link from the product base URL", async () => {
+    (env as any).NEXTAUTH_URL = "https://example.com/langfuse/api/auth";
+    try {
+      h.validateWebhookURL.mockRejectedValueOnce(badHostnameFault());
+
+      await handlePostHogIntegrationProjectJob(makeJob());
+
+      expect(h.dispatchProjectNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: expect.objectContaining({
+            eventType: "posthog-export-failed",
+            url: "https://example.com/langfuse/project/project-1/settings/integrations/posthog",
+          }),
+        }),
+      );
+    } finally {
+      delete (env as any).NEXTAUTH_URL;
+    }
   });
 
   // Load-bearing: the throw site rewraps into `new Error(msg, { cause })`, so

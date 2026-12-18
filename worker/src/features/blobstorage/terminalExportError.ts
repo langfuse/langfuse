@@ -3,6 +3,7 @@
 
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  buildProductUrl,
   logger,
   recordIncrement,
   dispatchProjectNotification,
@@ -169,9 +170,7 @@ export async function notifyBlobStorageExportFailed(
         message: disabledMessage
           ? disabledMessage(projectName)
           : `Blob storage export failed for project "${projectName}".`,
-        url: env.NEXTAUTH_URL
-          ? `${env.NEXTAUTH_URL}${settingsPath}`
-          : undefined,
+        url: env.NEXTAUTH_URL ? buildProductUrl(settingsPath) : undefined,
         disabled,
       },
     });

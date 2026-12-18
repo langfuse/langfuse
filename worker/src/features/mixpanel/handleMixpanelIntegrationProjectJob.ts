@@ -1,6 +1,7 @@
 import { Job } from "bullmq";
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  buildProductUrl,
   QueueName,
   TQueueJobTypes,
   logger,
@@ -289,9 +290,7 @@ async function notifyMixpanelExportFailed(
         resourceId: projectId,
         resourceName: "Mixpanel integration",
         message: `The Mixpanel export for project "${projectName}" has been disabled after a configuration fault. This usually means the selected Mixpanel region does not match where your Mixpanel project stores its data, or Mixpanel rejected the project token. Error from Mixpanel: "${errorMessage}" Once you have fixed it, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
-        url: env.NEXTAUTH_URL
-          ? `${env.NEXTAUTH_URL}${settingsPath}`
-          : undefined,
+        url: env.NEXTAUTH_URL ? buildProductUrl(settingsPath) : undefined,
         disabled: true,
       },
     });

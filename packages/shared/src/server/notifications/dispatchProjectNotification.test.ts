@@ -23,6 +23,16 @@ vi.mock(
   () => ({ sendBlobStorageExportFailedEmail: vi.fn() }),
 );
 
+vi.mock(
+  "../services/email/posthogExportFailed/sendPostHogExportFailedEmail",
+  () => ({ sendPostHogExportFailedEmail: vi.fn() }),
+);
+
+vi.mock(
+  "../services/email/mixpanelExportFailed/sendMixpanelExportFailedEmail",
+  () => ({ sendMixpanelExportFailedEmail: vi.fn() }),
+);
+
 vi.mock("../services/email/evaluatorBlocked/sendEvaluatorBlockedEmail", () => ({
   sendEvaluatorBlockedEmail: vi.fn(),
 }));
@@ -53,6 +63,8 @@ import { env } from "../../env";
 import { getAutomations } from "../repositories/automation-repository";
 import { sendBlobStorageExportFailedEmail } from "../services/email/blobStorageExportFailed/sendBlobStorageExportFailedEmail";
 import { sendEvaluatorBlockedEmail } from "../services/email/evaluatorBlocked/sendEvaluatorBlockedEmail";
+import { sendMixpanelExportFailedEmail } from "../services/email/mixpanelExportFailed/sendMixpanelExportFailedEmail";
+import { sendPostHogExportFailedEmail } from "../services/email/posthogExportFailed/sendPostHogExportFailedEmail";
 import { getProjectAdminEmails } from "../services/getProjectAdminEmails";
 import { dispatchProjectNotification } from "./dispatchProjectNotification";
 import { type ProjectNotificationEvent } from "./types";
@@ -118,6 +130,8 @@ describe("dispatchProjectNotification", () => {
     vi.mocked(getProjectAdminEmails).mockReset();
     vi.mocked(getProjectAdminEmails).mockResolvedValue([]);
     vi.mocked(sendBlobStorageExportFailedEmail).mockReset();
+    vi.mocked(sendPostHogExportFailedEmail).mockReset();
+    vi.mocked(sendMixpanelExportFailedEmail).mockReset();
     vi.mocked(sendEvaluatorBlockedEmail).mockReset();
     setEmailEnv({});
   });
@@ -190,6 +204,62 @@ describe("dispatchProjectNotification", () => {
         resolutionUrl:
           "https://cloud.langfuse.com/project/proj_1/evals/v2/evaluator-1",
       }),
+    );
+  });
+
+  describe("under a base path (NEXTAUTH_URL ends in /api/auth)", () => {
+    const basePathEnv = {
+      ...emailEnvValues,
+      NEXTAUTH_URL: "https://example.com/langfuse/api/auth",
+    };
+
+    beforeEach(() => {
+      setEmailEnv(basePathEnv);
+      vi.mocked(getProjectAdminEmails).mockResolvedValue(["admin@example.com"]);
+    });
+
+    it("keeps the base path in the evaluator-blocked resolution link", async () => {
+      await dispatchProjectNotification({
+        projectId: "proj_1",
+        event: evaluatorEvent,
+      });
+
+      expect(sendEvaluatorBlockedEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resolutionUrl:
+            "https://example.com/langfuse/project/proj_1/settings/llm-connections",
+        }),
+      );
+    });
+
+    it.each([
+      [
+        "blob-export-failed",
+        sendBlobStorageExportFailedEmail,
+        "https://example.com/langfuse/project/proj_1/settings/integrations/blobstorage",
+      ],
+      [
+        "posthog-export-failed",
+        sendPostHogExportFailedEmail,
+        "https://example.com/langfuse/project/proj_1/settings/integrations/posthog",
+      ],
+      [
+        "mixpanel-export-failed",
+        sendMixpanelExportFailedEmail,
+        "https://example.com/langfuse/project/proj_1/settings/integrations/mixpanel",
+      ],
+    ] as const)(
+      "keeps the base path in the %s settings link",
+      async (eventType, sendEmail, settingsUrl) => {
+        await dispatchProjectNotification({
+          projectId: "proj_1",
+          event: { ...blobEvent, eventType },
+        });
+
+        expect(sendEmail).toHaveBeenCalledWith(
+          expect.objectContaining({ settingsUrl }),
+        );
+      },
     );
   });
 
