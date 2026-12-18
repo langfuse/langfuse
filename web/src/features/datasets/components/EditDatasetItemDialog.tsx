@@ -3,7 +3,7 @@ import { api } from "@/src/utils/api";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type Control, useForm, useWatch } from "react-hook-form";
-import { useEffect, useEffectEvent, useState, useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Form } from "@/src/components/ui/form";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -115,13 +115,17 @@ const SaveChangesButton = ({
   );
 };
 
-export const EditDatasetItemDialog = ({
-  open,
-  onOpenChange,
+const EditDatasetItemDialogForm = ({
   projectId,
   datasetItem,
   dataset,
-}: EditDatasetItemDialogProps) => {
+  onOpenChange,
+}: {
+  projectId: string;
+  datasetItem: DatasetItemDomain;
+  dataset: DatasetSchema | null;
+  onOpenChange: (open: boolean) => void;
+}) => {
   const [formError, setFormError] = useState<string | null>(null);
   const hasAccess = useHasProjectAccess({
     projectId: projectId,
@@ -132,37 +136,17 @@ export const EditDatasetItemDialog = ({
   const form = useForm<DatasetItemFormValues, unknown, DatasetItemFormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
-      input: "",
-      expectedOutput: "",
-      metadata: "",
-    },
-  });
-
-  const { uploadFile, pendingUploads, resetPendingUploads } =
-    useDatasetItemMediaUpload({
-      projectId,
-      datasetId: datasetItem?.datasetId ?? "",
-      datasetItemId: datasetItem?.id ?? "",
-    });
-
-  const syncFormForOpenItem = useEffectEvent(() => {
-    if (!datasetItem || !open) {
-      return;
-    }
-    form.reset({
       input: stringifyDatasetItemData(datasetItem.input),
       expectedOutput: stringifyDatasetItemData(datasetItem.expectedOutput),
       metadata: stringifyDatasetItemData(datasetItem.metadata),
-    });
-    setFormError(null);
-    // The hook lives above DialogContent (which unmounts on close), so its
-    // pending uploads would otherwise leak onto the next item's edit dialog.
-    resetPendingUploads();
+    },
   });
 
-  useEffect(() => {
-    syncFormForOpenItem();
-  }, [datasetItem?.id, open]);
+  const { uploadFile, pendingUploads } = useDatasetItemMediaUpload({
+    projectId,
+    datasetId: datasetItem.datasetId,
+    datasetItemId: datasetItem.id,
+  });
 
   const updateDatasetItemMutation = api.datasets.updateDatasetItem.useMutation({
     onSuccess: () => {
@@ -173,7 +157,6 @@ export const EditDatasetItemDialog = ({
   });
 
   function onSubmit(values: z.infer<typeof formSchema>) {
-    if (!!!datasetItem) return;
     updateDatasetItemMutation.mutate({
       projectId: projectId,
       datasetId: datasetItem.datasetId,
@@ -185,52 +168,70 @@ export const EditDatasetItemDialog = ({
   }
 
   return (
+    <Form {...form}>
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        className="flex h-full flex-col"
+      >
+        <DialogBody>
+          {formError ? (
+            <p className="text-destructive mb-4">
+              <span className="font-bold">Error:</span> {formError}
+            </p>
+          ) : null}
+          <DatasetItemFields
+            dataset={dataset}
+            editable={hasAccess}
+            projectId={projectId}
+            control={form.control}
+            onUploadMedia={hasAccess ? uploadFile : undefined}
+            pendingUploads={pendingUploads}
+          />
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={updateDatasetItemMutation.isPending}
+          >
+            Cancel
+          </Button>
+          <SaveChangesButton
+            control={form.control}
+            dataset={dataset}
+            disabled={!form.formState.isDirty || !hasAccess}
+            isPending={updateDatasetItemMutation.isPending}
+            pendingUploads={pendingUploads}
+          />
+        </DialogFooter>
+      </form>
+    </Form>
+  );
+};
+
+export const EditDatasetItemDialog = ({
+  open,
+  onOpenChange,
+  projectId,
+  datasetItem,
+  dataset,
+}: EditDatasetItemDialogProps) => {
+  return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>Edit Dataset Item</DialogTitle>
         </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={form.handleSubmit(onSubmit)}
-            className="flex h-full flex-col"
-          >
-            <DialogBody>
-              {formError ? (
-                <p className="text-destructive mb-4">
-                  <span className="font-bold">Error:</span> {formError}
-                </p>
-              ) : null}
-              <DatasetItemFields
-                dataset={dataset}
-                editable={hasAccess}
-                projectId={projectId}
-                control={form.control}
-                onUploadMedia={
-                  hasAccess && datasetItem ? uploadFile : undefined
-                }
-                pendingUploads={pendingUploads}
-              />
-            </DialogBody>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={updateDatasetItemMutation.isPending}
-              >
-                Cancel
-              </Button>
-              <SaveChangesButton
-                control={form.control}
-                dataset={dataset}
-                disabled={!form.formState.isDirty || !hasAccess}
-                isPending={updateDatasetItemMutation.isPending}
-                pendingUploads={pendingUploads}
-              />
-            </DialogFooter>
-          </form>
-        </Form>
+        {datasetItem ? (
+          <EditDatasetItemDialogForm
+            key={datasetItem.id}
+            projectId={projectId}
+            datasetItem={datasetItem}
+            dataset={dataset}
+            onOpenChange={onOpenChange}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
