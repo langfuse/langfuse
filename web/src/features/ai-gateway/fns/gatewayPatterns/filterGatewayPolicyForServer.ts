@@ -1,3 +1,4 @@
+import { GATEWAY_MCP_VIRTUAL_TOOL_SEPARATOR } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
 
 type NormalizedPolicy = {
@@ -10,10 +11,19 @@ type NormalizedPolicy = {
  * match `serverName`. Returns `null` when an exclude covers the entire server
  * or no include pattern can match it, keeping `/mcp/resolve` payloads small
  * even for organizations with many MCP servers.
+ *
+ * When `virtualSources` is supplied for a virtual server, every policy exclude
+ * is evaluated directly against each picked `<source>:<tool>` slug so no
+ * source-level block (with or without `:`) can be bypassed through a virtual
+ * endpoint.
  */
 export function filterGatewayPolicyForServer(
   policy: NormalizedPolicy,
   serverName: string,
+  virtualSources?: ReadonlyArray<{
+    serverName: string;
+    tools: readonly string[];
+  }>,
 ): { includes: string[]; excludes: string[] } | null {
   const lowerServerName = serverName.toLowerCase();
   if (
@@ -32,6 +42,31 @@ export function filterGatewayPolicyForServer(
   const excludes = policy.excludes.filter((term) =>
     patternCanMatchServer(term, lowerServerName),
   );
+
+  if (
+    virtualSources &&
+    virtualSources.length > 0 &&
+    policy.excludes.length > 0
+  ) {
+    const excludeSet = new Set(excludes);
+    for (const source of virtualSources) {
+      const lowerSource = source.serverName.toLowerCase();
+      for (const tool of source.tools) {
+        const lowerTool = tool.toLowerCase();
+        const sourceSlug = `${lowerSource}:${lowerTool}`;
+        if (
+          policy.excludes.some((term) => matchesGatewayGlob(term, sourceSlug))
+        ) {
+          const virtualExclude = `${lowerServerName}:${lowerSource}${GATEWAY_MCP_VIRTUAL_TOOL_SEPARATOR}${lowerTool}`;
+          if (!excludeSet.has(virtualExclude)) {
+            excludeSet.add(virtualExclude);
+            excludes.push(virtualExclude);
+          }
+        }
+      }
+    }
+  }
+
   return { includes, excludes };
 }
 

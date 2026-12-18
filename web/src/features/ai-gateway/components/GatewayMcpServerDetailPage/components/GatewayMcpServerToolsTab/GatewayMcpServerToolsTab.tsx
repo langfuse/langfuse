@@ -11,8 +11,6 @@ import {
   type PaginationBarState,
 } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import {
   Table,
   type AsyncTableData,
@@ -22,6 +20,8 @@ import { createTableColumn } from "@/src/components/design-system/table/columns/
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
+import { GatewayMcpToolTypeBadge } from "@/src/features/ai-gateway/components/GatewayMcpToolTypeBadge/GatewayMcpToolTypeBadge";
+import { GatewayMcpToolsFilterBar } from "@/src/features/ai-gateway/components/GatewayMcpToolsFilterBar/GatewayMcpToolsFilterBar";
 import {
   filterGatewayMcpTools,
   type GatewayMcpToolTypeFilter,
@@ -31,20 +31,9 @@ import type {
   GatewayMcpToolType,
 } from "@/src/features/ai-gateway/types/gatewayMcpTool";
 import { GatewayMcpToolDetailDialog } from "./components/GatewayMcpToolDetailDialog/GatewayMcpToolDetailDialog";
-import { GatewayMcpToolTypeBadge } from "./components/GatewayMcpToolTypeBadge/GatewayMcpToolTypeBadge";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 const DEFAULT_PAGE_SIZE = 25;
-
-const CORE_TYPE_FILTERS: ReadonlyArray<{
-  value: GatewayMcpToolTypeFilter;
-  label: string;
-}> = [
-  { value: "all", label: "All" },
-  { value: "read_only", label: "Read-only" },
-  { value: "write", label: "Write" },
-  { value: "destructive", label: "Destructive" },
-];
 
 export type GatewayMcpServerToolsTabProps = {
   isLoading: boolean;
@@ -76,18 +65,13 @@ export function GatewayMcpServerToolsTab({
     pageSize: DEFAULT_PAGE_SIZE,
   });
 
-  const { counts } = filterGatewayMcpTools(tools, {
-    searchQuery: "",
-    typeFilter: "all",
-  });
-  const effectiveTypeFilter =
-    typeFilter === "unspecified" && counts.unspecified === 0
-      ? "all"
-      : typeFilter;
-  const { filteredTools } = filterGatewayMcpTools(tools, {
-    searchQuery,
-    typeFilter: effectiveTypeFilter,
-  });
+  const { counts, effectiveTypeFilter, filteredTools } = filterGatewayMcpTools(
+    tools,
+    {
+      searchQuery,
+      typeFilter,
+    },
+  );
 
   const lastPageIndex = Math.max(
     0,
@@ -103,13 +87,6 @@ export function GatewayMcpServerToolsTab({
   const showRefreshErrorBanner =
     !showLoading && error !== null && tools.length > 0;
   const showEmptyState = !showLoading && tools.length === 0;
-  const typeFilterOptions =
-    counts.unspecified > 0
-      ? [
-          ...CORE_TYPE_FILTERS,
-          { value: "unspecified" as const, label: "Unspecified" },
-        ]
-      : CORE_TYPE_FILTERS;
 
   const tableData: AsyncTableData<GatewayMcpTool[]> = showLoading
     ? { status: "loading" }
@@ -120,11 +97,9 @@ export function GatewayMcpServerToolsTab({
     setPagination((current) => ({ ...current, pageIndex: 0 }));
   };
 
-  const handleTypeFilterChange = (value: string) => {
-    if (isToolTypeFilter(value)) {
-      setTypeFilter(value);
-      setPagination((current) => ({ ...current, pageIndex: 0 }));
-    }
+  const handleTypeFilterChange = (value: GatewayMcpToolTypeFilter) => {
+    setTypeFilter(value);
+    setPagination((current) => ({ ...current, pageIndex: 0 }));
   };
 
   const handlePaginationChange = (nextState: PaginationBarState) => {
@@ -149,38 +124,15 @@ export function GatewayMcpServerToolsTab({
       ) : null}
 
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <div className="w-full max-w-sm min-w-48">
-            <SearchInput
-              value={searchQuery}
-              placeholder="Search tools"
-              aria-label="Search tools"
-              onChange={handleSearchChange}
-              onSubmit={handleSearchChange}
-            />
-          </div>
-          <div className="overflow-x-auto">
-            <Tabs
-              value={effectiveTypeFilter}
-              onValueChange={handleTypeFilterChange}
-            >
-              <Tabs.List
-                variant="inset"
-                size="md"
-                aria-label="Filter by tool type"
-              >
-                {typeFilterOptions.map((option) => (
-                  <Tabs.Trigger
-                    key={option.value}
-                    value={option.value}
-                    label={option.label}
-                    count={showLoading ? undefined : counts[option.value]}
-                  />
-                ))}
-              </Tabs.List>
-            </Tabs>
-          </div>
-        </div>
+        <GatewayMcpToolsFilterBar
+          searchQuery={searchQuery}
+          searchPlaceholder="Search tools"
+          typeFilter={effectiveTypeFilter}
+          counts={counts}
+          isLoading={showLoading}
+          onSearchChange={handleSearchChange}
+          onTypeFilterChange={handleTypeFilterChange}
+        />
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {accessPoliciesHref !== undefined ? (
@@ -457,14 +409,4 @@ function getDisabledRefreshLabel(
     return "Add your API key first to refresh the tool catalog.";
   }
   return "Only organization admins can refresh the tool catalog.";
-}
-
-function isToolTypeFilter(value: string): value is GatewayMcpToolTypeFilter {
-  return (
-    value === "all" ||
-    value === "read_only" ||
-    value === "write" ||
-    value === "destructive" ||
-    value === "unspecified"
-  );
 }

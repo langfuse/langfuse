@@ -20,7 +20,8 @@ pub(crate) use contracts::{
 #[cfg(test)]
 pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
 pub(crate) use mcp_contracts::{
-    McpAuthType, McpCapability, McpCredentialStatus, McpResolvedContext, McpServerTarget,
+    McpAuthType, McpCapability, McpCredentialStatus, McpRemoteServerTarget, McpResolvedContext,
+    McpServerTarget, McpVirtualServerTarget, McpVirtualSourceTarget,
 };
 use reqwest::{
     Client, Method, Url,
