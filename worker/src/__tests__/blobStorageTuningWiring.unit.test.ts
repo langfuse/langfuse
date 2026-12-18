@@ -85,6 +85,7 @@ function makeJob(): Job<any> {
 
 function baseRow(exportTuning: unknown) {
   return {
+    id: "integration-1",
     projectId: "project-1",
     project: { orgId: "org-1" },
     type: "S3",

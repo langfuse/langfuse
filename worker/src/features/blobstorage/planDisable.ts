@@ -5,8 +5,8 @@ export const PLAN_DISABLED_ERROR =
 
 // Selects the integration unless the scheduler disabled it for its plan. An
 // export run that was already in flight must not replace that reason.
-const unlessPlanDisabled = (projectId: string) => ({
-  projectId,
+const unlessPlanDisabled = (integrationId: string) => ({
+  id: integrationId,
   OR: [
     { enabled: true },
     { lastError: null },
@@ -15,19 +15,22 @@ const unlessPlanDisabled = (projectId: string) => ({
 });
 
 // Writes lastError unless the plan-disable reason is set.
-export const setLastError = (projectId: string, lastError: string) =>
+export const setLastError = (integrationId: string, lastError: string) =>
   prisma.blobStorageIntegration.updateMany({
-    where: unlessPlanDisabled(projectId),
+    where: unlessPlanDisabled(integrationId),
     data: { lastError, lastErrorAt: new Date() },
   });
 
 // Clears lastError unless it is the plan-disable reason or was recorded after
 // `since`, by a run that started later.
-export const clearLastErrorRecordedBefore = (projectId: string, since: Date) =>
+export const clearLastErrorRecordedBefore = (
+  integrationId: string,
+  since: Date,
+) =>
   prisma.blobStorageIntegration.updateMany({
     where: {
       AND: [
-        unlessPlanDisabled(projectId),
+        unlessPlanDisabled(integrationId),
         { OR: [{ lastErrorAt: null }, { lastErrorAt: { lt: since } }] },
       ],
     },

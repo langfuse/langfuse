@@ -95,6 +95,7 @@ export const getMinTimestampForExport = async (
 /**
  * Get the frequency interval in milliseconds for a given export frequency.
  * This is used to chunk historic exports into manageable time windows.
+ * @internal
  */
 export const getFrequencyIntervalMs = (frequency: string): number => {
   switch (frequency) {
@@ -132,3 +133,51 @@ export const getNextBlobExportSyncAt = (
     BLOB_STORAGE_DUE_TOLERANCE_MS;
   return new Date(readyAtMs - (readyAtMs % BLOB_STORAGE_SCHEDULER_INTERVAL_MS));
 };
+
+/** A run's half-open export window `[minTimestamp, maxTimestamp)`. */
+export type BlobExportWindow = {
+  minTimestamp: Date;
+  maxTimestamp: Date;
+  /** Where the window would end without the one-interval cap. */
+  uncappedMaxTimestamp: Date;
+  frequencyIntervalMs: number;
+};
+
+/**
+ * Ends the window a lag buffer before now, and at most one export interval
+ * after its start so a backlog exports in interval-sized chunks.
+ */
+export const getBlobExportWindow = ({
+  minTimestamp,
+  exportFrequency,
+  now,
+}: {
+  minTimestamp: Date;
+  exportFrequency: string;
+  now: Date;
+}): BlobExportWindow => {
+  const uncappedMaxTimestamp = new Date(
+    now.getTime() - BLOB_STORAGE_LAG_BUFFER_MS,
+  );
+  const frequencyIntervalMs = getFrequencyIntervalMs(exportFrequency);
+  const maxTimestamp = new Date(
+    Math.min(
+      minTimestamp.getTime() + frequencyIntervalMs,
+      uncappedMaxTimestamp.getTime(),
+    ),
+  );
+  return {
+    minTimestamp,
+    maxTimestamp,
+    uncappedMaxTimestamp,
+    frequencyIntervalMs,
+  };
+};
+
+/**
+ * Whether the window reaches the lag buffer. A remainder below
+ * BLOB_STORAGE_REMAINDER_COALESCE_MS counts as caught up (see the constant).
+ */
+export const isBlobExportWindowCaughtUp = (window: BlobExportWindow): boolean =>
+  window.uncappedMaxTimestamp.getTime() - window.maxTimestamp.getTime() <
+  BLOB_STORAGE_REMAINDER_COALESCE_MS;
