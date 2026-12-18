@@ -1500,14 +1500,15 @@ describe("createAgUiStream", () => {
     const agentTools = getAgentTools(agentConfig);
     expect(agentTools).not.toHaveProperty("langfuse_search");
     // Tool search loads deferred tools on demand. Tools the policy marks
-    // eager, and Halo's own tools, stay loaded.
+    // eager, the docs tools, and Halo's own tools stay loaded.
     expect(agentTools?.toolSearch).toMatchObject({
       type: "provider",
       id: "anthropic.tool_search_bm25_20251119",
     });
     const deferred = { providerOptions: { anthropic: { deferLoading: true } } };
     expect(agentTools?.langfuse_getHealth).toMatchObject(deferred);
-    expect(agentTools?.langfuseDocs_search).toMatchObject(deferred);
+    expect(agentTools?.langfuseDocs_search).not.toMatchObject(deferred);
+    expect(agentTools?.langfuseDocs_fetch).not.toMatchObject(deferred);
     expect(agentTools?.langfuse_queryMetrics).not.toMatchObject(deferred);
     expect(agentTools?.getValidProductUrl).not.toMatchObject(deferred);
     expect(agentTools?.langfuse_getHealth).not.toHaveProperty(

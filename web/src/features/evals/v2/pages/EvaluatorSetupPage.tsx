@@ -40,7 +40,7 @@ import {
   type RuleNeedingOverride,
   rulesNeedingOverride,
   variableFieldsForTarget,
-} from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+} from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
@@ -487,6 +487,7 @@ export function EvaluatorSetupPage(
         evaluatorCount: 1,
         isAllMatching: false,
       });
+      // oxlint-disable-next-line typescript/no-deprecated -- Destructive exit navigates back to the evaluators list.
       showSuccessToast({
         operation: "evaluator.delete",
         title: "Evaluator deleted",

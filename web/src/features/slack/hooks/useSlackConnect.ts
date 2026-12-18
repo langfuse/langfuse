@@ -82,12 +82,14 @@ export function useSlackConnect({
           popup.close();
           setIsConnecting(false);
 
-          if (shouldToast)
+          if (shouldToast) {
+            // oxlint-disable-next-line typescript/no-deprecated -- External Slack OAuth popup completed.
             showSuccessToast({
               operation: "slack.connect",
               title: "Slack Connected",
               description: `Successfully connected to ${event.data.teamName}.`,
             });
+          }
 
           onSuccess?.();
 

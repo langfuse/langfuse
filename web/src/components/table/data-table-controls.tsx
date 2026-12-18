@@ -1702,7 +1702,7 @@ function NumericFacet({
                     min={min}
                     step={step ?? "any"}
                     onChange={handleMinInputChange}
-                    className="h-8"
+                    className="h-7"
                   />
                   {unit && (
                     <span className="text-muted-foreground text-xs">
@@ -1727,7 +1727,7 @@ function NumericFacet({
                     min={min}
                     step={step ?? "any"}
                     onChange={handleMaxInputChange}
-                    className="h-8"
+                    className="h-7"
                   />
                   {unit && (
                     <span className="text-muted-foreground text-xs">
@@ -1824,7 +1824,7 @@ function StringFacet({
             value={localValue}
             placeholder="Search"
             onChange={handleInputChange}
-            className="h-8 font-mono text-xs"
+            className="h-7 font-mono text-xs"
           />
         )}
       </div>

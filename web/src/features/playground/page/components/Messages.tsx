@@ -101,7 +101,7 @@ const SubmitButton = () => {
             aria-label="Response settings"
             variant="ghost"
             size="icon"
-            className="h-8 w-8 focus:ring-0 focus:outline-hidden focus-visible:ring-0"
+            className="h-7 w-7 focus:ring-0 focus:outline-hidden focus-visible:ring-0"
             disabled={isStreaming}
           >
             <Settings size="base" color="default" />

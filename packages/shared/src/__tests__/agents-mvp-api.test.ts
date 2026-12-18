@@ -95,7 +95,7 @@ describe("public Agents preview seed", () => {
     expect(reads).toBe(1);
   });
 
-  it("uses project-bound synthetic credentials and OpenInference boundaries without relabeling unsupported producers", async () => {
+  it("uses project-bound synthetic credentials and OpenInference boundaries without relabeling agent setup", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
     const host = "https://pr-123.preview.langfuse.com";

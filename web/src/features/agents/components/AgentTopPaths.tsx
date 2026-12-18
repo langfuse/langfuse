@@ -106,7 +106,7 @@ function PathsCard({
   const mode = resolvedTheme === "dark" ? "dark" : "light";
   return (
     <PathsFrame range={range} sampled={{ inspected, skipped }}>
-      <ul className="flex flex-col divide-y">
+      <ul className="ph-no-capture flex flex-col divide-y">
         {paths.map((path) => {
           const last = path.agents[path.agents.length - 1];
           const before = path.agents.slice(0, -1);

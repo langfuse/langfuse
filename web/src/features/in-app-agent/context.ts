@@ -26,7 +26,8 @@ export type InAppAgentScreenContextDescription =
   | { type: "sessions-list" }
   | { type: "prompts-list" }
   | { type: "datasets-list" }
-  | { type: "topics" };
+  | { type: "topics" }
+  | { type: "report" };
 
 const CURRENT_URL_CONTEXT_DESCRIPTION = "current_url";
 const MAX_SCREEN_CONTEXT_SEARCH_PARAMS = 30;
@@ -153,6 +154,10 @@ export function getInAppAgentScreenContextDescription(
 
   if (section === "dashboards" && detailId) {
     return { type: "dashboard" };
+  }
+
+  if (section === "reports" && detailId) {
+    return { type: "report" };
   }
 
   return { type: "page" };

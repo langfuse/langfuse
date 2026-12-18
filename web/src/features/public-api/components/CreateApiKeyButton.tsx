@@ -1,11 +1,10 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
 import { Dialog, DialogTrigger } from "@/src/components/ui/dialog";
-import { api, reportNonTrpcError } from "@/src/utils/api";
 import { useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
+import { useCreateApiKey } from "@/src/features/public-api/hooks/useCreateApiKey";
 import {
   ApiKeyCreateDialogContent,
   type ApiKeyCreateValues,
@@ -17,16 +16,6 @@ export function CreateApiKeyButton(props: {
   entityId: string;
   scope: ApiKeyScope;
 }) {
-  const utils = api.useUtils();
-  const capture = usePostHogClientCapture();
-
-  const mutCreateProjectApiKey = api.projectApiKeys.create.useMutation({
-    onSuccess: () => utils.projectApiKeys.invalidate(),
-  });
-  const mutCreateOrgApiKey = api.organizationApiKeys.create.useMutation({
-    onSuccess: () => utils.organizationApiKeys.invalidate(),
-  });
-
   const [open, setOpen] = useState(false);
   // Kept with the entity it was created for, so a creation that resolves
   // after switching entities never shows under the new one.
@@ -34,53 +23,21 @@ export function CreateApiKeyButton(props: {
   const shownKey = keyForEntity(createdKey, props.entityId);
   const baseUrl = useLangfuseBaseUrl();
 
-  const handleOpenChange = (newOpen: boolean) => {
-    setOpen(newOpen);
-    if (!newOpen) setCreatedKey(null);
-  };
+  const { createApiKey, isPending, errors, clearErrors, handleDialogDismiss } =
+    useCreateApiKey({
+      entityId: props.entityId,
+      scope: props.scope,
+      onCreated: (created) => {
+        setCreatedKey(created);
+      },
+    });
 
-  const createApiKey = (values: ApiKeyCreateValues) => {
-    const entityId = props.entityId;
-    if (props.scope === "project") {
-      mutCreateProjectApiKey
-        .mutateAsync({
-          projectId: entityId,
-          name: values.name || undefined,
-          ...(values.role === undefined ? {} : { role: values.role }),
-          expiresAt: values.expiresAt,
-        })
-        .then((created) => {
-          setCreatedKey({
-            entityId,
-            secretKey: created.secretKey,
-            role: values.role,
-          });
-          capture(`${props.scope}_settings:api_key_create`, {
-            role: values.role,
-            expiresAt: values.expiresAt?.toISOString() ?? null,
-          });
-        })
-        .catch((error) => reportNonTrpcError(error, "api-keys"));
-    } else {
-      mutCreateOrgApiKey
-        .mutateAsync({
-          orgId: entityId,
-          name: values.name || undefined,
-          ...(values.role === undefined ? {} : { role: values.role }),
-          expiresAt: values.expiresAt,
-        })
-        .then((created) => {
-          setCreatedKey({
-            entityId,
-            secretKey: created.secretKey,
-            role: values.role,
-          });
-          capture(`${props.scope}_settings:api_key_create`, {
-            role: values.role,
-            expiresAt: values.expiresAt?.toISOString() ?? null,
-          });
-        })
-        .catch((error) => reportNonTrpcError(error, "api-keys"));
+  const handleOpenChange = (newOpen: boolean) => {
+    if (!newOpen && isPending) return;
+    setOpen(newOpen);
+    if (!newOpen) {
+      setCreatedKey(null);
+      handleDialogDismiss();
     }
   };
 
@@ -91,9 +48,11 @@ export function CreateApiKeyButton(props: {
           type="form"
           scope={props.scope}
           onSubmit={createApiKey}
-          isPending={
-            mutCreateProjectApiKey.isPending || mutCreateOrgApiKey.isPending
-          }
+          isPending={isPending}
+          expirationError={errors.expirationError}
+          nameError={errors.nameError}
+          formError={errors.formError}
+          onClearErrors={clearErrors}
         />
       );
     }

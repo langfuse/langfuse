@@ -841,7 +841,7 @@ function DesktopTraceReviewProvider({ children }: { children: ReactNode }) {
             })
           : getCommentDrawerInitialStateFromUrl(router.query)
       }
-      deepLinkNodeId={selectedNodeId}
+      pinnedNodeId={selectedNodeId}
       onOpen={(panel, target) => {
         const {
           annotation,
