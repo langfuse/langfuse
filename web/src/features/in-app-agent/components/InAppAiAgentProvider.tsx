@@ -27,7 +27,6 @@ import {
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentToolInputs,
   type InAppAgentToolApprovalRequest,
-  InAppAgentRunStatus,
 } from "@langfuse/shared/in-app-agent";
 import { isActiveInAppAgentRunStatus } from "../watchFrames";
 import type {
@@ -54,7 +53,6 @@ import {
 } from "@/src/features/in-app-agent/lib/backgroundAgentClient";
 import {
   BackgroundExecutionSessionController,
-  getSettledActivityOutcome,
   isCancellableBackgroundRun,
   type ApprovalDecision,
   type BackgroundExecutionRunView,
@@ -444,17 +442,9 @@ function InAppAiAgentProviderInner({
   const isSubmitting =
     submittingConversationId !== null &&
     submittingConversationId === selectedConversationId;
-  const [queuedMessagesByConversationId, setQueuedMessagesByConversationId] =
-    useState<Record<string, InAppAgentQueuedMessage[]>>({});
-  const queuedMessages = selectedConversationId
-    ? (queuedMessagesByConversationId[selectedConversationId] ??
-      NO_QUEUED_MESSAGES)
-    : NO_QUEUED_MESSAGES;
-  // Sessions keep the settled callback of the render that built them; this ref
-  // lets it reach the current queue and submit.
-  const sendNextQueuedMessageRef = useRef<(conversationId: string) => void>(
-    () => undefined,
-  );
+  const queueMessageMutation = api.inAppAgent.queueMessage.useMutation();
+  const removeQueuedMessageMutation =
+    api.inAppAgent.removeQueuedMessage.useMutation();
 
   const conversations = useMemo(
     () =>
@@ -598,6 +588,21 @@ function InAppAiAgentProviderInner({
     isBackgroundRunning,
     isSelectedConversationNotFound,
   ]);
+  // The worker starts a queued message as a run whose user message keeps the
+  // queued id, so it leaves the list as soon as it streams in.
+  const queuedMessages = useMemo(() => {
+    const stored =
+      conversationQuery.data?.conversation.id === selectedConversationId
+        ? conversationQuery.data.queuedMessages
+        : undefined;
+    if (!stored || stored.length === 0) {
+      return NO_QUEUED_MESSAGES;
+    }
+    const sentIds = new Set(
+      currentSource.messages.map((message) => message.id),
+    );
+    return stored.filter((message) => !sentIds.has(message.id));
+  }, [conversationQuery.data, currentSource.messages, selectedConversationId]);
   const messagesWithUiState = useMemo(() => {
     // Unpaired tool calls and empty assistant messages are pruned only once the
     // transcript is settled. A live seed must keep them: an in-flight tool call
@@ -1000,12 +1005,6 @@ function InAppAiAgentProviderInner({
           ).catch(() => undefined);
           Promise.resolve(refetchActivity()).catch(() => undefined);
           releaseSubmitLock(conversationId);
-          // This runs inside the session update, before React renders the
-          // run as finished, and submit's busy guards read that render. Hand
-          // off on the next task, once the settled run has rendered.
-          window.setTimeout(() => {
-            sendNextQueuedMessageRef.current(conversationId);
-          }, 0);
         },
       });
       backgroundSessionRef.current = nextBackgroundSession;
@@ -1241,43 +1240,16 @@ function InAppAiAgentProviderInner({
     ],
   );
 
-  const dequeueMessage = useCallback(
-    (conversationId: string, messageId: string) => {
-      setQueuedMessagesByConversationId((current) => ({
-        ...current,
-        [conversationId]: (current[conversationId] ?? []).filter(
-          (message) => message.id !== messageId,
-        ),
-      }));
-    },
-    [],
+  const invalidateSelectedConversation = useCallback(
+    (conversationId: string) =>
+      Promise.resolve(
+        utils.inAppAgent.getConversation.invalidate({
+          projectId,
+          conversationId,
+        }),
+      ).catch(() => undefined),
+    [projectId, utils],
   );
-
-  sendNextQueuedMessageRef.current = (conversationId: string) => {
-    const next = queuedMessagesByConversationId[conversationId]?.[0];
-    const session = backgroundSessionRef.current;
-    const run =
-      session?.conversationId === conversationId
-        ? session.getSnapshot().currentRun
-        : null;
-    // Only a turn that succeeded hands over to the next message.
-    if (
-      !next ||
-      conversationId !== selectedConversationId ||
-      run?.status !== InAppAgentRunStatus.SUCCEEDED ||
-      getSettledActivityOutcome(run) !== "worked"
-    ) {
-      return;
-    }
-
-    submit(next.content, { entryPoint: "queue" })
-      .then((started) => {
-        if (started) {
-          dequeueMessage(conversationId, next.id);
-        }
-      })
-      .catch(() => undefined);
-  };
 
   const queueMessage = useCallback(
     async (content: string) => {
@@ -1291,26 +1263,52 @@ function InAppAiAgentProviderInner({
         return submit(content);
       }
 
-      const message = { id: crypto.randomUUID(), content };
-      setQueuedMessagesByConversationId((current) => ({
-        ...current,
-        [selectedConversationId]: [
-          ...(current[selectedConversationId] ?? []),
-          message,
-        ],
-      }));
-      return true;
+      try {
+        const { queued } = await queueMessageMutation.mutateAsync({
+          projectId,
+          conversationId: selectedConversationId,
+          message: content,
+          context: [...createRunContext()],
+        });
+        if (!queued) {
+          // The run settled before the message reached the server.
+          return await submit(content);
+        }
+        await invalidateSelectedConversation(selectedConversationId);
+        return true;
+      } catch {
+        return false;
+      }
     },
-    [isRunning, isSubmitting, selectedConversationId, submit],
+    [
+      createRunContext,
+      invalidateSelectedConversation,
+      isRunning,
+      isSubmitting,
+      projectId,
+      queueMessageMutation,
+      selectedConversationId,
+      submit,
+    ],
   );
 
   const removeQueuedMessage = useCallback(
     (messageId: string) => {
-      if (selectedConversationId) {
-        dequeueMessage(selectedConversationId, messageId);
+      if (!selectedConversationId) {
+        return;
       }
+      const conversationId = selectedConversationId;
+      removeQueuedMessageMutation
+        .mutateAsync({ projectId, conversationId, messageId })
+        .then(() => invalidateSelectedConversation(conversationId))
+        .catch(() => undefined);
     },
-    [dequeueMessage, selectedConversationId],
+    [
+      invalidateSelectedConversation,
+      projectId,
+      removeQueuedMessageMutation,
+      selectedConversationId,
+    ],
   );
 
   const submitFeedback = useCallback(

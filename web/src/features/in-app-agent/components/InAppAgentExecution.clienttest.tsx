@@ -25,6 +25,7 @@ const providerMocks = vi.hoisted(() => {
   const startRun = vi.fn();
   const cancelRun = vi.fn();
   const decideToolApproval = vi.fn();
+  const queueMessage = vi.fn();
   const activityQuery = {
     data: undefined as undefined,
     refetch: vi.fn(() => Promise.resolve({ data: undefined })),
@@ -41,8 +42,10 @@ const providerMocks = vi.hoisted(() => {
     startRun,
     cancelRun,
     decideToolApproval,
+    queueMessage,
     mutations: {
       startRun: { mutateAsync: startRun },
+      queueMessage: { mutateAsync: queueMessage },
       cancelRun: { isPending: false, mutateAsync: cancelRun },
       decideToolApproval: { mutateAsync: decideToolApproval },
     },
@@ -187,6 +190,12 @@ vi.mock("@/src/utils/api", () => ({
       },
       decideToolApproval: {
         useMutation: () => providerMocks.mutations.decideToolApproval,
+      },
+      queueMessage: {
+        useMutation: () => providerMocks.mutations.queueMessage,
+      },
+      removeQueuedMessage: {
+        useMutation: () => ({ mutateAsync: vi.fn() }),
       },
       setApprovalMode: {
         useMutation: () => ({ mutate: vi.fn(), isPending: false }),
@@ -1100,7 +1109,7 @@ describe("in-app agent execution", () => {
     });
   });
 
-  it("sends a follow-up queued during a run once that run succeeds", async () => {
+  it("queues a follow-up on the server instead of starting a run", async () => {
     providerMocks.conversationQuery.data = {
       conversation: { id: "conversation-1" },
       messages: [],
@@ -1108,49 +1117,14 @@ describe("in-app agent execution", () => {
       latestRun: null,
       pendingToolApprovals: [],
     };
-    providerMocks.startRun
-      .mockResolvedValueOnce({
-        conversationId: "conversation-1",
-        runId: "run-1",
-      })
-      .mockResolvedValueOnce({
-        conversationId: "conversation-1",
-        runId: "run-2",
-      });
-    providerMocks.utils.inAppAgent.getConversation.fetch.mockResolvedValue({
-      conversation: { id: "conversation-1" },
-      messages: [
-        { id: "persisted-user", role: "user", content: "Investigate this" },
-      ] satisfies AgUiMessage[],
-      eventCursor: -1,
-      latestRun: {
-        id: "run-1",
-        status: InAppAgentRunStatus.SUCCEEDED,
-        errorCode: null,
-        cancelRequested: false,
-      },
-      pendingToolApprovals: [],
+    providerMocks.startRun.mockResolvedValueOnce({
+      conversationId: "conversation-1",
+      runId: "run-1",
     });
-
-    const encoder = new TextEncoder();
-    let finishFirstRun: () => void = () => undefined;
+    providerMocks.queueMessage.mockResolvedValueOnce({ queued: true });
     vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
-          // The server ends a watch with the terminal status and `done`.
-          finishFirstRun = () => {
-            controller.enqueue(
-              encoder.encode(
-                sseFrame({
-                  type: "status",
-                  runId: "run-1",
-                  status: InAppAgentRunStatus.SUCCEEDED,
-                  errorCode: null,
-                  cancelRequested: false,
-                }) + sseFrame({ type: "done" }),
-              ),
-            );
-          };
           init?.signal?.addEventListener(
             "abort",
             () => {
@@ -1177,19 +1151,16 @@ describe("in-app agent execution", () => {
 
     fireEvent.change(textbox, { target: { value: "Then check token usage" } });
     fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
-    await screen.findByText("Then check token usage");
-    expect(providerMocks.startRun).toHaveBeenCalledTimes(1);
-
-    act(() => {
-      finishFirstRun();
-    });
 
     await waitFor(() => {
-      expect(providerMocks.startRun).toHaveBeenCalledTimes(2);
+      expect(providerMocks.queueMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          conversationId: "conversation-1",
+          message: "Then check token usage",
+        }),
+      );
     });
-    expect(providerMocks.startRun).toHaveBeenLastCalledWith(
-      expect.objectContaining({ message: "Then check token usage" }),
-    );
+    expect(providerMocks.startRun).toHaveBeenCalledTimes(1);
   });
 });
 

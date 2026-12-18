@@ -50,6 +50,8 @@ import {
   getBackgroundConversationSnapshot,
   serializeConversationLatestRun,
   setBackgroundApprovalMode,
+  queueBackgroundMessage,
+  removeBackgroundQueuedMessage,
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
 import { captureInAppAgentApprovalModeChanged } from "@/src/features/in-app-agent/server/approvalModeEvents";
@@ -80,6 +82,15 @@ const StartRunInput = ConversationIdInput.extend({
   context: z.array(AgUiContextSchema).default([]),
   /** The mode picked before the first message; applied only to a new conversation. */
   approvalMode: InAppAgentApprovalModeSchema.optional(),
+});
+
+const QueueMessageInput = ConversationIdInput.extend({
+  message: z.string().trim().min(1).max(MAX_IN_APP_AGENT_MESSAGE_LENGTH),
+  context: z.array(AgUiContextSchema).default([]),
+});
+
+const RemoveQueuedMessageInput = ConversationIdInput.extend({
+  messageId: z.string(),
 });
 
 const CancelRunInput = ConversationIdInput.extend({
@@ -265,6 +276,49 @@ export const inAppAgentRouter = createTRPCRouter({
       }
 
       return result;
+    }),
+
+  /** Queue a follow-up that the worker sends once the active run succeeds. */
+  queueMessage: protectedProjectProcedureWithoutTracing
+    .input(QueueMessageInput)
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+      await assertInAppAgentRateLimit(
+        getInAppAgentApiAccessScope(ctx.session.user, input.projectId),
+        "in-app-agent-run",
+      );
+
+      return queueBackgroundMessage({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        message: input.message,
+        context: input.context,
+        isV4Enabled: ctx.session.user.v4BetaEnabled === true,
+      });
+    }),
+
+  removeQueuedMessage: protectedProjectProcedureWithoutTracing
+    .input(RemoveQueuedMessageInput)
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+
+      await removeBackgroundQueuedMessage({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        messageId: input.messageId,
+      });
     }),
 
   cancelRun: protectedProjectProcedureWithoutTracing

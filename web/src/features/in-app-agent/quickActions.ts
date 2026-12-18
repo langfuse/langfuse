@@ -83,9 +83,7 @@ export type InAppAgentSubmitOptions = {
     | "command_menu"
     | "evaluators-empty-state"
     | "skill-editor"
-    | "home_composer"
-    /** A follow-up the user queued while the previous turn was running. */
-    | "queue";
+    | "home_composer";
 };
 
 // Version 1 starter sets. Idea is that periodic curation replaces sets when usage

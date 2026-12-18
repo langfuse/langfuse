@@ -168,6 +168,8 @@ export async function appendRunEvents(params: {
     errorCode?: InAppAgentRunErrorCode;
     errorMessage?: string;
   };
+  /** Runs under the conversation lock after a SUCCEEDED finish commits its events. */
+  onSucceededInTransaction?: (tx: InAppAgentTx) => Promise<void>;
 }): Promise<boolean> {
   const appended = await params.prisma.$transaction(async (tx) => {
     if (params.automationRunId) {
@@ -304,6 +306,10 @@ export async function appendRunEvents(params: {
       },
       data: { updatedAt: new Date() },
     });
+
+    if (params.finish?.status === InAppAgentRunStatus.SUCCEEDED) {
+      await params.onSucceededInTransaction?.(tx);
+    }
 
     return true;
   });
@@ -758,6 +764,9 @@ export async function flushPendingRunEvents(params: {
   automationRunId?: string;
   pendingEvents: AgUiEvent[];
   finish?: Parameters<typeof appendRunEvents>[0]["finish"];
+  onSucceededInTransaction?: Parameters<
+    typeof appendRunEvents
+  >[0]["onSucceededInTransaction"];
 }) {
   const pendingEventCount = params.pendingEvents.length;
 
@@ -776,6 +785,7 @@ export async function flushPendingRunEvents(params: {
       automationRunId: params.automationRunId,
       events: eventsToAppend,
       finish: params.finish,
+      onSucceededInTransaction: params.onSucceededInTransaction,
     });
 
     if (!appended) {
