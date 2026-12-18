@@ -34,7 +34,6 @@ import {
   Plus,
   UnfoldVertical,
   X,
-  WandSparkles,
   InfoIcon,
 } from "@langfuse/icons";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
@@ -77,7 +76,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
-import { DataTableAIFilters } from "@/src/components/table/DataTableAIFilters";
+import { DataTableAIFilterButton } from "@/src/components/table/DataTableAIFilterButton";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { type FilterState } from "@langfuse/shared";
 
@@ -188,7 +187,6 @@ export function DataTableControls({
   const { setOpen, tableName, isMobile } = useDataTableControls();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
   const capture = usePostHogClientCapture();
-  const [aiPopoverOpen, setAiPopoverOpen] = useState(false);
   const activeFilterCount = queryFilter.filters.filter(
     (filter) => filter.isActive,
   ).length;
@@ -456,9 +454,6 @@ export function DataTableControls({
         new Set([...currentExpanded, ...columnsToExpand]),
       );
       queryFilter.onExpandedChange(newExpanded);
-
-      // Close popover
-      setAiPopoverOpen(false);
     },
     [queryFilter, capture, tableName, noteSettleBoundary],
   );
@@ -991,27 +986,9 @@ export function DataTableControls({
           </div>
           <div className="flex items-center gap-1">
             {filterWithAI && isLangfuseCloud && (
-              <Popover open={aiPopoverOpen} onOpenChange={setAiPopoverOpen}>
-                <Tooltip label="Filter with AI">
-                  {({ getTriggerProps }) => (
-                    <PopoverTrigger asChild>
-                      <Button
-                        {...getTriggerProps()}
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                      >
-                        <WandSparkles size="base" color="default" />
-                      </Button>
-                    </PopoverTrigger>
-                  )}
-                </Tooltip>
-                <PopoverContent align="center" className="w-[400px]">
-                  <DataTableAIFilters
-                    onFiltersGenerated={handleFiltersGenerated}
-                  />
-                </PopoverContent>
-              </Popover>
+              <DataTableAIFilterButton
+                onFiltersGenerated={handleFiltersGenerated}
+              />
             )}
             {/* Expand/collapse all facets — same affordance and icons as
                 the trace tree/timeline header. Label and action both read the
@@ -1375,7 +1352,10 @@ function FilterAccordionItem({
                 {help && (
                   <DocPopup description={help.description} href={help.href}>
                     {({ getTriggerProps }) => (
-                      <DocPopupTrigger triggerProps={getTriggerProps()} />
+                      <DocPopupTrigger
+                        as="span"
+                        triggerProps={getTriggerProps()}
+                      />
                     )}
                   </DocPopup>
                 )}

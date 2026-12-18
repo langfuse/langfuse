@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw } from "@langfuse/icons";
+import { ArrowUpRight, RefreshCw } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -52,6 +52,7 @@ export type GatewayMcpServerToolsTabProps = {
   error: string | null;
   isToolsCapabilityDisabled: boolean;
   canManage: boolean;
+  accessPoliciesHref?: string;
   requiredAuthMode?: "oauth" | "api_key" | null;
   isRefreshing: boolean;
   onRefresh: () => void;
@@ -63,6 +64,7 @@ export function GatewayMcpServerToolsTab({
   error,
   isToolsCapabilityDisabled,
   canManage,
+  accessPoliciesHref,
   requiredAuthMode = null,
   isRefreshing,
   onRefresh,
@@ -180,7 +182,15 @@ export function GatewayMcpServerToolsTab({
           </div>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {accessPoliciesHref !== undefined ? (
+            <Button
+              variant="outline"
+              icon={ArrowUpRight}
+              text="Limit access"
+              href={accessPoliciesHref}
+            />
+          ) : null}
           {canManage && requiredAuthMode === null ? (
             <Button
               variant="outline"

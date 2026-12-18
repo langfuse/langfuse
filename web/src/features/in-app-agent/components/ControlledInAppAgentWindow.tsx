@@ -31,6 +31,11 @@ import {
 
 type ControlledInAppAgentWindowBaseProps = {
   isExpanded: boolean;
+  showHeader?: boolean;
+  showHeaderTitle?: boolean;
+  showLayoutToggle?: boolean;
+  showConversationHistory?: boolean;
+  showNewConversationButton?: boolean;
   onDeleteConversation: (conversation: InAppAgentWindowConversation) => void;
   onExpandedChange: (isExpanded: boolean) => void;
 };
@@ -203,6 +208,11 @@ export function ControlledInAppAgentWindow(
       isRunUnsettled={isRunUnsettled}
       isAwaitingApproval={isAwaitingApproval}
       isExpanded={props.isExpanded}
+      showHeader={props.showHeader}
+      showHeaderTitle={props.showHeaderTitle}
+      showLayoutToggle={props.showLayoutToggle}
+      showConversationHistory={props.showConversationHistory}
+      showNewConversationButton={props.showNewConversationButton}
       isConversationInteractionDisabled={isConversationInteractionDisabled}
       isSelectedConversationHydrating={isSelectedConversationHydrating}
       messages={drawerMessages}

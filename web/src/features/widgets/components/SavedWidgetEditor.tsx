@@ -20,6 +20,7 @@ import { api, type RouterOutputs } from "@/src/utils/api";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { MultiQueryEditor } from "@/src/features/dashboard-blocks/multi-query/MultiQueryEditor";
 import { DashboardMarkdownEditor } from "@/src/features/dashboard-blocks/DashboardMarkdownEditor";
 import { useDashboardBlockCapabilities } from "@/src/features/dashboard-blocks/useDashboardBlockCapabilities";
@@ -160,6 +161,7 @@ export function SavedWidgetEditor({
     isResolved &&
     readPath !== "unknown" &&
     !capabilities.isPending &&
+    !(capabilities.isError && !capabilities.data) &&
     !capabilities.data?.[definition.kind]
   ) {
     return (
@@ -206,6 +208,20 @@ export function SavedWidgetEditor({
       return (
         <Dialog title="Cannot open widget" noCapture>
           <Dialog.Body>{adapted.error}</Dialog.Body>
+        </Dialog>
+      );
+    if (capabilities.isError && !capabilities.data)
+      return (
+        <Dialog title="Couldn't load widget editor" noCapture>
+          <Dialog.Body>
+            <InlineErrorState
+              message="Couldn't load widget permissions"
+              onRetry={() => {
+                capabilities.refetch();
+              }}
+              isRetrying={capabilities.isFetching}
+            />
+          </Dialog.Body>
         </Dialog>
       );
     if (!capabilities.data?.[definition?.kind ?? "multiQuery"])
