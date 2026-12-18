@@ -26,7 +26,7 @@ export function SessionViewTabs({
   hasUnsavedView,
   isMessagesPinned,
   customViewCount,
-  manageDialogMounted,
+  isManageDialogOpen,
   savedViews,
   onManageViews,
   onUnpin,
@@ -46,8 +46,8 @@ export function SessionViewTabs({
   isMessagesPinned: boolean;
   /** Saved custom views in the project, including unpinned ones. Undefined while that list is loading. */
   customViewCount: number | undefined;
-  /** Keeps the opener mounted until the manage dialog's close autofocus finishes. */
-  manageDialogMounted: boolean;
+  /** Keeps Manage views visible while that dialog is open. */
+  isManageDialogOpen: boolean;
   savedViews: (Pick<
     RouterOutputs["sessionViews"]["list"][number],
     "id" | "name" | "canEdit"
@@ -222,7 +222,7 @@ export function SessionViewTabs({
         ]}
         createAction={{ label: "Create custom view", onClick: onCreate }}
         manageAction={
-          manageDialogMounted ||
+          isManageDialogOpen ||
           shouldOfferManageSessionViews({ customViewCount, isMessagesPinned })
             ? { label: "Manage views", onClick: onManageViews }
             : undefined

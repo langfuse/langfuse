@@ -9,7 +9,7 @@ const meta = preview.meta({
     hasUnsavedView: false,
     isMessagesPinned: true,
     customViewCount: 1,
-    manageDialogMounted: false,
+    isManageDialogOpen: false,
     savedViews: [{ id: "saved", name: "Generations", canEdit: true }],
     canManageViews: true,
     onManageViews: fn(),
@@ -148,7 +148,7 @@ export const ManageDialogOpen = meta.story({
   args: {
     savedViews: [],
     customViewCount: 0,
-    manageDialogMounted: true,
+    isManageDialogOpen: true,
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);

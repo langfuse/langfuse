@@ -1849,81 +1849,74 @@ const SessionEventsPageContent: React.FC<{
             isPinnedByDefaultForProject,
           });
         };
-        const renderManageDialog = ({
-          closeDialog,
-        }: {
-          closeDialog: () => void;
-        }) => (
-          <ConnectedSessionManageViewsDialog
-            projectId={projectId}
-            pinnedViewIds={pinnedSessionViewIds}
-            onReorder={(ids) =>
-              setSessionViewPreferences.mutate({
-                projectId,
-                pinnedViewIds: ids,
-              })
-            }
-            onPin={pinSessionView}
-            onUnpin={unpinSessionView}
-            error={setDefaultPin.error?.message}
-            onSetDefaultPin={canSetDefaultPin ? handleSetDefaultPin : undefined}
-            onEditView={(id) => {
-              if (!canSaveSessionView) return;
-              const view = customSessionViews.find((view) => view.id === id);
-              if (view?.canEdit) openViewAction({ view, action: "edit" });
-            }}
-            onDeleteView={(id) => {
-              if (!canSaveSessionView) return;
-              const view = customSessionViews.find((view) => view.id === id);
-              if (view?.canEdit) openViewAction({ view, action: "delete" });
-            }}
-            onCreate={
-              canSaveSessionView
-                ? () => {
-                    closeDialog();
-                    openCustomizeFromTabBar();
-                  }
-                : undefined
-            }
-          />
-        );
-        const renderSaveDialog = ({
-          closeDialog,
-        }: {
-          closeDialog: () => void;
-        }) => (
-          <ModernSessionSaveViewDialogContent
-            showOwnership
-            isSaving={createSessionView.isPending}
-            error={createSessionView.error?.message}
-            allowedOwnerships={allowedSessionViewOwnerships}
-            onSave={(name, ownership) =>
-              createSessionView.mutate(
-                {
-                  projectId,
-                  name,
-                  ownership,
-                  filters: traceFilters,
-                  viewMode,
-                  unmatchedTraces,
-                },
-                { onSuccess: closeDialog },
-              )
-            }
-          />
-        );
         return (
           <DialogController
             key={`manage-views:${projectId}:${sessionId}`}
-            renderDialog={renderManageDialog}
+            renderDialog={({ closeDialog }) => (
+              <ConnectedSessionManageViewsDialog
+                projectId={projectId}
+                pinnedViewIds={pinnedSessionViewIds}
+                onReorder={(ids) =>
+                  setSessionViewPreferences.mutate({
+                    projectId,
+                    pinnedViewIds: ids,
+                  })
+                }
+                onPin={pinSessionView}
+                onUnpin={unpinSessionView}
+                error={setDefaultPin.error?.message}
+                onSetDefaultPin={
+                  canSetDefaultPin ? handleSetDefaultPin : undefined
+                }
+                onEditView={(id) => {
+                  if (!canSaveSessionView) return;
+                  const view = customSessionViews.find(
+                    (view) => view.id === id,
+                  );
+                  if (view?.canEdit) openViewAction({ view, action: "edit" });
+                }}
+                onDeleteView={(id) => {
+                  if (!canSaveSessionView) return;
+                  const view = customSessionViews.find(
+                    (view) => view.id === id,
+                  );
+                  if (view?.canEdit) openViewAction({ view, action: "delete" });
+                }}
+                onCreate={
+                  canSaveSessionView
+                    ? () => {
+                        closeDialog();
+                        openCustomizeFromTabBar();
+                      }
+                    : undefined
+                }
+              />
+            )}
           >
-            {({
-              openDialog: openManageDialog,
-              isMounted: manageDialogMounted,
-            }) => (
+            {({ openDialog: openManageDialog, isOpen: isManageDialogOpen }) => (
               <DialogController
                 key={`save-view:${projectId}:${sessionId}`}
-                renderDialog={renderSaveDialog}
+                renderDialog={({ closeDialog }) => (
+                  <ModernSessionSaveViewDialogContent
+                    showOwnership
+                    isSaving={createSessionView.isPending}
+                    error={createSessionView.error?.message}
+                    allowedOwnerships={allowedSessionViewOwnerships}
+                    onSave={(name, ownership) =>
+                      createSessionView.mutate(
+                        {
+                          projectId,
+                          name,
+                          ownership,
+                          filters: traceFilters,
+                          viewMode,
+                          unmatchedTraces,
+                        },
+                        { onSuccess: closeDialog },
+                      )
+                    }
+                  />
+                )}
               >
                 {({ openDialog: openSaveDialog }) => {
                   const sessionHeaderWorkflowProps = {
@@ -2255,7 +2248,7 @@ const SessionEventsPageContent: React.FC<{
                                   .isSuccess
                                   ? customSessionViews.length
                                   : undefined,
-                                manageDialogMounted,
+                                isManageDialogOpen,
                                 value: sessionViewId,
                                 onSaveUnsaved: canSaveSessionView
                                   ? () => {
