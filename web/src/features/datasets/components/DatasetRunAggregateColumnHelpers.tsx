@@ -166,7 +166,7 @@ function RunAggregateHeader({
                   {...getTriggerProps()}
                   type="button"
                   aria-label={count > 0 ? `${label} (${count} applied)` : label}
-                  className="hover:bg-accent focus-visible:ring-ring relative grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
+                  className="hover:bg-accent focus-visible:ring-ring relative grid size-7 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
                 >
                   <FilterIcon size="base" color="default" />
                   {count > 0 && (

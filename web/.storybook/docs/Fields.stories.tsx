@@ -231,7 +231,7 @@ export const StandardHeight = meta.story({
       "async-select",
     ] as const;
     for (const name of names) {
-      expect(measuredHeight(row, name), `${name} default height`).toBe(32);
+      expect(measuredHeight(row, name), `${name} default height`).toBe(28);
     }
   },
 });

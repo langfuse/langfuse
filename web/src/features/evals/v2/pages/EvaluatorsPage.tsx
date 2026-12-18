@@ -150,7 +150,7 @@ function EvaluatorsOverviewSelectionBar({
         type="button"
         variant="outline"
         size="sm"
-        className="h-8"
+        className="h-7"
         onClick={() => onDeleteSelection({ selectAll, selectedIds })}
       >
         <Trash2 size="base" color="default" __rawClassName="sm:mr-2" />
