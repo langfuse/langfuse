@@ -92,16 +92,15 @@ function presetOptions(groups: PermissionGroup[]) {
   ];
 }
 
-/** matchingPreset is the "set all" level every group is at, if there is one. */
+/** matchingPreset is the offered "set all" level every group is at, if there is one; equivalent levels are offered only once. */
 function matchingPreset(
   groups: PermissionGroup[],
   levels: Record<string, PermissionLevel>,
 ): PermissionPreset | null {
-  const matches = (p: PermissionPreset) =>
-    groups.every((g) => (levels[g.key] ?? "none") === presetLevel(g, p));
-  if (matches("write")) return "write";
-  if (matches("read")) return "read";
-  return matches("none") ? "none" : null;
+  const preset = presetOptions(groups).find(({ value }) =>
+    groups.every((g) => (levels[g.key] ?? "none") === presetLevel(g, value)),
+  );
+  return preset?.value ?? null;
 }
 
 function applyPreset(
