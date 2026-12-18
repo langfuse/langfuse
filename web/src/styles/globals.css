@@ -879,7 +879,7 @@
   that has no `border` class and on geometry drawn for a 1px line. Below 2x
   nothing changes: a 0.5px line would round up to 1px there.
 
-  Lines that divide large page regions (nav edge, top bar, filter panel, peek
+  Lines that divide large page regions (nav edge, filter panel, peek
   and side panel edges) take `border-section`: 1px in --border-hairline on
   every screen, so they read one step heavier than the lines inside a region.
   A separator drawn as a fill uses `bg-border-hairline` for the same line.
