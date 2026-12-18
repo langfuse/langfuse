@@ -3,6 +3,7 @@ import { type ComponentProps } from "react";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { env } from "@/src/env.mjs";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
+import { ConnectedDeleteReportDialogController } from "../../../ConnectedDeleteReportDialogController/ConnectedDeleteReportDialogController";
 import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
@@ -39,8 +40,8 @@ export function ConnectedReportReader({
   revision?: number;
   readPath: ResolvedReadPath;
 }) {
-  const { asPath } = useRouter();
-  const rawSearch = new URLSearchParams(reportSearch(asPath));
+  const router = useRouter();
+  const rawSearch = new URLSearchParams(reportSearch(router.asPath));
   for (const param of REPORT_PEEK_STRIP_PARAMS) {
     rawSearch.delete(param);
   }
@@ -143,34 +144,56 @@ export function ConnectedReportReader({
       ? view.data?.resolvedEntities
       : undefined;
 
+  const reportsListHref = withReportSearch(reportsPath, listSearch.toString());
+
   return (
     <>
-      <ReportReader
-        reportsPath={withReportSearch(reportsPath, listSearch.toString())}
-        search={search}
-        reportPath={reportPath}
-        revision={revision}
-        linkContext={linkContext}
-        resolvedEntities={resolvedEntities}
-        onPeekEntity={peek.openPeekEntity}
-        cta={cta}
-        exportActions={exportActions}
-        state={state}
-        renderBlock={(block) =>
-          state.type === "ready" && state.document ? (
-            <ConnectedReportBlock
-              block={block}
-              snapshot={{
-                ...ref,
-                documentId: state.document.id,
-                revision,
-                expectedRevision: state.report.number,
-                readPath,
-              }}
-            />
-          ) : null
-        }
-      />
+      <ConnectedDeleteReportDialogController
+        projectId={projectId}
+        surface="detail"
+        onAfterDelete={async () => {
+          await router.replace(reportsListHref);
+        }}
+      >
+        {({ deleteDisabled, openDeleteDialog }) => (
+          <ReportReader
+            reportsPath={reportsListHref}
+            search={search}
+            reportPath={reportPath}
+            revision={revision}
+            linkContext={linkContext}
+            resolvedEntities={resolvedEntities}
+            onPeekEntity={peek.openPeekEntity}
+            cta={cta}
+            exportActions={exportActions}
+            deleteAction={{
+              disabled: deleteDisabled,
+              onDelete: () => {
+                if (state.type !== "ready") return;
+                openDeleteDialog({
+                  id: reportId,
+                  title: state.report.title,
+                });
+              },
+            }}
+            state={state}
+            renderBlock={(block) =>
+              state.type === "ready" && state.document ? (
+                <ConnectedReportBlock
+                  block={block}
+                  snapshot={{
+                    ...ref,
+                    documentId: state.document.id,
+                    revision,
+                    expectedRevision: state.report.number,
+                    readPath,
+                  }}
+                />
+              ) : null
+            }
+          />
+        )}
+      </ConnectedDeleteReportDialogController>
       {peek.peekType && (
         <ConnectedReportEntityPeek
           projectId={projectId}
