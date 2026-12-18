@@ -87,6 +87,7 @@ import {
   getInAppAgentReasoningProviderOptions,
   getInAppAgentToolSearchTool,
   type InAppAgentLanguageModel,
+  supportsInAppAgentToolChoiceNone,
 } from "./model";
 import { resolveRuntimeSkillSource } from "./skills";
 
@@ -214,6 +215,7 @@ class EnsureFinalResponseProcessor implements Processor {
 
   constructor(
     private readonly maxSteps: number,
+    private readonly disableToolsOnLastStep: boolean,
     private readonly onLastStep?: () => void,
   ) {}
 
@@ -234,7 +236,9 @@ class EnsureFinalResponseProcessor implements Processor {
     });
     // The wrap-up text alone does not stop a tool call; a tool call on the
     // final step ends the run on its result with no answer.
-    return { toolChoice: "none" as const };
+    return this.disableToolsOnLastStep
+      ? { toolChoice: "none" as const }
+      : undefined;
   }
 }
 
@@ -1435,14 +1439,18 @@ async function createMastraAdapter(params: {
           },
         },
         new UserContextProcessor(params.runContext.userContext),
-        new EnsureFinalResponseProcessor(IN_APP_AGENT_MAX_STEPS, () => {
-          params.stepLimitState.wrapUp = true;
-          logger.info("In-app agent step-limit wrap-up injected", {
-            runId: params.input.runId,
-            threadId: params.input.threadId,
-            maxSteps: IN_APP_AGENT_MAX_STEPS,
-          });
-        }),
+        new EnsureFinalResponseProcessor(
+          IN_APP_AGENT_MAX_STEPS,
+          supportsInAppAgentToolChoiceNone(params.options.model),
+          () => {
+            params.stepLimitState.wrapUp = true;
+            logger.info("In-app agent step-limit wrap-up injected", {
+              runId: params.input.runId,
+              threadId: params.input.threadId,
+              maxSteps: IN_APP_AGENT_MAX_STEPS,
+            });
+          },
+        ),
       ],
       defaultOptions: {
         abortSignal: params.signal,

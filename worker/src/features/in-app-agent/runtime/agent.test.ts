@@ -1172,7 +1172,10 @@ describe("createAgUiStream", () => {
   });
 
   it("sends wrap-up as a last-step signal with tools off, instead of assistant feedback", async () => {
-    await initializeBasicTracedAgent("run-step-limit-wrap-up");
+    await initializeBasicTracedAgent(
+      "run-step-limit-wrap-up",
+      testBedrockModel("eu.anthropic.claude-opus-4-8"),
+    );
     const agentConfig = getLastAgentConfig();
     const processor = agentConfig?.inputProcessors?.find(
       (item) => item.id === "ensure-final-response",
@@ -1216,6 +1219,22 @@ describe("createAgUiStream", () => {
     expect(readAgentInstructions(agentConfig)).not.toContain(
       "Do not call any more tools",
     );
+
+    // Bedrock Converse strips the turn's tool history when tools are off.
+    await initializeBasicTracedAgent(
+      "run-step-limit-wrap-up-converse",
+      testBedrockModel("meta.llama3-70b-instruct-v1:0"),
+    );
+    const converseProcessor = getLastAgentConfig()?.inputProcessors?.find(
+      (item) => item.id === "ensure-final-response",
+    );
+    const converseSignal = vi.fn();
+    const converseLastStep = await converseProcessor?.processInputStep?.({
+      stepNumber: IN_APP_AGENT_MAX_STEPS - 1,
+      sendSignal: converseSignal,
+    });
+    expect(converseSignal).toHaveBeenCalledOnce();
+    expect(converseLastStep).toBeUndefined();
   });
 
   it("does not treat provider stream finishes as Mastra steps", async () => {
