@@ -1,4 +1,4 @@
-import { markdownEditorValues } from "./markdownEditorValues";
+import { markdownEditorValues, prefixLines } from "./markdownEditorValues";
 
 it("preserves a saved title as literal Markdown text when edited and reopened", () => {
   const initial = {
@@ -14,4 +14,11 @@ it("preserves a saved title as literal Markdown text when edited and reopened", 
   });
   expect(markdownEditorValues(edited)).toEqual(edited);
   expect(initial.title).not.toBe("");
+});
+
+it("prefixes only the selected line when the selection ends on its line break", () => {
+  const value = "first\nsecond\nthird";
+  expect(prefixLines(value, 0, "first\n".length, () => "- ").value).toBe(
+    "- first\nsecond\nthird",
+  );
 });

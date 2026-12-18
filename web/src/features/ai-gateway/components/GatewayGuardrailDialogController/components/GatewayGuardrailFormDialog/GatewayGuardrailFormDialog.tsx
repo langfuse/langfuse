@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type ChangeEvent } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Info, LifeBuoy, SquareArrowOutUpRight } from "@langfuse/icons";
+import Link from "next/link";
 import {
   GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY,
   STORAGE_ROLE_ARN_INVALID_MESSAGE,
@@ -12,7 +13,7 @@ import {
   useForm,
   type Control,
 } from "react-hook-form";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 import {
   ControlledMultiSelectTagInput,
@@ -23,6 +24,7 @@ import {
   type BannerAction,
 } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
@@ -30,7 +32,6 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import type { RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import {
@@ -45,10 +46,8 @@ import type { GatewayBedrockRoleAuthState } from "@/src/features/ai-gateway/hook
 import { DecisionModelGuardrailFields } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailFields/DecisionModelGuardrailFields";
 import { DecisionModelGuardrailTestPanel } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailTestPanel/DecisionModelGuardrailTestPanel";
 import { GatewayGuardrailTestInput } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/GatewayGuardrailTestInput";
-import {
-  GatewayTargetsInput,
-  type GatewayTargetPicker,
-} from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
+import { GatewayAppliesToField } from "@/src/features/ai-gateway/components/GatewayAppliesToField/GatewayAppliesToField";
+import type { GatewayTargetPicker } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { toRegexPreviewConfig } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/toRegexPreviewConfig";
 import type { GatewayDecisionModelConnectionsState } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import {
@@ -107,6 +106,7 @@ import {
   type GatewayOpenAiModerationGuardrailConfig,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailScope } from "@langfuse/shared/src/db";
+import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { cn } from "@/src/utils/tailwind";
 
 function toActionOption(value: GatewayGuardrailUiAction) {
@@ -194,13 +194,10 @@ function createGuardrailFormSchema(
       action: z.enum(capabilities.actions),
       scope: z.enum(GATEWAY_GUARDRAIL_SCOPES),
       redactionLabel: z.string(),
-      targets: z
-        .array(z.custom<AsyncAutocompleteOption>())
-        .min(1, "Select who this guardrail applies to")
-        .max(
-          GATEWAY_GUARDRAIL_MAX_TARGETS,
-          `Select at most ${GATEWAY_GUARDRAIL_MAX_TARGETS} targets`,
-        ),
+      targets: createGatewayTargetsFormSchema({
+        emptyMessage: "Select who this guardrail applies to",
+        maxTargets: GATEWAY_GUARDRAIL_MAX_TARGETS,
+      }),
     })
     .superRefine((values, ctx) => {
       if (
@@ -789,11 +786,9 @@ export function GatewayGuardrailFormDialog({
           {externalTemplate ? (
             <p className="text-muted-foreground mb-4 text-xs leading-relaxed">
               {externalTemplate.description}{" "}
-              <TextLink
-                path={externalTemplate.docsHref}
-                value={externalTemplate.docsLabel}
-                icon={SquareArrowOutUpRight}
-                external
+              <GuardrailDocsLink
+                href={externalTemplate.docsHref}
+                label={externalTemplate.docsLabel}
               />
             </p>
           ) : null}
@@ -987,18 +982,11 @@ export function GatewayGuardrailFormDialog({
               </CustomTooltip>
             ) : null}
 
-            <FormField control={form.control} name="targets" label="Applies to">
-              {({ id, inputDescribedById, error, value, onChange }) => (
-                <GatewayTargetsInput
-                  id={id}
-                  describedById={inputDescribedById}
-                  value={value}
-                  onChange={onChange}
-                  picker={targetPicker}
-                  error={Boolean(error)}
-                />
-              )}
-            </FormField>
+            <GatewayAppliesToField
+              control={form.control}
+              name="targets"
+              picker={targetPicker}
+            />
 
             {errorMessage !== null ? (
               <Banner
@@ -1507,6 +1495,31 @@ type ExternalApiKeyFieldProps = {
   tooltip: { docsHref: string; docsLabel: string; note: string };
 };
 
+function GuardrailDocsLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      className="text-link hover:text-link-hover inline-block max-w-full text-xs leading-normal font-bold"
+      href={href}
+      title={label}
+      prefetch={false}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <span
+        className="inline-block max-w-full truncate align-middle leading-normal"
+        title={label}
+      >
+        <span className="inline-flex max-w-full items-center gap-1">
+          <SquareArrowOutUpRight size="base" />
+          <span className="truncate" title={label}>
+            {label}
+          </span>
+        </span>
+      </span>
+    </Link>
+  );
+}
+
 function ExternalApiKeyField({
   control,
   hasSavedApiKey,
@@ -1517,11 +1530,9 @@ function ExternalApiKeyField({
       content={
         <span>
           Use{" "}
-          <TextLink
-            path={tooltip.docsHref}
-            value={tooltip.docsLabel}
-            icon={SquareArrowOutUpRight}
-            external
+          <GuardrailDocsLink
+            href={tooltip.docsHref}
+            label={tooltip.docsLabel}
           />
           . {tooltip.note}
         </span>
@@ -2119,20 +2130,17 @@ function CustomRegexFieldError({
       {(showDocsLink || showSupportLink) && (
         <div className="flex flex-wrap items-center gap-3">
           {showDocsLink && (
-            <Button
-              variant="text"
-              size="sm"
-              text="Read docs"
-              href={GATEWAY_GUARDRAILS_DOCS_URL}
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton
+                text="Read docs"
+                href={GATEWAY_GUARDRAILS_DOCS_URL}
+              />
+            </span>
           )}
           {showSupportLink && (
-            <Button
-              variant="text"
-              size="sm"
-              text="Contact support"
-              onClick={onContactSupport}
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton text="Contact support" onClick={onContactSupport} />
+            </span>
           )}
         </div>
       )}

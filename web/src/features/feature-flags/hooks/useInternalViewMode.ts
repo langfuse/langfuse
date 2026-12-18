@@ -7,7 +7,6 @@ import { useInternalFeaturesEnabled } from "./useInternalFeaturesEnabled";
 
 export function useInternalViewMode() {
   const session = useSession();
-  const utils = api.useUtils();
   const enabled = useInternalFeaturesEnabled();
   const available = hasInternalAccess({
     email: session.data?.user?.email,
@@ -17,10 +16,6 @@ export function useInternalViewMode() {
   const mutation = api.userAccount.setViewMode.useMutation({
     onSuccess: async () => {
       await session.update();
-      await Promise.all([
-        utils.dashboard.invalidate(),
-        utils.dashboardWidgets.invalidate(),
-      ]);
     },
     onError: (error) =>
       showErrorToast(

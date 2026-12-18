@@ -7,6 +7,7 @@ import {
   buildExperimentPath,
   buildMonitorsPath,
   buildSessionPath,
+  buildTopicsPath,
   buildTracePath,
 } from "../../utils/productUrl";
 import { getProductBaseUrl } from "./baseUrl";
@@ -222,13 +223,8 @@ export const buildEvaluatorUrl = (params: {
     `/project/${encodeURIComponent(params.projectId)}/evals/v2/${encodeURIComponent(params.evaluatorId)}`,
   );
 
-/** The Topics page takes the public API's map id (`live_<id>` or `snapshot_<id>`). */
 export const buildTopicMapUrl = (params: {
   projectId: string;
   mapId: string;
   facetId?: string;
-}) =>
-  buildProductUrl(`/project/${encodeURIComponent(params.projectId)}/topics`, {
-    map: params.mapId,
-    ...(params.facetId ? { topicFacet: params.facetId } : {}),
-  });
+}) => buildProductUrl(buildTopicsPath(params));

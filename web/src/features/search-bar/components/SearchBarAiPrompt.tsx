@@ -267,7 +267,7 @@ export function SearchBarAiPrompt({
       <div
         className={cn(
           "border-input bg-background rounded-md border px-2",
-          size === "large" ? "min-h-9 py-1.25" : "py-0.5",
+          size === "large" ? "min-h-9 py-1.25" : "py-0.25",
           "focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
           displayedError &&
             "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",

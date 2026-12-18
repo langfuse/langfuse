@@ -3,8 +3,10 @@ import {
   DashboardWidgetChartType,
   InvalidRequestError,
 } from "@langfuse/shared";
+import { chartThresholdListSchema } from "@langfuse/shared/dashboards";
 import { metricAggregations } from "@langfuse/shared/query";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 import { getWidgetImportFilterConfig } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { StructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
@@ -33,6 +35,11 @@ const DashboardWidgetChartConfigBaseSchema = z.object({
   row_limit: z.number().int().positive().max(1000).optional(),
   show_value_labels: z.boolean().optional(),
   bins: z.number().int().min(1).max(100).optional(),
+  thresholds: chartThresholdListSchema
+    .optional()
+    .describe(
+      "NUMBER tile thresholds in the chart threshold shape: value, operator (GT, GTE, LT, LTE, EQ, NEQ), Tailwind colour, and optional label. Compared with the raw metric. A strict operator leaves an equal value in the less severe band.",
+    ),
   defaultSort: z
     .object({
       column: z.string(),
@@ -53,8 +60,11 @@ export const CreateDashboardWidgetBaseSchema = z.object({
   ),
   dimensions: z
     .array(z.object({ field: z.string().min(1) }))
+    .max(MAX_PIVOT_TABLE_DIMENSIONS, {
+      error: `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+    })
     .describe(
-      "Breakdown dimensions. Non-pivot charts support at most one dimension.",
+      `Breakdown dimensions. Pivot tables support at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions. Non-pivot charts support at most one dimension.`,
     ),
   metrics: z
     .array(

@@ -1378,18 +1378,18 @@ describe(
       },
       {
         key: "langfuse.version",
-        expectedEvaluatedIndices: [0, 1, 3, 4, 5, 6, 7],
+        expectedEvaluatedIndices: [0, 1, 3, 4, 5, 6, 7, 8],
       },
       {
         key: "langfuse.release",
-        expectedEvaluatedIndices: [3, 4, 5, 6, 7],
+        expectedEvaluatedIndices: [0, 1, 3, 4, 5, 6, 7, 8],
       },
       {
         key: "langfuse.observation.status_message",
         expectedEvaluatedIndices: [3, 4, 5, 6, 7],
       },
     ])(
-      "matches evaluation eligibility before $key is stringified",
+      "matches evaluation eligibility for OTLP values of $key",
       async ({ key, expectedEvaluatedIndices }) => {
         const resource = buildFocusedResourceSpans({})[0]!;
         const scope = resource.scopeSpans![0]!;
@@ -1403,6 +1403,7 @@ describe(
           { stringValue: '["text"]' },
           { stringValue: "" },
           {},
+          { doubleValue: 1.5 },
         ];
         const ids = values.map((_, index) =>
           (index + 1).toString(16).padStart(16, "0"),

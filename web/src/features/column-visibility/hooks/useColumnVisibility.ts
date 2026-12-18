@@ -1,3 +1,4 @@
+/* oxlint-disable no-lonely-if -- baseline before rule enablement */
 import { type VisibilityState } from "@tanstack/react-table";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import useLocalStorage from "@/src/components/useLocalStorage";

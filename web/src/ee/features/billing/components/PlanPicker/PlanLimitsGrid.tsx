@@ -1,7 +1,7 @@
 import { ArrowRight } from "@langfuse/icons";
 
 import { planLimitIcons } from "@/src/ee/features/billing/constants/planLimitIcons";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { type PlanLimitChange } from "@/src/ee/features/billing/fns/planLimitChanges";
 import { cn } from "@/src/utils/tailwind";
 
@@ -77,12 +77,7 @@ export function PlanLimitsGrid({
           <span>
             <span aria-hidden>* </span>Extra units: $8 per 100k, less at volume.
           </span>
-          <Button
-            variant="text"
-            size="sm"
-            text="Estimate your usage"
-            href={PRICING_CALCULATOR}
-          />
+          <InlineButton text="Estimate your usage" href={PRICING_CALCULATOR} />
         </p>
       ) : null}
     </div>

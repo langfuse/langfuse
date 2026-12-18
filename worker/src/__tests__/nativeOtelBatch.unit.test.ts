@@ -72,7 +72,6 @@ describe("Native OTEL batch NAPI boundary", () => {
       "langfuse.observation.metadata.tenant": "acme",
       "langfuse.environment": "staging",
       "langfuse.version": "v1",
-      "langfuse.release": "r1",
       "langfuse.trace.name": "trace",
       "langfuse.trace.tags": '["a","b"]',
       "user.id": "user",
@@ -89,14 +88,28 @@ describe("Native OTEL batch NAPI boundary", () => {
         spanId: spanId(1),
         parentSpanId: spanId(0),
         name: "filtered",
-        attributes: Object.entries(attributes).map(([key, stringValue]) => ({
-          key,
-          value: { stringValue },
-        })),
+        attributes: [
+          ...Object.entries(attributes).map(([key, stringValue]) => ({
+            key,
+            value: { stringValue },
+          })),
+          { key: "langfuse.release", value: { boolValue: false } },
+        ],
       },
     ];
     const batch = await prepareOtelJson(
-      Buffer.from(JSON.stringify([{ scopeSpans: [{ spans }] }])),
+      Buffer.from(
+        JSON.stringify([
+          {
+            resource: {
+              attributes: [
+                { key: "langfuse.release", value: { intValue: "42" } },
+              ],
+            },
+            scopeSpans: [{ spans }],
+          },
+        ]),
+      ),
       false,
     );
     const { batch: processing, lookupRequests } =
@@ -128,6 +141,10 @@ describe("Native OTEL batch NAPI boundary", () => {
           ...remaining[index],
         }),
       );
+      expect(observations.map((observation) => observation.release)).toEqual([
+        "42",
+        "false",
+      ]);
       expect(observations[1]).toMatchObject({
         input: "full input",
         type: "GENERATION",

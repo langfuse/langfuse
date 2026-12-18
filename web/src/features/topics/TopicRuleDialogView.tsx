@@ -20,6 +20,7 @@ export function TopicRuleDialogView({
   filterError,
   facetIds,
   onFacetIdsChange,
+  onCreateFacet,
   paused,
   onPausedChange,
   topicsOff,
@@ -59,6 +60,7 @@ export function TopicRuleDialogView({
             facets={facets}
             selectedIds={facetIds}
             onChange={onFacetIdsChange}
+            onCreateFacet={onCreateFacet}
           />
           <TopicTraceFilterSection
             projectId={projectId}
@@ -100,6 +102,7 @@ type TopicRuleDialogViewProps = {
   filterError: string | null;
   facetIds: string[];
   onFacetIdsChange: (facetIds: string[]) => void;
+  onCreateFacet?: () => void;
   paused: boolean;
   onPausedChange: (paused: boolean) => void;
   /** Project-wide Topics processing is off, so live updates are locked. */

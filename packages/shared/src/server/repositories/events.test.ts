@@ -46,6 +46,7 @@ import {
   getObservationsV2FromEventsTableForPublicApi,
   getObservationsV2PageFromEventsTableForPublicApi,
   getObservationsWithModelDataFromEventsTable,
+  getTraceDeleteCursorPageFromEvents,
 } from "./events";
 import { ClickHouseQueryAbortedError } from "./clickhouse";
 import { type EventsTableFilterState } from "../../types";
@@ -183,6 +184,57 @@ describe("getObservationsWithModelDataFromEventsTable tool fields", () => {
     );
     expect(query).toContain("length(e.tool_calls) as tool_calls_count");
     expect(row).toMatchObject({ toolDefinitionsCount: 3, toolCallsCount: 2 });
+  });
+});
+
+// The golden snapshots record only the SQL; these pin the exec options the
+// observations list and the trace-delete cursor send with it.
+describe("events observation list exec options", () => {
+  const clickhouseConfigs = { request_timeout: 1234 };
+  const execOptions = () => {
+    const [options] = mockQueryClickhouse.mock.calls.at(0) ?? [];
+    return {
+      preferredClickhouseService: options?.preferredClickhouseService,
+      clickhouseConfigs: options?.clickhouseConfigs,
+      clickhouseSettings: options?.clickhouseSettings,
+    };
+  };
+
+  beforeEach(() => {
+    charCounter = 0;
+    vi.clearAllMocks();
+    mockQueryClickhouse.mockResolvedValue([]);
+  });
+
+  it("reads the list from EventsReadOnly without read-in-order buffering", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: "proj-1",
+      filter: [],
+      limit: 1,
+      offset: 0,
+    });
+
+    expect(execOptions()).toEqual({
+      preferredClickhouseService: "EventsReadOnly",
+      clickhouseConfigs: undefined,
+      clickhouseSettings: { read_in_order_use_buffering: 0 },
+    });
+  });
+
+  it("reads the trace-delete cursor from ReadWrite with the caller's configs", async () => {
+    await getTraceDeleteCursorPageFromEvents({
+      projectId: "proj-1",
+      filter: [],
+      cutoffCreatedAt: new Date("2026-10-01T00:00:00.000Z"),
+      limit: 1,
+      clickhouseConfigs,
+    });
+
+    expect(execOptions()).toEqual({
+      preferredClickhouseService: "ReadWrite",
+      clickhouseConfigs,
+      clickhouseSettings: { read_in_order_use_buffering: 0 },
+    });
   });
 });
 

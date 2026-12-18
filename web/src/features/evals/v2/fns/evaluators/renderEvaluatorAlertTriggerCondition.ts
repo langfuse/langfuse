@@ -2,6 +2,7 @@ import { startCase } from "lodash";
 import type { z } from "zod";
 
 import { type metricAggregations } from "@langfuse/shared";
+import { measureLabelOverride } from "@langfuse/shared/query";
 import type { MonitorThresholdOperator } from "@langfuse/shared/monitors";
 
 const operatorSymbol: Record<MonitorThresholdOperator, string> = {
@@ -31,7 +32,7 @@ export function renderEvaluatorAlertTriggerCondition({
   const metricLabel =
     metric.measure === "count"
       ? "Count"
-      : `${aggregationLabel(metric.aggregation)} ${startCase(metric.measure).toLowerCase()}`;
+      : `${aggregationLabel(metric.aggregation)} ${startCase(measureLabelOverride(metric.measure) ?? metric.measure).toLowerCase()}`;
 
   return `${metricLabel} ${operatorSymbol[thresholdOperator]} ${alertThreshold}`;
 }

@@ -11,9 +11,14 @@ import {
   projectedWidget,
   validatedWidgetProjection,
 } from "../../../packages/shared/src/server/services/DashboardService/widget-definition-storage";
+import {
+  getCuratedWidget,
+  resolveCuratedDashboard,
+} from "../../../packages/shared/src/server/services/DashboardService/curated-dashboard";
+import { DashboardDomainSchema } from "../../../packages/shared/src/server/services/DashboardService/types";
 
 describe("langfuse template dashboards", () => {
-  it("publishes valid independent charts and section notes for every flagged managed dashboard", () => {
+  it("selects valid managed charts on both read paths and preserves project copies", () => {
     const definitions = new Map(
       curatedDashboardWidgets.map((widget) => [widget.id, widget.definition]),
     );
@@ -28,7 +33,7 @@ describe("langfuse template dashboards", () => {
       { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
     ]) {
       for (const isV4 of [false, true]) {
-        const current = selectCuratedDashboard(dashboard, true, isV4);
+        const current = selectCuratedDashboard(dashboard, isV4);
         expect(current.id).toBe(dashboard.id);
         expect(
           current.definition.widgets.every(
@@ -46,7 +51,99 @@ describe("langfuse template dashboards", () => {
           if (placement.type === "widget")
             expect(definitions.has(placement.widgetId)).toBe(true);
         }
-        expect(selectCuratedDashboard(dashboard, false, isV4)).toBe(dashboard);
+        if (dashboard.id === LANGFUSE_HOME_DASHBOARD.id) {
+          const traces = current.definition.widgets
+            .flatMap((placement) =>
+              placement.type === "widget"
+                ? [definitions.get(placement.widgetId)]
+                : [],
+            )
+            .find((definition) => definition?.config.title === "Traces");
+          expect(traces).toMatchObject({
+            kind: "multiQuery",
+            config: {
+              queries: [
+                isV4
+                  ? {
+                      view: "observations",
+                      metrics: [{ measure: "traceId", aggregation: "uniq" }],
+                    }
+                  : {
+                      view: "traces",
+                      metrics: [{ measure: "count", aggregation: "count" }],
+                    },
+              ],
+            },
+          });
+        }
+        const projectCopy = { ...dashboard, owner: "PROJECT" };
+        expect(selectCuratedDashboard(projectCopy, isV4)).toBe(projectCopy);
+      }
+    }
+  });
+
+  it("includes Usage Management billable-units cards in a 4+8 row on v4 only", () => {
+    const rawUsage = langfuseDashboards.dashboards.find((dashboard) =>
+      dashboard.name.includes("Usage"),
+    )!;
+    const usageDashboard = DashboardDomainSchema.parse({
+      ...rawUsage,
+      createdAt: new Date(rawUsage.createdAt),
+      updatedAt: new Date(rawUsage.updatedAt),
+    });
+
+    const v3 = resolveCuratedDashboard(usageDashboard, false);
+    const v3Widgets = v3.definition.widgets.map((placement) => {
+      if (placement.type !== "widget") throw new Error("Expected widget");
+      return getCuratedWidget(placement.widgetId);
+    });
+    expect(v3Widgets.every((widget) => widget !== null)).toBe(true);
+    expect(v3Widgets.some((widget) => widget?.view === "BILLABLE_UNITS")).toBe(
+      false,
+    );
+
+    const v4 = resolveCuratedDashboard(usageDashboard, true);
+    const v4Entries = v4.definition.widgets.map((placement) => {
+      if (placement.type !== "widget") throw new Error("Expected widget");
+      return { placement, widget: getCuratedWidget(placement.widgetId) };
+    });
+    expect(v4Entries.every(({ widget }) => widget !== null)).toBe(true);
+    const billableEntries = v4Entries.filter(
+      ({ widget }) => widget?.view === "BILLABLE_UNITS",
+    );
+    expect(billableEntries).toHaveLength(2);
+    expect(
+      billableEntries.map(({ placement, widget }) => ({
+        name: widget?.name,
+        x: placement.x,
+        x_size: placement.x_size,
+        y_size: placement.y_size,
+        dimensions: widget?.dimensions,
+      })),
+    ).toEqual([
+      {
+        name: "Total billable units",
+        x: 0,
+        x_size: 4,
+        y_size: 6,
+        dimensions: [],
+      },
+      {
+        name: "Billable units by type",
+        x: 4,
+        x_size: 8,
+        y_size: 6,
+        dimensions: [{ field: "unitType" }],
+      },
+    ]);
+    const v4Ids = new Set(
+      v4.definition.widgets.map((placement) =>
+        placement.type === "widget" ? placement.widgetId : placement.id,
+      ),
+    );
+    for (const placement of v3.definition.widgets) {
+      if (placement.type === "widget") {
+        expect(v4Ids.has(placement.widgetId)).toBe(true);
       }
     }
   });

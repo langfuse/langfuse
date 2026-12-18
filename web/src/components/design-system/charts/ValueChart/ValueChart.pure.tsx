@@ -46,13 +46,25 @@ const getAffixFontSize = (size: FontSizeClass) => {
   return affixFontSizeLookup[size];
 };
 
+const toneClassName = {
+  green: "bg-green-50 text-green-800 dark:bg-green-950/40 dark:text-green-300",
+  amber: "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300",
+  red: "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300",
+} as const;
+
+type ValueTone = keyof typeof toneClassName;
+
 const ValueChartContent = ({
   value: calculatedMetric,
   valueFormatter: metricFormatter,
   loading = false,
+  tone,
+  statusLabel,
 }: {
   value: number;
   loading?: boolean;
+  tone?: ValueTone;
+  statusLabel?: string;
   valueFormatter?: (
     value: number,
     options: { style: "compact"; maxCharacters?: number },
@@ -90,7 +102,7 @@ const ValueChartContent = ({
       const containerWidth = container.clientWidth;
       const containerHeight = container.clientHeight;
       const availableWidth = containerWidth * 0.95; // Use more width (was 0.9)
-      const availableHeight = containerHeight * 0.9; // Use more height (was 0.8)
+      const availableHeight = containerHeight * 0.9 - (statusLabel ? 28 : 0);
 
       // Start with a large font size and scale down
       let selectedFontSize: FontSizeClass = "text-sm";
@@ -140,12 +152,16 @@ const ValueChartContent = ({
     }
 
     return () => resizeObserver.disconnect();
-  }, [calculatedMetric, metricFormatter]);
+  }, [calculatedMetric, metricFormatter, statusLabel]);
 
   return (
     <div
       ref={containerRef}
-      className="flex h-full w-full flex-col items-center justify-center"
+      className={clsx(
+        "flex h-full w-full flex-col items-center justify-center",
+        tone && "rounded-md",
+        tone && toneClassName[tone],
+      )}
     >
       <div className="flex items-baseline justify-center gap-1">
         {displayValue.prefix && (
@@ -194,6 +210,9 @@ const ValueChartContent = ({
           </span>
         )}
       </div>
+      {statusLabel && (
+        <span className="mt-2 text-sm font-bold">{statusLabel}</span>
+      )}
     </div>
   );
 };
@@ -202,7 +221,7 @@ export function ValueChart(
   props:
     | (Pick<
         ComponentProps<typeof ValueChartContent>,
-        "value" | "valueFormatter"
+        "value" | "valueFormatter" | "tone" | "statusLabel"
       > & { variant?: "default" })
     | { variant: "loading" },
 ) {

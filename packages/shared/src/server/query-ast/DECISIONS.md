@@ -48,7 +48,7 @@ Decided: 2026-10-20 · PRs: #18865, #19040, #20194
 
 **Decision:** A CTE may not take a registry table's name or reuse a sibling's or an enclosing CTE's name. Every FROM/JOIN name is an unqualified registry table or a CTE declared before it. Names ClickHouse could read before a relation (an alias or lambda parameter named like a relation) are rejected too. Later passes then read every registry name as its table.
 
-**Consequences:** Rename or reorder the CTEs; add a physical table to the registry to read it. Recursive CTEs are out. See [Using it](./README.md#using-it).
+**Consequences:** Rename or reorder the CTEs; add a physical table to the registry to read it. Recursive CTEs are out. A caller whose output names come from user data keeps its relation names out of that namespace: the events batch export prefixes every relation with `__lf_` and drops a user name equal to one of them. See [Using it](./README.md#using-it).
 
 **Enforced in:** `ctes.ts:CteNamePlugin`, `shadowing.ts:NameShadowingPlugin`; `nodes.test.ts` ("CTE names", "names that shadow a relation").
 
@@ -82,11 +82,11 @@ Decided: 2026-11-16 · PRs: #18868, #20194
 
 **Context:** Function names were checked only while `events` was in scope. Rounds then found names carrying SQL: `eb.fn.agg("columns", …)`, a padded `"columns "`, `collate`. A function can also read a table or server state.
 
-**Decision:** The compiler checks every function, aggregate, CTE and identifier name against `[A-Za-z_][A-Za-z0-9_]*` in its visitor, whatever the query reads. Function calls must be on an allowlist. `collate` is rejected outright.
+**Decision:** The compiler checks every function, aggregate, CTE and identifier name against `[A-Za-z_][A-Za-z0-9_]*` in its visitor, whatever the query reads. Function calls must be on an allowlist. `collate` is rejected outright. The one exception is opt-in per compile: under `quotedOutputAliases`, an output alias of the root SELECT may be any non-empty, NUL-free text, written quoted and escaped; its only caller is the batch export (`buildEventsBatchExportFormattedQuery`), whose column names are score names.
 
 **Consequences:** A new ClickHouse function needs an allowlist entry ([Escape hatches](./README.md#escape-hatches-and-their-cost)).
 
-**Enforced in:** `compiler.ts:assertPlainName`, `compiler.ts:ClickHouseQueryCompiler.visitCollate`, `functionGuard.ts:FunctionAllowlistPlugin`; `nodes.test.ts` ("names the compiler writes verbatim"), `functions.test.ts` ("function allowlist").
+**Enforced in:** `compiler.ts:assertPlainName`, `compiler.ts:ClickHouseQueryCompiler.visitCollate`, `compiler.ts:ClickHouseQueryCompiler.visitAlias`, `functionGuard.ts:FunctionAllowlistPlugin`; `nodes.test.ts` ("names the compiler writes verbatim", "quotedOutputAliases"), `functions.test.ts` ("function allowlist").
 
 ## DR-008 · Caller values bind with the column's type; only code constants inline
 
@@ -110,7 +110,7 @@ Decided: 2026-10-20 · PRs: #18868, #19038
 
 **Consequences:** Widening a marked helper's parameters needs a helper guard or a pass that walks them, plus a test with a truncated column per new parameter.
 
-**Enforced in:** `nodes.ts:ArrayIndexNode`, `extensions.ts:assertMetadataColumns`; `extensions.test.ts` ("rejects a lookup over anything but one relation's metadata columns").
+**Enforced in:** `nodes.ts:ArrayIndexNode`, `metadata.ts:assertMetadataColumns`; `extensions.test.ts` ("rejects a lookup over anything but one relation's metadata columns").
 
 ## DR-010 · A new node kind joins `CustomNode` and adds one `CUSTOM_NODE_OPS` entry
 
@@ -123,3 +123,15 @@ Decided: 2026-11-10 · PRs: #19908
 **Consequences:** A kind without an entry is a `tsc` error. See [How ClickHouse clauses land](./README.md#how-clickhouse-clauses-land-no-fork).
 
 **Enforced in:** `nodes.ts:CUSTOM_NODE_OPS`, `nodes.ts:asOperationNode`; the mapped type on `CUSTOM_NODE_OPS` (checked by `pnpm --filter @langfuse/shared run typecheck`).
+
+## DR-011 · Every read of a ReplacingMergeTree table states its dedup
+
+Decided: 2026-12-04
+
+**Context:** A scores read that forgot FINAL compiled and returned every row version. Tables without a registry dedup spec were left unchanged, so nothing told a forgotten FINAL from a deliberate read of all versions, and the registry did not say which tables keep versions at all.
+
+**Decision:** `dedup` is required in `defineTable`. A ReplacingMergeTree table whose reads collapse versions differently per query is `perRead`; every select reading it states `dedup(tables, "final")`, `dedup(tables, "latest")`, or `withoutDedup(tables, reason)` with a non-empty reason. A caller's LIMIT BY states nothing: over a join, a GROUP BY or a column outside the key it keeps old versions. `"latest"` always lowers to one form, the engine key's latest version through a seek the indexes prune (`(<key>) in (select distinct <key> … where <the item's own conjuncts>)`), wrapped as a subquery so the caller's WHERE and ON stay outside, unchanged. The lowering runs before tenancy, so tenancy scopes both generated selects. The choice is the caller's, and an override names its reason where it is made.
+
+**Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`, and a `latest` key to take `"latest"`. On a right or full join, a FINAL item's tenancy scope sits in WHERE and drops its null-extended rows, while a `"latest"` item keeps them: its scope is inside the subquery. `"latest"` ignores `is_deleted`, which nothing writes; a soft-delete writer would need it added to the lowering.
+
+**Enforced in:** `dedupChoice.ts:DedupChoicePlugin`, `dedup.ts:DedupLoweringPlugin`, `schema.ts:defineTable`, `extensions.ts:dedup`, `extensions.ts:withoutDedup`; `dedupChoice.test.ts`, `dedup.test.ts`, `dedup.golden.test.ts`.

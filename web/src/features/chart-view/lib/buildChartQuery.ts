@@ -23,7 +23,7 @@ export const metricField = (config: ChartViewConfig): string =>
 
 /**
  * Builds the typed dashboard query for a chart-view config over the v4
- * observations read path. Mirrors `WidgetForm`'s query construction: a time
+ * observations read path. A time
  * series carries an auto-granularity `timeDimension`; a categorical chart drops
  * the time dimension and sorts top-N descending; a big number ignores the
  * breakdown entirely. `filters` and the time window come straight from the

@@ -19,9 +19,6 @@ vi.mock("../redis/redis", () => ({
     del: async (key: string) => mocks.cache.delete(key),
   },
 }));
-vi.mock("./traceEvalsConfig", () => ({
-  isTraceEvalsEnabled: () => true,
-}));
 
 import {
   getTraceEvalsProcessingSampling,
@@ -71,5 +68,21 @@ describe("getTraceEvalsProcessingSampling", () => {
 
     expect(await getTraceEvalsProcessingSampling("project-a")).toBe(0);
     expect(mocks.findRules).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the last known sampling rate when the lookup fails after the cached answer expired", async () => {
+    mocks.findRules.mockResolvedValue([{ sampling: 0.5 }]);
+    expect(await getTraceEvalsProcessingSampling("project-a")).toBe(0.5);
+    // The short-lived answer expires; the last known copy remains.
+    mocks.cache.delete("langfuse:trace-evals:processing-active:project-a");
+    mocks.findRules.mockRejectedValue(new Error("postgres down"));
+
+    expect(await getTraceEvalsProcessingSampling("project-a")).toBe(0.5);
+
+    // A rule change forgets the copy, so the next failed lookup admits nothing.
+    await invalidateTraceEvalsProcessingActive("project-a");
+    await expect(getTraceEvalsProcessingSampling("project-a")).rejects.toThrow(
+      "postgres down",
+    );
   });
 });

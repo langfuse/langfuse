@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure */
+/* eslint-disable @repo/component-file-structure */
 import type React from "react";
 import {
   CircleDot,
@@ -182,16 +182,12 @@ export function ItemBadge({
   type,
   showLabel = false,
   isSmall = false,
-  className,
 }: {
   type: LangfuseItemType;
   showLabel?: boolean;
   isSmall?: boolean;
-  className?: string;
 }) {
   const Icon = iconMap[type] || ListTree;
-
-  const iconClass = cn(iconVariants({ type }), className);
 
   const { label, displayLabel } = getItemTypeLabels(type);
 
@@ -212,7 +208,10 @@ export function ItemBadge({
       )}
     >
       {!showLabel && (
-        <Icon size={isSmall ? "sm" : "base"} __rawClassName={iconClass} />
+        <Icon
+          size={isSmall ? "sm" : "base"}
+          __rawClassName={iconVariants({ type })}
+        />
       )}
       {showLabel && (
         <span className="truncate" title={displayLabel}>

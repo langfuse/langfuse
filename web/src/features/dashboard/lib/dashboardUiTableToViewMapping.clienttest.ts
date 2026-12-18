@@ -6,7 +6,7 @@ import {
   displayNameForFilterColumn,
   mapLegacyUiTableFilterToView,
   mapViewFilterToUiTableFilter,
-  mapWidgetUiTableFilterToView,
+  partitionWidgetUiTableFiltersToView,
   partitionWidgetQueryFiltersToView,
 } from "./dashboardUiTableToViewMapping";
 
@@ -53,9 +53,9 @@ describe("widget filter mappings", () => {
       };
       const editorFilter = { ...canonicalFilter, column: editorColumn };
 
-      expect(mapWidgetUiTableFilterToView(view, [editorFilter])).toEqual([
-        canonicalFilter,
-      ]);
+      expect(
+        partitionWidgetUiTableFiltersToView(view, [editorFilter]).mappedFilters,
+      ).toEqual([canonicalFilter]);
       expect(mapViewFilterToUiTableFilter(view, [canonicalFilter])).toEqual([
         editorFilter,
       ]);
@@ -72,7 +72,8 @@ describe("widget filter mappings", () => {
     const editorFilter = { ...canonicalFilter, column: "Unit type" };
 
     expect(
-      mapWidgetUiTableFilterToView("billable-units", [editorFilter]),
+      partitionWidgetUiTableFiltersToView("billable-units", [editorFilter])
+        .mappedFilters,
     ).toEqual([canonicalFilter]);
     expect(
       mapViewFilterToUiTableFilter("billable-units", [canonicalFilter]),

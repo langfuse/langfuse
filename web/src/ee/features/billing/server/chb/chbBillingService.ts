@@ -16,6 +16,7 @@ import { type BillingSubscriptionInfo } from "../stripe/stripeBillingService";
 import {
   type ChbApiClient,
   type ChbAttachedPlan,
+  ChbApiError,
   ChbPaymentRequiredError,
 } from "./chbApiClient";
 import { backfillChbProjectEvents } from "./chbProjectEvents";
@@ -143,6 +144,42 @@ export class ChbBillingService {
     };
   }
 
+  /**
+   * GET /attachedplan for billing-page reads. A 404 means the organization
+   * has none. Other statuses still throw so a CHB outage is not swallowed.
+   * Mutations and the webhook call the client directly so 404 stays an error.
+   */
+  private async getAttachedPlanOrNull(
+    chOrganizationId: string,
+  ): Promise<ChbAttachedPlan | null> {
+    try {
+      return await this.client.getAttachedPlan({
+        chOrganizationId,
+        degradeIncompleteScheduled: true,
+      });
+    } catch (error) {
+      if (error instanceof ChbApiError && error.status === 404) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  private cachedCycleSubscriptionInfo(
+    org: Parameters<typeof getBillingCycleStart>[0],
+  ): BillingSubscriptionInfo {
+    const now = new Date();
+    return {
+      cancellation: null,
+      scheduledChange: null,
+      billingPeriod: {
+        start: getBillingCycleStart(org, now),
+        end: getBillingCycleEnd(org, now),
+      },
+      hasValidPaymentMethod: false,
+    };
+  }
+
   async getSubscriptionInfo(orgId: string): Promise<BillingSubscriptionInfo> {
     const { org, parsedOrg } = await this.getParsedOrg(orgId);
     const chb = parsedOrg.cloudConfig?.clickhouse;
@@ -150,21 +187,13 @@ export class ChbBillingService {
     if (!chb?.attachedPlanId) {
       // No attached plan yet (hobby / pre-checkout) → same cached-cycle fallback the
       // Stripe path uses for orgs without a subscription.
-      const now = new Date();
-      return {
-        cancellation: null,
-        scheduledChange: null,
-        billingPeriod: {
-          start: getBillingCycleStart(org, now),
-          end: getBillingCycleEnd(org, now),
-        },
-        hasValidPaymentMethod: false,
-      };
+      return this.cachedCycleSubscriptionInfo(org);
     }
 
-    const attachedPlan = await this.client.getAttachedPlan({
-      chOrganizationId: chb.organizationId,
-    });
+    const attachedPlan = await this.getAttachedPlanOrNull(chb.organizationId);
+    if (!attachedPlan) {
+      return this.cachedCycleSubscriptionInfo(org);
+    }
 
     return {
       ...this.mapScheduled(attachedPlan),
@@ -662,12 +691,11 @@ export class ChbBillingService {
     const { org, parsedOrg } = await this.getParsedOrg(orgId);
     const chb = parsedOrg.cloudConfig?.clickhouse;
 
-    const billingPeriod = chb?.attachedPlanId
-      ? this.toBillingPeriod(
-          await this.client.getAttachedPlan({
-            chOrganizationId: chb.organizationId,
-          }),
-        )
+    const attachedPlan = chb?.attachedPlanId
+      ? await this.getAttachedPlanOrNull(chb.organizationId)
+      : null;
+    const billingPeriod = attachedPlan
+      ? this.toBillingPeriod(attachedPlan)
       : null;
 
     if (!billingPeriod) {

@@ -274,6 +274,41 @@ export const WithIcons = meta.story({
   },
 });
 
+/** The count is muted on the active tab and one type step below the label. */
+export const WithCounts = meta.story({
+  parameters: {
+    controls: {
+      disable: true,
+    },
+  },
+  render: () => (
+    <div className="grid gap-6">
+      {(["sm", "md"] as const).map((size) => (
+        <div key={size}>
+          <div className="text-muted-foreground mb-2 text-sm">
+            inset / {size}
+          </div>
+          <Tabs defaultValue="templates">
+            <Tabs.List variant="inset" size={size}>
+              <Tabs.Trigger value="templates" label="Templates" count={13} />
+              <Tabs.Trigger value="widgets" label="Your widgets" count={15} />
+            </Tabs.List>
+          </Tabs>
+        </div>
+      ))}
+      <div>
+        <div className="text-muted-foreground mb-2 text-sm">underline</div>
+        <Tabs defaultValue="templates">
+          <Tabs.List variant="underline">
+            <Tabs.Trigger value="templates" label="Templates" count={13} />
+            <Tabs.Trigger value="widgets" label="Your widgets" count={15} />
+          </Tabs.List>
+        </Tabs>
+      </div>
+    </div>
+  ),
+});
+
 export const Underline = meta.story({
   args: {
     defaultValue: "first",

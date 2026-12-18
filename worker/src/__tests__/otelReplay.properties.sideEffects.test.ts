@@ -56,6 +56,10 @@ const arrayShapes: AnyValue[] = [
 const structuredShapes: AnyValue[] = [
   { kvlistValue: { values: [{ key: "a", value: { intValue: "1" } }] } },
   { kvlistValue: { values: [] } },
+  { bytesValue: "aGVsbG8=" },
+  { bytesValue: { type: "Buffer", data: [104, 105] } },
+  { bytesValue: { type: "Buffer", data: [128, 255] } },
+  { bytesValue: "not!base64" },
   {},
   null,
 ];
@@ -226,6 +230,9 @@ function plainValue(value: AnyValue): unknown {
         value.kvlistValue as { values: { key: string; value: AnyValue }[] }
       ).values.map(({ key, value }) => [key, plainValue(value)]),
     );
+  }
+  if ("bytesValue" in value) {
+    return value.bytesValue;
   }
   return {};
 }

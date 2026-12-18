@@ -3,7 +3,9 @@ import { z } from "zod";
 import {
   PromptVariableMapping,
   PromptVariableMappingInput,
+  PublicEvaluationRuleCreateTarget,
   PublicEvaluationRuleReadFilter,
+  PublicEvaluationRuleTarget,
   StableEvaluationRuleFilter,
 } from "./publicEvalsContract";
 import {
@@ -33,6 +35,7 @@ export const EvaluationRule = z
   .object({
     id: z.string(),
     name: z.string(),
+    target: PublicEvaluationRuleTarget.optional(),
     createdBy: PublicApiCreator.nullable(),
     enabled: z.boolean(),
     sampling: z.number().min(0).max(1),
@@ -46,6 +49,7 @@ export const EvaluationRule = z
 export const CreateEvaluationRuleBody = z
   .object({
     name: z.string().trim().min(1),
+    target: PublicEvaluationRuleCreateTarget.default("observation"),
     enabled: z.boolean(),
     sampling: z.number().min(0).max(1).default(1),
     filter: z.array(StableEvaluationRuleFilter).default([]),
@@ -85,6 +89,7 @@ export const ListEvaluationRulesQuery = z
   .object({
     limit: publicApiPaginationLimitZod,
     cursor: EncodedResourceCursor.optional(),
+    target: PublicEvaluationRuleTarget.optional(),
   })
   .strict();
 

@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import {
@@ -42,12 +42,9 @@ function Strip({
       >
         {status && <StripStatus status={status} detail={statusDetail} />}
         {onViewRun && (
-          <Button
-            text="View run"
-            size="sm"
-            variant="text"
-            onClick={onViewRun}
-          />
+          <span className="inline-flex text-xs">
+            <InlineButton text="View run" onClick={onViewRun} />
+          </span>
         )}
         {options && <span className="hidden md:flex">{options}</span>}
       </span>

@@ -1,0 +1,216 @@
+import { useMemo, useState, type Ref } from "react";
+import type { IconComponent } from "@langfuse/icons";
+
+import {
+  AsyncAutocompleteInput,
+  type AsyncAutocompleteNotice,
+  type AsyncAutocompleteOption,
+} from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
+import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
+
+const ALL_ITEMS_VALUE = "__all_gateway_items__";
+
+export type GatewayPatternSuggestionOption = {
+  /** Pattern string to add, or `null` for the "All ..." sentinel option. */
+  pattern: string | null;
+  icon: IconComponent;
+};
+
+export type GatewayPatternsInputProps = {
+  label: string;
+  describedById: string | undefined;
+  name: string;
+  patterns: string[];
+  allLabel: string;
+  placeholder: string;
+  emptyMessage: string;
+  /** True when empty patterns mean all items (API keys); false when `*` must be explicit (policies). */
+  emptyRepresentsAll?: boolean;
+  describePattern: (pattern: string) => string;
+  getSuggestions: (query: string) => GatewayPatternSuggestionOption[];
+  loadingMessage?: string;
+  notice?: AsyncAutocompleteNotice;
+  onQueryChange?: (query: string) => void;
+  onPatternsChange: (patterns: string[]) => void;
+  onBlur: () => void;
+  inputRef: Ref<HTMLInputElement>;
+};
+
+/**
+ * Shared glob/exclude pattern chip input with inline autocomplete, used by
+ * model access policies, API key model narrowing, and MCP access policies.
+ */
+export function GatewayPatternsInput({
+  label,
+  describedById,
+  name,
+  patterns,
+  allLabel,
+  placeholder,
+  emptyMessage,
+  emptyRepresentsAll = false,
+  describePattern,
+  getSuggestions,
+  loadingMessage,
+  notice,
+  onQueryChange,
+  onPatternsChange,
+  onBlur,
+  inputRef,
+}: GatewayPatternsInputProps) {
+  const [query, setQuery] = useState("");
+
+  const selectedItems = useMemo<AsyncAutocompleteOption[]>(
+    () =>
+      patterns.map((pattern) => {
+        if (pattern === "*") {
+          return {
+            value: pattern,
+            label: allLabel,
+            title: describePattern(pattern),
+          };
+        }
+        const isExclude = pattern.startsWith("-");
+        return {
+          value: pattern,
+          label: isExclude ? pattern.slice(1) : pattern,
+          title: describePattern(pattern),
+          strikethrough: isExclude,
+        };
+      }),
+    [patterns, allLabel, describePattern],
+  );
+
+  const options = useMemo<AsyncAutocompleteOption[]>(
+    () =>
+      getSuggestions(query).map((suggestion) => ({
+        value: suggestion.pattern ?? ALL_ITEMS_VALUE,
+        label: suggestion.pattern ?? allLabel,
+        icon: suggestion.icon,
+        mono: suggestion.pattern !== null,
+        checked: isSuggestionChecked(
+          suggestion.pattern,
+          patterns,
+          emptyRepresentsAll,
+        ),
+      })),
+    [query, getSuggestions, allLabel, patterns, emptyRepresentsAll],
+  );
+
+  const handleOptionSelect = (option: AsyncAutocompleteOption) => {
+    setQuery("");
+    if (option.value === ALL_ITEMS_VALUE) {
+      if (emptyRepresentsAll) {
+        onPatternsChange([]);
+      } else {
+        onPatternsChange(
+          patterns.includes("*")
+            ? patterns.filter((item) => item !== "*")
+            : ["*", ...patterns],
+        );
+      }
+      return;
+    }
+    const pattern = option.value;
+    const lowerPattern = pattern.toLowerCase();
+    const alreadySelected = patterns.some(
+      (item) => item.toLowerCase() === lowerPattern,
+    );
+    onPatternsChange(
+      alreadySelected
+        ? patterns.filter((item) => item.toLowerCase() !== lowerPattern)
+        : [...patterns, pattern],
+    );
+  };
+
+  const handleValueChange = (nextItems: AsyncAutocompleteOption[]) => {
+    onPatternsChange(nextItems.map((item) => item.value));
+  };
+
+  const handleQueryChange = (value: string) => {
+    if (!value.includes(",")) {
+      setQuery(value);
+      onQueryChange?.(value);
+      return;
+    }
+    onPatternsChange(addGatewayPatterns(patterns, value));
+    setQuery("");
+    onQueryChange?.("");
+  };
+
+  const handleEditItem = (item: AsyncAutocompleteOption) => {
+    const remaining = patterns.filter((candidate) => candidate !== item.value);
+    onPatternsChange(
+      query.trim() ? addGatewayPatterns(remaining, query) : remaining,
+    );
+    setQuery(item.value);
+  };
+
+  const handleBlur = (currentQuery: string) => {
+    if (currentQuery.trim()) {
+      onPatternsChange(addGatewayPatterns(patterns, currentQuery));
+    }
+    setQuery("");
+    onBlur();
+  };
+
+  const handleClear = () => {
+    onPatternsChange([]);
+    setQuery("");
+  };
+
+  return (
+    <AsyncAutocompleteInput
+      aria-label={label}
+      aria-describedby={describedById}
+      name={name}
+      value={selectedItems}
+      options={options}
+      onValueChange={handleValueChange}
+      onOptionSelect={handleOptionSelect}
+      search={{ value: query, onValueChange: handleQueryChange }}
+      loading={loadingMessage ? { message: loadingMessage } : undefined}
+      notice={notice}
+      placeholder={placeholder}
+      emptyMessage={emptyMessage}
+      emptyTag={
+        emptyRepresentsAll
+          ? { label: allLabel, onRemove: handleClear }
+          : undefined
+      }
+      onEditItem={handleEditItem}
+      onBlur={handleBlur}
+      inputRef={inputRef}
+    />
+  );
+}
+
+function isSuggestionChecked(
+  pattern: string | null,
+  patterns: readonly string[],
+  emptyRepresentsAll: boolean,
+) {
+  if (pattern !== null) {
+    const lowerPattern = pattern.toLowerCase();
+    return patterns.some((item) => item.toLowerCase() === lowerPattern);
+  }
+  if (emptyRepresentsAll) return patterns.length === 0;
+  return patterns.includes("*");
+}
+
+function addGatewayPatterns(
+  patterns: readonly string[],
+  draft: string,
+): string[] {
+  const seen = new Set(patterns.map((pattern) => pattern.toLowerCase()));
+  const next = [...patterns];
+  for (const text of draft.split(",")) {
+    const pattern = toTypedGatewayPattern(text);
+    if (pattern === null) continue;
+    const lower = pattern.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    next.push(pattern);
+  }
+  return next;
+}

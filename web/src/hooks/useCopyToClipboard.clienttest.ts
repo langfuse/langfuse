@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 describe("useCopyToClipboard", () => {
   const originalClipboard = navigator.clipboard;
@@ -24,8 +25,9 @@ describe("useCopyToClipboard", () => {
   });
 
   it("copies the provided text and exposes a temporary success state", async () => {
-    const { result } = renderHook(() =>
-      useCopyToClipboard({ successDuration: 500 }),
+    const { result } = renderHook(
+      () => useCopyToClipboard({ successDuration: 500 }),
+      { wrapper: ClipboardProvider },
     );
 
     expect(result.current.isCopied).toBe(false);
@@ -62,7 +64,9 @@ describe("useCopyToClipboard", () => {
         writeText: vi.fn().mockRejectedValue(new Error("permission denied")),
       },
     });
-    const { result } = renderHook(() => useCopyToClipboard());
+    const { result } = renderHook(() => useCopyToClipboard(), {
+      wrapper: ClipboardProvider,
+    });
 
     await act(async () => {
       await expect(result.current.copy("sk-lf-secret")).rejects.toThrow(
@@ -74,7 +78,9 @@ describe("useCopyToClipboard", () => {
   });
 
   it("tracks consecutive successes and clears success on a failed retry", async () => {
-    const { result } = renderHook(() => useCopyToClipboard());
+    const { result } = renderHook(() => useCopyToClipboard(), {
+      wrapper: ClipboardProvider,
+    });
 
     await act(async () => {
       await result.current.copy("project-example");
@@ -126,8 +132,9 @@ describe("useCopyToClipboard", () => {
     });
     vi.stubGlobal("ClipboardItem", class ClipboardItemStub {});
 
-    const { result } = renderHook(() =>
-      useCopyToClipboard({ successDuration: 500 }),
+    const { result } = renderHook(
+      () => useCopyToClipboard({ successDuration: 500 }),
+      { wrapper: ClipboardProvider },
     );
 
     await act(async () => {
@@ -150,6 +157,7 @@ describe("useCopyToClipboard", () => {
       ({ successDuration }) => useCopyToClipboard({ successDuration }),
       {
         initialProps: { successDuration: 500 },
+        wrapper: ClipboardProvider,
       },
     );
 

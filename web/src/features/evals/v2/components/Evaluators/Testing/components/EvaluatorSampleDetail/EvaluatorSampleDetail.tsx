@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
   type FilterState,
   type TracingSearchType,
 } from "@langfuse/shared";
@@ -16,7 +16,6 @@ import { useTraceMatchingObservationIds } from "@/src/features/evals/v2/hooks/us
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
@@ -143,7 +142,7 @@ export function EvaluatorSampleDetail({
   searchType,
 }: {
   projectId: string;
-  targetObject: RuleTargetObject;
+  targetObject: EvalTargetObject;
   title: string;
   count: string | null;
   observations: SampleObservation[];
@@ -170,7 +169,7 @@ export function EvaluatorSampleDetail({
 
   const [, setObservation] = useQueryParam("observation", StringParam);
   const intentRef = useRef<string | null>(null);
-  const isTraceTarget = targetObject === TopicsTargetObject;
+  const isTraceTarget = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
 
   const detail = useTraceDetailData({
     projectId,
@@ -218,6 +217,7 @@ export function EvaluatorSampleDetail({
               >
                 <TraceDetailBody
                   trace={undefined}
+                  rootIOStatus={undefined}
                   context="peek"
                   header={{
                     variant: "page",
@@ -315,6 +315,7 @@ export function EvaluatorSampleDetail({
             >
               <TraceDetailBody
                 trace={detail.data}
+                rootIOStatus={detail.rootIOStatus}
                 context="peek"
                 truncatedAtObservations={detail.truncatedAtObservations}
                 isPlaceholderData={detail.isPlaceholderData}

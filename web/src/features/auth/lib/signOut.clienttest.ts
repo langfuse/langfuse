@@ -43,4 +43,21 @@ describe("signOutCleanly", () => {
       signOutMock.mock.invocationCallOrder[0],
     );
   });
+
+  it("preserves a safe targetPath on the sign-in callback URL and drops unsafe ones", async () => {
+    await signOutCleanly({
+      targetPath: "/organization/org-1/ai-gateway/api-keys",
+    });
+
+    expect(signOutMock).toHaveBeenLastCalledWith({
+      callbackUrl:
+        "/auth/sign-in?targetPath=%2Forganization%2Forg-1%2Fai-gateway%2Fapi-keys",
+    });
+
+    await signOutCleanly({ targetPath: "https://evil.example/phish" });
+
+    expect(signOutMock).toHaveBeenLastCalledWith({
+      callbackUrl: "/auth/sign-in",
+    });
+  });
 });

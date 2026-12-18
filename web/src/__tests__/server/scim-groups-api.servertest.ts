@@ -140,6 +140,29 @@ describe("SCIM Groups API", () => {
   });
 
   describe("POST /Groups", () => {
+    it.each([
+      { members: { value: "x" } },
+      { externalId: 5 },
+      { displayName: null },
+    ])("rejects %j", async (body) => {
+      const res = await createGroup({
+        displayName: uniqueName("bad"),
+        ...body,
+      });
+      expect(res.status).toBe(400);
+    });
+
+    it("treats null members and externalId as unset", async () => {
+      const res = await createGroup({
+        displayName: uniqueName("nulls"),
+        members: null,
+        externalId: null,
+      });
+      expect(res.status).toBe(201);
+      expect(memberIds(res.body)).toEqual([]);
+      expect(res.body.externalId).toBeUndefined();
+    });
+
     it("creates a group with members (Okta Group Push)", async () => {
       const displayName = uniqueName("okta-push");
       const externalId = uniqueName("00g");
@@ -400,6 +423,119 @@ describe("SCIM Groups API", () => {
       expect(memberIds(res.body)).toEqual([bob]);
     });
 
+    it.each([
+      ["single quotes", (id: string) => `members[value eq '${id}']`],
+      [
+        "an or filter",
+        (id: string) => `members[value eq "${id}" or value eq "x"]`,
+      ],
+      ["a display filter", () => `members[display eq "Bob"]`],
+      ["a sub-attribute", () => "members.value"],
+    ])(
+      "rejects %s on a members path and keeps the members",
+      async (_name, path) => {
+        const created = await createGroup({
+          displayName: uniqueName("patch"),
+          members: [{ value: alice }, { value: bob }],
+        });
+        for (const op of ["remove", "add", "replace"]) {
+          const res = await patchGroup(created.body.id, [
+            { op, path: path(alice), value: [{ value: alice }] },
+          ]);
+          expect(res.status).toBe(400);
+        }
+        const bare = await patchGroup(created.body.id, [
+          { op: "remove", path: path(alice) },
+        ]);
+        expect(bare.status).toBe(400);
+        const after = await makeAPICall<ScimGroup>(
+          "GET",
+          `/api/public/scim/Groups/${created.body.id}`,
+          undefined,
+          auth(),
+        );
+        expect(memberIds(after.body)).toEqual([alice, bob].sort());
+      },
+    );
+
+    it.each([
+      [{ op: "replace", path: "members", value: null }],
+      [{ op: "replace", value: { members: null } }],
+      [{ op: "remove", path: "members", value: null }],
+    ])("clears the members with %j", async (operation) => {
+      const created = await createGroup({
+        displayName: uniqueName("patch"),
+        members: [{ value: alice }],
+      });
+      const res = await patchGroup(created.body.id, [operation]);
+      expect(res.status).toBe(200);
+      expect(memberIds(res.body)).toEqual([]);
+    });
+
+    it("clears externalId with a null replace", async () => {
+      const created = await createGroup({
+        displayName: uniqueName("patch"),
+        externalId: randomUUID(),
+      });
+      const res = await patchGroup(created.body.id, [
+        { op: "replace", path: "externalId", value: null },
+      ]);
+      expect(res.status).toBe(200);
+      expect(res.body.externalId).toBeUndefined();
+    });
+
+    it("accepts schema-qualified paths", async () => {
+      const created = await createGroup({ displayName: uniqueName("patch") });
+      const displayName = uniqueName("renamed");
+      const res = await patchGroup(created.body.id, [
+        {
+          op: "replace",
+          path: "urn:ietf:params:scim:schemas:core:2.0:Group:displayName",
+          value: displayName,
+        },
+        {
+          op: "add",
+          path: "urn:ietf:params:scim:schemas:core:2.0:Group:members",
+          value: [{ value: alice }],
+        },
+      ]);
+      expect(res.status).toBe(200);
+      expect(res.body.displayName).toBe(displayName);
+      expect(memberIds(res.body)).toEqual([alice]);
+    });
+
+    it.each([
+      [{ op: "replace", path: "members" }],
+      [{ op: "replace", path: "externalId" }],
+      [{ op: "replace", value: { displayName: null } }],
+      [{ op: "replace", path: "externalId", value: 5 }],
+    ])("rejects %j and keeps the group", async (operation) => {
+      const displayName = uniqueName("patch");
+      const created = await createGroup({
+        displayName,
+        members: [{ value: alice }],
+      });
+      const res = await patchGroup(created.body.id, [operation]);
+      expect(res.status).toBe(400);
+      const after = await makeAPICall<ScimGroup>(
+        "GET",
+        `/api/public/scim/Groups/${created.body.id}`,
+        undefined,
+        auth(),
+      );
+      expect(after.body.displayName).toBe(displayName);
+      expect(memberIds(after.body)).toEqual([alice]);
+    });
+
+    it("treats a null path as a pathless op", async () => {
+      const created = await createGroup({ displayName: uniqueName("patch") });
+      const res = await patchGroup(created.body.id, [
+        { op: "replace", path: null, value: { members: [{ value: alice }] } },
+      ]);
+      expect(res.status).toBe(200);
+      expect(memberIds(res.body)).toEqual([alice]);
+    });
+
     it("removes members listed in value (Entra) and leaves the rest", async () => {
       const created = await createGroup({
         displayName: uniqueName("patch"),
@@ -492,6 +628,56 @@ describe("SCIM Groups API", () => {
         auth(),
       );
       expect(res.status).toBe(400);
+    });
+
+    it("follows Okta: add members, then remove one by filter", async () => {
+      const created = await createGroup({ displayName: uniqueName("okta") });
+      expect(created.status).toBe(201);
+
+      const added = await patchGroup(created.body.id, [
+        {
+          op: "add",
+          path: "members",
+          value: [
+            { value: alice, display: "alice@example.com" },
+            { value: bob, display: "bob@example.com" },
+          ],
+        },
+      ]);
+      expect(added.status).toBe(200);
+      expect(memberIds(added.body)).toEqual([alice, bob].sort());
+
+      const removed = await patchGroup(created.body.id, [
+        { op: "remove", path: `members[value eq "${alice}"]` },
+      ]);
+      expect(removed.status).toBe(200);
+      expect(memberIds(removed.body)).toEqual([bob]);
+    });
+
+    it("follows Entra: add a member, then remove only that member", async () => {
+      const created = await createGroup({
+        displayName: uniqueName("entra"),
+        members: [{ value: alice }, { value: carol }],
+      });
+      expect(created.status).toBe(201);
+
+      const added = await patchGroup(created.body.id, [
+        { op: "Add", path: "members", value: [{ value: bob }] },
+      ]);
+      expect(added.status).toBe(200);
+      expect(memberIds(added.body)).toEqual([alice, bob, carol].sort());
+
+      const removed = await patchGroup(created.body.id, [
+        { op: "Remove", path: "members", value: [{ value: bob }] },
+      ]);
+      expect(removed.status).toBe(200);
+      expect(memberIds(removed.body)).toEqual([alice, carol].sort());
+
+      const flagged = await patchGroup(created.body.id, [
+        { op: "remove", path: `members[value eq "${alice}"]` },
+      ]);
+      expect(flagged.status).toBe(200);
+      expect(memberIds(flagged.body)).toEqual([carol]);
     });
   });
 

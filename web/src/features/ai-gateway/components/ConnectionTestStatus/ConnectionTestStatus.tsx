@@ -1,6 +1,6 @@
 import { type MutationStatus } from "@tanstack/react-query";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { cn } from "@/src/utils/tailwind";
 import {
   ConnectionTestDetails,
@@ -53,8 +53,7 @@ export function ConnectionTestStatus({
         <ConnectionTestDetails failure={failure}>
           {({ getTriggerProps, isOpen }) => (
             <span className="inline-flex" {...getTriggerProps()}>
-              <Button
-                variant="text"
+              <InlineButton
                 text={isOpen ? "Hide details" : "Show details"}
                 aria-expanded={isOpen}
                 aria-haspopup="dialog"

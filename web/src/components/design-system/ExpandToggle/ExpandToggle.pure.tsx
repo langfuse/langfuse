@@ -2,7 +2,7 @@ import { cva } from "class-variance-authority";
 import { ChevronDown, ChevronUp } from "@langfuse/icons";
 
 const expandToggleVariants = cva(
-  "text-muted-foreground hover:text-foreground ring-offset-background focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-md whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+  "ring-offset-background focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-md whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
   {
     variants: {
       variant: {
@@ -13,6 +13,10 @@ const expandToggleVariants = cva(
       size: {
         xs: "text-xs",
         sm: "text-sm",
+      },
+      emphasis: {
+        muted: "text-muted-foreground hover:text-foreground",
+        strong: "text-foreground font-bold",
       },
     },
   },
@@ -31,6 +35,8 @@ type ExpandToggleProps = {
   iconPosition?: "left" | "right";
   /** Matches the text size: `xs` 12px (default), `sm` 13px. */
   size?: "xs" | "sm";
+  /** Text emphasis: `muted` (default) or `strong` (`text-foreground font-bold`). */
+  emphasis?: "muted" | "strong";
   /** Id of the element it shows and hides. */
   controls?: string;
 };
@@ -44,6 +50,7 @@ export function ExpandToggle({
   variant = "plain",
   iconPosition = "left",
   size = "xs",
+  emphasis = "muted",
   controls,
 }: ExpandToggleProps) {
   const handleClick = () => {
@@ -56,7 +63,7 @@ export function ExpandToggle({
   return (
     <button
       type="button"
-      className={expandToggleVariants({ variant, size })}
+      className={expandToggleVariants({ variant, size, emphasis })}
       aria-expanded={expanded}
       aria-controls={controls}
       onClick={handleClick}

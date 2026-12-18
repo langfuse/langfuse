@@ -1,6 +1,10 @@
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
-import { createMcpRuleService, toStoredAssignments } from "../rule-service";
+import {
+  createMcpRuleService,
+  getRuleChangeableViaMcp,
+  toStoredAssignments,
+} from "../rule-service";
 import {
   AttachEvaluatorToEvaluationRuleBaseSchema,
   DetachEvaluatorFromEvaluationRuleInputSchema,
@@ -11,10 +15,11 @@ export const [
   attachEvaluatorToEvaluationRuleTool,
   handleAttachEvaluatorToEvaluationRule,
 ] = defineTool({
-  name: "attachEvaluatorToEvaluationRule",
+  name: "attachEvaluatorToRule",
   description: [
-    "Attach a project evaluator to an observation evaluation rule using their stable IDs.",
+    "Attach a project evaluator to an evaluation rule using their stable IDs.",
     "For LLM-as-a-judge and decision-model evaluators, omit variableMapping to inherit the evaluator version's mapping or provide an override. Code evaluators must omit variableMapping.",
+    "On trace rules, every mapped variable must read `threads`; override the mapping when the evaluator's default reads observation columns.",
   ].join(" "),
   action: "evaluationRule:CUD",
   baseSchema: AttachEvaluatorToEvaluationRuleBaseSchema,
@@ -29,7 +34,13 @@ export const [
       },
       fn: async () => {
         const [assignment] = toStoredAssignments([input]);
-        await createMcpRuleService(context).attach({
+        const service = createMcpRuleService(context);
+        await getRuleChangeableViaMcp(
+          service,
+          context.projectId,
+          input.evaluationRuleId,
+        );
+        await service.attach({
           projectId: context.projectId,
           ruleId: input.evaluationRuleId,
           assignment: assignment!,
@@ -47,9 +58,9 @@ export const [
   detachEvaluatorFromEvaluationRuleTool,
   handleDetachEvaluatorFromEvaluationRule,
 ] = defineTool({
-  name: "detachEvaluatorFromEvaluationRule",
+  name: "detachEvaluatorFromRule",
   description:
-    "Detach a project evaluator from an observation evaluation rule using their stable IDs.",
+    "Detach a project evaluator from an evaluation rule using their stable IDs.",
   action: "evaluationRule:CUD",
   baseSchema: DetachEvaluatorFromEvaluationRuleInputSchema,
   inputSchema: DetachEvaluatorFromEvaluationRuleInputSchema,
@@ -62,7 +73,13 @@ export const [
         "mcp.evaluator_id": input.evaluatorId,
       },
       fn: async () => {
-        await createMcpRuleService(context).detach({
+        const service = createMcpRuleService(context);
+        await getRuleChangeableViaMcp(
+          service,
+          context.projectId,
+          input.evaluationRuleId,
+        );
+        await service.detach({
           projectId: context.projectId,
           ruleId: input.evaluationRuleId,
           evaluatorId: input.evaluatorId,

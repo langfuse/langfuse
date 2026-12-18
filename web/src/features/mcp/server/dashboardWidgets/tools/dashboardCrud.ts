@@ -32,7 +32,7 @@ import {
   updatePublicDashboardPlacement,
 } from "@/src/features/dashboard/server/public-dashboard-service";
 
-import { getDashboardAuthoringUser } from "../authoringAccess";
+import { getDashboardUser } from "../authoringAccess";
 import {
   widgetDefinitionInput,
   widgetSaveInput,
@@ -279,7 +279,7 @@ export const [listDashboardsTool, handleListDashboards] = defineTool({
       spanName: "mcp.dashboards.list",
       context,
       fn: async () => {
-        const author = await getDashboardAuthoringUser(context);
+        const author = await getDashboardUser(context, "dashboards:read");
         if (!context.inAppAgent || author) {
           const managed = await DashboardService.listDashboards({
             projectId: context.projectId,
@@ -291,7 +291,6 @@ export const [listDashboardsTool, handleListDashboards] = defineTool({
                 ...toApiDashboard(
                   await resolveCuratedDashboard(
                     dashboard,
-                    true,
                     env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
                       (author?.v4BetaEnabled ??
                         env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN ===
@@ -344,7 +343,7 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
       spanName: "mcp.dashboards.get",
       context,
       fn: async () => {
-        const author = await getDashboardAuthoringUser(context);
+        const author = await getDashboardUser(context, "dashboards:read");
         if (!context.inAppAgent || author) {
           const dashboard = await DashboardService.getDashboard(
             input.dashboardId,
@@ -356,7 +355,6 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
             ...toApiDashboard(
               await resolveCuratedDashboard(
                 dashboard,
-                true,
                 env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
                   (author?.v4BetaEnabled ??
                     env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"),

@@ -23,6 +23,7 @@ import {
 import { ClickHouseQueryCompiler } from "./compiler";
 import { CteNamePlugin } from "./ctes";
 import { DedupLoweringPlugin } from "./dedup";
+import { DedupChoicePlugin } from "./dedupChoice";
 import { getClickhouseKysely } from "./dialect";
 import {
   QueryCompileError,
@@ -31,6 +32,7 @@ import {
 } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
+  array,
   arrayDistinct,
   arrayEnumerateUniq,
   arrayExists,
@@ -39,6 +41,7 @@ import {
   arrayLength,
   arrayMap,
   arrayReverse,
+  arraySize,
   assumeNotNull,
   avgIf,
   cast,
@@ -59,6 +62,7 @@ import {
   leftUTF8,
   limitBy,
   literal,
+  literalInt,
   mapExists,
   mapFilter,
   mapLength,
@@ -70,6 +74,7 @@ import {
   metadataValue,
   quantile,
   rollup,
+  sha256Hex,
   startsWith,
   sum,
   templateAggregate,
@@ -79,6 +84,7 @@ import {
   toStartOfHour,
   toStartOfInterval,
   toStartOfMonth,
+  toUnixTimestamp64Milli,
   tupleArrayField,
   tupleElement,
   typedNull,
@@ -87,8 +93,9 @@ import {
   uniqCombined,
   uniqCombinedIf,
   uniqIf,
-  useFinal,
+  dedup,
   withFill,
+  withoutDedup,
 } from "./extensions";
 import { FunctionAllowlistPlugin } from "./functionGuard";
 import {
@@ -97,11 +104,13 @@ import {
   ParametricAggregateNode,
   asOperationNode,
 } from "./nodes";
+import { DuplicateOutputNamePlugin } from "./outputNames";
 import type { ClickHouseDatabase } from "./schema";
 import { SchemaReferencePlugin } from "./schemaReferences";
 import { NameShadowingPlugin } from "./shadowing";
 import { TenancyInjectionPlugin } from "./tenancy";
 import { defineView, fromView } from "./views";
+import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
 
 const projectId = "proj-1";
 
@@ -122,7 +131,7 @@ describe("schema-typed selection (condition 7)", () => {
     expect(compiled.toLowerCase()).toContain("project_id");
   });
 
-  it("rejects sum() over a String column at the runtime validation pass", () => {
+  it("rejects sum() over a String column when compiling", () => {
     const qb = getClickhouseKysely()
       .selectFrom("events")
       .select((eb) => [eb.fn.sum("environment").as("s")]);
@@ -133,21 +142,56 @@ describe("schema-typed selection (condition 7)", () => {
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(/environment/);
   });
 
-  it("rejects sum() over a column non-numeric on any table, naming each table's type", () => {
+  it("types the argument by its relation: a numeric CTE column named like a registry Map column compiles", () => {
+    const withX = getClickhouseKysely().with("x", (db) =>
+      db
+        .selectFrom("scores")
+        .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+        .select(["scores.id", "scores.value as metadata"]),
+    );
+    const fromX = withX
+      .selectFrom("x")
+      .select((eb) => [eb.fn.avg("x.metadata").as("a")]);
+    // The qualifier decides: the left-most relation, `scores as t`, has a Map `metadata`.
+    const joined = withX
+      .selectFrom("scores as t")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .innerJoin("x", "x.id", "t.id")
+      .select((eb) => [eb.fn.avg("x.metadata").as("a")]);
+
+    expect(() => compileClickhouseQuery(fromX, projectId)).not.toThrow();
+    expect(() => compileClickhouseQuery(joined, projectId)).not.toThrow();
+  });
+
+  it("does not check a subcolumn the registry does not type", () => {
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom("scores")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+      .select((eb) => [eb.fn.sum(db.dynamic.ref("metadata.a")).as("s")]);
+
+    expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
+  });
+
+  it("rejects sum() over a column whose relation types it non-numeric, naming that type", () => {
     const qb = getClickhouseKysely()
-      .selectFrom("topics as t")
+      .selectFrom("scores as t")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      'Aggregate sum() is not compatible with column "metadata" (map on scores, string on topics, string on topic_facet_summaries)',
+      new TypeCompatibilityError(
+        'Aggregate sum() is not compatible with Map(String, String) column "t.metadata"',
+      ),
     );
   });
 
   it("does not type a column named like an Object prototype key", () => {
-    // `constructor` is no registry column, so the pass has no type to reject.
+    // `constructor` is no registry column, so the check has no type to reject.
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("scores")
+      .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
       .select((eb) => [eb.fn.sum(db.dynamic.ref("constructor")).as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
@@ -406,6 +450,26 @@ describe("arrayReverse", () => {
   });
 });
 
+describe("array", () => {
+  it("renders constant elements inline and types the array by its elements", () => {
+    const keys = array(literal("a"), literal("b"));
+    expectTypeOf(keys.expressionType).toEqualTypeOf<
+      ("a" | "b")[] | undefined
+    >();
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap((key) => concat(key, eb.ref("e.name")), [keys]).as("keyed"),
+      ]);
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select arrayMap(v -> concat(v, e.name), array('a', 'b')) as keyed from events_core as e where e.project_id = {p1:String}",
+    );
+    expect(Object.keys(params)).toEqual(["p1"]);
+  });
+});
+
 describe("tupleArrayField", () => {
   it("reads a named tuple element as a subcolumn and stays on events_core", () => {
     const qb = getClickhouseKysely()
@@ -479,6 +543,38 @@ describe("tupleArrayField", () => {
         .select((eb) => [tupleArrayField(column(eb), "skillName").as("names")]);
     expect(build).toThrow(QueryCompileError);
     expect(build).toThrow(`, got ${passed}.`);
+  });
+});
+
+describe("arraySize", () => {
+  it("compares the size0 subcolumn of an array column to a typed bind", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("topic_facet_summaries as s")
+      .$call(withoutDedup(["topic_facet_summaries"], TEST_FIXTURE_REASON))
+      .select("s.trace_id")
+      .where((eb) =>
+        eb(
+          arraySize(eb.ref("s.embedding")),
+          "=",
+          typedValue<number>(1536, "UInt32"),
+        ),
+      );
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select s.trace_id from topic_facet_summaries as s where s.project_id = {p1:String} and s.embedding.size0 = {p2:UInt32}",
+    );
+    expect(params).toEqual({ p1: projectId, p2: 1536 });
+  });
+
+  it("rejects an unqualified column: only a qualified column has subcolumns", () => {
+    expect(() =>
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select((eb) => [arraySize(eb.ref("embedding")).as("n")]),
+    ).toThrow(
+      'arraySize reads a subcolumn of a qualified column: pass eb.ref("<alias>.<column>"), got embedding.',
+    );
   });
 });
 
@@ -832,12 +928,14 @@ describe("compiler passes in production", () => {
   it("are the passes the pass suites test, in their order", () => {
     expect(compilerPasses(projectId).map((pass) => pass.constructor)).toEqual([
       SchemaReferencePlugin,
+      DuplicateOutputNamePlugin,
       CteNamePlugin,
       NameShadowingPlugin,
       FunctionAllowlistPlugin,
       EventsTableRoutingPlugin,
-      TenancyInjectionPlugin,
+      DedupChoicePlugin,
       DedupLoweringPlugin,
+      TenancyInjectionPlugin,
     ]);
   });
 
@@ -908,7 +1006,7 @@ describe("compileClickhouseCondition", () => {
     });
   });
 
-  it("rejects sum() over a String column at the runtime validation pass", () => {
+  it("rejects sum() over a String column when compiling", () => {
     expect(() =>
       compileClickhouseCondition(
         events().where((eb) => eb(eb.fn.sum("e.environment"), ">", 0)),
@@ -938,7 +1036,10 @@ describe("compileClickhouseCondition", () => {
     expect(() =>
       compileClickhouseCondition(
         events().where("e.trace_id", "in", (eb) =>
-          eb.selectFrom("traces").select("id"),
+          eb
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+            .select("id"),
         ),
         projectId,
         "f_",
@@ -989,13 +1090,14 @@ describe("compileClickhouseCondition", () => {
       "a FINAL",
       getClickhouseKysely()
         .selectFrom("scores as s")
-        .$call(useFinal(["scores"]))
+        .$call(dedup(["scores"], "final"))
         .where("s.name", "=", "x"),
     ],
     [
       "a JOIN",
       events()
         .innerJoin("traces as t", "t.id", "e.trace_id")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
         .where("e.name", "=", "x"),
     ],
     [
@@ -1173,6 +1275,9 @@ describe("64-bit results", () => {
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
+    expectTypeOf(
+      toUnixTimestamp64Milli(eb.ref("e.start_time")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
   });
 
   it("types a result over a Nullable date as nullable", () => {
@@ -1228,12 +1333,20 @@ describe("literal", () => {
       compileClickhouseQuery(
         getClickhouseKysely()
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
           .select("t.id")
           .where("t.id", "=", literal("a\\")),
         projectId,
       ),
     ).toThrow(QueryCompileError);
   });
+
+  it.each([1.5, NaN, Infinity, 2 ** 53])(
+    "rejects %s as a literalInt, which writes only integer digits",
+    (value) => {
+      expect(() => literalInt(value)).toThrow(QueryCompileError);
+    },
+  );
 });
 
 describe("cast", () => {
@@ -1305,6 +1418,20 @@ describe("startsWith", () => {
     expect(sql).toMatch(/startsWith\(e\.name, \{p\d+:String\}\)/);
     expect(sql).toContain("startsWith(e.user_id, 'const')");
     expect(Object.values(params)).toContain("caller");
+  });
+});
+
+describe("sha256Hex", () => {
+  it("compiles a byte-ordered hex digest", () => {
+    const { sql: compiled } = compileClickhouseQuery(
+      getClickhouseKysely()
+        .selectFrom("events as e")
+        .select((eb) => sha256Hex(eb.ref("e.trace_id")).as("digest")),
+      projectId,
+    );
+    expect(compiled).toContain(
+      "select hex(SHA256(e.trace_id)) as digest from events_core as e",
+    );
   });
 });
 
@@ -1443,13 +1570,31 @@ describe("time buckets", () => {
     );
   });
 
+  it("renders epoch milliseconds of an aggregated date", () => {
+    const { sql: compiled } = compileClickhouseQuery(
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .$call(withoutDedup(["topic_facet_summaries"], TEST_FIXTURE_REASON))
+        .select((eb) => [
+          toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
+        ]),
+      projectId,
+    );
+    expect(compiled).toBe(
+      "select toUnixTimestamp64Milli(min(s.unit_start_time)) as fromMs from topic_facet_summaries as s where s.project_id = {p1:String}",
+    );
+  });
+
   it.each([0, 1.5])("interval rejects count %s", (count) => {
     expect(() => interval(count, "day")).toThrow(QueryCompileError);
   });
 });
 
 describe("grouping sets", () => {
-  const traces = () => getClickhouseKysely().selectFrom("traces as t");
+  const traces = () =>
+    getClickhouseKysely()
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON));
 
   it("groups by each set and reads which keys a row rolled up", () => {
     const { sql: compiled } = compileClickhouseQuery(

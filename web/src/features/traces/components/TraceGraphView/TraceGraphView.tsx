@@ -1,22 +1,34 @@
-/* eslint-disable @repo/no-null-render */
 /**
  * TraceGraphView wrapper
  *
  * This component wraps the TraceGraphView from features/trace-graph-view/
- * and uses data from GraphDataContext.
+ * Parent panels pass agent graph data when variant is ready.
  */
 
 import { useCallback } from "react";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { TraceGraphView as TraceGraphViewComponent } from "@/src/features/trace-graph-view/components/TraceGraphView";
-import { type GraphViewMode } from "@/src/features/trace-graph-view/types";
-import { useTraceGraphData } from "@/src/features/traces/contexts/TraceGraphDataProvider";
+import {
+  type AgentGraphDataResponse,
+  type GraphViewMode,
+} from "@/src/features/trace-graph-view/types";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
 import { useTraceSearchMatches } from "@/src/features/traces/hooks/useTraceSearchMatches";
 import { useSelection } from "../../contexts/SelectionProvider";
 
-export function TraceGraphView() {
+export type TraceGraphViewProps =
+  | { variant: "loading" }
+  | { variant: "too-large" }
+  | { variant: "error"; onRetry: () => void; isRetrying?: boolean }
+  | { variant: "ready"; agentGraphData: AgentGraphDataResponse[] };
+
+function TraceGraphViewReady({
+  agentGraphData,
+}: {
+  agentGraphData: AgentGraphDataResponse[];
+}) {
   const {
     defaultObservationId,
     selectedNodeId,
@@ -24,7 +36,6 @@ export function TraceGraphView() {
     selectNode,
     selectionLocked,
   } = useSelection();
-  const { agentGraphData, isLoading } = useTraceGraphData();
   const { graphViewMode, setGraphViewMode } = useViewPreferences();
   // The trace panel's search box, resolved by the same hook the Timeline reads.
   // The graph projects these observation ids onto its own nodes, which is
@@ -66,18 +77,6 @@ export function TraceGraphView() {
     [setSelectedNodeId, selectNode],
   );
 
-  if (isLoading) {
-    return (
-      <div className="flex h-full w-full items-center justify-center">
-        <span className="text-muted-foreground text-sm">Loading graph...</span>
-      </div>
-    );
-  }
-
-  if (agentGraphData.length === 0) {
-    return null;
-  }
-
   return (
     <TraceGraphViewComponent
       selectedObservationId={selectedNodeId}
@@ -96,4 +95,38 @@ export function TraceGraphView() {
       }
     />
   );
+}
+
+export function TraceGraphView(props: TraceGraphViewProps) {
+  if (props.variant === "loading") {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <span className="text-muted-foreground text-sm">Loading graph...</span>
+      </div>
+    );
+  }
+
+  if (props.variant === "too-large") {
+    return (
+      <div className="flex h-full w-full items-center justify-center p-4 text-center">
+        <p role="status" className="text-muted-foreground text-sm">
+          This graph is too large to show here
+        </p>
+      </div>
+    );
+  }
+
+  if (props.variant === "error") {
+    return (
+      <div className="flex h-full w-full items-center justify-center p-4">
+        <InlineErrorState
+          message="Couldn't load the graph"
+          onRetry={props.onRetry}
+          isRetrying={props.isRetrying}
+        />
+      </div>
+    );
+  }
+
+  return <TraceGraphViewReady agentGraphData={props.agentGraphData} />;
 }

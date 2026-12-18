@@ -5,18 +5,6 @@ import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { cva, type VariantProps } from "class-variance-authority";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator.pure";
 
-const accordionVariants = cva("", {
-  variants: {
-    gap: {
-      none: "",
-      sm: "space-y-2",
-    },
-  },
-  defaultVariants: {
-    gap: "none",
-  },
-});
-
 const accordionTriggerVariants = cva(
   "flex flex-1 items-center justify-between pt-2 pb-1 font-bold transition-all hover:no-underline [&[data-state=open]>svg]:rotate-180",
   {
@@ -53,16 +41,13 @@ type AccordionMultipleProps = Pick<
   "defaultValue" | "onValueChange" | "type" | "value"
 >;
 
-type AccordionProps = (AccordionSingleProps | AccordionMultipleProps) &
-  Pick<VariantProps<typeof accordionVariants>, "gap"> & {
-    children: React.ReactNode;
-  };
+type AccordionProps = (AccordionSingleProps | AccordionMultipleProps) & {
+  children: React.ReactNode;
+};
 
-function AccordionRoot({ children, gap, ...props }: AccordionProps) {
+function AccordionRoot({ children, ...props }: AccordionProps) {
   return (
-    <AccordionPrimitive.Root className={accordionVariants({ gap })} {...props}>
-      {children}
-    </AccordionPrimitive.Root>
+    <AccordionPrimitive.Root {...props}>{children}</AccordionPrimitive.Root>
   );
 }
 

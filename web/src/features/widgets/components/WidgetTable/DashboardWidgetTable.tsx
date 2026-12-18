@@ -1,7 +1,6 @@
-import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
 import { type WidgetDefinition } from "@langfuse/shared/dashboards";
 import { useCallback, useMemo } from "react";
-import { Copy, CopyPlus, FileJson, Trash } from "@langfuse/icons";
+import { Check, Copy, CopyPlus, FileJson, Trash } from "@langfuse/icons";
 import startCase from "lodash/startCase";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 
@@ -76,9 +75,35 @@ export type WidgetTableRow = {
   owner: "PROJECT" | "LANGFUSE";
 };
 
+export type WidgetCopyStatus =
+  | "idle"
+  | "copying"
+  | "copied"
+  | "failed"
+  | "load-failed";
+
+function getCopyActionPresentation(status: WidgetCopyStatus): {
+  title: string;
+  description?: string;
+} {
+  switch (status) {
+    case "copying":
+      return { title: "Copying..." };
+    case "copied":
+      return { title: "Copied" };
+    case "failed":
+      return { title: "Couldn't copy", description: "Clipboard unavailable" };
+    case "load-failed":
+      return { title: "Couldn't copy", description: "Couldn't load widget" };
+    case "idle":
+      return { title: "Copy widget" };
+  }
+}
+
 export function DashboardWidgetTable({
   projectId,
   hasCUDAccess,
+  getCopyStatus,
   onCopy,
   onDelete,
   onDownload,
@@ -96,12 +121,12 @@ export function DashboardWidgetTable({
 > & {
   projectId: string | undefined;
   hasCUDAccess: boolean;
+  getCopyStatus?: (widgetId: string) => WidgetCopyStatus;
   onCopy: (widget: WidgetTableRow) => void;
   onDelete: (widget: WidgetTableRow) => void;
   onDownload: (widget: WidgetTableRow) => void;
   onDuplicate: (widget: WidgetTableRow) => void;
 }) {
-  const authoring = useCanAuthorDashboardWidgets(projectId);
   const columns = useMemo<LangfuseColumnDef<WidgetTableRow>[]>(
     () => [
       createLinkTableColumn<WidgetTableRow>({
@@ -202,65 +227,72 @@ export function DashboardWidgetTable({
   const actions = useCallback<
     NonNullable<TableProps<WidgetTableRow>["actions"]>
   >(
-    (row) => [
-      {
-        id: "copy",
-        type: "item",
-        title: "Copy widget",
-        icon: Copy,
-        disabled: row.invalid
-          ? { reason: "Repair this widget's configuration before copying it" }
-          : undefined,
-        onClick: () => onCopy(row),
-      },
-      {
-        id: "clone",
-        type: "item",
-        title: "Clone",
-        icon: CopyPlus,
-        disabled: (() => {
-          if (row.invalid)
-            return {
-              reason: "Repair this widget's configuration before cloning it",
-            };
-          if (!hasCUDAccess)
-            return { reason: "You do not have permission to clone widgets" };
-          if (row.definition && !authoring)
-            return {
-              reason:
-                "Enable the New dashboards feature preview to edit this widget.",
-            };
-          return undefined;
-        })(),
-        onClick: () => onDuplicate(row),
-      },
-      {
-        id: "download",
-        type: "item",
-        title: "Download as JSON",
-        icon: FileJson,
-        disabled: row.invalid
-          ? { reason: "This widget's configuration cannot be exported" }
-          : undefined,
-        onClick: () => onDownload(row),
-      },
-      { id: "delete-separator", type: "separator" },
-      {
-        id: "delete",
-        type: "item",
-        title: "Delete",
-        icon: Trash,
-        variant: "destructive",
-        disabled:
-          hasCUDAccess && row.owner !== "LANGFUSE"
-            ? undefined
-            : {
-                reason: "You do not have permission to delete this widget",
-              },
-        onClick: () => onDelete(row),
-      },
-    ],
-    [hasCUDAccess, authoring, onCopy, onDelete, onDownload, onDuplicate],
+    (row) => {
+      const copyStatus = getCopyStatus?.(row.id) ?? "idle";
+      const copyPresentation = getCopyActionPresentation(copyStatus);
+      return [
+        {
+          id: "copy",
+          type: "item",
+          title: copyPresentation.title,
+          description: copyPresentation.description,
+          icon: copyStatus === "copied" ? Check : Copy,
+          disabled: row.invalid
+            ? { reason: "Repair this widget's configuration before copying it" }
+            : undefined,
+          onClick: () => {
+            if (copyStatus !== "copying") {
+              onCopy(row);
+            }
+            return false;
+          },
+        },
+        {
+          id: "clone",
+          type: "item",
+          title: "Clone",
+          icon: CopyPlus,
+          disabled: (() => {
+            if (row.invalid)
+              return {
+                reason: "Repair this widget's configuration before cloning it",
+              };
+            if (!hasCUDAccess)
+              return {
+                reason: "You do not have permission to clone widgets",
+              };
+            return undefined;
+          })(),
+          onClick: () => onDuplicate(row),
+        },
+        {
+          id: "download",
+          type: "item",
+          title: "Download as JSON",
+          icon: FileJson,
+          disabled: row.invalid
+            ? { reason: "This widget's configuration cannot be exported" }
+            : undefined,
+          onClick: () => onDownload(row),
+        },
+        { id: "delete-separator", type: "separator" },
+        {
+          id: "delete",
+          type: "item",
+          title: "Delete",
+          icon: Trash,
+          variant: "destructive",
+          disabled:
+            hasCUDAccess && row.owner !== "LANGFUSE"
+              ? undefined
+              : {
+                  reason: "You do not have permission to delete this widget",
+                },
+          onClick: () => onDelete(row),
+        },
+      ];
+    },
+    [getCopyStatus, hasCUDAccess, onCopy, onDelete, onDownload, onDuplicate],
   );
 
   return (

@@ -37,7 +37,7 @@ import {
   type MigrationActionState,
   type MigrationCountState,
 } from "@/src/features/v4-migration/migrationData";
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatCompactRelativeTime } from "@/src/utils/dates";
 import { encodeFiltersGeneric, type FilterState } from "@langfuse/shared";
 import {
@@ -200,7 +200,6 @@ function SdkUsageSeriesRows({
   needsAction,
   suffix,
   migratedByKey,
-  unknownSeriesLabel = "Custom instrumentation",
   hideMissingApiKey = false,
   projectId,
   analyticsSection,
@@ -211,8 +210,6 @@ function SdkUsageSeriesRows({
   suffix: (series: V4MigrationSdkUsageSeries) => ReactNode;
   /** Required rows whose key later sent on the new ingestion API. */
   migratedByKey?: Map<string, MigratedKeySeries>;
-  /** Row label when the series carries no usable SDK name. */
-  unknownSeriesLabel?: string;
   /** Omits the empty-key fallback when it is not useful to the user. */
   hideMissingApiKey?: boolean;
   /** Enables the evidence deep link. */
@@ -228,7 +225,7 @@ function SdkUsageSeriesRows({
       {series.map((usage) => {
         const sdkLabel =
           usage.canonicalSdkName === null && usage.sdkName === "unknown"
-            ? unknownSeriesLabel
+            ? "Custom instrumentation"
             : formatSdkVersion({
                 language: usage.canonicalSdkName ?? usage.sdkName,
                 version: usage.sdkVersion,
@@ -560,7 +557,6 @@ function V4MigrationCustomInstrumentationSection({
       <SdkUsageSeriesRows
         series={section.series}
         projectId={projectId}
-        unknownSeriesLabel="Custom instrumentation"
         hideMissingApiKey
         analyticsSection="custom_instrumentation"
         migratedByKey={getMigratedSeriesByKey(sdk)}
@@ -899,7 +895,10 @@ function V4MigrationApisSection({
                         className="text-muted-foreground text-sm whitespace-nowrap"
                         title={`Last seen at ${row.lastSeen}`}
                       >
-                        {numberFormatter(roundedCount, 0)}{" "}
+                        {formatNumber(roundedCount, {
+                          minimumFractionDigits: 0,
+                          maximumFractionDigits: 0,
+                        })}{" "}
                         {roundedCount === 1 ? "call" : "calls"} · last seen{" "}
                         {formatCompactRelativeTime(new Date(row.lastSeen))}
                       </span>
@@ -950,7 +949,10 @@ function V4MigrationApisSection({
                               </div>
                               <div className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 pl-5 sm:pl-0">
                                 <span>
-                                  {numberFormatter(callerCount, 0)}{" "}
+                                  {formatNumber(callerCount, {
+                                    minimumFractionDigits: 0,
+                                    maximumFractionDigits: 0,
+                                  })}{" "}
                                   {callerCount === 1 ? "call" : "calls"} · last
                                   seen{" "}
                                   {formatCompactRelativeTime(

@@ -1,3 +1,5 @@
+import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
+import { useDashboardAgentScope } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import Link from "next/link";
 import { DownloadIcon, TableIcon, ListIcon } from "@langfuse/icons";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
@@ -14,6 +16,7 @@ import {
 } from "@langfuse/shared/dashboards";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { cn } from "@/src/utils/tailwind";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
@@ -32,10 +35,14 @@ const isDestructive = (item: MenuItem) =>
   item.type === "item" && item.variant === "destructive";
 
 export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
+  const agentScope = useDashboardAgentScope();
   const callerMenu = actions?.menu ?? [];
   const active = singleChart(config);
   const runtime = useMultiQueryWidget(active, context, true);
   const capture = usePostHogClientCapture();
+  const canExploreSourceRecords = Boolean(
+    context.projectId && !context.fetchQuery,
+  );
   // Filters that do not reach every query, e.g. a query's own environment filter winning over the dashboard's.
   const scopeNotes = runtime.plan?.warnings ?? [];
   const plot = (
@@ -69,6 +76,18 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
               </p>
               <div className="space-y-4">
                 {active.queries.map((source) => {
+                  if (
+                    agentScope &&
+                    (getWidgetQueryView(source.view) !== "observations" ||
+                      context.readPath !== "v4")
+                  )
+                    return (
+                      <p key={source.id}>
+                        Clear the Agent filter to explore {source.label}{" "}
+                        records.
+                      </p>
+                    );
+
                   if (source.view === "billable-units")
                     return (
                       <p
@@ -112,7 +131,10 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                   const missing = [...target.notApplicable.values()];
                   return (
                     <div key={source.id}>
-                      <Link className="font-bold underline" href={target.href}>
+                      <Link
+                        className="font-bold underline"
+                        href={withAgentFilter(target.href, agentScope)}
+                      >
                         {source.label}
                       </Link>
                       {missing.length > 0 && (
@@ -140,7 +162,13 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
           className="ph-no-capture bg-background group relative flex h-full min-h-0 flex-col rounded-lg border"
           aria-label={config.title}
         >
-          <div className="flex shrink-0 flex-col gap-0.5 p-4">
+          <div
+            data-card-drag-handle={actions?.draggable ? "" : undefined}
+            className={cn(
+              "flex shrink-0 flex-col gap-0.5 px-4 pt-3 pb-4",
+              actions?.draggable && "lg:cursor-grab lg:active:cursor-grabbing",
+            )}
+          >
             <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <h3
@@ -179,20 +207,24 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                         });
                       },
                     },
-                    {
-                      id: "source-records",
-                      type: "item",
-                      title: "Explore source records",
-                      icon: ListIcon,
-                      onClick: () => {
-                        openDialog("sources");
-                        capture("dashboard:block_interaction", {
-                          blockKind: "multiQuery",
-                          action: "explore_source_records",
-                          isV4: runtime.isV4,
-                        });
-                      },
-                    },
+                    ...(canExploreSourceRecords
+                      ? [
+                          {
+                            id: "source-records",
+                            type: "item" as const,
+                            title: "Explore source records",
+                            icon: ListIcon,
+                            onClick: () => {
+                              openDialog("sources");
+                              capture("dashboard:block_interaction", {
+                                blockKind: "multiQuery",
+                                action: "explore_source_records",
+                                isV4: runtime.isV4,
+                              });
+                            },
+                          },
+                        ]
+                      : []),
                     ...callerMenu.filter(isDownload),
                     {
                       id: "download-csv",

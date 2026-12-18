@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   env: {
     LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL: ["project"],
   },
-  workerEnv: { LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: 500_000 },
+  workerEnv: { LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: 800_000 },
   call: vi.fn(),
   onCost: vi.fn(),
   findModel: vi.fn(),
@@ -49,9 +49,7 @@ vi.mock("@langfuse/shared/src/db", () => ({
   prisma: { project: { findFirst: state.project } },
 }));
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
-  topicMessages: (
-    await importOriginal<typeof import("@langfuse/shared/topics/server")>()
-  ).topicMessages,
+  ...(await importOriginal<typeof import("@langfuse/shared/topics/server")>()),
   generateTopicText: (...args: unknown[]) => state.call(...args),
   generateTopicEmbeddings: (...args: unknown[]) => state.embed(...args),
   getTopicTextResponseMetadata: (error: unknown) =>
@@ -135,7 +133,7 @@ beforeEach(() => {
   state.env.LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL = [
     "project",
   ];
-  state.workerEnv.LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS = 500_000;
+  state.workerEnv.LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS = 800_000;
   state.call.mockReset();
   state.onCost.mockReset();
   state.findModel.mockReset().mockResolvedValue({
@@ -241,10 +239,12 @@ describe("Topics naming boundary", () => {
     ).rejects.toMatchObject({ name: "ZodError" });
     expect(state.increment).toHaveBeenCalledWith("langfuse.topics.tokens", 12, {
       stage: "summary",
+      call: "summary",
       direction: "input",
     });
     expect(state.increment).toHaveBeenCalledWith("langfuse.topics.tokens", 4, {
       stage: "summary",
+      call: "summary",
       direction: "output",
     });
   });
@@ -396,6 +396,7 @@ describe("Topics naming boundary", () => {
   it.each([
     ["secret error code", "invalid_input"],
     ["content_filter", "content_filter"],
+    ["context_length_exceeded", "context_length_exceeded"],
   ])(
     "classifies HTTP 400 naming errors with code %s without logging provider content",
     async (code, reason) => {
@@ -427,6 +428,7 @@ describe("Topics naming boundary", () => {
       expect(message).toBe("Topics model request failed");
       expect(fields).toMatchObject({
         "http.status_code": 400,
+        "langfuse.topics.error.reason": reason,
       });
       expect(JSON.stringify(fields)).not.toMatch(/secret/);
       expect(JSON.stringify(state.spanAttributes.mock.calls)).not.toMatch(
@@ -437,10 +439,27 @@ describe("Topics naming boundary", () => {
         1,
         {
           stage: "naming",
+          call: "naming",
           adapter: LLMAdapter.Bedrock,
           status: "400",
         },
       );
+      if (reason === "context_length_exceeded") {
+        expect(state.increment).toHaveBeenCalledWith(
+          "langfuse.topics.context_length_exceeded",
+          1,
+          {
+            stage: "naming",
+            adapter: LLMAdapter.Bedrock,
+          },
+        );
+      } else {
+        expect(state.increment).not.toHaveBeenCalledWith(
+          "langfuse.topics.context_length_exceeded",
+          expect.anything(),
+          expect.anything(),
+        );
+      }
     },
   );
 
@@ -530,6 +549,7 @@ describe("Topics naming boundary", () => {
         1,
         {
           stage: "naming",
+          call: "naming",
           adapter: LLMAdapter.Bedrock,
           status: reason,
         },
@@ -538,7 +558,12 @@ describe("Topics naming boundary", () => {
       expect(state.distribution).toHaveBeenCalledWith(
         "langfuse.topics.llm_request_bytes",
         expect.any(Number),
-        { stage: "naming", adapter: LLMAdapter.Bedrock, unit: "bytes" },
+        {
+          stage: "naming",
+          call: "naming",
+          adapter: LLMAdapter.Bedrock,
+          unit: "bytes",
+        },
       );
     },
   );
@@ -617,8 +642,16 @@ describe("Topics naming boundary", () => {
       }),
     );
     expect(tokenCalls()).toEqual([
-      ["langfuse.topics.tokens", 100, { stage: "naming", direction: "input" }],
-      ["langfuse.topics.tokens", 30, { stage: "naming", direction: "output" }],
+      [
+        "langfuse.topics.tokens",
+        100,
+        { stage: "naming", call: "naming", direction: "input" },
+      ],
+      [
+        "langfuse.topics.tokens",
+        30,
+        { stage: "naming", call: "naming", direction: "output" },
+      ],
     ]);
   });
 
@@ -664,6 +697,7 @@ describe("Topics naming boundary", () => {
       1,
       {
         stage: "summary",
+        call: "summary",
         adapter: LLMAdapter.OpenAI,
         status,
       },
@@ -705,11 +739,15 @@ describe("Topics naming boundary", () => {
     );
     expect(result.providedUsageDetails).toEqual({ summary_input: 100 });
     expect(tokenCalls()).toEqual([
-      ["langfuse.topics.tokens", 100, { stage: "summary", direction: "input" }],
+      [
+        "langfuse.topics.tokens",
+        100,
+        { stage: "summary", call: "summary", direction: "input" },
+      ],
       [
         "langfuse.topics.token_usage_missing",
         1,
-        { stage: "summary", direction: "output" },
+        { stage: "summary", call: "summary", direction: "output" },
       ],
     ]);
     expect(result.usageDetails).toEqual({
@@ -950,6 +988,7 @@ describe("Topics naming boundary", () => {
       slot: "clustering",
       model: "us.openai.gpt-5.6-terra",
     });
+    expect(state.call.mock.calls[0][0].maxOutputTokens).toBe(4096);
     expect(result.costDetails.total).toBeCloseTo(0.01615, 10);
     const submitted = JSON.parse(state.call.mock.calls[0][0].input);
     expect(
@@ -1187,6 +1226,30 @@ describe("Topics naming boundary", () => {
     }
   });
 
+  it("packs shorter evidence as at most 10 truncated members and no contrasts", async () => {
+    state.encoding = {
+      encode: vi.fn((text: string) => ({ length: text.length })),
+      free: vi.fn(),
+    };
+    // The 200th UTF-16 unit is the first half of a surrogate pair.
+    const summary = `${"a".repeat(199)}😀${"b".repeat(100)}`;
+    const prepared = await prepareTopicNamingGroup(
+      {
+        members: Array.from({ length: 30 }, () => ({ summary })),
+        contrasts: [{ id: "c1", summary: "Contrast summary" }],
+      },
+      "seed",
+      true,
+    );
+    expect(prepared.members).toHaveLength(10);
+    expect(prepared.sampled).toBe(true);
+    for (const member of prepared.members) {
+      expect(member.summary).toBe("a".repeat(199));
+      expect(member.source.summary).toBe(summary);
+    }
+    expect(JSON.parse(prepared.input).contrasts).toEqual([]);
+  });
+
   it("trims names and rejects whitespace-only descriptions", async () => {
     state.call.mockResolvedValueOnce({
       output: {
@@ -1256,12 +1319,12 @@ describe("Topics naming boundary", () => {
         [
           "langfuse.topics.tokens",
           100,
-          { stage: "naming", direction: "input" },
+          { stage: "naming", call: "naming", direction: "input" },
         ],
         [
           "langfuse.topics.tokens",
           30,
-          { stage: "naming", direction: "output" },
+          { stage: "naming", call: "naming", direction: "output" },
         ],
       ]);
     },
@@ -1402,7 +1465,7 @@ describe("Topics naming boundary", () => {
       [
         "langfuse.topics.tokens",
         12,
-        { stage: "embedding", direction: "input" },
+        { stage: "embedding", call: "embedding", direction: "input" },
       ],
     ]);
   });
@@ -1424,7 +1487,7 @@ describe("Topics naming boundary", () => {
         [
           "langfuse.topics.token_usage_missing",
           1,
-          { stage: "embedding", direction: "input" },
+          { stage: "embedding", call: "embedding", direction: "input" },
         ],
       ]);
     },

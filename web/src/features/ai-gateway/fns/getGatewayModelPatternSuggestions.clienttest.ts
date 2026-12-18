@@ -323,6 +323,11 @@ describe("getGatewayModelPatternSuggestions", () => {
       "-azure:*",
       "-proxy:*",
     ]);
+    expect(suggestedPatterns("- openai:gpt-5", [])).toEqual([
+      "-openai:gpt-5",
+      "-openai:gpt-5*",
+      "-openai:gpt-5-mini",
+    ]);
   });
 
   it("maps * and 'all models' queries to the all-models option without clearing existing API key patterns", () => {
@@ -341,11 +346,53 @@ describe("getGatewayModelPatternSuggestions", () => {
       getGatewayModelPatternSuggestions("al", enabledModels, ["-*opus*"]),
     ).not.toContainEqual({ kind: "all-models", pattern: null });
     // Policy fields (`allowAllModelsWhenNonEmpty: true`) still offer `all-models`
-    // so admins can add `*` alongside excludes.
+    // when explicitly typing `*`, but keep the empty dropdown free of it when patterns already exist.
     expect(
       getGatewayModelPatternSuggestions("*", enabledModels, ["-*opus*"], {
         allowAllModelsWhenNonEmpty: true,
       }),
     ).toEqual([{ kind: "all-models", pattern: null }]);
+    expect(
+      getGatewayModelPatternSuggestions("", enabledModels, ["openai:gpt-5"], {
+        allowAllModelsWhenNonEmpty: true,
+      }).map((s) => s.pattern),
+    ).not.toContain(null);
+  });
+
+  it("suggests route:* and individual route:<slug> virtual models", () => {
+    const withVirtualModels: GatewayEnabledModels = {
+      ...enabledModels,
+      virtualModels: [
+        { slug: "coding-v2", fullSlug: "route:coding-v2" },
+        { slug: "fast-chat", fullSlug: "route:fast-chat" },
+      ],
+    };
+
+    const empty = getGatewayModelPatternSuggestions("", withVirtualModels, []);
+    expect(empty).toContainEqual({
+      kind: "virtual-model",
+      pattern: "route:*",
+    });
+
+    const typedPrefix = getGatewayModelPatternSuggestions(
+      "route:",
+      withVirtualModels,
+      [],
+    );
+    expect(typedPrefix.map((s) => s.pattern)).toEqual([
+      "route:*",
+      "route:coding-v2",
+      "route:fast-chat",
+    ]);
+
+    const excludePrefix = getGatewayModelPatternSuggestions(
+      "-",
+      withVirtualModels,
+      [],
+    );
+    expect(excludePrefix).toContainEqual({
+      kind: "virtual-model",
+      pattern: "-route:*",
+    });
   });
 });

@@ -27,8 +27,7 @@ export function getCuratedWidget(widgetId: string) {
 
 export function resolveCuratedDashboard(
   dashboard: DashboardDomain,
-  enabled: boolean,
   isV4 = false,
 ): DashboardDomain {
-  return selectCuratedDashboard(dashboard, enabled, isV4);
+  return selectCuratedDashboard(dashboard, isV4);
 }

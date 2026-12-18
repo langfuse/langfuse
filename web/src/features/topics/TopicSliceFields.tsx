@@ -1,5 +1,7 @@
 import { useId, type ReactNode } from "react";
+import { Plus } from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Slider } from "@/src/components/ui/Slider";
@@ -9,20 +11,15 @@ import { SectionHeader } from "@/src/features/evals/v2/components/Evaluators/Tes
 /** A labelled block of a Topics slice dialog, e.g. "Traces" or "Facets". */
 function TopicDialogSection({
   label,
-  description,
   children,
 }: {
   label: string;
-  description?: string;
   children: React.ReactNode;
 }) {
   return (
     <section className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-col gap-0.5">
         <h3 className="text-sm leading-none font-bold">{label}</h3>
-        {description ? (
-          <p className="text-muted-foreground text-xs">{description}</p>
-        ) : null}
       </div>
       {children}
     </section>
@@ -40,21 +37,36 @@ function TopicFacetChecklist({
   facets,
   selectedIds,
   onChange,
+  onCreateFacet,
   disabled,
 }: {
   facets: TopicFacetOption[];
   selectedIds: string[];
   onChange: (ids: string[]) => void;
+  /** Opens the facet editor. */
+  onCreateFacet?: () => void;
   disabled?: boolean;
 }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-bold">
-        Facets{" "}
-        <span className="text-muted-foreground font-normal">
-          · What to look for
-        </span>
-      </h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold">
+          Facets{" "}
+          <span className="text-muted-foreground font-normal">
+            · What to look for
+          </span>
+        </h3>
+        {onCreateFacet && (
+          <Button
+            text="New facet"
+            icon={Plus}
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            onClick={onCreateFacet}
+          />
+        )}
+      </div>
       <div className="divide-y rounded-md border">
         {facets.map((facet) => (
           <div

@@ -163,13 +163,6 @@ describe("MonitorNoDataSchema", () => {
   });
 });
 
-describe("MonitorSchema", () => {
-  it("parses a minimally valid Monitor", () => {
-    const result = MonitorSchema.safeParse(validMonitorBase);
-    expect(result.success).toBe(true);
-  });
-});
-
 describe("MonitorSchema.triggerIds", () => {
   it("defaults to [] when omitted", () => {
     const result = MonitorSchema.safeParse(validMonitorBase);
@@ -223,11 +216,6 @@ describe("MonitorAlertSchema", () => {
     if (result.success) {
       expect(result.data.dataPermalink).toBe(withDataPermalink.dataPermalink);
     }
-  });
-
-  it("accepts an alert without dataPermalink (backward-compatible in-flight message)", () => {
-    // validAlert already omits dataPermalink.
-    expect(MonitorAlertSchema.safeParse(validAlert).success).toBe(true);
   });
 
   it("rejects a relative (path-only) dataPermalink", () => {

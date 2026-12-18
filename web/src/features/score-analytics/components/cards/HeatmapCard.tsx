@@ -229,8 +229,6 @@ export function HeatmapCard() {
             rows={10}
             cols={10}
             cellHeight={Math.floor(200 / 10)}
-            showLabels={true}
-            showAxisLabels={true}
           />
           <p className="text-muted-foreground text-center text-sm">
             Select a second score to view comparison heatmap
@@ -304,15 +302,7 @@ export function HeatmapCard() {
               </CardTitle>
               <CardDescription>{description}</CardDescription>
             </div>
-            {hasData && (
-              <HeatmapLegend
-                min={0}
-                max={maxValue}
-                scoreNumber={1}
-                orientation="horizontal"
-                steps={5}
-              />
-            )}
+            {hasData && <HeatmapLegend min={0} max={maxValue} />}
           </div>
           {/* Placeholder to align with tabs in other cards */}
           <div className="h-10" />
@@ -321,7 +311,6 @@ export function HeatmapCard() {
       <CardContent className="flex flex-1 flex-col items-center gap-4 pl-0">
         {hasData ? (
           <Heatmap
-            height="100%"
             cellHeight={calculatedCellHeight}
             data={heatmap.cells}
             rows={heatmapRowCount}
@@ -331,7 +320,6 @@ export function HeatmapCard() {
             xAxisLabel={`${score2?.name} (${score2?.source})`}
             yAxisLabel={`${score1.name} (${score1.source})`}
             getColor={getColor}
-            showValues={false}
             renderTooltip={(cell) => (
               <HeatmapTooltipContent
                 cell={cell}
@@ -349,8 +337,6 @@ export function HeatmapCard() {
             rows={numRows}
             cols={emptySkeletonColCount}
             cellHeight={calculatedCellHeight}
-            showLabels={true}
-            showAxisLabels={true}
           />
         )}
       </CardContent>

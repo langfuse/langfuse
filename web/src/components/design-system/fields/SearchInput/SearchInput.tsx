@@ -4,20 +4,19 @@ import * as React from "react";
 import { Search, X } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { cva, type VariantProps } from "class-variance-authority";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
 
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-  // eslint-disable-next-line boundaries/dependencies -- Existing search filter menu.
-} from "@/src/components/ui/dropdown-menu";
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 
 const searchInputVariants = cva(
   "border-input bg-background flex w-full min-w-0 items-stretch overflow-hidden rounded-md border focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
   {
     variants: {
       size: {
-        default: "h-8",
+        default: "h-7",
         large: "h-9",
       },
     },
@@ -43,7 +42,7 @@ type SearchInputProps = {
   dropdown?: {
     label: React.ReactNode;
     labelAccessory?: React.ReactNode;
-    content: React.ReactNode;
+    items: DropdownMenuItemDefinition[];
   };
 } & VariantProps<typeof searchInputVariants>;
 
@@ -89,17 +88,14 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           onChange={(event) => onChange(event.currentTarget.value)}
           onBlur={() => onBlur?.(value)}
           onKeyDown={(event) => {
+            if (commitsImeComposition(event.nativeEvent)) return;
             if (event.key === "Enter") {
               onSubmit(value);
             }
             // A typed query takes the first Escape, so handlers around the
             // field only see the key once it is empty. Layers that dismiss
             // from a document capture listener still close on that keystroke.
-            if (
-              event.key === "Escape" &&
-              value !== "" &&
-              !event.nativeEvent.isComposing
-            ) {
+            if (event.key === "Escape" && value !== "") {
               event.preventDefault();
               event.stopPropagation();
               onChange("");
@@ -131,9 +127,14 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           </button>
         )}
         {dropdown && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+          <DropdownMenu
+            disabled={disabled}
+            items={dropdown.items}
+            placement="bottom-end"
+          >
+            {({ getTriggerProps }) => (
               <button
+                {...getTriggerProps()}
                 type="button"
                 disabled={disabled}
                 className="hover:bg-accent hover:text-accent-foreground flex w-30 shrink-0 items-center justify-between gap-1 px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50"
@@ -153,10 +154,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                 </span>
                 <DropdownIndicator />
               </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {dropdown.content}
-            </DropdownMenuContent>
+            )}
           </DropdownMenu>
         )}
       </div>

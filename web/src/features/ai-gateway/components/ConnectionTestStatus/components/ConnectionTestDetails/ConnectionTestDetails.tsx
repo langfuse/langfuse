@@ -3,8 +3,9 @@ import { Check, Copy } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 /** Popover with the provider's answer to a failed test; the caller supplies the trigger. */
 export function ConnectionTestDetails({
@@ -52,7 +53,7 @@ export function ConnectionTestDetails({
               disabled={!failure.body}
               onClick={handleCopy}
             />
-            <Button variant="text" text="Close" onClick={handleClose} />
+            <InlineButton text="Close" onClick={handleClose} />
           </div>
         </div>
       )}

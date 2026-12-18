@@ -50,6 +50,7 @@ import {
 import {
   aliasRef,
   arrayJoin,
+  arraySize,
   count,
   cube,
   grouping,
@@ -61,8 +62,10 @@ import {
   rollup,
   toStartOfInterval,
   tupleArrayField,
-  useFinal,
+  typedValue,
+  dedup,
   withFill,
+  withoutDedup,
 } from "../query-ast/extensions";
 import { type ClickHouseDatabase } from "../query-ast/schema";
 import { type Equal } from "../query-ast/types.assert";
@@ -81,6 +84,7 @@ export function recipeRowTypeAssertions(): void {
 export function arrayJoinRecipe(db: Kysely<ClickHouseDatabase>): void {
   // #region array-join
   db.selectFrom("observations")
+    .$call(withoutDedup(["observations"], "example: reads every row version"))
     .select("environment")
     .$call(
       arrayJoin((eb) => ({
@@ -111,8 +115,39 @@ export function finalRecipe(db: Kysely<ClickHouseDatabase>): void {
   // #region final
   db.selectFrom("scores as s")
     .select("s.id")
-    .$call(useFinal(["scores"]));
+    .$call(dedup(["scores"], "final"));
   // … from scores as s final
+  // #endregion
+}
+
+export function latestRecipe(db: Kysely<ClickHouseDatabase>): void {
+  // #region latest
+  db.selectFrom("scores as s")
+    .select("s.id")
+    .where("s.value", ">", 0.5)
+    .$call(dedup(["scores"], "latest"));
+  // … from (select * from scores as s
+  //         where (toDate(s.timestamp), s.name, s.id) in (
+  //           select distinct toDate(s.timestamp) as key_1, s.name, s.id
+  //           from scores as s where s.value > {p2:Float64})
+  //         order by s.event_ts desc
+  //         limit 1 by toDate(s.timestamp), s.name, s.id) as s
+  //   where s.value > {p2:Float64}
+  // #endregion
+}
+
+export function withoutDedupRecipe(db: Kysely<ClickHouseDatabase>): void {
+  // #region without-dedup
+  db.selectFrom("scores")
+    .select("environment")
+    .distinct()
+    .$call(
+      withoutDedup(
+        ["scores"],
+        "distinct environments: an old row version adds at most an environment the project once used",
+      ),
+    );
+  // … from scores, no FINAL: the reason is for the reader, nothing is emitted
   // #endregion
 }
 
@@ -156,6 +191,7 @@ export function bucketAndFillRecipe(
 export function groupingSetsRecipe(db: Kysely<ClickHouseDatabase>): void {
   // #region grouping-sets
   db.selectFrom("traces as t")
+    .$call(withoutDedup(["traces"], "example: reads every row version"))
     .select((eb) => [
       "t.id",
       "t.environment",
@@ -175,10 +211,12 @@ export function groupingSetsRecipe(db: Kysely<ClickHouseDatabase>): void {
 export function rollupCubeRecipe(db: Kysely<ClickHouseDatabase>): void {
   // #region rollup-cube
   db.selectFrom("traces as t")
+    .$call(withoutDedup(["traces"], "example: reads every row version"))
     .select(["t.id", "t.environment", count().as("n")])
     .groupBy((eb) => [rollup([eb.ref("t.id"), eb.ref("t.environment")])]);
   // … group by rollup(t.id, t.environment): sets (t.id, t.environment), (t.id), ()
   db.selectFrom("traces as t")
+    .$call(withoutDedup(["traces"], "example: reads every row version"))
     .select(["t.id", "t.environment", count().as("n")])
     .groupBy((eb) => [cube([eb.ref("t.id"), eb.ref("t.environment")])]);
   // … group by cube(t.id, t.environment): adds (t.environment)
@@ -191,6 +229,30 @@ export function tupleArrayFieldRecipe(db: Kysely<ClickHouseDatabase>): void {
     tupleArrayField(eb.ref("e.skills_available"), "skillName").as("names"),
   ]);
   // select e.skills_available.skillName as names from events_core as e …
+  // #endregion
+}
+
+export function arraySizeRecipe(
+  db: Kysely<ClickHouseDatabase>,
+  dims: number,
+): void {
+  // #region array-size
+  db.selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "example: reads every row version",
+      ),
+    )
+    .select("s.trace_id")
+    .where((eb) =>
+      eb(
+        arraySize(eb.ref("s.embedding")),
+        "=",
+        typedValue<number>(dims, "UInt32"),
+      ),
+    );
+  // … where s.project_id = {p1:String} and s.embedding.size0 = {p2:UInt32}
   // #endregion
 }
 

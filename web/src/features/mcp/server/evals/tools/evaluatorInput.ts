@@ -6,7 +6,6 @@ import {
   DecisionModelQuestionsSchema,
   DecisionModelStateKeySchema,
   EvalOutputDataTypeSchema,
-  EvalTargetObject,
   EvalTemplateType,
   evalVariableMappingListSchema,
   getEvalVariableColumnIds,
@@ -36,18 +35,14 @@ export const McpEvaluatorModelConfigSchema = EvaluatorModelConfigSchema.extend({
     .optional(),
 });
 
-const McpObservationVariableMappingSchema = observationVariableMapping.extend({
+const McpVariableMappingSchema = observationVariableMapping.extend({
   selectedColumnId: observationVariableMapping.shape.selectedColumnId.describe(
-    `Column the variable reads from. One of: ${getEvalVariableColumnIds(EvalTargetObject.EVENT).join(", ")}.`,
+    `Column the variable reads from. One of: ${getEvalVariableColumnIds().join(", ")}. \`threads\` holds the trace messages and is read by trace evaluation rules; use either \`threads\` or observation columns for all variables, not both.`,
   ),
   jsonSelector: z.string().optional(),
 });
 
-// Evaluator definitions also accept the transcript column `threads`;
-// MCP accepts observation columns only.
-const McpVariableMappingColumnsSchema = evalVariableMappingListSchema(
-  EvalTargetObject.EVENT,
-);
+const McpVariableMappingColumnsSchema = evalVariableMappingListSchema();
 
 const McpDecisionModelQuestionBaseSchema = z.object({
   id: DecisionModelChoiceQuestionSchema.shape.id.describe(
@@ -190,7 +185,7 @@ export const McpEvaluatorInputBase = z.object({
     .optional()
     .describe("Required for code evaluators. Language of sourceCode."),
   variableMapping: z
-    .array(McpObservationVariableMappingSchema)
+    .array(McpVariableMappingSchema)
     .optional()
     .describe(
       "Variable mappings for LLM-as-a-judge and decision-model evaluators. Decision-model mappings define the state and require at least one entry.",

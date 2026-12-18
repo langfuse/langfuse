@@ -184,7 +184,6 @@ describe("dashboard.allDashboards", () => {
             projectId,
             dashboardId: unsupported.id,
             placementId: "old-text",
-            canAuthorDashboardBlocks: false,
           }),
       ];
       for (const mutate of mutations) {

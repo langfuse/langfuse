@@ -41,7 +41,9 @@ const EVENTS_COLUMN_SPELLINGS = {
   endTime: "End Time",
   timeToFirstToken: "Time To First Token (s)",
   latency: "Latency (s)",
-  tokensPerSecond: "Tokens per second",
+  tokensPerSecond: [
+    { uiTableName: "Output tokens per second", aliases: ["Tokens per second"] },
+  ],
   inputCost: "Input Cost ($)",
   cachedInputCost: "Cached Input Cost ($)",
   outputCost: "Output Cost ($)",
@@ -114,6 +116,7 @@ const eventsFieldColumns = (
   ).map((spelling) => ({
     uiTableName: spelling.uiTableName,
     uiTableId: spelling.uiTableId ?? fieldId,
+    eventsFieldId: fieldId,
     ...(spelling.aliases ? { aliases: spelling.aliases } : {}),
     clickhouseTableName: "events_proto",
     clickhouseSelect: eventsLoweringSql(lowering),

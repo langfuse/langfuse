@@ -527,6 +527,13 @@ export class PromptService {
           childLabel: true,
           childVersion: true,
         },
+        // Postgres guarantees no row order. Sorting keeps the resolution
+        // graph's edges, which the API returns, identical across requests.
+        orderBy: [
+          { childName: "asc" },
+          { childLabel: "asc" },
+          { childVersion: "asc" },
+        ],
       });
       for (const dep of rows) {
         tagsByParent.get(dep.parentId)?.push(toDependencyTag(dep));

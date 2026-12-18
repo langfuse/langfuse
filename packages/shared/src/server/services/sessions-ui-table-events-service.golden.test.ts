@@ -1,14 +1,13 @@
 // Golden SQL for the events-backed sessions table aggregates.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { type FilterState } from "../../types";
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "../repositories/__tests__/goldenHarness";
 
 vi.mock("../repositories/clickhouse", async (importOriginal) => {
@@ -28,15 +27,7 @@ import {
 } from "../index";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/index";
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-describeWithClickhouse("golden: sessions simple aggregates family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: sessions simple aggregates family", () => {
   it("getSessionTracesFromEvents", async () => {
     await getSessionTracesFromEvents({
       projectId: "golden-project",
@@ -114,11 +105,7 @@ describeWithClickhouse("golden: sessions simple aggregates family", () => {
   });
 });
 
-describeWithClickhouse("golden: sessions table aggregation family", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("golden: sessions table aggregation family", () => {
   it("getSessionsTableFromEvents filter=none", async () => {
     await getSessionsTableFromEvents({
       projectId: "golden-project",

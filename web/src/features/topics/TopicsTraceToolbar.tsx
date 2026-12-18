@@ -8,6 +8,7 @@ import {
   createTopicTraceRegistry,
   TOPIC_ASSIGNMENT_OPTIONS,
   type TopicFilterFacet,
+  unavailableTopicValues,
 } from "./topic-trace-filters";
 
 export function TopicsTraceToolbar({
@@ -16,6 +17,7 @@ export function TopicsTraceToolbar({
   activeFacetId,
   topics,
   allFacets,
+  checkTopicValues = true,
   filters,
   onFiltersChange,
   searchQuery,
@@ -24,6 +26,13 @@ export function TopicsTraceToolbar({
   divider = true,
 }: TopicsTraceToolbarProps) {
   const hasTraceFields = Boolean(traceFields);
+  const warnings = useMemo(
+    () =>
+      checkTopicValues && allFacets
+        ? unavailableTopicValues(filters, allFacets)
+        : undefined,
+    [checkTopicValues, filters, allFacets],
+  );
   const registry = useMemo(
     () =>
       createTopicTraceRegistry(facetName, {
@@ -81,6 +90,7 @@ export function TopicsTraceToolbar({
         projectId={projectId}
         tableName="topics"
         registry={registry}
+        valueWarnings={warnings}
         filterState={filters}
         setFilterState={onFiltersChange}
         observed={{
@@ -91,7 +101,9 @@ export function TopicsTraceToolbar({
           })),
         }}
         onRequestColumns={traceFields?.onRequestColumns}
+        onRetryColumn={traceFields?.onRetryColumn}
         erroredColumns={traceFields?.erroredColumns}
+        retryingColumns={traceFields?.retryingColumns}
         isV4
         inset
         search={{
@@ -108,7 +120,9 @@ export function TopicsTraceToolbar({
 type TopicTraceFieldSuggestions = {
   observed: ObservedOptions | undefined;
   onRequestColumns?: (columns: readonly string[]) => void;
+  onRetryColumn?: (column: string) => void;
   erroredColumns?: ReadonlySet<string>;
+  retryingColumns?: ReadonlySet<string>;
 };
 
 type TopicsTraceToolbarProps = {
@@ -118,6 +132,7 @@ type TopicsTraceToolbarProps = {
   topics: readonly { id: string; name: string }[];
   /** All facets in the current map; enables cross-facet `topics.<Facet>` autocomplete and options. */
   allFacets?: readonly TopicFilterFacet[];
+  checkTopicValues?: boolean;
   filters: FilterState;
   onFiltersChange: (filters: FilterState) => void;
   searchQuery: string | null;

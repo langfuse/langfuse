@@ -28,8 +28,13 @@ type Usage = IndexMap<String, f64>;
 
 /// Iterate object fields in the order used by JavaScript's `Object.entries`:
 /// canonical array-index keys first, then all other keys in insertion order.
+/// A `__proto__` key is skipped: it never names a usage or cost entry, and the
+/// TypeScript path drops it wherever it copies these objects.
 fn javascript_entries(object: &JsonObject) -> Vec<(&JsString, &Value)> {
-    let mut entries = object.iter().collect::<Vec<_>>();
+    let mut entries = object
+        .iter()
+        .filter(|(key, _)| key.as_str() != "__proto__")
+        .collect::<Vec<_>>();
     entries.sort_by_key(|(key, _)| key.as_utf8().map_or((1, 0), javascript_array_index));
     entries
 }
@@ -130,6 +135,8 @@ pub fn extract_usage_details(
     usage.sort_by_cached_key(|key, _| javascript_array_index(key));
     usage
         .into_iter()
+        // Removing a provider prefix can also leave `__proto__`, which is never a usage name.
+        .filter(|(key, _)| key != "__proto__")
         .filter(|(_, value)| valid_usage_count(*value) && check_usage_upper_bound(*value).is_some())
         .map(|(key, value)| (key, number_value(value)))
         .collect()
@@ -416,8 +423,8 @@ pub fn extract_cost_details(
     match explicit {
         Some(Value::String(_)) => match parse_cache.parse(explicit) {
             Some(Value::Object(value)) => {
-                return value
-                    .iter()
+                return javascript_entries(value)
+                    .into_iter()
                     .filter_map(|(key, value)| {
                         numeric_cost_value(value).map(|value| (key.as_str().to_owned(), value))
                     })
@@ -528,12 +535,19 @@ fn normalize_openai_usage(object: &JsonObject, fields: &[&str; 5]) -> Option<Usa
     }
     for (direction, detail_key) in [("input", fields[3]), ("output", fields[4])] {
         let mut count = result.get(direction).copied();
-        for (key, value) in openai_detail_map(object.get(detail_key))? {
+        for (key, value) in openai_detail_map(object.get(detail_key), true)? {
             let Some(value) = check_usage_upper_bound(value) else {
                 continue;
             };
             result.insert(format!("{direction}_{key}"), value);
             count = count.map(|count| (count - value).max(0.0));
+        }
+        if direction == "input" {
+            let details = object
+                .get(detail_key)
+                .and_then(Value::as_object)
+                .and_then(|details| details.get("cache_write_tokens_details"));
+            split_openai_cache_write_details(details, &mut result, &mut count);
         }
         if let Some(count) = count {
             result.insert(direction.to_owned(), count);
@@ -550,15 +564,63 @@ fn nonnegative_integer(value: Option<&Value>) -> Option<f64> {
     value?.as_f64().filter(|value| valid_usage_count(*value))
 }
 
-fn openai_detail_map(value: Option<&Value>) -> Option<Usage> {
+fn openai_detail_map(value: Option<&Value>, allow_nested: bool) -> Option<Usage> {
     match value {
         None | Some(Value::Null) => Some(Usage::new()),
-        Some(Value::Object(object)) => javascript_entries(object)
-            .into_iter()
-            .filter(|(_, value)| !value.is_null())
-            .map(|(key, value)| Some((key.as_str().to_owned(), nonnegative_integer(Some(value))?)))
-            .collect(),
+        Some(Value::Object(object)) => {
+            let mut usage = Usage::new();
+            for (key, value) in javascript_entries(object) {
+                match value {
+                    Value::Null => {}
+                    Value::Object(_) if allow_nested => {
+                        openai_detail_map(Some(value), false)?;
+                    }
+                    _ => {
+                        usage.insert(key.as_str().to_owned(), nonnegative_integer(Some(value))?);
+                    }
+                }
+            }
+            Some(usage)
+        }
         Some(Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_)) => None,
+    }
+}
+
+const OPENAI_CACHE_WRITE_FIELDS: &[(&str, &str)] = &[
+    ("input_cache_write_30m_tokens", "ttl_30m_tokens"),
+    ("input_cache_write_12h_tokens", "ttl_12h_tokens"),
+];
+
+fn split_openai_cache_write_details(
+    details: Option<&Value>,
+    result: &mut Usage,
+    input: &mut Option<f64>,
+) {
+    let Some(Value::Object(details)) = details else {
+        return;
+    };
+    let counts = OPENAI_CACHE_WRITE_FIELDS
+        .iter()
+        .filter_map(|&(destination, source)| {
+            nonnegative_integer(details.get(source))
+                .and_then(check_usage_upper_bound)
+                .map(|value| (destination.to_owned(), value))
+        })
+        .collect::<Usage>();
+    if counts.is_empty() {
+        return;
+    }
+    let attributed = counts.values().sum::<f64>();
+    result.extend(counts);
+    let aggregate = result.get("input_cache_write_tokens").copied();
+    if aggregate.is_none() && attributed > 0.0 {
+        *input = input.map(|input| (input - attributed).max(0.0));
+    }
+    let remainder = aggregate.unwrap_or(0.0) - attributed;
+    if remainder > 0.0 {
+        result.insert("input_cache_write_tokens".to_owned(), remainder);
+    } else {
+        result.shift_remove("input_cache_write_tokens");
     }
 }
 
@@ -736,6 +798,7 @@ mod tests {
             "gen_ai.usage.cache_read_input_tokens": 3,
             "gen_ai.usage.output_tokens": 8,
             "gen_ai.usage.reasoning.output_tokens": 2,
+            "gen_ai.usage.__proto__": 5,
         });
         let usage = extract_usage_details(
             attrs.as_object().unwrap(),
@@ -744,6 +807,7 @@ mod tests {
         );
         assert_eq!(usage.get("input"), Some(&json!(7)));
         assert_eq!(usage.get("output"), Some(&json!(6)));
+        assert_eq!(usage.get("__proto__"), None);
     }
 
     #[test]
@@ -1159,6 +1223,7 @@ mod tests {
             "integer": 3, "fractional": 3.5, "negative": -1,
             "string": " 12tokens", "decimal_string": "4.9",
             "bom": "\u{feff}12", "next_line": "\u{0085}12",
+            "__proto__": 1,
         }).to_string()});
         let sanitized = extract_usage_details(
             attributes.as_object().unwrap(),
@@ -1177,6 +1242,59 @@ mod tests {
     }
 
     #[test]
+    fn openai_nested_cache_write_details_are_split_by_ttl() {
+        for (details, input, aggregate) in [
+            (
+                json!({
+                    "cache_write_tokens_details": {"ttl_30m_tokens": 200, "ttl_12h_tokens": 300},
+                    "cache_write_tokens": 500,
+                }),
+                500,
+                None,
+            ),
+            (
+                json!({
+                    "cache_write_tokens": 600,
+                    "cache_write_tokens_details": {"ttl_30m_tokens": 200, "ttl_12h_tokens": 300},
+                }),
+                400,
+                Some(json!(100)),
+            ),
+            (
+                json!({
+                    "cache_write_tokens_details": {"ttl_30m_tokens": 200, "ttl_12h_tokens": 300},
+                    "future_nested_details": {"extra": 10},
+                }),
+                500,
+                None,
+            ),
+        ] {
+            let attributes = json!({
+                "langfuse.observation.usage_details": json!({
+                    "input_tokens": 1000,
+                    "output_tokens": 50,
+                    "total_tokens": 1050,
+                    "input_tokens_details": details,
+                }).to_string(),
+            });
+            let usage = extract_usage_details(
+                attributes.as_object().unwrap(),
+                "langfuse-sdk",
+                &mut JsonParseCache::default(),
+            );
+            assert_eq!(usage.get("input"), Some(&json!(input)), "{details}");
+            assert_eq!(
+                usage.get("input_cache_write_tokens"),
+                aggregate.as_ref(),
+                "{details}"
+            );
+            assert_eq!(usage.get("input_cache_write_30m_tokens"), Some(&json!(200)));
+            assert_eq!(usage.get("input_cache_write_12h_tokens"), Some(&json!(300)));
+            assert_eq!(usage.get("total"), Some(&json!(1050)));
+        }
+    }
+
+    #[test]
     fn openai_usage_keeps_valid_extension_fields() {
         let attributes = json!({
             "langfuse.observation.usage_details": json!({
@@ -1184,7 +1302,8 @@ mod tests {
                 "completion_tokens": 3,
                 "total_tokens": 5,
                 "cost": 7,
-                "prompt_tokens_details": {"cached_tokens": 1},
+                "__proto__": 9,
+                "prompt_tokens_details": {"cached_tokens": 1, "__proto__": "x"},
             }).to_string(),
         });
         let usage = extract_usage_details(
@@ -1215,6 +1334,7 @@ mod tests {
                 "blank": " ",
                 "null": null,
                 "object": {"value": 1},
+                "__proto__": 0,
             }).to_string(),
         });
         let costs = extract_cost_details(

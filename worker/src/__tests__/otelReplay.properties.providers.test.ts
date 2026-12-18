@@ -1180,9 +1180,35 @@ const processorAttributeReplayArbitrary: Arbitrary<ProviderReplaySeed> =
 
 // Spans the two paths must read the same way: one without attributes, model
 // parameters encoded three times, an integer above 2^53, and a generation
-// whose prompt version is the number 1e21.
+// whose prompt version is the number 1e21, and a `__proto__` key in cost
+// details, usage details, nested token details and a usage attribute name.
 const directedEvaluationExamples: ProviderReplaySeed[][] = [
   [genericProviderSeed([])],
+  [
+    genericProviderSeed([
+      { key: "langfuse.observation.cost_details", value: '{"__proto__":0}' },
+    ]),
+  ],
+  [
+    genericProviderSeed([
+      { key: "langfuse.observation.usage_details", value: '{"__proto__":0}' },
+    ]),
+  ],
+  [
+    genericProviderSeed([
+      {
+        key: "langfuse.observation.usage_details",
+        value:
+          '{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"prompt_tokens_details":{"__proto__":3,"cached_tokens":2}}',
+      },
+    ]),
+  ],
+  [
+    genericProviderSeed([
+      { key: "gen_ai.usage.input_tokens", value: 7 },
+      { key: "gen_ai.usage.__proto__", value: 5 },
+    ]),
+  ],
   ...[
     JSON.stringify(JSON.stringify(JSON.stringify({ region: "eu" }))),
     '{"max_tokens":9223372036854775807}',

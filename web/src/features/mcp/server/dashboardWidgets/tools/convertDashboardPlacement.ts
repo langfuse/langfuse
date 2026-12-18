@@ -17,7 +17,7 @@ import { toApiDashboard } from "@/src/features/dashboard/server/public-dashboard
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 import { DashboardPlacementSchema } from "@/src/features/public-api/types/unstable-dashboards";
-import { getDashboardAuthoringUser } from "../authoringAccess";
+import { getDashboardUser } from "../authoringAccess";
 import { toMcpWidget } from "../widgetContract";
 
 const conversionInput = z.strictObject({
@@ -66,11 +66,11 @@ export const [convertDashboardPlacementTool, handleConvertDashboardPlacement] =
         spanName: "mcp.dashboards.convert_placement",
         context,
         fn: async () => {
-          const author = await getDashboardAuthoringUser(context);
+          const author = await getDashboardUser(context);
           if (context.inAppAgent) {
             if (!author)
               throw new ForbiddenError(
-                "New dashboard widget authoring is not enabled for this user.",
+                "You do not have permission to edit dashboard widgets.",
               );
             if (
               context.inAppAgent.permissions !== "tool-allowlist" ||

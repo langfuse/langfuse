@@ -4,16 +4,14 @@ import type { JWT } from "next-auth/jwt";
 import { randomUUID } from "crypto";
 
 import type { Plan } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
+import { prisma, Role } from "@langfuse/shared/src/db";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createApiKey } from "@langfuse/shared/src/server";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
-import {
-  canAuthorDashboardBlocks,
-  getFeaturePreviewOptOutFlag,
-} from "@/src/features/feature-flags/utils";
+import { getFeaturePreviewOptOutFlag } from "@/src/features/feature-flags/utils";
 import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
 import { getSessionLoginAt } from "@/src/features/auth/lib/sessionExpiration";
 import { getAuthOptions } from "@/src/server/auth";
@@ -29,58 +27,6 @@ describe("userAccountRouter.setFeaturePreviewEnabled", () => {
   afterEach(() => {
     (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
   });
-
-  it.each([
-    { emailDomain: "example.com", cloudRegion: undefined },
-    { emailDomain: "clickhouse.com", cloudRegion: "DEV" },
-  ])(
-    "persists dashboard opt-in independently of Internal view ($emailDomain)",
-    async ({ emailDomain, cloudRegion }) => {
-      const account = await createCaller({ emailDomain, featureFlags: [] });
-      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = cloudRegion;
-      const sessionCallback = await getSessionCallback();
-      const refreshed = async () => {
-        const session = await sessionCallback({
-          session: account.session,
-          token: {
-            sub: account.userId,
-            email: account.session.user!.email,
-            loginAt: Date.now(),
-          },
-        });
-        return {
-          session,
-          account: appRouter.createCaller({
-            ...createInnerTRPCContext({ session, headers: {} }),
-            prisma,
-          }).userAccount,
-        };
-      };
-      const fresh = await refreshed();
-      expect(canAuthorDashboardBlocks(fresh.session)).toBe(false);
-      await fresh.account.setFeaturePreviewEnabled({
-        flag: "dashboardWidgets",
-        enabled: true,
-      });
-      const enabled = await refreshed();
-      expect(canAuthorDashboardBlocks(enabled.session)).toBe(true);
-      await enabled.account.setViewMode({ mode: "EXTERNAL" });
-      const external = await refreshed();
-      expect(canAuthorDashboardBlocks(external.session)).toBe(true);
-      await external.account.setFeaturePreviewEnabled({
-        flag: "dashboardWidgets",
-        enabled: false,
-      });
-      expect(canAuthorDashboardBlocks((await refreshed()).session)).toBe(false);
-      expect(
-        (await prisma.user.findUniqueOrThrow({ where: { id: account.userId } }))
-          .featureFlags,
-      ).toEqual([
-        getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-        getFeaturePreviewOptOutFlag("dashboardWidgets"),
-      ]);
-    },
-  );
 
   it("enables a preview, leaving other flags intact", async () => {
     const { caller, userId } = await createCaller({
@@ -161,6 +107,30 @@ describe("userAccountRouter.setFeaturePreviewEnabled", () => {
         enabled: true,
       }),
     ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  });
+
+  it("lets only members of a session evals project turn on the session evals preview without Internal view", async () => {
+    const member = await createCaller({ sessionEvalsEnabled: true });
+    await member.caller.userAccount.setFeaturePreviewEnabled({
+      flag: "sessionTranscriptEvals",
+      enabled: true,
+    });
+    const user = await prisma.user.findUniqueOrThrow({
+      where: { id: member.userId },
+      select: { featureFlags: true },
+    });
+    expect(user.featureFlags).toEqual([
+      "templateFlag",
+      "sessionTranscriptEvals",
+    ]);
+
+    const { caller } = await createCaller();
+    await expect(
+      caller.userAccount.setFeaturePreviewEnabled({
+        flag: "sessionTranscriptEvals",
+        enabled: true,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });
 
@@ -326,6 +296,163 @@ describe("userAccountRouter.delete", () => {
   });
 });
 
+describe("userAccountRouter.setV4BetaEnabled and session v4 gating", () => {
+  const originalProcessCloudRegion =
+    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+  const originalEnv = {
+    NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+    LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+    LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN:
+      env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN,
+    LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS:
+      env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
+  };
+
+  afterEach(() => {
+    Object.assign(env, originalEnv);
+    if (originalProcessCloudRegion === undefined) {
+      delete process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    } else {
+      process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION =
+        originalProcessCloudRegion;
+    }
+  });
+
+  it("gates Cloud toggle and migration UI on LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS and allows one-way recovery", async () => {
+    const { caller, userId, orgId, projectId, email, session } =
+      await createCaller();
+    await createOrgMembership(prisma, {
+      orgId,
+      userId,
+      role: Role.OWNER,
+    });
+
+    process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "US",
+      LANGFUSE_MIGRATION_V4_WRITE_MODE: "dual",
+      LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: "true",
+      LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: [],
+    });
+
+    const sessionCallback = await getSessionCallback();
+    const loginAt = (await getSessionLoginAt(email, prisma)).getTime();
+
+    // Non-exempt Cloud user: migration UI and toggle are off, and DB v4BetaEnabled is not overridden.
+    const nonExemptSession = await sessionCallback({
+      session,
+      token: { email, sub: userId, loginAt },
+    });
+    expect(nonExemptSession.user?.v4UpgradeUiAvailable).toBe(false);
+    expect(nonExemptSession.user?.canToggleV4).toBe(false);
+    expect(nonExemptSession.user?.v4BetaEnabled).toBe(false);
+
+    // One-way recovery (false -> true) succeeds, then opting back out (true -> false) is blocked.
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: true }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: true,
+      canToggleV4: false,
+    });
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: false }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: true,
+      canToggleV4: false,
+    });
+    expect(
+      (
+        await prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { v4BetaEnabled: true },
+        })
+      ).v4BetaEnabled,
+    ).toBe(true);
+
+    // Exempt Cloud user: migration UI and toggle are enabled, and opting out persists.
+    Object.assign(env, {
+      LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: [projectId],
+    });
+    const exemptSession = await sessionCallback({
+      session,
+      token: { email, sub: userId, loginAt },
+    });
+    expect(exemptSession.user?.v4UpgradeUiAvailable).toBe(true);
+    expect(exemptSession.user?.canToggleV4).toBe(true);
+
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: false }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: false,
+      canToggleV4: true,
+    });
+    expect(
+      (
+        await prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          select: { v4BetaEnabled: true },
+        })
+      ).v4BetaEnabled,
+    ).toBe(false);
+  });
+
+  it("preserves self-hosted dual toggling and locks self-hosted events_only to v4", async () => {
+    const { caller, userId, orgId, email, session } = await createCaller();
+    await createOrgMembership(prisma, {
+      orgId,
+      userId,
+      role: Role.OWNER,
+    });
+
+    const sessionCallback = await getSessionCallback();
+    const loginAt = (await getSessionLoginAt(email, prisma)).getTime();
+
+    delete process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+      LANGFUSE_MIGRATION_V4_WRITE_MODE: "dual",
+      LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: "true",
+      LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: [],
+    });
+
+    const dualSession = await sessionCallback({
+      session,
+      token: { email, sub: userId, loginAt },
+    });
+    expect(dualSession.user?.v4UpgradeUiAvailable).toBe(true);
+    expect(dualSession.user?.canToggleV4).toBe(true);
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: true }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: true,
+      canToggleV4: true,
+    });
+
+    Object.assign(env, {
+      LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
+    });
+
+    const eventsOnlySession = await sessionCallback({
+      session,
+      token: { email, sub: userId, loginAt },
+    });
+    expect(eventsOnlySession.user?.v4UpgradeUiAvailable).toBe(false);
+    expect(eventsOnlySession.user?.canToggleV4).toBe(false);
+    expect(eventsOnlySession.user?.v4BetaEnabled).toBe(true);
+    await expect(
+      caller.userAccount.setV4BetaEnabled({ enabled: false }),
+    ).resolves.toEqual({
+      success: true,
+      v4BetaEnabled: true,
+      canToggleV4: false,
+    });
+  });
+});
+
 async function getSessionCallback() {
   return (await getAuthOptions()).callbacks?.session as (params: {
     session: Session;
@@ -338,12 +465,14 @@ async function createCaller({
   aiFeaturesEnabled = true,
   featureFlags = ["templateFlag"],
   includeProjectInSession = true,
+  sessionEvalsEnabled = false,
   emailDomain = "example.com",
 }: {
   plan?: Plan;
   aiFeaturesEnabled?: boolean;
   featureFlags?: string[];
   includeProjectInSession?: boolean;
+  sessionEvalsEnabled?: boolean;
   // Domain only — the local part is always unique so reruns against the same
   // database do not trip the users.email unique constraint.
   emailDomain?: string;
@@ -406,6 +535,7 @@ async function createCaller({
                 name: project.name,
                 role: "ADMIN",
                 retentionDays: null,
+                sessionEvalsEnabled,
                 createdAt: project.createdAt.toISOString(),
               },
             ]

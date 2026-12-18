@@ -1,15 +1,19 @@
 import { z } from "zod/v4";
 
-import {
-  apiKeyRolesForScope,
-  legacyApiKeyRoleForScope,
-} from "@langfuse/shared/rbac";
+import { getSystemRoles } from "@langfuse/shared/rbac";
 
 import { env } from "@/src/env.mjs";
 
 export function apiKeyCreationRoleSchema(scope: "project" | "organization") {
+  const [legacyRole] = getSystemRoles({ owner: scope, legacy: true });
   return z
-    .enum(apiKeyRolesForScope(scope))
+    .enum(
+      getSystemRoles({
+        owner: scope,
+        principal: "apiKey",
+        legacy: false,
+      }),
+    )
     .nullish()
     .refine(
       (role) =>
@@ -19,5 +23,5 @@ export function apiKeyCreationRoleSchema(scope: "project" | "organization") {
           : env.API_KEY_ORG_ROLES_ENABLE) === "true",
       { message: "API key role selection is not enabled" },
     )
-    .transform((role) => role ?? legacyApiKeyRoleForScope(scope));
+    .transform((role) => role ?? legacyRole);
 }

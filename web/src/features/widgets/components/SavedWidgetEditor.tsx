@@ -1,4 +1,5 @@
 import { type EditableWidgetDefinition } from "@langfuse/shared/dashboards";
+import { DashboardWidget } from "./DashboardWidget";
 import Page from "@/src/components/layouts/Page";
 import { MultiQueryChart } from "@/src/features/dashboard-blocks/multi-query/MultiQueryChart";
 import { DashboardMarkdown } from "@/src/features/dashboard-blocks/DashboardMarkdown";
@@ -8,17 +9,18 @@ import {
   DASHBOARD_AGGREGATION_OPTIONS,
 } from "@/src/utils/date-range-utils";
 import { useRouter } from "next/router";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { DashboardBlockEditor } from "@/src/features/dashboard-blocks/DashboardBlockEditor";
 import {
   HOME_DASHBOARD_PRESET_IDS,
   type HomeDashboardPresetId,
 } from "@langfuse/shared";
-import { toSavedWidgetEditorDefinition } from "@/src/features/widgets/utils/widget-definition";
+import { resolveSavedWidgetEditorDefinition } from "@/src/features/widgets/utils/widget-definition";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { MultiQueryEditor } from "@/src/features/dashboard-blocks/multi-query/MultiQueryEditor";
 import { DashboardMarkdownEditor } from "@/src/features/dashboard-blocks/DashboardMarkdownEditor";
 import { useDashboardBlockCapabilities } from "@/src/features/dashboard-blocks/useDashboardBlockCapabilities";
@@ -56,20 +58,9 @@ export function SavedWidgetEditor({
         ) ?? fallbackRange)
       : fallbackRange;
   }, [router.query.dateRange, fallbackRange]);
-  const adapted = (() => {
-    try {
-      return {
-        definition: widget ? toSavedWidgetEditorDefinition(widget) : undefined,
-        error: undefined,
-      };
-    } catch {
-      return {
-        definition: undefined,
-        error:
-          "This widget configuration cannot be opened in the editor. Its saved configuration has not changed.",
-      };
-    }
-  })();
+  const adapted = widget
+    ? resolveSavedWidgetEditorDefinition(widget)
+    : { definition: undefined, error: undefined, readOnlyClassic: false };
   const definition =
     adapted.definition ??
     (!widget && router.query.kind === "markdown"
@@ -88,11 +79,20 @@ export function SavedWidgetEditor({
     );
   };
   const editingOwnedWidget = widget?.owner === "PROJECT";
+  const savedDefinition = useRef<EditableWidgetDefinition | undefined>(
+    undefined,
+  );
   const mutation = api.dashboardWidgets.saveDefinition.useMutation({
     onSuccess: async () => {
+      const saved = savedDefinition.current;
       capture("dashboard:widget_saved", {
         isNew: !editingOwnedWidget,
         format: "versioned",
+        hasThresholds: Boolean(
+          saved?.kind === "multiQuery" &&
+          saved.config.display.chartType === "NUMBER" &&
+          saved.config.display.thresholds?.length,
+        ),
       });
       await Promise.all([
         utils.dashboardWidgets.invalidate(),
@@ -101,7 +101,8 @@ export function SavedWidgetEditor({
       await back();
     },
   });
-  const save = (next: EditableWidgetDefinition) =>
+  const save = (next: EditableWidgetDefinition) => {
+    savedDefinition.current = next;
     mutation.mutate({
       projectId,
       widgetId: editingOwnedWidget ? widget.id : undefined,
@@ -109,27 +110,69 @@ export function SavedWidgetEditor({
       dashboardId: editingOwnedWidget ? undefined : dashboardId,
       definition: next,
     });
+  };
   const error = mutation.error?.message;
   const dismiss = () => {
     if (!mutation.isPending) back();
   };
   if (
-    widget?.definition &&
+    widget &&
+    adapted.readOnlyClassic &&
+    router.isReady &&
+    isResolved &&
+    readPath !== "unknown"
+  ) {
+    return (
+      <Page withPadding headerProps={{ title: widget.name }}>
+        <p className="text-muted-foreground mb-4 text-sm">
+          This classic widget uses a configuration the widget editor does not
+          support. You can view and export it here. Its saved configuration has
+          not changed.
+        </p>
+        <div className="h-[70vh] min-h-[400px]">
+          <DashboardWidget
+            projectId={projectId}
+            dashboardId={dashboardId ?? ""}
+            chartSync={undefined}
+            readPath={readPath}
+            placement={{
+              id: widget.id,
+              widgetId: widget.id,
+              type: "widget",
+              x: 0,
+              y: 0,
+              x_size: 12,
+              y_size: 8,
+            }}
+            dateRange={dateRange}
+            filterState={[]}
+            dashboardOwner={widget.owner}
+            onDeleteWidget={() => {}}
+            readOnly
+          />
+        </div>
+      </Page>
+    );
+  }
+  if (
+    widget &&
+    definition &&
     router.isReady &&
     isResolved &&
     readPath !== "unknown" &&
     !capabilities.isPending &&
-    !capabilities.data?.[widget.definition.kind]
+    !(capabilities.isError && !capabilities.data) &&
+    !capabilities.data?.[definition.kind]
   ) {
     return (
       <Page
         withPadding
-        headerProps={{ title: widget.definition.config.title || widget.name }}
+        headerProps={{ title: definition.config.title || widget.name }}
       >
-        {widget.definition.kind === "markdown" ? (
+        {definition.kind === "markdown" ? (
           <DashboardMarkdown
-            title={widget.definition.config.title}
-            content={widget.definition.config.content}
+            title={definition.config.title}
+            content={definition.config.content}
           />
         ) : (
           <div className="flex h-[70vh] min-h-[400px] flex-col">
@@ -138,7 +181,7 @@ export function SavedWidgetEditor({
               {dateRange.to.toLocaleString()}
             </p>
             <MultiQueryChart
-              config={widget.definition.config}
+              config={definition.config}
               projectId={projectId}
               readPath={readPath}
               dateRange={dateRange}
@@ -167,11 +210,25 @@ export function SavedWidgetEditor({
           <Dialog.Body>{adapted.error}</Dialog.Body>
         </Dialog>
       );
+    if (capabilities.isError && !capabilities.data)
+      return (
+        <Dialog title="Couldn't load widget editor" noCapture>
+          <Dialog.Body>
+            <InlineErrorState
+              message="Couldn't load widget permissions"
+              onRetry={() => {
+                capabilities.refetch();
+              }}
+              isRetrying={capabilities.isFetching}
+            />
+          </Dialog.Body>
+        </Dialog>
+      );
     if (!capabilities.data?.[definition?.kind ?? "multiQuery"])
       return (
         <Dialog title="Widget authoring unavailable" noCapture>
           <Dialog.Body>
-            Enable the New dashboards feature preview to edit this widget.
+            You do not have permission to edit widgets in this project.
           </Dialog.Body>
         </Dialog>
       );
@@ -202,7 +259,6 @@ export function SavedWidgetEditor({
           readPath={readPath}
           dateRange={dateRange}
           filterState={[]}
-          onPreview={() => {}}
           onSaved={() => {
             back();
           }}
@@ -215,7 +271,6 @@ export function SavedWidgetEditor({
           initial={definition.config}
           pending={mutation.isPending}
           error={error}
-          onPreview={() => {}}
           onSave={(config) =>
             save({ schemaVersion: 1, kind: "markdown", config })
           }

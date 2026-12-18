@@ -1,10 +1,8 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
-import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 import {
-  canAuthorDashboardBlocks,
   getContextualFeatureFlags,
   getFeaturePreviewOptOutFlag,
   parseFlags,
@@ -13,33 +11,6 @@ import {
 import { getOrganizationFeaturePreviewDefaults } from "./fns/getOrganizationFeaturePreviewDefaults";
 
 describe("parseFlags", () => {
-  it("defaults the unified preview on when v4 beta is available and honors opt-outs", () => {
-    const context = { v4BetaEnabled: true };
-    const optOut = getFeaturePreviewOptOutFlag("unifiedTraceSessionView");
-    expect(parseFlags([], context).unifiedTraceSessionView).toBe(true);
-    expect(
-      parseFlags([], { v4BetaEnabled: false }).unifiedTraceSessionView,
-    ).toBe(false);
-    expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
-    expect(
-      parseFlagsWithOrganizationDefaults([], [optOut], context)
-        .unifiedTraceSessionView,
-    ).toBe(false);
-  });
-
-  it.each(["sessionViewV2", "sessionViewV2Timeline"] as const)(
-    "does not default the unified preview on after opting out of %s",
-    (flag) => {
-      const context = { v4BetaEnabled: true };
-      const optOut = getFeaturePreviewOptOutFlag(flag);
-      expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
-      expect(
-        parseFlagsWithOrganizationDefaults([], [optOut], context)
-          .unifiedTraceSessionView,
-      ).toBe(false);
-    },
-  );
-
   it.each([
     { flag: "sessionViewV2" as const, expectedView: false },
     { flag: "sessionViewV2Timeline" as const, expectedView: true },
@@ -60,7 +31,6 @@ describe("parseFlags", () => {
     expect(getOrganizationFeaturePreviewDefaults([])).toEqual([
       "sessionViewV2",
       "sessionViewV2Timeline",
-      "unifiedTraceSessionView",
     ]);
     expect(
       getOrganizationFeaturePreviewDefaults([
@@ -86,6 +56,8 @@ describe("parseFlags", () => {
   it("ignores legacy session preferences and organization defaults", () => {
     const flags = parseFlagsWithOrganizationDefaults(
       [
+        "unifiedTraceSessionView",
+        "feature-preview:unifiedTraceSessionView:disabled",
         "modernSession",
         "sessionTimeline",
         "feature-preview:modernSession:disabled",
@@ -234,58 +206,4 @@ describe("parseFlags", () => {
         ?.sessionViewV2,
     ).toBe(true);
   });
-});
-
-it.each(["author@example.com", "author@langfuse.com", "author@clickhouse.com"])(
-  "requires a dashboard preview grant regardless of %s's email or Internal view",
-  (email) => {
-    const session = createSession({
-      user: { email, featureFlags: parseFlags([], { v4BetaEnabled: false }) },
-    });
-    expect(canAuthorDashboardBlocks(session)).toBe(false);
-    session.user.featureFlags.dashboardWidgets = true;
-    session.user.featureFlags.internalFeatures = false;
-    expect(canAuthorDashboardBlocks(session)).toBe(true);
-    session.user.featureFlags.dashboardWidgets = false;
-    expect(canAuthorDashboardBlocks(session)).toBe(false);
-    session.environment.enableExperimentalFeatures = true;
-    expect(canAuthorDashboardBlocks(session)).toBe(true);
-    expect(canAuthorDashboardBlocks(null)).toBe(false);
-  },
-);
-
-it("scopes dashboard preview defaults to the active organization and honors personal opt-out", () => {
-  const context = { v4BetaEnabled: false };
-  const personal = parseFlags([], context);
-  const session = createSession({
-    user: { email: "author@example.com", featureFlags: personal },
-    organizations: [
-      {
-        id: "org-a",
-        role: "OWNER",
-        featureFlags: parseFlagsWithOrganizationDefaults(
-          [],
-          ["dashboardWidgets"],
-          context,
-        ),
-        projects: [{ id: "project-a" }],
-      },
-      {
-        id: "org-b",
-        role: "OWNER",
-        featureFlags: personal,
-        projects: [{ id: "project-b" }],
-      },
-    ],
-  });
-  expect(canAuthorDashboardBlocks(session, "project-a")).toBe(true);
-  expect(canAuthorDashboardBlocks(session, "project-b")).toBe(false);
-  expect(canAuthorDashboardBlocks(session)).toBe(false);
-  session.user.organizations[0].featureFlags =
-    parseFlagsWithOrganizationDefaults(
-      [getFeaturePreviewOptOutFlag("dashboardWidgets")],
-      ["dashboardWidgets"],
-      context,
-    );
-  expect(canAuthorDashboardBlocks(session, "project-a")).toBe(false);
 });

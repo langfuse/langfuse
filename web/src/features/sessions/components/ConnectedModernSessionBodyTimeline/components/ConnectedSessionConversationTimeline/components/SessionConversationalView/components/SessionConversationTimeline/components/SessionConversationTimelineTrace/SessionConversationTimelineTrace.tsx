@@ -296,7 +296,6 @@ export function SessionConversationTimelineTrace({
   );
 }
 
-/** Placeholder rows in the shape of a short transcript. */
 function TranscriptLoading() {
   return (
     <div
@@ -333,5 +332,3 @@ function TranscriptLoading() {
     </div>
   );
 }
-
-SessionConversationTimelineTrace.Loading = TranscriptLoading;

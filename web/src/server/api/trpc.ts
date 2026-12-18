@@ -25,6 +25,7 @@ import * as opentelemetry from "@opentelemetry/api";
 import { type IncomingHttpHeaders } from "node:http";
 import {
   createScrubbedError,
+  deserializeTRPCInput,
   getTRPCErrorCodeFromHTTPStatusCode,
   isSignInRequiredError,
   signInRequiredError,
@@ -143,7 +144,13 @@ const trpcBuilder = initTRPC
   .meta<TrpcMeta>();
 
 const t = trpcBuilder.create({
-  transformer: superjson,
+  transformer: {
+    input: {
+      serialize: superjson.serialize,
+      deserialize: deserializeTRPCInput,
+    },
+    output: superjson,
+  },
   errorFormatter({ shape, error }) {
     return {
       ...shape,
@@ -250,8 +257,13 @@ const withErrorHandling = t.middleware(async ({ ctx, next }) => {
       // Throw a new TRPC error with:
       // - The same error code as the original error
       // - Either the original error message OR "Internal error" if it's a 5xx error
+      // SERVICE_UNAVAILABLE is an intentional retryable outage (still logged
+      // and captured). Keep its message so the client is not told this is an
+      // unknown internal error. Other 5xx stay scrubbed.
       const { code, httpStatus } = resolveError(res.error);
-      const isSafeToExpose = httpStatus >= 400 && httpStatus < 500;
+      const isSafeToExpose =
+        (httpStatus >= 400 && httpStatus < 500) ||
+        code === "SERVICE_UNAVAILABLE";
       const errorMessage = isLangfuseCloud
         ? "We have been notified and are working on it."
         : "Please check error logs in your self-hosted deployment.";
@@ -380,68 +392,71 @@ const trackPosthogActivity = (
  * Protected (authenticated) procedure with project role
  */
 
-const enforceUserIsAuthedAndProjectMember = t.middleware(async (opts) => {
-  const { ctx, next } = opts;
-  if (!ctx.session || !ctx.session.user) {
-    throw signInRequiredError();
-  }
+const enforceUserIsAuthedAndProjectMember = (
+  nonMemberCode: "UNAUTHORIZED" | "FORBIDDEN",
+) =>
+  t.middleware(async (opts) => {
+    const { ctx, next } = opts;
+    if (!ctx.session || !ctx.session.user) {
+      throw signInRequiredError();
+    }
 
-  const actualInput = await opts.getRawInput();
-  const parsedInput = inputProjectSchema.safeParse(actualInput);
-  if (!parsedInput.success)
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "Invalid input, projectId is required",
-    });
+    const actualInput = await opts.getRawInput();
+    const parsedInput = inputProjectSchema.safeParse(actualInput);
+    if (!parsedInput.success)
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "Invalid input, projectId is required",
+      });
 
-  // check that the user is a member of this project
-  const projectId = parsedInput.data.projectId;
-  const sessionProject = ctx.session.user.organizations
-    .flatMap((org) =>
-      org.projects.map((project) => ({ ...project, organization: org })),
-    )
-    .find((project) => project.id === projectId);
+    // check that the user is a member of this project
+    const projectId = parsedInput.data.projectId;
+    const sessionProject = ctx.session.user.organizations
+      .flatMap((org) =>
+        org.projects.map((project) => ({ ...project, organization: org })),
+      )
+      .find((project) => project.id === projectId);
 
-  if (!sessionProject) {
-    // not a member
-    logger.warn(`User is not a member of this project with id ${projectId}`);
-    throw new TRPCError({
-      code: "UNAUTHORIZED",
-      message: "User is not a member of this project",
-    });
-  }
+    if (!sessionProject) {
+      // not a member
+      logger.warn(`User is not a member of this project with id ${projectId}`);
+      throw new TRPCError({
+        code: nonMemberCode,
+        message: "User is not a member of this project",
+      });
+    }
 
-  trackPosthogActivity({
-    userId: ctx.session.user.id,
-    organizationId: sessionProject.organization.id,
-    projectId,
-  });
-  addUserToSpan(
-    {
+    trackPosthogActivity({
+      userId: ctx.session.user.id,
+      organizationId: sessionProject.organization.id,
       projectId,
-      orgId: sessionProject.organization.id,
-      plan: sessionProject.organization.plan,
-    },
-    ctx.requestSpan,
-  );
-
-  return next({
-    ctx: {
-      // infers the `session` as non-nullable
-      session: {
-        ...ctx.session,
-        user: ctx.session.user,
+    });
+    addUserToSpan(
+      {
+        projectId,
         orgId: sessionProject.organization.id,
-        projectId: projectId,
+        plan: sessionProject.organization.plan,
       },
-    },
+      ctx.requestSpan,
+    );
+
+    return next({
+      ctx: {
+        // infers the `session` as non-nullable
+        session: {
+          ...ctx.session,
+          user: ctx.session.user,
+          orgId: sessionProject.organization.id,
+          projectId: projectId,
+        },
+      },
+    });
   });
-});
 
 export const protectedProjectProcedure = withOtelTracingProcedure
   .use(withErrorHandling)
   .use(withAccessAuditLog)
-  .use(enforceUserIsAuthedAndProjectMember);
+  .use(enforceUserIsAuthedAndProjectMember("UNAUTHORIZED"));
 
 /** requireV4Writes rejects calls from deployments without v4 event tables */
 export const requireV4Writes = t.middleware(({ next }) => {
@@ -454,7 +469,13 @@ export const requireV4Writes = t.middleware(({ next }) => {
 export const protectedProjectProcedureWithoutTracing = t.procedure
   .use(withErrorHandling)
   .use(withAccessAuditLog)
-  .use(enforceUserIsAuthedAndProjectMember);
+  .use(enforceUserIsAuthedAndProjectMember("UNAUTHORIZED"));
+
+/** Project access for endpoints that distinguish unauthenticated users from non-members. */
+export const protectedProjectProcedureWithForbiddenNonMember = t.procedure
+  .use(withErrorHandling)
+  .use(withAccessAuditLog)
+  .use(enforceUserIsAuthedAndProjectMember("FORBIDDEN"));
 
 const inputOrganizationSchema = z.object({
   orgId: z.string(),
