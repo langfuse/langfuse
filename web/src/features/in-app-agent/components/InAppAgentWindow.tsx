@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   ArrowDown,
@@ -206,18 +207,28 @@ function InAppAgentQuickActionPicker({
   );
 }
 
+const subscribeToPlatform = () => () => undefined;
+const getIsMac = () => navigator.userAgent.includes("Mac");
+const getServerIsMac = () => false;
+
 /** The previewed starter prompt stands in for the placeholder. */
 function getComposerPlaceholder({
   hasPromptPreview,
   hasUserMessage,
   pagePlaceholder,
+  queueShortcut,
 }: {
   hasPromptPreview: boolean;
   hasUserMessage: boolean;
   pagePlaceholder: string;
+  /** Set while a turn runs and a follow-up can be queued. */
+  queueShortcut: string | null;
 }) {
   if (hasPromptPreview) {
     return undefined;
+  }
+  if (queueShortcut) {
+    return `Press ${queueShortcut} to queue a follow-up`;
   }
   if (hasUserMessage) {
     return "Ask a follow-up…";
@@ -608,8 +619,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const isComposerDisabled = isConversationInteractionDisabled;
   const isSubmitDisabled =
     isComposerDisabled || isRateLimited || isAssistantTurnInProgress;
-  // While a turn runs, ⌘/Ctrl+Enter or the queue button lines a message up
-  // behind it; plain Enter stays blocked.
+  // While a turn runs, ⌘/Ctrl+Enter lines a message up behind it; plain Enter
+  // stays blocked.
   const canQueue =
     messageQueue !== undefined &&
     selectedConversationId !== undefined &&
@@ -650,10 +661,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     messages.length === 0 && !input
       ? (starterPreview.pointer ?? starterPreview.focus)
       : null;
+  const isMac = useSyncExternalStore(
+    subscribeToPlatform,
+    getIsMac,
+    getServerIsMac,
+  );
   const placeholder = getComposerPlaceholder({
     hasPromptPreview: promptPreview !== null,
     hasUserMessage,
     pagePlaceholder: pageContext.placeholder,
+    queueShortcut: canQueue ? (isMac ? "⌘↵" : "Ctrl+Enter") : null,
   });
   // A turn in flight belongs to a conversation even before its first message.
   const hasConversation =
@@ -1246,17 +1263,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                       pendingToolCalls.length === 0
                     }
                     onModeChange={onApprovalModeChange}
-                  />
-                ) : null}
-                {canStopRun && canQueue && input.trim() ? (
-                  <DsButton
-                    key="queue"
-                    text="Queue"
-                    variant="secondary"
-                    shortcut={{ keys: ["Mod", "Enter"] }}
-                    onClick={() => {
-                      queueInput(input);
-                    }}
                   />
                 ) : null}
                 {/* Keyed apart: a Stop click must not land on the submit button. */}
