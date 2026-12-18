@@ -11,12 +11,12 @@ import {
   PostModelsV1Response,
   PutModelV1Response,
 } from "@/src/features/public-api/types/models";
+import { assertValidPricingTierPatterns } from "@/src/features/models/server/assertValidPricingTierPatterns";
 
 import {
   validateRegexPattern,
   validatePricingTiers,
   validatePricingMethod,
-  PricingTierConditionSchema,
   PricingTierInputSchema,
   type PricingTierInput,
 } from "@langfuse/shared";
@@ -75,43 +75,46 @@ describe("validation methods", () => {
         "catastrophic backtracking",
       );
     });
+  });
 
-    it("should reject patterns rejected by RE2 or exceeding compiled size", () => {
-      // RE2 repeat-count boundary and unsupported lookaround
-      expect(() => validateRegexPattern("a{1001}")).toThrow(
-        "too complex or uses unsupported regex features",
-      );
-      expect(() => validateRegexPattern("(?=input)input")).toThrow(
-        "too complex or uses unsupported regex features",
-      );
+  describe("assertValidPricingTierPatterns", () => {
+    const tierWithPattern = (usageDetailPattern: string) => [
+      {
+        name: "Large Context",
+        conditions: [
+          {
+            usageDetailPattern,
+            operator: "gt" as const,
+            value: 200000,
+            caseSensitive: false,
+          },
+        ],
+      },
+    ];
 
-      // Compiled program-size boundary (250 instructions)
-      expect(() => validateRegexPattern("a{248}")).not.toThrow();
-      expect(() => validateRegexPattern("a{249}")).toThrow(
-        "exceeds maximum compiled size",
-      );
-    });
+    it("enforces the Rust WASM 128 KiB NFA size limit and unsupported feature rejections", () => {
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("a{6000}")),
+      ).not.toThrow();
 
-    it("should enforce RE2 limits on writes while keeping stored legacy conditions readable", () => {
-      const legacyCondition = {
-        usageDetailPattern: "^(?!cache).*input",
-        operator: "gt" as const,
-        value: 1000,
-        caseSensitive: false,
-      };
+      // Exceeds 128 KiB compiled NFA budget (including alternation-nested repeat)
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("a{7000}")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("(a|b{100}){100}")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
 
-      expect(
-        PricingTierConditionSchema.safeParse(legacyCondition).success,
-      ).toBe(true);
-      expect(
-        PricingTierInputSchema.safeParse({
-          name: "Legacy",
-          isDefault: false,
-          priority: 1,
-          conditions: [legacyCondition],
-          prices: { input: 0.01 },
-        }).success,
-      ).toBe(false);
+      // Unsupported Rust guardrail WASM constructs (lookaround, Unicode class, empty match)
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("(?=input)input")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern("\\p{L}+")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
+      expect(() =>
+        assertValidPricingTierPatterns(tierWithPattern(".*")),
+      ).toThrow('Invalid regex pattern in tier "Large Context"');
     });
   });
 

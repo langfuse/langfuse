@@ -1,25 +1,19 @@
-import { RE2JS } from "re2js";
 import safeRegex from "safe-regex2";
 import { z } from "zod";
-
-const MAX_REGEX_PATTERN_LENGTH = 200;
-// Caps compiled RE2 instruction count to reject patterns with large bounded
-// repetitions before they reach the AI gateway's regex compiler. RE2 compiles
-// Perl classes as ASCII instructions, so this bounds repetition expansion
-// rather than exact Rust Unicode NFA byte size.
-const MAX_REGEX_PROGRAM_SIZE = 250;
 
 /**
  * Shared validation for pricing tier regex patterns and conditions
  * Used by both Public API and tRPC routes
  */
 
-function validateBaseRegexPattern(pattern: string): void {
+/**
+ * Validates a regex pattern for safety and correctness
+ * @throws Error with descriptive message if pattern is invalid
+ */
+export function validateRegexPattern(pattern: string): void {
   // Length check
-  if (pattern.length > MAX_REGEX_PATTERN_LENGTH) {
-    throw new Error(
-      `Pattern exceeds maximum length of ${MAX_REGEX_PATTERN_LENGTH} characters`,
-    );
+  if (pattern.length > 200) {
+    throw new Error("Pattern exceeds maximum length of 200 characters");
   }
 
   // Check for empty pattern
@@ -44,76 +38,31 @@ function validateBaseRegexPattern(pattern: string): void {
   }
 }
 
-/**
- * Validates a regex pattern for safety and correctness on writes
- * @throws Error with descriptive message if pattern is invalid
- */
-export function validateRegexPattern(pattern: string): void {
-  validateBaseRegexPattern(pattern);
-
-  let compiled: RE2JS;
-  try {
-    compiled = RE2JS.compile(pattern, RE2JS.CASE_INSENSITIVE);
-  } catch (e) {
-    throw new Error(
-      `Pattern is too complex or uses unsupported regex features: ${
-        e instanceof Error ? e.message : String(e)
-      }`,
-    );
-  }
-
-  if (compiled.programSize() > MAX_REGEX_PROGRAM_SIZE) {
-    throw new Error(
-      `Pattern exceeds maximum compiled size of ${MAX_REGEX_PROGRAM_SIZE} instructions. Please simplify your regex.`,
-    );
-  }
-}
-
-function createUsageDetailPatternSchema(validate: (pattern: string) => void) {
-  return z
-    .string()
-    .min(1, "Pattern cannot be empty")
-    .max(
-      MAX_REGEX_PATTERN_LENGTH,
-      `Pattern exceeds maximum length of ${MAX_REGEX_PATTERN_LENGTH} characters`,
-    )
-    .superRefine((pattern, ctx) => {
-      if (pattern.length === 0 || pattern.length > MAX_REGEX_PATTERN_LENGTH) {
-        return;
-      }
-
+const UsageDetailPatternSchema = z
+  .string()
+  .min(1, "Pattern cannot be empty")
+  .max(200, "Pattern exceeds maximum length of 200 characters")
+  .refine(
+    (pattern) => {
       try {
-        validate(pattern);
-      } catch (error) {
-        ctx.addIssue({
-          code: "custom",
-          message: `Invalid regex pattern: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        });
+        validateRegexPattern(pattern);
+        return true;
+      } catch {
+        return false;
       }
-    });
-}
-
-// Read-side schema preserves compatibility with previously stored rows so
-// existing models remain readable and editable; write schemas enforce RE2 limits.
-const UsageDetailPatternReadSchema = createUsageDetailPatternSchema(
-  validateBaseRegexPattern,
-);
-const UsageDetailPatternWriteSchema =
-  createUsageDetailPatternSchema(validateRegexPattern);
+    },
+    {
+      message:
+        "Invalid regex pattern: must be valid regex and not cause catastrophic backtracking",
+    },
+  );
 
 export const PricingTierUsageConditionSchema = z.object({
-  usageDetailPattern: UsageDetailPatternReadSchema,
+  usageDetailPattern: UsageDetailPatternSchema,
   operator: z.enum(["gt", "gte", "lt", "lte", "eq", "neq"]),
   value: z.number().nonnegative(),
   caseSensitive: z.boolean().default(false),
 });
-
-const PricingTierUsageConditionInputSchema =
-  PricingTierUsageConditionSchema.extend({
-    usageDetailPattern: UsageDetailPatternWriteSchema,
-  });
 
 export const PricingTierAttributeConditionSchema = z.object({
   source: z.enum(["model_parameters", "metadata"]),
@@ -128,11 +77,6 @@ export const PricingTierAttributeConditionSchema = z.object({
  */
 export const PricingTierConditionSchema = z.union([
   PricingTierUsageConditionSchema,
-  PricingTierAttributeConditionSchema,
-]);
-
-const PricingTierConditionInputSchema = z.union([
-  PricingTierUsageConditionInputSchema,
   PricingTierAttributeConditionSchema,
 ]);
 
@@ -156,7 +100,7 @@ export const PricingTierInputSchema = z.object({
     .int("Priority must be an integer")
     .min(0, "Priority must be non-negative")
     .max(999, "Priority cannot exceed 999"),
-  conditions: z.array(PricingTierConditionInputSchema),
+  conditions: z.array(PricingTierConditionSchema),
   prices: z.record(
     z.string(),
     z.number().nonnegative("Price must be non-negative"),
