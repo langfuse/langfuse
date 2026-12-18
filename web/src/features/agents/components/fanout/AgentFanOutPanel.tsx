@@ -62,6 +62,10 @@ export function AgentFanOutPanel({
   const [measure, setMeasure] = useState<FanOutMeasure>("traces");
   const [roomRef, room] = useElementSize<HTMLDivElement>();
 
+  const chartHeight =
+    fill && room && Math.floor(room.height) > CHART_PADDING
+      ? Math.floor(room.height) - CHART_PADDING
+      : undefined;
   const traces = inspection.data?.traces ?? [];
   const counts = sample
     ? {
@@ -123,7 +127,7 @@ export function AgentFanOutPanel({
             "pt-4.5 pr-9.5 pb-5.5 pl-10"
           }
         >
-          {flows.nodes.length > 0 && (
+          {flows.nodes.length > 0 && (!fill || chartHeight !== undefined) && (
             <AgentFanOut
               nodes={flows.nodes}
               links={flows.links}
@@ -142,11 +146,7 @@ export function AgentFanOutPanel({
               }
               openTraceOf={sample ? undefined : openTraceOf}
               highlight={highlight}
-              height={
-                fill && room
-                  ? Math.floor(room.height) - CHART_PADDING
-                  : undefined
-              }
+              height={chartHeight}
               colorOf={(agent) =>
                 sampleColors.get(agent) ?? identityOfAgent(agent).color
               }

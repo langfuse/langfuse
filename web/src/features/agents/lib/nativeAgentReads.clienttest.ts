@@ -82,6 +82,13 @@ it("links only a child execution through complete unlabeled parent chains and sk
   ];
   const traces: Record<string, NativeAgentObservation[]> = {
     complete,
+    split: [
+      node("planner", null, "AGENT", "split"),
+      {
+        ...node("researcher", "missing", "AGENT", "split"),
+        isRootObservation: true,
+      },
+    ],
     orphan: [node("orphan-child", "missing", "AGENT", "orphan")],
     capped: [node("capped-child", null, "AGENT", "capped")],
   };
@@ -105,7 +112,13 @@ it("links only a child execution through complete unlabeled parent chains and sk
         observations:
           trace && typeof trace.value === "string"
             ? traces[trace.value].filter((value) => value.type === "AGENT")
-            : [complete[1], complete[3], traces.orphan[0], traces.capped[0]],
+            : [
+                complete[1],
+                complete[3],
+                traces.orphan[0],
+                traces.capped[0],
+                traces.split[0],
+              ],
         hasMore: false,
       };
     },
@@ -144,7 +157,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
   expect(result).toMatchObject({
     inspectedTraceCount: 1,
     observationCount: 6,
-    skippedTraceCount: 2,
+    skippedTraceCount: 3,
     calls: [
       {
         from: "Planner",

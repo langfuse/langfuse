@@ -49,6 +49,7 @@ function combine({ pages }: { pages: Batch[] }) {
 export function useAgentRecentCalls(
   projectId: string,
   range: AbsoluteTimeRange,
+  enabled = true,
 ) {
   const reader = useNativeAgentReader();
   const cache = useQueryClient();
@@ -64,6 +65,7 @@ export function useAgentRecentCalls(
   >(null);
   const query = useInfiniteQuery({
     queryKey,
+    enabled,
     initialPageParam: undefined as SampleCursor | undefined,
     queryFn: ({ signal, pageParam }) => {
       setProgress(null);

@@ -518,6 +518,11 @@ async function readCallSample(
       }
       const recordedIds = new Set(recorded.observations.map((row) => row.id));
       const ids = new Set(nodes.map((node) => node.id));
+      // Only a sole exported root can safely end at a missing framework parent.
+      const roots = nodes.filter(
+        (node) =>
+          !node.parentObservationId || !ids.has(node.parentObservationId),
+      );
       const evidence = nodes.map((node): AgentCallNode => {
         const values = metadata.get(node.id)!;
         const names = new Set(
@@ -534,11 +539,11 @@ async function readCallSample(
           values!["attributes.openinference.span.kind"] === "AGENT";
         return {
           ...node,
-          // An exported app root may retain a framework parent outside the trace.
           parentObservationId:
+            roots.length === 1 &&
+            roots[0] === node &&
             node.isRootObservation &&
-            node.parentObservationId &&
-            !ids.has(node.parentObservationId)
+            node.parentObservationId
               ? null
               : node.parentObservationId,
           agentName: names.size === 1 && !incompleteName ? [...names][0] : null,

@@ -6,7 +6,7 @@ import { AvatarGroup } from "@/src/components/design-system/AvatarGroup/AvatarGr
 import { Card } from "@/src/components/design-system/Card/Card";
 import { AgentSampleStatus } from "./AgentSampleStatus";
 import { formatDateRange } from "@/src/utils/date-range-utils";
-import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
+import type { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
 import { type AgentPath, topAgentPaths } from "../lib/agentPaths";
 import { agentAvatarSrc } from "../marks/agentAvatars";
 
@@ -93,6 +93,7 @@ function PathsList({
 
 /** The agents, with the agent sequences recent traces run through most beside them. */
 export function AgentTopPaths({
+  inspection,
   projectId,
   range,
   hrefOf,
@@ -100,12 +101,12 @@ export function AgentTopPaths({
 }: {
   projectId: string;
   range: AbsoluteTimeRange;
+  inspection: ReturnType<typeof useAgentRecentCalls>;
   hrefOf: (agent: string) => string;
   /** The agents. */
   children: ReactNode;
 }) {
-  const query = useAgentRecentCalls(projectId, range);
-  const traces = query.data?.traces ?? [];
+  const traces = inspection.data?.traces ?? [];
   const paths = topAgentPaths(traces, MAX_PATHS);
   return (
     <div className="@container">
@@ -120,10 +121,10 @@ export function AgentTopPaths({
                   {formatDateRange(range.from, range.to)}
                 </p>
               </div>
-              <AgentSampleStatus sample={query} />
+              <AgentSampleStatus sample={inspection} />
               {paths.length === 0 &&
-                query.data &&
-                query.data.calls.length > 0 && (
+                inspection.data &&
+                inspection.data.calls.length > 0 && (
                   <p className="text-muted-foreground px-4 py-3 text-xs">
                     No full paths in this period. Include the first agent in the
                     date range and check that every parent run has a name.

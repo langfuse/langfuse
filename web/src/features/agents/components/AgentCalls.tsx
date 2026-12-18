@@ -2,12 +2,13 @@ import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewObservationDetail } from "@/src/components/table/peek/TablePeekViewObservationDetail";
-import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
+import type { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
 import { useAgentVizSamples } from "../hooks/useAgentVizSamples";
 import { AgentFanOutPanel } from "./fanout/AgentFanOutPanel";
 
 /** How recent traces fan out through the project's agents. */
 export function AgentCalls({
+  inspection,
   projectId,
   range,
   hrefOf,
@@ -16,12 +17,12 @@ export function AgentCalls({
 }: {
   projectId: string;
   range: AbsoluteTimeRange;
+  inspection: ReturnType<typeof useAgentRecentCalls>;
   hrefOf: (agent: string) => string;
   highlight: string | null;
   /** Stretches the chart's card to the height of a sized parent. */
   fill?: boolean;
 }) {
-  const query = useAgentRecentCalls(projectId, range);
   const peek = usePeekNavigation({
     tableName: "agents-fan-out",
     isV4: true,
@@ -32,7 +33,7 @@ export function AgentCalls({
       pathParam: "traceId",
     },
   });
-  const calls = query.data?.calls ?? [];
+  const calls = inspection.data?.calls ?? [];
   // A band between two agents opens one of its traces in the peek view.
   const openTraceOf = (target: string, source: string) => {
     const example = calls.find(
@@ -64,7 +65,7 @@ export function AgentCalls({
         fill={fill}
         projectId={projectId}
         range={range}
-        inspection={query}
+        inspection={inspection}
         sample={sample}
         hrefOf={hrefOf}
         openTraceOf={openTraceOf}
