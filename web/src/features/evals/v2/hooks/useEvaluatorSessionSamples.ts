@@ -10,7 +10,7 @@ import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 export type SessionSample =
   RouterOutputs["evalsV2"]["rules"]["listMatchingSessions"][number];
 
-const SESSION_SAMPLE_LIMIT = 100;
+const SESSION_SAMPLE_LIMIT = 10;
 
 /** The newest sessions matching the filter within the last 30 days of the time range. */
 export function useEvaluatorSessionSamples({

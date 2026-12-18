@@ -6,12 +6,6 @@ import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess"
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
-const TARGET_OBJECTS: EvaluatorTargetObject[] = [
-  EvalTargetObject.EVENT,
-  EvalTargetObject.TRACE_TRANSCRIPT,
-  EvalTargetObject.SESSION_TRANSCRIPT,
-];
-
 export function SampleScopeSwitcher({
   projectId,
   onTargetObjectChange,
@@ -31,10 +25,14 @@ export function SampleScopeSwitcher({
       <div className="min-w-0">
         <Tabs
           value={targetObject}
-          onValueChange={(value) => {
-            const next = TARGET_OBJECTS.find((target) => target === value);
-            if (next) onTargetObjectChange(next);
-          }}
+          onValueChange={(value) =>
+            onTargetObjectChange(
+              value === EvalTargetObject.TRACE_TRANSCRIPT ||
+                value === EvalTargetObject.SESSION_TRANSCRIPT
+                ? value
+                : EvalTargetObject.EVENT,
+            )
+          }
         >
           <Tabs.List variant="inset" size="md" aria-label="Evaluate">
             <Tabs.Trigger
