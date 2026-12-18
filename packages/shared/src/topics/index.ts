@@ -296,7 +296,7 @@ export const topicAnalysisConfigSchema = z.object({
 });
 export type TopicAnalysisConfig = z.infer<typeof topicAnalysisConfigSchema>;
 
-export const topicsSetupSchema = topicsModelSettingsSchema.extend({
+const topicsSetupFields = topicsModelSettingsSchema.extend({
   traceIdleMs: z
     .number()
     .int()
@@ -338,6 +338,13 @@ export const topicsSetupSchema = topicsModelSettingsSchema.extend({
     })
     .optional(),
 });
+export const topicsSetupSchema = topicsSetupFields.refine(
+  ({ facets, customFacetIds }) =>
+    !facets ||
+    facets.some((facet) => facet.enabled) ||
+    (customFacetIds?.length ?? 0) > 0,
+  { message: "Turn on at least one facet.", path: ["facets"] },
+);
 export type TopicsSetup = z.infer<typeof topicsSetupSchema>;
 
 /**

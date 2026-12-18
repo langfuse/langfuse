@@ -783,7 +783,7 @@ export const topicsRouter = createTRPCRouter({
       checkTopicsModelSettings(projectId, settings),
     ),
   saveSetup: topicsUntracedWriteProcedure
-    .input(topicsSetupSchema.extend({ projectId: topicIdSchema }))
+    .input(topicsSetupSchema.safeExtend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...setup }, ctx }) => {
       const rule = await auditedTopicConfigSave(ctx, projectId, () =>
         saveTopicsSetup(projectId, setup, ctx.session.user.id),
