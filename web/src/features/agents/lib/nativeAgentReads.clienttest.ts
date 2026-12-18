@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { topAgentPaths } from "./agentPaths";
 import { agentScopeSchema, paginationZod } from "@langfuse/shared";
 import { AGENT_NAME_KEYS } from "./discovery";
@@ -316,4 +316,72 @@ it("continues after skipped traces and counts each trace once across candidate p
   );
   expect(third.traces.map((t) => t.traceId)).toEqual(["c"]);
   expect(third.next).toBeUndefined();
+});
+
+it("resumes a failed candidate page and gives its first trace a fresh time budget", async () => {
+  const startTime = new Date("2026-01-01");
+  const range = { from: startTime, to: startTime };
+  const signal = new AbortController().signal;
+  const row = {
+    id: "agent",
+    traceId: "new",
+    startTime,
+    type: "AGENT",
+    parentObservationId: null,
+  };
+  const requests: number[] = [];
+  const reader: NativeAgentReader = {
+    list: async (_, filters, _limit, _signal, _scope, page = 1) => {
+      if (filters.some((f) => f.column === "traceId"))
+        return { observations: [row], hasMore: false };
+      requests.push(page);
+      if (requests.length === 2) throw new Error("offline");
+      return {
+        observations: [{ ...row, traceId: page === 1 ? "seen" : "new" }],
+        hasMore: true,
+      };
+    },
+    trace: async (_, _id, readSignal) => {
+      if (requests.length === 3) {
+        vi.advanceTimersByTime(AGENT_CALL_SAMPLE.milliseconds);
+        readSignal.throwIfAborted();
+      }
+      return { observations: [row], cutoffObservationsAfterMaxCount: false };
+    },
+    metadata: async () => [
+      { ...row, metadata: { [AGENT_NAME_KEYS[0]]: "Planner" } },
+    ],
+  };
+  vi.useFakeTimers();
+  try {
+    const interrupted = await readRecentAgentCalls(
+      reader,
+      "project",
+      range,
+      signal,
+      { pending: [], page: 1, seen: ["seen"] },
+    );
+    expect(interrupted.next?.page).toBe(2);
+    const slow = await readRecentAgentCalls(
+      reader,
+      "project",
+      range,
+      signal,
+      interrupted.next,
+    );
+    expect(slow.next?.pending).toEqual(["new"]);
+    expect(slow.skippedTraceCount).toBe(0);
+    const fresh = await readRecentAgentCalls(
+      reader,
+      "project",
+      range,
+      signal,
+      slow.next,
+    );
+    expect(fresh.skipped.timeout).toBe(1);
+    expect(fresh.next?.pending).toEqual([]);
+    expect(requests).toEqual([1, 2, 2]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

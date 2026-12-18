@@ -358,7 +358,12 @@ export type SampleProgress = {
   total: number;
   observations: number;
 };
-export type SampleCursor = { pending: string[]; page: number; seen: string[] };
+export type SampleCursor = {
+  pending: string[];
+  page: number;
+  seen: string[];
+  resumeTrace?: boolean;
+};
 
 /** Skip duplicate-only pages within the same time and page limits. Keep only IDs for the next batch. */
 export async function readRecentAgentCalls(
@@ -396,19 +401,32 @@ async function readCandidates(
     AGENT_CALL_SAMPLE.traces,
     AGENT_CALL_SAMPLE.maxTraces - previous.seen.length,
   );
+  let lookupFailed = false;
   while (
+    !previous.resumeTrace &&
     pending.size < batchSize &&
     page > 0 &&
     page <= AGENT_CALL_SAMPLE.maxPages
   ) {
-    const candidates = await reader.list(
-      projectId,
-      agentReadTimeFilters(range),
-      AGENT_CALL_SAMPLE.candidates,
-      signal,
-      { requireRun: true },
-      page,
-    );
+    const candidates = await reader
+      .list(
+        projectId,
+        agentReadTimeFilters(range),
+        AGENT_CALL_SAMPLE.candidates,
+        signal,
+        { requireRun: true },
+        page,
+      )
+      .catch((error: unknown) => {
+        // Preserve pages already traversed. A failure before any progress uses normal Retry.
+        if (agentReadDenied(error) || (page === previous.page && !pending.size))
+          throw error;
+        return null;
+      });
+    if (!candidates) {
+      lookupFailed = true;
+      break;
+    }
     for (const { traceId } of candidates.observations) {
       if (traceId && !seen.has(traceId)) pending.add(traceId);
     }
@@ -416,7 +434,12 @@ async function readCandidates(
     if (pending.size > 0) break;
   }
   const traceIds = [...pending];
-  return { traceIds, page, selected: traceIds.slice(0, batchSize) };
+  return {
+    traceIds,
+    page,
+    selected: traceIds.slice(0, batchSize),
+    lookupFailed,
+  };
 }
 
 function sampleContinuation(
@@ -424,6 +447,7 @@ function sampleContinuation(
   traceIds: string[],
   page: number,
   checked: string[],
+  resumeTrace: boolean,
 ) {
   const seen = [...previous.seen, ...checked];
   const pending = traceIds.slice(checked.length);
@@ -431,7 +455,8 @@ function sampleContinuation(
     seen.length >= AGENT_CALL_SAMPLE.maxTraces ||
     (pending.length === 0 && page > AGENT_CALL_SAMPLE.maxPages);
   const hasMore = pending.length > 0 || page > 0;
-  const next = !capped && hasMore ? { pending, page, seen } : undefined;
+  const next =
+    !capped && hasMore ? { pending, page, seen, resumeTrace } : undefined;
   return { next, capped: capped && hasMore };
 }
 
@@ -442,7 +467,13 @@ async function inspectTrace(
   signal: AbortSignal,
   budget: { bytes: number },
 ): Promise<
-  AgentCallNode[] | "large" | "incomplete" | "bytes" | "request" | "timeout"
+  | AgentCallNode[]
+  | "large"
+  | "incomplete"
+  | "bytes"
+  | "request"
+  | "timeout"
+  | "defer"
 > {
   try {
     const trace = await reader.trace(projectId, traceId, signal);
@@ -486,8 +517,11 @@ async function inspectTrace(
       return "incomplete";
     }
     const metadataRows = await reader.metadata(projectId, nodes, signal);
-    budget.bytes += responseBytes(metadataRows);
-    if (budget.bytes > AGENT_CALL_SAMPLE.bytes) return "bytes";
+    // Already downloaded bytes count even when the trace cannot be displayed.
+    const size = responseBytes(metadataRows);
+    budget.bytes += size;
+    if (size > AGENT_CALL_SAMPLE.bytes) return "bytes";
+    if (budget.bytes > AGENT_CALL_SAMPLE.bytes) return "defer";
     if (
       metadataRows.length !== nodes.length ||
       metadataRows.some((row) => row.traceId !== traceId)
@@ -563,13 +597,14 @@ async function readCallSample(
   previous: SampleCursor,
   onProgress?: (progress: SampleProgress) => void,
 ) {
-  const { traceIds, page, selected } = await readCandidates(
+  const { traceIds, page, selected, lookupFailed } = await readCandidates(
     reader,
     projectId,
     range,
     signal,
     previous,
   );
+  externalSignal.throwIfAborted();
   const checked: string[] = [];
   const skipped = { large: 0, incomplete: 0, bytes: 0, timeout: 0, request: 0 };
   let observationCount = 0;
@@ -604,8 +639,9 @@ async function readCallSample(
     if (typeof evidence === "string") {
       // Retry an interrupted trace first in a fresh batch. Skip it if it exceeds a full budget.
       if (
-        (evidence === "bytes" || evidence === "timeout") &&
-        checked.length > 0
+        evidence === "defer" ||
+        (evidence === "timeout" &&
+          (checked.length > 0 || !previous.resumeTrace))
       )
         break;
       skipped[evidence]++;
@@ -657,13 +693,15 @@ async function readCallSample(
     checked.push(traceId);
     report();
   }
+  const resumeTrace = signal.aborted && checked.length < selected.length;
   return {
+    paused: lookupFailed || resumeTrace,
     calls: [...calls.values()],
     traces,
     inspectedTraceCount: traces.length,
     observationCount,
     skippedTraceCount: checked.length - traces.length,
     skipped,
-    ...sampleContinuation(previous, traceIds, page, checked),
+    ...sampleContinuation(previous, traceIds, page, checked, resumeTrace),
   };
 }

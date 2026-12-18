@@ -43,6 +43,8 @@ function combine({ pages }: { pages: Batch[] }) {
     skippedTraceCount: pages.reduce((n, page) => n + page.skippedTraceCount, 0),
     observationCount: pages.reduce((n, page) => n + page.observationCount, 0),
     capped: pages.at(-1)?.capped,
+    paused: pages.at(-1)?.paused,
+    batches: pages.length,
   };
 }
 

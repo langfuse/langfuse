@@ -50,6 +50,8 @@ const inspection = {
   data: {
     inspectedTraceCount: 1,
     capped: false,
+    paused: false,
+    batches: 1,
     observationCount: 2,
     calls: [
       { from: agentSentinel, to: "recorded-planner", count: 1, examples: [] },

@@ -31,7 +31,7 @@ type Sample = ReturnType<typeof useAgentRecentCalls>;
 
 function skipAdvice(skipped: NonNullable<Sample["data"]>["skipped"]) {
   if (skipped.request || skipped.timeout)
-    return "Some trace details didn’t load. Retry or choose a shorter period.";
+    return "Some trace details didn’t load. Try again or choose a shorter period.";
   if (skipped.large || skipped.bytes)
     return "Try a period with smaller traces. Large traces can exceed the sample limits.";
   return "Check that both agents and their parent spans were exported in the same trace.";
@@ -57,6 +57,13 @@ function Guidance({ sample }: { sample: Sample }) {
       </p>
     );
   if (!data) return <p>Waiting for a connection to load recorded runs.</p>;
+  if (data.paused && sample.hasMore)
+    return (
+      <p>
+        Sampling paused before the batch finished. Choose Sample more to
+        continue where it stopped.
+      </p>
+    );
   if (!data.inspectedTraceCount && data.skippedTraceCount) {
     return (
       <p>
@@ -106,7 +113,9 @@ export function AgentSampleStatus({ sample }: { sample: Sample }) {
     : "";
   const count = data?.inspectedTraceCount ?? 0;
   const empty = !count;
-  const retry = failed || (empty && !!data?.skippedTraceCount);
+  const retry =
+    failed ||
+    (empty && !data?.paused && !!(skipped?.request || skipped?.timeout));
   return (
     <div className={statusLayout({ empty })}>
       <div className={detailsLayout({ empty })}>
@@ -138,10 +147,16 @@ export function AgentSampleStatus({ sample }: { sample: Sample }) {
             )}
           </div>
         ) : (
-          (failed || !data || data.calls.length === 0) && (
+          (failed || !data || data.paused || data.calls.length === 0) && (
             <Guidance sample={sample} />
           )
         )}
+        {skipped?.bytes && hasMore && !failed && !loading ? (
+          <p>
+            Large traces use the batch budget. Choose Sample more to check the
+            remaining traces.
+          </p>
+        ) : null}
         {reasons && (
           <p>
             {data?.skippedTraceCount} skipped · {reasons}
@@ -191,7 +206,9 @@ export function AgentSampleStatus({ sample }: { sample: Sample }) {
             <Button
               variant="outline"
               size="sm"
-              text="Retry"
+              text={
+                failed || data?.batches === 1 ? "Retry" : "Restart from newest"
+              }
               disabled={loading}
               onClick={() => {
                 sample.retry();
