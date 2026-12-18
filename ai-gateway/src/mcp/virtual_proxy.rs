@@ -293,10 +293,13 @@ impl<'a> VirtualCtx<'a> {
             }
         };
 
-        let is_partial = !unauthed.is_empty() || merged.succeeded < ready_servers.len();
+        let is_partial =
+            !unauthed.is_empty() || merged.succeeded < ready_servers.len() || merged.truncated;
         let mut result = Map::new();
         if era == McpProtocolEra::Modern {
-            result.insert("resultType".into(), json!("complete"));
+            if !merged.truncated {
+                result.insert("resultType".into(), json!("complete"));
+            }
             if is_partial {
                 result.insert("ttlMs".into(), json!(0));
                 result.insert("cacheScope".into(), json!("private"));
@@ -312,7 +315,7 @@ impl<'a> VirtualCtx<'a> {
         era: McpProtocolEra,
         started: Instant,
         max_execution_time: std::time::Duration,
-    ) -> Vec<Result<(Vec<Value>, usize), SourceToolsError>> {
+    ) -> Vec<Result<SourceToolsOutcome, SourceToolsError>> {
         join_all(ready.into_iter().map(|(source, allowed)| async move {
             let url = validate_upstream_url(self.inference, source.server().url()).map_err(
                 |(code, msg)| SourceToolsError::Http((StatusCode::BAD_GATEWAY, code, msg)),
@@ -425,9 +428,16 @@ impl<'a> VirtualCtx<'a> {
     }
 }
 
+struct SourceToolsOutcome {
+    tools: Vec<Value>,
+    estimated_bytes: usize,
+    truncated: bool,
+}
+
 struct MergedTools {
     tools: Vec<Value>,
     succeeded: usize,
+    truncated: bool,
 }
 
 enum MergeOutcomesError<'a> {
@@ -438,22 +448,23 @@ enum MergeOutcomesError<'a> {
 
 fn merge_source_tool_outcomes<'a>(
     ready_servers: &[&'a McpRemoteServerTarget],
-    outcomes: Vec<Result<(Vec<Value>, usize), SourceToolsError>>,
+    outcomes: Vec<Result<SourceToolsOutcome, SourceToolsError>>,
     reservation: &mut MemoryReservation,
 ) -> Result<MergedTools, MergeOutcomesError<'a>> {
-    let (mut tools, mut succeeded) = (Vec::new(), 0usize);
+    let (mut tools, mut succeeded, mut truncated) = (Vec::new(), 0usize, false);
     let mut seen_names = HashSet::new();
     let mut first_auth: Option<(&'a McpRemoteServerTarget, StatusCode)> = None;
     let mut first_http: Option<HttpErr> = None;
 
     for (server, outcome) in ready_servers.iter().zip(outcomes) {
         match outcome {
-            Ok((source_tools, estimated_bytes)) => {
+            Ok(source) => {
                 reservation
-                    .try_reserve_additional(estimated_bytes, "mcp_virtual_tools_list")
+                    .try_reserve_additional(source.estimated_bytes, "mcp_virtual_tools_list")
                     .map_err(|_| MergeOutcomesError::Capacity)?;
                 succeeded += 1;
-                for tool in source_tools {
+                truncated |= source.truncated;
+                for tool in source.tools {
                     if let Some(name) = tool.get("name").and_then(Value::as_str)
                         && seen_names.insert(name.to_owned())
                     {
@@ -486,14 +497,18 @@ fn merge_source_tool_outcomes<'a>(
         }
     }
 
-    Ok(MergedTools { tools, succeeded })
+    Ok(MergedTools {
+        tools,
+        succeeded,
+        truncated,
+    })
 }
 
 async fn fetch_source_tools(
     target: &EphemeralLegacyTarget<'_>,
     allowed: Arc<HashSet<String>>,
     client_era: McpProtocolEra,
-) -> Result<(Vec<Value>, usize), SourceToolsError> {
+) -> Result<SourceToolsOutcome, SourceToolsError> {
     let mut reservation = target
         .inference
         .try_reserve_memory("mcp_virtual_tools_list")
@@ -509,6 +524,7 @@ async fn fetch_source_tools(
     let (mut collected, mut collected_bytes, mut seen_names, mut seen_cursors) =
         (Vec::new(), 0usize, HashSet::new(), HashSet::new());
     let mut cursor: Option<String> = None;
+    let mut truncated = false;
 
     for page in 1..=MAX_VIRTUAL_TOOLS_LIST_PAGES {
         let allow_fallback = page == 1 && !used_fallback;
@@ -563,8 +579,15 @@ async fn fetch_source_tools(
         if kept_on_page > 0 {
             collected_bytes = collected_bytes.saturating_add(page_bytes);
         }
+        if collected.len() >= allowed.len() {
+            break;
+        }
         match next_cursor {
             Some(next) if !next.is_empty() && seen_cursors.insert(next.clone()) => {
+                if page == MAX_VIRTUAL_TOOLS_LIST_PAGES {
+                    truncated = true;
+                    break;
+                }
                 cursor = Some(next);
             }
             _ => break,
@@ -574,7 +597,11 @@ async fn fetch_source_tools(
     if let Some(guard) = legacy_guard {
         guard.close().await;
     }
-    Ok((collected, collected_bytes))
+    Ok(SourceToolsOutcome {
+        tools: collected,
+        estimated_bytes: collected_bytes,
+        truncated,
+    })
 }
 
 #[expect(

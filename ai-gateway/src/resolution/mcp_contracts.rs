@@ -259,10 +259,41 @@ impl McpResolvedContext {
     }
 }
 
+fn valid_mcp_server_url(raw_url: &str) -> bool {
+    url::Url::parse(raw_url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
+    })
+}
+
+fn valid_remote_target(server: &McpRemoteServerTarget) -> bool {
+    !server.id.trim().is_empty()
+        && !server.name.trim().is_empty()
+        && valid_mcp_server_url(&server.url)
+}
+
+fn valid_server_target(server: &McpServerTarget) -> bool {
+    match server {
+        McpServerTarget::Remote(remote) => valid_remote_target(remote),
+        McpServerTarget::Virtual(virtual_server) => {
+            !virtual_server.id.trim().is_empty()
+                && !virtual_server.name.trim().is_empty()
+                && virtual_server
+                    .sources
+                    .iter()
+                    .all(|source| valid_remote_target(&source.server))
+        }
+    }
+}
+
 pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, ResolutionError> {
     let wire: WireMcpResolutionResponse =
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
     if wire.version != 1
+        || !valid_server_target(&wire.server)
         || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),
