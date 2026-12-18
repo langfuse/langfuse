@@ -168,7 +168,14 @@ export const IssueTracker = meta.story({
     return (
       <ReportReader
         reportPath="/project/project-1/reports/support-issues"
-        share={null}
+        share={{
+          mode: "owner",
+          visibility: "PROJECT",
+          canShare: true,
+          isPending: false,
+          onShare: async () => {},
+          onUnshare: async () => {},
+        }}
         cta={defaultStoryCta}
         linkContext={{
           projectId: "project-1",
@@ -615,9 +622,11 @@ export const ShareConfirmation = meta.story({
     const body = within(document.body);
     await expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.click(body.getByRole("radio", { name: /Project/ }));
-    await expect(
-      body.getByText(/visible to project members with report access/i),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        body.getByText(/visible to project members with report access/i),
+      ).toBeVisible(),
+    );
     await userEvent.click(
       body.getByRole("button", { name: "Share with project" }),
     );
@@ -758,6 +767,191 @@ export const EntityPillsAndSidebarOverflow = meta.story({
 
     await waitFor(() => {
       expect(canvas.getAllByText(/^\+\d+$/).length).toBeGreaterThan(0);
+    });
+  },
+});
+
+const longHeadingReport = [
+  {
+    id: "section-overview",
+    schema: "text@1",
+    props: {},
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Overview" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Summary of production latency and error-rate changes across the checkout assistant after the tool-calling rollout. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 3 },
+        content: [{ type: "text", text: "Latency regression" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Hourly p95 latency rose from 1.2s to 4.8s during peak traffic because lookup retries waited synchronously. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Root cause" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Terminal not_found responses from the order service were classified as transient timeouts and retried up to eight times. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Mitigation plan" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Treat not_found as terminal in the adapter and cap retry budgets per tool call to 850ms. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 3 },
+        content: [{ type: "text", text: "Rollout checklist" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Run a 30-minute canary with synthetic slow backends and confirm zero retry bursts before full rollout. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 4 },
+        content: [{ type: "text", text: "Canary metrics" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Track p95 latency, timeout count, and retry rate across checkout traces during the 30-minute canary window. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+    ],
+  },
+] satisfies ReportBlock[];
+
+export const TableOfContentsNavigation = meta.story({
+  name: "(Test) Table of contents reveals labels on bar hover and scrolls to headings",
+  render: () => {
+    const jsonl = longHeadingReport
+      .map((block) => JSON.stringify(block))
+      .join("\n");
+    return (
+      <ReportReader
+        reportPath="/project/proj-1/reports/rep-toc"
+        share={null}
+        cta={defaultStoryCta}
+        state={{
+          type: "ready",
+          history: [],
+          report: {
+            title: "Checkout latency postmortem",
+            visibility: "PRIVATE",
+            number: 1,
+            layout: { kind: "default" },
+            documents: [],
+          },
+          document: {
+            id: "main",
+            title: "Checkout latency postmortem",
+            jsonl,
+          },
+        }}
+        deleteAction={{ onDelete: () => {} }}
+        renderBlock={() => null}
+      />
+    );
+  },
+  play: async ({ canvas }) => {
+    const article = canvas.getByRole("article");
+    const tocNav = canvas.getByRole("navigation", {
+      name: "Table of contents",
+    });
+    const overviewLink = within(tocNav).getByRole("link", {
+      name: "Overview",
+    });
+    const latencyLink = within(tocNav).getByRole("link", {
+      name: "Latency regression",
+    });
+    const canaryLink = within(tocNav).getByRole("link", {
+      name: "Canary metrics",
+    });
+
+    const getBarWidth = (link: HTMLElement) =>
+      link
+        .querySelector<HTMLElement>("[aria-hidden='true']")!
+        .getBoundingClientRect().width;
+
+    await expect(getBarWidth(overviewLink)).toBeGreaterThan(
+      getBarWidth(latencyLink),
+    );
+    await expect(getBarWidth(latencyLink)).toBeGreaterThan(
+      getBarWidth(canaryLink),
+    );
+
+    const rolloutLink = within(tocNav).getByRole("link", {
+      name: "Rollout checklist",
+    });
+    await expect(
+      rolloutLink.querySelector("span")!.getBoundingClientRect().width,
+    ).toBeLessThanOrEqual(1);
+    await userEvent.hover(rolloutLink);
+    await waitFor(() => {
+      expect(
+        rolloutLink.querySelector("span")!.getBoundingClientRect().width,
+      ).toBeGreaterThan(10);
+    });
+    await userEvent.click(rolloutLink);
+    await expect(rolloutLink).toHaveAttribute("aria-current", "location");
+    await waitFor(() => {
+      expect(article.scrollTop).toBeGreaterThan(0);
     });
   },
 });
