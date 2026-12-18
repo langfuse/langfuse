@@ -164,7 +164,6 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
 
     const createdPrompt = await createPromptMutation.mutateAsync(newPrompt);
     clearDraft();
-    form.reset();
     if ("name" in createdPrompt) {
       router.push(getPromptDetailHref(projectId, createdPrompt.name));
     }
@@ -172,6 +171,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
 
   const submission = useFormSubmission(form, {
     onSubmit,
+    onAfterSubmitSuccess: () => form.reset(),
     area: "prompts",
     fallbackError: initialPrompt
       ? "Couldn't save the prompt version. Try again."

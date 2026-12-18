@@ -28,6 +28,13 @@ type UseFormSubmissionOptions<
    * else becomes the form-level error.
    */
   onSubmit: (values: TTransformedValues) => Promise<unknown> | void;
+  /**
+   * Runs once a successful submit has finished and the form is still
+   * mounted. Reset the form here, not in `onSubmit`: react-hook-form marks
+   * the form submitted after `onSubmit` returns, which would undo the reset
+   * and validate every keystroke.
+   */
+  onAfterSubmitSuccess?: () => void;
   /** Sentry area for failures that did not come from a tRPC request. */
   area: string;
   /** Plain-language copy for failures that carry no readable message. */
@@ -58,6 +65,7 @@ export function useFormSubmission<
   form: UseFormReturn<TFieldValues, TContext, TTransformedValues>,
   {
     onSubmit,
+    onAfterSubmitSuccess,
     area,
     fallbackError,
     fieldPaths,
@@ -119,6 +127,7 @@ export function useFormSubmission<
     setFailure({ formError, summary });
   };
 
+  /** Resolves to whether the submit succeeded. */
   const submitValidValues = async (values: TTransformedValues) => {
     try {
       await onSubmit(values);
@@ -135,17 +144,23 @@ export function useFormSubmission<
           resolveToastOperation(error, undefined, "mutation.execute"),
         );
       }
-      return;
+      return false;
     }
-    if (isMountedRef.current && !hasFieldErrors()) showSuccess();
+    if (hasFieldErrors()) return false;
+    if (isMountedRef.current) showSuccess();
+    return true;
   };
 
   // Clears the last outcome before client validation, so a resubmit that
   // fails the resolver does not keep showing an earlier server error.
-  const handleSubmit = (event?: BaseSyntheticEvent) => {
+  const handleSubmit = async (event?: BaseSyntheticEvent) => {
     hideSuccess();
     setFailure(null);
-    return form.handleSubmit(submitValidValues)(event);
+    let hasSucceeded = false;
+    await form.handleSubmit(async (values) => {
+      hasSucceeded = await submitValidValues(values);
+    })(event);
+    if (hasSucceeded && isMountedRef.current) onAfterSubmitSuccess?.();
   };
 
   return {

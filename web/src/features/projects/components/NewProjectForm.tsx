@@ -49,8 +49,8 @@ export const NewProjectForm = ({
         orgId,
       });
       onSuccess(project.id);
-      form.reset();
     },
+    onAfterSubmitSuccess: () => form.reset(),
   });
 
   return (

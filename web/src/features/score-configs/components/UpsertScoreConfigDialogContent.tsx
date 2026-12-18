@@ -82,6 +82,8 @@ export function UpsertScoreConfigDialogContent({
     onSubmit: async (values) => {
       validateScoreConfigUpsertFormInput(values);
       await onSubmit(values);
+    },
+    onAfterSubmitSuccess: () => {
       form.reset();
       onFormSuccess();
     },

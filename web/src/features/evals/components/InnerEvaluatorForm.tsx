@@ -612,6 +612,8 @@ export const InnerEvaluatorForm = (props: {
     }
   }, [watchedTarget, form]);
 
+  const redirectsOnSuccess = props.mode !== "edit" && !props.preventRedirect;
+
   async function onSubmit(values: z.infer<typeof evalConfigFormSchema>) {
     capture(
       props.mode === "edit"
@@ -757,13 +759,8 @@ export const InnerEvaluatorForm = (props: {
     // as a failed save.
     try {
       props.onFormSuccess?.();
-
-      if (props.mode !== "edit" && !props.preventRedirect) {
+      if (redirectsOnSuccess) {
         router.push(`/project/${props.projectId}/evals/legacy`);
-        // Don't reset form when redirecting - it will unmount anyway
-      } else {
-        // Only reset form when NOT redirecting
-        form.reset();
       }
     } catch (error) {
       reportError(error, {
@@ -775,6 +772,8 @@ export const InnerEvaluatorForm = (props: {
 
   const submission = useFormSubmission(form, {
     onSubmit,
+    // A redirect unmounts the form, so only a form that stays needs a reset.
+    onAfterSubmitSuccess: redirectsOnSuccess ? undefined : () => form.reset(),
     area: "evals",
     fallbackError: "Couldn't save the evaluator. Try again.",
     fieldPaths: {

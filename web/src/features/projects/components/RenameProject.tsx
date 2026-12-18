@@ -46,8 +46,8 @@ export default function RenameProject() {
         projectId: project.id,
         newName: values.name,
       });
-      form.reset();
     },
+    onAfterSubmitSuccess: () => form.reset(),
   });
   const newName = form.watch("name");
 

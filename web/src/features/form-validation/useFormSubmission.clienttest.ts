@@ -14,6 +14,24 @@ vi.mock("@/src/features/notifications/showErrorToast", () => ({
 }));
 
 describe("useFormSubmission", () => {
+  it("keeps a reset made after a successful submit, so later typing does not validate", async () => {
+    const { result } = renderHook(() => {
+      const form = useForm({ defaultValues: { name: "" } });
+      const submission = useFormSubmission(form, {
+        area: "projects",
+        fallbackError: "Couldn't rename the project. Try again.",
+        onSubmit: async () => undefined,
+        onAfterSubmitSuccess: () => form.reset(),
+      });
+      return { submission, isSubmitted: form.formState.isSubmitted };
+    });
+
+    await act(() => result.current.submission.handleSubmit());
+
+    expect(result.current.isSubmitted).toBe(false);
+    expect(result.current.submission.successText).toBe("Saved");
+  });
+
   it("falls back to an error toast when the form unmounts before the request fails", async () => {
     let rejectSave: (error: unknown) => void = () => undefined;
     const save = new Promise<void>((_resolve, reject) => {

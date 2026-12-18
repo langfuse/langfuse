@@ -38,8 +38,9 @@ export function RenameProjectForm({ projectId }: { projectId: string }) {
     fieldPaths: { newName: "name" },
     onSubmit: async (values) => {
       await renameProject.mutateAsync({ projectId, newName: values.name });
-      form.reset(values);
     },
+    // Keeps the saved name as the new default; see "Success" for why it is not in onSubmit.
+    onAfterSubmitSuccess: () => form.reset(form.getValues()),
   });
 
   return (
@@ -55,7 +56,11 @@ export function RenameProjectForm({ projectId }: { projectId: string }) {
         },
       ]}
     >
-      <Form.InputField control={form.control} name="name" label="Project name" />
+      <Form.InputField
+        control={form.control}
+        name="name"
+        label="Project name"
+      />
       <Form.Error announce message={submission.formError} />
     </Form>
   );
@@ -77,6 +82,8 @@ Forms built from the legacy `ui/form` primitives work the same way: keep `FormFi
 ## Success
 
 `submission.successText` is set (default "Saved") for a moment after `onSubmit` resolves without leaving field errors. Pass it to the design-system `Button` (`successText`) or a `Form` submit action, which swap the label for a check icon and that text. Forms that close or navigate on success can ignore it. Do not add a success toast for a result the user can see.
+
+Reset the form in `onAfterSubmitSuccess`, not in `onSubmit`. react-hook-form marks the form as submitted after `onSubmit` returns, which undoes a reset made there and makes every later keystroke run validation.
 
 ## Rules
 
