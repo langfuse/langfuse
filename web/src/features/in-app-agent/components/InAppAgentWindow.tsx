@@ -497,7 +497,8 @@ export type InAppAgentWindowProps = {
   /** Lets the composer queue follow-ups while a turn runs. */
   messageQueue?: {
     messages: readonly InAppAgentQueuedMessage[];
-    onQueue: (input: string) => Promise<boolean>;
+    /** Null while the turn waits on a tool approval, which can't be queued behind. */
+    onQueue: ((input: string) => Promise<boolean>) | null;
     onRemove: (messageId: string) => void;
   };
   onSubmitFeedback: (params: {
@@ -625,7 +626,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   // While a turn runs, ⌘/Ctrl+Enter lines a message up behind it; plain Enter
   // stays blocked.
   const canQueue =
-    messageQueue !== undefined &&
+    messageQueue?.onQueue != null &&
     selectedConversationId !== undefined &&
     isAssistantTurnInProgress &&
     !isComposerDisabled &&
@@ -736,12 +737,12 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const queueInput = (content: string) => {
     const trimmedContent = content.trim();
 
-    if (!trimmedContent || !messageQueue) {
+    const onQueue = messageQueue?.onQueue;
+    if (!trimmedContent || !onQueue) {
       return;
     }
 
-    messageQueue
-      .onQueue(trimmedContent)
+    onQueue(trimmedContent)
       .then((queued) => {
         if (queued) {
           clearInput(trimmedContent);
@@ -1246,6 +1247,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   setInput(event.target.value);
                 }}
                 onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+                  if (commitsImeComposition(event.nativeEvent)) {
+                    return;
+                  }
                   if (
                     canQueue &&
                     event.key === "Enter" &&
@@ -1255,11 +1259,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     queueInput(input);
                     return;
                   }
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !commitsImeComposition(event.nativeEvent)
-                  ) {
+                  if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();
                   }

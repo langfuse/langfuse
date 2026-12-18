@@ -2,7 +2,7 @@ import { X } from "@langfuse/icons";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 
-/** A follow-up queued while Halo was answering. Browser-only until it is sent. */
+/** A follow-up queued while Halo was answering, not yet sent. */
 export type InAppAgentQueuedMessage = {
   id: string;
   content: string;
@@ -20,7 +20,7 @@ export function InAppAgentQueuedMessages({
   onRemove: (messageId: string) => void;
 }) {
   return (
-    <section aria-label="Queued messages" className="px-1 pb-2">
+    <section aria-label="Queued messages" className="ph-no-capture px-1 pb-2">
       <p className="text-muted-foreground pb-0.5 text-xs">
         {isPaused
           ? "Queued for after your next message"
