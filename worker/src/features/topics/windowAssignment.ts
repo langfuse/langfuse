@@ -12,10 +12,10 @@ import {
   type TopicAssignment,
 } from "@langfuse/shared/topics";
 import {
-  countTopicWindowSummaries,
   getTopicRule,
   getTopicRuleMapRow,
   getTopicRun,
+  getTopicSetupSummaryCounts,
   streamTopicWindowSummaries,
   summarizedTopicMatchesQuery,
   writeTopicAssignments,
@@ -76,7 +76,14 @@ export async function processTopicWindowAssignment(
       });
       let sampleBound = payload.sampleBound;
       if (sampleBound === undefined) {
-        const count = await countTopicWindowSummaries(await read(window));
+        // An estimate is enough to place the cut.
+        const [{ count }] = await getTopicSetupSummaryCounts(
+          projectId,
+          [facet],
+          embeddingConfig,
+          window,
+          (await read(window)).traces,
+        );
         // k = limit / count * 2^64; without a cut every unit is read.
         sampleBound =
           count > TOPICS_WINDOW_ASSIGNMENT_MAX_TRACES
