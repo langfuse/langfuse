@@ -191,10 +191,12 @@ function isAuthorizedToList(
   tool: RegisteredTool,
   context: ServerContext,
 ): boolean {
-  const { action } = tool.definition;
+  const { action, additionalActions = [] } = tool.definition;
   if (action === __dangerouslySkipAuthz) return true;
-  return listedProjectIds(context).some(
-    (projectId) => authorizeProject(context.auth, action, projectId).success,
+  return listedProjectIds(context).some((projectId) =>
+    [action, ...additionalActions].every(
+      (required) => authorizeProject(context.auth, required, projectId).success,
+    ),
   );
 }
 

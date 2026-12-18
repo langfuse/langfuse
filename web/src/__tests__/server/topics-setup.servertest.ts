@@ -22,10 +22,12 @@ vi.mock(
 );
 
 import {
+  createTopicFacet,
   deleteTopicRule,
   listTopicRules,
   saveTopicRule,
   saveTopicsSetup,
+  setTopicRuleEnabled,
   setTopicsAutomaticProcessing,
 } from "@langfuse/shared/topics/server";
 
@@ -106,6 +108,39 @@ const modelsFail = () => {
 beforeEach(() => {
   mocks.generateTopicText.mockReset();
   mocks.generateTopicEmbeddings.mockReset();
+});
+
+it("creates a paused map and accepts only one concurrent edit of its revision", async () => {
+  const { projectId } = await topicsProject({ enabled: true });
+  const facet = await createTopicFacet({
+    projectId,
+    name: "Intent",
+    description: "",
+    prompt: "Identify the request.",
+  });
+  const rule = await saveTopicRule({
+    projectId,
+    facetIds: [facet.id],
+    enabled: false,
+  });
+  expect(rule.enabled).toBe(false);
+  const edits = await Promise.allSettled(
+    ["First", "Second"].map((name) =>
+      saveTopicRule({ ...rule, name, ifRevision: rule.updatedAt }),
+    ),
+  );
+  expect(edits.filter((result) => result.status === "fulfilled")).toHaveLength(
+    1,
+  );
+  expect(
+    edits.find((result) => result.status === "rejected")?.reason,
+  ).toMatchObject({ httpCode: 409 });
+  expect(await listTopicRules(projectId)).toMatchObject([{ enabled: false }]);
+
+  // A facet attachment can still hold the rule as it was before a resume.
+  await setTopicRuleEnabled(projectId, rule.id, true);
+  const saved = await saveTopicRule({ ...rule, name: "Renamed" });
+  expect(saved.enabled).toBe(true);
 });
 
 describe("saveTopicsSetup", () => {

@@ -254,7 +254,7 @@ describe("Topics eval-backed configuration", () => {
       expect(rule.facetIds.sort()).toEqual([...facetIds].sort());
   });
 
-  it("marks manual refreshes without enabling processing and enforces busy, cooldown and provider blocks", async () => {
+  it("returns each accepted refresh run without enabling processing and enforces busy, cooldown and provider blocks", async () => {
     const projectId = refreshProjectId;
     const facets = (await ensureDefaultTopicFacets(projectId)).slice(0, 2);
     const { id } = await prisma.llmApiKeys.create({
@@ -291,7 +291,9 @@ describe("Topics eval-backed configuration", () => {
         where: { projectId, ruleId: rule.id, status: "pending" },
       });
       expect(pending).toHaveLength(2);
-      for (const { config } of pending) {
+      expect(receipt.runs).toHaveLength(pending.length);
+      for (const { id: runId, facetId, config } of pending) {
+        expect(receipt.runs).toContainEqual({ facetId, runId });
         expect(config).toMatchObject({ manualRefresh: true });
       }
       expect(receipt.availableAt).toBeTruthy();
@@ -300,7 +302,10 @@ describe("Topics eval-backed configuration", () => {
         where: { projectId, ruleId: rule.id },
         data: { status: "skipped" },
       });
-      await expect(start()).rejects.toMatchObject({ httpCode: 429 });
+      await expect(start()).rejects.toMatchObject({
+        httpCode: 429,
+        availableAt: expect.any(String),
+      });
       expect(
         await prisma.topicConfig.findUnique({ where: { projectId } }),
       ).toMatchObject({ enabled: false });
