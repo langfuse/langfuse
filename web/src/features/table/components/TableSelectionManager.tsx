@@ -205,7 +205,9 @@ export function TableSelectionManager<TData>({
     selectActionColumn: {
       id: "select",
       accessorKey: "select",
-      size: 32,
+      size: 36,
+      headerClassName: "first:pl-3",
+      cellClassName: "first:pl-3",
       isFixedPosition: true,
       isPinnedLeft: true,
       loadingCell: <div className="bg-skeleton h-4 w-4 shrink-0 rounded-sm" />,

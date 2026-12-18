@@ -9,7 +9,6 @@ use napi_derive::napi;
 use ndarray::Array2;
 
 #[napi(object)]
-#[derive(Debug)]
 pub struct TopicClusteringSettings {
     pub minimum_count: u32,
     pub min_cluster_size: u32,
@@ -17,7 +16,16 @@ pub struct TopicClusteringSettings {
     pub min_samples: u32,
     /// Lay out the 2D map on a second thread. Off where the process shares its CPU with ingestion.
     pub parallel_layouts: Option<bool>,
+    /// The previous map's 2D position per row, interleaved x, y; NaN for rows new to this fit.
+    /// The 2D layout continues from it instead of starting fresh, so the map stays recognisable.
+    pub previous_layout: Option<Float32Array>,
 }
+
+/// Below this many rows with a previous position, the 2D layout starts fresh.
+const MIN_PREVIOUS_LAYOUT_ROWS: usize = 10;
+/// How strongly carried-over rows are pulled back toward their previous position. Chosen on replays of
+/// daily refits: steadier than umap-learn's AlignedUMAP without its growing spread, topic purity unchanged.
+const PREVIOUS_LAYOUT_ANCHOR: f64 = 0.05;
 
 /// Below this many distinct rows the layout runs on every row instead of distinct rows only.
 const MIN_DISTINCT_LAYOUT_ROWS: usize = 20;
@@ -123,10 +131,29 @@ fn fit_topics(
         .neighbor_graph(&vectors, dimensions)
         .map_err(|error| failure(error.to_string()))?;
     report_step("neighbor_graph", started);
+    let previous = previous_distinct_layout(settings, count, &twin, layout_count)?;
     let map_layout = || -> std::result::Result<Vec<f32>, String> {
         let started = Instant::now();
-        let layout =
-            reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph).map_err(|error| error.reason);
+        let layout = match &previous {
+            Some(previous) => reducer(2, neighbors, 0.1)
+                .fit_transform_with_graph_from(
+                    &vectors,
+                    dimensions,
+                    &graph,
+                    previous,
+                    PREVIOUS_LAYOUT_ANCHOR,
+                )
+                .map_err(|error| error.to_string())
+                .and_then(|layout| {
+                    if layout.iter().all(|value| value.is_finite()) {
+                        Ok(layout)
+                    } else {
+                        Err("Topic reduction returned invalid coordinates".to_owned())
+                    }
+                }),
+            None => reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)
+                .map_err(|error| error.reason),
+        };
         report_step("layout_2d", started);
         layout
     };
@@ -191,6 +218,32 @@ fn fit_topics(
         labels,
         coordinates,
     })
+}
+
+/// The previous 2D position per distinct row (the first placed input row of each), or None to start fresh.
+fn previous_distinct_layout(
+    settings: &TopicClusteringSettings,
+    count: usize,
+    twin: &[usize],
+    layout_count: usize,
+) -> Result<Option<Vec<f32>>> {
+    let Some(previous) = &settings.previous_layout else {
+        return Ok(None);
+    };
+    if previous.len() != count * 2 {
+        return Err(invalid("Expected one previous x, y pair per row"));
+    }
+    let mut distinct = vec![f32::NAN; layout_count * 2];
+    let mut placed = 0;
+    for (row, &target) in twin.iter().enumerate() {
+        let (x, y) = (previous[row * 2], previous[row * 2 + 1]);
+        if x.is_finite() && y.is_finite() && !distinct[target * 2].is_finite() {
+            distinct[target * 2] = x;
+            distinct[target * 2 + 1] = y;
+            placed += 1;
+        }
+    }
+    Ok((placed >= MIN_PREVIOUS_LAYOUT_ROWS).then_some(distinct))
 }
 
 fn reducer(output_dimensions: usize, neighbors: usize, min_dist: f32) -> Holomap {
@@ -309,6 +362,7 @@ mod tests {
             min_cluster_size: 5,
             min_samples: 2,
             parallel_layouts: None,
+            previous_layout: None,
         }
     }
 

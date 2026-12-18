@@ -49,6 +49,7 @@ describe("Topics MCP tools", () => {
       expect(IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[definition.name]).toEqual({
         approval: "none",
         scope: "topics:read",
+        loading: "deferred",
       });
       expect([...withTopics.autoApproved]).toContain(definition.name);
       expect([...withoutTopics.available]).not.toContain(definition.name);

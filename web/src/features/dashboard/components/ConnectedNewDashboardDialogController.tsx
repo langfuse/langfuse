@@ -16,22 +16,30 @@ export function ConnectedNewDashboardDialogController({
 }) {
   const capture = usePostHogClientCapture();
   const halo = useDashboardHaloComposer();
-  const { isPending, hasCreated, createBlank, createFromTemplate } =
-    useNewDashboardActions(projectId);
+  const {
+    isPending,
+    hasCreated,
+    error,
+    clearError,
+    createBlank,
+    createFromTemplate,
+  } = useNewDashboardActions(projectId);
 
   return (
     <DialogController
       onBeforeClose={() => !isPending}
+      onDismiss={clearError}
       renderDialog={({ closeDialog }) => (
         <NewDashboardDialog
           pending={halo.status === "pending"}
           halo={
-            halo.status === "ready"
-              ? { openAssistant: halo.openAssistant, submit: halo.submit }
+            halo.status === "ready" || halo.status === "aiFeaturesOff"
+              ? halo
               : undefined
           }
           templates={dashboardTemplates}
           disabled={isPending || hasCreated}
+          error={error}
           onHaloSubmitted={() => {
             capture("dashboard:new_dashboard_started", { source: "halo" });
             closeDialog();
@@ -40,7 +48,10 @@ export function ConnectedNewDashboardDialogController({
             createFromTemplate(dashboardId, closeDialog)
           }
           onCreateBlank={() => createBlank(closeDialog)}
-          onCancel={closeDialog}
+          onCancel={() => {
+            clearError();
+            closeDialog();
+          }}
         />
       )}
     >

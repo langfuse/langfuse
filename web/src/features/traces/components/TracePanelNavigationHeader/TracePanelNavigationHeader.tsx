@@ -131,6 +131,7 @@ function TracePanelNavigationHeaderExpanded({
     isGraphViewAvailable,
     graphAvailability,
     isLoading: isGraphLoading,
+    isError: isGraphError = false,
   } = useTraceGraphData();
   const [viewMode, setViewMode] = useQueryParam("view", StringParam);
   const capture = usePostHogClientCapture();
@@ -185,11 +186,12 @@ function TracePanelNavigationHeaderExpanded({
     analyticsDimensions,
   ]);
 
-  // Hold the Graph segment while its query loads, else it vanishes and returns
-  // on every trace switch. Stale ?view=graph then falls back to tree.
-  const graphResolved = isGraphViewAvailable || isGraphLoading;
+  // Hold the Graph segment while its query loads or renders an inline error,
+  // else it vanishes and returns on every trace switch. Stale ?view=graph then
+  // falls back to tree.
+  const graphResolved = isGraphViewAvailable || isGraphLoading || isGraphError;
   const graphDisabledReason =
-    graphAvailability.available || isGraphLoading
+    graphAvailability.available || isGraphLoading || isGraphError
       ? undefined
       : GRAPH_UNAVAILABLE_COPY[graphAvailability.reason];
   const activeView: TraceViewMode =
@@ -228,7 +230,7 @@ function TracePanelNavigationHeaderExpanded({
     <div
       key="search"
       className={cn(
-        "@max-[299px]/navheader:bg-background @max-[299px]/navheader:focus-within:border-foreground/40 @max-[299px]/navheader:focus-within:ring-foreground/10 relative col-start-2 row-start-1 min-w-0 @max-[299px]/navheader:col-span-3 @max-[299px]/navheader:col-start-1 @max-[299px]/navheader:row-start-2 @max-[299px]/navheader:ml-1 @max-[299px]/navheader:rounded-md @max-[299px]/navheader:border @max-[299px]/navheader:shadow-xs @max-[299px]/navheader:focus-within:ring-3 @max-[299px]/navheader:[&>div]:p-0",
+        "@max-[299px]/navheader:bg-background @max-[299px]/navheader:focus-within:border-foreground/40 @max-[299px]/navheader:focus-within:ring-foreground/10 relative col-start-2 row-start-1 min-w-0 @max-[299px]/navheader:col-span-3 @max-[299px]/navheader:col-start-1 @max-[299px]/navheader:row-start-2 @max-[299px]/navheader:ml-1 @max-[299px]/navheader:rounded-md @max-[299px]/navheader:border @max-[299px]/navheader:border-1x @max-[299px]/navheader:shadow-xs @max-[299px]/navheader:focus-within:ring-3 @max-[299px]/navheader:[&>div]:p-0",
         isDetailPanelCollapsed && "pl-1",
       )}
     >

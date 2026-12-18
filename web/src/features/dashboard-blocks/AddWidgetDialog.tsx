@@ -4,6 +4,7 @@ import { type ComponentProps, useId, useState } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { InAppAgentAiFeaturesOffComposer } from "@/src/features/in-app-agent/components/InAppAgentAiFeaturesOffComposer";
 import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components/InAppAgentWidgetComposer";
 import { ListCard } from "./ListCard";
 import { WidgetTypeIllustration } from "./WidgetTypeIllustration";
@@ -101,8 +102,16 @@ function OptionList({
 }
 
 type AddWidgetContentProps = {
-  /** Shows the Halo prompt field; left out when the assistant is unavailable. */
-  halo?: Omit<ComponentProps<typeof InAppAgentWidgetComposer>, "onSubmitted">;
+  /** Shows the Halo prompt field, disabled with AI features off; left out when the assistant is unavailable. */
+  halo?:
+    | ({ status: "ready" } & Omit<
+        ComponentProps<typeof InAppAgentWidgetComposer>,
+        "onSubmitted"
+      >)
+    | ({ status: "aiFeaturesOff" } & Pick<
+        ComponentProps<typeof InAppAgentAiFeaturesOffComposer>,
+        "organizationId"
+      >);
   chartTypes: AddWidgetOption[];
   /** Undefined while the lists are loading. */
   templates: AddWidgetOption[] | undefined;
@@ -195,8 +204,20 @@ function AddWidgetContent({
   return (
     <Dialog.Body separators="both">
       <div className="flex flex-col gap-6">
-        {halo && (
-          <InAppAgentWidgetComposer {...halo} onSubmitted={onHaloSubmitted} />
+        {halo?.status === "ready" && (
+          <InAppAgentWidgetComposer
+            openAssistant={halo.openAssistant}
+            submit={halo.submit}
+            onSubmitted={onHaloSubmitted}
+          />
+        )}
+        {halo?.status === "aiFeaturesOff" && (
+          <InAppAgentAiFeaturesOffComposer
+            label="Describe the widget you want"
+            submitLabel="Add with Langfuse Halo"
+            organizationId={halo.organizationId}
+            entryPoint="dashboard_widget"
+          />
         )}
         <section>
           <h3 className="text-muted-foreground mb-2 text-xs font-bold">

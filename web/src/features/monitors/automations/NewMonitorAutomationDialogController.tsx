@@ -89,7 +89,7 @@ function ConnectedNewMonitorAutomationDialogController({
           onCreated={(automation) => {
             closeDialog();
             onCreated?.(automation.automationId);
-            announceCreated(automation, openSecretDialog);
+            announceCreated(automation, openSecretDialog, Boolean(onCreated));
           }}
         />
       )}
@@ -101,10 +101,15 @@ function ConnectedNewMonitorAutomationDialogController({
   );
 }
 
-/** announceCreated shows a webhook's once-only secret, or a success toast for every other action. */
+/**
+ * announceCreated shows a webhook's once-only secret after creation. When the
+ * caller does not render the created automation on screen (e.g. onboarding),
+ * it keeps a short success toast so non-webhook channels still confirm creation.
+ */
 function announceCreated(
   automation: CreatedMonitorAutomation,
   showSecret: (secret: CreatedWebhookSecret) => void,
+  hasVisibleOutcome: boolean,
 ) {
   if (automation.webhookSecret) {
     showSecret({
@@ -113,10 +118,11 @@ function announceCreated(
     });
     return;
   }
+  if (hasVisibleOutcome) return;
   showSuccessToast({
     operation: "automation.create",
-    title: "Automation Created",
-    description: `Successfully created automation "${automation.name}".`,
+    title: "Automation created",
+    description: `"${automation.name}" is ready for your alerts.`,
   });
 }
 
