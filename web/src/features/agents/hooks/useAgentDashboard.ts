@@ -13,7 +13,12 @@ import {
   type AgentRecipe,
   agentQuery,
 } from "../lib/agentQueries";
-import { changeText, changeTone, previousRange } from "../lib/periodChange";
+import {
+  changeText,
+  changeTone,
+  pointsChange,
+  previousRange,
+} from "../lib/periodChange";
 import { type AgentStatTab } from "../components/AgentStatTabs";
 import { useAgentRunSummary } from "./useAgentRunSummary";
 
@@ -131,17 +136,20 @@ function totalsBefore(
   };
 }
 
-/** Each stat tab's percent change against the period before; null when it cannot be told. */
+/**
+ * Each stat tab's change against the period before: a percent, and points for
+ * the error rate. Null when it cannot be told.
+ */
 function periodChanges(now: PeriodTotals, before: PeriodTotals) {
-  const change = (key: keyof PeriodTotals, better: "more" | "less") => {
-    const text = changeText(now[key], before[key], "percent");
-    return text === null ? null : { text, tone: changeTone(text, better) };
-  };
+  const toned = (text: string | null, better: "more" | "less") =>
+    text === null ? null : { text, tone: changeTone(text, better) };
+  const relative = (key: keyof PeriodTotals, better: "more" | "less") =>
+    toned(changeText(now[key], before[key], "percent"), better);
   return {
-    runs: change("runs", "more"),
-    latency: change("p95", "less"),
-    cost: change("spend", "less"),
-    errorRate: change("errorRate", "less"),
+    runs: relative("runs", "more"),
+    latency: relative("p95", "less"),
+    cost: relative("spend", "less"),
+    errorRate: toned(pointsChange(now.errorRate, before.errorRate), "less"),
   };
 }
 

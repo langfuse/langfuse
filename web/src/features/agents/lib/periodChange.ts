@@ -9,6 +9,11 @@ export function previousRange(range: AbsoluteTimeRange): AbsoluteTimeRange {
   };
 }
 
+const signed = (change: number, suffix: string) =>
+  change === 0
+    ? "0" + suffix
+    : (change > 0 ? "+" : "−") + Math.abs(change) + suffix;
+
 /**
  * Signed change of a value against the previous period: a whole percent or the
  * plain difference. Null when either value is unknown or the previous one is 0.
@@ -25,9 +30,22 @@ export function changeText(
       ? Math.round(((current - previous) / previous) * 100)
       : current - previous;
   if (!Number.isFinite(change)) return null;
-  const suffix = unit === "percent" ? "%" : "";
-  if (change === 0) return "0" + suffix;
-  return (change > 0 ? "+" : "−") + Math.abs(change) + suffix;
+  return signed(change, unit === "percent" ? "%" : "");
+}
+
+/**
+ * Signed change of a rate against the previous period in percentage points, to
+ * one decimal. Unlike a percent, it also reads when the previous rate is 0.
+ * Null when either rate is unknown.
+ */
+export function pointsChange(
+  current: number | null | undefined,
+  previous: number | null | undefined,
+): string | null {
+  if (typeof current !== "number" || typeof previous !== "number") return null;
+  const points = Math.round((current - previous) * 1000) / 10;
+  if (!Number.isFinite(points)) return null;
+  return signed(points, " pts");
 }
 
 /**
