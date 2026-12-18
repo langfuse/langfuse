@@ -144,7 +144,7 @@ const componentPrivacyRoots = [
 
 // Explicit allowlist of files permitted to import or call `showSuccessToast`.
 // New code must render success inline (visible state update or micro-confirmation
-// like `CopyIconButton`); see `web/docs/error-feedback.md`. Only off-screen or
+// like `CopyIconButton`); see `error-feedback.md`. Only off-screen or
 // destructive-exit results belong here, and legacy entries should be removed as
 // their surfaces move to inline feedback.
 const SHOW_SUCCESS_TOAST_ALLOWLIST = [
@@ -1184,7 +1184,7 @@ export default defineConfig({
     },
     {
       // Flags new imports or calls to `showSuccessToast` (and `showToast({ type: "SUCCESS" })`)
-      // outside `SHOW_SUCCESS_TOAST_ALLOWLIST`. See `web/docs/error-feedback.md`.
+      // outside `SHOW_SUCCESS_TOAST_ALLOWLIST`. See `error-feedback.md`.
       files: ["src/**/*.{ts,tsx}"],
       excludeFiles: [
         "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",

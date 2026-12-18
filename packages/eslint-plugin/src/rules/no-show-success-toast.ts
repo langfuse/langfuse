@@ -6,8 +6,10 @@ import { createRule } from "../util.js";
 
 const SHOW_SUCCESS_TOAST_NAME = "showSuccessToast";
 const SHOW_TOAST_NAME = "showToast";
-const MODULE_SUFFIX = "/features/notifications/showSuccessToast";
-const MODULE_EXACT = "features/notifications/showSuccessToast";
+const SUCCESS_MODULE_SUFFIX = "/features/notifications/showSuccessToast";
+const SUCCESS_MODULE_EXACT = "features/notifications/showSuccessToast";
+const SHOW_TOAST_MODULE_SUFFIX = "/features/notifications/showToast";
+const SHOW_TOAST_MODULE_EXACT = "features/notifications/showToast";
 
 type Options = {
   allow?: string[];
@@ -48,6 +50,8 @@ const rule = createRule<[Options], MessageId>({
       return {};
     }
 
+    const showToastLocalNames = new Set<string>([SHOW_TOAST_NAME]);
+
     const report = (node: TSESTree.Node, messageId: MessageId = "disallowed") =>
       context.report({ node, messageId });
 
@@ -83,21 +87,51 @@ const rule = createRule<[Options], MessageId>({
       }
     };
 
+    const trackShowToastBindings = (node: TSESTree.ImportDeclaration) => {
+      const source = String(node.source.value);
+      if (
+        !matchesNotificationModule(
+          source,
+          context.filename,
+          SHOW_TOAST_MODULE_EXACT,
+          SHOW_TOAST_MODULE_SUFFIX,
+        )
+      ) {
+        return;
+      }
+
+      for (const specifier of node.specifiers) {
+        if (
+          specifier.type === "ImportSpecifier" &&
+          specifier.importKind !== "type" &&
+          identifierOrLiteralName(specifier.imported) === SHOW_TOAST_NAME
+        ) {
+          showToastLocalNames.add(specifier.local.name);
+        }
+      }
+    };
+
     return {
       ImportDeclaration(node) {
         if (node.importKind === "type") return;
-        const isTargetModule = isShowSuccessToastModule(
-          String(node.source.value),
+        const source = String(node.source.value);
+        const isTargetModule = matchesNotificationModule(
+          source,
           context.filename,
+          SUCCESS_MODULE_EXACT,
+          SUCCESS_MODULE_SUFFIX,
         );
         checkImportOrExportSpecifiers(node, isTargetModule);
+        trackShowToastBindings(node);
       },
 
       ExportNamedDeclaration(node) {
         if (!node.source || node.exportKind === "type") return;
-        const isTargetModule = isShowSuccessToastModule(
+        const isTargetModule = matchesNotificationModule(
           String(node.source.value),
           context.filename,
+          SUCCESS_MODULE_EXACT,
+          SUCCESS_MODULE_SUFFIX,
         );
         checkImportOrExportSpecifiers(node, isTargetModule);
       },
@@ -105,7 +139,12 @@ const rule = createRule<[Options], MessageId>({
       ExportAllDeclaration(node) {
         if (node.exportKind === "type") return;
         if (
-          isShowSuccessToastModule(String(node.source.value), context.filename)
+          matchesNotificationModule(
+            String(node.source.value),
+            context.filename,
+            SUCCESS_MODULE_EXACT,
+            SUCCESS_MODULE_SUFFIX,
+          )
         ) {
           report(node);
         }
@@ -115,7 +154,12 @@ const rule = createRule<[Options], MessageId>({
         const source = staticSource(node.source);
         if (
           source !== undefined &&
-          isShowSuccessToastModule(source, context.filename)
+          matchesNotificationModule(
+            source,
+            context.filename,
+            SUCCESS_MODULE_EXACT,
+            SUCCESS_MODULE_SUFFIX,
+          )
         ) {
           report(node);
         }
@@ -130,7 +174,12 @@ const rule = createRule<[Options], MessageId>({
           return;
         }
         if (
-          isShowSuccessToastModule(reference.expression.value, context.filename)
+          matchesNotificationModule(
+            reference.expression.value,
+            context.filename,
+            SUCCESS_MODULE_EXACT,
+            SUCCESS_MODULE_SUFFIX,
+          )
         ) {
           report(node);
         }
@@ -144,7 +193,12 @@ const rule = createRule<[Options], MessageId>({
           const source = staticSource(node.arguments[0]);
           if (
             source !== undefined &&
-            isShowSuccessToastModule(source, context.filename)
+            matchesNotificationModule(
+              source,
+              context.filename,
+              SUCCESS_MODULE_EXACT,
+              SUCCESS_MODULE_SUFFIX,
+            )
           ) {
             report(node);
           }
@@ -158,7 +212,8 @@ const rule = createRule<[Options], MessageId>({
         }
 
         if (
-          calleeName === SHOW_TOAST_NAME &&
+          calleeName !== undefined &&
+          showToastLocalNames.has(calleeName) &&
           hasSuccessToastType(node.arguments[0])
         ) {
           report(node, "disallowedSuccessType");
@@ -189,12 +244,14 @@ function isAllowedFile(allow: string[], filename: string): boolean {
   });
 }
 
-function isShowSuccessToastModule(source: string, filename: string): boolean {
+function matchesNotificationModule(
+  source: string,
+  filename: string,
+  exact: string,
+  suffix: string,
+): boolean {
   const normalizedSource = stripExtension(normalizeSlashes(source));
-  if (
-    normalizedSource === MODULE_EXACT ||
-    normalizedSource.endsWith(MODULE_SUFFIX)
-  ) {
+  if (normalizedSource === exact || normalizedSource.endsWith(suffix)) {
     return true;
   }
 
@@ -203,7 +260,7 @@ function isShowSuccessToastModule(source: string, filename: string): boolean {
       path.posix.dirname(normalizeSlashes(filename)),
       normalizedSource,
     );
-    return resolved.endsWith(MODULE_SUFFIX);
+    return resolved.endsWith(suffix);
   }
 
   return false;

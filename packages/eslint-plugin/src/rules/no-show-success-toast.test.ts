@@ -27,7 +27,8 @@ ruleTester.run("no-show-success-toast", rule, {
   valid: [
     // Unrelated toast helpers and non-SUCCESS showToast calls
     `import { showErrorToast } from "@/src/features/notifications/showErrorToast";`,
-    `import { showToast } from "@/src/features/notifications/showToast";`,
+    `import { showToast, showCustomToast } from "@/src/features/notifications/showToast";`,
+    `import { type showToast as ShowToastFn, showToast as notifyError } from "@/src/features/notifications/showToast"; notifyError({ type: "ERROR", title: "Failed", analytics });`,
     `showErrorToast("Failed", "Try again", analytics);`,
     `showToast({ type: "ERROR", title: "Failed", analytics });`,
     `showToast({ type: "INFO", title: "Notice", analytics });`,
@@ -221,6 +222,18 @@ ruleTester.run("no-show-success-toast", rule, {
       filename: disallowedFile,
       options,
       code: `helpers.showToast({ "type": "SUCCESS", title: "Saved", analytics: { operation: "widget.create" } });`,
+      errors: [{ messageId: "disallowedSuccessType" }],
+    },
+    {
+      filename: disallowedFile,
+      options,
+      code: `import { showToast as notify } from "@/src/features/notifications/showToast"; notify({ type: "SUCCESS", title: "Saved", analytics: { operation: "widget.create" } });`,
+      errors: [{ messageId: "disallowedSuccessType" }],
+    },
+    {
+      filename: "/repo/web/src/features/notifications/helper.ts",
+      options,
+      code: `import { showToast as notify } from "./showToast"; notify({ type: "SUCCESS", title: "Saved", analytics: { operation: "widget.create" } });`,
       errors: [{ messageId: "disallowedSuccessType" }],
     },
     // Partial filename suffix does not match an allowlisted entry
