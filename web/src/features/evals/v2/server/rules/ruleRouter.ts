@@ -8,7 +8,11 @@ import {
   saveTracingReadinessSettings as persistTracingReadinessSettings,
   type TracingReadinessSettings,
 } from "@langfuse/shared/src/server";
-import { EvalTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  validateEvaluatorFiltersForTarget,
+} from "@langfuse/shared";
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
@@ -214,6 +218,16 @@ export const ruleRouter = createTRPCRouter({
         });
       }
       throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      const { isValid, issues } = validateEvaluatorFiltersForTarget({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        filter: input.filter,
+      });
+      if (!isValid) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: issues.map(({ message }) => message).join(" "),
+        });
+      }
       const sessions = await getSessionIdsFromEvents({
         projectId: ctx.session.projectId,
         filter: input.filter,

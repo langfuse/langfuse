@@ -727,6 +727,30 @@ describe("evaluation rule v2 tRPC", () => {
       await expect(list(now - 30 * DAY_MS)).resolves.toEqual([]);
     });
 
+    it("rejects a filter session rules do not support", async () => {
+      const now = Date.now();
+
+      await expect(
+        sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+          projectId,
+          filter: [
+            {
+              column: "name",
+              type: "stringOptions",
+              operator: "none of",
+              value: ["plan"],
+            },
+          ],
+          fromTimestamp: new Date(now - HOUR_MS),
+          toTimestamp: new Date(now),
+          limit: 1,
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: 'Filter operator "none of" is not supported on session rules.',
+      });
+    });
+
     it.each(["traces:read", "sessions:read"] as const)(
       "rejects a caller without %s",
       async (scope) => {
