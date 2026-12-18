@@ -1,4 +1,5 @@
 import { inflateSync } from "node:zlib";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
   type MultiQueryConfig,
@@ -436,6 +437,27 @@ describe("buildReportPdfExport", () => {
     expect(rendered!.width).toBe(720);
     expect(rendered!.pixelWidth).toBe(1440);
     expect(rendered!.pixelHeight).toBe(Math.round(rendered!.height * 2));
+
+    // Verify chart title text actually rasterized (non-blank header band) so
+    // missing fontconfig/TTF assets cannot silently pass as blank PNGs.
+    const { data: pixels, info } = await sharp(rendered!.png)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let darkTitlePixels = 0;
+    const headerBottom = Math.min(info.height, 120);
+    for (let y = 20; y < headerBottom; y += 1) {
+      for (let x = 20; x < info.width - 20; x += 1) {
+        const idx = (y * info.width + x) * info.channels;
+        if (
+          pixels[idx]! < 100 &&
+          pixels[idx + 1]! < 100 &&
+          pixels[idx + 2]! < 100
+        ) {
+          darkTitlePixels += 1;
+        }
+      }
+    }
+    expect(darkTitlePixels).toBeGreaterThan(200);
 
     const chartBlock = snapshot.documents[0].blocks.find(
       (block): block is Extract<ReportBlock, { schema: "chart@1" }> =>
