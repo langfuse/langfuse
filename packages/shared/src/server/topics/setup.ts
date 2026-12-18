@@ -3,6 +3,7 @@ import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
 import {
+  assertTopicMapFacetSelection,
   topicsAutomaticProcessingSchema,
   topicsSetupSchema,
   type TopicRule,
@@ -74,6 +75,7 @@ export async function saveTopicsSetup(
     return [id];
   });
   facetIds.push(...(setup.customFacetIds ?? []));
+  if (writesRule) assertTopicMapFacetSelection(facetIds, existing?.facetIds);
   // The test calls hit the network, so they run before the transaction.
   const models = await prepareTopicsModelSettings(projectId, {
     summary: setup.summary,

@@ -154,6 +154,27 @@ describe("saveTopicRule", () => {
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
   });
+
+  it("limits new maps to eight distinct facets but lets larger maps keep or remove facets", async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `facet-${i}`);
+    const existing = {
+      ...savedRow,
+      assignments: ids.map((evaluatorId) => ({ evaluatorId })),
+    };
+    mocks.findRules.mockResolvedValue([existing]);
+    mocks.update.mockResolvedValue(existing);
+    mocks.facetCount.mockImplementation(({ where }) => where.id.in.length);
+    const save = (facetIds: string[], id?: string) =>
+      saveTopicRule({ projectId, id, facetIds, name: "Renamed" });
+
+    await save([...ids.slice(0, 8), ids[0]]);
+    await expect(save(ids.slice(0, 9))).rejects.toThrow("at most 8 facets");
+    await save(ids, savedRow.id);
+    await save(ids.slice(0, 9), savedRow.id);
+    await expect(
+      save([...ids.slice(0, 8), "new"], savedRow.id),
+    ).rejects.toThrow("at most 8 facets");
+  });
 });
 
 describe("deleteTopicRule", () => {

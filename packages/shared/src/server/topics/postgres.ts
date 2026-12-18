@@ -6,6 +6,7 @@ import {
   DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
   DEFAULT_TOPIC_RULE_NAME,
   latestReleasedBuiltInTopicFacetVersion,
+  assertTopicMapFacetSelection,
   TOPICS_MAX_RULES,
   topicFacetLabelValues,
   topicFacetOutputDefinitionSchema,
@@ -617,6 +618,30 @@ export async function saveTopicRule(input: TopicRuleInput): Promise<TopicRule> {
   return rule;
 }
 
+/** A full or concurrently edited map must not leave the others partly updated. */
+export async function attachTopicFacetToRules(
+  projectId: string,
+  facetId: string,
+  rules: TopicRule[],
+) {
+  const changes = await prisma.$transaction(async (tx) => {
+    const updates = [];
+    for (const before of rules) {
+      if (before.facetIds.includes(facetId)) continue;
+      const after = await writeTopicRule(tx, {
+        projectId,
+        id: before.id,
+        ifRevision: before.updatedAt,
+        facetIds: [...before.facetIds, facetId],
+      });
+      updates.push({ before, after });
+    }
+    return updates;
+  });
+  if (changes.length > 0) await invalidateProjectEvalConfigCaches(projectId);
+  return changes;
+}
+
 /** Writes the project's rule inside the caller's transaction, under its lock. */
 export async function writeTopicRule(
   tx: Prisma.TransactionClient,
@@ -624,15 +649,6 @@ export async function writeTopicRule(
 ): Promise<TopicRule> {
   const facetIds = [...new Set(input.facetIds)];
   await lockProjectTopicRule(tx, input.projectId);
-  const facetCount = await tx.evaluator.count({
-    where: {
-      projectId: input.projectId,
-      type: "FACET",
-      id: { in: facetIds },
-    },
-  });
-  if (facetIds.length === 0 || facetCount !== facetIds.length)
-    throw new InvalidRequestError("Select facets from this project.");
   const rules = await tx.evaluationRule.findMany({
     where: topicRuleWhere(input.projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -642,6 +658,7 @@ export async function writeTopicRule(
       sampling: true,
       filter: true,
       updatedAt: true,
+      assignments: { select: { evaluatorId: true } },
     },
   });
   const existing = input.id
@@ -660,6 +677,19 @@ export async function writeTopicRule(
     throw new InvalidRequestError(
       `A project can have at most ${TOPICS_MAX_RULES} Topics rules.`,
     );
+  assertTopicMapFacetSelection(
+    facetIds,
+    existing?.assignments.map((a) => a.evaluatorId),
+  );
+  const facetCount = await tx.evaluator.count({
+    where: {
+      projectId: input.projectId,
+      type: "FACET",
+      id: { in: facetIds },
+    },
+  });
+  if (facetCount !== facetIds.length)
+    throw new InvalidRequestError("Select facets from this project.");
   const ruleId = existing?.id;
   const name = input.name?.trim() || existing?.name || DEFAULT_TOPIC_RULE_NAME;
   // A write without sampling or a filter keeps the rule's stored rate and filter.

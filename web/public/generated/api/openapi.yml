@@ -19286,7 +19286,7 @@ components:
           type: array
           items:
             type: string
-          description: 1–50 distinct saved facet ids.
+          description: 1–8 distinct saved facet ids.
       required:
         - requestId
         - name
@@ -19311,7 +19311,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/unstableTopicFacetVersion'
-          description: Saved versions of 1–50 distinct facets to pin.
+          description: Saved versions of 1–8 distinct facets to pin.
         summarize:
           $ref: '#/components/schemas/unstableTopicSnapshotSummarize'
           nullable: true
@@ -19371,7 +19371,10 @@ components:
           items:
             type: string
           nullable: true
-          description: Complete replacement list of 1–50 distinct saved facet ids.
+          description: >-
+            Complete replacement list of 1–8 distinct saved facet ids. Larger
+            existing selections may keep or remove facets, but cannot add facets
+            while over the limit.
       required:
         - ifRevision
     unstableRefreshTopicMapRequest:
