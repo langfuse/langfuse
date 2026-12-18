@@ -5,6 +5,7 @@ import { useTopicsCapture } from "./useTopicsCapture";
 const TOPICS_RESULTS_VIEWS = [
   { value: "scatter", label: "Scatter" },
   { value: "treemap", label: "Treemap" },
+  { value: "sankey", label: "Sankey" },
 ] as const;
 
 export type TopicsResultsView = (typeof TOPICS_RESULTS_VIEWS)[number]["value"];

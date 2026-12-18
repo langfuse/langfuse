@@ -111,7 +111,7 @@ type FacetMap = {
   outcome?: string | null;
 };
 
-async function resolveFacetMaps(
+export async function resolveFacetMaps(
   projectId: string,
   scope: TopicMapScope,
   facets: TopicFacet[],
@@ -170,7 +170,7 @@ async function resolveFacetMaps(
 }
 
 /** Topic and status counts per facet map, aggregated in ClickHouse. */
-async function facetMapCounts(projectId: string, maps: FacetMap[]) {
+export async function facetMapCounts(projectId: string, maps: FacetMap[]) {
   // Facets whose maps share a cohort window share one count query.
   const groups = new Map<string, FacetMap[]>();
   for (const map of maps) {
