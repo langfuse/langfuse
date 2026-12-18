@@ -44,7 +44,7 @@ export function PathChoice({ onPick }: PathChoiceProps) {
       </div>
       <PathCard
         title="Trace your coding agent"
-        line="See every prompt, tool call and token of your Claude Code, Codex, Cursor, OpenCode or Pi sessions."
+        line="See every prompt, tool call and token of your Claude Code, Codex, Cursor, Langdock Code, OpenCode or Pi sessions."
         logos={AGENT_LOGOS}
         count={`${CODING_AGENT_ORDER.length} coding agents`}
         detail="from Claude Code to Pi"

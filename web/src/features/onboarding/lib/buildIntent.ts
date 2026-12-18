@@ -24,7 +24,7 @@ const USE_CASE_OPTIONS = [
   {
     id: "coding_agents",
     label: "Trace my coding agents",
-    hint: "Claude Code, Cursor, Codex",
+    hint: "Claude Code, Cursor, Codex, Langdock Code",
   },
 ] as const;
 

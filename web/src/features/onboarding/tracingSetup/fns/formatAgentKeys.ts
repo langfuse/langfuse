@@ -1,10 +1,10 @@
-import type { CodeBlock, CodingAgent, KeyValues } from "../types";
+import type { CodeBlock, PluginAgent, KeyValues } from "../types";
 
 const json = (value: Record<string, unknown>) => JSON.stringify(value, null, 2);
 
 /** formatAgentKeys puts the keys in the form the coding agent's plugin reads: its install command, setup command or settings file. */
 export function formatAgentKeys(
-  agent: CodingAgent,
+  agent: PluginAgent,
   keys: KeyValues,
 ): CodeBlock {
   switch (agent) {

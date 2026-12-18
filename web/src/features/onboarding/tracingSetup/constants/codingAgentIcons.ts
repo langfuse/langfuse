@@ -13,6 +13,7 @@ export const CODING_AGENT_ICONS: Record<CodingAgent, IconComponent> = {
   claudeCode: SiClaude,
   codex: SiOpenai,
   cursor: imageMark(`${AGENT_LOGOS}/cursor.png`, "CursorMark"),
+  langdockCode: imageMark(`${AGENT_LOGOS}/langdock.svg`, "LangdockMark", true),
   openCode: imageMark(`${AGENT_LOGOS}/opencode.svg`, "OpenCodeMark"),
   pi: imageMark(`${AGENT_LOGOS}/pi.svg`, "PiMark", true),
 };
