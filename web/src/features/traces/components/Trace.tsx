@@ -878,6 +878,14 @@ function DesktopTraceReviewProvider({ children }: { children: ReactNode }) {
   );
 }
 
+function useTraceReviewOpen(projectId: string) {
+  const { query } = useRouter();
+  const canAnnotate = useHasProjectAccess({ projectId, scope: "scores:save" });
+  return (
+    (query.annotation === "open" && canAnnotate) || query.comments === "open"
+  );
+}
+
 function MessagesTraceReview({
   projectId,
   children,
@@ -886,11 +894,8 @@ function MessagesTraceReview({
   children: ReactNode;
 }) {
   const store = useTraceReviewPanelOptional();
-  const { query } = useRouter();
-  const canAnnotate = useHasProjectAccess({ projectId, scope: "scores:save" });
+  const reviewOpen = useTraceReviewOpen(projectId);
   if (!store) return children;
-  const reviewOpen =
-    (query.annotation === "open" && canAnnotate) || query.comments === "open";
   return (
     <div
       className="h-full min-h-0"
@@ -898,6 +903,7 @@ function MessagesTraceReview({
     >
       <TraceReviewLayout
         open={reviewOpen}
+        collapseNavigationOnEntry
         review={<TraceReviewPanel projectId={projectId} />}
       >
         {() => children}
@@ -913,10 +919,7 @@ function DesktopTraceReviewWorkspace({
   desktopLayout: DesktopLayout;
   projectId: string;
 }) {
-  const { query } = useRouter();
-  const canAnnotate = useHasProjectAccess({ projectId, scope: "scores:save" });
-  const reviewOpen =
-    (query.annotation === "open" && canAnnotate) || query.comments === "open";
+  const reviewOpen = useTraceReviewOpen(projectId);
   return (
     <DesktopTraceWorkspace
       desktopLayout={desktopLayout}
