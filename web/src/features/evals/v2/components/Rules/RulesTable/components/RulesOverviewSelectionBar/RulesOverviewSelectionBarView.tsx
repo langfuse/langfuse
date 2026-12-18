@@ -69,6 +69,7 @@ export function RulesOverviewSelectionBarView({
                   id: "delete",
                   label: "Delete",
                   icon: Trash2,
+                  tone: "destructive",
                   isDisabled: !hasWriteAccess,
                   disabledReason: null,
                   onClick: () => openDialog(selectedCount),

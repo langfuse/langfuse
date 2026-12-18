@@ -44,6 +44,7 @@ import {
   type DatasetsTableStore,
 } from "@/src/features/datasets/store/datasetsTableStore";
 import { useDatasetsTableSelectionSync } from "@/src/features/datasets/hooks/useDatasetsTableSelectionSync";
+import { SelectionBarSlotProvider } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 import { useStore } from "zustand";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
@@ -620,79 +621,81 @@ export function DatasetsTable(props: { projectId: string }) {
   };
 
   return (
-    <>
-      {currentFolderPath && (
-        <FolderBreadcrumb
+    <SelectionBarSlotProvider>
+      <>
+        {currentFolderPath && (
+          <FolderBreadcrumb
+            currentFolderPath={currentFolderPath}
+            navigateToFolder={navigateToFolder}
+          />
+        )}
+        <DatasetsTableToolbar
+          key={`${props.projectId}:${viewControllers.filterEditorResetKey}`}
+          columns={columns}
+          columnVisibility={columnVisibility}
+          setColumnVisibility={handleColumnVisibilityChange}
+          columnOrder={columnOrder}
+          setColumnOrder={handleColumnOrderChange}
+          rowHeight={rowHeight}
+          setRowHeight={setRowHeight}
+          customRowHeight={customRowHeightMenu(rowHeights)}
           currentFolderPath={currentFolderPath}
-          navigateToFolder={navigateToFolder}
+          paginationState={paginationState}
+          projectId={props.projectId}
+          searchQuery={searchQuery}
+          setSearchQuery={handleSearchQueryChange}
+          store={datasetsTableStore}
+          totalCount={datasets.data?.totalDatasets ?? null}
+          viewControllers={viewControllers}
+          onBatchDeleteQueued={() => setBatchDeleteQueuedBanner(true)}
         />
-      )}
-      <DatasetsTableToolbar
-        key={`${props.projectId}:${viewControllers.filterEditorResetKey}`}
-        columns={columns}
-        columnVisibility={columnVisibility}
-        setColumnVisibility={handleColumnVisibilityChange}
-        columnOrder={columnOrder}
-        setColumnOrder={handleColumnOrderChange}
-        rowHeight={rowHeight}
-        setRowHeight={setRowHeight}
-        customRowHeight={customRowHeightMenu(rowHeights)}
-        currentFolderPath={currentFolderPath}
-        paginationState={paginationState}
-        projectId={props.projectId}
-        searchQuery={searchQuery}
-        setSearchQuery={handleSearchQueryChange}
-        store={datasetsTableStore}
-        totalCount={datasets.data?.totalDatasets ?? null}
-        viewControllers={viewControllers}
-        onBatchDeleteQueued={() => setBatchDeleteQueuedBanner(true)}
-      />
-      {batchDeleteQueuedBanner ? (
-        <div className="px-3 pb-2">
-          <Banner
-            variant="info"
-            role="status"
-            title="Dataset deletion queued"
-            onDismiss={() => setBatchDeleteQueuedBanner(false)}
-          >
-            Selected datasets are being deleted in the background.
-          </Banner>
-        </div>
-      ) : null}
-      <DataTable
-        tableName="datasets"
-        columns={columns}
-        selectionStore={datasetsTableStore}
-        highlightAllRows={selectAll}
-        data={
-          datasets.isLoading || isViewLoading
-            ? { isLoading: true, isError: false }
-            : datasets.isError
-              ? {
-                  isLoading: false,
-                  isError: true,
-                  error: datasets.error.message,
-                }
-              : {
-                  isLoading: false,
-                  isError: false,
-                  data: processedRowData.rows,
-                }
-        }
-        pagination={{
-          totalCount: datasets.data?.totalDatasets ?? null,
-          onChange: setPaginationAndFolderState,
-          state: paginationState,
-        }}
-        columnVisibility={columnVisibility}
-        onColumnVisibilityChange={handleColumnVisibilityChange}
-        columnOrder={columnOrder}
-        onColumnOrderChange={handleColumnOrderChange}
-        rowHeight={rowHeight}
-        customRowHeightPx={rowHeights.activeHeightPx}
-        onCustomRowHeightChange={rowHeights.setCustomPx}
-        onSelectRowHeight={setRowHeight}
-      />
-    </>
+        {batchDeleteQueuedBanner ? (
+          <div className="px-3 pb-2">
+            <Banner
+              variant="info"
+              role="status"
+              title="Dataset deletion queued"
+              onDismiss={() => setBatchDeleteQueuedBanner(false)}
+            >
+              Selected datasets are being deleted in the background.
+            </Banner>
+          </div>
+        ) : null}
+        <DataTable
+          tableName="datasets"
+          columns={columns}
+          selectionStore={datasetsTableStore}
+          highlightAllRows={selectAll}
+          data={
+            datasets.isLoading || isViewLoading
+              ? { isLoading: true, isError: false }
+              : datasets.isError
+                ? {
+                    isLoading: false,
+                    isError: true,
+                    error: datasets.error.message,
+                  }
+                : {
+                    isLoading: false,
+                    isError: false,
+                    data: processedRowData.rows,
+                  }
+          }
+          pagination={{
+            totalCount: datasets.data?.totalDatasets ?? null,
+            onChange: setPaginationAndFolderState,
+            state: paginationState,
+          }}
+          columnVisibility={columnVisibility}
+          onColumnVisibilityChange={handleColumnVisibilityChange}
+          columnOrder={columnOrder}
+          onColumnOrderChange={handleColumnOrderChange}
+          rowHeight={rowHeight}
+          customRowHeightPx={rowHeights.activeHeightPx}
+          onCustomRowHeightChange={rowHeights.setCustomPx}
+          onSelectRowHeight={setRowHeight}
+        />
+      </>
+    </SelectionBarSlotProvider>
   );
 }

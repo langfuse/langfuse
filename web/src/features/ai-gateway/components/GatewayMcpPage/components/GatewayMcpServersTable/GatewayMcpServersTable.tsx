@@ -6,6 +6,7 @@ import type { AsyncTableData } from "@/src/components/design-system/table/Table"
 import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import { SelectionBarSlotProvider } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
   resolveSelectionBarState,
@@ -95,59 +96,61 @@ export function GatewayMcpServersTable({
   const resolved = resolveSelectionBarState(selection);
 
   return (
-    <>
-      <TableCard
-        tableName="gateway-mcp-servers"
-        height="fill"
-        columns={[selectColumn, ...STATIC_COLUMNS]}
-        data={data}
-        onRowClick={handleRowClick}
-        primaryAction={(row) => {
-          const needsUserAuth =
-            (row.authType === "API_KEY_USER" ||
-              row.authType === "OAUTH_USER") &&
-            !row.hasUserCredential;
-          return {
-            text: needsUserAuth ? "Authenticate" : "Connect",
-            disabled: !canConnect,
-            disabledReason: canConnect
-              ? undefined
-              : "You need gateway invoke permission to authenticate and connect.",
-            onClick: () => onConnectServer(row),
-          };
-        }}
-        actions={
-          canManage
-            ? (row) => [
-                {
-                  id: "editServer",
-                  type: "item",
-                  title: "Edit server",
-                  icon: Pencil,
-                  onClick: () => onEditServer(row),
-                },
-                {
-                  id: "deleteServer",
-                  type: "item",
-                  title: "Delete server",
-                  icon: Trash2,
-                  variant: "destructive",
-                  onClick: () => onDeleteServer(row),
-                },
-              ]
-            : undefined
-        }
-        pagination={pagination}
-        search={{ ...search, placeholder: "Search servers" }}
-        noResultsMessage={
-          isFiltered
-            ? "No MCP servers match your search."
-            : "No MCP servers configured yet."
-        }
-      />
-      {resolved ? (
-        <SelectionBar {...resolved} actions={[]} onClear={onClearSelection} />
-      ) : null}
-    </>
+    <SelectionBarSlotProvider>
+      <>
+        <TableCard
+          tableName="gateway-mcp-servers"
+          height="fill"
+          columns={[selectColumn, ...STATIC_COLUMNS]}
+          data={data}
+          onRowClick={handleRowClick}
+          primaryAction={(row) => {
+            const needsUserAuth =
+              (row.authType === "API_KEY_USER" ||
+                row.authType === "OAUTH_USER") &&
+              !row.hasUserCredential;
+            return {
+              text: needsUserAuth ? "Authenticate" : "Connect",
+              disabled: !canConnect,
+              disabledReason: canConnect
+                ? undefined
+                : "You need gateway invoke permission to authenticate and connect.",
+              onClick: () => onConnectServer(row),
+            };
+          }}
+          actions={
+            canManage
+              ? (row) => [
+                  {
+                    id: "editServer",
+                    type: "item",
+                    title: "Edit server",
+                    icon: Pencil,
+                    onClick: () => onEditServer(row),
+                  },
+                  {
+                    id: "deleteServer",
+                    type: "item",
+                    title: "Delete server",
+                    icon: Trash2,
+                    variant: "destructive",
+                    onClick: () => onDeleteServer(row),
+                  },
+                ]
+              : undefined
+          }
+          pagination={pagination}
+          search={{ ...search, placeholder: "Search servers" }}
+          noResultsMessage={
+            isFiltered
+              ? "No MCP servers match your search."
+              : "No MCP servers configured yet."
+          }
+        />
+        {resolved ? (
+          <SelectionBar {...resolved} actions={[]} onClear={onClearSelection} />
+        ) : null}
+      </>
+    </SelectionBarSlotProvider>
   );
 }

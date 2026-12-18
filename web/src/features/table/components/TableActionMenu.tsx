@@ -5,7 +5,7 @@ import {
   type CustomDialogTableAction,
 } from "@/src/features/table/types";
 import { TableActionDialog } from "@/src/features/table/components/TableActionDialog";
-import { type BatchExportTableName } from "@langfuse/shared";
+import { BatchActionType, type BatchExportTableName } from "@langfuse/shared";
 import {
   SelectionBar,
   type SelectionBarAction,
@@ -96,6 +96,7 @@ export function TableActionMenu(props: TableActionMenuProps) {
     icon: actionIcon(action),
     isDisabled: Boolean(action.disabled),
     disabledReason: action.disabledReason ?? null,
+    tone: action.type === BatchActionType.Delete ? "destructive" : "neutral",
     onClick: () => handleActionSelect(action),
   }));
 

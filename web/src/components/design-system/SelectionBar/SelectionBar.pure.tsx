@@ -13,6 +13,8 @@ export type SelectionBarAction = {
   isDisabled: boolean;
   disabledReason: string | null;
   onClick: () => void;
+  /** Destructive actions render last, with a red border. */
+  tone?: "neutral" | "destructive";
 };
 
 type ExactOrMatching =
@@ -38,6 +40,9 @@ export type SelectionBarProps = {
       };
 };
 
+const destructiveButtonClassName =
+  "border-destructive text-destructive inline-flex h-7 items-center justify-center gap-1.5 rounded-sm border bg-background px-2 text-xs leading-none whitespace-nowrap hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50";
+
 function formatCount(count: number) {
   return formatNumber(count, {
     minimumFractionDigits: 0,
@@ -59,6 +64,13 @@ function selectAllLabel(total: ExactOrMatching) {
   return `Select all ${formatCount(total.count)}`;
 }
 
+function orderedActions(actions: SelectionBarAction[]) {
+  return [
+    ...actions.filter((action) => action.tone !== "destructive"),
+    ...actions.filter((action) => action.tone === "destructive"),
+  ];
+}
+
 export function SelectionBar({
   selection,
   onClear,
@@ -66,44 +78,48 @@ export function SelectionBar({
   isHidden,
 }: SelectionBarProps) {
   const label = selectionLabel(selection);
-  const hasActions = actions.length > 0;
+  const visibleActions = orderedActions(actions);
 
   return (
     <div
-      className={`pointer-events-none fixed inset-x-0 bottom-16 flex justify-center px-4${isHidden ? " hidden" : ""}`}
+      className={`bg-muted flex h-9 items-center border-b px-2${isHidden ? " hidden" : ""}`}
     >
-      <div className="ring-dark-blue/20 dark:border-dark-blue/30 dark:ring-dark-blue/30 bg-background pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-lg border px-3 py-2 opacity-95 shadow-lg ring-2 backdrop-blur-md dark:shadow-none">
-        <span className="text-sm font-bold whitespace-nowrap">
-          {label ?? (
-            <span className="inline-flex items-center" role="status">
-              <Spinner size="sm" variant="muted" />
-              <span className="sr-only">Counting selected rows</span>
-            </span>
-          )}
-        </span>
-        {selection.status === "page" ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            text={selectAllLabel(selection.total)}
-            onClick={selection.onSelectAll}
-          />
-        ) : null}
-        <IconButton
-          icon={X}
-          label="Clear selection"
-          variant="ghost"
-          size="md"
-          onClick={onClear}
-        />
-        {hasActions ? (
-          <span className="bg-border h-5 w-px" aria-hidden="true" />
-        ) : null}
-        {hasActions ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {actions.map((action) => {
-              const button = (
+      <span className="text-muted-foreground text-xs leading-none font-normal whitespace-nowrap">
+        {label ?? (
+          <span className="inline-flex items-center" role="status">
+            <Spinner size="sm" variant="muted" />
+            <span className="sr-only">Counting selected rows</span>
+          </span>
+        )}
+      </span>
+      {selection.status === "page" ? (
+        <button
+          type="button"
+          className="text-link hover:text-link-hover ml-3 text-xs leading-none font-normal whitespace-nowrap hover:underline"
+          onClick={selection.onSelectAll}
+        >
+          {selectAllLabel(selection.total)}
+        </button>
+      ) : null}
+      {visibleActions.length > 0 ? (
+        <div className="ml-4 flex items-center gap-2">
+          {visibleActions.map((action) => {
+            const Icon = action.icon;
+            const button =
+              action.tone === "destructive" ? (
+                <button
+                  key={action.id}
+                  type="button"
+                  className={destructiveButtonClassName}
+                  disabled={action.isDisabled}
+                  onClick={action.isDisabled ? undefined : action.onClick}
+                >
+                  {Icon ? (
+                    <Icon size="sm" color="destructive" aria-hidden />
+                  ) : null}
+                  {action.label}
+                </button>
+              ) : (
                 <Button
                   key={action.id}
                   type="button"
@@ -111,30 +127,39 @@ export function SelectionBar({
                   size="sm"
                   text={action.label}
                   icon={action.icon ?? undefined}
+                  iconColor="muted"
                   disabled={action.isDisabled}
                   onClick={action.onClick}
                 />
               );
 
-              if (action.isDisabled && action.disabledReason !== null) {
-                return (
-                  <Tooltip
-                    key={action.id}
-                    label={action.disabledReason}
-                    placement="top"
-                  >
-                    {({ getTriggerProps }) => (
-                      <span {...getTriggerProps()}>{button}</span>
-                    )}
-                  </Tooltip>
-                );
-              }
+            if (action.isDisabled && action.disabledReason !== null) {
+              return (
+                <Tooltip
+                  key={action.id}
+                  label={action.disabledReason}
+                  placement="top"
+                >
+                  {({ getTriggerProps }) => (
+                    <span {...getTriggerProps()}>{button}</span>
+                  )}
+                </Tooltip>
+              );
+            }
 
-              return button;
-            })}
-          </div>
-        ) : null}
-      </div>
+            return button;
+          })}
+        </div>
+      ) : null}
+      <span className="ml-auto">
+        <IconButton
+          icon={X}
+          label="Clear selection"
+          variant="ghost"
+          size="sm"
+          onClick={onClear}
+        />
+      </span>
     </div>
   );
 }

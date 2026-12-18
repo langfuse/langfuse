@@ -50,6 +50,7 @@ export function GatewayBudgetsSelectionBar({
               id: "remove",
               label: removeLabel,
               icon: Trash2,
+              tone: "destructive",
               isDisabled: isSaving || removeDisabledReason !== null,
               disabledReason: removeDisabledReason,
               onClick: onRemove,

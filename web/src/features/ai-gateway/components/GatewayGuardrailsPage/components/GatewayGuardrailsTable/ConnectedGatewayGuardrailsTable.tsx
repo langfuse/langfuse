@@ -1,4 +1,5 @@
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { SelectionBarSlotProvider } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 import { GatewayConnectedTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayConnectedTargetsSelectionBar/GatewayConnectedTargetsSelectionBar";
 import { GatewayGuardrailDialogController } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/GatewayGuardrailDialogController";
 import { GatewayGuardrailsTable } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/components/GatewayGuardrailsTable/GatewayGuardrailsTable";
@@ -87,60 +88,62 @@ export function ConnectedGatewayGuardrailsTable({
             };
 
             return (
-              <>
-                <GatewayGuardrailsTable
-                  canManage={canManageGateway}
-                  ingestionProjectId={ingestionProjectId}
-                  tracesTarget={isV3Legacy ? "observations" : "traces"}
-                  data={toAsyncTableData(
-                    guardrails,
-                    rows,
-                    "Guardrails could not be loaded.",
-                  )}
-                  selectColumn={selectColumn}
-                  onEditGuardrail={handleEditGuardrail}
-                  onDeleteGuardrail={handleDeleteGuardrail}
-                  search={table.search}
-                  pagination={{
-                    mode: "offset",
-                    totalCount,
-                    ...table.pagination,
-                  }}
-                />
-                {canManageGateway ? (
-                  <GatewayConnectedTargetsSelectionBar
-                    rows={rows}
-                    totalCount={totalCount}
-                    pagination={table.pagination.state}
-                    selectionStore={selectionStore}
-                    matching={table.matching}
-                    isBusy={deletion.isPending}
-                    onClear={clearSelection}
-                    onSetAppliesTo={({
-                      target,
-                      selectedCount,
-                      singleSelectedRow,
-                    }) =>
-                      openDialog({
-                        mode: "bulkTargets",
+              <SelectionBarSlotProvider>
+                <>
+                  <GatewayGuardrailsTable
+                    canManage={canManageGateway}
+                    ingestionProjectId={ingestionProjectId}
+                    tracesTarget={isV3Legacy ? "observations" : "traces"}
+                    data={toAsyncTableData(
+                      guardrails,
+                      rows,
+                      "Guardrails could not be loaded.",
+                    )}
+                    selectColumn={selectColumn}
+                    onEditGuardrail={handleEditGuardrail}
+                    onDeleteGuardrail={handleDeleteGuardrail}
+                    search={table.search}
+                    pagination={{
+                      mode: "offset",
+                      totalCount,
+                      ...table.pagination,
+                    }}
+                  />
+                  {canManageGateway ? (
+                    <GatewayConnectedTargetsSelectionBar
+                      rows={rows}
+                      totalCount={totalCount}
+                      pagination={table.pagination.state}
+                      selectionStore={selectionStore}
+                      matching={table.matching}
+                      isBusy={deletion.isPending}
+                      onClear={clearSelection}
+                      onSetAppliesTo={({
                         target,
                         selectedCount,
-                        initialAssignments: singleSelectedRow?.assignments,
-                        onAfterSave: clearSelection,
-                      })
-                    }
-                    onDelete={({ target, selectedCount }) =>
-                      openDeleteDialog({
-                        target,
-                        title: `Delete ${selectedCount} ${selectedCount === 1 ? "guardrail" : "guardrails"}?`,
-                        text: "Requests will no longer be checked against these guardrails.",
-                        clearAfterDelete: true,
-                        isBulk: true,
-                      })
-                    }
-                  />
-                ) : null}
-              </>
+                        singleSelectedRow,
+                      }) =>
+                        openDialog({
+                          mode: "bulkTargets",
+                          target,
+                          selectedCount,
+                          initialAssignments: singleSelectedRow?.assignments,
+                          onAfterSave: clearSelection,
+                        })
+                      }
+                      onDelete={({ target, selectedCount }) =>
+                        openDeleteDialog({
+                          target,
+                          title: `Delete ${selectedCount} ${selectedCount === 1 ? "guardrail" : "guardrails"}?`,
+                          text: "Requests will no longer be checked against these guardrails.",
+                          clearAfterDelete: true,
+                          isBulk: true,
+                        })
+                      }
+                    />
+                  ) : null}
+                </>
+              </SelectionBarSlotProvider>
             );
           }}
         </ConfirmationDialogController>

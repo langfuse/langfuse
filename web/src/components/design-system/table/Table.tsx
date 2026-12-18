@@ -21,6 +21,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { useHorizontalOverflowEnd } from "@/src/components/design-system/table/hooks/useHorizontalOverflowEnd";
+import { useSelectionBarSlotNode } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 // eslint-disable-next-line boundaries/dependencies -- Existing column help popup.
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
@@ -167,22 +168,34 @@ export function Table<TData extends object>({
 
   const visibleColumns = table.getVisibleLeafColumns();
   const overflow = useHorizontalOverflowEnd<HTMLDivElement>();
+  const selectionBar = useSelectionBarSlotNode();
 
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
         ref={overflow.register}
         className={clsx(
-          "relative min-h-full w-full overflow-auto",
+          "relative min-h-full w-full overflow-auto @container",
           topBorder && "border-t",
         )}
       >
+        {selectionBar ? (
+          <div className="sticky top-0 left-0 z-20 h-9">
+            <div className="h-9 w-[100cqw]">{selectionBar}</div>
+          </div>
+        ) : null}
         <table
           aria-label={tableName}
           data-overflow-end={overflow.isOverflowingEnd ? "" : undefined}
           className="group/table w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm"
         >
-          <thead className="sticky top-0 z-20 [&_tr]:border-b">
+          <thead
+            className={
+              selectionBar
+                ? "sticky top-9 z-20 [&_tr]:border-b"
+                : "sticky top-0 z-20 [&_tr]:border-b"
+            }
+          >
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id} className="border-b transition-colors">
                 {headerGroup.headers.map((header) => {

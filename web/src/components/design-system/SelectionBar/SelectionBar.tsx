@@ -1,22 +1,34 @@
-import { Layer } from "@/src/components/design-system/Layer/Layer.pure";
+import { useLayoutEffect, useRef } from "react";
+
 import {
-  SelectionBar as SelectionBarPill,
-  type SelectionBarProps as SelectionBarPillProps,
+  SelectionBar as SelectionBarView,
+  type SelectionBarProps as SelectionBarViewProps,
 } from "@/src/components/design-system/SelectionBar/SelectionBar.pure";
+import { useSelectionBarSlotStore } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 
 export type { SelectionBarAction } from "@/src/components/design-system/SelectionBar/SelectionBar.pure";
 
-export type SelectionBarProps = Omit<SelectionBarPillProps, "isHidden">;
+export type SelectionBarProps = Omit<SelectionBarViewProps, "isHidden">;
 
-/** Floating bulk-selection pill. Portals into the panel layer and hides with its page. */
+/** Bulk-selection bar. Draws in the table slot when the page provides one. */
 export function SelectionBar(props: SelectionBarProps) {
   const pageArea = usePageArea();
-  const isHidden = pageArea.isHidden;
+  const store = useSelectionBarSlotStore();
+  const view = <SelectionBarView {...props} isHidden={pageArea.isHidden} />;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
-  return (
-    <Layer name="panel">
-      <SelectionBarPill {...props} isHidden={isHidden} />
-    </Layer>
-  );
+  useLayoutEffect(() => {
+    if (!store) return;
+    store.set(viewRef.current);
+  });
+
+  useLayoutEffect(() => {
+    if (!store) return;
+    return () => store.set(null);
+  }, [store]);
+
+  if (store) return <span className="hidden" aria-hidden="true" />;
+  return view;
 }

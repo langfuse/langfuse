@@ -174,6 +174,7 @@ function EvaluatorsOverviewSelectionBar({
               id: "delete",
               label: "Delete",
               icon: Trash2,
+              tone: "destructive",
               isDisabled: false,
               disabledReason: null,
               onClick: () => onDeleteSelection({ selectAll, selectedIds }),
@@ -886,22 +887,21 @@ function EvaluatorsPageContent({
                   </div>
                 </SearchableTableFilterLayout>
               </div>
+              <EvaluatorsOverviewSelectionBar
+                selectionStore={selectionStore}
+                pageRowIds={evaluatorIds}
+                pageSize={pagination.limit}
+                pageIndex={pagination.page - 1}
+                totalCount={evaluators.data?.totalItems ?? null}
+                onDeleteSelection={({ selectAll, selectedIds }) => {
+                  const selection: EvaluatorDeleteSelection = selectAll
+                    ? { scope: "allMatching" }
+                    : { scope: "selected", evaluatorIds: selectedIds };
+                  deleteDialog.openDialog(selection, confirmDelete);
+                }}
+              />
             </DataTableControlsProvider>
           )}
-
-          <EvaluatorsOverviewSelectionBar
-            selectionStore={selectionStore}
-            pageRowIds={evaluatorIds}
-            pageSize={pagination.limit}
-            pageIndex={pagination.page - 1}
-            totalCount={evaluators.data?.totalItems ?? null}
-            onDeleteSelection={({ selectAll, selectedIds }) => {
-              const selection: EvaluatorDeleteSelection = selectAll
-                ? { scope: "allMatching" }
-                : { scope: "selected", evaluatorIds: selectedIds };
-              deleteDialog.openDialog(selection, confirmDelete);
-            }}
-          />
           <EvaluatorGalleryDialog
             projectId={projectId}
             open={galleryOpen}

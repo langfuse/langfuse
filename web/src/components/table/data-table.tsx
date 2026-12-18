@@ -31,6 +31,7 @@ import {
   rowHeightPresetForPx,
 } from "@/src/components/table/data-table-row-height-switch";
 import { RowHeightRenderingProvider } from "./RowHeightRenderingProvider";
+import { useSelectionBarSlotNode } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 import { type TableTopRule, TableTopRuleContext } from "./tableTopRule";
 import {
   type AsyncTableData,
@@ -542,6 +543,7 @@ export function DataTable<TData extends object, TValue>({
 
   const layoutTopRule = useContext(TableTopRuleContext);
   const topRule = topRuleProp ?? layoutTopRule;
+  const selectionBar = useSelectionBarSlotNode();
 
   const tableHeaders = shouldRenderGroupHeaders
     ? table.getHeaderGroups()
@@ -582,8 +584,17 @@ export function DataTable<TData extends object, TValue>({
               active={refetchBar.active && !data.isLoading && !data.isError}
             />
           </div>
+          {selectionBar ? (
+            <div className="sticky top-0 left-0 z-20 h-9">
+              <div className="h-9 w-[100cqw]">{selectionBar}</div>
+            </div>
+          ) : null}
           <Table>
-            <TableHeader className="sticky top-0 z-20">
+            <TableHeader
+              className={
+                selectionBar ? "sticky top-9 z-20" : "sticky top-0 z-20"
+              }
+            >
               {/* First row owns the fixed-layout column widths. The banner
                   row below is one spanning cell and must not be first, or the
                   browser divides that cell across every column. */}

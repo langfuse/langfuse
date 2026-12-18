@@ -1,6 +1,7 @@
 import { ArrowUpRight } from "@langfuse/icons";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { SelectionBarSlotProvider } from "@/src/components/design-system/SelectionBarSlotProvider/SelectionBarSlotProvider";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { GatewayBudgetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsTabContent/components/GatewayBudgetsTable/components/GatewayBudgetsSelectionBar/GatewayBudgetsSelectionBar";
@@ -142,172 +143,177 @@ export function ConnectedGatewayBudgetsTable({
               subject={subject}
             >
               {({ openDialog }) => (
-                <>
-                  <GatewayBudgetsTable
-                    tab={tab}
-                    data={toTableData(budgets)}
-                    ingestionProjectId={ingestionProjectId}
-                    getGroupHref={
-                      hasGroupsEntitlement && canReadGroups
-                        ? (groupId) => groupDialogHref(organizationId, groupId)
-                        : undefined
-                    }
-                    selectColumn={{
-                      ...selectActionColumn,
-                      cellClassName: selectActionColumn.cellClassName
-                        ? `${selectActionColumn.cellClassName} cursor-default`
-                        : "cursor-default",
-                      enableResizing: false,
-                    }}
-                    onEditBudget={(row, groupScope) => {
-                      const isMemberDefault =
-                        groupScope === "GROUP_MEMBER_DEFAULT";
-                      const hasExisting = isMemberDefault
-                        ? row.memberDefaultLimit !== null &&
-                          !row.isMemberDefaultInherited
-                        : row.spendLimit !== null && !row.isDefault;
-                      openDialog({
-                        tab,
-                        scope: groupScope,
-                        target: { type: "ids", subjectIds: [row.subjectId] },
-                        count: 1,
-                        name: row.name,
-                        spendLimit: isMemberDefault
-                          ? row.memberDefaultLimit
-                          : row.spendLimit,
-                        existingBudgetCount: hasExisting ? 1 : 0,
-                      });
-                    }}
-                    onResetBudget={(row, groupScope) =>
-                      openResetDialog({
-                        scope: groupScope ?? GATEWAY_SPEND_TABS[tab].scope,
-                        subjectId: row.subjectId,
-                        name: row.name,
-                        isDefault:
-                          groupScope === "GROUP_MEMBER_DEFAULT"
-                            ? row.isMemberDefaultInherited
-                            : row.isDefault,
-                        groupName: row.budgetGroup?.name ?? null,
-                      })
-                    }
-                    toolbarActions={
-                      canManageGateway
-                        ? [
-                            ...(tab === "groups" &&
-                            hasGroupsEntitlement &&
-                            canReadGroups
-                              ? [
-                                  {
-                                    id: "groupsSettings",
-                                    label: "Groups",
-                                    trailingIcon: (
-                                      <ArrowUpRight size="sm" aria-hidden />
-                                    ),
-                                    variant: "outline" as const,
-                                    title:
-                                      "Manage groups in organization settings",
-                                    href: `/organization/${organizationId}/settings/groups`,
-                                  },
-                                ]
-                              : []),
-                            {
-                              id: "defaultBudget",
-                              label:
-                                formatGatewayDefaultBudgetLabel(defaultBudget),
-                              variant: "outline",
-                              title: defaultBudgetTooltips[tab],
-                              // The dialog prefills the current default, so it opens once that has loaded.
-                              disabled: defaultBudget === undefined,
-                              onClick: openDefaultDialog,
-                            },
-                          ]
-                        : undefined
-                    }
-                    search={table.search}
-                    status={table.status}
-                    userFilter={showUserFilter ? userFilter : undefined}
-                    groupFilter={showGroupFilter ? groupFilter : undefined}
-                    pagination={{
-                      mode: "offset",
-                      totalCount,
-                      ...table.pagination,
-                    }}
-                  />
-                  <ConfirmationDialogController
-                    title={`Remove ${selectedCount} ${subject} ${selectedCount === 1 ? "budget" : "budgets"}?`}
-                    text={removeConfirmationBySubject[subject]}
-                    confirmLabel="Remove"
-                    variant="destructive"
-                    loading={removal.isPending}
-                    error={removal.error?.message}
-                    onAfterDismiss={() => removal.reset()}
-                    onConfirm={async () => {
-                      const removed = await setBudgets({
-                        tab,
-                        subjects: bulkTarget,
-                        spendLimit: null,
-                      });
-                      if (!removed)
-                        throw new Error("Budgets could not be removed.");
-                      captureBudgetChange({
-                        surface: "budgets_page",
-                        scope: GATEWAY_SPEND_TABS[tab].scope,
-                        subjectCount: selectedCount,
-                        spendLimit: null,
-                      });
-                      clearSelection();
-                    }}
-                  >
-                    {({ openDialog: openRemoveDialog }) => (
-                      <GatewayBudgetsSelectionBar
-                        selection={{
-                          selectAll,
-                          onSelectAll: () =>
-                            selectionStore
-                              .getState()
-                              .actions.setSelectAll(true),
-                          selectedCount: selectedRows.length,
-                          pageSelectedCount: selectedRows.length,
-                          pageSize: table.pagination.state.pageSize,
-                          pageIndex: table.pagination.state.pageIndex,
-                          totalCount,
-                          hasNextPage: false,
-                          isApproximate: false,
-                        }}
-                        isSaving={removal.isPending}
-                        editDisabledReason={editDisabledReason ?? null}
-                        removeDisabledReason={removeDisabledReason ?? null}
-                        onClear={clearSelection}
-                        onEdit={() => {
-                          const first = selectedRows[0] ?? pageRows[0];
-                          if (!first) return;
-                          openDialog({
-                            tab,
-                            target: bulkTarget,
-                            count: selectedCount,
-                            name: first.name,
-                            spendLimit: first.spendLimit,
-                            existingBudgetCount: selectAll
-                              ? null
-                              : selectedRows.filter(
-                                  (row) =>
-                                    row.spendLimit !== null && !row.isDefault,
-                                ).length,
-                            onAfterSave: clearSelection,
-                          });
-                        }}
-                        removeLabel={
-                          // Removing a key or user budget falls back to the org default while one is set;
-                          // shared group totals have no org default.
-                          tab !== "groups" && defaultBudget
-                            ? "Use default budget"
-                            : "Remove budget"
-                        }
-                        onRemove={openRemoveDialog}
-                      />
-                    )}
-                  </ConfirmationDialogController>
-                </>
+                <SelectionBarSlotProvider>
+                  <>
+                    <GatewayBudgetsTable
+                      tab={tab}
+                      data={toTableData(budgets)}
+                      ingestionProjectId={ingestionProjectId}
+                      getGroupHref={
+                        hasGroupsEntitlement && canReadGroups
+                          ? (groupId) =>
+                              groupDialogHref(organizationId, groupId)
+                          : undefined
+                      }
+                      selectColumn={{
+                        ...selectActionColumn,
+                        cellClassName: selectActionColumn.cellClassName
+                          ? `${selectActionColumn.cellClassName} cursor-default`
+                          : "cursor-default",
+                        enableResizing: false,
+                      }}
+                      onEditBudget={(row, groupScope) => {
+                        const isMemberDefault =
+                          groupScope === "GROUP_MEMBER_DEFAULT";
+                        const hasExisting = isMemberDefault
+                          ? row.memberDefaultLimit !== null &&
+                            !row.isMemberDefaultInherited
+                          : row.spendLimit !== null && !row.isDefault;
+                        openDialog({
+                          tab,
+                          scope: groupScope,
+                          target: { type: "ids", subjectIds: [row.subjectId] },
+                          count: 1,
+                          name: row.name,
+                          spendLimit: isMemberDefault
+                            ? row.memberDefaultLimit
+                            : row.spendLimit,
+                          existingBudgetCount: hasExisting ? 1 : 0,
+                        });
+                      }}
+                      onResetBudget={(row, groupScope) =>
+                        openResetDialog({
+                          scope: groupScope ?? GATEWAY_SPEND_TABS[tab].scope,
+                          subjectId: row.subjectId,
+                          name: row.name,
+                          isDefault:
+                            groupScope === "GROUP_MEMBER_DEFAULT"
+                              ? row.isMemberDefaultInherited
+                              : row.isDefault,
+                          groupName: row.budgetGroup?.name ?? null,
+                        })
+                      }
+                      toolbarActions={
+                        canManageGateway
+                          ? [
+                              ...(tab === "groups" &&
+                              hasGroupsEntitlement &&
+                              canReadGroups
+                                ? [
+                                    {
+                                      id: "groupsSettings",
+                                      label: "Groups",
+                                      trailingIcon: (
+                                        <ArrowUpRight size="sm" aria-hidden />
+                                      ),
+                                      variant: "outline" as const,
+                                      title:
+                                        "Manage groups in organization settings",
+                                      href: `/organization/${organizationId}/settings/groups`,
+                                    },
+                                  ]
+                                : []),
+                              {
+                                id: "defaultBudget",
+                                label:
+                                  formatGatewayDefaultBudgetLabel(
+                                    defaultBudget,
+                                  ),
+                                variant: "outline",
+                                title: defaultBudgetTooltips[tab],
+                                // The dialog prefills the current default, so it opens once that has loaded.
+                                disabled: defaultBudget === undefined,
+                                onClick: openDefaultDialog,
+                              },
+                            ]
+                          : undefined
+                      }
+                      search={table.search}
+                      status={table.status}
+                      userFilter={showUserFilter ? userFilter : undefined}
+                      groupFilter={showGroupFilter ? groupFilter : undefined}
+                      pagination={{
+                        mode: "offset",
+                        totalCount,
+                        ...table.pagination,
+                      }}
+                    />
+                    <ConfirmationDialogController
+                      title={`Remove ${selectedCount} ${subject} ${selectedCount === 1 ? "budget" : "budgets"}?`}
+                      text={removeConfirmationBySubject[subject]}
+                      confirmLabel="Remove"
+                      variant="destructive"
+                      loading={removal.isPending}
+                      error={removal.error?.message}
+                      onAfterDismiss={() => removal.reset()}
+                      onConfirm={async () => {
+                        const removed = await setBudgets({
+                          tab,
+                          subjects: bulkTarget,
+                          spendLimit: null,
+                        });
+                        if (!removed)
+                          throw new Error("Budgets could not be removed.");
+                        captureBudgetChange({
+                          surface: "budgets_page",
+                          scope: GATEWAY_SPEND_TABS[tab].scope,
+                          subjectCount: selectedCount,
+                          spendLimit: null,
+                        });
+                        clearSelection();
+                      }}
+                    >
+                      {({ openDialog: openRemoveDialog }) => (
+                        <GatewayBudgetsSelectionBar
+                          selection={{
+                            selectAll,
+                            onSelectAll: () =>
+                              selectionStore
+                                .getState()
+                                .actions.setSelectAll(true),
+                            selectedCount: selectedRows.length,
+                            pageSelectedCount: selectedRows.length,
+                            pageSize: table.pagination.state.pageSize,
+                            pageIndex: table.pagination.state.pageIndex,
+                            totalCount,
+                            hasNextPage: false,
+                            isApproximate: false,
+                          }}
+                          isSaving={removal.isPending}
+                          editDisabledReason={editDisabledReason ?? null}
+                          removeDisabledReason={removeDisabledReason ?? null}
+                          onClear={clearSelection}
+                          onEdit={() => {
+                            const first = selectedRows[0] ?? pageRows[0];
+                            if (!first) return;
+                            openDialog({
+                              tab,
+                              target: bulkTarget,
+                              count: selectedCount,
+                              name: first.name,
+                              spendLimit: first.spendLimit,
+                              existingBudgetCount: selectAll
+                                ? null
+                                : selectedRows.filter(
+                                    (row) =>
+                                      row.spendLimit !== null && !row.isDefault,
+                                  ).length,
+                              onAfterSave: clearSelection,
+                            });
+                          }}
+                          removeLabel={
+                            // Removing a key or user budget falls back to the org default while one is set;
+                            // shared group totals have no org default.
+                            tab !== "groups" && defaultBudget
+                              ? "Use default budget"
+                              : "Remove budget"
+                          }
+                          onRemove={openRemoveDialog}
+                        />
+                      )}
+                    </ConfirmationDialogController>
+                  </>
+                </SelectionBarSlotProvider>
               )}
             </GatewayEditBudgetDialogController>
           )}

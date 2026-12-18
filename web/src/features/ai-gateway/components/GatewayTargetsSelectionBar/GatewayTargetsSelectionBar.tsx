@@ -43,6 +43,7 @@ export function GatewayTargetsSelectionBar({
               id: "delete",
               label: "Delete",
               icon: Trash2,
+              tone: "destructive",
               isDisabled: isBusy,
               disabledReason: null,
               onClick: onDelete,
