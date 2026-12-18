@@ -878,7 +878,18 @@
   `border` colour keep --border. `border-1x` keeps 1px and --border on a box
   that has no `border` class and on geometry drawn for a 1px line. Below 2x
   nothing changes: a 0.5px line would round up to 1px there.
+
+  Lines that divide large page regions (nav edge, top bar, filter panel, peek
+  and side panel edges) take `border-section`: 1px in --border-hairline on
+  every screen, so they read one step heavier than the lines inside a region.
+  A separator drawn as a fill uses `bg-border-hairline` for the same line.
 */
+/* Per element, never inherited: a section line leaves the lines inside it alone. */
+@property --border-line {
+  syntax: "*";
+  inherits: false;
+}
+
 @layer base {
   @media (min-resolution: 2dppx) {
     *,
@@ -1110,6 +1121,12 @@
 @utility border-1x {
   --border-w: 1px;
   --border-line: initial;
+}
+
+/* Section line: 1px in --border-hairline on every screen; see "Hairline dividers" above. */
+@utility border-section {
+  --border-w: 1px;
+  --border-line: var(--border-hairline);
 }
 
 @utility bg-skeleton {

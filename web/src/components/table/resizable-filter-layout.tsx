@@ -18,6 +18,7 @@ import {
   useSearchBarDraftCache,
 } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { useDataTableControls } from "./data-table-controls";
+import { TableTopRuleContext } from "./tableTopRule";
 
 // Mirrors the trace peek's collapsed-panel rail (TraceLayoutDesktop): instead
 // of hiding, the sidebar collapses to a thin rail carrying a re-open button
@@ -255,9 +256,11 @@ function FilterPanels({
   return (
     <ResizableSplitLayout
       primaryContent={
-        <div className="flex h-full flex-col overflow-hidden">
-          {tableContent}
-        </div>
+        <TableTopRuleContext.Provider value="section">
+          <div className="flex h-full flex-col overflow-hidden">
+            {tableContent}
+          </div>
+        </TableTopRuleContext.Provider>
       }
       secondaryContent={filterSidebar}
       open={open}

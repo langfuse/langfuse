@@ -23,7 +23,9 @@ export function InAppAgentWindowFrame({
       data-ignore-outside-interaction
       className={cn(
         "bg-background flex min-h-0 flex-col",
-        layoutMode === "full" ? "min-w-0 flex-1" : "w-100 shrink-0 border-l",
+        layoutMode === "full"
+          ? "min-w-0 flex-1"
+          : "border-section w-100 shrink-0 border-l",
       )}
     >
       {children}
