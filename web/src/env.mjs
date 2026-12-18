@@ -399,10 +399,6 @@ export const env = createEnv({
     // organizations in LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST can use it.
     // Unset means true, except on Langfuse Cloud where it means false.
     LANGFUSE_AI_GATEWAY_ENABLED: z.enum(["true", "false"]).optional(),
-    // Drops the staging/preview gate on MCP Gateway so Cloud production and
-    // self-hosted instances can enable it. Unset or false keeps MCP limited to
-    // local development, PR previews, DEV and STAGING.
-    LANGFUSE_AI_GATEWAY_MCP_ENABLED: z.enum(["true", "false"]).default("false"),
     // Public gateway root URL shown to users. Unset derives it from NEXTAUTH_URL.
     // Path prefixes are rejected because the setup instructions use the origin.
     LANGFUSE_AI_GATEWAY_PUBLIC_URL: z
@@ -1352,8 +1348,6 @@ export const env = createEnv({
       process.env.LANGFUSE_AI_GATEWAY_SERVICE_KEY_PREVIOUS,
     LANGFUSE_AI_GATEWAY_DEPLOYED: process.env.LANGFUSE_AI_GATEWAY_DEPLOYED,
     LANGFUSE_AI_GATEWAY_ENABLED: process.env.LANGFUSE_AI_GATEWAY_ENABLED,
-    LANGFUSE_AI_GATEWAY_MCP_ENABLED:
-      process.env.LANGFUSE_AI_GATEWAY_MCP_ENABLED,
     LANGFUSE_AI_GATEWAY_PUBLIC_URL: process.env.LANGFUSE_AI_GATEWAY_PUBLIC_URL,
     LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST:
       process.env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST,

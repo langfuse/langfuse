@@ -7,8 +7,7 @@ import { z } from "zod/v4";
 import type { GatewayMcpOAuthErrorCode } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { requireGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
-import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGatewayInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
   isForbiddenError,
   isSameOriginJsonPost,
@@ -62,8 +61,7 @@ export default async function handler(
   const orgSession = { ...session, user: session.user, orgId };
 
   try {
-    requireGatewayMcpEnabledForOrganization(orgId);
-    requireGatewayMcpInvoke({ session: orgSession, orgId });
+    requireGatewayInvoke({ session: orgSession, orgId });
   } catch (error) {
     if (isForbiddenError(error)) {
       res.status(403).json({ error: error.message });

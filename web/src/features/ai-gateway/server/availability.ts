@@ -10,7 +10,6 @@ type GatewayAvailabilityEnvironment = GatewayDeploymentEnvironment & {
   deployed?: "true" | "false";
   keysConfigured?: boolean;
   enabledForAllOrganizations?: "true" | "false";
-  mcpEnabled?: "true" | "false";
   writeMode?: (typeof env)["LANGFUSE_MIGRATION_V4_WRITE_MODE"];
 };
 
@@ -25,7 +24,6 @@ const getGatewayAvailabilityEnvironment =
       Boolean(env.LANGFUSE_AI_GATEWAY_SERVICE_KEY?.trim()) &&
       Boolean(env.LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY?.trim()),
     enabledForAllOrganizations: env.LANGFUSE_AI_GATEWAY_ENABLED,
-    mcpEnabled: env.LANGFUSE_AI_GATEWAY_MCP_ENABLED,
     writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
   });
 
@@ -100,52 +98,4 @@ export const requireGatewayEnabledForRole = (
 ): void => {
   if (role !== Role.AI_GATEWAY) return;
   requireGatewayEnabledForOrganization(organizationId);
-};
-
-/**
- * MCP Gateway management and resolution are enabled in local development,
- * PR previews, and staging by default, or everywhere when
- * LANGFUSE_AI_GATEWAY_MCP_ENABLED=true.
- */
-const isGatewayMcpEnabled = (environment: GatewayAvailabilityEnvironment) =>
-  environment.mcpEnabled === "true" ||
-  isDevelopmentOrPreview(environment) ||
-  environment.cloudRegion === "DEV" ||
-  environment.cloudRegion === "STAGING";
-
-export const isGatewayMcpEnabledOnInstance = (
-  environment = getGatewayAvailabilityEnvironment(),
-): boolean =>
-  isGatewayDeployed(environment) && isGatewayMcpEnabled(environment);
-
-export const isGatewayMcpEnabledForOrganization = (
-  organizationId: string,
-  allowedOrganizationIds = env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST ??
-    [],
-  environment = getGatewayAvailabilityEnvironment(),
-): boolean =>
-  isGatewayMcpEnabled(environment) &&
-  isGatewayEnabledForOrganization(
-    organizationId,
-    allowedOrganizationIds,
-    environment,
-  );
-
-export const requireGatewayMcpEnabledForOrganization = (
-  organizationId: string,
-  allowedOrganizationIds = env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST ??
-    [],
-  environment = getGatewayAvailabilityEnvironment(),
-): void => {
-  if (
-    !isGatewayMcpEnabledForOrganization(
-      organizationId,
-      allowedOrganizationIds,
-      environment,
-    )
-  ) {
-    throw new ForbiddenError(
-      "AI Gateway MCP is not enabled for this environment",
-    );
-  }
 };

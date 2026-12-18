@@ -11,7 +11,6 @@ export function gatewayPageAccess({
   organizationId,
   isAiGatewayEnabled,
   aiGatewayDeployed,
-  aiGatewayMcpEnabled,
   canManageGateway,
   canReadGateway,
   canInvokeGateway,
@@ -19,7 +18,6 @@ export function gatewayPageAccess({
   organizationId: string | undefined;
   isAiGatewayEnabled: boolean;
   aiGatewayDeployed: boolean | undefined;
-  aiGatewayMcpEnabled: boolean | undefined;
   canManageGateway: boolean;
   canReadGateway: boolean;
   canInvokeGateway: boolean;
@@ -40,10 +38,7 @@ export function gatewayPageAccess({
     /** Members manage their own gateway keys; managers see every key. */
     showApiKeys: isAiGatewayEnabled && canInvokeGateway,
     showModels: isAiGatewayEnabled && canRead,
-    showMcp:
-      isAiGatewayEnabled &&
-      aiGatewayMcpEnabled === true &&
-      (canRead || canManageGateway),
+    showMcp: isAiGatewayEnabled && (canRead || canManageGateway),
     showGuardrails: isAiGatewayEnabled && (canRead || canManageGateway),
   };
 }

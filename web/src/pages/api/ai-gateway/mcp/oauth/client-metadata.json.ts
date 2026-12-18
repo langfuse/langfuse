@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 
-import { isGatewayMcpEnabledOnInstance } from "@/src/features/ai-gateway/server/availability";
+import { isGatewayDeployedOnInstance } from "@/src/features/ai-gateway/server/availability";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 
 /**
@@ -8,7 +8,7 @@ import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oau
  * advertised to upstream MCP authorization servers per MCP 2026-07-28.
  */
 export default function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (!isGatewayMcpEnabledOnInstance()) {
+  if (!isGatewayDeployedOnInstance()) {
     res.status(404).end("Not Found");
     return;
   }

@@ -24,7 +24,6 @@ export function visibleGatewayPages(
       getContextualFeatureFlags(session?.user, { organizationId })
         ?.aiGateway === true,
     aiGatewayDeployed: session?.environment?.aiGatewayDeployed,
-    aiGatewayMcpEnabled: session?.environment?.aiGatewayMcpEnabled,
     canManageGateway: can("gateway:manage"),
     canReadGateway: can("gateway:read"),
     canInvokeGateway: can("gateway:invoke"),

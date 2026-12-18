@@ -190,7 +190,7 @@ it("shows the AI Gateway pages among the organization routes", () => {
         featureFlags: testFeatureFlags({ aiGateway: true }),
       },
     ],
-    environment: { aiGatewayDeployed: true, aiGatewayMcpEnabled: true },
+    environment: { aiGatewayDeployed: true },
   });
   const organization = session.user.organizations[0]!;
   const context: NavigationFilterContext = {
@@ -226,45 +226,6 @@ it("shows the AI Gateway pages among the organization routes", () => {
     "Settings",
   ]);
 });
-
-it.each([
-  { aiGatewayMcpEnabled: false, visible: false },
-  { aiGatewayMcpEnabled: undefined, visible: false },
-  { aiGatewayMcpEnabled: true, visible: true },
-])(
-  "shows MCP Gateway sidebar route when aiGatewayMcpEnabled=$aiGatewayMcpEnabled: $visible",
-  ({ aiGatewayMcpEnabled, visible }) => {
-    const route = ROUTES.find((item) => item.title === "MCP Gateway")!;
-    const session = createSession({
-      user: { featureFlags: testFeatureFlags({}) },
-      organizations: [
-        {
-          id: "org-1",
-          role: "OWNER",
-          featureFlags: testFeatureFlags({ aiGateway: true }),
-        },
-      ],
-      environment: { aiGatewayDeployed: true, aiGatewayMcpEnabled },
-    });
-    const organization = session.user.organizations[0]!;
-    const context: NavigationFilterContext = {
-      routerProjectId: undefined,
-      routerOrganizationId: "org-1",
-      session,
-      enableExperimentalFeatures: false,
-      internalFeaturesEnabled: false,
-      entitlements: [],
-      uiCustomization: null,
-      isLangfuseCloud: true,
-      hasActiveCloudIncident: false,
-      forceV3Experience: false,
-    };
-
-    expect(applyNavigationFilters([route], context, organization)).toEqual(
-      visible ? [route] : [],
-    );
-  },
-);
 
 it.each([
   { role: "OWNER", visible: true },

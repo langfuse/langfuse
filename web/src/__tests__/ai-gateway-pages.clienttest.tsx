@@ -99,11 +99,12 @@ describe("useGatewayPages", () => {
     listModelConnectionsQuery.mockReturnValue({ data: undefined });
   });
 
-  it("shows only Models with read access", () => {
+  it("shows only Models, MCP and Guardrails with read access", () => {
     grantScopes("gateway:read");
 
     expect(visiblePages()).toEqual([
       ["models", false],
+      ["mcp", false],
       ["guardrails", false],
     ]);
   });
@@ -142,6 +143,7 @@ describe("useGatewayPages", () => {
       ["index", false],
       ["api-keys", false],
       ["models", false],
+      ["mcp", false],
       ["budgets", false],
       ["guardrails", false],
     ]);
@@ -171,6 +173,7 @@ describe("useGatewayPages", () => {
       ["index", false],
       ["api-keys", true],
       ["models", true],
+      ["mcp", true],
       ["budgets", true],
       ["guardrails", true],
     ]);
@@ -212,6 +215,7 @@ describe("useGatewayPages", () => {
 
     expect(visiblePages()).toEqual([
       ["models", false],
+      ["mcp", false],
       ["guardrails", false],
     ]);
   });
@@ -227,6 +231,7 @@ describe("useGatewayPages", () => {
       ["index", false],
       ["api-keys", false],
       ["models", false],
+      ["mcp", false],
       ["budgets", false],
       ["guardrails", false],
     ]);
@@ -283,33 +288,10 @@ describe("useGatewayPages", () => {
       "index",
       "api-keys",
       "models",
-      "budgets",
-      "guardrails",
-    ]);
-  });
-
-  it("exposes MCP Gateway only when enabled on the instance", () => {
-    vi.mocked(useSession).mockReturnValue({
-      data: { environment: { aiGatewayMcpEnabled: true } },
-      status: "authenticated",
-      update: vi.fn(),
-    } as unknown as ReturnType<typeof useSession>);
-    grantScopesOf(Role.MEMBER);
-    expect(visiblePages().map(([slug]) => slug)).toEqual([
-      "index",
-      "api-keys",
-      "models",
       "mcp",
       "budgets",
       "guardrails",
     ]);
-
-    vi.mocked(useSession).mockReturnValue({
-      data: { environment: { aiGatewayMcpEnabled: false } },
-      status: "authenticated",
-      update: vi.fn(),
-    } as unknown as ReturnType<typeof useSession>);
-    expect(visiblePages().map(([slug]) => slug)).not.toContain("mcp");
   });
 });
 
