@@ -109,7 +109,7 @@ async fn upload_uses_prefixed_path_signed_grant_and_gateway_sdk_headers() {
                     path: "/api/public/otel/v1/traces",
                     query: None,
                     credential: &token,
-                    body: &bytes,
+                    body: &[],
                     timestamp,
                 },
             )

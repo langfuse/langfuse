@@ -110,6 +110,9 @@ impl Uploader {
             HeaderValue::from_str(&format!("Bearer {}", grant.access_token.expose_secret()))
                 .map_err(|_| ExportError::Payload)?;
         authorization.set_sensitive(true);
+        // OTLP uploads can be up to 20 MiB and are already authenticated by a
+        // short-lived project-scoped ES256 JWT, so the v2 signature binds method,
+        // route path, and JWT hash without hashing the compressed payload bytes.
         let signature = signing::authorization_header(
             self.service_key.expose_secret(),
             &signing::RequestSignatureInput {
@@ -117,7 +120,7 @@ impl Uploader {
                 path: INGESTION_PATH,
                 query: None,
                 credential: grant.access_token.expose_secret(),
-                body: &payload.0,
+                body: &[],
                 timestamp: now.as_secs(),
             },
         );

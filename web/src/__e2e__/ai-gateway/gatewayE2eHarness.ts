@@ -917,10 +917,8 @@ export async function ingestTrace(
     method: "POST",
     headers: {
       Authorization: `Bearer ${ingestionToken}`,
-      "Langfuse-Gateway-Authorization": gatewayIngestionAuthorization(
-        ingestionToken,
-        requestBody,
-      ),
+      "Langfuse-Gateway-Authorization":
+        gatewayIngestionAuthorization(ingestionToken),
       "Content-Type": "application/x-protobuf",
       "x-langfuse-ingestion-version": "4",
       "x-langfuse-sdk-name": "ai-gateway-e2e",
@@ -1145,16 +1143,15 @@ async function expectStoredInOneProject(input: {
   ]);
 }
 
-function gatewayIngestionAuthorization(token: string, body: Uint8Array) {
+function gatewayIngestionAuthorization(token: string) {
   const timestamp = Math.floor(Date.now() / 1000);
-  const bodyHash = createHash("sha256").update(body).digest("hex");
   const canonicalMessage = [
     "gateway-web-v2",
     timestamp.toString(),
     "POST",
     "/api/public/otel/v1/traces",
     sha256Hex(token),
-    bodyHash,
+    sha256Hex(""),
   ].join("\n");
   return `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,

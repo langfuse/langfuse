@@ -98,12 +98,6 @@ const GATEWAY_RESOLVE_VERSION_HEADER = "langfuse-gateway-resolve-version";
 const gatewayAuthorizationSchema =
   /^HMAC (v=2,)?timestamp=(\d+),signature=([0-9a-f]{64})$/;
 
-type ParsedGatewayAuthorization = {
-  version: 1 | 2;
-  timestamp: number;
-  signature: string;
-};
-
 type GatewayControlPlaneHandlerParams = {
   req: NextApiRequest;
   res: NextApiResponse;
@@ -381,12 +375,20 @@ function getBearerToken(req: NextApiRequest): string | undefined {
     : undefined;
 }
 
-export function parseGatewayAuthorizationHeader(
-  gatewayAuthorization: string | string[] | undefined,
-): ParsedGatewayAuthorization | null {
-  const header = singleHeader(gatewayAuthorization);
+export function verifyGatewayRequestSignature(
+  input: {
+    credential: string;
+    gatewayAuthorization: string | string[] | undefined;
+    method: string;
+    routePath: string;
+    requestUrl: string | undefined;
+    rawBody?: Buffer;
+  },
+  serviceKeys: string[],
+): boolean {
+  const header = singleHeader(input.gatewayAuthorization);
   const match = header ? gatewayAuthorizationSchema.exec(header) : null;
-  if (!match) return null;
+  if (!match) return false;
 
   const [, versionPrefix, timestampValue, signature] = match;
   const timestamp = Number(timestampValue);
@@ -395,42 +397,20 @@ export function parseGatewayAuthorizationHeader(
     !Number.isSafeInteger(timestamp) ||
     Math.abs(now - timestamp) > SIGNATURE_MAX_AGE_SECONDS
   ) {
-    return null;
+    return false;
   }
 
-  return {
-    version: versionPrefix ? 2 : 1,
-    timestamp,
-    signature,
-  };
-}
-
-export function verifyGatewayRequestSignature(
-  input: {
-    credential: string;
-    gatewayAuthorization: string | string[] | undefined;
-    method: string;
-    routePath: string;
-    requestUrl: string | undefined;
-    rawBody: Buffer | undefined;
-  },
-  serviceKeys: string[],
-): boolean {
-  const parsed = parseGatewayAuthorizationHeader(input.gatewayAuthorization);
-  if (!parsed) return false;
-
-  if (parsed.version === 2) {
-    if (input.rawBody === undefined) return false;
+  if (versionPrefix) {
     return verifyHmacSha256({
       message: [
         SIGNATURE_DOMAIN_V2,
-        parsed.timestamp.toString(),
+        timestamp.toString(),
         input.method.toUpperCase(),
         canonicalPathAndQuery(input.routePath, input.requestUrl),
         sha256(input.credential),
-        sha256(input.rawBody),
+        sha256(input.rawBody ?? EMPTY_BODY),
       ].join("\n"),
-      signature: parsed.signature,
+      signature,
       secrets: serviceKeys,
     });
   }
@@ -439,10 +419,10 @@ export function verifyGatewayRequestSignature(
   return verifyHmacSha256({
     message: [
       SIGNATURE_DOMAIN_V1,
-      parsed.timestamp.toString(),
+      timestamp.toString(),
       sha256(input.credential),
     ].join("\n"),
-    signature: parsed.signature,
+    signature,
     secrets: serviceKeys,
   });
 }
