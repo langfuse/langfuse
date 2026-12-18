@@ -454,6 +454,24 @@ describe("resolveColumn: outputs", () => {
     expect(resolveColumn("n", "inner_c", frame).kind).toBe("unresolved");
   });
 
+  it("resolves a CTE body's name past the declaring select, in the selects around it", () => {
+    const outer = rootFrame(db.selectFrom("traces as t").select("t.id"));
+    const declaring = selectFrame(
+      db
+        .with("c", (qc) => qc.selectFrom("scores").select("name"))
+        .selectFrom("c")
+        .select("c.name")
+        .toOperationNode(),
+      outer,
+    );
+    const body = selectFrame(cteBody(declaring), cteBodyFrame(declaring));
+    expect(resolveColumn("tags", "t", body)).toMatchObject({
+      kind: "tableColumn",
+      table: "traces",
+      scope: outer,
+    });
+  });
+
   it("does not let a CTE body see the declaring select's relations", () => {
     const frame = rootFrame(
       db
@@ -490,6 +508,21 @@ describe("resolveColumn: outputs", () => {
     expect(outputBranches(resolveColumn("name", "c", both))).toMatchObject([
       { kind: "tableColumn", table: "scores" },
     ]);
+    // scores has no `tags`: the * moves on to traces.
+    expect(outputBranches(resolveColumn("tags", "c", both))).toMatchObject([
+      { kind: "tableColumn", table: "traces" },
+    ]);
+  });
+
+  it("resolves an output to the last item of that name", () => {
+    const frame = fromSubquery(
+      db
+        .selectFrom("traces as t")
+        .select(["t.name", "t.id as name"])
+        .toOperationNode(),
+    );
+    const [branch] = outputBranches(resolveColumn("name", "c", frame));
+    expect(resolveItem(branch)).toMatchObject({ column: "id" });
   });
 
   it("prefers an item over a star that also outputs the name", () => {
@@ -534,6 +567,29 @@ describe("resolveColumn: outputs", () => {
       reason: 'It selects t.* but no relation in that select is named "t".',
     });
   });
+
+  it("reads a * as opaque when any relation it expands is opaque, also one a subquery's * reaches", () => {
+    const tracesFirst = fromSubquery(
+      selectNode(
+        [TableNode.create("traces"), opaqueSource],
+        [SelectionNode.createSelectAll()],
+      ),
+    );
+    expect(resolveColumn("name", "c", tracesFirst).kind).toBe("opaque");
+    const throughSubquery = fromSubquery(
+      selectNode(
+        [
+          TableNode.create("traces"),
+          AliasNode.create(
+            selectNode([opaqueSource], [SelectionNode.createSelectAll()]),
+            IdentifierNode.create("o"),
+          ),
+        ],
+        [SelectionNode.createSelectAll()],
+      ),
+    );
+    expect(resolveColumn("name", "c", throughSubquery).kind).toBe("opaque");
+  });
 });
 
 describe("resolveColumn: set operations", () => {
@@ -552,6 +608,10 @@ describe("resolveColumn: set operations", () => {
       { table: "scores", column: "name" },
       { table: "observations", column: "trace_id" },
     ]);
+    // Every branch's names resolve in its own select, under the same parent.
+    expect(branches).toMatchObject(
+      branches.map(() => ({ frame: { parent: frame } })),
+    );
   });
 
   it("flattens a nested set operation in emission order", () => {

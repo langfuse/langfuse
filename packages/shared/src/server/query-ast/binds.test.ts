@@ -829,6 +829,86 @@ describe("typed params from the column registry", () => {
     expect(sql).toMatch(/value > \{p\d+:Float64\}/);
   });
 
+  // ClickHouse expands `st` to `start_time` inside the lambda, where it names the parameter.
+  it("binds an alias read inside a lambda by value when its column is the lambda's parameter", () => {
+    const param = ColumnNode.create("start_time");
+    const lambda = BinaryOperationNode.create(
+      param,
+      OperatorNode.create("->"),
+      BinaryOperationNode.create(
+        ColumnNode.create("st"),
+        OperatorNode.create("="),
+        ValueNode.create("a"),
+      ),
+    );
+    const { sql } = compile(
+      getClickhouseKysely()
+        .selectFrom("events as e")
+        .select("start_time as st")
+        .where((eb) =>
+          eb(
+            new ExpressionWrapper(
+              FunctionNode.create("arrayExists", [
+                lambda,
+                eb.ref("e.metadata_names").toOperationNode(),
+              ]),
+            ),
+            "=",
+            eb.lit(1),
+          ),
+        ),
+    );
+    expect(sql).toMatch(/start_time -> st = \{p\d+:String\}/);
+  });
+
+  // Only the innermost select types an unqualified name; an outer relation's column binds by value.
+  it("binds an unqualified name a subquery reads from an enclosing select by value", () => {
+    const db = getClickhouseKysely();
+    const { sql } = compile(
+      db
+        .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+        .select("t.id")
+        .where("t.id", "in", (eb) =>
+          eb
+            .selectFrom("scores")
+            .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
+            .select("trace_id")
+            .where((inner) =>
+              inner(
+                new ExpressionWrapper(ColumnNode.create("bookmarked")),
+                "=",
+                1,
+              ),
+            ),
+        ),
+    );
+    expect(sql).toMatch(/bookmarked = \{p\d+:Int64\}/);
+  });
+
+  // A set operation's output column takes its first branch's type.
+  it("types a set-operation output from its first branch", () => {
+    const db = getClickhouseKysely();
+    const { sql } = compile(
+      db
+        .with("c", (qc) =>
+          qc
+            .selectFrom("events")
+            .select("start_time as k")
+            .unionAll(
+              qc
+                .selectFrom("traces")
+                .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+                .select("timestamp as k"),
+            ),
+        )
+        .selectFrom("c")
+        .select("c.k")
+        .where("c.k", ">=", START),
+    );
+    expect(sql).toMatch(/c\.k >= \{p\d+:DateTime64\(6\)\}/);
+  });
+
   describe("columns the compiler can't resolve to a relation", () => {
     const db = getClickhouseKysely();
 
