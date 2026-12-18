@@ -5,6 +5,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import { createEvent, createEventsCh } from "@langfuse/shared/src/server";
 import {
   DEFAULT_TOPIC_FACETS,
+  TOPICS_MAX_FACETS_PER_MAP,
   topicEmbeddingConfigSchema,
 } from "@langfuse/shared/topics";
 import {
@@ -12,6 +13,7 @@ import {
   createTopicFacet,
   getTopicRule,
   getTopicsModels,
+  saveTopicRule,
   writeTopicRuleSetup,
   writeTopicSummaries,
 } from "@langfuse/shared/topics/server";
@@ -593,6 +595,37 @@ describe("Topics tRPC access", () => {
         prompt: "Summarize the trace.",
       }),
     ).rejects.toThrow("A facet with this name already exists.");
+  });
+
+  it("does not partially attach a facet when the second map is full", async () => {
+    const { projectId, orgId, ruleId } = await topicsFixture();
+    const admin = caller(userId, [[orgId, projectId, "ADMIN"]]);
+    const facets = await Promise.all(
+      Array.from({ length: TOPICS_MAX_FACETS_PER_MAP + 1 }, (_, i) =>
+        createTopicFacet({
+          projectId,
+          name: `Facet ${i}`,
+          description: "",
+          prompt: "Summarize the trace.",
+        }),
+      ),
+    );
+    const [extra, ...selected] = facets;
+    const full = await saveTopicRule({
+      projectId,
+      facetIds: selected.map(({ id }) => id),
+    });
+    await expect(
+      admin.addFacetToMaps({
+        projectId,
+        facetId: extra.id,
+        ruleIds: [ruleId, full.id],
+        backfillTraces: null,
+      }),
+    ).rejects.toThrow(`at most ${TOPICS_MAX_FACETS_PER_MAP} facets`);
+    expect((await getTopicRule(projectId, ruleId))?.facetIds).not.toContain(
+      extra.id,
+    );
   });
 
   it("adds a facet to no map when its backfill cannot start", async () => {

@@ -5,6 +5,7 @@ import type { FilterState } from "@langfuse/shared";
 import { topicRuleFilterError, type TopicFacet } from "@langfuse/shared/topics";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { api } from "@/src/utils/api";
+import { defaultTopicFacetIds } from "./topic-facet-selection";
 import { dayWindow, latestFacetRefs } from "./topic-maps";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import { useTopicTraceFilter } from "./useTopicTraceFilter";
@@ -45,7 +46,7 @@ export function SnapshotDialog({
     defaultValues: {
       name: "",
       filter: [],
-      facetIds: facets.map(({ id }) => id),
+      facetIds: defaultTopicFacetIds(facets),
       windowDays: 7,
       summarize: SNAPSHOT_DEFAULT_SUMMARIZE,
     },

@@ -815,6 +815,8 @@ describe("Topics naming boundary", () => {
         [{ key: "intent_1", facet, builtIn: true }],
         "transcript",
         topicProcessingConfigSchema.parse({}),
+        undefined,
+        { attempt: "retry", facet_bucket: "le_6" },
       );
 
     state.call.mockRejectedValueOnce(providerError(429));
@@ -848,6 +850,31 @@ describe("Topics naming boundary", () => {
         output: { intent_1: { status: "applicable" } },
       });
       expect(state.call).toHaveBeenCalledTimes(3);
+      expect(
+        state.increment.mock.calls
+          .filter(([name]) => name === "langfuse.topics.llm_calls")
+          .map(([, , tags]) => [
+            tags.attempt,
+            tags.provider_attempt,
+            tags.status,
+          ]),
+      ).toEqual([
+        ["retry", "first", "429"],
+        ["retry", "first", "5xx"],
+        ["retry", "retry", "5xx"],
+        ["retry", "retry", "ok"],
+      ]);
+      expect(state.increment).toHaveBeenCalledWith(
+        "langfuse.topics.tokens",
+        5,
+        {
+          stage: "summary",
+          call: "summary",
+          direction: "output",
+          attempt: "retry",
+          facet_bucket: "le_6",
+        },
+      );
     } finally {
       vi.useRealTimers();
     }

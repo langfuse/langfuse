@@ -103,16 +103,14 @@ export type TopicSetupFlowDialogProps = {
   name: string;
   onNameChange: (name: string) => void;
   onNext: () => void;
-  onQuestionEnabled: (
-    name: TopicSetupQuestion["name"],
-    enabled: boolean,
-  ) => void;
+  onQuestionEnabled: (id: string, enabled: boolean) => void;
   onSamplePercentChange: (percent: number) => void;
   onSummaryChange: (model: JudgeModel) => void;
   onWaitMinutesChange: (minutes: TopicSetupWaitMinutes) => void;
   pastCount: TopicSetupPastCount;
   providerGroups: Array<[string, string[]]>;
   questions: TopicSetupQuestion[];
+  savedQuestionIds?: string[];
   samplePercent: number;
   /** The first rule's observation filter; empty means every trace. */
   projectId: string;
@@ -154,6 +152,7 @@ export function TopicSetupFlowDialog({
   pastCount,
   providerGroups,
   questions,
+  savedQuestionIds,
   samplePercent,
   filter,
   projectId,
@@ -164,6 +163,10 @@ export function TopicSetupFlowDialog({
   waitMinutes,
 }: TopicSetupFlowDialogProps) {
   const filterValid = traceFilter.ready;
+  const facets = questions.map((question) => ({
+    ...question,
+    id: question.customFacetId ?? question.name,
+  }));
   const models = { summary, embedding, clustering };
   const onModelChange = {
     summary: onSummaryChange,
@@ -216,20 +219,17 @@ export function TopicSetupFlowDialog({
           {step === "questions" ? (
             <>
               <TopicSliceFields.Facets
-                facets={questions.map((question) => ({
-                  id: question.name,
-                  name: question.name,
-                  description: question.description,
-                }))}
-                selectedIds={questions
-                  .filter((question) => question.enabled)
-                  .map((question) => question.name)}
+                facets={facets}
+                savedIds={savedQuestionIds}
+                selectedIds={facets
+                  .filter((facet) => facet.enabled)
+                  .map((facet) => facet.id)}
                 disabled={!canWrite}
-                onChange={(names) =>
-                  questions.forEach((question) => {
-                    const enabled = names.includes(question.name);
-                    if (enabled !== question.enabled)
-                      onQuestionEnabled(question.name, enabled);
+                onChange={(ids) =>
+                  facets.forEach((facet) => {
+                    const enabled = ids.includes(facet.id);
+                    if (enabled !== facet.enabled)
+                      onQuestionEnabled(facet.id, enabled);
                   })
                 }
               />

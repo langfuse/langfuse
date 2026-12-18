@@ -11,6 +11,7 @@ import {
   topicIdSchema,
   topicFacetOutputDefinitionSchema,
   topicFacetOutputConfigSchema,
+  assertTopicMapFacetSelection,
   TOPICS_MAX_RULES,
   topicFacetRefSchema,
   topicRuleConfigSchema,
@@ -45,6 +46,7 @@ import {
   createTopicFacetVersion,
   updateTopicFacetOutputConfig,
   getTopicRule,
+  attachTopicFacetToRules,
   saveTopicRule,
   backfillTopicFacet,
   deleteTopicRule,
@@ -531,6 +533,7 @@ export const topicsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      assertTopicMapFacetSelection(input.facets.map(({ facetId }) => facetId));
       // Snapshots accept only filters a map could save.
       const filterError = topicRuleFilterError(input.filter);
       if (filterError) throw new InvalidRequestError(filterError);
@@ -664,12 +667,12 @@ export const topicsRouter = createTRPCRouter({
           "Topic rule not found in this project.",
         );
       const attach = async () => {
-        for (const before of rules) {
-          if (before.facetIds.includes(input.facetId)) continue;
-          const after = await saveTopicRule({
-            ...before,
-            facetIds: [...before.facetIds, input.facetId],
-          });
+        const changes = await attachTopicFacetToRules(
+          input.projectId,
+          input.facetId,
+          rules,
+        );
+        for (const { before, after } of changes) {
           await auditLog({
             session: ctx.session,
             resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
@@ -780,7 +783,7 @@ export const topicsRouter = createTRPCRouter({
       checkTopicsModelSettings(projectId, settings),
     ),
   saveSetup: topicsUntracedWriteProcedure
-    .input(topicsSetupSchema.extend({ projectId: topicIdSchema }))
+    .input(topicsSetupSchema.safeExtend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...setup }, ctx }) => {
       const rule = await auditedTopicConfigSave(ctx, projectId, () =>
         saveTopicsSetup(projectId, setup, ctx.session.user.id),

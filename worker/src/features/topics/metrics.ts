@@ -152,14 +152,20 @@ export type TopicModelCallKind =
   | "merge_judge"
   | "hierarchy";
 
+export type TopicSummaryTags = {
+  attempt: "first" | "retry";
+  facet_bucket: "le_6" | "7_8" | "gt_8";
+};
+
 /** Provider usage is counted per call, before local validation or persistence. */
 export function recordTopicTokenUsage(
   stage: "summary" | "embedding" | "naming",
   usage: { input?: number; output?: number },
   call: TopicModelCallKind = stage,
+  summary?: TopicSummaryTags,
 ): void {
   for (const [direction, tokens] of Object.entries(usage)) {
-    const tags = { stage, call, direction };
+    const tags = { stage, call, direction, ...summary };
     if (
       typeof tokens === "number" &&
       Number.isSafeInteger(tokens) &&
@@ -176,6 +182,7 @@ export function recordTopicModelCall(
   adapter: string,
   outcome: { httpStatus?: number; reason?: string },
   call: TopicModelCallKind = stage,
+  summary?: TopicSummaryTags & { provider_attempt: "first" | "retry" },
 ): void {
   const { httpStatus = 0, reason } = outcome;
   let status = reason ?? "ok";
@@ -187,6 +194,7 @@ export function recordTopicModelCall(
     call,
     adapter,
     status,
+    ...summary,
   });
   if (reason === "context_length_exceeded") {
     recordIncrement("langfuse.topics.context_length_exceeded", 1, {
@@ -239,6 +247,7 @@ export function recordTopicCostEstimate(
 /** One instance per execution attempt prevents nested catches counting an error twice. */
 export class TopicMetrics {
   private readonly reportedErrors = new WeakSet<object>();
+  private summaryTags?: TopicSummaryTags;
 
   /** `tags` go on every stage metric, e.g. first attempt versus retry. */
   constructor(private readonly tags: Record<string, string> = {}) {}
@@ -285,6 +294,30 @@ export class TopicMetrics {
       tokens,
       this.tags,
     );
+  }
+
+  /** One request per trace attempt, regardless of retries inside the provider loop. */
+  summaryRequest(
+    facets: number,
+    customFacets: number,
+    maps: number,
+  ): TopicSummaryTags {
+    let bucket: TopicSummaryTags["facet_bucket"] = "le_6";
+    if (facets > 8) bucket = "gt_8";
+    else if (facets > 6) bucket = "7_8";
+    const tags: TopicSummaryTags = {
+      attempt: this.tags.attempt === "retry" ? "retry" : "first",
+      facet_bucket: bucket,
+    };
+    this.summaryTags = tags;
+    recordDistribution("langfuse.topics.summary_facet_count", facets, tags);
+    recordDistribution(
+      "langfuse.topics.summary_custom_facet_count",
+      customFacets,
+      tags,
+    );
+    recordDistribution("langfuse.topics.summary_map_count", maps, tags);
+    return tags;
   }
 
   /** One fit of a rule's map, whether nightly, from setup or a manual refresh. */
@@ -381,17 +414,27 @@ export class TopicMetrics {
   ): Promise<T> {
     const startedAt = performance.now();
     let outcome = "success";
+    const summary = stage === "summary" ? this.summaryTags : undefined;
+    let invalidOutput = false;
     try {
       return await action();
     } catch (error) {
       outcome = "failed";
+      if (summary) invalidOutput = topicErrorReason(error) === "invalid_output";
       this.error(stage, error, fallbackReason);
       throw error;
     } finally {
       recordDistribution(
         "langfuse.topics.stage_duration_ms",
         performance.now() - startedAt,
-        { ...this.tags, stage, outcome, unit: "milliseconds" },
+        {
+          ...this.tags,
+          stage,
+          outcome,
+          unit: "milliseconds",
+          // Count invalid responses once, even if several facets failed validation.
+          ...(summary && { ...summary, invalid_output: String(invalidOutput) }),
+        },
       );
     }
   }

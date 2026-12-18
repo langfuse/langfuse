@@ -5,6 +5,7 @@ import { LangfuseConflictError } from "../../errors/ConflictError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { BatchActionStatus } from "../../features/batchAction/types";
 import {
+  assertTopicMapFacetSelection,
   topicExecutionInputSchema,
   topicIdSchema,
   topicTimeRangeSchema,
@@ -174,6 +175,7 @@ export async function createTopicExecution(
       checkRequest(batchMetadata(current), input, requestHash);
       return current;
     }
+    assertTopicMapFacetSelection(input.facets.map(({ facetId }) => facetId));
     const versionCount = await tx.evaluatorVersion.count({
       where: {
         evaluator: { projectId, type: "FACET" },

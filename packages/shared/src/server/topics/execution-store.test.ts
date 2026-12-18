@@ -123,6 +123,16 @@ beforeEach(() => {
 });
 
 describe("Topics execution store application contract", () => {
+  it("rejects a new snapshot with more than eight facets", async () => {
+    const facets = Array.from({ length: 9 }, (_, i) => ({
+      facetId: `facet-${i}`,
+      version: 1,
+    }));
+    await expect(
+      createTopicExecution({ ...input, facets }, undefined, "user-a"),
+    ).rejects.toThrow("at most 8 facets");
+  });
+
   it("rechecks an existing request after an optimistic read misses it and preserves project scope", async () => {
     const request = input;
     {

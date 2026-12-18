@@ -7,6 +7,7 @@ import {
   topicNameSchema,
 } from "@/src/features/topics/topicInputSchemas";
 import {
+  TOPICS_MAX_FACETS_PER_MAP,
   TOPICS_PREVIEW_MAX_DAYS,
   TOPICS_PREVIEW_MAX_EXAMPLES,
   topicFacetOutputConfigSchema,
@@ -104,7 +105,6 @@ const window = windowOfDays(TOPICS_SNAPSHOT_MAX_DAYS);
 const facets = z
   .array(topicFacetRefSchema.strict())
   .min(1)
-  .max(50)
   .refine(
     (refs) => new Set(refs.map((ref) => ref.facetId)).size === refs.length,
     "Select each facet only once.",
@@ -117,7 +117,6 @@ const liveFields = z.strictObject({
   facetIds: z
     .array(topicIdSchema)
     .min(1)
-    .max(50)
     .refine(
       (ids) => new Set(ids).size === ids.length,
       "Select each facet only once.",
@@ -125,14 +124,19 @@ const liveFields = z.strictObject({
 });
 
 export const CreateTopicMapBody = z.discriminatedUnion("kind", [
-  liveFields.extend({ kind: z.literal("live"), requestId }),
+  liveFields.extend({
+    kind: z.literal("live"),
+    requestId,
+    // Patches check against the stored selection so larger maps can shrink.
+    facetIds: liveFields.shape.facetIds.max(TOPICS_MAX_FACETS_PER_MAP),
+  }),
   z.strictObject({
     kind: z.literal("snapshot"),
     requestId,
     name,
     filter,
     window,
-    facets,
+    facets: facets.max(TOPICS_MAX_FACETS_PER_MAP),
     summarize: topicSnapshotSummarizeSchema.strict().optional(),
   }),
 ]);
@@ -168,7 +172,7 @@ export const PreviewTopicMapBody = z.strictObject({
     .min(1)
     .max(TOPICS_PREVIEW_MAX_EXAMPLES)
     .optional(),
-  facets: facets.optional(),
+  facets: facets.max(50).optional(),
 });
 export const PreviewTopicMapResponse = z.strictObject({
   matchedTraceCount: z.number().int().nonnegative(),
