@@ -647,9 +647,8 @@ describe("BackgroundExecutionSessionController", () => {
       decideApproval: vi.fn(),
     });
 
-    // React aborts after 50 nested updates. A watch replay used to call
-    // setView per AG-UI event, and each sync store notification forced a
-    // nested render through useSyncExternalStore.
+    // React aborts after 50 nested updates; a burst of AG-UI events must
+    // reach store listeners as one notification per turn.
     const nestedUpdateLimit = 50;
     let notifications = 0;
     session.subscribe(() => {
