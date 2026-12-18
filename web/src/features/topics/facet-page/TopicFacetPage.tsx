@@ -9,6 +9,10 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Spinner } from "@/src/components/layouts/Spinner";
+import {
+  useHaloComposer,
+  visibleHaloComposer,
+} from "@/src/features/in-app-agent/lib/useHaloComposer";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import { useCanViewTopics } from "../topicsAccess";
@@ -117,6 +121,7 @@ function TopicFacetPageContent({
   const router = useRouter();
   const utils = api.useUtils();
   const canWrite = useHasProjectAccess({ projectId, scope: "topics:CUD" });
+  const halo = useHaloComposer();
   const [initialDraft, setInitialDraft] = useState<FacetDraft>(() => {
     if (facet) return facetDraftFromFacet(facet);
     return source ? copiedDraft(source) : EMPTY_FACET_DRAFT;
@@ -305,6 +310,9 @@ function TopicFacetPageContent({
                   onChange={setDraft}
                   editable={editable}
                   isNew={isNew}
+                  halo={
+                    isNew && canWrite ? visibleHaloComposer(halo) : undefined
+                  }
                   labelError={labelTableError(draft)}
                   nameError={nameError}
                   copyFrom={
