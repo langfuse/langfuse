@@ -221,7 +221,7 @@ describe("publishAiFeatureTraceViaOtelIngestion", () => {
     });
   });
 
-  it("stores the agent name under attributes.gen_ai.agent.name", async () => {
+  it("stores the agent name and marks only the agent observation as its invoke_agent run", async () => {
     const { eventInputs } = buildInternalTraceEventInputs({
       processedEvents,
       traceId: TRACE_ID,
@@ -237,12 +237,21 @@ describe("publishAiFeatureTraceViaOtelIngestion", () => {
 
     const events = await processPublishedSpans();
     expect(events).toHaveLength(4);
+    const operationNames: Record<string, string | null | undefined> = {};
     for (const event of events) {
       const { names, values } = flattenJsonToPathArrays(event.metadata);
       expect(values[names.indexOf("attributes.gen_ai.agent.name")]).toBe(
         "halo",
       );
+      operationNames[event.type] =
+        values[names.indexOf("attributes.gen_ai.operation.name")];
     }
+    expect(operationNames).toEqual({
+      SPAN: undefined,
+      AGENT: "invoke_agent",
+      TOOL: undefined,
+      GENERATION: undefined,
+    });
   });
 
   it("does not infer a missing child trace name from other spans in the batch", async () => {

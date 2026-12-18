@@ -20,6 +20,7 @@ import {
   resetCaptures,
   substituteNamedParams,
 } from "../../../server/repositories/__tests__/goldenHarness";
+import { AI_FEATURE_OTEL_SCOPE } from "../../../server/otel/attributes";
 import { agentScopeConditions } from "./agentScopeConditions";
 
 // Record the exec seam instead of hitting ClickHouse.
@@ -142,6 +143,12 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
           [genAiKey]: "99981f6a-abd1-4d09-9fba-00e2ab172193",
           ...invokeAgent,
         },
+      },
+      // The root span of a Halo turn (`publishAiFeatureTraceViaOtelIngestion`).
+      {
+        id: "halo-run",
+        scope: AI_FEATURE_OTEL_SCOPE,
+        metadata: { [genAiKey]: "Langfuse Halo", ...invokeAgent },
       },
       { id: "generation", metadata: { [langchainKey]: "Researcher" } },
       { id: "untagged-child", parentId: "run-one", metadata: {} },
@@ -272,6 +279,7 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
     expect(ids({ name: "Other" })).toEqual(["ambiguous"]);
     expect(ids(RUN)).toEqual([
       "agent-framework-run",
+      "halo-run",
       "oi-run",
       "other-run",
       "overlap-run",
@@ -287,7 +295,7 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
     expect(conditions({ name: "x".repeat(200) }, []).requiresEventsFull).toBe(
       true,
     );
-    expect(select(undefined, "count()")).toBe("17");
+    expect(select(undefined, "count()")).toBe("18");
     expect(select(NAME_AND_RUN, "count()")).toBe("3");
     expect(
       select(NAME_AND_RUN, "span_id", "ORDER BY span_id LIMIT 1 OFFSET 1"),

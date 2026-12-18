@@ -15,6 +15,7 @@ import {
   firstMetadataValue,
   literal,
 } from "../../../server/query-ast/extensions";
+import { AI_FEATURE_OTEL_SCOPE } from "../../../server/otel/attributes";
 import {
   type Condition,
   eventsExpressionBuilder,
@@ -66,6 +67,7 @@ const GEN_AI_RUN_PRODUCERS = [
   "strands.telemetry.tracer",
   "eve.agent",
   "agent_framework",
+  AI_FEATURE_OTEL_SCOPE,
 ] as const;
 
 /**

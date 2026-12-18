@@ -84,3 +84,6 @@ export function buildEvaluationAttributes(
 
 /** SDK name for internally published AI-feature product traces. */
 export const AI_FEATURE_OTEL_SDK_NAME = "langfuse-internal-ai-features";
+
+/** Instrumentation scope of internally published AI-feature product traces. */
+export const AI_FEATURE_OTEL_SCOPE = "langfuse-ai-features-writer";
