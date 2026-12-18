@@ -63,6 +63,10 @@ describe("IP Blocking Module", () => {
         expect(isIPBlocked("fd00::1", [], [])).toBe(true);
         expect(isIPBlocked("fd00:ec2::254", [], [])).toBe(true); // AWS metadata (IPv6)
         expect(isIPBlocked("fe80::1", [], [])).toBe(true);
+        expect(isIPBlocked("fec0::1", [], [])).toBe(true); // deprecated site-local (RFC 3879)
+        expect(
+          isIPBlocked("feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", [], []),
+        ).toBe(true);
       });
 
       it("should block IPv6 multicast", () => {
@@ -282,8 +286,22 @@ describe("IP Blocking Module", () => {
       expect(isHostnameBlocked("webhook.site")).toBe(false);
     });
 
+    it("should block hostnames with trailing FQDN dots and mixed case", () => {
+      expect(isHostnameBlocked("localhost.")).toBe(true);
+      expect(isHostnameBlocked("LOCALHOST.")).toBe(true);
+      expect(isHostnameBlocked("api.localhost.")).toBe(true);
+      expect(isHostnameBlocked("internal.")).toBe(true);
+      expect(isHostnameBlocked("service.internal.")).toBe(true);
+      expect(isHostnameBlocked("service.internal..")).toBe(true);
+      expect(isHostnameBlocked("portal.intranet.")).toBe(true);
+      expect(isHostnameBlocked("metadata.google.internal.")).toBe(true);
+      expect(isHostnameBlocked("host.docker.internal.")).toBe(true);
+      expect(isHostnameBlocked("example.com.")).toBe(false);
+    });
+
     it("should handle edge cases", () => {
       expect(isHostnameBlocked("")).toBe(false);
+      expect(isHostnameBlocked(".")).toBe(false);
       expect(isHostnameBlocked("localhostbutnotreally.com")).toBe(false);
       expect(isHostnameBlocked("internal.company.com")).toBe(false); // Only blocks *.internal, not *internal*
     });
