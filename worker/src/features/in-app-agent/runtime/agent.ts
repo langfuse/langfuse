@@ -23,6 +23,7 @@ import {
   type AgUiEvent,
   type InAppAgentToolApprovalRequest,
   IN_APP_AGENT_BATCH_TOOL_NAME,
+  IN_APP_AGENT_CREATE_NOTIFICATION_TOOL_NAME,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
@@ -289,7 +290,11 @@ type CreateAgUiStreamOptions = {
   sandbox?: InAppAgentSandbox;
   /** Adds a run instruction telling the model its earlier workspace files are gone. */
   sandboxWorkspaceWasReset?: boolean;
-  automation?: { assertActive: () => Promise<void> };
+  automation?: {
+    assertActive: () => Promise<void>;
+    notificationTool?: ReturnType<typeof createTool>;
+    notificationInstruction?: string;
+  };
 };
 
 export async function createAgUiStream(params: {
@@ -1342,6 +1347,12 @@ async function createMastraAdapter(params: {
               isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
+            ...(params.options.automation?.notificationTool
+              ? {
+                  [IN_APP_AGENT_CREATE_NOTIFICATION_TOOL_NAME]:
+                    params.options.automation.notificationTool,
+                }
+              : {}),
             ...batchTools,
             ...sandboxTools,
           },
@@ -1371,6 +1382,7 @@ async function createMastraAdapter(params: {
             ([name, tool]) =>
               (getInAppAgentRegistryToolName(name) !== undefined ||
                 name === IN_APP_AGENT_PRODUCT_URL_TOOL_NAME ||
+                name === IN_APP_AGENT_CREATE_NOTIFICATION_TOOL_NAME ||
                 Object.hasOwn(sandboxTools, name)) &&
               (!("requireApproval" in tool) ||
                 tool.requireApproval === undefined ||
@@ -1450,9 +1462,17 @@ async function createMastraAdapter(params: {
           params.stepLimitState.iteration = iteration;
           params.stepLimitState.lastFinishReason = finishReason;
         },
-        ...(params.options.sandboxWorkspaceWasReset
-          ? { system: SANDBOX_WORKSPACE_RESET_INSTRUCTION }
-          : {}),
+        ...(() => {
+          const systemParts = [
+            params.options.sandboxWorkspaceWasReset
+              ? SANDBOX_WORKSPACE_RESET_INSTRUCTION
+              : null,
+            params.options.automation?.notificationInstruction ?? null,
+          ].filter((part): part is string => Boolean(part));
+          return systemParts.length > 0
+            ? { system: systemParts.join("\n\n") }
+            : {};
+        })(),
         ...(reasoningProviderOptions
           ? { providerOptions: reasoningProviderOptions }
           : {}),

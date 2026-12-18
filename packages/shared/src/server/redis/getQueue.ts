@@ -31,6 +31,7 @@ import { EventPropagationQueue } from "./eventPropagationQueue";
 import { NotificationQueue } from "./notificationQueue";
 import { MonitorQueue } from "./monitorQueue";
 import { InAppAgentRunQueue } from "./inAppAgentRunQueue";
+import { HaloAutomationNotificationQueue } from "./haloAutomationNotificationQueue";
 import { V4LegacyApiUsageQueue } from "./v4LegacyApiUsageQueue";
 
 // Sharded queues require a sharding key.
@@ -115,6 +116,8 @@ export function getQueue(
       return MonitorQueue.getInstance();
     case QueueName.InAppAgentRunQueue:
       return InAppAgentRunQueue.getInstance();
+    case QueueName.HaloAutomationNotificationQueue:
+      return HaloAutomationNotificationQueue.getInstance();
     case QueueName.V4LegacyApiUsageQueue:
       return V4LegacyApiUsageQueue.getInstance();
     default: {

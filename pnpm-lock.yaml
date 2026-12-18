@@ -435,6 +435,12 @@ importers:
       bullmq:
         specifier: ^5.76.3
         version: 5.76.6(supports-color@8.1.1)
+      d3-scale:
+        specifier: ^4.0.2
+        version: 4.0.2
+      d3-shape:
+        specifier: ^3.2.0
+        version: 3.2.0
       date-fns:
         specifier: ^3.6.0
         version: 3.6.0
@@ -511,6 +517,12 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../config-typescript
+      '@types/d3-scale':
+        specifier: ^4.0.9
+        version: 4.0.9
+      '@types/d3-shape':
+        specifier: ^3.2.0
+        version: 3.2.0
       '@types/lodash':
         specifier: ^4.17.24
         version: 4.17.27
@@ -1298,6 +1310,9 @@ importers:
       posthog-node:
         specifier: ^5.61.1
         version: 5.61.1(@opentelemetry/api@1.9.1)(rxjs@7.8.1)
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@26.6.11)
       stripe:
         specifier: ^17.4.0
         version: 17.4.0
@@ -14241,8 +14256,7 @@ snapshots:
 
   '@iarna/toml@3.0.0': {}
 
-  '@img/colour@1.1.0':
-    optional: true
+  '@img/colour@1.1.0': {}
 
   '@img/sharp-darwin-arm64@0.35.6':
     optionalDependencies:
@@ -23840,7 +23854,6 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.6
       '@img/sharp-win32-x64': 0.35.6
       '@types/node': 26.6.11
-    optional: true
 
   shebang-command@2.0.0:
     dependencies:

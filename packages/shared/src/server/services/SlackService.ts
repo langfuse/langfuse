@@ -10,6 +10,7 @@
 
 import { WebClient } from "@slack/web-api";
 import { InstallProvider } from "@slack/oauth";
+import { slackifyMarkdown } from "slackify-markdown";
 import { logger } from "../logger";
 import { withoutBaggage } from "../instrumentation";
 import { env } from "../../env";
@@ -37,6 +38,7 @@ export const SLACK_BOT_SCOPES = [
   "groups:read", // read private channels that the bot is a member of
   "chat:write", // send messages to channels the bot is a member of
   "chat:write.public", // send messages to public channels that the bot is not a member of
+  "files:write", // upload chart and table images to channels
 ] as const;
 
 // Types for Slack integration
@@ -183,6 +185,11 @@ export function escapeSlackMrkdwn(text: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
+}
+
+/** formatSlackMrkdwn converts standard Markdown into Slack mrkdwn syntax. */
+export function formatSlackMrkdwn(markdown: string): string {
+  return slackifyMarkdown(markdown).trim();
 }
 
 export interface SlackMessageResponse {
@@ -705,6 +712,62 @@ export class SlackService {
       const slackErrorCode = error?.data?.error as string | undefined;
       throw new SlackApiError(
         `Failed to send message: ${error instanceof Error ? error.message : "Unknown error"}`,
+        slackErrorCode,
+      );
+    }
+  }
+
+  /**
+   * Upload a binary file (e.g. rendered chart/table PNG) to a Slack channel.
+   */
+  async uploadFile(params: {
+    client: WebClient;
+    channelId: string;
+    file: Buffer;
+    filename: string;
+    title?: string;
+    altText?: string;
+    threadTs?: string;
+    initialComment?: string;
+  }): Promise<void> {
+    try {
+      const baseArgs = {
+        channel_id: params.channelId,
+        file: params.file,
+        filename: params.filename,
+        ...(params.title ? { title: params.title } : {}),
+        ...(params.altText ? { alt_text: params.altText } : {}),
+        ...(params.initialComment
+          ? { initial_comment: params.initialComment }
+          : {}),
+      };
+      const result = await withoutBaggage(() =>
+        params.threadTs
+          ? params.client.filesUploadV2({
+              ...baseArgs,
+              thread_ts: params.threadTs,
+            })
+          : params.client.filesUploadV2(baseArgs),
+      );
+
+      if (!result.ok) {
+        throw new Error(`Failed to upload file: ${result.error}`);
+      }
+
+      logger.info("File uploaded successfully to Slack", {
+        channel: params.channelId,
+        filename: params.filename,
+      });
+    } catch (error: any) {
+      logger.error("Failed to upload file to Slack", {
+        error,
+        channelId: params.channelId,
+        filename: params.filename,
+      });
+
+      const slackErrorCode = error?.data?.error as string | undefined;
+      throw new SlackApiError(
+        `Failed to upload file: ${error instanceof Error ? error.message : "Unknown error"}`,
         slackErrorCode,
       );
     }

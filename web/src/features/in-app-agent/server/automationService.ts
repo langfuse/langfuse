@@ -17,13 +17,20 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { ProjectAuthedContext } from "@/src/server/api/trpc";
 import { assertUnreachable } from "@langfuse/shared";
 import {
+  HaloAutomationSlackDestinationConfigSchema,
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
+  type HaloAutomationNotificationDestinationInput,
 } from "@langfuse/shared/in-app-agent";
+import {
+  getViewablePrivateSlackChannelIds,
+  maskPrivateSlackChannel,
+} from "@langfuse/shared/src/server";
+import { processSlackActionConfig } from "@/src/features/automations/server/slackHelpers";
 
 type AutomationSession = ProjectAuthedContext["session"];
 
-export const scheduleTriggers = {
+const scheduleTriggers = {
   where: { type: "SCHEDULE" },
   orderBy: { position: "asc" },
   select: { cron: true, timeZone: true },
@@ -97,6 +104,147 @@ export async function listHaloAutomations(
   }));
 }
 
+type ResolvedSlackDestination = {
+  type: "SLACK";
+  enabled: boolean;
+  channelId: string;
+  channelName: string;
+  isPrivate: boolean;
+};
+
+async function resolveNotificationDestination(params: {
+  projectId: string;
+  userId: string;
+  input: HaloAutomationNotificationDestinationInput | null | undefined;
+  existingConfig?: unknown;
+}): Promise<ResolvedSlackDestination | null | undefined> {
+  if (params.input === undefined) {
+    return undefined;
+  }
+  if (params.input === null) {
+    return null;
+  }
+
+  if (params.input.type === "SLACK") {
+    const existingSlack = HaloAutomationSlackDestinationConfigSchema.safeParse(
+      params.existingConfig,
+    );
+    const validated = await processSlackActionConfig({
+      actionConfig: {
+        type: "SLACK",
+        channelId: params.input.channelId,
+        channelName: params.input.channelName,
+        messageTemplate: "",
+      },
+      existingActionConfig: existingSlack.success
+        ? {
+            type: "SLACK",
+            channelId: existingSlack.data.channelId,
+            channelName: existingSlack.data.channelName,
+            isPrivate: existingSlack.data.isPrivate,
+          }
+        : undefined,
+      projectId: params.projectId,
+      userId: params.userId,
+    });
+    return {
+      type: "SLACK",
+      enabled: params.input.enabled,
+      channelId: validated.channelId,
+      channelName: validated.channelName,
+      isPrivate: validated.isPrivate ?? false,
+    };
+  }
+
+  return assertUnreachable(params.input.type);
+}
+
+export async function getHaloAutomationDetail(
+  prisma: PrismaClient,
+  session: AutomationSession,
+  input: { projectId: string; automationId: string },
+) {
+  const automation = await prisma.haloAutomation.findFirst({
+    where: {
+      id: input.automationId,
+      projectId: input.projectId,
+    },
+    select: {
+      id: true,
+      createdByUserId: true,
+      instruction: true,
+      name: true,
+      triggers: scheduleTriggers,
+      notificationDestinations: {
+        orderBy: { createdAt: "asc" },
+        take: 1,
+        select: {
+          id: true,
+          type: true,
+          enabled: true,
+          config: true,
+        },
+      },
+      deletedAt: true,
+      pausedAt: true,
+    },
+  });
+  if (!automation) {
+    throw new TRPCError({ code: "NOT_FOUND" });
+  }
+
+  const firstDest = automation.notificationDestinations[0];
+  let notificationDestination: {
+    id: string;
+    type: "SLACK";
+    enabled: boolean;
+    channelId: string;
+    channelName: string;
+    isPrivate: boolean;
+  } | null = null;
+
+  if (firstDest?.type === "SLACK") {
+    const parsedConfig = HaloAutomationSlackDestinationConfigSchema.safeParse(
+      firstDest.config,
+    );
+    if (parsedConfig.success) {
+      const actionLike = {
+        config: {
+          type: "SLACK" as const,
+          ...parsedConfig.data,
+        },
+      };
+      const viewable = await getViewablePrivateSlackChannelIds({
+        projectId: input.projectId,
+        userId: session.user.id,
+        actions: [actionLike],
+      });
+      const masked = maskPrivateSlackChannel(actionLike, viewable);
+      notificationDestination = {
+        id: firstDest.id,
+        type: "SLACK",
+        enabled: firstDest.enabled,
+        channelId: masked.config.channelId,
+        channelName: masked.config.channelName,
+        isPrivate: masked.config.isPrivate,
+      };
+    }
+  }
+
+  const {
+    createdByUserId,
+    notificationDestinations: _destinations,
+    ...detail
+  } = automation;
+  return {
+    ...detail,
+    isOwner: createdByUserId === session.user.id,
+    triggers: automation.triggers.map(({ cron }) => cron),
+    timeZone: automation.triggers[0]?.timeZone ?? "UTC",
+    notificationDestination,
+  };
+}
+
 export async function createHaloAutomation(
   prisma: PrismaClient,
   session: AutomationSession,
@@ -106,9 +254,15 @@ export async function createHaloAutomation(
     instruction: string;
     triggers: string[];
     timeZone: string;
+    notificationDestination?: HaloAutomationNotificationDestinationInput | null;
   },
 ) {
-  const { triggers, timeZone, ...config } = input;
+  const { triggers, timeZone, notificationDestination, ...config } = input;
+  const resolvedDestination = await resolveNotificationDestination({
+    projectId: input.projectId,
+    userId: session.user.id,
+    input: notificationDestination,
+  });
   const automation = await prisma.$transaction(async (tx) => {
     await assertOrganizationAiEnabled(tx, input.projectId);
     const created = await tx.haloAutomation.create({
@@ -122,6 +276,23 @@ export async function createHaloAutomation(
             position,
           })),
         },
+        ...(resolvedDestination
+          ? {
+              notificationDestinations: {
+                create: [
+                  {
+                    type: resolvedDestination.type,
+                    enabled: resolvedDestination.enabled,
+                    config: {
+                      channelId: resolvedDestination.channelId,
+                      channelName: resolvedDestination.channelName,
+                      isPrivate: resolvedDestination.isPrivate,
+                    },
+                  },
+                ],
+              },
+            }
+          : {}),
         createdByUserId: session.user.id,
         scheduleCursor: new Date(),
       },
@@ -382,6 +553,13 @@ export async function getHaloAutomationHistory(
       scheduledAt: true,
       status: true,
       reason: true,
+      notification: {
+        select: {
+          status: true,
+          title: true,
+          deliveredAt: true,
+        },
+      },
       agentRun: {
         select: {
           status: true,
@@ -478,6 +656,7 @@ type AutomationUpdate = Pick<
   automationId: string;
   triggers: string[];
   timeZone: string;
+  notificationDestination?: HaloAutomationNotificationDestinationInput | null;
 };
 
 async function loadActiveAutomation(
@@ -496,6 +675,10 @@ async function loadActiveAutomation(
         orderBy: { position: "asc" },
         select: { type: true, cron: true, timeZone: true },
       },
+      notificationDestinations: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, type: true, enabled: true, config: true },
+      },
     },
   });
   if (!automation) {
@@ -504,11 +687,34 @@ async function loadActiveAutomation(
   return automation;
 }
 
-export function saveHaloAutomation(
+export async function saveHaloAutomation(
   prisma: PrismaClient,
   session: AutomationSession,
   input: AutomationUpdate,
 ) {
+  const existingDest =
+    input.notificationDestination !== undefined
+      ? await prisma.haloAutomationNotificationDestination.findFirst({
+          where: {
+            automationId: input.automationId,
+            automation: {
+              projectId: input.projectId,
+              createdByUserId: session.user.id,
+              deletedAt: null,
+            },
+          },
+          orderBy: { createdAt: "asc" },
+          select: { config: true },
+        })
+      : null;
+
+  const resolvedDestination = await resolveNotificationDestination({
+    projectId: input.projectId,
+    userId: session.user.id,
+    input: input.notificationDestination,
+    existingConfig: existingDest?.config,
+  });
+
   return prisma.$transaction(async (tx) => {
     await lockHaloAutomationProject(tx, input.projectId);
     const automation = await loadActiveAutomation(tx, input, session.user.id);
@@ -519,6 +725,25 @@ export function saveHaloAutomation(
       input.triggers,
       input.timeZone,
     );
+    if (resolvedDestination !== undefined) {
+      await tx.haloAutomationNotificationDestination.deleteMany({
+        where: { automationId: input.automationId },
+      });
+      if (resolvedDestination !== null) {
+        await tx.haloAutomationNotificationDestination.create({
+          data: {
+            automationId: input.automationId,
+            type: resolvedDestination.type,
+            enabled: resolvedDestination.enabled,
+            config: {
+              channelId: resolvedDestination.channelId,
+              channelName: resolvedDestination.channelName,
+              isPrivate: resolvedDestination.isPrivate,
+            },
+          },
+        });
+      }
+    }
     await auditLog(
       {
         session,
@@ -531,6 +756,9 @@ export function saveHaloAutomation(
           triggers: automation.triggers
             .filter(({ type }) => type === "SCHEDULE")
             .map(({ cron, timeZone }) => ({ cron, timeZone })),
+          notificationDestinations: automation.notificationDestinations.map(
+            ({ type, enabled }) => ({ type, enabled }),
+          ),
         },
         after: {
           name: input.name,
@@ -539,6 +767,18 @@ export function saveHaloAutomation(
             cron,
             timeZone: input.timeZone,
           })),
+          ...(resolvedDestination !== undefined
+            ? {
+                notificationDestinations: resolvedDestination
+                  ? [
+                      {
+                        type: resolvedDestination.type,
+                        enabled: resolvedDestination.enabled,
+                      },
+                    ]
+                  : [],
+              }
+            : {}),
         },
       },
       tx,

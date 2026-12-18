@@ -268,3 +268,182 @@ it("enforces project and owner access against persisted automations and transcri
     });
   }
 });
+
+it("persists notification destination in detail, exposes run notification status in history, and clears destination on save", async () => {
+  const { orgId, projectId } = await createOrgProjectAndApiKey();
+  const creator = await prisma.user.create({
+    data: { email: `halo-notif-${randomUUID()}@langfuse.com` },
+  });
+
+  try {
+    const automation = await prisma.haloAutomation.create({
+      data: {
+        projectId,
+        createdByUserId: creator.id,
+        name: "Notified automation",
+        instruction: "Generate weekly summary",
+        scheduleCursor: new Date(),
+        pausedAt: new Date(),
+      },
+    });
+    await prisma.haloAutomationNotificationDestination.create({
+      data: {
+        automationId: automation.id,
+        type: "SLACK",
+        config: {
+          channelId: "C12345",
+          channelName: "ops-alerts",
+          isPrivate: false,
+        },
+      },
+    });
+    const runId = randomUUID();
+    await prisma.haloAutomationRun.create({
+      data: {
+        id: runId,
+        automationId: automation.id,
+        instruction: automation.instruction,
+        status: "SUCCEEDED",
+      },
+    });
+    const deliveredAt = new Date("2026-12-17T10:00:00.000Z");
+    await prisma.haloAutomationRunNotification.create({
+      data: {
+        automationRunId: runId,
+        title: "Weekly summary",
+        text: "Everything looks healthy.",
+        reportBlocks: [],
+        status: "DELIVERED",
+        deliveredAt,
+      },
+    });
+
+    const baseSession = createSession({
+      user: { id: creator.id, email: creator.email },
+      organizations: [
+        {
+          id: orgId,
+          role: "NONE",
+          projects: [{ id: projectId }],
+        },
+      ],
+    });
+    const request = (
+      path: string,
+      input: object,
+      actions: Policy["actions"],
+      method: "GET" | "POST",
+    ) =>
+      fetchRequestHandler({
+        endpoint: "/api/trpc",
+        req: new Request(
+          `http://localhost/api/trpc/${path}${method === "GET" ? `?${new URLSearchParams({ input: JSON.stringify({ json: input }) })}` : ""}`,
+          method === "POST"
+            ? {
+                method,
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ json: input }),
+              }
+            : undefined,
+        ),
+        router: haloAutomationRouter,
+        createContext: () => ({
+          ...createInnerTRPCContext({
+            headers: {},
+            session: {
+              ...baseSession,
+              policies: [
+                [
+                  {
+                    id: "notif-test-policy",
+                    tenantId: OrganizationId(orgId),
+                    resources: [ProjectId(projectId)],
+                    actions,
+                    effect: "ALLOW",
+                    roleId: SystemRoleId("OWNER"),
+                  },
+                ],
+              ],
+            },
+          }),
+          prisma,
+        }),
+      });
+
+    const scopes: Policy["actions"] = [
+      "haloAutomations:read",
+      "haloAutomations:CUD",
+    ];
+    const input = { projectId, automationId: automation.id };
+
+    const detail = await request("detail", input, scopes, "GET");
+    expect(detail.status).toBe(200);
+    expect((await detail.json()).result.data.json).toMatchObject({
+      id: automation.id,
+      notificationDestination: {
+        type: "SLACK",
+        channelId: "C12345",
+        channelName: "ops-alerts",
+        isPrivate: false,
+      },
+    });
+
+    const history = await request("history", input, scopes, "GET");
+    expect(history.status).toBe(200);
+    expect((await history.json()).result.data.json.runs).toEqual([
+      expect.objectContaining({
+        id: runId,
+        notification: {
+          status: "DELIVERED",
+          title: "Weekly summary",
+          deliveredAt: deliveredAt.toISOString(),
+        },
+      }),
+    ]);
+
+    // Saving with a Slack destination when no Slack integration exists fails with 404.
+    const invalidSave = await request(
+      "save",
+      {
+        ...input,
+        name: "Notified automation",
+        instruction: "Generate weekly summary",
+        triggers: ["0 9 * * *"],
+        timeZone: "UTC",
+        notificationDestination: {
+          type: "SLACK",
+          channelId: "C99999",
+          channelName: "other",
+          enabled: true,
+        },
+      },
+      scopes,
+      "POST",
+    );
+    expect(invalidSave.status).toBe(404);
+
+    // Clearing the destination removes the persisted row.
+    const clearSave = await request(
+      "save",
+      {
+        ...input,
+        name: "Notified automation",
+        instruction: "Generate weekly summary",
+        triggers: ["0 9 * * *"],
+        timeZone: "UTC",
+        notificationDestination: null,
+      },
+      scopes,
+      "POST",
+    );
+    expect(clearSave.status).toBe(200);
+    expect(
+      await prisma.haloAutomationNotificationDestination.count({
+        where: { automationId: automation.id },
+      }),
+    ).toBe(0);
+  } finally {
+    await prisma.organization.deleteMany({ where: { id: orgId } });
+    await prisma.user.deleteMany({ where: { id: creator.id } });
+  }
+});

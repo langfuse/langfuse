@@ -282,6 +282,14 @@
     "./topics/server": {
       "import": "./dist/src/server/topics/index.js",
       "require": "./dist/src/server/topics/index.js"
+    },
+    "./reports/renderReportChartSvg": {
+      "import": "./dist/src/reports/renderReportChartSvg.js",
+      "require": "./dist/src/reports/renderReportChartSvg.js"
+    },
+    "./reports/renderReportTableSvg": {
+      "import": "./dist/src/reports/renderReportTableSvg.js",
+      "require": "./dist/src/reports/renderReportTableSvg.js"
     }
   },
   "scripts": {
@@ -354,6 +362,8 @@
     "ajv-formats": "^3.0.1",
     "bcryptjs": "^2.4.3",
     "bullmq": "^5.76.3",
+    "d3-scale": "^4.0.2",
+    "d3-shape": "^3.2.0",
     "date-fns": "^3.6.0",
     "dd-trace": "5.131.1",
     "decimal.js": "^10.4.3",
@@ -380,6 +390,8 @@
     "@opentelemetry/context-async-hooks": "^2.11.0",
     "@repo/oxlint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@types/d3-scale": "^4.0.9",
+    "@types/d3-shape": "^3.2.0",
     "@types/lodash": "^4.17.24",
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.1",

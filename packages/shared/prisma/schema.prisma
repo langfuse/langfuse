@@ -831,23 +831,42 @@ enum InAppAgentConversationVisibilityScope {
 }
 
 model HaloAutomation {
-  id                 String                  @id @default(cuid())
-  projectId          String                  @map("project_id")
-  project            Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdByUserId    String?                 @map("created_by_user_id")
-  creator            User?                   @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
-  name               String
-  instruction        String
-  triggers           HaloAutomationTrigger[]
-  scheduleCursor     DateTime                @map("schedule_cursor")
-  pausedAt           DateTime?               @map("paused_at")
-  deletedAt          DateTime?               @map("deleted_at")
-  createdAt          DateTime                @default(now()) @map("created_at")
-  updatedAt          DateTime                @updatedAt @map("updated_at")
-  runs               HaloAutomationRun[]
+  id                       String                                  @id @default(cuid())
+  projectId                String                                  @map("project_id")
+  project                  Project                                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdByUserId          String?                                 @map("created_by_user_id")
+  creator                  User?                                   @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  name                     String
+  instruction              String
+  triggers                 HaloAutomationTrigger[]
+  notificationDestinations HaloAutomationNotificationDestination[]
+  scheduleCursor           DateTime                                @map("schedule_cursor")
+  pausedAt                 DateTime?                               @map("paused_at")
+  deletedAt                DateTime?                               @map("deleted_at")
+  createdAt                DateTime                                @default(now()) @map("created_at")
+  updatedAt                DateTime                                @updatedAt @map("updated_at")
+  runs                     HaloAutomationRun[]
 
   @@index([projectId, createdByUserId, deletedAt])
   @@map("halo_automations")
+}
+
+enum HaloAutomationNotificationDestinationType {
+  SLACK
+}
+
+model HaloAutomationNotificationDestination {
+  id           String                                    @id @default(cuid())
+  automationId String                                    @map("automation_id")
+  automation   HaloAutomation                            @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  type         HaloAutomationNotificationDestinationType
+  enabled      Boolean                                   @default(true)
+  config       Json
+  createdAt    DateTime                                  @default(now()) @map("created_at")
+  updatedAt    DateTime                                  @updatedAt @map("updated_at")
+
+  @@index([automationId])
+  @@map("halo_automation_notification_destinations")
 }
 
 enum HaloAutomationTriggerType {
@@ -867,27 +886,51 @@ model HaloAutomationTrigger {
   @@map("halo_automation_triggers")
 }
 
+enum HaloAutomationNotificationDeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+}
+
 model HaloAutomationRun {
-  id                        String         @id @default(cuid())
-  automationId              String         @map("automation_id")
-  automation                HaloAutomation @relation(fields: [automationId], references: [id], onDelete: Cascade)
-  occurrenceKey             String?        @map("occurrence_key")
-  scheduledAt               DateTime?      @map("scheduled_at")
-  manuallyTriggeredByUserId String?        @map("manually_triggered_by_user_id")
-  manuallyTriggeredByUser   User?          @relation(fields: [manuallyTriggeredByUserId], references: [id], onDelete: SetNull)
+  id                        String                         @id @default(cuid())
+  automationId              String                         @map("automation_id")
+  automation                HaloAutomation                 @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  occurrenceKey             String?                        @map("occurrence_key")
+  scheduledAt               DateTime?                      @map("scheduled_at")
+  manuallyTriggeredByUserId String?                        @map("manually_triggered_by_user_id")
+  manuallyTriggeredByUser   User?                          @relation(fields: [manuallyTriggeredByUserId], references: [id], onDelete: SetNull)
   instruction               String
   status                    String
   reason                    String?
-  createdAt                 DateTime       @default(now()) @map("created_at")
-  agentRunId                String?        @map("agent_run_id")
-  agentRunProjectId         String?        @map("agent_run_project_id")
-  agentRun                  InAppAgentRun? @relation(fields: [agentRunId, agentRunProjectId], references: [id, projectId], onDelete: SetNull)
+  createdAt                 DateTime                       @default(now()) @map("created_at")
+  agentRunId                String?                        @map("agent_run_id")
+  agentRunProjectId         String?                        @map("agent_run_project_id")
+  agentRun                  InAppAgentRun?                 @relation(fields: [agentRunId, agentRunProjectId], references: [id, projectId], onDelete: SetNull)
+  notification              HaloAutomationRunNotification?
 
   @@unique([automationId, occurrenceKey])
   @@unique([agentRunId, agentRunProjectId])
   @@index([automationId, createdAt, id])
   @@index([status, scheduledAt])
   @@map("halo_automation_runs")
+}
+
+model HaloAutomationRunNotification {
+  id              String                                   @id @default(cuid())
+  automationRunId String                                   @unique @map("automation_run_id")
+  automationRun   HaloAutomationRun                        @relation(fields: [automationRunId], references: [id], onDelete: Cascade)
+  title           String
+  text            String
+  link            String?
+  reportBlocks    Json                                     @default("[]") @map("report_blocks")
+  status          HaloAutomationNotificationDeliveryStatus @default(PENDING)
+  deliveryResults Json?                                    @map("delivery_results")
+  deliveredAt     DateTime?                                @map("delivered_at")
+  createdAt       DateTime                                 @default(now()) @map("created_at")
+  updatedAt       DateTime                                 @updatedAt @map("updated_at")
+
+  @@map("halo_automation_run_notifications")
 }
 
 model InAppAgentConversation {
