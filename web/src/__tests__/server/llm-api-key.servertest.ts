@@ -766,6 +766,7 @@ describe("llmApiKey.all RPC", () => {
         provider: "gateway",
         adapter: LLMAdapter.OpenAI,
         baseURL: "https://example.com/gateway/v1/",
+        extraHeaders: { authorization: "Bearer gateway-token" },
         withDefaultModels: true,
       });
 
@@ -773,7 +774,7 @@ describe("llmApiKey.all RPC", () => {
       const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
       expect(String(url)).toBe("https://example.com/gateway/v1/models");
       expect(new Headers(init.headers).get("authorization")).toBe(
-        "Bearer sk-gateway",
+        "Bearer gateway-token",
       );
       expect(mockGenerateLLMText.mock.calls[0][0].model).toEqual({
         adapter: LLMAdapter.OpenAI,

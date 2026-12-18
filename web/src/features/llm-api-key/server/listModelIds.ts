@@ -22,6 +22,18 @@ export async function listModelIds(params: {
   const discovery = isAnthropic
     ? anthropicModelDiscoveryAdapter
     : openAiModelDiscoveryAdapter;
+  const secureFetch = createSecureLlmFetch({
+    logContext: "LLM connection test",
+    additionalSensitiveHeaders: ["x-api-key", ...Object.keys(extraHeaders)],
+  });
+  // Discovery sends its auth header last, but completion calls let extra headers override it.
+  const fetcher: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    for (const [name, value] of Object.entries(extraHeaders)) {
+      headers.set(name, value);
+    }
+    return secureFetch(input, { ...init, headers });
+  };
   try {
     const result = await discovery.fetchCatalog({
       credential: params.secretKey,
@@ -31,10 +43,7 @@ export async function listModelIds(params: {
           ? toAnthropicBaseURL(params.baseURL)
           : params.baseURL && trimTrailingSlashes(params.baseURL)) || null,
       extraHeaders,
-      fetcher: createSecureLlmFetch({
-        logContext: "LLM connection test",
-        additionalSensitiveHeaders: ["x-api-key", ...Object.keys(extraHeaders)],
-      }),
+      fetcher,
     });
     return result.success && result.models.length > 0
       ? result.models.map((model) => model.id)
