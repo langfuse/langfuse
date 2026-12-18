@@ -358,10 +358,11 @@ describe("Topics tRPC access", () => {
         expect(admin.previewAnalysis({ projectId, ...bSlice })).rejects.toThrow(
           "Facet version not found in this project.",
         ),
+      // Topics is off in this fixture, so the snapshot is refused before facets are read.
       startAnalysis: () =>
         expect(
           admin.startAnalysis({ projectId, ...bSlice, label: "Foreign facet" }),
-        ).rejects.toThrow("Facet version not found in this project."),
+        ).rejects.toThrow("Turn on Topics in Settings to create snapshots."),
       saveFacet: () =>
         expect(
           admin.saveFacet({

@@ -1,6 +1,5 @@
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { traceTranscriptFilterDefinition } from "../../features/evals/traceTranscriptFilters";
-import { conditionFromFilter } from "../../query-ast/filterStateCodec";
 import {
   TOPICS_PREVIEW_MAX_DAYS,
   TOPICS_PREVIEW_MAX_EXAMPLES,
@@ -10,7 +9,6 @@ import {
 } from "../../topics";
 import type { FilterState } from "../../types";
 import { compileClickhouseQuery } from "../query-ast/compile";
-import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
 import {
   cast,
@@ -24,48 +22,16 @@ import {
 } from "../query-ast/extensions";
 import {
   estimateTopicSummaryCounts,
-  excludeInternalEvalEnvironments,
   TRACE_START_SLACK_MS,
   topicTraceHashSample,
 } from "../topics/clickhouse";
-import { ClickHouseResourceError } from "./clickhouse";
 import {
-  lowerEventsFieldCondition,
-  lowerEventsPredicate,
-} from "./events-predicate";
+  BOUNDED_READ_CLICKHOUSE_SETTINGS,
+  boundedReadOptions,
+  isClickHouseReadLimitError,
+} from "./clickhouse";
+import { eventsMatchingFilterQuery } from "./events-filter";
 import { scopedToEvents } from "./events-selects";
-
-/** Match the stored trace name, never the events table's root-name fallback. */
-const matchesRule = scopedToEvents((eb, filter: FilterState) =>
-  eb.and(
-    filter.flatMap((item) => {
-      const field = traceTranscriptFilterDefinition.columns.find(
-        (column) =>
-          column.id === item.column ||
-          column.name === item.column ||
-          column.aliases?.includes(item.column),
-      );
-      if (!field) throw new InvalidRequestError("Unsupported trace filter.");
-      if (field.id === "traceName") {
-        return lowerEventsFieldCondition(
-          eb,
-          { kind: "string", value: (row) => row.ref("e.trace_name") },
-          conditionFromFilter(item),
-        );
-      }
-      const condition =
-        field.id === "tags" &&
-        (item.type === "stringOptions" || item.type === "arrayOptions")
-          ? conditionFromFilter({
-              ...item,
-              column: "traceTags",
-              type: "arrayOptions",
-            })
-          : conditionFromFilter({ ...item, column: field.id });
-      return [lowerEventsPredicate(eb, condition)];
-    }),
-  ),
-);
 
 // Trace dispatch compares the high 53 bits of this domain-separated SHA-256
 // digest to rate * 2^53. The first excluded bucket, padded with zero bits,
@@ -93,22 +59,6 @@ type PreviewInput = {
   embeddingConfig?: Required<TopicEmbeddingConfig>;
 };
 
-// Limit the scan even for counts alone; never report a partial result.
-const previewSettings = {
-  max_threads: 2,
-  max_execution_time: 30,
-  timeout_overflow_mode: "throw",
-  max_rows_to_read: String(100_000_000),
-  read_overflow_mode: "throw",
-  max_memory_usage: String(512 * 1024 ** 2),
-  max_bytes_in_set: String(128 * 1024 ** 2),
-  set_overflow_mode: "throw",
-  max_rows_to_group_by: String(1_000_000),
-  group_by_overflow_mode: "throw",
-  max_rows_to_sort: String(1_000_000),
-  sort_overflow_mode: "throw",
-} as const;
-
 function assertPreviewInput({
   window,
   sampling = 1,
@@ -129,34 +79,18 @@ function assertPreviewInput({
   }
 }
 
-function matchingObservations({ window, filter }: PreviewInput) {
-  return getClickhouseKysely()
-    .selectFrom("events as e")
-    .where("e.start_time", ">=", window.from)
-    .where("e.start_time", "<", window.to)
-    .where("e.trace_id", "!=", literal(""))
-    .$call(excludeInternalEvalEnvironments((eb) => eb.ref("e.environment")))
-    .$if(filter.length > 0, (qb) => qb.where((eb) => matchesRule(eb, filter)));
-}
-
-function previewOptions(projectId: string, route: string) {
-  return {
-    projectId,
-    preferredClickhouseService: "EventsReadOnly" as const,
-    tags: { route },
-    clickhouseSettings: previewSettings,
-    clickhouseConfigs: { request_timeout: 45_000 },
-  };
-}
-
 async function estimateCounts(input: PreviewInput) {
   // uniqCombined uses 64-bit hashes for String IDs and stays bounded in memory.
-  const query = matchingObservations(input).select((eb) =>
-    uniqCombined(eb.ref("e.trace_id")).as("matched"),
-  );
+  const query = eventsMatchingFilterQuery({
+    ...input.window,
+    filter: input.filter,
+    filterDefinition: traceTranscriptFilterDefinition,
+  })
+    .where("e.trace_id", "!=", literal(""))
+    .select((eb) => uniqCombined(eb.ref("e.trace_id")).as("matched"));
   const [row] = await queryClickhouseAst(
     query,
-    previewOptions(input.projectId, "topics-trace-preview"),
+    boundedReadOptions(input.projectId, "topics-trace-preview"),
   );
   const matchedTraceCount = Number(row?.matched ?? 0);
   // SHA-256 sampling is uniform, so scaling avoids hashing every observation.
@@ -169,9 +103,16 @@ async function estimateCounts(input: PreviewInput) {
 /** Apply `prefilter` first: ClickHouse evaluates AND lazily, so SHA-256 runs only on its survivors. */
 function sampledObservations(
   input: PreviewInput,
-  prefilter?: Parameters<ReturnType<typeof matchingObservations>["where"]>[0],
+  prefilter?: Parameters<
+    ReturnType<typeof eventsMatchingFilterQuery>["where"]
+  >[0],
 ) {
-  return matchingObservations(input)
+  return eventsMatchingFilterQuery({
+    ...input.window,
+    filter: input.filter,
+    filterDefinition: traceTranscriptFilterDefinition,
+  })
+    .where("e.trace_id", "!=", literal(""))
     .$if(prefilter !== undefined, (qb) => qb.where(prefilter!))
     .where((eb) => sampled(eb, input.sampling ?? 1));
 }
@@ -201,9 +142,12 @@ async function examples(input: PreviewInput, sampledCount: number) {
     .orderBy("e.trace_id")
     .limit(input.sampleLimit);
   const rows = await queryClickhouseAst(query, {
-    ...previewOptions(input.projectId, "topics-trace-preview-examples"),
+    ...boundedReadOptions(input.projectId, "topics-trace-preview-examples"),
     // The estimate sets an expected size, not a bound on actual cardinality.
-    clickhouseSettings: { ...previewSettings, max_rows_to_group_by: "4096" },
+    clickhouseSettings: {
+      ...BOUNDED_READ_CLICKHOUSE_SETTINGS,
+      max_rows_to_group_by: "4096",
+    },
   });
   return rows.map(({ trace_id, startMs }) => ({
     traceId: trace_id,
@@ -244,27 +188,13 @@ async function summaryCoverage(input: PreviewInput, sampledCount: number) {
       to: window.to,
     },
     cohort: { query: sql, params, size: sampledCount },
-    clickhouseSettings: previewSettings,
+    clickhouseSettings: BOUNDED_READ_CLICKHOUSE_SETTINGS,
   });
   return counts.map(({ facetId, facetVersion, count }) => ({
     facetId,
     version: facetVersion,
     summarizedCount: count,
   }));
-}
-
-function isPreviewLimit(error: unknown) {
-  return (
-    (error instanceof Error &&
-      "type" in error &&
-      [
-        "TOO_MANY_ROWS",
-        "TOO_MANY_BYTES",
-        "TOO_MANY_ROWS_OR_BYTES",
-        "SET_SIZE_LIMIT_EXCEEDED",
-      ].includes(String(error.type))) ||
-    ClickHouseResourceError.is(error)
-  );
 }
 
 /** Counts and coverage are estimates; examples and coverage use the live sampling predicate. */
@@ -278,7 +208,7 @@ export async function selectTopicTracePreview(input: PreviewInput) {
     ]);
     return { ...counts, traces, coverage };
   } catch (error) {
-    if (isPreviewLimit(error)) {
+    if (isClickHouseReadLimitError(error)) {
       throw new InvalidRequestError(
         "Topics preview exceeded query limits. Narrow the time window or add filters.",
       );

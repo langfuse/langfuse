@@ -470,6 +470,9 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
                 "model" => members.model.record(value),
                 "stream" => members.stream.record(value),
                 "stream_options" => members.stream_options.record(value),
+                other if other.eq_ignore_ascii_case("stream_options") => {
+                    members.stream_options = Seen::Duplicated;
+                }
                 _ => {}
             }
             if let Some(seen) = self
@@ -512,13 +515,11 @@ fn parse_request_body(
         .stream
         .unique()?
         .is_some_and(|stream| stream.get() == "true");
-    // A duplicate is forwarded as sent, without opting into usage.
-    let stream_options = match members.stream_options {
-        Seen::Absent => StreamOptions::Absent,
-        Seen::Once(raw) => {
-            StreamOptions::At(value_range(&bytes, raw).ok_or(InferenceHttpError::InvalidBody)?)
-        }
-        Seen::Duplicated => StreamOptions::Duplicated,
+    let stream_options = if api_format == ApiFormat::OpenAiChatCompletions && streaming {
+        let raw = members.stream_options.unique()?;
+        StreamOptions::plan(&bytes, raw).ok_or(InferenceHttpError::InvalidBody)?
+    } else {
+        StreamOptions::Unchanged
     };
     let mut scanned = ScannedMembers::new(seed.scanned);
     for (name, seen) in seed.scanned.iter().zip(members.scanned) {
@@ -544,7 +545,7 @@ fn parse_request_body(
 }
 
 /// The byte range of a value borrowed from `body`.
-fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
+pub(crate) fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
     let start = value
         .get()
         .as_ptr()
