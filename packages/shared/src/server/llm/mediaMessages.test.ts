@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { ServiceUnavailableError } from "../../errors/ServiceUnavailableError";
+import { OutboundUrlValidationError } from "../outbound-url/parse";
 
 const mediaStorageMocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
@@ -8,6 +12,9 @@ const mediaStorageMocks = vi.hoisted(() => ({
 
 vi.mock("../../db", () => ({
   prisma: { media: { findUnique: mediaStorageMocks.findUnique } },
+}));
+vi.mock("../ee/externalMediaStorage/client", () => ({
+  createExternalMediaObjectResolver: () => vi.fn(),
 }));
 vi.mock("../s3", () => ({
   getS3MediaStorageClient: () => ({
@@ -53,6 +60,270 @@ const resolveMedia = vi.fn(async ({ mediaId }: { mediaId: string }) => ({
 beforeEach(() => vi.clearAllMocks());
 
 describe("compileLangfuseMediaMessages", () => {
+  const uri = "s3://media-bucket/prefix/cat.PNG";
+  const signedUrl = "https://media.example/cat.png?signature=secret";
+  const externalParams = {
+    projectId: "project-1",
+    messages: [userMessage(uri)],
+    adapter: LLMAdapter.OpenAI,
+    transport: "url" as const,
+  };
+
+  it("expands mixed external and managed references in order and traces their original references", async () => {
+    const resolveExternalMedia = vi.fn(
+      async ({ uri: candidate }: { uri: string }) =>
+        candidate === uri
+          ? { url: signedUrl, contentLength: 3, downloadBytes: vi.fn() }
+          : null,
+    );
+    const prefix = '{"photo":"';
+    const between = '","other":"s3://other/other.png"} then ';
+    const suffix = ".";
+    const input = prefix + uri + between + imageRef + suffix;
+    const result = await compileLangfuseMediaMessages({
+      ...externalParams,
+      messages: [userMessage(input)],
+      resolveExternalMedia,
+      resolveMedia,
+    });
+    const expectedParts = (external: URL | string, managed: URL | string) => [
+      { type: "text", text: prefix },
+      { type: "file", data: external, mediaType: "image/png" },
+      { type: "text", text: between },
+      { type: "file", data: managed, mediaType: "image/jpeg" },
+      { type: "text", text: suffix },
+    ];
+    expect(result.providerMessages[0].content).toEqual(
+      expectedParts(
+        new URL(signedUrl),
+        new URL("https://signed.example/image-1?signature=secret"),
+      ),
+    );
+    expect(result.traceMessages[0].content).toEqual([
+      { type: "text", text: prefix + uri + between },
+      { type: "file", data: imageRef, mediaType: "image/jpeg" },
+      { type: "text", text: suffix },
+    ]);
+  });
+
+  it("keeps unresolved paths as a single text message and only looks up supported extensions", async () => {
+    const input = `See (${uri}), s3://media-bucket/a.zip or s3://media-bucket/doc.`;
+    const resolveExternalMedia = vi.fn().mockResolvedValue(null);
+    const result = await compileLangfuseMediaMessages({
+      ...externalParams,
+      messages: [userMessage(input)],
+      resolveExternalMedia,
+    });
+    expect(resolveExternalMedia).toHaveBeenCalledExactlyOnceWith({
+      uri,
+      ttlSeconds: 120,
+    });
+    expect(result.providerMessages[0].content).toBe(input);
+    expect(result.traceMessages[0].content).toBe(input);
+  });
+
+  it.each([
+    ["disabled", LLMAdapter.OpenAI],
+    ["url", LLMAdapter.Bedrock],
+  ] as const)(
+    "keeps external references as text in %s mode with %s",
+    async (transport, adapter) => {
+      const resolveExternalMedia = vi.fn();
+      const result = await compileLangfuseMediaMessages({
+        ...externalParams,
+        transport,
+        adapter,
+        resolveExternalMedia,
+      });
+      expect(result.providerMessages[0].content).toBe(uri);
+      expect(resolveExternalMedia).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses the configured storage client for inline bytes and checks declared and actual sizes", async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const downloadBytes = vi.fn(async () => bytes);
+    const compile = (
+      contentLength: number | undefined,
+      maxInlineMediaBytes: number,
+    ) =>
+      compileLangfuseMediaMessages({
+        ...externalParams,
+        transport: "inline",
+        maxInlineMediaBytes,
+        resolveExternalMedia: async () => ({
+          url: signedUrl,
+          contentLength,
+          downloadBytes,
+        }),
+      });
+    await expect(compile(3, 2)).rejects.toMatchObject({
+      code: "invalid-request",
+    });
+    await expect(compile(undefined, 2)).rejects.toMatchObject({
+      code: "invalid-request",
+    });
+    expect(downloadBytes).not.toHaveBeenCalled();
+    await expect(compile(1, 2)).rejects.toMatchObject({
+      code: "invalid-request",
+    });
+    const result = await compile(3, 3);
+    expect(result.providerMessages[0].content).toEqual([
+      { type: "file", mediaType: "image/png", data: bytes },
+    ]);
+    expect(result.traceMessages[0].content).toBe(uri);
+  });
+
+  it.each([
+    [new LangfuseNotFoundError("missing"), "media-not-found"],
+    [new InvalidRequestError("storage error details"), "invalid-request"],
+  ])(
+    "reports storage errors from an authorized reference",
+    async (error, code) => {
+      await expect(
+        compileLangfuseMediaMessages({
+          ...externalParams,
+          resolveExternalMedia: vi.fn().mockRejectedValue(error),
+        }),
+      ).rejects.toMatchObject({ name: "LLMValidationError", code });
+    },
+  );
+
+  it.each([
+    [
+      "a wrapped 403",
+      new Error("Failed to read S3 object metadata", {
+        cause: { $metadata: { httpStatusCode: 403 } },
+      }),
+    ],
+    [
+      "a wrapped byte limit error",
+      new Error("Failed to download bytes from S3", {
+        cause: new InvalidRequestError(
+          "Storage object exceeds the download byte limit",
+        ),
+      }),
+    ],
+    [
+      "a wrapped blocked endpoint",
+      new Error("Failed to download bytes from S3", {
+        cause: new OutboundUrlValidationError("blocked-ip", "blocked"),
+      }),
+    ],
+  ])("maps %s to a terminal invalid-request error", async (_name, error) => {
+    await expect(
+      compileLangfuseMediaMessages({
+        ...externalParams,
+        resolveExternalMedia: vi.fn().mockRejectedValue(error),
+      }),
+    ).rejects.toMatchObject({
+      name: "LLMValidationError",
+      code: "invalid-request",
+    });
+  });
+
+  it("rethrows transient DNS failures so the job can be retried", async () => {
+    const error = new Error("Failed to read S3 object metadata", {
+      cause: new OutboundUrlValidationError("dns-lookup-failed", "dns"),
+    });
+    await expect(
+      compileLangfuseMediaMessages({
+        ...externalParams,
+        resolveExternalMedia: vi.fn().mockRejectedValue(error),
+      }),
+    ).rejects.toBe(error);
+  });
+
+  it("rethrows transient storage errors so the job can be retried", async () => {
+    const error = new ServiceUnavailableError("dns blip");
+    await expect(
+      compileLangfuseMediaMessages({
+        ...externalParams,
+        resolveExternalMedia: vi.fn().mockRejectedValue(error),
+      }),
+    ).rejects.toBe(error);
+  });
+
+  it.each([
+    [
+      "STS throttling HTTP 400",
+      new Error("Failed to read S3 object metadata", {
+        cause: { name: "Throttling", $metadata: { httpStatusCode: 400 } },
+      }),
+    ],
+    [
+      "S3 SlowDown HTTP 400",
+      new Error("Failed to read S3 object metadata", {
+        cause: { Code: "SlowDown", $metadata: { httpStatusCode: 400 } },
+      }),
+    ],
+    [
+      "SDK retryable HTTP 400",
+      new Error("Failed to read S3 object metadata", {
+        cause: {
+          $retryable: { throttling: true },
+          $metadata: { httpStatusCode: 400 },
+        },
+      }),
+    ],
+  ])("rethrows %s so the job can be retried", async (_name, error) => {
+    await expect(
+      compileLangfuseMediaMessages({
+        ...externalParams,
+        resolveExternalMedia: vi.fn().mockRejectedValue(error),
+      }),
+    ).rejects.toBe(error);
+  });
+
+  it("preserves parentheses inside S3 keys without swallowing adjacent URIs", async () => {
+    const first = "s3://media-bucket/prefix/photo(1).png";
+    const second = "s3://media-bucket/prefix/photo(2).png";
+    const secondSignedUrl = "https://media.example/photo2.png?signature=secret";
+    const resolveExternalMedia = vi.fn(
+      async ({ uri: candidate }: { uri: string }) => {
+        if (candidate === first) {
+          return { url: signedUrl, contentLength: 3, downloadBytes: vi.fn() };
+        }
+        if (candidate === second) {
+          return {
+            url: secondSignedUrl,
+            contentLength: 3,
+            downloadBytes: vi.fn(),
+          };
+        }
+        return null;
+      },
+    );
+    const result = await compileLangfuseMediaMessages({
+      ...externalParams,
+      messages: [userMessage(`See (${first})(${second}).`)],
+      resolveExternalMedia,
+    });
+    expect(resolveExternalMedia.mock.calls).toEqual([
+      [{ uri: first, ttlSeconds: 120 }],
+      [{ uri: second, ttlSeconds: 120 }],
+    ]);
+    expect(result.providerMessages[0].content).toEqual([
+      { type: "text", text: "See (" },
+      { type: "file", data: new URL(signedUrl), mediaType: "image/png" },
+      { type: "text", text: ")(" },
+      { type: "file", data: new URL(secondSignedUrl), mediaType: "image/png" },
+      { type: "text", text: ")." },
+    ]);
+  });
+
+  it("does not split s3:// inside a larger URL", async () => {
+    const input = "https://console.example/s3?uri=s3://media-bucket/prefix/cat.png";
+    const resolveExternalMedia = vi.fn();
+    const result = await compileLangfuseMediaMessages({
+      ...externalParams,
+      messages: [userMessage(input)],
+      resolveExternalMedia,
+    });
+    expect(resolveExternalMedia).not.toHaveBeenCalled();
+    expect(result.providerMessages[0].content).toBe(input);
+  });
+
   it("splits embedded and multiple supported references into ordered file parts", async () => {
     const original = [
       userMessage(`before ${imageRef} middle ${secondImageRef} after`),
