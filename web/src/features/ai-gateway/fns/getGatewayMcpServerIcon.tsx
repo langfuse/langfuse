@@ -6,13 +6,13 @@ import { GATEWAY_MCP_SERVER_TEMPLATES } from "@/src/features/ai-gateway/constant
 import { toGatewayMcpServerLogo } from "@/src/features/ai-gateway/fns/toGatewayMcpServerLogo";
 import { cn } from "@/src/utils/tailwind";
 
-function createTemplateDropdownIcon(
-  template: (typeof GATEWAY_MCP_SERVER_TEMPLATES)[number],
-): IconComponent {
-  const logo = toGatewayMcpServerLogo(template);
-
-  const TemplateIcon = forwardRef<SVGSVGElement, Omit<IconProps, "ref">>(
-    function TemplateDropdownIcon(props, _ref) {
+const ICON_BY_SERVER_NAME = new Map<string, IconComponent>(
+  GATEWAY_MCP_SERVER_TEMPLATES.flatMap((template) => {
+    const logo = toGatewayMcpServerLogo(template);
+    const Icon: IconComponent = forwardRef<
+      SVGSVGElement,
+      Omit<IconProps, "ref">
+    >(function TemplateDropdownIcon(props, _ref) {
       return (
         <span
           aria-hidden
@@ -24,33 +24,18 @@ function createTemplateDropdownIcon(
           <GatewayLogoMark logo={logo} size="dropdown" />
         </span>
       );
-    },
-  );
+    });
+    return [
+      [template.defaultName.toLowerCase(), Icon],
+      [template.id.toLowerCase(), Icon],
+    ];
+  }),
+);
 
-  return TemplateIcon;
-}
-
-const TEMPLATE_ICONS = GATEWAY_MCP_SERVER_TEMPLATES.map((template) => ({
-  id: template.id.toLowerCase(),
-  defaultName: template.defaultName.toLowerCase(),
-  icon: createTemplateDropdownIcon(template),
-}));
-
-/**
- * Resolves a brand logo icon for a configured MCP server name by matching known
- * MCP templates, falling back to `Plug` for custom servers.
- */
 export function getGatewayMcpServerIcon(serverName: string): IconComponent {
-  const normalized = serverName.trim().toLowerCase();
-  const exact = TEMPLATE_ICONS.find(
-    (entry) => entry.defaultName === normalized || entry.id === normalized,
+  const key = serverName.trim().toLowerCase();
+  const prefix = key.split(/[-_]/, 1)[0] ?? "";
+  return (
+    ICON_BY_SERVER_NAME.get(key) ?? ICON_BY_SERVER_NAME.get(prefix) ?? Plug
   );
-  if (exact) return exact.icon;
-
-  const prefixed = TEMPLATE_ICONS.find(
-    (entry) =>
-      normalized.startsWith(`${entry.defaultName}-`) ||
-      normalized.startsWith(`${entry.defaultName}_`),
-  );
-  return prefixed?.icon ?? Plug;
 }
