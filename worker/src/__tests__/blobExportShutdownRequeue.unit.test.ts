@@ -62,6 +62,7 @@ describe("blob export on worker shutdown", () => {
   it("re-queues the running job without recording an export error", async () => {
     (prisma.blobStorageIntegration.findUnique as any).mockResolvedValue({
       projectId: "project-1",
+      project: { orgId: "org-1" },
       type: "S3",
       bucketName: "bucket",
       prefix: "",
