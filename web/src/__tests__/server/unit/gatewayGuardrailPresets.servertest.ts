@@ -379,7 +379,7 @@ describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
     }
   });
 
-  it("matches new PII presets (ITIN, UK NINO, EU VAT, anchored Steuer-ID, phone) and guards against false positives", () => {
+  it("matches new PII presets (ITIN, UK NINO, EU VAT, anchored Steuer-ID, India PAN and Aadhaar, phone) and guards against false positives", () => {
     expect(
       matchedTexts(
         "ITIN 900-70-0001 and 999-88-1234 and 945-65-4321",
@@ -452,6 +452,64 @@ describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
       matchedTexts(
         "12345678901 12 345 678 901 Order 12345678901 timestamp 17123456789 Steuer-ID: 01234567890 Steuer-ID: 123456789012",
         "german_steuer_id",
+      ),
+    ).toEqual([]);
+
+    expect(
+      matchedTexts(
+        "PAN ABCPE1234F, pan: AAACX9999Z and HUF AAAHB0001C, firm BBBFA4321K",
+        "india_pan",
+      ),
+    ).toEqual(["ABCPE1234F", "AAACX9999Z", "AAAHB0001C", "BBBFA4321K"]);
+    expect(
+      matchedTexts(
+        "ABCDE1234F ABCQE1234F abcpe1234f ABCPE1234 ABCPE12345F XABCPE1234F ABCPE1234FX SKU-12345 ORD-2026-00012345",
+        "india_pan",
+      ),
+    ).toEqual([]);
+
+    expect(
+      matchedTexts(
+        "Aadhaar 2345 6789 0123, card 9876-5432-1098, (4123 4567 8901). Aadhaar: 234567890123, aadhar no. 345678901234, AADHAAR NUMBER IS 456789012345, Aadhaar #567890123456",
+        "india_aadhaar",
+      ),
+    ).toEqual([
+      "2345 6789 0123",
+      "9876-5432-1098",
+      "4123 4567 8901",
+      "234567890123",
+      "345678901234",
+      "456789012345",
+      "567890123456",
+    ]);
+    expect(
+      matchedTexts(
+        "bare 234567890123, order 345678901234, ts 1712345678901, id 0123 4567 8901, id 1234-5678-9012, card 4111 2222 3333 4444, card 2345-6789-0123-4567, ref ORD-2345-6789-0123, ref 2345 6789 01234, Aadhaar: 123456789012, Aadhaar: 2345678901234, uid=234567890123, tel +91 2345 6789 0123",
+        "india_aadhaar",
+      ),
+    ).toEqual([]);
+    expect(
+      matchedTexts(
+        "xaadhaar: 234567890123, Aadhaar234567890123, + 2345 6789 0123, v. 2345 6789 0123, 2345 6789 0123.5, +2345 6789 0123, 0.2345 6789 0123, 1- 2345 6789 0123",
+        "india_aadhaar",
+      ),
+    ).toEqual([]);
+    expect(
+      matchedTexts(
+        'Aadhaar No. 2345 6789 0123, Aadhaar Number - 3456-7890-1234, {"aadhaar": "456789012345", "aadhaar_number":"5678 9012 3456"}, aadhaarNo=\'6789-0123-4567\'',
+        "india_aadhaar",
+      ),
+    ).toEqual([
+      "2345 6789 0123",
+      "3456-7890-1234",
+      "456789012345",
+      "5678 9012 3456",
+      "6789-0123-4567",
+    ]);
+    expect(
+      matchedTexts(
+        "Aadhaar No. 2345 6789 0123 4567, Aadhaar - 2345-6789-0123-4567, Aadhaar: 234567890123.5, Aadhaar No. 1234 5678 9012",
+        "india_aadhaar",
       ),
     ).toEqual([]);
 

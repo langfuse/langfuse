@@ -30,8 +30,12 @@ import {
 } from "@langfuse/shared/in-app-agent";
 
 type ControlledInAppAgentWindowBaseProps = {
-  isHeaderDragHandleEnabled?: boolean;
   isExpanded: boolean;
+  showHeader?: boolean;
+  showHeaderTitle?: boolean;
+  showLayoutToggle?: boolean;
+  showConversationHistory?: boolean;
+  showNewConversationButton?: boolean;
   onDeleteConversation: (conversation: InAppAgentWindowConversation) => void;
   onExpandedChange: (isExpanded: boolean) => void;
 };
@@ -70,7 +74,9 @@ export function ControlledInAppAgentWindow(
     messages,
     pendingToolApprovals,
     approveToolCall,
-    alwaysAllowToolCall,
+    approvalMode,
+    setApprovalMode,
+    approveWithAutoMode,
     answerQuestionnaire,
     rejectToolCall,
     selectConversation,
@@ -201,8 +207,12 @@ export function ControlledInAppAgentWindow(
       isAssistantTurnInProgress={isAssistantTurnInProgress}
       isRunUnsettled={isRunUnsettled}
       isAwaitingApproval={isAwaitingApproval}
-      isHeaderDragHandleEnabled={props.isHeaderDragHandleEnabled}
       isExpanded={props.isExpanded}
+      showHeader={props.showHeader}
+      showHeaderTitle={props.showHeaderTitle}
+      showLayoutToggle={props.showLayoutToggle}
+      showConversationHistory={props.showConversationHistory}
+      showNewConversationButton={props.showNewConversationButton}
       isConversationInteractionDisabled={isConversationInteractionDisabled}
       isSelectedConversationHydrating={isSelectedConversationHydrating}
       messages={drawerMessages}
@@ -231,7 +241,9 @@ export function ControlledInAppAgentWindow(
       onSubmit={submit}
       executionUi={windowExecutionUi}
       onApproveToolCall={approveToolCall}
-      onAlwaysAllowToolCall={alwaysAllowToolCall}
+      approvalMode={approvalMode}
+      onApprovalModeChange={setApprovalMode}
+      onApproveWithAutoMode={approveWithAutoMode}
       onAnswerQuestionnaire={answerQuestionnaire}
       onRejectToolCall={rejectToolCall}
       onSubmitFeedback={submitFeedback}

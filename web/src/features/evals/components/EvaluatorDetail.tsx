@@ -1,7 +1,9 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import * as React from "react";
-import { api } from "@/src/utils/api";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 import { useRouter } from "next/router";
+import { EvaluatorLoadErrorPage } from "@/src/features/evals/components/EvaluatorLoadErrorPage";
+import { EvaluatorRefreshErrorBanner } from "@/src/features/evals/components/EvaluatorRefreshErrorBanner";
+import { resolveEvaluatorDetailLoadState } from "@/src/features/evals/utils/evaluatorDetailLoadState";
 import EvalLogTable from "@/src/features/evals/components/EvalLogTable";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
@@ -22,10 +24,17 @@ export const EvaluatorDetail = () => {
   const evaluatorId = router.query.evaluatorId as string;
 
   // get the current template by id
-  const evaluator = api.evals.configById.useQuery({
-    projectId: projectId,
-    id: evaluatorId,
-  });
+  const evaluator = api.evals.configById.useQuery(
+    {
+      projectId: projectId,
+      id: evaluatorId,
+    },
+    {
+      enabled: Boolean(projectId && evaluatorId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
+  );
 
   const lazyExecutionCounts = useLazyEvaluatorExecutionCounts({
     projectId,
@@ -50,21 +59,46 @@ export const EvaluatorDetail = () => {
       name: evaluator.data?.evalTemplate?.name ?? "",
     },
     {
-      enabled: !evaluator.isPending && !evaluator.isError,
+      enabled: Boolean(evaluator.data?.evalTemplate?.name),
     },
   );
 
-  if (
-    evaluator.isPending ||
-    !evaluator.data ||
-    allTemplates.isLoading ||
-    !allTemplates.data
-  ) {
+  const backHref = `/project/${projectId}/evals/legacy`;
+  const loadState = resolveEvaluatorDetailLoadState({
+    isPending: evaluator.isPending,
+    isError: evaluator.isError,
+    hasData: Boolean(evaluator.data),
+    isMissingEntity: evaluator.data?.evalTemplate === null,
+    error: evaluator.error,
+  });
+
+  if (loadState.kind === "loading") {
     return <div className="p-3">Loading...</div>;
   }
 
-  if (evaluator.data && evaluator.data.evalTemplate === null) {
-    return <div>Evaluator not found</div>;
+  if (loadState.kind === "error") {
+    return (
+      <EvaluatorLoadErrorPage
+        backHref={backHref}
+        error={evaluator.error}
+        isRetrying={evaluator.isFetching}
+        onRetry={() => {
+          evaluator.refetch();
+        }}
+      />
+    );
+  }
+
+  if (
+    loadState.kind === "not_found" ||
+    !evaluator.data ||
+    evaluator.data.evalTemplate === null
+  ) {
+    return <EvaluatorLoadErrorPage backHref={backHref} errorKind="not_found" />;
+  }
+
+  if (allTemplates.isLoading || !allTemplates.data) {
+    return <div className="p-3">Loading...</div>;
   }
 
   const existingEvaluator =
@@ -78,7 +112,7 @@ export const EvaluatorDetail = () => {
     lazyExecutionCounts.displayStatus ?? evaluator.data.displayStatus;
   const shouldRenderExecutionCounts =
     lazyExecutionCounts.isLoading ||
-    Boolean(lazyExecutionCounts.jobExecutionCounts?.length);
+    (lazyExecutionCounts.jobExecutionCounts?.length ?? 0) > 0;
 
   return (
     <Page
@@ -124,6 +158,17 @@ export const EvaluatorDetail = () => {
     >
       {existingEvaluator && (
         <div className="flex h-full flex-col overflow-hidden">
+          {loadState.refreshError && (
+            <div className="mx-3 mt-3">
+              <EvaluatorRefreshErrorBanner
+                error={loadState.refreshError}
+                isRetrying={evaluator.isFetching}
+                onRetry={() => {
+                  evaluator.refetch();
+                }}
+              />
+            </div>
+          )}
           {filterValidation && !filterValidation.isValid && (
             <div className="mx-3 mt-3">
               <Banner variant="error" title="Unsupported filters">

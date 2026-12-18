@@ -36,6 +36,9 @@
 }
 
 @theme inline {
+  /* Width of `border*` and `divide-*`; see "Hairline dividers" below. */
+  --default-border-width: var(--border-w, 1px);
+
   /* Disable unused built-in Tailwind color palettes. */
   --color-lime-*: initial;
   --color-cyan-*: initial;
@@ -183,6 +186,9 @@
   --color-json-value-nullish: var(--json-value-nullish);
 
   --color-border: hsl(var(--border));
+  /* Border and divide colours only; --border-line is set per element, see "Hairline dividers" below. */
+  --border-color-border: hsl(var(--border-line, var(--border)));
+  --color-border-hairline: hsl(var(--border-hairline));
   --color-border-contrast: hsl(var(--border-contrast));
   --color-line-dotted: hsl(var(--line-dotted));
   --color-input: hsl(var(--input));
@@ -216,6 +222,7 @@
   --color-sidebar-accent: hsl(var(--sidebar-accent));
   --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
   --color-sidebar-border: hsl(var(--sidebar-border));
+  --border-color-sidebar-border: hsl(var(--border-line, var(--sidebar-border)));
   --color-sidebar-ring: hsl(var(--sidebar-ring));
 
   --color-find-match-background: hsl(var(--find-match-background));
@@ -266,13 +273,13 @@
   --bold-weight-lg: 480;
   --bold-weight-xl: 480;
   --bold-weight-2xl: 480;
-  --bold-weight-3xl: 480;
-  --bold-weight-4xl: 480;
-  --bold-weight-5xl: 480;
-  --bold-weight-6xl: 480;
-  --bold-weight-7xl: 480;
-  --bold-weight-8xl: 480;
-  --bold-weight-9xl: 480;
+  --bold-weight-3xl: 460;
+  --bold-weight-4xl: 460;
+  --bold-weight-5xl: 460;
+  --bold-weight-6xl: 460;
+  --bold-weight-7xl: 460;
+  --bold-weight-8xl: 460;
+  --bold-weight-9xl: 460;
 
   --animate-rainbow: rainbow var(--speed, 2s) infinite linear;
   --animate-accordion-down: accordion-down 0.2s ease-out;
@@ -366,7 +373,7 @@
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: hsl(var(--border));
+    border-color: hsl(var(--border-line, var(--border)));
   }
 }
 
@@ -425,9 +432,11 @@
     --header: 0 0% 98%; /* zinc-50 */
     --header-foreground: var(--foreground);
 
-    --border: 240 5.9% 90%; /* zinc-200 */
+    --border: 240 5.2% 93.5%; /* between zinc-100 and zinc-200 */
+    /* 0.5px divider lines on 2x screens; one step darker to hold at half width. */
+    --border-hairline: 240 5.6% 88%; /* between zinc-200 and zinc-300 */
     /* Structural/viz lines (tree connectors, timeline grid + bar outlines):
-       one clear step stronger than the hairline --border. */
+       one clear step stronger than --border-hairline. */
     --border-contrast: 240 4.9% 83.9%; /* zinc-300 */
     --line-dotted: 240 5.2% 33.9%; /* zinc-600 */
     --input: 240 5.9% 90%; /* zinc-200 */
@@ -474,11 +483,11 @@
        glyph in dark. Deliberately dimmer than --primary in dark so checked
        controls don't outshine content (fills read louder than text).
        --control-track is the switch's off-state track. */
-    --control-fill: 240 5.9% 10%; /* zinc-900 */
+    --control-fill: 240 5.3% 26.1%; /* zinc-700 */
     --control-track: 240 5.9% 90%; /* zinc-200 */
-    /* Unchecked control boundary — quieter than the near-black fill in light,
+    /* Unchecked control boundary — quieter than the dark fill in light,
        a touch above --input in dark so the box still reads on the canvas. */
-    --control-border: 240 5% 64.9%; /* zinc-400 */
+    --control-border: 240 4.9% 83.9%; /* zinc-300 */
 
     --muted-green: 84 81% 44%;
     --muted-magenta: 330 90% 70%;
@@ -574,7 +583,7 @@
     --sidebar-primary-foreground: 0 0% 98%;
     --sidebar-accent: 240 5.2% 93.5%; /* between zinc-100 and zinc-200 */
     --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 240 5.9% 90%; /* zinc-200 */
+    --sidebar-border: var(--border);
     --sidebar-ring: 217.2 91.2% 59.8%;
 
     --find-match-background: 60 60% 85%;
@@ -683,8 +692,9 @@
     --header: 0 0% 2%;
     --header-foreground: var(--foreground);
 
-    /* Hairline must read on EVERY surface tier, including popover (12%). */
-    --border: 0 0% 20%;
+    /* Faintest on the popover tier (12%), about 1.13:1 there. */
+    --border: 0 0% 16%;
+    --border-hairline: 0 0% 20%;
     --border-contrast: 0 0% 26%;
     --line-dotted: 0 0% 42%;
     --input: 0 0% 18%;
@@ -825,7 +835,7 @@
     --sidebar-primary-foreground: 0 0% 3.5%;
     --sidebar-accent: 0 0% 10%;
     --sidebar-accent-foreground: 0 0% 91%;
-    --sidebar-border: 0 0% 12%;
+    --sidebar-border: var(--border);
     --sidebar-ring: 246 55% 70%;
 
     --find-match-background: 60 100% 20%;
@@ -854,6 +864,62 @@
     --color-3: oklch(69.6% 0.165 251);
     --color-4: oklch(80.2% 0.134 225);
     --color-5: oklch(90.7% 0.231 133);
+  }
+}
+
+/*
+  Hairline dividers. On screens with 2x density or more, a line on one side of
+  an element (border-t/r/b/l/x/y, divide-*, 1px separators) is 0.5px wide and
+  the `border` colour of border and divide utilities resolves to
+  --border-hairline there. Full boxes (`border`: cards, fields, buttons) and
+  dashed or dotted lines keep 1px and --border; fills, strokes and rings in the
+  `border` colour keep --border. `border-1x` keeps 1px and --border on a box
+  that has no `border` class and on geometry drawn for a 1px line. Below 2x
+  nothing changes: a 0.5px line would round up to 1px there.
+*/
+@layer base {
+  @media (min-resolution: 2dppx) {
+    *,
+    ::after,
+    ::before {
+      --border-w: 0.5px;
+      --border-line: var(--border-hairline);
+    }
+
+    .border,
+    .border-2,
+    .border-dashed,
+    .border-dotted {
+      --border-line: initial;
+    }
+
+    .border,
+    .border-dashed,
+    .border-dotted {
+      --border-w: 1px;
+    }
+  }
+}
+
+@layer utilities {
+  @media (min-resolution: 2dppx) {
+    /* A separator's aria-orientation, when set, wins over its size class. */
+    :is(.bg-border, .bg-border-contrast).h-px:not(
+        [aria-orientation="vertical"]
+      ),
+    :is(.bg-border, .bg-border-contrast).w-px[aria-orientation="horizontal"] {
+      height: 0.5px;
+    }
+
+    :is(.bg-border, .bg-border-contrast).w-px:not(
+        [aria-orientation="horizontal"]
+      ) {
+      width: 0.5px;
+    }
+
+    .bg-border:is(.h-px, .w-px) {
+      background-color: hsl(var(--border-hairline));
+    }
   }
 }
 
@@ -1036,6 +1102,12 @@
 /* Adds to Tailwind's `text-*` utilities, does not replace them. */
 @utility text-* {
   --font-weight-bold: --value(--bold-weight-*);
+}
+
+/* 1px in --border on every screen; see "Hairline dividers" above. */
+@utility border-1x {
+  --border-w: 1px;
+  --border-line: initial;
 }
 
 @utility bg-skeleton {

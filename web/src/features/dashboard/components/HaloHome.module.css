@@ -1,0 +1,44 @@
+/* Patchy dot field behind Home's content. Decorative: the mask has no token. */
+.dots {
+  --dot-patches:
+    radial-gradient(30% 26% at 9% 16%, #000, transparent 72%),
+    radial-gradient(22% 30% at 30% 58%, rgba(0, 0, 0, 0.55), transparent 70%),
+    radial-gradient(28% 22% at 86% 10%, rgba(0, 0, 0, 0.85), transparent 70%),
+    radial-gradient(24% 34% at 72% 52%, rgba(0, 0, 0, 0.7), transparent 72%),
+    radial-gradient(34% 24% at 14% 88%, #000, transparent 70%),
+    radial-gradient(18% 16% at 52% 30%, rgba(0, 0, 0, 0.3), transparent 70%),
+    radial-gradient(26% 20% at 94% 84%, rgba(0, 0, 0, 0.6), transparent 70%);
+  background-image: radial-gradient(
+    hsl(var(--border-contrast)) 1px,
+    transparent 1.3px
+  );
+  background-size: 16px 16px;
+  -webkit-mask-image: var(--dot-patches);
+  mask-image: var(--dot-patches);
+}
+
+/* The dots fade out before they reach an edge: two edge fades cut into the
+   patches, which add up. mask-composite is positional: one `add` per patch.
+   Without mask-composite the patches stand alone. */
+@supports (mask-composite: intersect) {
+  .dots {
+    --dot-edge-clear: calc(var(--spacing) * 4);
+    --dot-edge-full: calc(var(--spacing) * 24);
+    --dot-edge-x: linear-gradient(
+      to right,
+      transparent var(--dot-edge-clear),
+      #000 var(--dot-edge-full),
+      #000 calc(100% - var(--dot-edge-full)),
+      transparent calc(100% - var(--dot-edge-clear))
+    );
+    --dot-edge-y: linear-gradient(
+      to bottom,
+      transparent var(--dot-edge-clear),
+      #000 var(--dot-edge-full),
+      #000 calc(100% - var(--dot-edge-full)),
+      transparent calc(100% - var(--dot-edge-clear))
+    );
+    mask-image: var(--dot-edge-x), var(--dot-edge-y), var(--dot-patches);
+    mask-composite: intersect, intersect, add, add, add, add, add, add, add;
+  }
+}

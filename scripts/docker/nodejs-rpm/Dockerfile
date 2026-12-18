@@ -1,4 +1,4 @@
-# Disabled; see README.md.
+# Enabled; see README.md.
 #
 # Builds the patched nodejs:26 RPMs and publishes them as a scratch image of
 # /rpms, which web/Dockerfile and worker/Dockerfile pull by digest. Built and

@@ -532,7 +532,7 @@ const EVENTS_FIELD_ROWS: Record<string, Omit<FieldDef, "id" | "kind">> = {
   endTime: { aliases: ["endtime", "end_time"], syncMode: "textSearch", label: "End time", description: "Observation end time", nullable: true },
   latency: { aliases: [], syncMode: "textSearch", label: "Latency", description: "Observation latency in seconds", unit: "s", nullable: true },
   timeToFirstToken: { aliases: ["timetofirsttoken", "time_to_first_token", "ttft"], syncMode: "textSearch", label: "Time to first token", description: "Time to first token in seconds", unit: "s", nullable: true },
-  tokensPerSecond: { aliases: ["tokenspersecond", "tokens_per_second", "tps"], syncMode: "textSearch", label: "Tokens per second", description: "Output tokens per second", unit: "tok/s", nullable: true },
+  tokensPerSecond: { aliases: ["tokenspersecond", "tokens_per_second", "tps"], syncMode: "textSearch", label: "Output tokens per second", description: "Output tokens per second", unit: "tok/s", nullable: true },
   inputTokens: { aliases: ["inputtokens", "input_tokens"], syncMode: "textSearch", label: "Input token count", description: "Input token count", nullable: true },
   cachedInputTokens: { aliases: ["cachedinputtokens", "cached_input_tokens", "cachedtokens", "cached_tokens"], syncMode: "textSearch", label: "Cached input token count", description: "Cache-read input token count", nullable: true },
   outputTokens: { aliases: ["outputtokens", "output_tokens"], syncMode: "textSearch", label: "Output token count", description: "Output token count", nullable: true },

@@ -5,8 +5,15 @@ export const IN_APP_AGENT_PRODUCT_URL_TOOL_NAME = "getValidProductUrl";
 // Persisted in transcripts; do not rename.
 export const IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME = "langfuse_askUserQuestions";
 
+// Runs several Langfuse MCP calls in one model step. Persisted in transcripts.
+export const IN_APP_AGENT_BATCH_TOOL_NAME = "langfuse_batch";
+
 // The drawer renders this tool's results as charts from their `_meta.widget`.
 export const IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME = "langfuse_renderWidget";
+
+// The drawer renders a link card for each report touched by this tool in a turn.
+export const IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME =
+  "langfuse_patchReportDraft";
 
 export const IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE = "tool_call_rejected";
 

@@ -3,7 +3,7 @@ import { BadgeShell } from "@/src/components/design-system/Badge/Badge.pure";
 export const RELEASE_STATUSES = {
   beta: { text: "Beta", color: "info" },
   new: { text: "New", color: "success" },
-  internal: { text: "Internal", color: "amber" },
+  internal: { text: "Internal", color: "neutral" },
   "coming-soon": { text: "Coming soon", color: "filled" },
   legacy: { text: "Legacy", color: "filled" },
 } as const;

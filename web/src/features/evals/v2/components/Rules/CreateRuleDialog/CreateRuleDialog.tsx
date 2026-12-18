@@ -24,7 +24,6 @@ export function CreateRuleDialog({
   initialFilter,
   targetObject,
   lockScope,
-  successNotification,
   onCreated,
 }: {
   projectId: string;
@@ -37,7 +36,6 @@ export function CreateRuleDialog({
     | ObservationEvalTargetObject
     | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   lockScope?: boolean;
-  successNotification: "toast" | "none";
   onCreated?: () => void;
 }) {
   const [evaluatorSearch, setEvaluatorSearch] = useState("");
@@ -117,7 +115,6 @@ export function CreateRuleDialog({
       targetObject={targetObject}
       lockScope={lockScope}
       evaluatorSearch={evaluatorSearch}
-      successNotification={successNotification}
       onCreated={onCreated}
       onEvaluatorSearchChange={(value) => {
         setEvaluatorSearch(value);

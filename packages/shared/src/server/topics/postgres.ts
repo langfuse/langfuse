@@ -9,6 +9,7 @@ import {
   topicFacetLabelValues,
   topicFacetOutputDefinitionSchema,
   topicFacetOutputConfigSchema,
+  topicLabelColorSchema,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
@@ -48,7 +49,21 @@ const storedClusteringSchema = z
   .object({ mode: z.enum(["per_label", "global"]).optional() })
   .catch({});
 const storedDisplaySchema = z
-  .object({ hiddenLabels: z.array(z.string()).optional() })
+  .object({
+    hiddenLabels: z.array(z.string()).optional(),
+    // A color this build does not know leaves its label on the automatic color.
+    labelColors: z
+      .record(z.string(), z.unknown())
+      .transform((colors) =>
+        Object.fromEntries(
+          Object.entries(colors).flatMap(([label, color]) => {
+            const parsed = topicLabelColorSchema.safeParse(color);
+            return parsed.success ? [[label, parsed.data] as const] : [];
+          }),
+        ),
+      )
+      .optional(),
+  })
   .catch({});
 type RunRow = Prisma.TopicClusteringRunGetPayload<object>;
 
@@ -122,7 +137,12 @@ function serializeFacetOutputConfig(
 ): { clustering: Prisma.InputJsonValue; display: Prisma.InputJsonValue } {
   const parsed = topicFacetOutputConfigSchema.parse(outputConfig);
   const values = topicFacetLabelValues(outputDefinition);
-  if (parsed.display.hiddenLabels.some((label) => !values.includes(label)))
+  if (
+    [
+      ...parsed.display.hiddenLabels,
+      ...Object.keys(parsed.display.labelColors ?? {}),
+    ].some((label) => !values.includes(label))
+  )
     throw new InvalidRequestError(
       "The output config names a label the facet lacks.",
     );

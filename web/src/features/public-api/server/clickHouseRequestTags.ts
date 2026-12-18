@@ -58,6 +58,7 @@ export const DYNAMIC_API_ROUTE_TEMPLATES = [
   "/api/public/v2/prompts/[promptName]",
   "/api/public/v2/prompts/[promptName]/versions/[promptVersion]",
   "/api/public/v2/scores/[scoreId]",
+  "/api/reports/[reportId]/export",
   "/api/traces/[traceId]/download",
   "/api/traces/[traceId]/observations/[observationId]/io/[field]",
 ] as const;

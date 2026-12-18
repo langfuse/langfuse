@@ -1,9 +1,11 @@
 import startCase from "lodash/startCase";
 import { type z } from "zod";
 import { type FilterState } from "@langfuse/shared";
+import { type ChartThreshold } from "@langfuse/shared/dashboards";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import {
   getViewDeclaration,
+  measureLabelOverride,
   views,
   type ViewVersion,
 } from "@langfuse/shared/query";
@@ -20,6 +22,7 @@ export type WidgetChartConfig = {
   type: DashboardWidgetChartType;
   row_limit?: number;
   bins?: number;
+  thresholds?: ChartThreshold[];
   /** Draw a dot per sample (line/area). Off by default — chart junk on a dense
    *  series, but the only thing that shows where a sparse one has data. */
   show_data_point_dots?: boolean;
@@ -112,11 +115,21 @@ export function mergeWidgetAndDashboardFilters({
 
 /**
  * Formats a metric name for display, handling special cases like count_count -> Count
+ * and measures with a display name, e.g. avg_tokensPerSecond -> Avg Total Tokens Per Second
  */
 export function formatMetricName(metricName: string): string {
   // Handle the count_count -> Count conversion
-  const cleanedName = metricName === "count_count" ? "Count" : metricName;
-  return startCase(cleanedName);
+  if (metricName === "count_count") return "Count";
+  const separator = metricName.indexOf("_");
+  const measureLabel =
+    separator === -1
+      ? undefined
+      : measureLabelOverride(metricName.slice(separator + 1));
+  return startCase(
+    measureLabel
+      ? `${metricName.slice(0, separator)} ${measureLabel}`
+      : metricName,
+  );
 }
 
 /**

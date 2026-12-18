@@ -13,6 +13,7 @@ export function TableSearchBar({
   projectId,
   tableName,
   registry,
+  valueWarnings,
   filterState,
   setFilterState,
   observed,
@@ -20,7 +21,10 @@ export function TableSearchBar({
   isV4,
   search,
   onRequestColumns,
+  onRetryColumn,
   erroredColumns,
+  locked,
+  retryingColumns,
   inset = false,
   size = "default",
   spacing,
@@ -28,6 +32,7 @@ export function TableSearchBar({
   projectId?: string;
   tableName: string;
   registry: FieldRegistry;
+  valueWarnings?: ComponentProps<typeof EventsSearchBarRow>["valueWarnings"];
   filterState: FilterState;
   setFilterState: (filters: FilterState) => void;
   observed: ObservedOptions | undefined;
@@ -40,7 +45,11 @@ export function TableSearchBar({
     setType?: (type: TracingSearchType[]) => void;
   };
   onRequestColumns?: (columns: readonly string[]) => void;
+  onRetryColumn?: (column: string) => void;
   erroredColumns?: ReadonlySet<string>;
+  /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
+  locked?: ComponentProps<typeof EventsSearchBarRow>["locked"];
+  retryingColumns?: ReadonlySet<string>;
   inset?: boolean;
   /** `large` on full-page lists; embedded toolbars keep the default. */
   size?: ComponentProps<typeof EventsSearchBarRow>["size"];
@@ -72,6 +81,7 @@ export function TableSearchBar({
           projectId={projectId}
           tableName={tableName}
           registry={registry}
+          valueWarnings={valueWarnings}
           isV4={isV4}
           store={store}
           commit={commit}
@@ -80,7 +90,10 @@ export function TableSearchBar({
           managedEnvironmentPolicy={managedEnvironmentPolicy}
           onApplyFilters={applyFilters}
           onRequestColumns={onRequestColumns}
+          onRetryColumn={onRetryColumn}
           erroredColumns={erroredColumns}
+          locked={locked}
+          retryingColumns={retryingColumns}
           size={size}
         />
       </div>

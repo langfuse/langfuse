@@ -5,6 +5,7 @@ import {
   widgetDefinitionSchema,
   DashboardDefinitionSchema,
 } from "../../../features/dashboards";
+import { chartThresholdListSchema } from "../../../features/dashboards/chartThreshold";
 import {
   persistedWidgetViewToQueryView,
   type views,
@@ -67,6 +68,7 @@ export const PieChartConfig = BaseTotalValueChartConfig.extend({
 
 export const BigNumberChartConfig = BaseTotalValueChartConfig.extend({
   type: z.literal("NUMBER"),
+  thresholds: chartThresholdListSchema.optional(),
 });
 
 export const HistogramChartConfig = BaseTotalValueChartConfig.extend({

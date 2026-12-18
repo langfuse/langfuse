@@ -22,9 +22,12 @@ import type { LangfuseClient } from "@langfuse/client";
 import {
   type AgUiEvent,
   type InAppAgentToolApprovalRequest,
+  IN_APP_AGENT_BATCH_TOOL_NAME,
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  type InAppAgentMcpToolPolicy,
 } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
@@ -42,6 +45,7 @@ import {
   parseMcpRateLimitError,
   withMcpRateLimitWait,
 } from "./mcpRateLimitWait";
+import { createBatchTool, type InAppAgentBatchTracedCall } from "./batchTool";
 import {
   createSandboxTools,
   createQuestionnaireTool,
@@ -58,6 +62,7 @@ import {
 import {
   createInAppAgentMcpRunOverride,
   filterInAppAgentAvailableLangfuseMcpTools,
+  getInAppAgentApprovedMcpToolNames,
   getInAppAgentMcpAllowedToolNames,
   getInAppAgentRegistryToolName,
   type InAppAgentToolPolicy,
@@ -70,11 +75,20 @@ import { logger } from "@langfuse/shared/src/server";
 
 import type { InAppAgentModelConfig } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import { applyPromptCacheToCall } from "./promptCache";
+import { restoreProviderExecutedToolCalls } from "./providerToolReplay";
+import { isRecord } from "@langfuse/shared/in-app-agent/server/toolErrors";
+import {
+  createToolInputRetry,
+  TOOL_INPUT_PROCESSOR_RETRIES,
+  TOOL_INPUT_RETRY_PROCESSOR_ID,
+} from "./toolInputErrors";
 import {
   createInAppAgentLanguageModel,
   getInAppAgentReasoningProviderOptions,
+  getInAppAgentToolSearchTool,
   type InAppAgentLanguageModel,
 } from "./model";
+import { resolveRuntimeSkillSource } from "./skills";
 
 const ASSISTANT_TITLE = "Langfuse Halo";
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
@@ -152,7 +166,7 @@ function formatSandboxContext(sandbox?: InAppAgentSandbox): string {
 The sandbox provides read, write, edit, and bash tools for the current task.
 The sandbox has no egress network connection, so the Langfuse CLI, Langfuse SDKs, and other application-specific CLIs or SDKs cannot act on the user's project or environment from there.
 Use the sandbox to inspect and edit files supplied for this task, write ad-hoc scripts, and efficiently process or prepare data locally.
-You may also process or transform data fetched through MCP tools in the sandbox;
+You may also process or transform data fetched through MCP tools in the sandbox; langfuse_batch saves large results under /workspace/batch, ready for bash and jq.
 When working in the sandbox, assume this layout:
 - "/workspace" is the current working directory for normal file operations and shell commands.
 </sandbox_filesystem>`;
@@ -162,7 +176,7 @@ When working in the sandbox, assume this layout:
 const SANDBOX_WORKSPACE_RESET_INSTRUCTION = `<sandbox_workspace_reset>
 The sandbox session from earlier turns has expired and been replaced.
 - Files created earlier with write, edit, or bash are gone, along with installed packages and process state.
-- Persisted tool-output files explicitly named in tool results remain available.
+- Persisted tool-output files explicitly named in tool results remain available, except /workspace/batch files from langfuse_batch: run the batch again if you need them.
 - Do not assume any other path exists; read it first and recreate it if needed.
 </sandbox_workspace_reset>`;
 
@@ -374,6 +388,13 @@ export async function createAgUiStream(params: {
     ? (toolCallId: string) => {
         recordInstrumentation("recordToolExecutionEnd", (instrumentation) =>
           instrumentation.recordToolExecutionEnd?.(toolCallId),
+        );
+      }
+    : undefined;
+  const onBatchToolCall = instrumentation
+    ? (call: InAppAgentBatchTracedCall) => {
+        recordInstrumentation("recordBatchToolCall", (instrumentation) =>
+          instrumentation.recordBatchToolCall(call),
         );
       }
     : undefined;
@@ -653,6 +674,7 @@ export async function createAgUiStream(params: {
         onModelStreamPart,
         onToolExecutionStart,
         onToolExecutionEnd,
+        onBatchToolCall,
         stepLimitState,
       })
         .then(async (initialAdapter) => {
@@ -684,21 +706,22 @@ export async function createAgUiStream(params: {
               ? runInput.toolCallApproval.toolCallId
               : undefined;
           const pendingSyntheticEvents = [...runInput.syntheticEvents];
-          currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
 
           // Drop a one-off override after its call; standing grants remain in the policy.
-          const oneOffApprovedToolName =
+          const oneOffApprovedToolNames =
             forwardedProps?.command?.resume?.approved === true
-              ? getInAppAgentRegistryToolName(
-                  forwardedProps.command.resume.approvalRequest?.toolName,
+              ? getInAppAgentApprovedMcpToolNames(
+                  forwardedProps.command.resume.approvalRequest,
                 )
-              : undefined;
+              : [];
 
           if (
-            oneOffApprovedToolName &&
             params.options.langfuseMcp.runOverride &&
-            !params.options.langfuseMcp.toolPolicy.autoApproved.has(
-              oneOffApprovedToolName,
+            oneOffApprovedToolNames.some(
+              (toolName) =>
+                !params.options.langfuseMcp.toolPolicy.autoApproved.has(
+                  toolName,
+                ),
             )
           ) {
             const standingAllowedToolNames = getInAppAgentMcpAllowedToolNames(
@@ -733,6 +756,7 @@ export async function createAgUiStream(params: {
               onModelStreamPart,
               onToolExecutionStart,
               onToolExecutionEnd,
+              onBatchToolCall,
               stepLimitState,
             });
 
@@ -751,7 +775,6 @@ export async function createAgUiStream(params: {
 
             cleanupAdapter = currentAdapter.cleanup;
             interruptAdapter = currentAdapter.interrupt;
-            currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
           }
 
           const handleAdapterError = (error: unknown) => {
@@ -807,7 +830,14 @@ export async function createAgUiStream(params: {
 
                 let agUiEvents: AgUiEvent[];
                 try {
-                  agUiEvents = normalizeMastraEvent(event, params.input);
+                  agUiEvents = normalizeMastraEvent(
+                    event,
+                    params.input,
+                    (toolCallId) =>
+                      instrumentation?.getModelObservationIdForToolCall(
+                        toolCallId,
+                      ),
+                  );
                 } catch (error) {
                   failStream(error, event?.type);
                   return;
@@ -997,6 +1027,53 @@ export async function createAgUiStream(params: {
   });
 }
 
+// Deferred tools stay out of the model context until the provider's tool
+// search returns them. Bedrock rejects a tool that has both `defer_loading`
+// and `cache_control`, so these tools must never carry a cache marker.
+function withDeferredLoading<TTool extends object>(
+  tools: Record<string, TTool>,
+  shouldDefer: (toolName: string) => boolean = () => true,
+): Record<string, TTool> {
+  return Object.fromEntries(
+    Object.entries(tools).map(([toolName, tool]) => {
+      if (!shouldDefer(toolName)) {
+        return [toolName, tool];
+      }
+
+      const providerOptions =
+        "providerOptions" in tool && isRecord(tool.providerOptions)
+          ? tool.providerOptions
+          : {};
+      const anthropic = isRecord(providerOptions.anthropic)
+        ? providerOptions.anthropic
+        : {};
+
+      return [
+        toolName,
+        {
+          ...tool,
+          providerOptions: {
+            ...providerOptions,
+            anthropic: { ...anthropic, deferLoading: true },
+          },
+        } as TTool,
+      ];
+    }),
+  );
+}
+
+function isDeferredLangfuseMcpTool(toolName: string): boolean {
+  const registryToolName = getInAppAgentRegistryToolName(toolName);
+  if (registryToolName === undefined) {
+    return true;
+  }
+
+  const policy: InAppAgentMcpToolPolicy =
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[registryToolName];
+
+  return policy.loading === "deferred";
+}
+
 type ExecutableInAppAgentTool = {
   execute?: (inputData: unknown, context: unknown) => Promise<unknown>;
   toModelOutput?: (output: unknown) => unknown | PromiseLike<unknown>;
@@ -1007,13 +1084,14 @@ function withModelTracing(
   callbacks: {
     onStart?: (options: unknown) => void;
     onStreamPart?: (part: unknown) => void;
+    toolInputRetry: ReturnType<typeof createToolInputRetry>;
   },
 ): InAppAgentLanguageModel {
   // Copy provider/supportedUrls after the spread: @ai-sdk/anthropic defines
   // them as prototype getters, and object spread only copies own enumerable
   // properties. Mastra then does `model.provider.includes(...)` on every turn.
-  // Always wrap so prompt-cache checkpoints are applied even without
-  // tracing callbacks.
+  // Always wrap so prompt-cache checkpoints and provider tool replay are
+  // applied even without tracing callbacks.
   return {
     ...model,
     specificationVersion: model.specificationVersion,
@@ -1025,28 +1103,30 @@ function withModelTracing(
         applyPromptCacheToCall({
           provider: String(model.provider ?? ""),
           modelId: model.modelId,
-          options,
+          options: restoreProviderExecutedToolCalls(options),
         }),
       ),
     doStream: async (options) => {
       const nextOptions = applyPromptCacheToCall({
         provider: String(model.provider ?? ""),
         modelId: model.modelId,
-        options,
+        options: restoreProviderExecutedToolCalls(options),
       });
       callbacks.onStart?.(nextOptions);
       const result = await model.doStream(nextOptions);
 
       return {
         ...result,
-        stream: result.stream.pipeThrough(
-          new TransformStream({
-            transform(part, controller) {
-              callbacks.onStreamPart?.(part);
-              controller.enqueue(part);
-            },
-          }),
-        ),
+        stream: result.stream
+          .pipeThrough(
+            new TransformStream({
+              transform(part, controller) {
+                callbacks.onStreamPart?.(part);
+                controller.enqueue(part);
+              },
+            }),
+          )
+          .pipeThrough(callbacks.toolInputRetry.createStreamGuard()),
       };
     },
   };
@@ -1112,6 +1192,7 @@ async function createMastraAdapter(params: {
   onModelStreamPart?: (part: unknown) => void;
   onToolExecutionStart?: (toolCallId: string) => void;
   onToolExecutionEnd?: (toolCallId: string) => void;
+  onBatchToolCall?: (call: InAppAgentBatchTracedCall) => void;
   stepLimitState: StepLimitState;
 }) {
   const languageModel = await createInAppAgentLanguageModel({
@@ -1194,38 +1275,74 @@ async function createMastraAdapter(params: {
     const sandboxTools = params.options.sandbox
       ? createSandboxTools(params.options.sandbox)
       : {};
+    const toolSearchTool = getInAppAgentToolSearchTool(params.options.model);
+    const deferMcpTools = <TTool extends object>(
+      mcpTools: Record<string, TTool>,
+      shouldDefer?: (toolName: string) => boolean,
+    ) =>
+      toolSearchTool ? withDeferredLoading(mcpTools, shouldDefer) : mcpTools;
+    const langfuseTools = withModelHiddenMcpResultMeta(
+      withLangfuseMcpRateLimitWait({
+        tools: prefixToolsetTools(
+          "langfuse",
+          filterInAppAgentAvailableLangfuseMcpTools({
+            tools: toolsets.langfuse,
+            policy: params.options.langfuseMcp.toolPolicy,
+          }),
+        ),
+        signal: params.signal,
+        runId: params.input.runId,
+        threadId: params.input.threadId,
+      }),
+    );
+    // The batch tool needs a sandbox for large results. It gets its own
+    // copies because the silent-output wrapper below mutates the tools.
+    const batchTools: Record<
+      string,
+      ReturnType<typeof createBatchTool>
+    > = params.options.sandbox
+      ? {
+          [IN_APP_AGENT_BATCH_TOOL_NAME]: createBatchTool({
+            tools: Object.fromEntries(
+              Object.entries(langfuseTools).map(([name, tool]) => [
+                name,
+                { ...(tool as object) },
+              ]),
+            ),
+            policy: params.options.langfuseMcp.toolPolicy,
+            sandbox: params.options.sandbox,
+            onToolCall: params.onBatchToolCall,
+          }),
+        }
+      : {};
     const discoveredTools = withToolExecutionTiming({
       tools: {
         ...withInAppAgentToolApproval(
           {
-            ...withOptionalSilentMcpOutput({
-              tools: withModelHiddenMcpResultMeta(
-                withLangfuseMcpRateLimitWait({
-                  tools: prefixToolsetTools(
-                    "langfuse",
-                    filterInAppAgentAvailableLangfuseMcpTools({
-                      tools: toolsets.langfuse,
-                      policy: params.options.langfuseMcp.toolPolicy,
-                    }),
-                  ),
-                  signal: params.signal,
-                  runId: params.input.runId,
-                  threadId: params.input.threadId,
-                }),
-              ),
-              sandbox: params.options.sandbox,
-              onToolCallCompleted: params.options.onMcpToolCallCompleted,
-            }),
-            ...withOptionalSilentMcpOutput({
-              tools: prefixToolsetTools("langfuseDocs", toolsets.langfuseDocs),
-              sandbox: params.options.sandbox,
-              onToolCallCompleted: params.options.onMcpToolCallCompleted,
-            }),
+            ...deferMcpTools(
+              withOptionalSilentMcpOutput({
+                tools: langfuseTools,
+                sandbox: params.options.sandbox,
+                onToolCallCompleted: params.options.onMcpToolCallCompleted,
+              }),
+              isDeferredLangfuseMcpTool,
+            ),
+            ...deferMcpTools(
+              withOptionalSilentMcpOutput({
+                tools: prefixToolsetTools(
+                  "langfuseDocs",
+                  toolsets.langfuseDocs,
+                ),
+                sandbox: params.options.sandbox,
+                onToolCallCompleted: params.options.onMcpToolCallCompleted,
+              }),
+            ),
             [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
               projectId: params.options.productUrl.projectId,
               isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
+            ...batchTools,
             ...sandboxTools,
           },
           params.options.langfuseMcp.toolPolicy,
@@ -1248,7 +1365,7 @@ async function createMastraAdapter(params: {
       onEnd: params.onToolExecutionEnd,
       assertActive: params.options.automation?.assertActive,
     });
-    const tools = params.options.automation
+    const availableTools = params.options.automation
       ? Object.fromEntries(
           Object.entries(discoveredTools).filter(
             ([name, tool]) =>
@@ -1261,37 +1378,48 @@ async function createMastraAdapter(params: {
           ),
         )
       : discoveredTools;
+    // Tool search needs at least one tool that is not deferred. Halo's own
+    // tools, such as the product URL tool, are always loaded.
+    // The AI SDK types provider tools without the `id` Mastra keys on; the
+    // object carries it at runtime (`anthropic.tool_search_bm25_20251119`).
+    const tools: typeof availableTools = toolSearchTool
+      ? {
+          ...availableTools,
+          [toolSearchTool.name]:
+            toolSearchTool.tool as unknown as (typeof availableTools)[string],
+        }
+      : availableTools;
     params.onToolsAvailable?.(tools);
 
     const reasoningProviderOptions = getInAppAgentReasoningProviderOptions(
       params.options.model,
     );
 
-    // @ag-ui/mastra currently forwards only assistant, user, and tool
-    // messages. Keep approval outcomes as developer messages in the AG-UI
-    // transcript, while mirroring them through Mastra's model-facing
-    // instruction channel so the model receives the same higher-priority
-    // guidance on resumed runs.
-    let developerGuidance: string | undefined;
+    const toolInputRetry = createToolInputRetry();
     const model = withModelTracing(languageModel, {
       onStart: params.onModelCallStart,
       onStreamPart: params.onModelStreamPart,
+      toolInputRetry,
     });
     const workspace = new Workspace({
       skills: ["/skills"],
-      skillSource: params.skillSource,
+      skillSource: resolveRuntimeSkillSource({
+        baseSkillSource: params.skillSource,
+        tools,
+      }),
     });
     const agent = new Agent({
       id: "langfuse-in-app-assistant",
       name: ASSISTANT_TITLE,
-      instructions: () =>
-        [params.instructions, CONTEXT_TOOL_INSTRUCTION, developerGuidance]
-          .filter(Boolean)
-          .join("\n\n"),
+      instructions: [params.instructions, CONTEXT_TOOL_INSTRUCTION]
+        .filter(Boolean)
+        .join("\n\n"),
       model,
       tools,
       workspace,
       maxRetries: 2,
+      outputProcessors: [toolInputRetry.processor],
+      maxProcessorRetries: TOOL_INPUT_PROCESSOR_RETRIES,
       inputProcessors: [
         {
           id: "workspace-tracing",
@@ -1342,9 +1470,6 @@ async function createMastraAdapter(params: {
 
     return {
       adapter,
-      setDeveloperGuidance: (guidance: string | undefined) => {
-        developerGuidance = guidance;
-      },
       executeToolCall: async (
         approvalRequest: InAppAgentToolApprovalRequest,
         resumeData: ManualToolApprovalResumeData,
@@ -1433,7 +1558,9 @@ function withLangfuseMcpRateLimitWait<TTool>(params: {
           ...tool,
           execute: (inputData: unknown, context: unknown) =>
             withMcpRateLimitWait({
-              signal: params.signal,
+              // A per-call signal (such as a batch's time limit) also ends the
+              // wait, so no retry is sent after the caller has given up.
+              signal: withCallAbortSignal(params.signal, context),
               logContext: {
                 operation: "tools/call",
                 toolName,
@@ -1446,6 +1573,23 @@ function withLangfuseMcpRateLimitWait<TTool>(params: {
       ];
     }),
   );
+}
+
+function withCallAbortSignal(
+  runSignal: AbortSignal,
+  context: unknown,
+): AbortSignal {
+  const callSignal =
+    typeof context === "object" &&
+    context !== null &&
+    "abortSignal" in context &&
+    context.abortSignal instanceof AbortSignal
+      ? context.abortSignal
+      : undefined;
+
+  return callSignal && callSignal !== runSignal
+    ? AbortSignal.any([runSignal, callSignal])
+    : runSignal;
 }
 
 type MastraChunkProcessor = {
@@ -1468,6 +1612,9 @@ type MastraApprovalStreamChunk = {
   type?: string;
   runId?: string;
   payload?: {
+    output?: {
+      steps?: { tripwire?: { processorId?: string; reason?: string } }[];
+    };
     toolCallId?: string;
     toolName?: string;
     args?: unknown;
@@ -1506,6 +1653,14 @@ export function patchMastraToolErrors(adapter: MastraAgent) {
       ...processor,
       handleChunk(chunk: unknown) {
         const mastraChunk = chunk as MastraApprovalStreamChunk;
+
+        if (mastraChunk?.type === "finish") {
+          const tripwire = mastraChunk.payload?.output?.steps?.at(-1)?.tripwire;
+          if (tripwire?.processorId === TOOL_INPUT_RETRY_PROCESSOR_ID) {
+            callbacks.onError(new Error(tripwire.reason));
+            return true;
+          }
+        }
 
         if (mastraChunk?.type === "tool-error") {
           const {

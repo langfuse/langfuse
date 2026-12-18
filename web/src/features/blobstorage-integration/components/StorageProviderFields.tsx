@@ -1,31 +1,22 @@
-import { type UseFormSetValue, useWatch } from "react-hook-form";
-import {
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/src/components/ui/form";
-import { Input } from "@/src/components/ui/input";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import {
-  BlobStorageIntegrationType,
   GCS_USE_DEFAULT_CREDENTIALS,
   STORAGE_ROLE_WRITE_ACTIONS,
-  StorageIntegrationAuthType,
 } from "@langfuse/shared";
 import { RoleAuthSetupSection } from "@/src/ee/features/storage-role-auth/components/RoleAuthSetupSection";
 import { RoleAuthSetupInstructions } from "@/src/ee/features/storage-role-auth/components/RoleAuthSetupInstructions";
 import { buildStorageRolePermissionPolicyPreview } from "@/src/ee/features/storage-role-auth/fns/buildStorageRolePermissionPolicyPreview";
-import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import {
-  type BlobStorageFormControl,
+  type BlobStorageFieldChange,
+  type BlobStorageFieldErrors,
+  fieldControlProps,
   type BlobStorageFormValues,
 } from "@/src/features/blobstorage-integration/components/formValues";
-import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
 
 const ROLE_AUTH_SETUP_DESCRIPTION =
   "Let the Langfuse cross-account role assume your role with this external ID, then grant the role write access to the export prefix. If the bucket uses SSE-KMS, also allow the role to use kms:GenerateDataKey and kms:Decrypt on the key.";
@@ -33,459 +24,442 @@ const ROLE_AUTH_SETUP_DESCRIPTION =
 const ROLE_AUTH_UPGRADE_MESSAGE =
   "IAM role auth is not part of your plan. Upgrade to Enterprise to use it.";
 
-// Provider selection plus the connection fields whose labels and visibility
-// depend on it: bucket/container, endpoint, region, path style, credentials,
-// and prefix.
-export const StorageProviderFields = ({
-  control,
-  setValue,
-  crossAccountRoleArn,
-  roleAuthRequiresUpgrade,
-  externalId,
-}: {
-  control: BlobStorageFormControl;
-  setValue: UseFormSetValue<BlobStorageFormValues>;
+const PROVIDER_OPTIONS = [
+  { value: "S3" as const, label: "Amazon S3" },
+  { value: "S3_COMPATIBLE" as const, label: "S3 Compatible Storage" },
+  { value: "AZURE_BLOB_STORAGE" as const, label: "Azure Blob Storage" },
+  { value: "GOOGLE_CLOUD_STORAGE" as const, label: "Google Cloud Storage" },
+];
+
+type StorageProviderFieldsProps = {
+  values: BlobStorageFormValues;
+  errors: BlobStorageFieldErrors;
+  isSelfHosted: boolean;
   crossAccountRoleArn: string | null;
   roleAuthRequiresUpgrade: boolean;
   externalId: RevealableExternalId;
-}) => {
-  const { isLangfuseCloud } = useLangfuseCloudRegion();
-  // Check if this is a self-hosted instance (no cloud region set)
-  const isSelfHosted = !isLangfuseCloud;
-  const integrationType =
-    useWatch({ control, name: "type" }) ?? BlobStorageIntegrationType.S3;
+  onFieldChange: BlobStorageFieldChange;
+};
+
+function bucketNameSublabel(
+  integrationType: BlobStorageFormValues["type"],
+  isGcsDefaultCredentials: boolean,
+): string {
+  if (integrationType === "AZURE_BLOB_STORAGE") {
+    return "Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only)";
+  }
+  if (isGcsDefaultCredentials) {
+    return "GCS bucket name. With default credentials it must be listed in LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS";
+  }
+  if (integrationType === "GOOGLE_CLOUD_STORAGE") {
+    return "GCS bucket name";
+  }
+  return "The S3 bucket name";
+}
+
+function accessKeyIdLabel(
+  integrationType: BlobStorageFormValues["type"],
+): string {
+  if (integrationType === "AZURE_BLOB_STORAGE") return "Storage Account Name";
+  if (integrationType === "S3") return "AWS Access Key ID";
+  return "Access Key ID";
+}
+
+function accessKeyIdSublabel(
+  integrationType: BlobStorageFormValues["type"],
+  isSelfHosted: boolean,
+): string {
+  if (integrationType === "AZURE_BLOB_STORAGE") {
+    return "Your Azure storage account name";
+  }
+  if (integrationType === "S3") {
+    return isSelfHosted
+      ? "Your AWS IAM user access key ID. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
+      : "Your AWS IAM user access key ID";
+  }
+  return "Access key for your S3-compatible storage";
+}
+
+function secretAccessKeyLabel(
+  integrationType: BlobStorageFormValues["type"],
+): string {
+  if (integrationType === "AZURE_BLOB_STORAGE") return "Storage Account Key";
+  if (integrationType === "S3") return "AWS Secret Access Key";
+  return "Secret Access Key";
+}
+
+function secretAccessKeySublabel(
+  integrationType: BlobStorageFormValues["type"],
+  isSelfHosted: boolean,
+): string {
+  if (integrationType === "AZURE_BLOB_STORAGE") {
+    return "Your Azure storage account access key";
+  }
+  if (integrationType === "S3") {
+    return isSelfHosted
+      ? "Your AWS IAM user secret access key. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
+      : "Your AWS IAM user secret access key";
+  }
+  return "Secret key for your S3-compatible storage";
+}
+
+function exportPrefixSublabel(
+  integrationType: BlobStorageFormValues["type"],
+): string {
+  if (integrationType === "AZURE_BLOB_STORAGE") {
+    return 'Optional prefix path for exported files in your Azure container (e.g., "langfuse-exports/")';
+  }
+  if (integrationType === "S3") {
+    return 'Optional prefix path for exported files in your S3 bucket (e.g., "langfuse-exports/")';
+  }
+  return 'Optional prefix path for exported files (e.g., "langfuse-exports/")';
+}
+
+function withOptional(label: string, optional: boolean): string {
+  return optional ? `${label} (optional)` : label;
+}
+
+export const StorageProviderFields = ({
+  values,
+  errors,
+  isSelfHosted,
+  crossAccountRoleArn,
+  roleAuthRequiresUpgrade,
+  externalId,
+  onFieldChange,
+}: StorageProviderFieldsProps) => {
+  const integrationType = values.type ?? "S3";
   const isGcs = integrationType === "GOOGLE_CLOUD_STORAGE";
-  const secretAccessKey = useWatch({ control, name: "secretAccessKey" });
   const isGcsDefaultCredentials =
-    isGcs && secretAccessKey === GCS_USE_DEFAULT_CREDENTIALS;
-  const authType = useWatch({ control, name: "authType" });
-  const usesRole = authType === StorageIntegrationAuthType.ROLE_ARN;
-  // An integration that already uses a role keeps the option visible even if
-  // the deployment no longer offers it, so it can be switched to access keys.
-  // Plans without IAM role auth see the option disabled.
+    isGcs && values.secretAccessKey === GCS_USE_DEFAULT_CREDENTIALS;
+  const authType = values.authType;
+  const usesRole = authType === "ROLE_ARN";
   const showAuthTypeSelect =
-    integrationType === BlobStorageIntegrationType.S3 &&
+    integrationType === "S3" &&
     (Boolean(crossAccountRoleArn) || roleAuthRequiresUpgrade || usesRole);
   const isRoleOptionLocked = roleAuthRequiresUpgrade && !usesRole;
-  const [roleArn, bucketName, prefix] = useWatch({
-    control,
-    name: ["roleArn", "bucketName", "prefix"],
-  });
+  const accessKeyOptional = isSelfHosted && integrationType === "S3";
+  const accessKeyLabel = withOptional(
+    accessKeyIdLabel(integrationType),
+    accessKeyOptional,
+  );
+  const secretLabel = withOptional(
+    secretAccessKeyLabel(integrationType),
+    accessKeyOptional,
+  );
   const iamRoleSelectOption = isRoleOptionLocked
     ? {
-        value: StorageIntegrationAuthType.ROLE_ARN,
+        value: "ROLE_ARN" as const,
         label: "IAM role",
         disabled: true as const,
         disabledReason: ROLE_AUTH_UPGRADE_MESSAGE,
         badges: [{ text: "Enterprise" }],
       }
     : {
-        value: StorageIntegrationAuthType.ROLE_ARN,
+        value: "ROLE_ARN" as const,
         label: "IAM role",
       };
-
-  const bucketNameDescription = ((): string => {
-    if (integrationType === "AZURE_BLOB_STORAGE") {
-      return "Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only)";
-    }
-    if (isGcsDefaultCredentials) {
-      return "GCS bucket name. With default credentials it must be listed in LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS";
-    }
-    if (isGcs) {
-      return "GCS bucket name";
-    }
-    return "The S3 bucket name";
-  })();
-
-  const accessKeyIdLabel = ((): string => {
-    if (integrationType === "AZURE_BLOB_STORAGE") {
-      return "Storage Account Name";
-    }
-    if (integrationType === "S3") {
-      return "AWS Access Key ID";
-    }
-    return "Access Key ID";
-  })();
-
-  const accessKeyIdDescription = ((): string => {
-    if (integrationType === "AZURE_BLOB_STORAGE") {
-      return "Your Azure storage account name";
-    }
-    if (integrationType === "S3") {
-      return isSelfHosted
-        ? "Your AWS IAM user access key ID. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
-        : "Your AWS IAM user access key ID";
-    }
-    return "Access key for your S3-compatible storage";
-  })();
-
-  const secretAccessKeyLabel = ((): string => {
-    if (integrationType === "AZURE_BLOB_STORAGE") {
-      return "Storage Account Key";
-    }
-    if (integrationType === "S3") {
-      return "AWS Secret Access Key";
-    }
-    return "Secret Access Key";
-  })();
-
-  const secretAccessKeyDescription = ((): string => {
-    if (integrationType === "AZURE_BLOB_STORAGE") {
-      return "Your Azure storage account access key";
-    }
-    if (integrationType === "S3") {
-      return isSelfHosted
-        ? "Your AWS IAM user secret access key. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
-        : "Your AWS IAM user secret access key";
-    }
-    return "Secret key for your S3-compatible storage";
-  })();
-
-  const exportPrefixDescription = ((): string => {
-    if (integrationType === "AZURE_BLOB_STORAGE") {
-      return 'Optional prefix path for exported files in your Azure container (e.g., "langfuse-exports/")';
-    }
-    if (integrationType === "S3") {
-      return 'Optional prefix path for exported files in your S3 bucket (e.g., "langfuse-exports/")';
-    }
-    return 'Optional prefix path for exported files (e.g., "langfuse-exports/")';
-  })();
 
   return (
     <>
       <FormField
-        control={control}
-        name="type"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Storage Provider</FormLabel>
-            <FormControl>
-              <SelectInput
-                value={field.value}
-                onValueChange={(value) => {
-                  // A GCS key (or the ADC sentinel) is not an S3/Azure secret,
-                  // and vice versa.
-                  if ((value === "GOOGLE_CLOUD_STORAGE") !== isGcs) {
-                    setValue("secretAccessKey", "", { shouldDirty: true });
-                  }
-                  if (value !== BlobStorageIntegrationType.S3) {
-                    setValue(
-                      "authType",
-                      StorageIntegrationAuthType.ACCESS_KEYS,
-                      {
-                        shouldDirty: true,
-                      },
-                    );
-                  }
-                  field.onChange(value);
-                }}
-                placeholder="Select provider"
-                options={[
-                  { value: BlobStorageIntegrationType.S3, label: "Amazon S3" },
-                  {
-                    value: BlobStorageIntegrationType.S3_COMPATIBLE,
-                    label: "S3 Compatible Storage",
-                  },
-                  {
-                    value: BlobStorageIntegrationType.AZURE_BLOB_STORAGE,
-                    label: "Azure Blob Storage",
-                  },
-                  {
-                    value: BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE,
-                    label: "Google Cloud Storage",
-                  },
-                ]}
-              />
-            </FormControl>
-            <FormDescription>
-              Choose your cloud storage provider
-            </FormDescription>
-            <FormMessage />
-          </FormItem>
+        label="Storage Provider"
+        sublabel="Choose your cloud storage provider"
+        error={errors.type}
+      >
+        {({ id, inputDescribedById }) => (
+          <SelectInput
+            {...fieldControlProps("type", errors)}
+            id={id}
+            aria-describedby={inputDescribedById}
+            aria-label="Storage Provider"
+            value={integrationType}
+            onValueChange={(value) => onFieldChange("type", value)}
+            placeholder="Select provider"
+            options={PROVIDER_OPTIONS}
+          />
         )}
-      />
+      </FormField>
 
       <FormField
-        control={control}
-        name="bucketName"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>
-              {integrationType === "AZURE_BLOB_STORAGE"
+        label={
+          integrationType === "AZURE_BLOB_STORAGE"
+            ? "Container Name"
+            : "Bucket Name"
+        }
+        sublabel={bucketNameSublabel(integrationType, isGcsDefaultCredentials)}
+        error={errors.bucketName}
+      >
+        {({ id, inputDescribedById }) => (
+          <Input
+            {...fieldControlProps("bucketName", errors)}
+            id={id}
+            aria-describedby={inputDescribedById}
+            aria-label={
+              integrationType === "AZURE_BLOB_STORAGE"
                 ? "Container Name"
-                : "Bucket Name"}
-            </FormLabel>
-            <FormControl>
-              <Input {...field} />
-            </FormControl>
-            <FormDescription>{bucketNameDescription}</FormDescription>
-            <FormMessage />
-          </FormItem>
+                : "Bucket Name"
+            }
+            name="bucketName"
+            noCapture
+            value={values.bucketName}
+            onChange={(event) =>
+              onFieldChange("bucketName", event.target.value)
+            }
+          />
         )}
-      />
+      </FormField>
 
-      {/* Endpoint URL field - Only shown for S3-compatible and Azure */}
-      {integrationType !== "S3" && !isGcs && (
+      {integrationType !== "S3" && !isGcs ? (
         <FormField
-          control={control}
-          name="endpoint"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Endpoint URL</FormLabel>
-              <FormControl>
-                <Input {...field} value={field.value || ""} />
-              </FormControl>
-              <FormDescription>
-                {integrationType === "AZURE_BLOB_STORAGE"
-                  ? "Azure Blob Storage endpoint URL (e.g., https://accountname.blob.core.windows.net)"
-                  : "S3 compatible endpoint URL (e.g., https://play.min.io)"}
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-
-      {/* Region field - Only shown for Amazon S3 or compatible storage */}
-      {integrationType !== "AZURE_BLOB_STORAGE" && !isGcs && (
-        <FormField
-          control={control}
-          name="region"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Region</FormLabel>
-              <FormControl>
-                <Input {...field} />
-              </FormControl>
-              <FormDescription>
-                {integrationType === "S3"
-                  ? "AWS region (e.g., us-east-1)"
-                  : "S3 compatible storage region (e.g. europe-west1, auto)"}
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-
-      {/* Force Path Style switch - Only shown for S3-compatible */}
-      {integrationType === "S3_COMPATIBLE" && (
-        <FormField
-          control={control}
-          name="forcePathStyle"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Force Path Style</FormLabel>
-              <FormControl>
-                <div className="mt-1 ml-4">
-                  <Switch
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </div>
-              </FormControl>
-              <FormDescription>
-                Enable for MinIO and some other S3 compatible providers
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-
-      {/* GCS credentials: service account JSON key, or (self-hosted) default
-          credentials, mirroring the Vertex AI LLM connection form. */}
-      {isGcs && isSelfHosted && (
-        <FormField
-          control={control}
-          name="secretAccessKey"
-          render={({ field }) => (
-            <FormItem>
-              <span className="flex">
-                <span className="flex-1">
-                  <FormLabel>
-                    Use Application Default Credentials (ADC)
-                  </FormLabel>
-                  <FormDescription>
-                    Write as this deployment&apos;s own GCP identity instead of
-                    a service account key. The bucket must be listed in
-                    LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS.
-                  </FormDescription>
-                </span>
-                <FormControl>
-                  <Switch
-                    checked={field.value === GCS_USE_DEFAULT_CREDENTIALS}
-                    onCheckedChange={(checked) =>
-                      field.onChange(checked ? GCS_USE_DEFAULT_CREDENTIALS : "")
-                    }
-                  />
-                </FormControl>
-              </span>
-            </FormItem>
-          )}
-        />
-      )}
-      {isGcs && !isGcsDefaultCredentials && (
-        <FormField
-          control={control}
-          name="secretAccessKey"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>GCP Service Account Key (JSON)</FormLabel>
-              <FormControl>
-                <PasswordInput
-                  placeholder='{"type": "service_account", ...}'
-                  {...field}
-                  value={field.value || ""}
-                />
-              </FormControl>
-              <FormDescription>
-                Stored encrypted. Leave empty to keep the saved key, unless you
-                change the bucket. The key needs write access to the bucket.
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-
-      {showAuthTypeSelect && (
-        <FormField
-          control={control}
-          name="authType"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Authentication</FormLabel>
-              <FormControl>
-                <SelectInput
-                  value={field.value ?? StorageIntegrationAuthType.ACCESS_KEYS}
-                  onValueChange={field.onChange}
-                  placeholder="Select authentication"
-                  options={[
-                    {
-                      value: StorageIntegrationAuthType.ACCESS_KEYS,
-                      label: "Access keys",
-                    },
-                    iamRoleSelectOption,
-                  ]}
-                />
-              </FormControl>
-              <FormDescription>
-                {isRoleOptionLocked
-                  ? ROLE_AUTH_UPGRADE_MESSAGE
-                  : "An IAM role in your AWS account avoids long-lived access keys"}
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-
-      {usesRole && (
-        <FormField
-          control={control}
-          name="roleArn"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Role ARN</FormLabel>
-              <FormControl>
-                <Input
-                  placeholder="arn:aws:iam::123456789012:role/langfuse-export"
-                  {...field}
-                  value={field.value ?? ""}
-                />
-              </FormControl>
-              <FormDescription>
-                The role Langfuse assumes to write exports to your bucket
-              </FormDescription>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-      {usesRole && crossAccountRoleArn ? (
-        <div className="-mt-1">
-          <RoleAuthSetupSection>
-            <RoleAuthSetupInstructions
-              crossAccountRoleArn={crossAccountRoleArn}
-              externalId={externalId}
-              permissionPolicy={buildStorageRolePermissionPolicyPreview({
-                roleArn: roleArn ?? "",
-                bucketName: bucketName.trim(),
-                prefix: prefix?.trim(),
-                actions: STORAGE_ROLE_WRITE_ACTIONS,
-              })}
-              description={ROLE_AUTH_SETUP_DESCRIPTION}
+          label="Endpoint URL"
+          sublabel={
+            integrationType === "AZURE_BLOB_STORAGE"
+              ? "Azure Blob Storage endpoint URL (e.g., https://accountname.blob.core.windows.net)"
+              : "S3 compatible endpoint URL (e.g., https://play.min.io)"
+          }
+          error={errors.endpoint}
+        >
+          {({ id, inputDescribedById }) => (
+            <Input
+              {...fieldControlProps("endpoint", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Endpoint URL"
+              name="endpoint"
+              noCapture
+              value={values.endpoint || ""}
+              onChange={(event) =>
+                onFieldChange("endpoint", event.target.value || null)
+              }
             />
-          </RoleAuthSetupSection>
-        </div>
+          )}
+        </FormField>
       ) : null}
 
-      {/* S3/Azure credentials */}
-      {!isGcs && !usesRole && (
+      {integrationType !== "AZURE_BLOB_STORAGE" && !isGcs ? (
         <FormField
-          control={control}
-          name="accessKeyId"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>
-                {accessKeyIdLabel}
-                {/* Show optional indicator for S3 types on self-hosted instances with entitlement */}
-                {isSelfHosted && integrationType === "S3" && (
-                  <span className="text-muted-foreground"> (optional)</span>
-                )}
-              </FormLabel>
-              <FormControl>
-                <Input {...field} />
-              </FormControl>
-              <FormDescription>{accessKeyIdDescription}</FormDescription>
-              <FormMessage />
-            </FormItem>
+          label="Region"
+          sublabel={
+            integrationType === "S3"
+              ? "AWS region (e.g., us-east-1)"
+              : "S3 compatible storage region (e.g. europe-west1, auto)"
+          }
+          error={errors.region}
+        >
+          {({ id, inputDescribedById }) => (
+            <Input
+              {...fieldControlProps("region", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Region"
+              name="region"
+              value={values.region}
+              onChange={(event) => onFieldChange("region", event.target.value)}
+            />
           )}
-        />
-      )}
+        </FormField>
+      ) : null}
 
-      {!isGcs && !usesRole && (
+      {integrationType === "S3_COMPATIBLE" ? (
         <FormField
-          control={control}
-          name="secretAccessKey"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>
-                {secretAccessKeyLabel}
-                {/* Show optional indicator for S3 types on self-hosted instances with entitlement */}
-                {isSelfHosted && integrationType === "S3" && (
-                  <span className="text-muted-foreground"> (optional)</span>
-                )}
-              </FormLabel>
-              <FormControl>
-                <PasswordInput
-                  placeholder="********************"
-                  {...field}
-                  value={field.value || ""}
-                />
-              </FormControl>
-              <FormDescription>{secretAccessKeyDescription}</FormDescription>
-              <FormMessage />
-            </FormItem>
+          label="Force Path Style"
+          sublabel="Enable for MinIO and some other S3 compatible providers"
+          error={errors.forcePathStyle}
+        >
+          {({ id, inputDescribedById }) => (
+            <Switch
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-invalid={errors.forcePathStyle ? true : undefined}
+              aria-label="Force Path Style"
+              checked={Boolean(values.forcePathStyle)}
+              onCheckedChange={(checked) =>
+                onFieldChange("forcePathStyle", checked)
+              }
+            />
           )}
-        />
-      )}
+        </FormField>
+      ) : null}
+
+      {isGcs && isSelfHosted ? (
+        <FormField
+          label="Use Application Default Credentials (ADC)"
+          sublabel="Write as this deployment's own GCP identity instead of a service account key. The bucket must be listed in LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS."
+        >
+          {({ id, inputDescribedById }) => (
+            <Switch
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Use Application Default Credentials (ADC)"
+              checked={isGcsDefaultCredentials}
+              onCheckedChange={(checked) =>
+                onFieldChange(
+                  "secretAccessKey",
+                  checked ? GCS_USE_DEFAULT_CREDENTIALS : "",
+                )
+              }
+            />
+          )}
+        </FormField>
+      ) : null}
+
+      {isGcs && !isGcsDefaultCredentials ? (
+        <FormField
+          label="GCP Service Account Key (JSON)"
+          sublabel="Stored encrypted. Leave empty to keep the saved key, unless you change the bucket. The key needs write access to the bucket."
+          error={errors.secretAccessKey}
+        >
+          {({ id, inputDescribedById }) => (
+            <PasswordInput
+              {...fieldControlProps("secretAccessKey", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="GCP Service Account Key (JSON)"
+              name="secretAccessKey"
+              placeholder='{"type": "service_account", ...}'
+              value={values.secretAccessKey || ""}
+              onChange={(event) =>
+                onFieldChange("secretAccessKey", event.target.value)
+              }
+            />
+          )}
+        </FormField>
+      ) : null}
+
+      {showAuthTypeSelect ? (
+        <FormField
+          label="Authentication"
+          sublabel={
+            isRoleOptionLocked
+              ? ROLE_AUTH_UPGRADE_MESSAGE
+              : "An IAM role in your AWS account avoids long-lived access keys"
+          }
+          error={errors.authType}
+        >
+          {({ id, inputDescribedById }) => (
+            <SelectInput
+              {...fieldControlProps("authType", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Authentication"
+              value={authType ?? "ACCESS_KEYS"}
+              onValueChange={(value) => onFieldChange("authType", value)}
+              placeholder="Select authentication"
+              options={[
+                {
+                  value: "ACCESS_KEYS" as const,
+                  label: "Access keys",
+                },
+                iamRoleSelectOption,
+              ]}
+            />
+          )}
+        </FormField>
+      ) : null}
+
+      {usesRole ? (
+        <FormField
+          label="Role ARN"
+          sublabel="The role Langfuse assumes to write exports to your bucket"
+          error={errors.roleArn}
+        >
+          {({ id, inputDescribedById }) => (
+            <Input
+              {...fieldControlProps("roleArn", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label="Role ARN"
+              name="roleArn"
+              noCapture
+              placeholder="arn:aws:iam::123456789012:role/langfuse-export"
+              value={values.roleArn ?? ""}
+              onChange={(event) => onFieldChange("roleArn", event.target.value)}
+            />
+          )}
+        </FormField>
+      ) : null}
+
+      {usesRole && crossAccountRoleArn ? (
+        <RoleAuthSetupSection>
+          <RoleAuthSetupInstructions
+            crossAccountRoleArn={crossAccountRoleArn}
+            externalId={externalId}
+            permissionPolicy={buildStorageRolePermissionPolicyPreview({
+              roleArn: values.roleArn ?? "",
+              bucketName: values.bucketName.trim(),
+              prefix: values.prefix?.trim(),
+              actions: STORAGE_ROLE_WRITE_ACTIONS,
+            })}
+            description={ROLE_AUTH_SETUP_DESCRIPTION}
+          />
+        </RoleAuthSetupSection>
+      ) : null}
+
+      {!isGcs && !usesRole ? (
+        <FormField
+          label={accessKeyLabel}
+          sublabel={accessKeyIdSublabel(integrationType, isSelfHosted)}
+          error={errors.accessKeyId}
+        >
+          {({ id, inputDescribedById }) => (
+            <Input
+              {...fieldControlProps("accessKeyId", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label={accessKeyLabel}
+              name="accessKeyId"
+              noCapture
+              value={values.accessKeyId}
+              onChange={(event) =>
+                onFieldChange("accessKeyId", event.target.value)
+              }
+            />
+          )}
+        </FormField>
+      ) : null}
+
+      {!isGcs && !usesRole ? (
+        <FormField
+          label={secretLabel}
+          sublabel={secretAccessKeySublabel(integrationType, isSelfHosted)}
+          error={errors.secretAccessKey}
+        >
+          {({ id, inputDescribedById }) => (
+            <PasswordInput
+              {...fieldControlProps("secretAccessKey", errors)}
+              id={id}
+              aria-describedby={inputDescribedById}
+              aria-label={secretLabel}
+              name="secretAccessKey"
+              placeholder="********************"
+              value={values.secretAccessKey || ""}
+              onChange={(event) =>
+                onFieldChange("secretAccessKey", event.target.value)
+              }
+            />
+          )}
+        </FormField>
+      ) : null}
 
       <FormField
-        control={control}
-        name="prefix"
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel>Export Prefix</FormLabel>
-            <FormControl>
-              <Input {...field} />
-            </FormControl>
-            <FormDescription>{exportPrefixDescription}</FormDescription>
-            <FormMessage />
-          </FormItem>
+        label="Export Prefix"
+        sublabel={exportPrefixSublabel(integrationType)}
+        error={errors.prefix}
+      >
+        {({ id, inputDescribedById }) => (
+          <Input
+            {...fieldControlProps("prefix", errors)}
+            id={id}
+            aria-describedby={inputDescribedById}
+            aria-label="Export Prefix"
+            name="prefix"
+            noCapture
+            value={values.prefix}
+            onChange={(event) => onFieldChange("prefix", event.target.value)}
+          />
         )}
-      />
+      </FormField>
     </>
   );
 };

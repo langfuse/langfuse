@@ -1,6 +1,6 @@
 import { useMemo, useLayoutEffect, useState, useRef } from "react";
 import { type HeatmapCell } from "@/src/features/score-analytics/lib/heatmap-utils";
-import { HeatmapCellComponent } from "./HeatmapCell";
+import { HeatmapCell as HeatmapCellView } from "./HeatmapCell";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { cn } from "@/src/utils/tailwind";
 
@@ -215,7 +215,7 @@ export function Heatmap({
             const cell = cellMap.get(`${row}-${col}`);
 
             return (
-              <HeatmapCellComponent
+              <HeatmapCellView
                 key={idx}
                 cell={cell}
                 color={cell ? getColor(cell) : undefined}

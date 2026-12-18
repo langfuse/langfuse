@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
   EvalTargetObject,
   type FilterState,
@@ -48,7 +47,6 @@ export function CreateRuleDialogContent({
   targetObject,
   lockScope,
   evaluatorSearch,
-  successNotification,
   onCreated,
   onEvaluatorSearchChange,
 }: {
@@ -65,7 +63,6 @@ export function CreateRuleDialogContent({
     | typeof EvalTargetObject.TRACE_TRANSCRIPT;
   lockScope?: boolean;
   evaluatorSearch: string;
-  successNotification: "toast" | "none";
   onCreated?: () => void;
   onEvaluatorSearchChange: (search: string) => void;
 }) {
@@ -75,6 +72,10 @@ export function CreateRuleDialogContent({
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const observationTargetObject =
     targetObject === EvalTargetObject.TRACE_TRANSCRIPT
@@ -164,31 +165,32 @@ export function CreateRuleDialogContent({
 
   const create = async () => {
     const draft = ruleSetupStore.getState();
-    const rule =
-      draft.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-        ? await createTraceTranscriptRule.mutateAsync({
-            projectId,
-            name: draft.name.trim(),
-            targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
-            filter: draft.filter,
-            sampling: draft.sampling,
-            enabled: true,
-            evaluatorAssignments: traceTranscriptAssignments(draft.assignments),
-          })
-        : await createRule.mutateAsync({
-            projectId,
-            name: draft.name.trim(),
-            filter: draft.filter,
-            sampling: draft.sampling,
-            enabled: true,
-            ...(observationTargetObject
-              ? { targetObject: observationTargetObject }
-              : {}),
-            evaluatorAssignments: draft.assignments.map((assignment) => ({
-              evaluatorId: assignment.evaluatorId,
-              variableMapping: assignment.variableMapping,
-            })),
-          });
+    if (draft.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
+      await createTraceTranscriptRule.mutateAsync({
+        projectId,
+        name: draft.name.trim(),
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+        filter: draft.filter,
+        sampling: draft.sampling,
+        enabled: true,
+        evaluatorAssignments: traceTranscriptAssignments(draft.assignments),
+      });
+    } else {
+      await createRule.mutateAsync({
+        projectId,
+        name: draft.name.trim(),
+        filter: draft.filter,
+        sampling: draft.sampling,
+        enabled: true,
+        ...(observationTargetObject
+          ? { targetObject: observationTargetObject }
+          : {}),
+        evaluatorAssignments: draft.assignments.map((assignment) => ({
+          evaluatorId: assignment.evaluatorId,
+          variableMapping: assignment.variableMapping,
+        })),
+      });
+    }
     capture("evaluation_rules:create", {
       assignmentCount: draft.assignments.length,
       ...getFilterAnalyticsProperties(draft.filter),
@@ -200,13 +202,6 @@ export function CreateRuleDialogContent({
       ],
     });
     onCreated?.();
-    if (successNotification === "toast") {
-      showSuccessToast({
-        operation: "evaluation_rule.create",
-        title: "Rule created",
-        description: `${rule.name} is active.`,
-      });
-    }
     await Promise.all([
       utils.evalsV2.rules.list.invalidate({ projectId }),
       utils.evalsV2.rules.filterOptions.invalidate({ projectId }),
@@ -263,7 +258,7 @@ export function CreateRuleDialogContent({
               onEvaluatorSearchChange={onEvaluatorSearchChange}
               nameAIAssistance={
                 !nameAIAssistanceAvailable
-                  ? { state: "unavailable" }
+                  ? unavailableAIAssistance
                   : suggestName.isPending
                     ? { state: "generating" }
                     : {

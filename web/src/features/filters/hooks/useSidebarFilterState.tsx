@@ -199,7 +199,7 @@ export interface CategoricalUIFilter extends BaseUIFilter {
    * Raw stored exclusions of an active "none of" filter, INCLUDING carried
    * exclusions outside the current (time-scoped, top-N-capped) option list
    * that the checked=kept checkbox display cannot show (LFE-10717).
-   * Display-only — lets the facet header summary report the whole filter
+   * Display-only — lets the facet summary report the whole filter
    * instead of just its visible part.
    */
   excludedValues?: string[];
@@ -223,6 +223,11 @@ export interface CategoricalUIFilter extends BaseUIFilter {
     operator: "contains" | "does not contain",
     value: string,
   ) => void;
+  hasLoadError?: boolean;
+  isRetrying?: boolean;
+  onRetry?: () => void;
+  /** Keeps the facet's values out of session replay. */
+  noCapture?: boolean;
 }
 
 export interface NumericUIFilter extends BaseUIFilter {
@@ -589,6 +594,17 @@ type BaseUseSidebarFilterStateOptions = {
    * columns that are not server-enumerated (e.g. metadata).
    */
   loadingColumns?: ReadonlySet<string>;
+  /** Columns whose filter-option load failed (renders inline error state). */
+  erroredColumns?: ReadonlySet<string>;
+  /** Columns currently refetching after an error. */
+  retryingColumns?: ReadonlySet<string>;
+  /** Retry loading options for one errored column. */
+  onRetryColumn?: (column: string) => void;
+  /**
+   * Facet columns that hold a value outside the filter state. They open once,
+   * like a facet whose filter was just applied.
+   */
+  externallyActiveColumns?: readonly string[];
   /**
    * Whether this sidebar is rendered on a v4 (fast-mode / events-table) surface.
    * Drives the `isV4` dimension on the `filters:*` analytics events so we can
@@ -854,9 +870,12 @@ export function useSidebarFilterStateCore(
     () => new Set(config.facets.map((facet) => facet.column)),
     [config.facets],
   );
-  const newlyActiveFacetColumns = explicitFilterState
-    .map((filter) => filter.column)
-    .filter((column) => facetColumnSet.has(column) && !seededSet.has(column));
+  const newlyActiveFacetColumns = [
+    ...explicitFilterState
+      .map((filter) => filter.column)
+      .filter((column) => facetColumnSet.has(column)),
+    ...(hookOptions.externallyActiveColumns ?? []),
+  ].filter((column) => !seededSet.has(column));
   if (newlyActiveFacetColumns.length > 0) {
     // setState-during-render (not an effect): React discards this render and
     // re-renders synchronously with the updated state before painting. The
@@ -1126,7 +1145,12 @@ export type SidebarFilterStateCore = ReturnType<
 
 export type SidebarFilterPresentationOptions = Pick<
   BaseUseSidebarFilterStateOptions,
-  "loading" | "loadingColumns" | "isV4"
+  | "loading"
+  | "loadingColumns"
+  | "erroredColumns"
+  | "retryingColumns"
+  | "onRetryColumn"
+  | "isV4"
 >;
 
 /**
@@ -1139,7 +1163,13 @@ export function useSidebarFilterPresentation(
   options: FacetOptions,
   presentationOptions: SidebarFilterPresentationOptions = {},
 ) {
-  const { loading, loadingColumns } = presentationOptions;
+  const {
+    loading,
+    loadingColumns,
+    erroredColumns,
+    retryingColumns,
+    onRetryColumn,
+  } = presentationOptions;
   const [draftResetKey, setDraftResetKey] = useState(0);
   const isV4Surface = presentationOptions.isV4 ?? false;
   const capture = usePostHogClientCapture();
@@ -1454,9 +1484,19 @@ export function useSidebarFilterPresentation(
     const filterByColumn = new Map(filterState.map((f) => [f.column, f]));
     const expandedSet = new Set(expandedState);
 
+    const isFacetRetrying = (facetColumn: string): boolean =>
+      options[facetColumn] === undefined &&
+      Boolean(retryingColumns?.has(facetColumn));
+
+    const hasFacetLoadError = (facetColumn: string): boolean =>
+      options[facetColumn] === undefined &&
+      (Boolean(erroredColumns?.has(facetColumn)) ||
+        isFacetRetrying(facetColumn));
+
     // Helper to determine if a filter should show loading state
     // Only filters that depend on options from the query should show loading
     const shouldShowLoading = (facetColumn: string): boolean => {
+      if (hasFacetLoadError(facetColumn)) return false;
       // Lazy filter-options: a precise per-facet set is supplied, so a facet
       // shows a skeleton iff its own column is still in flight. This avoids the
       // coarse-flag false positive where a never-enumerated facet (metadata,
@@ -2132,7 +2172,7 @@ export function useSidebarFilterPresentation(
           },
           onReset: resetCategoricalFilter,
           // The operator is exposed for every checkbox facet so the "none of"
-          // display logic (pinning excluded rows) works on stringOptions too;
+          // display logic (listing excluded rows) works on stringOptions too;
           // the SOME/ALL/NONE toggle itself is gated on onOperatorChange below.
           operator: currentOperator,
           excludedValues:
@@ -2155,6 +2195,11 @@ export function useSidebarFilterPresentation(
             !isArrayOptions && !textFilterDisabled
               ? (op, val) => removeTextFilter(facet.column, op, val)
               : undefined,
+          hasLoadError: hasFacetLoadError(facet.column),
+          isRetrying: isFacetRetrying(facet.column),
+          onRetry: onRetryColumn
+            ? () => onRetryColumn(facet.column)
+            : undefined,
         };
       })
       .filter((f): f is UIFilter => f !== null);
@@ -2163,6 +2208,9 @@ export function useSidebarFilterPresentation(
     options,
     loading,
     loadingColumns,
+    erroredColumns,
+    retryingColumns,
+    onRetryColumn,
     filterState,
     explicitFilterState,
     updateFilter,

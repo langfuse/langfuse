@@ -11,10 +11,7 @@ import {
   formatBillingPeriod,
 } from "@/src/ee/features/billing/utils/formatBillingDate";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
-import { useV4MigrationPanel } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 
 import { BillingDiscountView } from "./BillingDiscountView";
 import { BillingQuietLink } from "./BillingQuietLink";
@@ -22,6 +19,7 @@ import { PlanPickerDialogController } from "./PlanPickerDialogController";
 import { StripeCancellationButton } from "./StripeCancellationButton";
 import { StripeCustomerPortalButton } from "./StripeCustomerPortalButton";
 import { useBillingInformation } from "./useBillingInformation";
+import { useOpenBillingSupport } from "./useOpenBillingSupport";
 
 const PRICING_URL = "https://langfuse.com/pricing";
 const topPlanOrderKey = Math.max(
@@ -41,6 +39,16 @@ function statusLine(billing: Billing): ReactNode {
       <>
         Ends <Key>{formatBillingDate(billing.cancellation.date)}</Key>, then{" "}
         <Key>Hobby</Key>
+      </>
+    );
+  }
+  if (billing.migration?.status === "scheduled") {
+    return (
+      <>
+        Moves to <Key>ClickHouse billing</Key> on{" "}
+        <Key>
+          {formatBillingDate(billing.migration.startDate, { timeZone: "UTC" })}
+        </Key>
       </>
     );
   }
@@ -96,24 +104,16 @@ export function BillingPlanCard({
     organizationId: organization?.id,
     scope: "langfuseCloudBilling:CRUD",
   });
-  const { setOpen: setSupportOpen } = useSupportDrawer();
-  const { setOpen: setMigrationPanelOpen } = useV4MigrationPanel();
-
-  const capture = usePostHogClientCapture();
-  const openSupport = (source: "footer_link" | "manual_plan_button") => {
-    setMigrationPanelOpen(false);
-    setSupportOpen(true);
-    capture("billing_page:contact_support_clicked", {
-      plan: organization?.plan ?? null,
-      billingProvider: billing.billingProvider,
-      source,
-    });
-  };
+  const openSupport = useOpenBillingSupport(billing);
 
   const product = stripeProducts.find(
     (candidate) => candidate.stripeProductId === currentProductId,
   );
   const isManualPlan = Boolean(organization?.cloudConfig?.plan);
+  // While billing moves to ClickHouse, the server refuses plan changes and
+  // cancellations, and payment details stay as they are until the move.
+  const isBillingFrozen = billing.migration?.status === "scheduled";
+  const canChangePlan = !isManualPlan && !isBillingFrozen;
   const isTopPlan = (product?.orderKey ?? 0) >= topPlanOrderKey;
   // Details that failed to load also hide a scheduled change, which a new pick would drop unseen.
   const isPlanChangeDisabled =
@@ -134,6 +134,7 @@ export function BillingPlanCard({
   const price = isManualPlan ? null : product?.checkout?.price;
   const canManageSubscription =
     !isManualPlan && Boolean(organization) && hasActiveSubscription;
+  const canCancel = canManageSubscription && !isBillingFrozen;
   const isCancelScheduled = Boolean(cancellation);
   const paymentNotice = planCardPaymentNotice({
     canManageSubscription,
@@ -142,7 +143,10 @@ export function BillingPlanCard({
     hasValidPaymentMethod,
   });
   const hasPaymentCell =
-    canManageSubscription && hasBillingAccess && Boolean(organization);
+    canManageSubscription &&
+    !isBillingFrozen &&
+    hasBillingAccess &&
+    Boolean(organization);
   const hasDiscountCell = showDiscount && Boolean(organization);
   // The renewal line already names the date a paid period ends on; a free plan's period is when its limit resets.
   const hasPeriodCell = !canManageSubscription && Boolean(billingPeriod);
@@ -164,7 +168,9 @@ export function BillingPlanCard({
           ) : null}
           {paymentNotice === "payment-method-invalid" ? (
             <p className="text-sm text-red-600">
-              You do not have a valid payment method. Update billing details.
+              {isBillingFrozen
+                ? "You do not have a valid payment method. Contact support to update it."
+                : "You do not have a valid payment method. Update billing details."}
             </p>
           ) : null}
           {paymentNotice === "details-unavailable" ? (
@@ -174,7 +180,7 @@ export function BillingPlanCard({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          {!isManualPlan && isCancelScheduled ? (
+          {canChangePlan && isCancelScheduled ? (
             <PlanPickerDialogController isDisabled={isPlanChangeDisabled}>
               {({ openDialog }) => (
                 <Button
@@ -195,13 +201,13 @@ export function BillingPlanCard({
               Change plan (via support)
             </Button>
           ) : null}
-          {canManageSubscription && isCancelScheduled && organization ? (
+          {canCancel && isCancelScheduled && organization ? (
             <StripeCancellationButton
               orgId={organization.id}
               variant="default"
             />
           ) : null}
-          {!isManualPlan && !isCancelScheduled && isTopPlan ? (
+          {canChangePlan && !isCancelScheduled && isTopPlan ? (
             <PlanPickerDialogController isDisabled={isPlanChangeDisabled}>
               {({ openDialog }) => (
                 <Button
@@ -214,7 +220,7 @@ export function BillingPlanCard({
               )}
             </PlanPickerDialogController>
           ) : null}
-          {!isManualPlan && !isCancelScheduled && !isTopPlan ? (
+          {canChangePlan && !isCancelScheduled && !isTopPlan ? (
             <PlanPickerDialogController isDisabled={isPlanChangeDisabled}>
               {({ openDialog }) => (
                 <Button disabled={isPlanChangeDisabled} onClick={openDialog}>
@@ -269,7 +275,7 @@ export function BillingPlanCard({
             />
           )}
         </div>
-        {canManageSubscription && !isCancelScheduled && organization ? (
+        {canCancel && !isCancelScheduled && organization ? (
           <StripeCancellationButton
             orgId={organization.id}
             variant="quiet-link"
