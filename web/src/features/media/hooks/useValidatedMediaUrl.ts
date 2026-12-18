@@ -14,7 +14,7 @@ export function useValidatedMediaUrl(
 ) {
   const query = api.utilities.validateMediaUrl.useQuery(
     { url: descriptor.src, contentType: descriptor.contentType },
-    { enabled, retry: false },
+    { enabled, retry: false, meta: { silentAllErrors: true } },
   );
 
   const hasFailed = query.isError || query.data?.isValid === false;
