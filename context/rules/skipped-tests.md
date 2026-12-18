@@ -1,5 +1,5 @@
 ---
-globs: ["**/*.test.*", "**/*.spec.*", "**/*.clienttest.*", "**/*.stories.*", "**/__tests__/**", "**/tests/**", "**/*.rs"]
+globs: ["**/*.test.*", "**/*.spec.*", "**/*.clienttest.*", "**/*.servertest.*", "**/*.stories.*", "**/__tests__/**", "**/tests/**", "**/*.rs"]
 applies_when: A test is skipped, disabled or commented out.
 ---
 

@@ -7,7 +7,7 @@ rules = Path(__file__).with_name("rules")
 template = rules / "_TEMPLATE.md"
 header = re.compile(
     r"---\n"
-    r"globs: (.+)\napplies_when: ([A-Za-z][A-Za-z0-9 ,.-]+)\n"
+    r"globs: (.+)\napplies_when: ([^\n]+)\n"
     r"---\n"
 )
 headings = ["## Rule", "## Example", "## When this does not apply"]

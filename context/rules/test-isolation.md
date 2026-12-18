@@ -1,5 +1,5 @@
 ---
-globs: ["**/*.test.*", "**/*.spec.*", "**/*.clienttest.*", "**/*.stories.*", "**/__tests__/**", "**/tests/**", "**/*.rs"]
+globs: ["**/*.test.*", "**/*.spec.*", "**/*.clienttest.*", "**/*.servertest.*", "**/*.stories.*", "**/__tests__/**", "**/tests/**", "**/*.rs"]
 applies_when: A test relies on seeded data, shared fixtures or execution order.
 ---
 

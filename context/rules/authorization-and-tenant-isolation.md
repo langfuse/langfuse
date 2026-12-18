@@ -1,5 +1,5 @@
 ---
-globs: ["**/*.ts", "**/*.rs", "**/*.sql"]
+globs: ["**/*.ts{,x}", "**/*.rs", "**/*.sql"]
 applies_when: An entry point reads or writes resources under a user, role or tenant context.
 ---
 
