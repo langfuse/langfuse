@@ -62,6 +62,7 @@ describe("organization audit log export", () => {
       | "exportFieldGroups"
       | "exportMode"
       | "exportStartDate"
+      | "createdAt"
     >,
   ) =>
     prisma.blobStorageIntegration.create({
@@ -176,11 +177,12 @@ describe("organization audit log export", () => {
   });
 
   it.each([
-    BlobStorageExportMode.FROM_CUSTOM_DATE,
-    BlobStorageExportMode.FROM_TODAY,
-  ])(
-    "exports a retried insert once and no event before the start date (%s)",
-    async (exportMode) => {
+    [BlobStorageExportMode.FROM_CUSTOM_DATE, "exportStartDate"],
+    [BlobStorageExportMode.FROM_TODAY, "exportStartDate"],
+    [BlobStorageExportMode.FROM_TODAY, "createdAt"],
+  ] as const)(
+    "exports a retried insert once and no event before the start date (%s, from %s)",
+    async (exportMode, startField) => {
       const { orgId } = await createOrgProjectAndApiKey();
       prefix = `${randomUUID()}/`;
       const windowStart = new Date(Date.now() - 3 * HOUR_MS);
@@ -203,8 +205,10 @@ describe("organization audit log export", () => {
       await createOrgExport({
         orgId,
         exportMode,
-        exportStartDate: startDate,
         lastSyncAt: windowStart,
+        ...(startField === "exportStartDate"
+          ? { exportStartDate: startDate }
+          : { exportStartDate: null, createdAt: startDate }),
       });
 
       await handleBlobStorageIntegrationOrgJob(makeOrgJob(orgId));
@@ -245,6 +249,7 @@ describe("getMinInsertedAtForAuditLogExport", () => {
       { org_id: orgId, support_access: true, inserted_at: at(earliest) },
       { org_id: otherOrgId, inserted_at: at(earliest) },
     ]);
+    const createdAt = new Date("2026-05-20T00:00:00.000Z");
     const firstRun = (
       exportMode: BlobStorageExportMode,
       exportStartDate: Date | null,
@@ -254,6 +259,7 @@ describe("getMinInsertedAtForAuditLogExport", () => {
         lastSyncAt: null,
         exportMode,
         exportStartDate,
+        createdAt,
       });
 
     expect(await firstRun(BlobStorageExportMode.FULL_HISTORY, null)).toEqual(
@@ -262,6 +268,12 @@ describe("getMinInsertedAtForAuditLogExport", () => {
     expect(
       await firstRun(BlobStorageExportMode.FROM_CUSTOM_DATE, startDate),
     ).toEqual(afterStartInsert);
+    expect(await firstRun(BlobStorageExportMode.FROM_TODAY, startDate)).toEqual(
+      startDate,
+    );
+    expect(await firstRun(BlobStorageExportMode.FROM_TODAY, null)).toEqual(
+      createdAt,
+    );
     // No covered event yet: the run starts now and is skipped.
     const noEventsYet = await firstRun(
       BlobStorageExportMode.FROM_CUSTOM_DATE,
