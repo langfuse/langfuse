@@ -33,11 +33,13 @@ export function GatewayMcpVirtualServerSourceCard({
   const needsUserAuth =
     authState === "needs_user_oauth" || authState === "needs_user_api_key";
   const needsSharedAuth = authState === "needs_shared_credential";
-  const subtitle = formatSourceSubtitle({
-    authState,
-    selectedCount: selectedTools.length,
+  const isReady = !needsUserAuth && !needsSharedAuth;
+  const subtitle = getSourceSubtitle(
+    needsUserAuth,
+    needsSharedAuth,
+    selectedTools.length,
     totalToolCount,
-  });
+  );
 
   return (
     <div className="bg-card flex flex-col gap-3 rounded-lg border p-3.5">
@@ -111,56 +113,35 @@ export function GatewayMcpVirtualServerSourceCard({
         </Banner>
       ) : null}
 
-      {!needsUserAuth && !needsSharedAuth ? (
-        <SelectedToolsSummary selectedTools={selectedTools} />
+      {isReady && selectedTools.length === 0 ? (
+        <p className="text-muted-foreground text-xs">No tools selected yet.</p>
+      ) : null}
+
+      {isReady && selectedTools.length > 0 ? (
+        <div className="ph-no-capture flex flex-wrap gap-1.5">
+          {selectedTools.map((toolName) => (
+            <span
+              key={toolName}
+              className="bg-surface-sunken text-foreground rounded border px-2 py-0.5 font-mono text-xs"
+            >
+              {toolName}
+            </span>
+          ))}
+        </div>
       ) : null}
     </div>
   );
 }
 
-function SelectedToolsSummary({
-  selectedTools,
-}: {
-  selectedTools: readonly string[];
-}) {
-  if (selectedTools.length === 0) {
-    return (
-      <p className="text-muted-foreground text-xs">No tools selected yet.</p>
-    );
-  }
-  return (
-    <div className="ph-no-capture flex flex-wrap gap-1.5">
-      {selectedTools.map((toolName) => (
-        <span
-          key={toolName}
-          className="bg-surface-sunken text-foreground rounded border px-2 py-0.5 font-mono text-xs"
-        >
-          {toolName}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function formatSourceSubtitle({
-  authState,
-  selectedCount,
-  totalToolCount,
-}: {
-  authState: VirtualServerSourceAuthState;
-  selectedCount: number;
-  totalToolCount: number | null;
-}): string {
-  if (authState === "needs_user_oauth" || authState === "needs_user_api_key") {
-    return "Not authenticated";
-  }
-  if (authState === "needs_shared_credential") {
-    return "Needs credentials";
-  }
-  if (totalToolCount !== null) {
+function getSourceSubtitle(
+  needsUserAuth: boolean,
+  needsSharedAuth: boolean,
+  selectedCount: number,
+  totalToolCount: number | null,
+): string {
+  if (needsUserAuth) return "Not authenticated";
+  if (needsSharedAuth) return "Needs credentials";
+  if (totalToolCount !== null)
     return `${selectedCount} of ${totalToolCount} tools`;
-  }
-  return selectedCount === 1
-    ? "1 tool selected"
-    : `${selectedCount} tools selected`;
+  return `${selectedCount} ${selectedCount === 1 ? "tool" : "tools"} selected`;
 }

@@ -40,9 +40,9 @@ use super::{
         rewrite_tools_call_name,
     },
     proxy::{
-        apply_common_upstream_headers, finish_buffered_mcp_bytes, finish_upstream_mcp_response,
-        is_sse_content_type, missing_credential_response, read_buffered_payload, remaining_budget,
-        send_upstream, tool_rejection_response, validate_upstream_url,
+        apply_common_upstream_headers, finish_upstream_mcp_response, is_sse_content_type,
+        missing_credential_response, read_buffered_payload, send_upstream, tool_rejection_response,
+        validate_upstream_url,
     },
     telemetry::McpTelemetrySession,
 };
@@ -58,13 +58,241 @@ enum SourceToolsError {
     Http(StatusCode, &'static str, &'static str),
 }
 
-struct LegacyUpstreamSession {
-    session_id: Option<String>,
-}
-
 struct ParsedToolsPage {
     tools: Vec<Value>,
     next_cursor: Option<String>,
+}
+
+struct UpstreamTarget<'a> {
+    inference: &'a InferenceService,
+    incoming_headers: &'a HeaderMap,
+    server: &'a McpRemoteServerTarget,
+    url: reqwest::Url,
+    started: Instant,
+    max_execution_time: Duration,
+}
+
+impl UpstreamTarget<'_> {
+    fn remaining(&self) -> Duration {
+        self.max_execution_time
+            .saturating_sub(self.started.elapsed())
+    }
+
+    fn headers(
+        &self,
+        era: McpProtocolEra,
+        method: Option<&str>,
+        target_name: Option<&str>,
+        session_id: Option<&str>,
+    ) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        headers.insert(
+            header::ACCEPT,
+            HeaderValue::from_static("application/json, text/event-stream"),
+        );
+        let protocol_version = match era {
+            McpProtocolEra::Modern => {
+                if let Some(method) = method
+                    && let Ok(value) = HeaderValue::from_str(method)
+                {
+                    headers.insert(HeaderName::from_static(MCP_METHOD_HEADER), value);
+                }
+                if let Some(target_name) = target_name
+                    && let Ok(value) = HeaderValue::from_str(target_name)
+                {
+                    headers.insert(HeaderName::from_static(MCP_NAME_HEADER), value);
+                }
+                MCP_PROTOCOL_VERSION
+            }
+            McpProtocolEra::Legacy => MCP_LEGACY_PROTOCOL_VERSION,
+        };
+        apply_common_upstream_headers(
+            &mut headers,
+            self.incoming_headers,
+            Some(protocol_version),
+            session_id,
+            era == McpProtocolEra::Modern,
+            self.server,
+            self.inference.hop_token(),
+        );
+        headers
+    }
+
+    async fn post(
+        &self,
+        era: McpProtocolEra,
+        method: Option<&str>,
+        target_name: Option<&str>,
+        session_id: Option<&str>,
+        body: Bytes,
+    ) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
+        let remaining = self.remaining();
+        if remaining.is_zero() {
+            return Err((
+                StatusCode::GATEWAY_TIMEOUT,
+                "upstream_timeout",
+                "Upstream MCP server timed out",
+            ));
+        }
+        send_upstream(
+            self.inference,
+            reqwest::Method::POST,
+            self.url.clone(),
+            self.headers(era, method, target_name, session_id),
+            Some(body),
+            remaining,
+        )
+        .await
+    }
+
+    fn check_status(
+        &self,
+        status: StatusCode,
+        error_message: &'static str,
+    ) -> Result<(), SourceToolsError> {
+        if status.is_redirection() {
+            return Err(SourceToolsError::Http(
+                StatusCode::BAD_GATEWAY,
+                "upstream_redirect",
+                "Configured MCP server URL returned a redirect; configure the final URL",
+            ));
+        }
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+            && self.server.auth_type() != McpAuthType::None
+        {
+            return Err(SourceToolsError::AuthRejected(status));
+        }
+        if !status.is_success() {
+            return Err(SourceToolsError::Http(
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+                error_message,
+            ));
+        }
+        Ok(())
+    }
+
+    async fn init_legacy_session(
+        &self,
+        reservation: &mut MemoryReservation,
+    ) -> Result<Option<String>, SourceToolsError> {
+        let init_id = Value::from("lf-init");
+        let init_body = Bytes::from(
+            json!({
+                "jsonrpc": "2.0",
+                "id": init_id,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": MCP_LEGACY_PROTOCOL_VERSION,
+                    "capabilities": {},
+                    "clientInfo": { "name": "langfuse-ai-gateway", "version": "1.0.0" },
+                },
+            })
+            .to_string(),
+        );
+        let init_response = self
+            .post(McpProtocolEra::Legacy, None, None, None, init_body)
+            .await
+            .map_err(|(status, code, msg)| SourceToolsError::Http(status, code, msg))?;
+
+        self.check_status(
+            init_response.status(),
+            "Upstream MCP server failed to initialize legacy session",
+        )?;
+
+        let session_id =
+            extract_response_session_id(init_response.headers(), McpProtocolEra::Legacy, true)
+                .map(str::to_owned);
+        let is_sse = is_sse_content_type(init_response.headers());
+        let init_bytes = read_buffered_payload(
+            self.inference,
+            init_response,
+            is_sse,
+            Some(&init_id),
+            self.remaining(),
+            reservation,
+        )
+        .await
+        .map_err(|(status, code, msg)| SourceToolsError::Http(status, code, msg));
+
+        let init_valid = init_bytes.and_then(|bytes| {
+            let value: Value = serde_json::from_slice(&bytes).map_err(|_| {
+                SourceToolsError::Http(
+                    StatusCode::BAD_GATEWAY,
+                    "invalid_upstream_response",
+                    "Upstream MCP server returned an invalid initialize response",
+                )
+            })?;
+            if jsonrpc_has_error(&value) {
+                return Err(SourceToolsError::Http(
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_error",
+                    "Upstream MCP server rejected initialize handshake",
+                ));
+            }
+            Ok(())
+        });
+
+        if let Err(error) = init_valid {
+            self.close_legacy_session(session_id.as_deref()).await;
+            return Err(error);
+        }
+
+        if !self.remaining().is_zero() {
+            let notify_body =
+                Bytes::from(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+            let _ = send_upstream(
+                self.inference,
+                reqwest::Method::POST,
+                self.url.clone(),
+                self.headers(McpProtocolEra::Legacy, None, None, session_id.as_deref()),
+                Some(notify_body),
+                self.remaining().min(LEGACY_SESSION_CLEANUP_TIMEOUT),
+            )
+            .await;
+        }
+
+        Ok(session_id)
+    }
+
+    async fn close_legacy_session(&self, session_id: Option<&str>) {
+        let Some(session_id) = session_id else {
+            return;
+        };
+        let _ = send_upstream(
+            self.inference,
+            reqwest::Method::DELETE,
+            self.url.clone(),
+            self.headers(McpProtocolEra::Legacy, None, None, Some(session_id)),
+            None,
+            LEGACY_SESSION_CLEANUP_TIMEOUT,
+        )
+        .await;
+    }
+
+    fn spawned_cleanup(&self, session_id: Option<&str>) -> Option<Box<dyn FnOnce() + Send>> {
+        let session_id = session_id?;
+        let client = self.inference.mcp_client().clone();
+        let url = self.url.clone();
+        let headers = self.headers(McpProtocolEra::Legacy, None, None, Some(session_id));
+        Some(Box::new(move || {
+            tokio::spawn(async move {
+                let _ = tokio::time::timeout(
+                    LEGACY_SESSION_CLEANUP_TIMEOUT,
+                    client
+                        .delete(url)
+                        .with_extension(DisableOtelPropagation)
+                        .headers(headers)
+                        .send(),
+                )
+                .await;
+            });
+        }))
+    }
 }
 
 #[expect(
@@ -135,10 +363,16 @@ pub(super) async fn handle_virtual_mcp_post(
             jsonrpc_result(&request_id, &empty_list_result("resourceTemplates", era)),
             protocol_version,
         ),
-        "prompts/get" => unsupported_capability_response(&request_id, "prompts", protocol_version),
-        "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
-            unsupported_capability_response(&request_id, "resources", protocol_version)
-        }
+        "prompts/get" => method_not_found(
+            &request_id,
+            "Method not found: prompts capability is not supported on virtual MCP servers",
+            protocol_version,
+        ),
+        "resources/read" | "resources/subscribe" | "resources/unsubscribe" => method_not_found(
+            &request_id,
+            "Method not found: resources capability is not supported on virtual MCP servers",
+            protocol_version,
+        ),
         "tools/list" => {
             handle_virtual_tools_list(
                 inference,
@@ -165,34 +399,22 @@ pub(super) async fn handle_virtual_mcp_post(
             )
             .await
         }
-        method => json_mcp_response(
-            StatusCode::OK,
-            jsonrpc_error(
-                &request_id,
-                JSONRPC_METHOD_NOT_FOUND,
-                &format!("Method not found: '{method}' is not supported on virtual MCP servers"),
-                None,
-            ),
+        method => method_not_found(
+            &request_id,
+            &format!("Method not found: '{method}' is not supported on virtual MCP servers"),
             protocol_version,
         ),
     }
 }
 
-fn unsupported_capability_response(
+fn method_not_found(
     request_id: &Value,
-    capability: &str,
+    message: &str,
     protocol_version: Option<&'static str>,
 ) -> Response {
     json_mcp_response(
         StatusCode::OK,
-        jsonrpc_error(
-            request_id,
-            JSONRPC_METHOD_NOT_FOUND,
-            &format!(
-                "Method not found: {capability} capability is not supported on virtual MCP servers"
-            ),
-            None,
-        ),
+        jsonrpc_error(request_id, JSONRPC_METHOD_NOT_FOUND, message, None),
         protocol_version,
     )
 }
@@ -222,21 +444,17 @@ fn build_combined_virtual_instructions(
     tool_policy: &McpToolPolicySet,
 ) -> (Option<String>, bool) {
     let (_, sources) = eligible_sources(server, tool_policy);
-    let missing_auth_hints: Vec<String> = sources
+    let hints: Vec<String> = sources
         .into_iter()
         .filter(|source| source.server().credential_status() != McpCredentialStatus::Ready)
         .map(|source| missing_credential_instruction_hint(source.server()))
         .collect();
-
-    let has_missing_auth = !missing_auth_hints.is_empty();
+    let has_missing_auth = !hints.is_empty();
     let instructions = match (server.instructions(), has_missing_auth) {
-        (Some(instructions), false) => Some(instructions.to_owned()),
+        (Some(text), false) => Some(text.to_owned()),
         (None, false) => None,
-        (Some(instructions), true) => Some(format!(
-            "{instructions}\n\n{}",
-            missing_auth_hints.join("\n")
-        )),
-        (None, true) => Some(missing_auth_hints.join("\n")),
+        (Some(text), true) => Some(format!("{text}\n\n{}", hints.join("\n"))),
+        (None, true) => Some(hints.join("\n")),
     };
     (instructions, has_missing_auth)
 }
@@ -271,7 +489,7 @@ async fn handle_virtual_tools_list(
     if ready_sources.is_empty()
         && let Some(first_unauthenticated) = unauthenticated_sources.first()
     {
-        let (_, response) = upstream_credential_error_response(
+        return upstream_credential_error_response(
             &UpstreamCredentialContext {
                 server: first_unauthenticated.server(),
                 request_id,
@@ -281,13 +499,13 @@ async fn handle_virtual_tools_list(
                 reason: CredentialErrorReason::Missing,
             },
             correlation,
-        );
-        return response;
+        )
+        .1;
     }
 
     let started = Instant::now();
     let max_execution_time = inference.mcp_execution_limits().max_execution_time;
-    let fetches = ready_sources.iter().map(|source| {
+    let outcomes = join_all(ready_sources.iter().map(|source| {
         fetch_source_tools(
             inference,
             incoming_headers,
@@ -298,9 +516,10 @@ async fn handle_virtual_tools_list(
             started,
             max_execution_time,
         )
-    });
-    let outcomes = join_all(fetches).await;
-    finalize_virtual_tools_list(
+    }))
+    .await;
+
+    finalize_tools_list(
         &ready_sources,
         outcomes,
         !unauthenticated_sources.is_empty(),
@@ -311,10 +530,10 @@ async fn handle_virtual_tools_list(
     )
 }
 
-fn finalize_virtual_tools_list(
+fn finalize_tools_list(
     ready_sources: &[&McpVirtualSourceTarget],
     outcomes: Vec<Result<Vec<Value>, SourceToolsError>>,
-    has_unauthenticated_sources: bool,
+    has_unauthenticated: bool,
     request_id: &Value,
     era: McpProtocolEra,
     protocol_version: Option<&'static str>,
@@ -332,30 +551,24 @@ fn finalize_virtual_tools_list(
                 merged_tools.extend(tools);
             }
             Err(SourceToolsError::AuthRejected(status)) => {
-                if first_auth_failure.is_none() {
-                    first_auth_failure = Some((source.server(), status));
-                }
+                first_auth_failure.get_or_insert_with(|| (source.server(), status));
             }
             Err(SourceToolsError::NeedsLegacyFallback) => {
-                if first_http_failure.is_none() {
-                    first_http_failure = Some((
-                        StatusCode::BAD_GATEWAY,
-                        "upstream_protocol_error",
-                        "Upstream MCP server rejected protocol negotiation",
-                    ));
-                }
+                first_http_failure.get_or_insert((
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_protocol_error",
+                    "Upstream MCP server rejected protocol negotiation",
+                ));
             }
             Err(SourceToolsError::Http(status, code, message)) => {
-                if first_http_failure.is_none() {
-                    first_http_failure = Some((status, code, message));
-                }
+                first_http_failure.get_or_insert((status, code, message));
             }
         }
     }
 
     if succeeded == 0 {
         if let Some((failed_server, status)) = first_auth_failure {
-            let (_, response) = upstream_credential_error_response(
+            return upstream_credential_error_response(
                 &UpstreamCredentialContext {
                     server: failed_server,
                     request_id,
@@ -365,8 +578,8 @@ fn finalize_virtual_tools_list(
                     reason: CredentialErrorReason::UpstreamRejected(status),
                 },
                 correlation,
-            );
-            return response;
+            )
+            .1;
         }
         if let Some((status, code, message)) = first_http_failure {
             return mcp_http_error(status, code, message, correlation);
@@ -376,7 +589,7 @@ fn finalize_virtual_tools_list(
     let mut result = Map::new();
     if era == McpProtocolEra::Modern {
         result.insert("resultType".into(), json!("complete"));
-        if has_unauthenticated_sources || succeeded < ready_sources.len() {
+        if has_unauthenticated || succeeded < ready_sources.len() {
             result.insert("ttlMs".into(), json!(0));
             result.insert("cacheScope".into(), json!("private"));
         }
@@ -404,11 +617,8 @@ async fn fetch_source_tools(
     started: Instant,
     max_execution_time: Duration,
 ) -> Result<Vec<Value>, SourceToolsError> {
-    let upstream_url =
-        validate_upstream_url(inference, source.server().url()).map_err(|(code, message)| {
-            SourceToolsError::Http(StatusCode::BAD_GATEWAY, code, message)
-        })?;
-
+    let url = validate_upstream_url(inference, source.server().url())
+        .map_err(|(code, msg)| SourceToolsError::Http(StatusCode::BAD_GATEWAY, code, msg))?;
     let mut reservation = inference
         .try_reserve_memory("mcp_virtual_tools_list")
         .map_err(|_| {
@@ -434,41 +644,62 @@ async fn fetch_source_tools(
         return Ok(Vec::new());
     }
 
+    let target = UpstreamTarget {
+        inference,
+        incoming_headers,
+        server: source.server(),
+        url,
+        started,
+        max_execution_time,
+    };
+
     let mut upstream_era = client_era;
-    let mut legacy_session: Option<LegacyUpstreamSession> = None;
+    let mut legacy_session_id: Option<String> = None;
+    let mut used_legacy_fallback = false;
     let mut collected = Vec::new();
     let mut seen_names = HashSet::new();
     let mut seen_cursors = HashSet::new();
     let mut cursor: Option<String> = None;
 
     for page in 1..=MAX_VIRTUAL_TOOLS_LIST_PAGES {
-        let parsed_page = fetch_source_tools_page_with_fallback(
-            inference,
-            incoming_headers,
-            source,
-            &upstream_url,
+        let mut page_result = fetch_source_tools_page(
+            &target,
             page,
             cursor.as_deref(),
             Arc::clone(&allowed_tools),
-            &mut upstream_era,
-            &mut legacy_session,
-            started,
-            max_execution_time,
+            upstream_era,
+            legacy_session_id.as_deref(),
+            !used_legacy_fallback && page == 1,
             &mut reservation,
         )
         .await;
 
-        let parsed_page = match parsed_page {
-            Ok(page_data) => page_data,
+        if matches!(page_result, Err(SourceToolsError::NeedsLegacyFallback))
+            && page == 1
+            && !used_legacy_fallback
+        {
+            used_legacy_fallback = true;
+            legacy_session_id = target.init_legacy_session(&mut reservation).await?;
+            upstream_era = McpProtocolEra::Legacy;
+            page_result = fetch_source_tools_page(
+                &target,
+                page,
+                cursor.as_deref(),
+                Arc::clone(&allowed_tools),
+                McpProtocolEra::Legacy,
+                legacy_session_id.as_deref(),
+                false,
+                &mut reservation,
+            )
+            .await;
+        }
+
+        let parsed_page = match page_result {
+            Ok(data) => data,
             Err(error) => {
-                close_optional_legacy_session(
-                    inference,
-                    incoming_headers,
-                    source.server(),
-                    &upstream_url,
-                    legacy_session.as_ref(),
-                )
-                .await;
+                target
+                    .close_legacy_session(legacy_session_id.as_deref())
+                    .await;
                 return Err(error);
             }
         };
@@ -489,86 +720,10 @@ async fn fetch_source_tools(
         }
     }
 
-    close_optional_legacy_session(
-        inference,
-        incoming_headers,
-        source.server(),
-        &upstream_url,
-        legacy_session.as_ref(),
-    )
-    .await;
+    target
+        .close_legacy_session(legacy_session_id.as_deref())
+        .await;
     Ok(collected)
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "fetches one page and falls back to 2025-11-25 initialize on page 1 when upstream rejects stateless requests"
-)]
-async fn fetch_source_tools_page_with_fallback(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    source: &McpVirtualSourceTarget,
-    upstream_url: &reqwest::Url,
-    page: usize,
-    cursor: Option<&str>,
-    allowed_tools: Arc<HashSet<String>>,
-    upstream_era: &mut McpProtocolEra,
-    legacy_session: &mut Option<LegacyUpstreamSession>,
-    started: Instant,
-    max_execution_time: Duration,
-    reservation: &mut MemoryReservation,
-) -> Result<ParsedToolsPage, SourceToolsError> {
-    let first_attempt = fetch_source_tools_page(
-        inference,
-        incoming_headers,
-        source,
-        upstream_url,
-        page,
-        cursor,
-        Arc::clone(&allowed_tools),
-        *upstream_era,
-        legacy_session
-            .as_ref()
-            .and_then(|s| s.session_id.as_deref()),
-        started,
-        max_execution_time,
-        reservation,
-    )
-    .await;
-
-    match first_attempt {
-        Err(SourceToolsError::NeedsLegacyFallback) if page == 1 && legacy_session.is_none() => {
-            let session = initialize_legacy_upstream_session(
-                inference,
-                incoming_headers,
-                source.server(),
-                upstream_url,
-                started,
-                max_execution_time,
-                reservation,
-            )
-            .await?;
-            *upstream_era = McpProtocolEra::Legacy;
-            let session_id = session.session_id.clone();
-            *legacy_session = Some(session);
-            fetch_source_tools_page(
-                inference,
-                incoming_headers,
-                source,
-                upstream_url,
-                page,
-                cursor,
-                allowed_tools,
-                McpProtocolEra::Legacy,
-                session_id.as_deref(),
-                started,
-                max_execution_time,
-                reservation,
-            )
-            .await
-        }
-        other => other,
-    }
 }
 
 #[expect(
@@ -576,91 +731,66 @@ async fn fetch_source_tools_page_with_fallback(
     reason = "fetches and filters one upstream tools/list page within the shared execution budget"
 )]
 async fn fetch_source_tools_page(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    source: &McpVirtualSourceTarget,
-    upstream_url: &reqwest::Url,
+    target: &UpstreamTarget<'_>,
     page: usize,
     cursor: Option<&str>,
     allowed_tools: Arc<HashSet<String>>,
     era: McpProtocolEra,
     session_id: Option<&str>,
-    started: Instant,
-    max_execution_time: Duration,
+    allow_legacy_fallback: bool,
     reservation: &mut MemoryReservation,
 ) -> Result<ParsedToolsPage, SourceToolsError> {
-    let remaining = max_execution_time.saturating_sub(started.elapsed());
-    if remaining.is_zero() {
-        return Err(SourceToolsError::Http(
-            StatusCode::GATEWAY_TIMEOUT,
-            "upstream_timeout",
-            "Upstream MCP server timed out",
-        ));
+    let mut params = Map::new();
+    if let Some(cursor) = cursor {
+        params.insert("cursor".into(), Value::String(cursor.to_owned()));
     }
-
-    let body = build_tools_list_request_body(page, cursor, era);
-    let headers = build_virtual_upstream_headers(
-        incoming_headers,
-        source.server(),
-        era,
-        Some("tools/list"),
-        None,
-        session_id,
-        inference.hop_token(),
+    if era == McpProtocolEra::Modern {
+        params.insert(
+            "_meta".into(),
+            json!({ "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION }),
+        );
+    }
+    let body = Bytes::from(
+        json!({
+            "jsonrpc": "2.0",
+            "id": page,
+            "method": "tools/list",
+            "params": Value::Object(params),
+        })
+        .to_string(),
     );
-    let response = send_upstream(
-        inference,
-        reqwest::Method::POST,
-        upstream_url.clone(),
-        headers,
-        Some(body),
-        remaining,
-    )
-    .await
-    .map_err(|(status, code, message)| SourceToolsError::Http(status, code, message))?;
+
+    let response = target
+        .post(era, Some("tools/list"), None, session_id, body)
+        .await
+        .map_err(|(status, code, msg)| SourceToolsError::Http(status, code, msg))?;
 
     let status = response.status();
-    if status.is_redirection() {
-        return Err(SourceToolsError::Http(
-            StatusCode::BAD_GATEWAY,
-            "upstream_redirect",
-            "Configured MCP server URL returned a redirect; configure the final URL",
-        ));
-    }
-    if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-        && source.server().auth_type() != McpAuthType::None
-    {
-        return Err(SourceToolsError::AuthRejected(status));
-    }
-    if session_id.is_none() && matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
+    if allow_legacy_fallback && matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
         return Err(SourceToolsError::NeedsLegacyFallback);
     }
-    if !status.is_success() {
-        return Err(SourceToolsError::Http(
-            StatusCode::BAD_GATEWAY,
-            "upstream_error",
-            "Upstream MCP server returned an error while listing tools",
-        ));
-    }
+    target.check_status(
+        status,
+        "Upstream MCP server returned an error while listing tools",
+    )?;
 
     let is_sse = is_sse_content_type(response.headers());
     let expected_id = Value::from(page);
-    let read_budget = max_execution_time.saturating_sub(started.elapsed());
     let bytes = read_buffered_payload(
-        inference,
+        target.inference,
         response,
         is_sse,
         Some(&expected_id),
-        read_budget,
+        target.remaining(),
         reservation,
     )
     .await
-    .map_err(|(status, code, message)| SourceToolsError::Http(status, code, message))?;
+    .map_err(|(status, code, msg)| SourceToolsError::Http(status, code, msg))?;
 
     let page_len = bytes.len();
-    let source_name = source.server().name().to_owned();
-    let allow_legacy_fallback = session_id.is_none();
-    inference
+    let source_name = target.server.name().to_owned();
+    target
+        .inference
         .run_cpu(
             CpuJob::ParseRequest,
             CpuClass::Standard,
@@ -682,306 +812,6 @@ async fn fetch_source_tools_page(
                 "Gateway is at capacity",
             )
         })?
-}
-
-fn check_virtual_upstream_status(
-    status: StatusCode,
-    server: &McpRemoteServerTarget,
-    error_message: &'static str,
-) -> Result<(), SourceToolsError> {
-    if status.is_redirection() {
-        return Err(SourceToolsError::Http(
-            StatusCode::BAD_GATEWAY,
-            "upstream_redirect",
-            "Configured MCP server URL returned a redirect; configure the final URL",
-        ));
-    }
-    if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-        && server.auth_type() != McpAuthType::None
-    {
-        return Err(SourceToolsError::AuthRejected(status));
-    }
-    if !status.is_success() {
-        return Err(SourceToolsError::Http(
-            StatusCode::BAD_GATEWAY,
-            "upstream_error",
-            error_message,
-        ));
-    }
-    Ok(())
-}
-
-async fn initialize_legacy_upstream_session(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    server: &McpRemoteServerTarget,
-    upstream_url: &reqwest::Url,
-    started: Instant,
-    max_execution_time: Duration,
-    reservation: &mut MemoryReservation,
-) -> Result<LegacyUpstreamSession, SourceToolsError> {
-    let remaining = max_execution_time.saturating_sub(started.elapsed());
-    if remaining.is_zero() {
-        return Err(SourceToolsError::Http(
-            StatusCode::GATEWAY_TIMEOUT,
-            "upstream_timeout",
-            "Upstream MCP server timed out",
-        ));
-    }
-
-    let init_id = Value::from("lf-init");
-    let init_body = Bytes::from(
-        json!({
-            "jsonrpc": "2.0",
-            "id": init_id,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": MCP_LEGACY_PROTOCOL_VERSION,
-                "capabilities": {},
-                "clientInfo": { "name": "langfuse-ai-gateway", "version": "1.0.0" },
-            },
-        })
-        .to_string(),
-    );
-    let init_headers = build_virtual_upstream_headers(
-        incoming_headers,
-        server,
-        McpProtocolEra::Legacy,
-        None,
-        None,
-        None,
-        inference.hop_token(),
-    );
-    let init_response = send_upstream(
-        inference,
-        reqwest::Method::POST,
-        upstream_url.clone(),
-        init_headers,
-        Some(init_body),
-        remaining,
-    )
-    .await
-    .map_err(|(status, code, message)| SourceToolsError::Http(status, code, message))?;
-
-    check_virtual_upstream_status(
-        init_response.status(),
-        server,
-        "Upstream MCP server failed to initialize legacy session",
-    )?;
-
-    let session_id =
-        extract_response_session_id(init_response.headers(), McpProtocolEra::Legacy, true)
-            .map(str::to_owned);
-    let session = LegacyUpstreamSession { session_id };
-    let is_sse = is_sse_content_type(init_response.headers());
-    let init_check = validate_legacy_init_body(
-        inference,
-        init_response,
-        is_sse,
-        &init_id,
-        max_execution_time.saturating_sub(started.elapsed()),
-        reservation,
-    )
-    .await;
-    if let Err(error) = init_check {
-        close_optional_legacy_session(
-            inference,
-            incoming_headers,
-            server,
-            upstream_url,
-            Some(&session),
-        )
-        .await;
-        return Err(error);
-    }
-
-    send_legacy_initialized_notification(
-        inference,
-        incoming_headers,
-        server,
-        upstream_url,
-        session.session_id.as_deref(),
-        max_execution_time.saturating_sub(started.elapsed()),
-    )
-    .await;
-
-    Ok(session)
-}
-
-async fn validate_legacy_init_body(
-    inference: &InferenceService,
-    init_response: reqwest::Response,
-    is_sse: bool,
-    init_id: &Value,
-    read_budget: Duration,
-    reservation: &mut MemoryReservation,
-) -> Result<(), SourceToolsError> {
-    let init_bytes = read_buffered_payload(
-        inference,
-        init_response,
-        is_sse,
-        Some(init_id),
-        read_budget,
-        reservation,
-    )
-    .await
-    .map_err(|(status, code, message)| SourceToolsError::Http(status, code, message))?;
-
-    let init_value: Value = serde_json::from_slice(&init_bytes).map_err(|_| {
-        SourceToolsError::Http(
-            StatusCode::BAD_GATEWAY,
-            "invalid_upstream_response",
-            "Upstream MCP server returned an invalid initialize response",
-        )
-    })?;
-    if jsonrpc_has_error(&init_value) {
-        return Err(SourceToolsError::Http(
-            StatusCode::BAD_GATEWAY,
-            "upstream_error",
-            "Upstream MCP server rejected initialize handshake",
-        ));
-    }
-    Ok(())
-}
-
-async fn send_legacy_initialized_notification(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    server: &McpRemoteServerTarget,
-    upstream_url: &reqwest::Url,
-    session_id: Option<&str>,
-    remaining: Duration,
-) {
-    if remaining.is_zero() {
-        return;
-    }
-    let notify_body = Bytes::from(
-        json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-        })
-        .to_string(),
-    );
-    let notify_headers = build_virtual_upstream_headers(
-        incoming_headers,
-        server,
-        McpProtocolEra::Legacy,
-        None,
-        None,
-        session_id,
-        inference.hop_token(),
-    );
-    let _ = send_upstream(
-        inference,
-        reqwest::Method::POST,
-        upstream_url.clone(),
-        notify_headers,
-        Some(notify_body),
-        remaining.min(LEGACY_SESSION_CLEANUP_TIMEOUT),
-    )
-    .await;
-}
-
-async fn close_optional_legacy_session(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    server: &McpRemoteServerTarget,
-    upstream_url: &reqwest::Url,
-    session: Option<&LegacyUpstreamSession>,
-) {
-    let Some(session_id) = session.and_then(|entry| entry.session_id.as_deref()) else {
-        return;
-    };
-    let headers = build_virtual_upstream_headers(
-        incoming_headers,
-        server,
-        McpProtocolEra::Legacy,
-        None,
-        None,
-        Some(session_id),
-        inference.hop_token(),
-    );
-    let _ = send_upstream(
-        inference,
-        reqwest::Method::DELETE,
-        upstream_url.clone(),
-        headers,
-        None,
-        LEGACY_SESSION_CLEANUP_TIMEOUT,
-    )
-    .await;
-}
-
-fn build_virtual_upstream_headers(
-    incoming: &HeaderMap,
-    server: &McpRemoteServerTarget,
-    era: McpProtocolEra,
-    method: Option<&str>,
-    target_name: Option<&str>,
-    session_id: Option<&str>,
-    own_hop_token: &str,
-) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
-    );
-    headers.insert(
-        header::ACCEPT,
-        HeaderValue::from_static("application/json, text/event-stream"),
-    );
-    let protocol_version = match era {
-        McpProtocolEra::Modern => {
-            if let Some(method) = method
-                && let Ok(method_value) = HeaderValue::from_str(method)
-            {
-                headers.insert(HeaderName::from_static(MCP_METHOD_HEADER), method_value);
-            }
-            if let Some(target_name) = target_name
-                && let Ok(name_value) = HeaderValue::from_str(target_name)
-            {
-                headers.insert(HeaderName::from_static(MCP_NAME_HEADER), name_value);
-            }
-            MCP_PROTOCOL_VERSION
-        }
-        McpProtocolEra::Legacy => MCP_LEGACY_PROTOCOL_VERSION,
-    };
-    apply_common_upstream_headers(
-        &mut headers,
-        incoming,
-        Some(protocol_version),
-        session_id,
-        era == McpProtocolEra::Modern,
-        server,
-        own_hop_token,
-    );
-    headers
-}
-
-fn build_tools_list_request_body(
-    request_id: usize,
-    cursor: Option<&str>,
-    era: McpProtocolEra,
-) -> Bytes {
-    let mut params = Map::new();
-    if let Some(cursor) = cursor {
-        params.insert("cursor".into(), Value::String(cursor.to_owned()));
-    }
-    if era == McpProtocolEra::Modern {
-        params.insert(
-            "_meta".into(),
-            json!({
-                "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
-            }),
-        );
-    }
-    let body = json!({
-        "jsonrpc": "2.0",
-        "id": request_id,
-        "method": "tools/list",
-        "params": Value::Object(params),
-    });
-    Bytes::from(body.to_string())
 }
 
 fn parse_and_filter_tools_page(
@@ -1029,26 +859,23 @@ fn parse_and_filter_tools_page(
         ));
     };
 
-    let mut filtered = Vec::new();
-    for mut tool in raw_tools.drain(..) {
-        let Some(object) = tool.as_object_mut() else {
-            continue;
-        };
-        let Some(original_name) = object.get("name").and_then(Value::as_str) else {
-            continue;
-        };
-        if !allowed_tools.contains(original_name) {
-            continue;
-        }
-        let prefixed_name = format!("{source_name}__{original_name}");
-        object.insert("name".into(), Value::String(prefixed_name));
-        filtered.push(tool);
-    }
+    let tools = raw_tools
+        .drain(..)
+        .filter_map(|mut tool| {
+            let object = tool.as_object_mut()?;
+            let original_name = object.get("name")?.as_str()?;
+            if !allowed_tools.contains(original_name) {
+                return None;
+            }
+            object.insert(
+                "name".into(),
+                Value::String(format!("{source_name}__{original_name}")),
+            );
+            Some(tool)
+        })
+        .collect();
 
-    Ok(ParsedToolsPage {
-        tools: filtered,
-        next_cursor,
-    })
+    Ok(ParsedToolsPage { tools, next_cursor })
 }
 
 #[expect(
@@ -1065,7 +892,7 @@ async fn handle_virtual_tools_call(
     reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
-    let (source, upstream_tool_name, upstream_url) = match resolve_virtual_call_target(
+    let (source, upstream_tool_name, url) = match resolve_call_target(
         inference,
         resolved,
         virtual_server,
@@ -1076,18 +903,32 @@ async fn handle_virtual_tools_call(
         Err(response) => return *response,
     };
 
-    let (rewritten_body, mut reservation) = match rewrite_virtual_call_body(
-        inference,
-        parsed.take_raw_body(),
-        &upstream_tool_name,
-        request_bytes,
-        reservation,
-        correlation,
-    )
-    .await
+    let raw_body = parsed.take_raw_body();
+    let rewrite_name = upstream_tool_name.clone();
+    let (rewritten_body, mut reservation) = match inference
+        .run_cpu(
+            CpuJob::ParseRequest,
+            CpuClass::Standard,
+            request_bytes,
+            move || {
+                (
+                    rewrite_tools_call_name(&raw_body, &rewrite_name),
+                    reservation,
+                )
+            },
+        )
+        .await
     {
-        Ok(result) => result,
-        Err(response) => return *response,
+        Ok((Some(body), reservation)) => (body, reservation),
+        Ok((None, _)) => {
+            return mcp_http_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "Could not rewrite tool name for virtual MCP server call",
+                correlation,
+            );
+        }
+        Err(error) => return resolution_error_response(error, correlation),
     };
 
     parsed.session_id = None;
@@ -1097,16 +938,20 @@ async fn handle_virtual_tools_call(
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let call_outcome = match send_virtual_tools_call_with_fallback(
+    let target = UpstreamTarget {
         inference,
         incoming_headers,
-        source.server(),
-        &upstream_url,
-        &upstream_tool_name,
+        server: source.server(),
+        url,
+        started: telemetry_session.started(),
+        max_execution_time: execution_limits.max_execution_time,
+    };
+
+    let (upstream_response, legacy_session_id) = match send_tools_call_with_legacy_fallback(
+        &target,
         parsed.era,
+        &upstream_tool_name,
         rewritten_body,
-        telemetry_session.started(),
-        execution_limits,
         &mut reservation,
     )
     .await
@@ -1123,171 +968,37 @@ async fn handle_virtual_tools_call(
         }
     };
 
-    finish_virtual_call_outcome(
+    let is_sse = is_sse_content_type(upstream_response.headers());
+    let sse_cleanup = is_sse
+        .then(|| target.spawned_cleanup(legacy_session_id.as_deref()))
+        .flatten();
+
+    let response = finish_upstream_mcp_response(
         inference,
-        incoming_headers,
-        call_outcome,
+        upstream_response,
         resolved,
         source.server(),
-        &upstream_url,
         &parsed,
         &session_binding,
         execution_limits,
+        false,
+        sse_cleanup,
         reservation,
         telemetry_session,
         correlation,
     )
-    .await
-}
+    .await;
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "relays or finalizes a virtual tools/call outcome and schedules legacy session cleanup"
-)]
-async fn finish_virtual_call_outcome(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    call_outcome: VirtualCallOutcome,
-    resolved: &McpResolvedContext,
-    upstream_server: &McpRemoteServerTarget,
-    upstream_url: &reqwest::Url,
-    parsed: &ParsedMcpRequest,
-    session_binding: &McpSessionBinding<'_>,
-    execution_limits: crate::config::ExecutionLimits,
-    reservation: MemoryReservation,
-    telemetry_session: McpTelemetrySession,
-    correlation: &mut RequestCorrelation,
-) -> Response {
-    match call_outcome {
-        VirtualCallOutcome::Buffered {
-            status,
-            headers,
-            bytes,
-        } => {
-            finish_buffered_mcp_bytes(
-                inference,
-                status,
-                &headers,
-                bytes,
-                resolved,
-                upstream_server,
-                parsed,
-                session_binding,
-                execution_limits,
-                false,
-                reservation,
-                telemetry_session,
-                correlation,
-            )
-            .await
-        }
-        VirtualCallOutcome::Response {
-            response: upstream_response,
-            legacy_session,
-        } => {
-            let is_sse = is_sse_content_type(upstream_response.headers());
-            let sse_cleanup = if is_sse {
-                build_spawned_legacy_session_cleanup(
-                    inference,
-                    incoming_headers,
-                    upstream_server,
-                    upstream_url,
-                    legacy_session.as_ref(),
-                )
-            } else {
-                None
-            };
-            let response = finish_upstream_mcp_response(
-                inference,
-                upstream_response,
-                resolved,
-                upstream_server,
-                parsed,
-                session_binding,
-                execution_limits,
-                false,
-                sse_cleanup,
-                reservation,
-                telemetry_session,
-                correlation,
-            )
+    if !is_sse {
+        target
+            .close_legacy_session(legacy_session_id.as_deref())
             .await;
-
-            if !is_sse {
-                close_optional_legacy_session(
-                    inference,
-                    incoming_headers,
-                    upstream_server,
-                    upstream_url,
-                    legacy_session.as_ref(),
-                )
-                .await;
-            }
-
-            response
-        }
     }
+
+    response
 }
 
-enum VirtualCallOutcome {
-    Response {
-        response: reqwest::Response,
-        legacy_session: Option<LegacyUpstreamSession>,
-    },
-    Buffered {
-        status: StatusCode,
-        headers: HeaderMap,
-        bytes: Vec<u8>,
-    },
-}
-
-fn build_spawned_legacy_session_cleanup(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    server: &McpRemoteServerTarget,
-    upstream_url: &reqwest::Url,
-    session: Option<&LegacyUpstreamSession>,
-) -> Option<Box<dyn FnOnce() + Send>> {
-    let session_id = session?.session_id.as_deref()?;
-    let client = inference.mcp_client().clone();
-    let url = upstream_url.clone();
-    let headers = build_virtual_upstream_headers(
-        incoming_headers,
-        server,
-        McpProtocolEra::Legacy,
-        None,
-        None,
-        Some(session_id),
-        inference.hop_token(),
-    );
-    Some(Box::new(move || {
-        tokio::spawn(async move {
-            let _ = tokio::time::timeout(
-                LEGACY_SESSION_CLEANUP_TIMEOUT,
-                client
-                    .delete(url)
-                    .with_extension(DisableOtelPropagation)
-                    .headers(headers)
-                    .send(),
-            )
-            .await;
-        });
-    }))
-}
-
-fn is_legacy_fallback_jsonrpc_error(bytes: &[u8]) -> bool {
-    serde_json::from_slice::<Value>(bytes)
-        .ok()
-        .and_then(|value| value.get("error")?.get("code")?.as_i64())
-        .is_some_and(|code| {
-            matches!(
-                code,
-                JSONRPC_UNSUPPORTED_PROTOCOL_VERSION | JSONRPC_SESSION_NOT_FOUND
-            )
-        })
-}
-
-fn resolve_virtual_call_target<'a>(
+fn resolve_call_target<'a>(
     inference: &InferenceService,
     resolved: &McpResolvedContext,
     virtual_server: &'a McpVirtualServerTarget,
@@ -1331,203 +1042,58 @@ fn resolve_virtual_call_target<'a>(
         )));
     }
 
-    let upstream_url =
-        validate_upstream_url(inference, source.server().url()).map_err(|(code, message)| {
-            Box::new(mcp_http_error(
-                StatusCode::BAD_GATEWAY,
-                code,
-                message,
-                correlation,
-            ))
-        })?;
-
-    Ok((source, upstream_tool_name.to_owned(), upstream_url))
+    let url = validate_upstream_url(inference, source.server().url()).map_err(|(code, msg)| {
+        Box::new(mcp_http_error(
+            StatusCode::BAD_GATEWAY,
+            code,
+            msg,
+            correlation,
+        ))
+    })?;
+    Ok((source, upstream_tool_name.to_owned(), url))
 }
 
-async fn rewrite_virtual_call_body(
-    inference: &InferenceService,
-    raw_body: Bytes,
+async fn send_tools_call_with_legacy_fallback(
+    target: &UpstreamTarget<'_>,
+    client_era: McpProtocolEra,
     upstream_tool_name: &str,
-    request_bytes: usize,
-    reservation: MemoryReservation,
-    correlation: &RequestCorrelation,
-) -> Result<(Bytes, MemoryReservation), Box<Response>> {
-    let rewrite_name = upstream_tool_name.to_owned();
-    match inference
-        .run_cpu(
-            CpuJob::ParseRequest,
-            CpuClass::Standard,
-            request_bytes,
-            move || {
-                let rewritten = rewrite_tools_call_name(&raw_body, &rewrite_name);
-                (rewritten, reservation)
-            },
+    rewritten_body: Bytes,
+    reservation: &mut MemoryReservation,
+) -> Result<(reqwest::Response, Option<String>), (StatusCode, &'static str, &'static str)> {
+    let response = target
+        .post(
+            client_era,
+            Some("tools/call"),
+            Some(upstream_tool_name),
+            None,
+            rewritten_body.clone(),
+        )
+        .await?;
+
+    if !matches!(
+        response.status(),
+        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND
+    ) {
+        return Ok((response, None));
+    }
+
+    let Ok(session_id) = target.init_legacy_session(reservation).await else {
+        return Ok((response, None));
+    };
+
+    match target
+        .post(
+            McpProtocolEra::Legacy,
+            Some("tools/call"),
+            Some(upstream_tool_name),
+            session_id.as_deref(),
+            rewritten_body,
         )
         .await
     {
-        Ok((Some(body), returned_reservation)) => Ok((body, returned_reservation)),
-        Ok((None, _)) => Err(Box::new(mcp_http_error(
-            StatusCode::BAD_REQUEST,
-            "invalid_request",
-            "Could not rewrite tool name for virtual MCP server call",
-            correlation,
-        ))),
-        Err(error) => Err(Box::new(resolution_error_response(error, correlation))),
-    }
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "sends virtual tools/call and falls back to 2025-11-25 initialize when upstream requires a session"
-)]
-async fn send_virtual_tools_call_with_fallback(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    upstream_server: &McpRemoteServerTarget,
-    upstream_url: &reqwest::Url,
-    upstream_tool_name: &str,
-    client_era: McpProtocolEra,
-    rewritten_body: Bytes,
-    started: Instant,
-    execution_limits: crate::config::ExecutionLimits,
-    reservation: &mut MemoryReservation,
-) -> Result<VirtualCallOutcome, (StatusCode, &'static str, &'static str)> {
-    let headers = build_virtual_upstream_headers(
-        incoming_headers,
-        upstream_server,
-        client_era,
-        Some("tools/call"),
-        Some(upstream_tool_name),
-        None,
-        inference.hop_token(),
-    );
-    let response = send_upstream(
-        inference,
-        reqwest::Method::POST,
-        upstream_url.clone(),
-        headers,
-        Some(rewritten_body.clone()),
-        remaining_budget(started, execution_limits),
-    )
-    .await?;
-
-    let status = response.status();
-    let is_sse = is_sse_content_type(response.headers());
-    let fallback_on_status = matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND);
-
-    let fallback_response_if_init_fails = if fallback_on_status {
-        VirtualCallOutcome::Response {
-            response,
-            legacy_session: None,
-        }
-    } else if status == StatusCode::OK && !is_sse {
-        let headers = response.headers().clone();
-        let bytes = read_buffered_payload(
-            inference,
-            response,
-            false,
-            None,
-            remaining_budget(started, execution_limits),
-            reservation,
-        )
-        .await?;
-        if !is_legacy_fallback_jsonrpc_error(&bytes) {
-            return Ok(VirtualCallOutcome::Buffered {
-                status,
-                headers,
-                bytes,
-            });
-        }
-        VirtualCallOutcome::Buffered {
-            status,
-            headers,
-            bytes,
-        }
-    } else {
-        return Ok(VirtualCallOutcome::Response {
-            response,
-            legacy_session: None,
-        });
-    };
-
-    retry_virtual_call_with_legacy_session(
-        inference,
-        incoming_headers,
-        upstream_server,
-        upstream_url,
-        upstream_tool_name,
-        rewritten_body,
-        fallback_response_if_init_fails,
-        started,
-        execution_limits,
-        reservation,
-    )
-    .await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "initializes a 2025-11-25 session and retries a virtual tools/call request"
-)]
-async fn retry_virtual_call_with_legacy_session(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    upstream_server: &McpRemoteServerTarget,
-    upstream_url: &reqwest::Url,
-    upstream_tool_name: &str,
-    rewritten_body: Bytes,
-    fallback_response_if_init_fails: VirtualCallOutcome,
-    started: Instant,
-    execution_limits: crate::config::ExecutionLimits,
-    reservation: &mut MemoryReservation,
-) -> Result<VirtualCallOutcome, (StatusCode, &'static str, &'static str)> {
-    let Ok(session) = initialize_legacy_upstream_session(
-        inference,
-        incoming_headers,
-        upstream_server,
-        upstream_url,
-        started,
-        execution_limits.max_execution_time,
-        reservation,
-    )
-    .await
-    else {
-        return Ok(fallback_response_if_init_fails);
-    };
-
-    let legacy_headers = build_virtual_upstream_headers(
-        incoming_headers,
-        upstream_server,
-        McpProtocolEra::Legacy,
-        Some("tools/call"),
-        Some(upstream_tool_name),
-        session.session_id.as_deref(),
-        inference.hop_token(),
-    );
-    let retry_budget = remaining_budget(started, execution_limits);
-    match send_upstream(
-        inference,
-        reqwest::Method::POST,
-        upstream_url.clone(),
-        legacy_headers,
-        Some(rewritten_body),
-        retry_budget,
-    )
-    .await
-    {
-        Ok(retry_response) => Ok(VirtualCallOutcome::Response {
-            response: retry_response,
-            legacy_session: Some(session),
-        }),
+        Ok(retry_response) => Ok((retry_response, session_id)),
         Err(error) => {
-            close_optional_legacy_session(
-                inference,
-                incoming_headers,
-                upstream_server,
-                upstream_url,
-                Some(&session),
-            )
-            .await;
+            target.close_legacy_session(session_id.as_deref()).await;
             Err(error)
         }
     }

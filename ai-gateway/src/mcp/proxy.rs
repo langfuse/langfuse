@@ -267,9 +267,6 @@ async fn handle_remote_mcp_post(
         remote,
         parsed,
         forward_body,
-        None,
-        true,
-        true,
         reservation,
         correlation,
     )
@@ -428,32 +425,25 @@ fn needs_response_filtering(
     clippy::too_many_arguments,
     reason = "forwards a validated MCP request to an upstream target with telemetry and reservation"
 )]
-pub(super) async fn forward_mcp_request(
+async fn forward_mcp_request(
     inference: &InferenceService,
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     upstream_server: &McpRemoteServerTarget,
     mut parsed: ParsedMcpRequest,
     forward_body: Bytes,
-    mcp_name_override: Option<&str>,
-    filter_response: bool,
-    bind_session: bool,
     reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
     let session_binding = McpSessionBinding::new(inference.mcp_session_key(), resolved);
-    if bind_session {
-        if parsed.era == McpProtocolEra::Legacy
-            && parsed.method == "notifications/initialized"
-            && parsed.session_id.as_deref() == Some(PENDING_AUTH_SESSION_ID)
-        {
-            return accepted_response(parsed.protocol_version, None);
-        }
-        if !session_binding.unwrap_request_session(&mut parsed) {
-            return invalid_session_response(parsed.id.as_ref(), parsed.protocol_version);
-        }
-    } else {
-        parsed.session_id = None;
+    if parsed.era == McpProtocolEra::Legacy
+        && parsed.method == "notifications/initialized"
+        && parsed.session_id.as_deref() == Some(PENDING_AUTH_SESSION_ID)
+    {
+        return accepted_response(parsed.protocol_version, None);
+    }
+    if !session_binding.unwrap_request_session(&mut parsed) {
+        return invalid_session_response(parsed.id.as_ref(), parsed.protocol_version);
     }
     let upstream_url = match validate_upstream_url(inference, upstream_server.url()) {
         Ok(url) => url,
@@ -467,7 +457,6 @@ pub(super) async fn forward_mcp_request(
     let upstream_headers = build_upstream_headers(
         incoming_headers,
         &parsed,
-        mcp_name_override,
         upstream_server,
         inference.hop_token(),
     );
@@ -504,7 +493,7 @@ pub(super) async fn forward_mcp_request(
         &parsed,
         &session_binding,
         execution_limits,
-        filter_response,
+        true,
         None,
         reservation,
         telemetry_session,
@@ -584,53 +573,6 @@ pub(super) async fn finish_upstream_mcp_response(
         callback();
     }
     response
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "finalizes an already-buffered upstream MCP response with telemetry and memory reservation"
-)]
-pub(super) async fn finish_buffered_mcp_bytes(
-    inference: &InferenceService,
-    upstream_status: StatusCode,
-    upstream_headers: &HeaderMap,
-    body_bytes: Vec<u8>,
-    resolved: &McpResolvedContext,
-    upstream_server: &McpRemoteServerTarget,
-    parsed: &ParsedMcpRequest,
-    session_binding: &McpSessionBinding<'_>,
-    execution_limits: crate::config::ExecutionLimits,
-    filter_response: bool,
-    reservation: MemoryReservation,
-    telemetry_session: McpTelemetrySession,
-    correlation: &mut RequestCorrelation,
-) -> Response {
-    let response_ctx = BufferedResponseContext {
-        server: upstream_server,
-        tool_policy: resolved.tool_policy(),
-        req_info: parsed,
-        session_binding,
-        execution_limits,
-        is_sse: false,
-        filter_response,
-    };
-    let is_success = upstream_status.is_success();
-    let forwarded_headers = ForwardedResponseHeaders::from_upstream(
-        upstream_headers,
-        is_success.then_some(parsed.protocol_version).flatten(),
-        session_binding.wrap_for_post(upstream_headers, parsed, is_success),
-    );
-    process_and_finalize_buffered_bytes(
-        inference,
-        upstream_status,
-        forwarded_headers,
-        body_bytes,
-        response_ctx,
-        reservation,
-        telemetry_session,
-        correlation,
-    )
-    .await
 }
 
 fn build_sse_relay_config(
@@ -839,34 +781,6 @@ async fn handle_buffered_upstream_response(
         }
     };
 
-    process_and_finalize_buffered_bytes(
-        inference,
-        upstream_status,
-        forwarded_headers,
-        body_bytes,
-        ctx,
-        reservation,
-        telemetry_session,
-        correlation,
-    )
-    .await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parses and finalizes buffered upstream bytes on CPU worker with telemetry and memory reservation"
-)]
-async fn process_and_finalize_buffered_bytes(
-    inference: &InferenceService,
-    upstream_status: StatusCode,
-    mut forwarded_headers: ForwardedResponseHeaders,
-    body_bytes: Vec<u8>,
-    ctx: BufferedResponseContext<'_>,
-    reservation: MemoryReservation,
-    telemetry_session: McpTelemetrySession,
-    correlation: &RequestCorrelation,
-) -> Response {
-    let is_success = upstream_status.is_success();
     let options = BufferedResponseOptions {
         is_success_status: is_success,
         needs_telemetry: telemetry_session.is_active(),
@@ -1129,10 +1043,9 @@ pub(super) fn apply_common_upstream_headers(
     }
 }
 
-pub(super) fn build_upstream_headers(
+fn build_upstream_headers(
     incoming: &HeaderMap,
     parsed: &ParsedMcpRequest,
-    mcp_name_override: Option<&str>,
     server: &McpRemoteServerTarget,
     own_hop_token: &str,
 ) -> HeaderMap {
@@ -1151,7 +1064,7 @@ pub(super) fn build_upstream_headers(
         if let Ok(method_value) = HeaderValue::from_str(&parsed.method) {
             headers.insert(HeaderName::from_static(MCP_METHOD_HEADER), method_value);
         }
-        if let Some(target_name) = mcp_name_override.or(parsed.target_name.as_deref())
+        if let Some(target_name) = &parsed.target_name
             && let Ok(name_value) = HeaderValue::from_str(target_name)
         {
             headers.insert(HeaderName::from_static(MCP_NAME_HEADER), name_value);

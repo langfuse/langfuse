@@ -39,7 +39,7 @@ const virtualServerDraftSourceSchema = z.object({
   tools: z.array(z.string()),
 });
 
-function createVirtualServerFormSchema(mode: "create" | "edit") {
+function createFormSchema(mode: "create" | "edit") {
   return z.object({
     name:
       mode === "create" ? GatewayMcpServerNameSchema : z.string().trim().min(1),
@@ -52,11 +52,11 @@ function createVirtualServerFormSchema(mode: "create" | "edit") {
         `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`,
       )
       .superRefine((sources, ctx) => {
-        const emptySource = sources.find((source) => source.tools.length === 0);
-        if (emptySource) {
+        const empty = sources.find((s) => s.tools.length === 0);
+        if (empty) {
           ctx.addIssue({
             code: "custom",
-            message: `Select at least one tool from ${emptySource.serverName}.`,
+            message: `Select at least one tool from ${empty.serverName}.`,
           });
         }
       }),
@@ -66,11 +66,7 @@ function createVirtualServerFormSchema(mode: "create" | "edit") {
 export type GatewayMcpVirtualServerFormDraft = {
   name: string;
   instructions: string;
-  sources: Array<{
-    serverId: string;
-    serverName: string;
-    tools: string[];
-  }>;
+  sources: Array<{ serverId: string; serverName: string; tools: string[] }>;
 };
 
 export type GatewayMcpVirtualServerFormSubmitValues = {
@@ -87,9 +83,7 @@ export type GatewayMcpVirtualServerFormProps = {
   selectableServers: readonly GatewayMcpSelectableSourceRow[];
   isLoadingSelectableServers: boolean;
   oauthReturnPath: string;
-  /** Session-storage key for preserving unsaved form edits across an OAuth redirect. */
   draftStorageKey?: string;
-  /** Only restore a stored draft when returning from an OAuth redirect so stale drafts never overwrite later visits. */
   restoreDraftFromOAuth?: boolean;
   readOnly?: boolean;
   isSubmitting: boolean;
@@ -121,20 +115,16 @@ export function GatewayMcpVirtualServerForm({
   const formId = useId();
   const nameInputId = useId();
   const oauth = useGatewayMcpOAuthStart(organizationId);
-  const schema = useMemo(() => createVirtualServerFormSchema(mode), [mode]);
+  const schema = useMemo(() => createFormSchema(mode), [mode]);
 
   const [restoredDraft, setRestoredDraft] =
     useState<GatewayMcpVirtualServerFormDraft | null>(() =>
-      restoreDraftFromOAuth ? readStoredDraft(draftStorageKey) : null,
+      restoreDraftFromOAuth ? readDraft(draftStorageKey) : null,
     );
-  const [toolCountOverrides, setToolCountOverrides] = useState<
-    Record<string, number>
-  >({});
+  const [toolCounts, setToolCounts] = useState<Record<string, number>>({});
 
-  // Consume any stored browser sessionStorage draft once mounted so later
-  // visits to create/edit never load a stale OAuth snapshot.
   useEffect(() => {
-    clearStoredDraft(draftStorageKey);
+    clearDraft(draftStorageKey);
   }, [draftStorageKey]);
 
   const form = useForm<GatewayMcpVirtualServerFormDraft>({
@@ -147,40 +137,23 @@ export function GatewayMcpVirtualServerForm({
 
   const watchedName = form.watch("name");
   const watchedSources = form.watch("sources");
-
-  const selectableById = useMemo(
-    () => new Map(selectableServers.map((server) => [server.id, server])),
-    [selectableServers],
-  );
-
-  const addedServerIds = useMemo(
-    () => new Set(watchedSources.map((source) => source.serverId)),
-    [watchedSources],
-  );
-
-  const availableServers = useMemo(
-    () => selectableServers.filter((server) => !addedServerIds.has(server.id)),
-    [selectableServers, addedServerIds],
-  );
-
-  const selectedToolsByServerId = useMemo(
-    () =>
-      new Map(watchedSources.map((source) => [source.serverId, source.tools])),
-    [watchedSources],
+  const selectableById = new Map(selectableServers.map((s) => [s.id, s]));
+  const addedIds = new Set(watchedSources.map((s) => s.serverId));
+  const availableServers = selectableServers.filter((s) => !addedIds.has(s.id));
+  const selectedToolsByServerId = new Map(
+    watchedSources.map((s) => [s.serverId, s.tools]),
   );
 
   const isDirty = form.formState.isDirty || restoredDraft !== null;
-  const trimmedName = watchedName.trim();
   const endpointUrl = buildGatewayMcpEndpointUrl(
     gatewayBaseUrl,
-    trimmedName || "<name>",
+    watchedName.trim() || "<name>",
   );
 
-  const parsedValidation = schema.safeParse(form.getValues());
-  const firstValidationError = parsedValidation.success
+  const validation = schema.safeParse(form.getValues());
+  const firstValidationError = validation.success
     ? null
-    : (parsedValidation.error.issues[0]?.message ??
-      "Complete required fields.");
+    : (validation.error.issues[0]?.message ?? "Complete required fields.");
   const submitDisabledReason =
     mode === "edit" && !isDirty ? "No unsaved changes." : firstValidationError;
 
@@ -188,81 +161,55 @@ export function GatewayMcpVirtualServerForm({
     !readOnly &&
     watchedSources.length < GATEWAY_MCP_VIRTUAL_MAX_SOURCES &&
     (isLoadingSelectableServers || availableServers.length > 0);
-
-  const addServerDisabledReason = getAddServerDisabledReason({
+  const addServerDisabledReason = getAddServerDisabledReason(
     isLoadingSelectableServers,
-    selectableCount: selectableServers.length,
-    availableCount: availableServers.length,
-    sourceCount: watchedSources.length,
-  });
+    selectableServers.length,
+    availableServers.length,
+    watchedSources.length,
+  );
 
-  const oauthError =
-    Object.values(oauth.errorByServerId).find(
-      (message): message is string => message !== null,
-    ) ?? null;
-  const combinedErrorMessage = errorMessage ?? oauthError;
+  const combinedErrorMessage =
+    errorMessage ??
+    Object.values(oauth.errorByServerId).find((m): m is string => m !== null) ??
+    null;
 
-  const handleSaveDraftForOAuth = () => {
-    writeStoredDraft(draftStorageKey, form.getValues());
-  };
+  const updateSources = (
+    updater: (
+      current: GatewayMcpVirtualServerFormDraft["sources"],
+    ) => GatewayMcpVirtualServerFormDraft["sources"],
+  ) =>
+    form.setValue("sources", updater(form.getValues("sources")), {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
 
-  const handleAddServer = (server: GatewayMcpSelectableSourceRow) => {
-    const current = form.getValues("sources");
-    if (current.some((entry) => entry.serverId === server.id)) return;
-    form.setValue(
-      "sources",
-      [...current, { serverId: server.id, serverName: server.name, tools: [] }],
-      { shouldDirty: true, shouldValidate: true },
-    );
-  };
+  const saveDraftForOAuth = () => writeDraft(draftStorageKey, form.getValues());
 
-  const handleRemoveServer = (serverId: string) => {
-    const current = form.getValues("sources");
-    form.setValue(
-      "sources",
-      current.filter((entry) => entry.serverId !== serverId),
-      { shouldDirty: true, shouldValidate: true },
-    );
-  };
-
-  const handleSetToolsForServer = (serverId: string, tools: string[]) => {
-    const current = form.getValues("sources");
-    form.setValue(
-      "sources",
-      current.map((entry) =>
-        entry.serverId === serverId ? { ...entry, tools } : entry,
-      ),
-      { shouldDirty: true, shouldValidate: true },
-    );
-  };
-
-  const handleToolsCountLoaded = (serverId: string, count: number) => {
-    setToolCountOverrides((current) =>
-      current[serverId] === count ? current : { ...current, [serverId]: count },
-    );
-  };
-
-  const handleDiscard = () => {
-    clearStoredDraft(draftStorageKey);
+  const handleSubmit = form.handleSubmit((values) => {
+    clearDraft(draftStorageKey);
     setRestoredDraft(null);
-    form.reset(initialValues);
-  };
-
-  const handleValidSubmit = (values: GatewayMcpVirtualServerFormDraft) => {
-    clearStoredDraft(draftStorageKey);
-    setRestoredDraft(null);
-    const trimmedInstructions = values.instructions.trim();
+    const instructions = values.instructions.trim();
     onSubmit({
       name: values.name.trim(),
-      instructions: trimmedInstructions.length > 0 ? trimmedInstructions : null,
-      sources: values.sources.map((source) => ({
-        serverId: source.serverId,
-        tools: source.tools,
+      instructions: instructions.length > 0 ? instructions : null,
+      sources: values.sources.map(({ serverId, tools }) => ({
+        serverId,
+        tools,
       })),
     });
-  };
+  });
 
-  const handleSubmit = form.handleSubmit(handleValidSubmit);
+  const submitLabel =
+    mode === "create" ? "Create virtual server" : "Save changes";
+  const submitButton = (
+    <Button
+      type="submit"
+      form={formId}
+      text={submitLabel}
+      loading={isSubmitting}
+      disabled={Boolean(submitDisabledReason)}
+    />
+  );
 
   return (
     <DialogController<ToolPickerDialogState>
@@ -275,10 +222,29 @@ export function GatewayMcpVirtualServerForm({
           isLoadingServers={isLoadingSelectableServers}
           selectedToolsByServerId={selectedToolsByServerId}
           oauthReturnPath={oauthReturnPath}
-          onBeforeOAuthRedirect={handleSaveDraftForOAuth}
-          onAddServer={handleAddServer}
-          onSetToolsForServer={handleSetToolsForServer}
-          onToolsCountLoaded={handleToolsCountLoaded}
+          onBeforeOAuthRedirect={saveDraftForOAuth}
+          onAddServer={(server) =>
+            updateSources((current) =>
+              current.some((s) => s.serverId === server.id)
+                ? current
+                : [
+                    ...current,
+                    { serverId: server.id, serverName: server.name, tools: [] },
+                  ],
+            )
+          }
+          onSetToolsForServer={(serverId, tools) =>
+            updateSources((current) =>
+              current.map((s) =>
+                s.serverId === serverId ? { ...s, tools } : s,
+              ),
+            )
+          }
+          onToolsCountLoaded={(serverId, count) =>
+            setToolCounts((prev) =>
+              prev[serverId] === count ? prev : { ...prev, [serverId]: count },
+            )
+          }
           onClose={closeDialog}
         />
       )}
@@ -324,43 +290,23 @@ export function GatewayMcpVirtualServerForm({
                         const authState = liveServer
                           ? getVirtualServerSourceAuthState(liveServer)
                           : "ready";
-                        const totalToolCount =
-                          toolCountOverrides[source.serverId] ??
-                          liveServer?.cachedToolCount ??
-                          null;
-
-                        const handleChooseTools = () => {
+                        const openChooseTools = () =>
                           openDialog({
                             step: "choose-tools",
                             serverId: source.serverId,
                             canGoBack: false,
                           });
-                        };
-
-                        const handleAuthenticate = () => {
-                          if (authState === "needs_user_oauth") {
-                            oauth
-                              .startOAuth({
-                                serverId: source.serverId,
-                                returnPath: oauthReturnPath,
-                                onBeforeRedirect: handleSaveDraftForOAuth,
-                              })
-                              .catch(() => {});
-                            return;
-                          }
-                          openDialog({
-                            step: "choose-tools",
-                            serverId: source.serverId,
-                            canGoBack: false,
-                          });
-                        };
 
                         return (
                           <GatewayMcpVirtualServerSourceCard
                             key={source.serverId}
                             serverName={liveServer?.name ?? source.serverName}
                             selectedTools={source.tools}
-                            totalToolCount={totalToolCount}
+                            totalToolCount={
+                              toolCounts[source.serverId] ??
+                              liveServer?.cachedToolCount ??
+                              null
+                            }
                             authState={authState}
                             settingsHref={buildGatewayMcpServerPath(
                               organizationId,
@@ -371,9 +317,27 @@ export function GatewayMcpVirtualServerForm({
                             isAuthorizing={
                               oauth.authorizingServerId === source.serverId
                             }
-                            onChooseTools={handleChooseTools}
-                            onAuthenticate={handleAuthenticate}
-                            onRemove={() => handleRemoveServer(source.serverId)}
+                            onChooseTools={openChooseTools}
+                            onAuthenticate={() => {
+                              if (authState === "needs_user_oauth") {
+                                oauth
+                                  .startOAuth({
+                                    serverId: source.serverId,
+                                    returnPath: oauthReturnPath,
+                                    onBeforeRedirect: saveDraftForOAuth,
+                                  })
+                                  .catch(() => {});
+                              } else {
+                                openChooseTools();
+                              }
+                            }}
+                            onRemove={() =>
+                              updateSources((current) =>
+                                current.filter(
+                                  (s) => s.serverId !== source.serverId,
+                                ),
+                              )
+                            }
                           />
                         );
                       })}
@@ -439,9 +403,7 @@ export function GatewayMcpVirtualServerForm({
                                 fieldState.isTouched && fieldState.error,
                               )}
                               noCapture
-                              onChange={(event) =>
-                                field.onChange(event.target.value)
-                              }
+                              onChange={(e) => field.onChange(e.target.value)}
                               onBlur={field.onBlur}
                             />
                           </div>
@@ -473,9 +435,7 @@ export function GatewayMcpVirtualServerForm({
                             value={field.value}
                             placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
                             disabled={readOnly}
-                            onChange={(event) =>
-                              field.onChange(event.target.value)
-                            }
+                            onChange={(e) => field.onChange(e.target.value)}
                           />
                           {fieldState.error?.message ? (
                             <FormError message={fieldState.error.message} />
@@ -523,33 +483,20 @@ export function GatewayMcpVirtualServerForm({
                   variant="outline"
                   text="Discard"
                   disabled={!isDirty || isSubmitting}
-                  onClick={handleDiscard}
+                  onClick={() => {
+                    clearDraft(draftStorageKey);
+                    setRestoredDraft(null);
+                    form.reset(initialValues);
+                  }}
                 />
               ) : null}
 
               {submitDisabledReason && !isSubmitting ? (
                 <DisabledActionTooltip label={submitDisabledReason}>
-                  <Button
-                    type="submit"
-                    form={formId}
-                    text={
-                      mode === "create"
-                        ? "Create virtual server"
-                        : "Save changes"
-                    }
-                    disabled
-                  />
+                  {submitButton}
                 </DisabledActionTooltip>
               ) : (
-                <Button
-                  type="submit"
-                  form={formId}
-                  text={
-                    mode === "create" ? "Create virtual server" : "Save changes"
-                  }
-                  loading={isSubmitting}
-                  disabled={Boolean(submitDisabledReason)}
-                />
+                submitButton
               )}
             </div>
           ) : null}
@@ -559,66 +506,56 @@ export function GatewayMcpVirtualServerForm({
   );
 }
 
-function readStoredDraft(
-  storageKey?: string,
-): GatewayMcpVirtualServerFormDraft | null {
-  if (!storageKey || typeof window === "undefined") return null;
+function readDraft(key?: string): GatewayMcpVirtualServerFormDraft | null {
+  if (!key || typeof window === "undefined") return null;
   try {
-    const raw = window.sessionStorage.getItem(storageKey);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as GatewayMcpVirtualServerFormDraft;
-    if (
-      typeof parsed?.name === "string" &&
+    const parsed = JSON.parse(
+      window.sessionStorage.getItem(key) ?? "null",
+    ) as GatewayMcpVirtualServerFormDraft | null;
+    return typeof parsed?.name === "string" &&
       typeof parsed?.instructions === "string" &&
       Array.isArray(parsed?.sources)
-    ) {
-      return parsed;
-    }
-    return null;
+      ? parsed
+      : null;
   } catch {
     return null;
   }
 }
 
-function writeStoredDraft(
-  storageKey: string | undefined,
+function writeDraft(
+  key: string | undefined,
   draft: GatewayMcpVirtualServerFormDraft,
-): void {
-  if (!storageKey || typeof window === "undefined") return;
+) {
+  if (!key || typeof window === "undefined") return;
   try {
-    window.sessionStorage.setItem(storageKey, JSON.stringify(draft));
+    window.sessionStorage.setItem(key, JSON.stringify(draft));
   } catch {
-    // Session storage is best-effort for surviving OAuth redirects.
+    // Best-effort draft preservation across OAuth redirect.
   }
 }
 
-function clearStoredDraft(storageKey?: string): void {
-  if (!storageKey || typeof window === "undefined") return;
+function clearDraft(key?: string) {
+  if (!key || typeof window === "undefined") return;
   try {
-    window.sessionStorage.removeItem(storageKey);
+    window.sessionStorage.removeItem(key);
   } catch {
     // Ignore storage cleanup errors.
   }
 }
 
-function getAddServerDisabledReason({
-  isLoadingSelectableServers,
-  selectableCount,
-  availableCount,
-  sourceCount,
-}: {
-  isLoadingSelectableServers: boolean;
-  selectableCount: number;
-  availableCount: number;
-  sourceCount: number;
-}): string {
+function getAddServerDisabledReason(
+  isLoading: boolean,
+  selectableCount: number,
+  availableCount: number,
+  sourceCount: number,
+): string {
   if (sourceCount >= GATEWAY_MCP_VIRTUAL_MAX_SOURCES) {
     return `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`;
   }
-  if (!isLoadingSelectableServers && selectableCount === 0) {
+  if (!isLoading && selectableCount === 0) {
     return "Add a remote MCP server first before creating a virtual server.";
   }
-  if (!isLoadingSelectableServers && availableCount === 0) {
+  if (!isLoading && availableCount === 0) {
     return "All configured MCP servers have already been added.";
   }
   return "Loading servers…";
