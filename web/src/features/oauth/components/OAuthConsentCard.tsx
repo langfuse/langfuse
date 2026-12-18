@@ -12,6 +12,8 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Form } from "@/src/components/design-system/Form/Form";
+import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
 import { LangfuseIcon } from "@/src/components/design-system/LangfuseIcon/LangfuseIcon";
 import { PermissionLevelPicker } from "@/src/features/oauth/components/PermissionLevelPicker";
 import {
@@ -22,7 +24,20 @@ import {
 } from "@/src/features/oauth/scopes";
 import { cn } from "@/src/utils/tailwind";
 
-export type PermissionPreset = "none" | "read" | "write";
+type PermissionPreset = "none" | "read" | "write";
+
+type AccessLevel = Exclude<PermissionPreset, "none">;
+
+const ACCESS_OPTIONS: { value: AccessLevel; label: string }[] = [
+  { value: "read", label: "Read only" },
+  { value: "write", label: "Read and write" },
+];
+
+const ACCESS_DESCRIPTIONS: Record<AccessLevel | "custom", string> = {
+  read: "It can look at your data but not change it.",
+  write: "It can also create, change and delete data.",
+  custom: "Custom access, as set per resource below.",
+};
 
 type OAuthConsentCardProps = {
   clientName: string;
@@ -285,6 +300,10 @@ export function OAuthConsentCard({
 }: OAuthConsentCardProps) {
   const busy = pending !== null;
   const count = tally(groups, levels);
+  const preset = matchingPreset(groups, levels);
+  const access = preset === "none" ? null : preset;
+  // Nothing to pick when the client asked for no writes, or for nothing but writes.
+  const canPickAccess = presetOptions(groups).length === 3;
   const sections = [...new Set(groups.map((g) => g.section))];
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const allOpen = open.size === sections.length;
@@ -347,7 +366,28 @@ export function OAuthConsentCard({
       </div>
 
       <div className="bg-card flex max-h-[calc(100vh-17rem)] flex-col overflow-hidden rounded-lg border shadow-sm">
-        <div className="shrink-0 px-4 pt-4 pb-4">{children}</div>
+        <div className="flex shrink-0 flex-col gap-4 p-4">
+          {children}
+          {canPickAccess ? (
+            <Form.Field
+              label="Access"
+              description={ACCESS_DESCRIPTIONS[access ?? "custom"]}
+            >
+              {(field) => (
+                <RadioCardGroup
+                  id={field.id}
+                  aria-label="Access"
+                  aria-describedby={field.inputDescribedById}
+                  options={ACCESS_OPTIONS}
+                  value={access}
+                  onValueChange={(next) =>
+                    onLevelsChange(applyPreset(groups, levels, next))
+                  }
+                />
+              )}
+            </Form.Field>
+          ) : null}
+        </div>
 
         <div className="flex shrink-0 items-center gap-3 border-t px-4 pt-3 pb-2">
           <div className="flex min-w-0 flex-col">
@@ -364,15 +404,6 @@ export function OAuthConsentCard({
           >
             {allOpen ? "Collapse all" : "Expand all"}
           </button>
-          <PermissionLevelPicker
-            label="Set all permissions"
-            options={presetOptions(groups)}
-            value={matchingPreset(groups, levels)}
-            onValueChange={(preset) =>
-              onLevelsChange(applyPreset(groups, levels, preset))
-            }
-            disabled={busy}
-          />
         </div>
 
         <p className="bg-light-blue text-dark-blue mx-4 mb-2 flex shrink-0 items-start gap-2 rounded-md px-3 py-2 text-xs">
