@@ -112,7 +112,6 @@
         "!src/**/*.mdx!",
         // These Storybook components are expected to be used in production soon.
         // Re-evaluate these exclusions on 01-01-2027.
-        "!src/components/illustrations/**!",
           "!src/components/design-system/AvatarGroup/AvatarGroup.tsx!",
           "!src/components/design-system/AvatarGroup/AvatarGroup.pure.tsx!",
           "!src/components/design-system/InlineErrorState/InlineErrorState.tsx!",

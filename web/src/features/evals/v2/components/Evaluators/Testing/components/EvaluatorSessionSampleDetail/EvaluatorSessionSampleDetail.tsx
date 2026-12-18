@@ -82,12 +82,6 @@ export function EvaluatorSessionSampleDetail({
     return (
       <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
         <EmptyState size="sm">
-          <EmptyState.Illustration
-            drawing="sessions"
-            motion="subtle"
-            backdrop="grid"
-            accent="none"
-          />
           <EmptyState.Title level="h4">
             Session messages are coming soon
           </EmptyState.Title>
