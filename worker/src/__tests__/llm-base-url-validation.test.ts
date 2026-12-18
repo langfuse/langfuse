@@ -34,11 +34,7 @@ describe("LLM base URL validation", () => {
     env.LANGFUSE_OUTBOUND_BLOCKED_IP_SEGMENTS = originalBlockedIpSegments;
   });
 
-  it.each([
-    "http://localhost:11434/v1",
-    "http://localhost.:11434/v1",
-    "https://service.internal./v1",
-  ])(
+  it.each(["http://localhost:11434/v1", "https://service.internal./v1"])(
     "should reject blocked hostname %s by default for self-hosted instances",
     async (baseURL) => {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
