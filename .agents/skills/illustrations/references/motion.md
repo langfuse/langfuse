@@ -9,17 +9,6 @@ Motion explains what the object does; it is never decoration. The **choreography
 
 Each step starts as the one before lands: no dead time, nothing waiting on nothing.
 
-## Empty-state entrance (`drawings/Drawing.module.css`)
-
-| Beat       | Starts          | Animation                                                                                      |
-| ---------- | --------------- | ---------------------------------------------------------------------------------------------- |
-| Hero lands | 0 ms            | `illustration-land`: a 720 ms spring, its shadow resolving under it (`illustration-shadow-in`) |
-| Emerge     | 180 ms + ripple | 380 ms ease-out, from 6 units back toward the hero                                             |
-| Draw       | 240 ms + ripple | 460 ms, the stroke drawing along `pathLength=1`                                                |
-| Ghost      | 440 ms + ripple | 480 ms ease-out, from `scale(0.97)` with the dashes sliding into place                         |
-
-Ripple is 1.2 ms per plan unit from the hero, capped at 240 ms; parts of one object stagger 40 ms. A shape inside a card enters with that card. `drawings/layout.ts` computes every cue from the shapes, so a new drawing gets its choreography from its geometry; you never time a drawing by hand.
-
 ## Scene runs (`engine/Scene.module.css`, `engine/motion.ts`, `engine/keyframes.ts`)
 
 - The first build starts from a hidden frame: the stage fades in (200 ms), the blocks land 80 ms later (`BUILD_LEAD`), and every other time in the run shifts by the same lead.
@@ -34,18 +23,15 @@ Ease-out `cubic-bezier(0.23, 1, 0.32, 1)` (`--illustration-ease-out`) for entran
 
 ## Presets
 
-| Component                 | `motion` | Does                                                                    |
-| ------------------------- | -------- | ----------------------------------------------------------------------- |
-| `EmptyState.Illustration` | `subtle` | Builds once in view; the dashes march and dots pulse only while hovered |
-|                           | `hover`  | Still until hovered; each hover rebuilds it                             |
-|                           | `off`    | Never moves                                                             |
-| `LangfuseIllustration`    | `once`   | Builds once in view                                                     |
-|                           | `hover`  | Still until hovered; each hover replays it                              |
-|                           | `off`    | Never moves                                                             |
+| `motion` | Does                                       |
+| -------- | ------------------------------------------ |
+| `once`   | Builds once in view                        |
+| `hover`  | Still until hovered; each hover replays it |
+| `off`    | Never moves                                |
 
-There is no auto-looping preset: anything that starts by itself ends within a run, and loops run only while the host is active: a mouse or pen over it, or keyboard focus in it. A tap doesn't count, so nothing is left running on touch. `EmptyState` sets `data-illustration-host` on its root, and `IllustrationHost` sets it on any other card or link; `usePlayback` tracks that host and the art reads it as `data-host-active`. A `motion="hover"` illustration replays on a pointer entering; keyboard focus only lifts it, since tabbing through a row of cards would rebuild every one.
+There is no auto-looping preset: anything that starts by itself ends within a run, and loops run only while the host is active: a mouse or pen over it, or keyboard focus in it. A tap doesn't count, so nothing is left running on touch. `IllustrationHost` sets `data-illustration-host` on a card or link; `usePlayback` tracks that host and the art reads it as `data-host-active`. A `motion="hover"` illustration replays on a pointer entering; keyboard focus only lifts it, since tabbing through a row of cards would rebuild every one.
 
-Pick `subtle` (drawings) or `once` (scenes) for pages people return to; `hover` replays on every visit of the pointer, so it suits a card someone hovers once, like an onboarding step.
+Pick `once` for pages people return to; `hover` replays on every visit of the pointer, so it suits a card someone hovers once, like an onboarding step.
 
 ## Reduced motion
 
