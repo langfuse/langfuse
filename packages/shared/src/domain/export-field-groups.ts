@@ -69,7 +69,14 @@ export const AUDIT_LOG_EXPORT_FIELD_GROUPS = [
   "audit_access",
 ] as const;
 
-type AuditLogExportFieldGroup = (typeof AUDIT_LOG_EXPORT_FIELD_GROUPS)[number];
+export type AuditLogExportFieldGroup =
+  (typeof AUDIT_LOG_EXPORT_FIELD_GROUPS)[number];
+
+/** The audit log groups among stored field groups, in canonical order. */
+export const toAuditLogExportFieldGroups = (
+  stored: readonly string[],
+): AuditLogExportFieldGroup[] =>
+  AUDIT_LOG_EXPORT_FIELD_GROUPS.filter((group) => stored.includes(group));
 
 /**
  * Columns of every audit log export row, in output order, named as in

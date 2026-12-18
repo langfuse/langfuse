@@ -1,0 +1,268 @@
+import { ArrowLeft } from "@langfuse/icons";
+import Header from "@/src/components/layouts/header";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
+import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
+import { BlobStorageStatusSection } from "@/src/features/blobstorage-integration/components/BlobStorageStatusSection";
+import { RoleAuthPausedDialog } from "@/src/features/blobstorage-integration/components/RoleAuthPausedDialog";
+import { BlobStorageExportActions } from "@/src/features/blobstorage-integration/components/BlobStorageExportActions";
+import { getBlobStorageStatus } from "@/src/features/blobstorage-integration/useBlobStorageIntegration";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useExternalIdReveal } from "@/src/ee/features/storage-role-auth/useExternalIdReveal";
+import { api, type RouterOutputs } from "@/src/utils/api";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { buildAuditLogExportFormValues } from "@/src/ee/features/audit-log-export/formValues";
+import { AuditLogExportForm } from "@/src/ee/features/audit-log-export/components/AuditLogExportForm";
+
+type AuditLogExportState = RouterOutputs["auditLogExport"]["get"];
+
+export function AuditLogExportSettingsPage({
+  orgId,
+  showAuditLogsLink,
+}: {
+  orgId: string;
+  // False when the audit logs page itself is not shown.
+  showAuditLogsLink: boolean;
+}) {
+  const hasAccess = useHasOrganizationAccess({
+    organizationId: orgId,
+    scope: "orgAuditLogExport:CRUD",
+  });
+  const hasAuditLogs = useHasEntitlement("audit-logs");
+  const hasScheduledExports = useHasEntitlement("scheduled-blob-exports");
+  const isEntitled = hasAuditLogs && hasScheduledExports;
+  const query = api.auditLogExport.get.useQuery(
+    { orgId },
+    {
+      // Not gated on the entitlements: after a downgrade the page still shows
+      // why the export stopped and lets the user delete it.
+      enabled: hasAccess,
+      refetchOnWindowFocus: false,
+      // Poll while an export is in flight so the status moves on by itself.
+      refetchInterval: (q) => {
+        const status = getBlobStorageStatus(q.state.data?.config ?? null);
+        return status === "running" || status === "queued" ? 5_000 : false;
+      },
+    },
+  );
+  const config = query.data?.config ?? null;
+
+  const body = (() => {
+    if (!hasAccess) {
+      return (
+        <Banner title="Access denied">
+          Contact your organization owner or admin to set up the audit log
+          export.
+        </Banner>
+      );
+    }
+    if (!isEntitled) {
+      return (
+        <div className="flex flex-col items-start gap-4">
+          <PlanLockedPage lock={hasAuditLogs ? "blob-exports" : "audit-logs"}>
+            <p className="text-muted-foreground text-sm">
+              Exporting audit logs to your own storage is an Enterprise feature.
+            </p>
+          </PlanLockedPage>
+          {config && (
+            <>
+              <BlobStorageStatusSection config={config} />
+              <DeleteExportButton orgId={orgId} />
+            </>
+          )}
+        </div>
+      );
+    }
+    if (!query.data) return <IntegrationSettingsSkeleton />;
+    return (
+      <>
+        {config && <BlobStorageStatusSection config={config} />}
+        <AuditLogExportContainer orgId={orgId} state={query.data} />
+      </>
+    );
+  })();
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        {showAuditLogsLink && (
+          <Button
+            text="Back to audit logs"
+            icon={ArrowLeft}
+            variant="ghost"
+            size="sm"
+            href={`/organization/${orgId}/settings/audit-logs`}
+          />
+        )}
+        <Header
+          title="Scheduled audit log export"
+          status={hasAccess ? getBlobStorageStatus(config) : undefined}
+          help={{
+            description:
+              "Learn more about exporting audit logs to blob storage",
+            href: "https://langfuse.com/docs/administration/audit-logs",
+          }}
+        />
+        <p className="text-muted-foreground text-sm">
+          Export the audit logs of this organization and all of its projects to
+          Amazon S3, S3-compatible storage, Azure Blob Storage, or Google Cloud
+          Storage on a schedule, for example to feed a SIEM. The export includes
+          both change and access events. Each export contains the events
+          recorded since the previous one. Use &quot;Validate&quot; to upload a
+          small test file, and &quot;Run now&quot; to start an export
+          immediately.
+        </p>
+      </div>
+      {body}
+    </div>
+  );
+}
+
+function useDeleteAuditLogExport(orgId: string) {
+  const utils = api.useUtils();
+  return api.auditLogExport.delete.useMutation({
+    onSuccess: () => {
+      utils.auditLogExport.getExternalId.reset({ orgId });
+      utils.auditLogExport.invalidate();
+    },
+  });
+}
+
+// The only action left once the plan no longer includes the export: removing
+// it and its stored credentials.
+function DeleteExportButton({ orgId }: { orgId: string }) {
+  const mutDelete = useDeleteAuditLogExport(orgId);
+  return (
+    <Button
+      text="Delete export"
+      variant="destructive"
+      loading={mutDelete.isPending}
+      onClick={() => {
+        if (
+          confirm(
+            "Are you sure you want to delete the audit log export for this organization?",
+          )
+        )
+          mutDelete.mutate({ orgId });
+      }}
+    />
+  );
+}
+
+// Owns the mutations and the actions on the persisted export.
+function AuditLogExportContainer({
+  orgId,
+  state,
+}: {
+  orgId: string;
+  state: AuditLogExportState;
+}) {
+  const { config, crossAccountRoleArn, roleAuthRequiresUpgrade } = state;
+  const capture = usePostHogClientCapture();
+  const utils = api.useUtils();
+
+  const reveal = useExternalIdReveal(Boolean(config?.hasExternalId));
+  const externalIdQuery = api.auditLogExport.getExternalId.useQuery(
+    { orgId },
+    { enabled: reveal.enabled },
+  );
+  const externalId = reveal.toRevealable(externalIdQuery);
+
+  const mut = api.auditLogExport.update.useMutation({
+    // Saving can replace or remove the external ID, so its cached value is
+    // cleared before the refetch.
+    onSuccess: async () => {
+      await utils.auditLogExport.getExternalId.reset({ orgId });
+      await utils.auditLogExport.invalidate();
+    },
+    onError: (error) => {
+      showErrorToast(
+        "Failed to save audit log export",
+        error.message,
+        classifyTrpcToastError(error, "audit_log_export.save"),
+      );
+    },
+  });
+  const mutDelete = useDeleteAuditLogExport(orgId);
+  const mutRunNow = api.auditLogExport.runNow.useMutation({
+    onSuccess: () => {
+      utils.auditLogExport.invalidate();
+    },
+  });
+  const mutValidate = api.auditLogExport.validate.useMutation({
+    onSuccess: (data) => {
+      showSuccessToast({
+        operation: "audit_log_export.validate",
+        title: data.message,
+        description: `Test file: ${data.testFileName}`,
+      });
+    },
+    onError: (error) => {
+      showErrorToast(
+        "Validation failed",
+        error.message,
+        classifyTrpcToastError(error, "audit_log_export.validate"),
+      );
+    },
+  });
+
+  return (
+    <DialogController renderDialog={() => <RoleAuthPausedDialog />}>
+      {({ openDialog }) => (
+        <AuditLogExportForm
+          key={`${orgId}:${config ? "configured" : "new"}`}
+          initialValues={buildAuditLogExportFormValues(config ?? undefined)}
+          crossAccountRoleArn={crossAccountRoleArn}
+          roleAuthRequiresUpgrade={roleAuthRequiresUpgrade}
+          externalId={externalId}
+          isSaving={mut.isPending}
+          onSubmit={(values, onSaved) => {
+            capture("integrations:audit_log_export_form_submitted");
+            mut.mutate(
+              { orgId, ...values },
+              {
+                onSuccess: (saved) => {
+                  onSaved(saved);
+                  // A save that mints a new external ID comes back disabled.
+                  if (values.enabled && !saved.enabled) openDialog();
+                },
+              },
+            );
+          }}
+        >
+          {({ isDirty }) => (
+            <BlobStorageExportActions
+              isDirty={isDirty}
+              isConfigured={Boolean(config)}
+              isEnabled={Boolean(config?.enabled)}
+              validate={{
+                isPending: mutValidate.isPending,
+                onClick: () => mutValidate.mutate({ orgId }),
+              }}
+              runNow={{
+                isPending: mutRunNow.isPending,
+                onClick: () => mutRunNow.mutate({ orgId }),
+                title:
+                  "Trigger an immediate export of all audit logs since the last export",
+                confirmMessage:
+                  "Are you sure you want to run the audit log export now? This will export all audit logs since the last export.",
+              }}
+              reset={{
+                isPending: mutDelete.isPending,
+                onClick: () => mutDelete.mutate({ orgId }),
+                confirmMessage:
+                  "Are you sure you want to reset the audit log export for this organization?",
+              }}
+            />
+          )}
+        </AuditLogExportForm>
+      )}
+    </DialogController>
+  );
+}

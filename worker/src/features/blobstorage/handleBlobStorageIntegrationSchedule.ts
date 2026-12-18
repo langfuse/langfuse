@@ -1,4 +1,5 @@
 import {
+  AUDIT_LOG_EXPORT_ENTITLEMENTS,
   CloudConfigSchema,
   hasEntitlementBasedOnPlan,
   mapStripeProductIdToPlan,
@@ -76,7 +77,7 @@ const isEntitledToExport = (
   );
   const required: readonly Entitlement[] = isProjectOwner(target)
     ? ["scheduled-blob-exports"]
-    : ["audit-logs", "scheduled-blob-exports"];
+    : AUDIT_LOG_EXPORT_ENTITLEMENTS;
   return required.every((entitlement) =>
     hasEntitlementBasedOnPlan({ plan, entitlement }),
   );

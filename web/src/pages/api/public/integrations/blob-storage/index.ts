@@ -9,63 +9,36 @@ import {
   type BlobStorageIntegrationResponseType,
 } from "@/src/features/public-api/types/blob-storage-integrations";
 import {
-  BlobStorageIntegrationType,
   LangfuseNotFoundError,
-  type Plan,
-  StorageIntegrationAuthType,
   TRACE_EXPORT_FIELD_GROUPS,
   type ExportFieldGroup,
 } from "@langfuse/shared";
-import { decrypt } from "@langfuse/shared/encryption";
-import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
-import { canPlanUseStorageRoleAuth } from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
+import {
+  canPlanUseStorageRoleAuth,
+  getStorageRoleAuthAvailability,
+} from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
+import {
+  toBlobStorageExportResponseBase,
+  toPublicApiStorageData,
+} from "@/src/features/public-api/server/blobStorageExport";
 import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integration/authorizeBlobStorageRequest";
 
-// Never includes secretAccessKey. The external ID is not a secret: the customer
-// needs it for the role's trust policy.
 function toBlobStorageIntegrationResponse(
   integration: BlobStorageIntegration,
   projectId: string,
   crossAccountRoleArn: string | null,
 ): BlobStorageIntegrationResponseType {
   return {
+    ...toBlobStorageExportResponseBase(integration, crossAccountRoleArn),
     // The public API identifies a project integration by its project id.
     id: projectId,
     projectId,
-    type: integration.type,
-    bucketName: integration.bucketName,
-    endpoint: integration.endpoint,
-    region: integration.region,
-    authType: integration.authType,
-    accessKeyId: integration.accessKeyId,
-    roleArn: integration.roleArn,
-    externalId: integration.externalId ? decrypt(integration.externalId) : null,
-    crossAccountRoleArn,
-    prefix: integration.prefix,
-    exportFrequency: integration.exportFrequency,
-    enabled: integration.enabled,
-    forcePathStyle: integration.forcePathStyle,
-    fileType: integration.fileType,
-    exportMode: integration.exportMode,
-    exportStartDate: integration.exportStartDate,
-    compressed: integration.compressed,
     exportSource: toPublicExportSource(integration.exportSource),
     exportFieldGroups: toPublicExportFieldGroups(integration.exportFieldGroups),
-    nextSyncAt: integration.nextSyncAt,
-    lastSyncAt: integration.lastSyncAt,
-    lastError: integration.lastError,
-    lastErrorAt: integration.lastErrorAt,
-    createdAt: integration.createdAt,
-    updatedAt: integration.updatedAt,
   };
-}
-
-// Null when this deployment or the plan does not offer IAM role auth.
-function getEntitledCrossAccountRoleArn(plan: Plan) {
-  return canPlanUseStorageRoleAuth(plan) ? getCrossAccountRoleArn() : null;
 }
 
 export default withMiddlewares({
@@ -94,7 +67,7 @@ async function handleGetBlobStorageIntegrations(
     },
   });
 
-  const crossAccountRoleArn = getEntitledCrossAccountRoleArn(scope.plan);
+  const { crossAccountRoleArn } = getStorageRoleAuthAvailability(scope.plan);
   // Rows matched by project id always have one; the check narrows the type.
   const responseData = integrations.flatMap((integration) =>
     integration.projectId
@@ -151,25 +124,6 @@ async function handleUpsertBlobStorageIntegration(
     },
   });
 
-  // An omitted authType means IAM role auth for S3 when the request sends a
-  // role ARN or the integration already uses one, unless it sends access keys. A
-  // GET-then-PUT round trip therefore keeps the stored auth type.
-  const sendsAccessKeys = !!(
-    validatedData.accessKeyId || validatedData.secretAccessKey
-  );
-  const authType =
-    validatedData.authType ??
-    (validatedData.type === BlobStorageIntegrationType.S3 &&
-    !sendsAccessKeys &&
-    (validatedData.roleArn ||
-      existingIntegration?.authType === StorageIntegrationAuthType.ROLE_ARN)
-      ? StorageIntegrationAuthType.ROLE_ARN
-      : StorageIntegrationAuthType.ACCESS_KEYS);
-  const roleArn =
-    authType === StorageIntegrationAuthType.ROLE_ARN
-      ? (validatedData.roleArn ?? existingIntegration?.roleArn ?? null)
-      : null;
-
   // Explicit sources must pass every check; an omitted source keeps the
   // persisted one, capability-checked only, and a create falls back to the
   // shared default. Same call the tRPC routers make, so a PUT and a settings
@@ -194,8 +148,11 @@ async function handleUpsertBlobStorageIntegration(
 
   const integration = await upsertBlobStorageIntegration({
     prisma,
-    projectId: validatedData.projectId,
-    createExportSource,
+    owner: {
+      scope: "PROJECT",
+      projectId: validatedData.projectId,
+      createExportSource,
+    },
     canUseRoleAuth: canPlanUseStorageRoleAuth(scope.plan),
     audit: {
       actor: {
@@ -206,22 +163,7 @@ async function handleUpsertBlobStorageIntegration(
       request: getAuditRequestContext(req.headers, req.socket.remoteAddress),
     },
     data: {
-      type: validatedData.type,
-      bucketName: validatedData.bucketName,
-      endpoint: validatedData.endpoint || null,
-      region: validatedData.region,
-      authType,
-      roleArn,
-      accessKeyId: validatedData.accessKeyId || null,
-      secretAccessKey: validatedData.secretAccessKey ?? null,
-      prefix: validatedData.prefix,
-      exportFrequency: validatedData.exportFrequency,
-      enabled: validatedData.enabled,
-      forcePathStyle: validatedData.forcePathStyle,
-      fileType: validatedData.fileType,
-      exportMode: validatedData.exportMode,
-      exportStartDate: validatedData.exportStartDate ?? null,
-      compressed: validatedData.compressed,
+      ...toPublicApiStorageData(validatedData, existingIntegration),
       exportSource: internalExportSource,
       exportFieldGroups: validatedData.exportFieldGroups
         ? [...validatedData.exportFieldGroups, ...storedTraceFieldGroups]
@@ -232,7 +174,7 @@ async function handleUpsertBlobStorageIntegration(
   const responseData = toBlobStorageIntegrationResponse(
     integration,
     validatedData.projectId,
-    getEntitledCrossAccountRoleArn(scope.plan),
+    getStorageRoleAuthAvailability(scope.plan).crossAccountRoleArn,
   );
 
   return res.status(200).json(responseData);

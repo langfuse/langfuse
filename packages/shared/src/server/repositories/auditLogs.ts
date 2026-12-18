@@ -12,8 +12,8 @@ import {
 import { env } from "../../env";
 import {
   AUDIT_LOG_EXPORT_CORE_FIELDS,
-  AUDIT_LOG_EXPORT_FIELD_GROUPS,
   AUDIT_LOG_EXPORT_GROUP_FIELDS,
+  toAuditLogExportFieldGroups,
 } from "../../domain/export-field-groups";
 import {
   AuditLogEventSchema,
@@ -630,9 +630,9 @@ export async function getAuditLogsForBlobStorageExport(
 > {
   const columns = [
     ...AUDIT_LOG_EXPORT_CORE_FIELDS,
-    ...AUDIT_LOG_EXPORT_FIELD_GROUPS.filter((group) =>
-      args.fieldGroups.includes(group),
-    ).flatMap((group) => AUDIT_LOG_EXPORT_GROUP_FIELDS[group]),
+    ...toAuditLogExportFieldGroups(args.fieldGroups).flatMap(
+      (group) => AUDIT_LOG_EXPORT_GROUP_FIELDS[group],
+    ),
   ];
   const filter = toAuditLogBlobExportFilter(args);
   const { format, settings } = AUDIT_LOG_BLOB_EXPORT_FORMATS[args.fileType];

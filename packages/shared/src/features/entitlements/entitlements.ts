@@ -24,6 +24,12 @@ const entitlements = [
 ] as const;
 export type Entitlement = (typeof entitlements)[number];
 
+/** What an organization's audit log export needs, checked by every gate. */
+export const AUDIT_LOG_EXPORT_ENTITLEMENTS = [
+  "audit-logs",
+  "scheduled-blob-exports",
+] as const satisfies readonly Entitlement[];
+
 const cloudAllPlansEntitlements: Entitlement[] = [
   "cloud-billing",
   "trace-deletion",
