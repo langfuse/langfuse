@@ -253,6 +253,11 @@ export function GatewayMcpVirtualSourcesTable({
             tableName={tableName}
             columns={COLUMNS}
             data={{ status: "success", data: [...visibleSources] }}
+            onRowClick={
+              canEdit && !isUpdating
+                ? (row) => onEditTools(row.serverId)
+                : undefined
+            }
             primaryAction={
               canEdit
                 ? (row) => ({
