@@ -28,11 +28,13 @@ import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integrat
 // needs it for the role's trust policy.
 function toBlobStorageIntegrationResponse(
   integration: BlobStorageIntegration,
+  projectId: string,
   crossAccountRoleArn: string | null,
 ): BlobStorageIntegrationResponseType {
   return {
-    id: integration.projectId, // Using projectId as ID since it's the primary key
-    projectId: integration.projectId,
+    // The public API identifies a project integration by its project id.
+    id: projectId,
+    projectId,
     type: integration.type,
     bucketName: integration.bucketName,
     endpoint: integration.endpoint,
@@ -93,8 +95,17 @@ async function handleGetBlobStorageIntegrations(
   });
 
   const crossAccountRoleArn = getEntitledCrossAccountRoleArn(scope.plan);
-  const responseData = integrations.map((integration) =>
-    toBlobStorageIntegrationResponse(integration, crossAccountRoleArn),
+  // Rows matched by project id always have one; the check narrows the type.
+  const responseData = integrations.flatMap((integration) =>
+    integration.projectId
+      ? [
+          toBlobStorageIntegrationResponse(
+            integration,
+            integration.projectId,
+            crossAccountRoleArn,
+          ),
+        ]
+      : [],
   );
 
   return res.status(200).json({
@@ -220,6 +231,7 @@ async function handleUpsertBlobStorageIntegration(
 
   const responseData = toBlobStorageIntegrationResponse(
     integration,
+    validatedData.projectId,
     getEntitledCrossAccountRoleArn(scope.plan),
   );
 

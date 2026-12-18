@@ -178,10 +178,11 @@ describe("Blob Storage Integrations API", () => {
 
   describe("GET /api/public/integrations/blob-storage", () => {
     let testIntegrationId: string;
+    let testIntegrationRowId: string;
 
     beforeAll(async () => {
       // Create a test blob storage integration
-      const integration = await prisma.blobStorageIntegration.create({
+      const row = await prisma.blobStorageIntegration.create({
         data: {
           projectId: testProject1Id,
           type: "S3",
@@ -197,7 +198,8 @@ describe("Blob Storage Integrations API", () => {
           exportMode: "FULL_HISTORY",
         },
       });
-      testIntegrationId = integration.projectId;
+      testIntegrationRowId = row.id;
+      testIntegrationId = testProject1Id;
     });
 
     afterAll(async () => {
@@ -225,6 +227,8 @@ describe("Blob Storage Integrations API", () => {
         (i) => i.id === testIntegrationId,
       );
       expect(integration).toBeDefined();
+      // The API returns the project id as the id, not the row's own id.
+      expect(testIntegrationRowId).not.toBe(testProject1Id);
       expect(integration?.projectId).toBe(testProject1Id);
       expect(integration?.type).toBe("S3");
       expect(integration?.bucketName).toBe("test-bucket");
@@ -1454,7 +1458,7 @@ describe("Blob Storage Integrations API", () => {
 
     beforeEach(async () => {
       // Create test integration
-      const integration = await prisma.blobStorageIntegration.create({
+      await prisma.blobStorageIntegration.create({
         data: {
           projectId: testProject1Id,
           type: "S3",
@@ -1470,7 +1474,7 @@ describe("Blob Storage Integrations API", () => {
           exportMode: "FULL_HISTORY",
         },
       });
-      testIntegrationId = integration.projectId; // Based on current implementation, ID is projectId
+      testIntegrationId = testProject1Id;
     });
 
     afterEach(async () => {
