@@ -21,7 +21,7 @@ import {
   isOnlyJsonMessage,
 } from "@/src/features/traces/fns/chatMessageUtils";
 import type { IOPreviewContentMode } from "@/src/features/traces/components/IOPreview/IOPreview";
-import { useChatMLParser } from "@/src/features/traces/hooks/useChatMLParser";
+import { useIOPreviewParser } from "@/src/features/traces/hooks/useIOPreviewParser";
 
 export type TraceEventsSurface = "card" | "modern";
 
@@ -70,11 +70,10 @@ const ModernSessionObservation = ({
     }),
     [observation.input, observation.output, observation.metadata],
   );
-  const chatMLParserResult = useChatMLParser(
+  const chatMLParserResult = useIOPreviewParser(
     observation.input ?? undefined,
     observation.output ?? undefined,
     observation.metadata ?? undefined,
-    observation.name ?? undefined,
     parsed.input,
     parsed.output,
     parsed.metadata,
