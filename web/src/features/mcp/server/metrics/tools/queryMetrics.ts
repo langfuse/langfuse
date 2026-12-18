@@ -24,6 +24,14 @@ const MAX_FIELD_SUGGESTIONS = 3;
 // Words that name a kind of field rather than its subject, so "modelId"
 // matches "providedModelName" on "model".
 const GENERIC_FIELD_NAME_WORDS = new Set(["id", "ids", "name", "names"]);
+// The query builder maps any undeclared "…Name" filter column to the view's
+// `name` dimension. Only entity aliases mean that; anything else, such as
+// "modelName", would silently filter on the wrong column.
+const NAME_FILTER_ALIASES = new Set([
+  "observationName",
+  "scoreName",
+  "traceName",
+]);
 
 type MetricsQuery = z.infer<typeof MetricsQueryObjectV2>;
 
@@ -105,7 +113,8 @@ const assertKnownMetricFields = (input: MetricsQuery) => {
       Object.hasOwn(view.dimensions, column) ||
       column === view.timeDimension ||
       column === "metadata" ||
-      (column.endsWith("Name") && Object.hasOwn(view.dimensions, "name"))
+      (NAME_FILTER_ALIASES.has(column) &&
+        Object.hasOwn(view.dimensions, "name"))
     ) {
       continue;
     }

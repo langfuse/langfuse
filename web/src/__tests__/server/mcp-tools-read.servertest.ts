@@ -3164,12 +3164,20 @@ describe("MCP Read Tools", () => {
             view: "observations",
             dimensions: [{ field: "modelId" }, { field: "totalTokens" }],
             metrics: [{ measure: "count", aggregation: "count" }],
+            filters: [
+              {
+                type: "stringOptions",
+                column: "modelName",
+                operator: "any of",
+                value: ["gpt-4o"],
+              },
+            ],
             ...metricsWindow,
           } as unknown as Parameters<typeof handleQueryMetrics>[0],
           mockServerContext(),
         ),
       ).rejects.toThrow(
-        /Invalid dimension 'modelId'.*Did you mean 'providedModelName'\?.*Invalid dimension 'totalTokens'.*'totalTokens' is a measure: add it to metrics/,
+        /Invalid dimension 'modelId'.*Did you mean 'providedModelName'\?.*Invalid dimension 'totalTokens'.*'totalTokens' is a measure: add it to metrics.*Invalid filter column 'modelName'.*Did you mean 'providedModelName'\?/,
       );
     });
   });

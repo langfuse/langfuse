@@ -115,7 +115,10 @@ const formatSplitWindows = (from: Date, to: Date) => {
   const windows: string[] = [];
   let windowTo = to.getTime();
   const fromMs = from.getTime();
-  while (windowTo > fromMs) {
+  const windowCount = Math.ceil(
+    (windowTo - fromMs) / OBSERVATION_ADVERTISED_RANGE_MS,
+  );
+  while (windowTo > fromMs && windows.length < MAX_LISTED_SPLIT_WINDOWS) {
     const windowFrom = Math.max(
       fromMs,
       windowTo - OBSERVATION_ADVERTISED_RANGE_MS,
@@ -126,9 +129,9 @@ const formatSplitWindows = (from: Date, to: Date) => {
     windowTo = windowFrom;
   }
 
-  const listed = windows.slice(0, MAX_LISTED_SPLIT_WINDOWS).join(", ");
-  return windows.length > MAX_LISTED_SPLIT_WINDOWS
-    ? `${listed}, and ${windows.length - MAX_LISTED_SPLIT_WINDOWS} more windows continuing the same way`
+  const listed = windows.join(", ");
+  return windowCount > windows.length
+    ? `${listed}, and ${windowCount - windows.length} more windows continuing the same way`
     : listed;
 };
 
