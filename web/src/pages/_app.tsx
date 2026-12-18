@@ -26,6 +26,7 @@ import { AppLayout } from "@/src/components/layouts/app-layout/AppLayout";
 import { DefaultHead } from "@/src/components/layouts/default-head/DefaultHead";
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/router";
+import { useAutoHideScrollbars } from "@/src/hooks/useAutoHideScrollbars";
 
 import {
   sanitizeAgentsTelemetryPayload,
@@ -173,6 +174,7 @@ const MyApp: AppType<{ session: Session | null }> = ({
   const skipAppLayout =
     "skipAppLayout" in Component && Component.skipAppLayout === true;
   const authBasePath = `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/auth`;
+  useAutoHideScrollbars();
 
   // External router lifecycle: stop before history or DOM recording can see the URL.
   useEffect(() => {
