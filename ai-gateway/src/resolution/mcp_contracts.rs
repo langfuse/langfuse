@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use axum::http::{HeaderName, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -126,12 +124,6 @@ impl McpRemoteServerTarget {
     pub(crate) fn has_disabled_capabilities(&self) -> bool {
         !self.disabled_capabilities.is_empty()
     }
-
-    fn is_valid(&self) -> bool {
-        !self.id.trim().is_empty()
-            && !self.name.trim().is_empty()
-            && valid_mcp_server_url(&self.url)
-    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -153,15 +145,6 @@ impl McpVirtualSourceTarget {
 
     pub(crate) fn allows_tool(&self, tool_name: &str) -> bool {
         self.tools.iter().any(|allowed| allowed == tool_name)
-    }
-
-    fn is_valid(&self) -> bool {
-        self.server.is_valid()
-            && !self.server.name.contains("__")
-            && self
-                .tools
-                .iter()
-                .all(|tool| !tool.is_empty() && tool.trim() == tool)
     }
 }
 
@@ -217,16 +200,6 @@ impl McpVirtualServerTarget {
             Some((source, tool_name))
         })
     }
-
-    fn is_valid(&self) -> bool {
-        if self.id.trim().is_empty() || self.name.trim().is_empty() {
-            return false;
-        }
-        let mut seen_names = HashSet::with_capacity(self.sources.len());
-        self.sources
-            .iter()
-            .all(|source| source.is_valid() && seen_names.insert(source.server.name.as_str()))
-    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -248,13 +221,6 @@ impl McpServerTarget {
         match self {
             Self::Remote(server) => server.name(),
             Self::Virtual(server) => server.name(),
-        }
-    }
-
-    fn is_valid(&self) -> bool {
-        match self {
-            Self::Remote(server) => server.is_valid(),
-            Self::Virtual(server) => server.is_valid(),
         }
     }
 }
@@ -303,21 +269,10 @@ impl McpResolvedContext {
     }
 }
 
-fn valid_mcp_server_url(raw_url: &str) -> bool {
-    url::Url::parse(raw_url).is_ok_and(|url| {
-        matches!(url.scheme(), "http" | "https")
-            && url.host().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.fragment().is_none()
-    })
-}
-
 pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, ResolutionError> {
     let wire: WireMcpResolutionResponse =
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
     if wire.version != 1
-        || !wire.server.is_valid()
         || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),
