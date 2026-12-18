@@ -3,8 +3,7 @@
 
 /**
  * Commands the in-app agent's system prompt lists as installed in the sandbox,
- * besides bash and GNU coreutils. Must match
- * `packages/in-app-agent-sandbox-runtime/Dockerfile`.
+ * besides bash and GNU coreutils. Must match the sandbox runtime's `Dockerfile`.
  */
 export const IN_APP_AGENT_SANDBOX_COMMANDS = [
   "find",
