@@ -629,7 +629,8 @@ function cteInScope(name: string, scope: Scope): CteBody | undefined {
 
 /**
  * Whether `relation` of `scope.select` has a column `name`: a registry
- * table's column, or a CTE's or subquery's output.
+ * table's column, or a CTE's or subquery's output that names it. A column
+ * only a `*` there outputs is not found.
  */
 function relationHasColumn(
   relation: Relation,
@@ -641,10 +642,7 @@ function relationHasColumn(
     const table = relation.table?.table.identifier.name;
     return table !== undefined && TABLE_BIND_TYPES[table]?.[name] !== undefined;
   }
-  if (outputIndex(output, name) !== -1) return true;
-  if (output.columns) return false;
-  const branchScope = outputScope(output.select, output);
-  return starRelations(output.select, name, branchScope).length > 0;
+  return outputIndex(output, name) !== -1;
 }
 
 /**
