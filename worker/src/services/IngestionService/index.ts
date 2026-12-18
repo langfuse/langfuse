@@ -1070,11 +1070,10 @@ export class IngestionService {
 
     // Only check when the incoming events carry usage themselves — partial
     // updates merge stale usage back in from ClickHouse and must not re-fire.
-    if (
-      observationRecords.some(
-        (record) => Object.keys(record.provided_usage_details ?? {}).length > 0,
-      )
-    ) {
+    const hasIncomingUsage = observationRecords.some(
+      (record) => Object.keys(record.provided_usage_details ?? {}).length > 0,
+    );
+    if (hasIncomingUsage) {
       this.warnOnUsageTotalMismatch(
         mergedObservationRecord.provided_usage_details ?? {},
         mergedObservationRecord,
@@ -1085,6 +1084,7 @@ export class IngestionService {
     const generationUsage = await this.getGenerationUsage({
       projectId,
       writePath: "legacy",
+      hasIncomingUsage,
       pricingMatchAttributeValues,
       observationRecord: mergedObservationRecord,
     });
@@ -1321,6 +1321,7 @@ export class IngestionService {
   private async getGenerationUsage(params: {
     projectId: string;
     writePath: "legacy" | "events";
+    hasIncomingUsage?: boolean;
     pricingMatchAttributeValues?: PricingTierMatchAttributeValues;
     observationRecord: Pick<
       ObservationRecordInsertType,
@@ -1354,9 +1355,11 @@ export class IngestionService {
 
     const final_usage_details = this.getUsageUnits(observationRecord);
 
-    this.recordUnnormalizedProviderUsage(
-      final_usage_details.provided_usage_details,
-    );
+    if (params.hasIncomingUsage ?? true) {
+      this.recordUnnormalizedProviderUsage(
+        final_usage_details.provided_usage_details,
+      );
+    }
 
     const final_cost_details = calculateModelUsageCosts({
       model: { model: internalModel, pricingTiers },
