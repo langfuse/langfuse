@@ -16,6 +16,7 @@ import {
   validateRegexPattern,
   validatePricingTiers,
   validatePricingMethod,
+  PricingTierConditionSchema,
   PricingTierInputSchema,
   type PricingTierInput,
 } from "@langfuse/shared";
@@ -73,6 +74,44 @@ describe("validation methods", () => {
       expect(() => validateRegexPattern("(x+x+)+y")).toThrow(
         "catastrophic backtracking",
       );
+    });
+
+    it("should reject patterns rejected by RE2 or exceeding compiled size", () => {
+      // RE2 repeat-count boundary and unsupported lookaround
+      expect(() => validateRegexPattern("a{1001}")).toThrow(
+        "too complex or uses unsupported regex features",
+      );
+      expect(() => validateRegexPattern("(?=input)input")).toThrow(
+        "too complex or uses unsupported regex features",
+      );
+
+      // Compiled program-size boundary (250 instructions)
+      expect(() => validateRegexPattern("a{248}")).not.toThrow();
+      expect(() => validateRegexPattern("a{249}")).toThrow(
+        "exceeds maximum compiled size",
+      );
+    });
+
+    it("should enforce RE2 limits on writes while keeping stored legacy conditions readable", () => {
+      const legacyCondition = {
+        usageDetailPattern: "^(?!cache).*input",
+        operator: "gt" as const,
+        value: 1000,
+        caseSensitive: false,
+      };
+
+      expect(
+        PricingTierConditionSchema.safeParse(legacyCondition).success,
+      ).toBe(true);
+      expect(
+        PricingTierInputSchema.safeParse({
+          name: "Legacy",
+          isDefault: false,
+          priority: 1,
+          conditions: [legacyCondition],
+          prices: { input: 0.01 },
+        }).success,
+      ).toBe(false);
     });
   });
 
