@@ -285,6 +285,24 @@ describe("initializeClickhouseCompatibility", () => {
     expect(settings).not.toHaveProperty(finalJoinSetting);
     expect(settings).toMatchObject(enableSkipIndexesOnDataRead);
   });
+
+  it("gives every copy of the module the state resolved at startup", async () => {
+    // The web server bundles its startup hook and its route handlers
+    // separately, so each loads its own copy of this module.
+    const query = mockServers("26.6.1.9000", {
+      "http://main:8123": [finalJoinSetting],
+    });
+    await initializeClickhouseCompatibility();
+    const probeCount = query.mock.calls.length;
+    vi.resetModules();
+    const routeHandlerCopy = await import("./compatibility.js");
+
+    expect(routeHandlerCopy.getClickHouseCompatibilitySettings()).toMatchObject(
+      disableFinalOnJoinedTables,
+    );
+    await routeHandlerCopy.initializeClickhouseCompatibility();
+    expect(query).toHaveBeenCalledTimes(probeCount);
+  });
 });
 
 describe("resolveClickHouseJsonBadUnicodeEscapeMode", () => {

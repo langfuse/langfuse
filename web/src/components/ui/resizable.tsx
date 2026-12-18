@@ -46,6 +46,8 @@ const resizableHandleVariants = cva(
       variant: {
         /** The handle draws the divider line between the panels. */
         line: "bg-border",
+        /** A line between large page regions: 1px on every screen. */
+        section: "bg-border-hairline",
         /** Invisible handle for panels that draw their own borders. */
         gap: "bg-transparent",
       },

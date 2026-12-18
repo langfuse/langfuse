@@ -629,7 +629,7 @@ TraceLayoutDesktop.ResizeHandle = function ResizeHandle() {
     <Separator
       id={RESIZABLE_PANEL_HANDLE_ID}
       disabled={reviewOpen && isNavigationPanelCollapsed}
-      className="group/resize bg-border relative z-1 flex w-px justify-center"
+      className="group/resize bg-border-hairline relative z-1 flex w-px justify-center"
       onDoubleClick={handleTogglePanel}
     >
       <ResizeEdgeBar />
