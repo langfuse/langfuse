@@ -114,4 +114,13 @@ describe("table copy", () => {
     expect(table.headers).toEqual(["Priority"]);
     expect(tableToCsv(table)).toBe("Priority\n1");
   });
+
+  it("neutralizes leading spreadsheet formula prefixes in CSV cells", () => {
+    expect(
+      tableToCsv({
+        headers: ["=Title", "Formula"],
+        rows: [["+1+1", "@SUM(1,1)"]],
+      }),
+    ).toBe("'=Title,Formula\n'+1+1,\"'@SUM(1,1)\"");
+  });
 });
