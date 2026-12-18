@@ -64,6 +64,16 @@ const encodeAuthError = (error: unknown, source: AuthErrorSource) => {
   }
 };
 
+// The session response lists every organization and project the user can
+// read, so it grows with the number of memberships. Next.js logs a warning for
+// each API response above 4MB by default; a user in a few thousand
+// organizations crosses that on every session refetch.
+export const config = {
+  api: {
+    responseLimit: "25mb",
+  },
+};
+
 export default async function auth(req: NextApiRequest, res: NextApiResponse) {
   const [nextAuthAction, nextAuthProvider] = getNextAuthSegments(req);
 
