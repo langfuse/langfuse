@@ -94,7 +94,9 @@ export async function topicFacetFlows(input: {
     );
   if (maps.length === 0) return { columns: [], links: [] };
 
-  const results = await facetMapCounts(input.projectId, maps);
+  const results = await facetMapCounts(input.projectId, maps, {
+    skipSummaryCounts: true,
+  });
   const columns = maps.flatMap((map) => {
     const result = results.find((item) => item.facetId === map.facet.id);
     return result

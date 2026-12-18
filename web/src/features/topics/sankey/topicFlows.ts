@@ -15,6 +15,10 @@ const idOf = (facetId: string, key: string) => facetId + ":" + key;
  */
 export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
   const slots = new Map<string, number>();
+  const whole = (flows.columns[0]?.nodes ?? []).reduce(
+    (sum, node) => sum + node.count,
+    0,
+  );
   const nodes = flows.columns.flatMap((column, index) => {
     let rank = 0;
     return column.nodes
@@ -35,6 +39,7 @@ export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
           kind: colored ? "agent" : "other",
           column: index,
           value: node.count,
+          columnCount: whole,
         };
       });
   });
@@ -52,9 +57,6 @@ export function topicFanOut(flows: TopicFlows, showUnassigned: boolean) {
     links,
     /** A bar's rank among the coloured bars of its column. */
     slots,
-    whole: (flows.columns[0]?.nodes ?? []).reduce(
-      (sum, node) => sum + node.count,
-      0,
-    ),
+    whole,
   };
 }

@@ -38,7 +38,6 @@ import {
   has,
   indexOf,
   literal,
-  startsWith,
   tuple,
   typedValue,
   uniqCombined,
@@ -1308,21 +1307,7 @@ export async function getTopicFacetFlowCounts(input: {
         }),
       ),
     )
-    .where((eb) =>
-      eb.not(
-        startsWith(
-          eb.ref("a.environment"),
-          literal(INTERNAL_EVAL_ENVIRONMENT_PREFIX),
-        ),
-      ),
-    )
-    .where(
-      "a.environment",
-      "not in",
-      PUBLIC_INTERNAL_EVAL_ENVIRONMENTS.map((environment) =>
-        literal(environment),
-      ),
-    )
+    .$call(excludeInternalEvalEnvironments((eb) => eb.ref("a.environment")))
     .groupBy("a.trace_id");
 
   // Pair n joins facets n and n + 1. A single facet keeps pair 1, whose target reads ''.

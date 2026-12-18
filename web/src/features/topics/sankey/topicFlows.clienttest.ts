@@ -9,6 +9,10 @@ describe("topicFanOut", () => {
     expect(all.whole).toBe(4820);
     expect(assigned.whole).toBe(4820);
     expect(assigned.nodes).toHaveLength(all.nodes.length - 4);
+    // Column totals stay at every trace, so shares do not grow when unassigned is hidden.
+    expect(assigned.nodes.every((node) => node.columnCount === 4820)).toBe(
+      true,
+    );
     expect(
       assigned.links.some(
         (link) =>

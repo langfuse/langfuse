@@ -212,8 +212,12 @@ function CurrentFacet({
           projectId={projectId}
           scope={scope}
           facetIds={allFacets.map((each) => each.facetId)}
-          grouped={groupControls?.layout !== "topics"}
-          showUnassigned={showUnassigned}
+          // Flat in the groups menu arrives as no group controls.
+          grouped={
+            groupControls !== undefined ||
+            (resultFacet.groups?.length ?? 0) === 0
+          }
+          showUnassigned={groupControls?.showUnassigned ?? showUnassigned}
         />
       );
     return (
