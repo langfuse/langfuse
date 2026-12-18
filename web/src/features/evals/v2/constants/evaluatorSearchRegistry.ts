@@ -1,7 +1,8 @@
 import {
   EvalTargetObject,
-  traceTranscriptFilterDefinition,
+  getFilterDefinitionForTarget,
   validateEvaluatorFiltersForTarget,
+  type TRANSCRIPT_TARGET_OBJECTS,
 } from "@langfuse/shared";
 
 import { DATASET_NAME_FILTER_COLUMN } from "@/src/features/evals/v2/utils/datasetNameFilter";
@@ -46,29 +47,52 @@ export const RULE_SAMPLE_FIELD_REGISTRY = {
   aiContextFields: withDatasetNameAiContext(RULE_FIELD_REGISTRY),
 };
 
-const traceTranscriptColumnIds = new Set(
-  traceTranscriptFilterDefinition.columns
-    .map((column) => column.id)
-    .filter((id) => !TRACE_EVAL_HIDDEN_FILTER_COLUMNS.has(id)),
-);
+type TranscriptTargetObject = (typeof TRANSCRIPT_TARGET_OBJECTS)[number];
 
-/** The trace transcript rule filter columns and operators that trace eval pickers offer. */
-export const TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY = createFieldRegistry({
-  ...RULE_FIELD_REGISTRY,
-  fields: RULE_FIELD_REGISTRY.fields.filter((field) =>
-    traceTranscriptColumnIds.has(field.filterColumn ?? field.id),
-  ),
-  columns: RULE_FIELD_REGISTRY.columns.filter((column) =>
-    traceTranscriptColumnIds.has(column.id),
-  ),
-  searchExamples: ["traceName:support-chat", "tags:billing", "env:production"],
-  searchPlaceholder:
+/** The transcript rule filter columns and operators that transcript eval pickers offer. */
+function transcriptSampleFieldRegistry(
+  targetObject: TranscriptTargetObject,
+  searchPlaceholder: string,
+) {
+  const columnIds = new Set(
+    getFilterDefinitionForTarget(targetObject)
+      .columns.map((column) => column.id)
+      .filter((id) => !TRACE_EVAL_HIDDEN_FILTER_COLUMNS.has(id)),
+  );
+  return createFieldRegistry({
+    ...RULE_FIELD_REGISTRY,
+    fields: RULE_FIELD_REGISTRY.fields.filter((field) =>
+      columnIds.has(field.filterColumn ?? field.id),
+    ),
+    columns: RULE_FIELD_REGISTRY.columns.filter((column) =>
+      columnIds.has(column.id),
+    ),
+    searchExamples: [
+      "traceName:support-chat",
+      "tags:billing",
+      "env:production",
+    ],
+    searchPlaceholder,
+    aiFilterPrompt: false,
+    aiContextFields: [],
+    filterStateErrors: (filters) =>
+      validateEvaluatorFiltersForTarget({
+        targetObject,
+        filter: filters,
+      }).issues.map(({ message }) => message),
+  });
+}
+
+export const TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY =
+  transcriptSampleFieldRegistry(
+    EvalTargetObject.TRACE_TRANSCRIPT,
     "Search: matches traces where at least one observation matches all of these filters",
-  aiFilterPrompt: false,
-  aiContextFields: [],
-  filterStateErrors: (filters) =>
-    validateEvaluatorFiltersForTarget({
-      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
-      filter: filters,
-    }).issues.map(({ message }) => message),
-});
+  );
+
+export const TRANSCRIPT_SAMPLE_FIELD_REGISTRIES = {
+  [EvalTargetObject.TRACE_TRANSCRIPT]: TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,
+  [EvalTargetObject.SESSION_TRANSCRIPT]: transcriptSampleFieldRegistry(
+    EvalTargetObject.SESSION_TRANSCRIPT,
+    "Search: matches sessions where at least one observation matches all of these filters",
+  ),
+} satisfies Record<TranscriptTargetObject, FieldRegistry>;
