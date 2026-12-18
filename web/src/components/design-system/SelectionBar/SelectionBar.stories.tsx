@@ -1,5 +1,5 @@
 import { Trash2 } from "@langfuse/icons";
-import { expect, fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { SelectionBar, type SelectionBarAction } from "./SelectionBar";
@@ -102,9 +102,10 @@ export const NoActions = meta.story({
 export const SelectsAll = meta.story({
   name: "(Test) Selects all",
   args: PageAllSelectedExact.input.args,
-  play: async ({ args, canvas, userEvent }) => {
+  play: async ({ args }) => {
+    const body = within(document.body);
     await userEvent.click(
-      canvas.getByRole("button", { name: "Select all 1,234" }),
+      await body.findByRole("button", { name: "Select all 1,234" }),
     );
     if (args.selection.status !== "page") {
       throw new Error("Expected the page selection state.");
