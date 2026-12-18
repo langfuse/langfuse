@@ -3,6 +3,7 @@ import { TableViewPresetTableName } from "../domain/table-view-presets";
 import {
   buildCurrentPageSavedViewPermalink,
   buildExperimentPath,
+  buildReportDocumentUrl,
   buildSessionPath,
   buildTracePath,
   parseReportLink,
@@ -74,6 +75,29 @@ describe("buildCurrentPageSavedViewPermalink", () => {
       viewId: "view_saved_1",
       tableName: TableViewPresetTableName.SessionDetail,
     });
+  });
+});
+
+describe("buildReportDocumentUrl", () => {
+  it("builds relative and absolute report document URLs with basePath and revision", () => {
+    expect(
+      buildReportDocumentUrl({
+        reportPath: "/project/proj-1/reports/rep-1",
+        documentId: "doc/1",
+      }),
+    ).toBe("/project/proj-1/reports/rep-1/doc%2F1");
+
+    expect(
+      buildReportDocumentUrl({
+        reportPath: "/project/proj-1/reports/rep-1",
+        documentId: "main",
+        revision: 3,
+        origin: "https://cloud.langfuse.com",
+        basePath: "/langfuse/",
+      }),
+    ).toBe(
+      "https://cloud.langfuse.com/langfuse/project/proj-1/reports/rep-1/main?revision=3",
+    );
   });
 });
 

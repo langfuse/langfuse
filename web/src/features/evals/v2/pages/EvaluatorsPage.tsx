@@ -760,7 +760,7 @@ function EvaluatorsPageContent({
                   />
                 )}
                 <Button onClick={openGalleryFromNewEvaluatorButton}>
-                  <Plus size="base" color="default" __rawClassName="mr-2" />
+                  <Plus size="base" color="inherit" __rawClassName="mr-2" />
                   New evaluator
                 </Button>
               </div>

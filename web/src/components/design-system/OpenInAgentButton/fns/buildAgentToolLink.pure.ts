@@ -1,12 +1,17 @@
-import { AGENT_TOOLS } from "../constants/agentTools";
-import type { AgentTool } from "../types";
+import {
+  AGENT_TOOLS,
+  type AgentTool,
+} from "../OpenInAgentButton.constants.pure";
 
 export type AgentToolLink =
   | { tool: AgentTool; name: string; href: string }
   | { tool: AgentTool; name: string; isTooLong: true };
 
-/** agentToolLink is the link that opens a tool with the prompt typed in, or says the prompt is too long for it. */
-export function agentToolLink(tool: AgentTool, prompt: string): AgentToolLink {
+/** buildAgentToolLink returns the link that opens a tool with the prompt typed in, or says the prompt is too long for it. */
+export function buildAgentToolLink(
+  tool: AgentTool,
+  prompt: string,
+): AgentToolLink {
   const { name, promptCap, link } = AGENT_TOOLS[tool];
   const href = link(encodeURIComponent(prompt));
   if (sizeIn(promptCap.unit, prompt, href) > promptCap.max) {
