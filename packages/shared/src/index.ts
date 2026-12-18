@@ -194,6 +194,7 @@ export { validateRegexPattern } from "./features/model-pricing/validation";
 export { PricingTierUsageConditionSchema } from "./features/model-pricing/validation";
 export { PricingTierAttributeConditionSchema } from "./features/model-pricing/validation";
 export { PricingTierConditionSchema } from "./features/model-pricing/validation";
+export { PricingTierConditionInputSchema } from "./features/model-pricing/validation";
 export { type PricingTierCondition } from "./features/model-pricing/validation";
 export { PricingTierInputSchema } from "./features/model-pricing/validation";
 export { type PricingTierInput } from "./features/model-pricing/validation";

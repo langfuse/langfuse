@@ -123,7 +123,7 @@ export const PricingTierConditionSchema = z.union([
   PricingTierAttributeConditionSchema,
 ]);
 
-const PricingTierConditionInputSchema = z.union([
+export const PricingTierConditionInputSchema = z.union([
   PricingTierUsageConditionInputSchema,
   PricingTierAttributeConditionSchema,
 ]);
