@@ -27,7 +27,7 @@ import { z } from "zod/v4";
 import { GATEWAY_MCP_OAUTH_CALLBACK_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGatewayInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
   GatewayMcpServerRepository,
   type RemovedOAuthCredentialsSnapshot,
@@ -168,7 +168,7 @@ export class GatewayMcpOAuthService {
       throw new InvalidRequestError("This MCP server does not use OAuth.");
     }
     const serverUrl = server.url;
-    requireGatewayMcpInvoke({
+    requireGatewayInvoke({
       session: params.session,
       orgId: params.organizationId,
     });
@@ -453,7 +453,7 @@ export class GatewayMcpOAuthService {
         "OAuth callback must be completed by the user who started the flow.",
       );
     }
-    requireGatewayMcpInvoke({
+    requireGatewayInvoke({
       session: params.session,
       orgId: pending.organizationId,
     });
