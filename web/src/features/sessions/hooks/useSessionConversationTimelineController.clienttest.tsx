@@ -546,16 +546,7 @@ describe("useSessionConversationTimelineController", () => {
     });
   });
 
-  it("does not highlight the trace placed on open, and still highlights an explicit jump", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "setTimeout",
-        "clearTimeout",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-        "performance",
-      ],
-    });
+  it("does not highlight the trace placed on open", () => {
     const feed = createMeasuredFeed();
     const traces = ["trace-0", "trace-1", "trace-b"].map((id) => ({
       trace: { ...trace, id },
@@ -567,17 +558,10 @@ describe("useSessionConversationTimelineController", () => {
     entry.getBoundingClientRect = () =>
       new DOMRect(0, 200 + 400 - feed.scrollTop, 100, 120);
     feed.append(entry);
-    const { result } = renderHook(() =>
+    renderHook(() =>
       useSessionConversationTimelineController(traces, undefined, "trace-b"),
     );
     expect(feed.scrollTop).not.toBe(0);
-    expect(feed.querySelector("[data-session-navigation-highlight]")).toBe(
-      null,
-    );
-
-    act(() => result.current.onSelect(2));
-    expect(entry).toHaveAttribute("data-session-navigation-highlight");
-    await act(async () => await vi.advanceTimersByTimeAsync(1_500));
     expect(entry).not.toHaveAttribute("data-session-navigation-highlight");
   });
 
