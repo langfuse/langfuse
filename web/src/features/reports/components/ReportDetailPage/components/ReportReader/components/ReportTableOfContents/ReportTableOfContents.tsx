@@ -266,13 +266,18 @@ export function ReportTableOfContents({
         onKeyDown={handleKeyDown}
         onWheel={handleWheel}
         className={cn(
-          "pointer-events-auto min-h-0 overflow-y-auto rounded-lg border py-3 pr-3.5 transition-colors duration-150 ease-out motion-reduce:transition-none",
+          "pointer-events-auto min-h-0 overflow-y-auto rounded-lg border pr-3.5 transition-[background-color,border-color,padding,box-shadow] duration-150 ease-out motion-reduce:transition-none",
           isExpanded
-            ? "bg-popover/95 border-border/80 pl-6 shadow-md backdrop-blur-sm"
-            : "border-transparent bg-transparent pl-2",
+            ? "bg-popover/95 border-border/80 py-3.5 pl-6 shadow-md backdrop-blur-sm"
+            : "border-transparent bg-transparent py-2 pl-2",
         )}
       >
-        <ul className="flex flex-col items-end gap-0.5">
+        <ul
+          className={cn(
+            "flex flex-col items-end transition-[gap] duration-150 ease-out motion-reduce:transition-none",
+            isExpanded ? "gap-2.5" : "gap-0",
+          )}
+        >
           {headings.map((heading, index) => {
             const depth = getHeadingDepth(heading.level, minLevel);
             const isActive = heading.id === effectiveActiveId;
@@ -293,7 +298,8 @@ export function ReportTableOfContents({
                   }}
                   onClick={(event) => handleSelectHeading(event, heading.id)}
                   className={cn(
-                    "group/toc-item focus-visible:ring-ring flex h-5 origin-right items-center justify-end gap-2.5 rounded-sm px-1 transition-transform duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden motion-reduce:transform-none motion-reduce:transition-none",
+                    "group/toc-item focus-visible:ring-ring flex origin-right items-center justify-end gap-2.5 rounded-sm px-1 transition-[transform,height] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden motion-reduce:transform-none motion-reduce:transition-none",
+                    isExpanded ? "h-5" : "h-3.5",
                     getDockRowScaleClass(index, hoveredIndex),
                     getItemToneClass(isActive, isDirectlyHovered),
                   )}
@@ -301,7 +307,7 @@ export function ReportTableOfContents({
                   <span
                     title={heading.text}
                     className={cn(
-                      "max-w-48 truncate text-[11px] leading-none transition-opacity duration-150 motion-reduce:transition-none",
+                      "max-w-48 truncate py-0.5 text-[11px] leading-normal transition-opacity duration-150 motion-reduce:transition-none",
                       isExpanded ? "opacity-100" : "sr-only",
                     )}
                   >
