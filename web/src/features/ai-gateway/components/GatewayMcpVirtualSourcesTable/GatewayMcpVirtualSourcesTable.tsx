@@ -144,20 +144,19 @@ export function GatewayMcpVirtualSourcesTable({
         accessorFn: (row) => row.serverName,
         variant: "code",
         sensitive: true,
-        size: 180,
+        size: 160,
       }),
       createBadgeListTableColumn<GatewayMcpVirtualSourceTableRow, string>({
         id: "tools",
         header: "Tools",
         accessorFn: (row) => [...row.tools],
         sensitive: true,
-        size: 420,
       }),
       createTextTableColumn<GatewayMcpVirtualSourceTableRow>({
         id: "selected",
         header: "Selected",
         accessorFn: formatSelectedCell,
-        size: 140,
+        size: 120,
       }),
     ];
 

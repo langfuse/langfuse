@@ -30,7 +30,6 @@ export type GatewayMcpVirtualServerToolPickerDialogProps = {
   isSubmitting?: boolean;
   settingsHref?: string;
   userCredential?: GatewayMcpUserCredentialSectionProps;
-  onCancel: () => void;
   onConfirm: (tools: string[]) => void;
 };
 
@@ -44,7 +43,6 @@ export function GatewayMcpVirtualServerToolPickerDialog({
   isSubmitting = false,
   settingsHref,
   userCredential,
-  onCancel,
   onConfirm,
 }: GatewayMcpVirtualServerToolPickerDialogProps) {
   const [selectedTools, setSelectedTools] = useState<string[]>([
@@ -104,15 +102,13 @@ export function GatewayMcpVirtualServerToolPickerDialog({
       noCapture
       actions={[
         {
-          label: "Cancel",
-          variant: "secondary",
-          onClick: onCancel,
-          disabled: isSubmitting,
-        },
-        {
           label: confirmLabel,
           onClick: () => onConfirm(selectedTools),
           disabled: confirmDisabled,
+          disabledReason:
+            selectedTools.length === 0
+              ? "Select at least one tool."
+              : undefined,
           loading: isSubmitting,
         },
       ]}

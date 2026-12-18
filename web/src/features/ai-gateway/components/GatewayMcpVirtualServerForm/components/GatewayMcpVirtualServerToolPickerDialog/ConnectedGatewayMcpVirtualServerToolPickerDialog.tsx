@@ -19,7 +19,6 @@ export type ConnectedGatewayMcpVirtualServerToolPickerDialogProps = {
   isSubmitting?: boolean;
   onConfirm: (server: GatewayMcpSelectableSourceRow, tools: string[]) => void;
   onToolsCountLoaded?: (serverId: string, count: number) => void;
-  onClose: () => void;
 };
 
 export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
@@ -30,7 +29,6 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
   isSubmitting = false,
   onConfirm,
   onToolsCountLoaded,
-  onClose,
 }: ConnectedGatewayMcpVirtualServerToolPickerDialogProps) {
   const authState = getVirtualServerSourceAuthState(server);
 
@@ -76,10 +74,6 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
         tab: GATEWAY_MCP_DETAIL_TABS.settings,
       })}
       userCredential={userCredential}
-      onCancel={() => {
-        syncToolCount();
-        onClose();
-      }}
       onConfirm={(tools) => {
         syncToolCount();
         onConfirm(server, tools);

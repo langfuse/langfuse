@@ -76,7 +76,6 @@ const BASE_ARGS = {
   isLoadingTools: false,
   toolsError: null,
   initialSelectedTools: ["search_repositories", "list_issues"],
-  onCancel: fn(),
   onConfirm: fn(),
 };
 

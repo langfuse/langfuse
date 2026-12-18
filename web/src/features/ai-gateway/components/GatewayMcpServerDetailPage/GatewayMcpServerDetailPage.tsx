@@ -476,7 +476,7 @@ export function GatewayMcpServerDetailPage() {
     >
       {activeTab === GATEWAY_MCP_DETAIL_TABS.tools && isVirtual ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
-          <div className="flex max-w-5xl flex-col gap-4">
+          <div className="flex w-full flex-col gap-4">
             {updateVirtualMutation.isError ? (
               <Banner variant="error" title="Could not update virtual server">
                 {updateVirtualMutation.error?.message ??

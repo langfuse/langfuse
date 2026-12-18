@@ -135,7 +135,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
                 prev[id] === count ? prev : { ...prev, [id]: count },
               )
             }
-            onClose={closeDialog}
           />
         );
       }}

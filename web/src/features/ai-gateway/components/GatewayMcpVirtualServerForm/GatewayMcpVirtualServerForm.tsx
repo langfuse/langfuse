@@ -121,10 +121,7 @@ export function GatewayMcpVirtualServerForm({
   const watchedName = form.watch("name");
   const watchedSources = form.watch("sources");
   const isDirty = form.formState.isDirty;
-  const endpointUrl = buildGatewayMcpEndpointUrl(
-    gatewayBaseUrl,
-    watchedName.trim() || "<name>",
-  );
+  const endpointUrl = buildGatewayMcpEndpointUrl(gatewayBaseUrl, watchedName);
 
   const validation = schema.safeParse(form.getValues());
   const firstValidationError = validation.success
@@ -207,7 +204,7 @@ export function GatewayMcpVirtualServerForm({
       className="flex min-h-0 flex-1 flex-col"
     >
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        <div className="flex max-w-4xl flex-col gap-6">
+        <div className="flex w-full flex-col gap-6">
           {errorMessage ? (
             <Banner
               variant="error"
@@ -256,11 +253,11 @@ export function GatewayMcpVirtualServerForm({
                 size="md"
                 isCollapsible={false}
               >
-                <div className="max-w-3xl pt-2">{identityFields}</div>
+                <div className="pt-2">{identityFields}</div>
               </Stepper>
             </>
           ) : (
-            <div className="max-w-3xl">{identityFields}</div>
+            <div>{identityFields}</div>
           )}
         </div>
       </div>
