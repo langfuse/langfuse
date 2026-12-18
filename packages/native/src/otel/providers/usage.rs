@@ -535,7 +535,7 @@ fn normalize_openai_usage(object: &JsonObject, fields: &[&str; 5]) -> Option<Usa
     }
     for (direction, detail_key) in [("input", fields[3]), ("output", fields[4])] {
         let mut count = result.get(direction).copied();
-        for (key, value) in openai_detail_map(object.get(detail_key), true)? {
+        for (key, value) in openai_detail_map(object.get(detail_key))? {
             let Some(value) = check_usage_upper_bound(value) else {
                 continue;
             };
@@ -564,20 +564,14 @@ fn nonnegative_integer(value: Option<&Value>) -> Option<f64> {
     value?.as_f64().filter(|value| valid_usage_count(*value))
 }
 
-fn openai_detail_map(value: Option<&Value>, allow_nested: bool) -> Option<Usage> {
+fn openai_detail_map(value: Option<&Value>) -> Option<Usage> {
     match value {
         None | Some(Value::Null) => Some(Usage::new()),
         Some(Value::Object(object)) => {
             let mut usage = Usage::new();
             for (key, value) in javascript_entries(object) {
-                match value {
-                    Value::Null => {}
-                    Value::Object(_) if allow_nested => {
-                        openai_detail_map(Some(value), false)?;
-                    }
-                    _ => {
-                        usage.insert(key.as_str().to_owned(), nonnegative_integer(Some(value))?);
-                    }
+                if let Some(count) = nonnegative_integer(Some(value)) {
+                    usage.insert(key.as_str().to_owned(), count);
                 }
             }
             Some(usage)
@@ -1292,6 +1286,51 @@ mod tests {
             assert_eq!(usage.get("input_cache_write_12h_tokens"), Some(&json!(300)));
             assert_eq!(usage.get("total"), Some(&json!(1050)));
         }
+    }
+
+    #[test]
+    fn openai_token_details_ignore_unknown_non_integer_and_deeply_nested_fields() {
+        let attributes = json!({
+            "langfuse.observation.usage_details": json!({
+                "input_tokens": 1000,
+                "output_tokens": 50,
+                "total_tokens": 1050,
+                "input_tokens_details": {
+                    "cached_tokens": 100,
+                    "cache_write_tokens": 300,
+                    "cache_write_tokens_details": {
+                        "ttl_30m_tokens": 100,
+                        "ttl_12h_tokens": 200,
+                        "metadata": {"region": "us"},
+                        "label": "extended",
+                    },
+                    "cache_hit": true,
+                    "tier": "priority",
+                    "ratio": 0.75,
+                    "negative": -5,
+                    "segments": [1, 2, 3],
+                    "deep_nested": {"level1": {"level2": 42}},
+                },
+                "output_tokens_details": {
+                    "reasoning_tokens": 10,
+                    "mode": "high",
+                    "nested": {"deep": {"count": 3}},
+                },
+            }).to_string(),
+        });
+        let usage = extract_usage_details(
+            attributes.as_object().unwrap(),
+            "langfuse-sdk",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(usage.get("input"), Some(&json!(600)));
+        assert_eq!(usage.get("input_cached_tokens"), Some(&json!(100)));
+        assert_eq!(usage.get("input_cache_write_30m_tokens"), Some(&json!(100)));
+        assert_eq!(usage.get("input_cache_write_12h_tokens"), Some(&json!(200)));
+        assert_eq!(usage.get("output"), Some(&json!(40)));
+        assert_eq!(usage.get("output_reasoning_tokens"), Some(&json!(10)));
+        assert_eq!(usage.get("total"), Some(&json!(1050)));
+        assert_eq!(usage.get("input_tokens"), None);
     }
 
     #[test]

@@ -127,26 +127,19 @@ fn split_anthropic_cache_creation(cache_creation: Option<&Value>, result: &mut U
     }
 }
 
-/// `record(string, union(number.int.nonnegative, record(string, number.int.nonnegative.nullish)).nullish).nullish()`:
-/// the non-null flat counts, or `None` when the field fails the schema.
-/// With `allow_nested`, a value may also be a nested record of counts (such as
-/// `cache_write_tokens_details`); it is validated but not counted here.
-fn optional_details(value: Option<&Value>, allow_nested: bool) -> Option<Vec<(&String, f64)>> {
+/// `record(string, unknown).nullish()`: extracts flat non-negative integer
+/// counts and ignores unknown or nested values (strings, booleans, floats,
+/// arrays, deeply nested objects) so upstream provider schema changes do not
+/// trigger a `RawUsageDetails` fallback.
+fn optional_details(value: Option<&Value>) -> Option<Vec<(&String, f64)>> {
     match value {
         None | Some(Value::Null) => Some(Vec::new()),
-        Some(Value::Object(details)) => {
-            let mut counts = Vec::new();
-            for (key, units) in details {
-                match units {
-                    Value::Null => {}
-                    Value::Object(_) if allow_nested => {
-                        optional_details(Some(units), false)?;
-                    }
-                    _ => counts.push((key, count(units)?)),
-                }
-            }
-            Some(counts)
-        }
+        Some(Value::Object(details)) => Some(
+            details
+                .iter()
+                .filter_map(|(key, units)| count(units).map(|units| (key, units)))
+                .collect(),
+        ),
         Some(_) => None,
     }
 }
@@ -201,8 +194,8 @@ fn openai_usage(
     let input_tokens = count(fields.get(input_key)?)?;
     let output_tokens = count(fields.get(output_key)?)?;
     let total_tokens = count(fields.get(total_key)?)?;
-    let input_tokens_details = optional_details(fields.get(input_details_key), true)?;
-    let output_tokens_details = optional_details(fields.get(output_details_key), true)?;
+    let input_tokens_details = optional_details(fields.get(input_details_key))?;
+    let output_tokens_details = optional_details(fields.get(output_details_key))?;
 
     let mut unknown_fields = fields.clone();
     for key in [
@@ -367,6 +360,48 @@ mod tests {
                 ("output", 0.0),
                 ("output_reasoning_tokens", 60.0),
                 ("total", 150.0),
+            ])
+        );
+    }
+
+    #[test]
+    fn openai_token_details_ignore_unknown_non_integer_and_deeply_nested_fields() {
+        let usage = json!({
+            "input_tokens": 1000,
+            "output_tokens": 50,
+            "total_tokens": 1050,
+            "input_tokens_details": {
+                "cached_tokens": 100,
+                "cache_write_tokens": 300,
+                "cache_write_tokens_details": {
+                    "ttl_30m_tokens": 100,
+                    "ttl_12h_tokens": 200,
+                    "metadata": { "region": "us" },
+                    "label": "extended",
+                },
+                "cache_hit": true,
+                "tier": "priority",
+                "ratio": 0.75,
+                "negative": -5,
+                "segments": [1, 2, 3],
+                "deep_nested": { "level1": { "level2": 42 } },
+            },
+            "output_tokens_details": {
+                "reasoning_tokens": 10,
+                "mode": "high",
+                "nested": { "deep": { "count": 3 } },
+            },
+        });
+        assert_eq!(
+            units(usage),
+            expected(&[
+                ("input", 600.0),
+                ("input_cache_write_12h_tokens", 200.0),
+                ("input_cache_write_30m_tokens", 100.0),
+                ("input_cached_tokens", 100.0),
+                ("output", 40.0),
+                ("output_reasoning_tokens", 10.0),
+                ("total", 1050.0),
             ])
         );
     }
