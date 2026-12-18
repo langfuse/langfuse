@@ -350,6 +350,13 @@ const ALLOWED: [string, () => ClickhouseCompilable][] = [
         .groupBy((eb) => eb("e.input", "=", "x")),
   ],
   [
+    "a BETWEEN of a payload",
+    () =>
+      events()
+        .select("e.trace_id")
+        .groupBy((eb) => eb.between("e.input", "a", "b")),
+  ],
+  [
     "a NOT of a payload",
     () =>
       events()
