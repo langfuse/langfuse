@@ -97,7 +97,7 @@ const prepare = async ({
 const createIntegration = async ({
   projectId,
   enabled = true,
-  exportSource,
+  exportSource = "TRACES_OBSERVATIONS",
 }: {
   projectId: string;
   enabled?: boolean;
@@ -120,7 +120,7 @@ const createIntegration = async ({
       forcePathStyle: false,
       fileType: "JSONL",
       exportMode: "FULL_HISTORY",
-      ...(exportSource ? { exportSource } : {}),
+      exportSource,
     },
   });
 
