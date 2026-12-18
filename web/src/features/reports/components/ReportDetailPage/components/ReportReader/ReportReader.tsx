@@ -17,7 +17,6 @@ import { HeaderActionButton } from "@/src/components/HeaderActionButton";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
 import { type ComponentProps, useMemo, useRef } from "react";
@@ -281,19 +280,14 @@ export function ReportReader({
       </div>
     ) : null;
 
-  const titleBadges = (
-    <>
-      <FeatureReleaseStatus status="internal" />
-      {visibilityBadge ? (
-        <Badge
-          size="md"
-          color={visibilityBadge.color}
-          leadingIcon={visibilityBadge.icon}
-          text={visibilityBadge.text}
-        />
-      ) : null}
-    </>
-  );
+  const titleBadges = visibilityBadge ? (
+    <Badge
+      size="md"
+      color={visibilityBadge.color}
+      leadingIcon={visibilityBadge.icon}
+      text={visibilityBadge.text}
+    />
+  ) : undefined;
   const documentTitle =
     state.type === "ready" ? state.document?.title : undefined;
   const showDocumentTitle =
