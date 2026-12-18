@@ -185,6 +185,7 @@ describe("Blob Storage Integrations API", () => {
       const row = await prisma.blobStorageIntegration.create({
         data: {
           projectId: testProject1Id,
+          exportSource: "TRACES_OBSERVATIONS",
           type: "S3",
           bucketName: "test-bucket",
           region: "us-east-1",
@@ -325,6 +326,7 @@ describe("Blob Storage Integrations API", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId: testProject1Id,
+          exportSource: "TRACES_OBSERVATIONS",
           type: "S3",
           bucketName: "old-bucket",
           region: "us-west-1",
@@ -714,6 +716,7 @@ describe("Blob Storage Integrations API", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId: testProject1Id,
+          exportSource: "TRACES_OBSERVATIONS",
           type: "S3",
           bucketName: "initial-bucket",
           region: "us-east-1",
@@ -1461,6 +1464,7 @@ describe("Blob Storage Integrations API", () => {
       await prisma.blobStorageIntegration.create({
         data: {
           projectId: testProject1Id,
+          exportSource: "TRACES_OBSERVATIONS",
           type: "S3",
           bucketName: "test-bucket",
           region: "us-east-1",
@@ -1550,6 +1554,7 @@ describe("Blob Storage Integrations API", () => {
       const otherOrgIntegration = await prisma.blobStorageIntegration.create({
         data: {
           projectId: otherProjectId,
+          exportSource: "TRACES_OBSERVATIONS",
           type: "S3",
           bucketName: "other-bucket",
           region: "us-east-1",

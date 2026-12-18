@@ -2152,16 +2152,18 @@ model BlobStorageIntegration {
   forcePathStyle  Boolean                    @map("force_path_style")
 
   // Integration Config
-  nextSyncAt        DateTime?                        @map("next_sync_at")
-  lastSyncAt        DateTime?                        @map("last_sync_at")
+  nextSyncAt        DateTime?                         @map("next_sync_at")
+  lastSyncAt        DateTime?                         @map("last_sync_at")
   enabled           Boolean
-  exportFrequency   String                           @map("export_frequency")
-  fileType          BlobStorageIntegrationFileType   @default(CSV) @map("file_type")
-  exportMode        BlobStorageExportMode            @default(FULL_HISTORY) @map("export_mode")
-  exportStartDate   DateTime?                        @map("export_start_date")
-  exportSource      AnalyticsIntegrationExportSource @default(TRACES_OBSERVATIONS) @map("export_source")
-  exportFieldGroups String[]                         @default(["core", "basic", "time", "io", "metadata", "model", "usage", "prompt", "metrics", "tools", "trace_context"]) @map("export_field_groups")
-  compressed        Boolean                          @default(true) @map("compressed")
+  exportFrequency   String                            @map("export_frequency")
+  fileType          BlobStorageIntegrationFileType    @default(CSV) @map("file_type")
+  exportMode        BlobStorageExportMode             @default(FULL_HISTORY) @map("export_mode")
+  exportStartDate   DateTime?                         @map("export_start_date")
+  // Project exports only. ORGANIZATION rows leave the source null and the field
+  // groups empty. A CHECK constraint enforces this.
+  exportSource      AnalyticsIntegrationExportSource? @map("export_source")
+  exportFieldGroups String[]                          @default(["core", "basic", "time", "io", "metadata", "model", "usage", "prompt", "metrics", "tools", "trace_context"]) @map("export_field_groups")
+  compressed        Boolean                           @default(true) @map("compressed")
 
   // Per-project blob-export tuning (set via DB directly for now; no UI/tRPC
   // write path). Validated/clamped at job time; null/malformed → defaults.

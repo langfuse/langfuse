@@ -19,7 +19,10 @@ import {
 import { decrypt } from "@langfuse/shared/encryption";
 import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import { canPlanUseStorageRoleAuth } from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
-import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
+import {
+  upsertBlobStorageIntegration,
+  withProjectExportSource,
+} from "@/src/features/blobstorage-integration/service";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integration/authorizeBlobStorageRequest";
@@ -52,7 +55,9 @@ function toBlobStorageIntegrationResponse(
     exportMode: integration.exportMode,
     exportStartDate: integration.exportStartDate,
     compressed: integration.compressed,
-    exportSource: toPublicExportSource(integration.exportSource),
+    exportSource: toPublicExportSource(
+      withProjectExportSource(integration).exportSource,
+    ),
     exportFieldGroups: toPublicExportFieldGroups(integration.exportFieldGroups),
     nextSyncAt: integration.nextSyncAt,
     lastSyncAt: integration.lastSyncAt,
@@ -181,7 +186,8 @@ async function handleUpsertBlobStorageIntegration(
     // making the helper re-read the same row.
     projectCreatedAt: project.createdAt,
     requestedExportSource: internalExportSource,
-    existingIntegration,
+    existingIntegration:
+      existingIntegration && withProjectExportSource(existingIntegration),
   });
 
   // Trace groups are set in the UI only; keep them when the API replaces the

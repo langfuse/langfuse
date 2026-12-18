@@ -250,9 +250,12 @@ export const handleBlobStorageIntegrationProjectJob = async (
     },
   );
 
-  // A row found by project id always has its project; the check narrows the
-  // optional relation.
-  if (!blobStorageIntegration?.project) {
+  // A row found by project id always has its project and export source; the
+  // check narrows both.
+  if (
+    !blobStorageIntegration?.project ||
+    !blobStorageIntegration.exportSource
+  ) {
     logger.warn(
       `[BLOB INTEGRATION] Blob storage integration not found for project ${projectId}`,
     );
