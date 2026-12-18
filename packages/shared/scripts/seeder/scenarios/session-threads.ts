@@ -23,8 +23,6 @@ import { utcDayStartMs } from "./rng";
 
 const SUPPORT_PROMPT =
   "You are the order support agent. Look orders up before you answer.";
-const ESCALATION_PROMPT =
-  "You are the escalation agent. Confirm every change you make to an order.";
 
 /** One trace per turn: a tool call, its result, then the final answer. */
 const REPLAY_TURNS = [
@@ -66,37 +64,16 @@ type ReplaySession = {
   shape: string;
   /** What each turn resends of the earlier turns. */
   replay: "full" | "final-only";
-  subAgent?: boolean;
-  /** The last turn runs under a different system prompt. */
-  changedSystemPrompt?: boolean;
-  /** Root spans carry no session id in v4, so a session read sees their children as roots. */
-  untaggedRoot?: boolean;
-  /** Threads from one assembler pass over all of the session's tagged observations. */
+  /** Threads from one assembler pass over all of the session's observations. */
   threadCount: number;
 };
 
 /** Multi-trace sessions whose turns replay earlier ones, for session transcripts. */
 const REPLAY_SESSIONS: ReplaySession[] = [
-  { shape: "full-replay", replay: "full", subAgent: true, threadCount: 2 },
-  {
-    shape: "final-only-replay",
-    replay: "final-only",
-    subAgent: true,
-    threadCount: 4,
-  },
-  {
-    shape: "changed-system-prompt",
-    replay: "full",
-    changedSystemPrompt: true,
-    threadCount: 1,
-  },
-  {
-    shape: "untagged-root",
-    replay: "full",
-    subAgent: true,
-    untaggedRoot: true,
-    threadCount: 2,
-  },
+  // Every turn continues the main thread; the sub-agent adds a second.
+  { shape: "full-replay", replay: "full", threadCount: 2 },
+  // Without the resent tool steps each turn starts its own thread, plus the sub-agent's.
+  { shape: "final-only-replay", replay: "final-only", threadCount: 4 },
 ];
 
 type PlannedObservation = {
@@ -120,14 +97,7 @@ const planReplayTurn = (
   history: JsonNested[],
 ): { planned: PlannedObservation[]; history: JsonNested[] } => {
   const turn = REPLAY_TURNS[turnIndex]!;
-  const isLastTurn = turnIndex === REPLAY_TURNS.length - 1;
-  const system = {
-    role: "system",
-    content:
-      session.changedSystemPrompt && isLastTurn
-        ? ESCALATION_PROMPT
-        : SUPPORT_PROMPT,
-  };
+  const system = { role: "system", content: SUPPORT_PROMPT };
   const user = { role: "user", content: turn.question };
   const callId = `call-${turnIndex + 1}`;
   const toolCall = {
@@ -158,7 +128,7 @@ const planReplayTurn = (
   const rootId = `${traceId}-root`;
   const researchId = `${traceId}-research`;
   const research: PlannedObservation[] =
-    session.subAgent && turnIndex === 1
+    turnIndex === 1
       ? [
           {
             id: researchId,
@@ -339,46 +309,22 @@ const buildReplaySession = (
     planned.push(...next.planned);
     history = next.history;
   }
-  const isUntagged = (p: PlannedObservation) =>
-    Boolean(session.untaggedRoot) && p.parentId === null;
   return {
     sessionId,
     traces,
     observations: planned.map((p) => toObservationRecord(ctx, writtenAt, p)),
-    untaggedIds: planned.filter(isUntagged).map(({ id }) => id),
-    // A session read returns only the rows tagged with the session.
     transcript: checkReplayTranscript(
       sessionId,
       session.threadCount,
-      planned.filter((p) => !isUntagged(p)).map(toTranscriptRow),
+      planned.map(toTranscriptRow),
     ),
   };
-};
-
-/** Every seeded trace has a session, so in v4 only untagged root spans may lack one. */
-const verifyUntaggedRows = async (
-  projectId: string,
-  traceIds: string[],
-  expected: number,
-) => {
-  const actual = await countRows(
-    "events_full",
-    `project_id = {projectId: String} AND trace_id IN {traceIds: Array(String)} AND session_id = ''`,
-    { projectId, traceIds },
-    "uniqExact(span_id)",
-  );
-  if (actual !== expected) {
-    throw new SeedError(
-      `events_full: expected ${expected} rows without a session, got ${actual}`,
-    );
-  }
-  return actual;
 };
 
 export const sessionThreadsScenario: ScenarioDefinition = {
   name: "session-threads",
   description:
-    "Session header fixtures: single-thread traces, multi-thread traces, and both in one session. Plus three-trace replay sessions for session transcripts: full replay, final-only replay, a changed system prompt, and root spans without a session id (v4). Verifies thread counts before writing.",
+    "Session header fixtures: single-thread traces, multi-thread traces, and both in one session. Plus three-trace replay sessions for session transcripts: full replay (tool steps resent) and final-only replay (tool steps left out). Verifies thread counts before writing.",
   supportsV4: true,
   flags: [
     {
@@ -540,22 +486,13 @@ export const sessionThreadsScenario: ScenarioDefinition = {
     observations.push(
       ...replaySessions.flatMap((session) => session.observations),
     );
-    const untaggedIds = new Set(
-      replaySessions.flatMap((session) => session.untaggedIds),
-    );
 
     const events = [];
     if (params["v4"]) {
       events.push(...traces.map(traceToEvent));
       for (const observation of observations) {
         const trace = traces.find(({ id }) => id === observation.trace_id)!;
-        const event = observationToEvent(observation, trace);
-        // v3 keeps the session on the trace; only v4 rows can leave a span out.
-        events.push(
-          untaggedIds.has(observation.id)
-            ? { ...event, session_id: null }
-            : event,
-        );
+        events.push(observationToEvent(observation, trace));
       }
     }
     const verified: Record<string, number> = {};
@@ -594,13 +531,6 @@ export const sessionThreadsScenario: ScenarioDefinition = {
             `${table}: expected ${expected} rows, got ${actual}`,
           );
         }
-      }
-      if (params["v4"]) {
-        verified["events_full_without_session"] = await verifyUntaggedRows(
-          ctx.projectId,
-          traces.map(({ id }) => id),
-          untaggedIds.size,
-        );
       }
     }
     ctx.log(
