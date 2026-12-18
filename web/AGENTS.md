@@ -121,6 +121,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   `src/features/rbac/utils/checkOrganizationAccess.ts`.
 - Entitlements guidance lives in `src/features/entitlements/README.md`.
 - Follow the [error and success feedback guidelines](docs/error-feedback.md): render feedback inline in context and treat toasts as a fallback only.
+- Build forms with the [form validation defaults](docs/form-validation.md): a shared Zod schema in the resolver, `useFormSubmission` to map server validation errors onto fields, and inline form errors and success instead of toasts.
 - Prefer Shadcn/ui primitives from `src/components/ui`; if a missing component
   must be installed, ask the user before doing so.
 - When you surface a score in the UI, always show its level
