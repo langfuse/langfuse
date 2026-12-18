@@ -10,6 +10,8 @@ export async function generateTopicEmbeddings(params: {
   model: TopicsModel;
   summaries: string[];
   dimensions: number;
+  /** Defaults to LANGFUSE_TOPICS_LLM_TIMEOUT_MS. */
+  timeoutMs?: number;
 }) {
   const { embeddingDimensions } = topicEmbeddingConfigSchema.parse({
     embeddingDimensions: params.dimensions,
@@ -33,7 +35,9 @@ async function embedWithSizeFallback(
       maxRetries: env.LANGFUSE_TOPICS_LLM_MAX_RETRIES,
       // Single-text models (Bedrock Titan, Nova) split a batch into one request per text.
       maxParallelCalls: 10,
-      abortSignal: AbortSignal.timeout(env.LANGFUSE_TOPICS_LLM_TIMEOUT_MS),
+      abortSignal: AbortSignal.timeout(
+        params.timeoutMs ?? env.LANGFUSE_TOPICS_LLM_TIMEOUT_MS,
+      ),
     });
   try {
     return await embed(embeddingDimensions);
