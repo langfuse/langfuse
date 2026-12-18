@@ -77,6 +77,7 @@ import { resolveLangfuseMcpUrl } from "./resolveLangfuseMcpUrl";
 import type { AgUiRunAgentInput } from "./runtime/types";
 
 import { env } from "../../env";
+import { isContextLengthExceededError } from "../../utils/llmContextLengthError";
 
 const inAppAgentApiKeyName = "In-app agent MCP session";
 
@@ -715,6 +716,9 @@ export async function executeInAppAgentRun(
           // erroring it. Mark the job span now so Datadog APM status:error
           // still has @error.message after we ACK the BullMQ job.
           traceException(error);
+          if (isContextLengthExceededError(error)) {
+            recordIncrement("langfuse.in_app_agent.context_length_exceeded", 1);
+          }
           await flushPersistedRunEvents({
             status: InAppAgentRunStatus.FAILED,
             ...(failureCode() ?? {
