@@ -522,7 +522,8 @@ impl ControlPlaneClient {
                 body,
                 timestamp,
             },
-        );
+        )
+        .map_err(|_| ResolutionError::Configuration)?;
         Ok(self
             .client
             .request(method, endpoint)

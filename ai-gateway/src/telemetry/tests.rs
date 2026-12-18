@@ -113,6 +113,7 @@ async fn upload_uses_prefixed_path_signed_grant_and_gateway_sdk_headers() {
                     timestamp,
                 },
             )
+            .unwrap()
             .to_str()
             .unwrap()
         );

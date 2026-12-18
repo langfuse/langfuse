@@ -123,7 +123,8 @@ impl Uploader {
                 body: &[],
                 timestamp: now.as_secs(),
             },
-        );
+        )
+        .map_err(|_| ExportError::Payload)?;
         let mut response = self
             .client
             .post(self.endpoint.clone())

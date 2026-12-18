@@ -1,5 +1,8 @@
 use hmac::{Hmac, KeyInit, Mac};
-use reqwest::{Method, header::HeaderValue};
+use reqwest::{
+    Method,
+    header::{HeaderValue, InvalidHeaderValue},
+};
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
 
@@ -22,7 +25,7 @@ pub(crate) struct RequestSignatureInput<'a> {
 pub(crate) fn authorization_header(
     service_key: &str,
     input: &RequestSignatureInput<'_>,
-) -> HeaderValue {
+) -> Result<HeaderValue, InvalidHeaderValue> {
     let mut ts_buf = [0u8; 20];
     let ts = format_u64_stack(input.timestamp, &mut ts_buf);
 
@@ -65,11 +68,9 @@ pub(crate) fn authorization_header(
             len += chunk.len();
         }
     }
-    #[expect(clippy::expect_used, reason = "ASCII header bytes are always valid")]
-    let mut value =
-        HeaderValue::from_bytes(header_buf.get(..len).unwrap_or_default()).expect("valid header");
+    let mut value = HeaderValue::from_bytes(header_buf.get(..len).unwrap_or_default())?;
     value.set_sensitive(true);
-    value
+    Ok(value)
 }
 
 fn sha256_hex_stack(bytes: &[u8]) -> [u8; 64] {
@@ -225,7 +226,8 @@ mod tests {
                     body: br#"{"apiFormat":"openai.responses","model":"primary:gpt-4.1","requestBytes":0}"#,
                     timestamp: 1_800_000_000,
                 },
-            ),
+            )
+            .unwrap(),
             "HMAC v=2,timestamp=1800000000,signature=50e825d69f7ab5689f7f34094ab3a111a6bf673a586034e0631450a58713eaa3"
         );
         assert_eq!(
@@ -239,7 +241,8 @@ mod tests {
                     body: b"",
                     timestamp: 1_800_000_000,
                 },
-            ),
+            )
+            .unwrap(),
             "HMAC v=2,timestamp=1800000000,signature=3eb7a6dfa33e9b98583206d4c81029ed9f1bd2e93f6a416537b9a9ffd57f829f"
         );
     }
