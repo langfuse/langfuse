@@ -5,10 +5,10 @@ import { ErrorPage } from "@/src/components/ErrorPage";
 import Page from "@/src/components/layouts/Page";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Spinner } from "@/src/components/layouts/Spinner";
-import { InAppAgentTopicFacetImproveButton } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetImproveButton";
 import {
   useHaloComposer,
   visibleHaloComposer,
@@ -139,6 +139,17 @@ function TopicFacetPageContent({
   const builtIn = facet?.isBuiltIn === true;
   const version = Math.max(0, ...(facet?.versions ?? []).map((v) => v.version));
   const change = facetDraftChange(initialDraft, draft);
+  // A version saved elsewhere, e.g. by Halo, replaces the form unless it holds other edits.
+  const [loadedVersion, setLoadedVersion] = useState(version);
+  if (facet && version !== loadedVersion) {
+    const latest = facetDraftFromFacet(facet);
+    if (change === "none" || facetDraftChange(latest, draft) === "none") {
+      setLoadedVersion(version);
+      setInitialDraft(latest);
+      setDraft(latest);
+    }
+  }
+  const newerVersion = facet && version !== loadedVersion ? version : null;
   // A facet just saved stays on this page behind the saved dialog.
   const savedId =
     saveFacet.data && "versions" in saveFacet.data ? saveFacet.data.id : null;
@@ -295,19 +306,44 @@ function TopicFacetPageContent({
                     their labels, or duplicate the facet to adapt it.
                   </p>
                 )}
+                {newerVersion !== null && facet && (
+                  <div className="mb-4">
+                    <Callout
+                      variant="warning"
+                      align="top"
+                      actions={[
+                        {
+                          type: "button",
+                          label: `Load version ${newerVersion}`,
+                          onClick: () => {
+                            const latest = facetDraftFromFacet(facet);
+                            setLoadedVersion(newerVersion);
+                            setInitialDraft(latest);
+                            setDraft(latest);
+                          },
+                        },
+                      ]}
+                    >
+                      <span>
+                        Version {newerVersion} was saved while you were editing.
+                        Saving now replaces it with your edits.
+                      </span>
+                    </Callout>
+                  </div>
+                )}
                 <TopicFacetForm
                   draft={draft}
                   onChange={setDraft}
                   editable={editable}
                   isNew={isNew}
                   halo={isNew && canWrite ? halo : undefined}
-                  instructionsAction={
-                    facet && editable === "all" && halo ? (
-                      <InAppAgentTopicFacetImproveButton
-                        halo={halo}
-                        facet={{ id: facet.id, name: facet.name, version }}
-                      />
-                    ) : undefined
+                  improveWithHalo={
+                    facet && editable === "all" && halo
+                      ? {
+                          halo,
+                          facet: { id: facet.id, name: facet.name, version },
+                        }
+                      : undefined
                   }
                   labelError={labelTableError(draft)}
                   nameError={nameError}

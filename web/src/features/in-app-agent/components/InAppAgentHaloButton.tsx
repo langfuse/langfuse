@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { HaloMark } from "@langfuse/icons/brand";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -20,6 +21,7 @@ export function InAppAgentHaloButton({
   entryPoint: NonNullable<InAppAgentSubmitOptions["entryPoint"]>;
   prompt: string;
 }) {
+  const [starting, setStarting] = useState(false);
   const button = (
     <Button
       text={text}
@@ -27,11 +29,21 @@ export function InAppAgentHaloButton({
       variant="ghost"
       size="sm"
       disabled={halo.status === "aiFeaturesOff"}
+      loading={starting}
       onClick={async () => {
-        if (halo.status !== "ready" || !halo.openAssistant(source)) {
+        if (
+          starting ||
+          halo.status !== "ready" ||
+          !halo.openAssistant(source)
+        ) {
           return;
         }
-        await halo.submit(prompt, { newConversation: true, entryPoint });
+        setStarting(true);
+        try {
+          await halo.submit(prompt, { newConversation: true, entryPoint });
+        } finally {
+          setStarting(false);
+        }
       }}
     />
   );

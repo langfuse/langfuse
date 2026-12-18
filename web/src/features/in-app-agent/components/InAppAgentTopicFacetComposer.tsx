@@ -3,7 +3,7 @@ import { type ComponentProps } from "react";
 import { InAppAgentHaloComposer } from "@/src/features/in-app-agent/components/InAppAgentHaloComposer";
 
 const getTopicFacetCreationPrompt = (request: string) =>
-  `Help me create a custom Topics facet for this request:\n\n${request}\n\nFollow the langfuse skill's facet prompt workflow in /skills/langfuse/references/topic-facet-prompts.md.`;
+  `Help me create a custom Topics facet for this request:\n\n${request}\n\nUse the langfuse skill's guidance on writing Topics facet prompts.`;
 
 export function InAppAgentTopicFacetComposer(
   props: Pick<

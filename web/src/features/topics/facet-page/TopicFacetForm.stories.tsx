@@ -1,7 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
-import { InAppAgentTopicFacetImproveButton } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetImproveButton";
 import { TopicFacetForm } from "./TopicFacetForm";
 import {
   EMPTY_FACET_DRAFT,
@@ -94,16 +93,14 @@ export const ExistingFacetWithHalo = meta.story({
     editable: "all",
     isNew: false,
     initialDraft: escalation,
-    instructionsAction: (
-      <InAppAgentTopicFacetImproveButton
-        halo={{
-          status: "ready",
-          openAssistant: fn(() => true),
-          submit: fn(async () => true),
-        }}
-        facet={{ id: "facet-1", name: "Escalation risk", version: 3 }}
-      />
-    ),
+    improveWithHalo: {
+      halo: {
+        status: "ready",
+        openAssistant: fn(() => true),
+        submit: fn(async () => true),
+      },
+      facet: { id: "facet-1", name: "Escalation risk", version: 3 },
+    },
   },
 });
 

@@ -7,7 +7,7 @@ const getTopicFacetImprovePrompt = (facet: {
   name: string;
   version: number;
 }) =>
-  `Help me improve the instructions of the "${facet.name}" Topics facet (facetId ${facet.id}, version ${facet.version}). Follow the langfuse skill's facet prompt workflow in /skills/langfuse/references/topic-facet-prompts.md.`;
+  `Help me improve the instructions of the "${facet.name}" Topics facet (facetId ${facet.id}, version ${facet.version}). Use the langfuse skill's guidance on writing Topics facet prompts.`;
 
 /** Opens Halo to iterate on an existing facet's instructions. */
 export function InAppAgentTopicFacetImproveButton({
