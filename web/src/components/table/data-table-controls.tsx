@@ -51,13 +51,13 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
-import { Button as DsButton } from "@/src/components/design-system/Button/Button";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { FilterValueInput } from "@/src/components/design-system/fields/FilterValueInput/FilterValueInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Label } from "@/src/components/ui/label";
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
+import { OperatorValueRow } from "@/src/components/table/OperatorValueRow";
 import type {
   UIFilter,
   NumericUIFilter,
@@ -2042,6 +2042,17 @@ function FilterModeTabs({ mode, onModeChange }: FilterModeTabsProps) {
   );
 }
 
+// `label` is the short form the closed dropdown and the applied filters show;
+// `secondaryLabel` spells it out in the open list.
+const TEXT_FILTER_OPERATOR_OPTIONS = [
+  { value: "contains", label: "contains" },
+  {
+    value: "does not contain",
+    label: "excludes",
+    secondaryLabel: "does not contain",
+  },
+] as const;
+
 // Text filter section for categorical filters
 // Single input with DOES/DOES NOT toggle, allows adding multiple filters
 function TextFilterSection({
@@ -2068,34 +2079,28 @@ function TextFilterSection({
 
   return (
     <div className="space-y-2">
-      {/* Operator picker */}
       <div className="px-3">
-        <SelectInput
-          value={selectedOperator}
-          onValueChange={setSelectedOperator}
-          placeholder="Operator"
-          aria-label="Operator"
-          options={[
-            { value: "contains", label: "contains" },
-            { value: "does not contain", label: "does not contain" },
-          ]}
-        />
-      </div>
-
-      {/* Input + Add button */}
-      <div className="flex items-center gap-2 px-3">
-        <FilterValueInput
-          value={inputValue}
-          onChange={setInputValue}
-          onSubmit={handleAdd}
-          placeholder="Enter value..."
-        />
-        <DsButton
-          variant="ghost"
-          text="Add"
-          onClick={handleAdd}
-          disabled={inputValue.length === 0}
-        />
+        <OperatorValueRow.Root>
+          <OperatorValueRow.Operator>
+            <SelectInput
+              value={selectedOperator}
+              onValueChange={setSelectedOperator}
+              placeholder="Operator"
+              aria-label="Operator"
+              dropdownWidth="medium"
+              options={TEXT_FILTER_OPERATOR_OPTIONS}
+            />
+          </OperatorValueRow.Operator>
+          <OperatorValueRow.Value>
+            <FilterValueInput
+              value={inputValue}
+              onChange={setInputValue}
+              onSubmit={handleAdd}
+              submitAction={{ label: "Add", icon: Plus }}
+              placeholder="Value"
+            />
+          </OperatorValueRow.Value>
+        </OperatorValueRow.Root>
       </div>
 
       {/* Active filters list */}
@@ -2107,7 +2112,11 @@ function TextFilterSection({
               className="group/textfilter border-border/40 bg-muted/30 flex items-center gap-2 rounded border px-2 py-1 text-xs"
             >
               <span className="text-muted-foreground shrink-0 text-[11px] font-bold">
-                {f.operator === "contains" ? "contains" : "does not contain"}
+                {
+                  TEXT_FILTER_OPERATOR_OPTIONS.find(
+                    (option) => option.value === f.operator,
+                  )?.label
+                }
               </span>
               <span
                 className="min-w-0 flex-1 truncate font-bold"
