@@ -177,7 +177,7 @@ export function GatewayMcpVirtualSourcesTable({
           ? { placeholder: "Search servers" }
           : undefined
       }
-      emptyText="All configured MCP servers have already been added."
+      emptyText="No matching MCP servers."
     >
       {({ getTriggerProps }) => (
         <Button
