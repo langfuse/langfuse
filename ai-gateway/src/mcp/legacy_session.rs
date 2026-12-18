@@ -735,11 +735,17 @@ impl EphemeralLegacyTarget<'_> {
             ));
         }
 
-        let Ok(guard) = self.init_session(reservation).await else {
-            return Ok((
-                rebuild_buffered_response(status, &resp_headers, err_bytes, is_sse),
-                None,
-            ));
+        let guard = match self.init_session(reservation).await {
+            Ok(guard) => guard,
+            Err(LegacyInitError::AuthRejected(auth_status)) => {
+                return Ok((
+                    rebuild_buffered_response(auth_status, &HeaderMap::new(), Vec::new(), false),
+                    None,
+                ));
+            }
+            Err(LegacyInitError::Http(err_status, code, message)) => {
+                return Err((err_status, code, message));
+            }
         };
         let retry_headers = build_mcp_post_headers(
             self.incoming_headers,

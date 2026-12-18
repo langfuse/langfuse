@@ -2,7 +2,7 @@ use std::{collections::HashSet, sync::Arc, time::Instant};
 
 use axum::{
     body::Bytes,
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::Response,
 };
 use futures_util::future::join_all;
@@ -20,18 +20,19 @@ use crate::{
 
 use super::{
     errors::{
-        CredentialErrorReason, ToolRejection, UpstreamCredentialContext, accepted_response,
-        build_discover_result, build_initialize_result, json_mcp_response, mcp_http_error,
-        missing_credential_instruction_hint, resolution_error_response,
+        CredentialErrorReason, PENDING_AUTH_SESSION_ID, ToolRejection, UpstreamCredentialContext,
+        accepted_response, build_discover_result, build_initialize_result, json_mcp_response,
+        mcp_http_error, missing_credential_instruction_hint, resolution_error_response,
         upstream_credential_error_response,
     },
     legacy_session::{
-        EphemeralLegacyTarget, LegacyInitError, LegacySessionGuard, is_legacy_protocol_rejection,
+        EphemeralLegacyTarget, LegacyInitError, LegacySessionGuard, invalid_session_response,
+        is_legacy_protocol_rejection,
     },
     protocol::{
         JSONRPC_METHOD_NOT_FOUND, MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION,
-        McpProtocolEra, ParsedMcpRequest, empty_list_result, jsonrpc_error, jsonrpc_result,
-        rewrite_tools_call_name,
+        MCP_SESSION_ID_HEADER, McpProtocolEra, ParsedMcpRequest, empty_list_result, jsonrpc_error,
+        jsonrpc_result, rewrite_tools_call_name,
     },
     proxy::{
         ForwardMode, McpPostHeaders, UpstreamBody, build_mcp_post_headers, forward_mcp_request,
@@ -115,7 +116,13 @@ impl<'a> VirtualCtx<'a> {
             .collect()
     }
 
-    fn synthetic_init_result(&self, is_discover: bool) -> Value {
+    fn has_missing_eligible_auth(&self) -> bool {
+        self.eligible_sources()
+            .into_iter()
+            .any(|(s, _)| s.server().credential_status() != McpCredentialStatus::Ready)
+    }
+
+    fn synthetic_init_result(&self, is_discover: bool) -> (Value, bool) {
         let hints: Vec<String> = self
             .eligible_sources()
             .into_iter()
@@ -131,7 +138,7 @@ impl<'a> VirtualCtx<'a> {
         };
         let mut capabilities = Map::new();
         capabilities.insert("tools".into(), json!({}));
-        if is_discover {
+        let result = if is_discover {
             build_discover_result(
                 self.server.name(),
                 capabilities,
@@ -140,7 +147,8 @@ impl<'a> VirtualCtx<'a> {
             )
         } else {
             build_initialize_result(self.server.name(), capabilities, instructions.as_deref())
-        }
+        };
+        (result, has_missing_auth)
     }
 
     async fn handle_post(
@@ -156,10 +164,29 @@ impl<'a> VirtualCtx<'a> {
         let req_id = parsed.id.clone().unwrap_or(Value::Null);
         let (era, version) = (parsed.era, parsed.protocol_version);
 
+        if era == McpProtocolEra::Legacy
+            && parsed.method != "initialize"
+            && parsed.session_id.as_deref() == Some(PENDING_AUTH_SESSION_ID)
+            && !self.has_missing_eligible_auth()
+        {
+            return invalid_session_response(parsed.id.as_ref(), version);
+        }
+
         match parsed.method.as_str() {
             "server/discover" | "initialize" => {
-                let result = self.synthetic_init_result(parsed.method == "server/discover");
-                ok_jsonrpc(&req_id, &result, version)
+                let (result, has_missing_auth) =
+                    self.synthetic_init_result(parsed.method == "server/discover");
+                let mut response = ok_jsonrpc(&req_id, &result, version);
+                if parsed.method == "initialize"
+                    && era == McpProtocolEra::Legacy
+                    && has_missing_auth
+                {
+                    response.headers_mut().insert(
+                        HeaderName::from_static(MCP_SESSION_ID_HEADER),
+                        HeaderValue::from_static(PENDING_AUTH_SESSION_ID),
+                    );
+                }
+                response
             }
             "ping" => ok_jsonrpc(&req_id, &json!({}), version),
             "prompts/list" => ok_jsonrpc(&req_id, &empty_list_result("prompts", era), version),
