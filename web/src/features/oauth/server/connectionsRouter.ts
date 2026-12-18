@@ -6,20 +6,29 @@ import {
   createTRPCRouter,
 } from "@/src/server/api/trpc";
 
-import { GATEWAY_SCOPE, offersWriteAccess } from "../scopes";
+import { groupScopes, type PermissionGroup } from "../scopes";
 import { revokeGrant } from "./grants";
 
-type Access = "read" | "write" | "gateway";
+function grantedLevel(group: PermissionGroup): "read" | "write" | "allow" {
+  if (group.scopes.write) return "write";
+  if (group.scopes.read) return "read";
+  return "allow";
+}
 
-function accessOf(scopes: string[]): Access {
-  if (scopes.includes(GATEWAY_SCOPE)) return "gateway";
-  return offersWriteAccess(scopes) ? "write" : "read";
+/** permissionsOf describes granted scopes per resource, in the consent page's order. */
+function permissionsOf(scopes: string[]) {
+  return groupScopes(scopes).map((group) => ({
+    label: group.label,
+    level: grantedLevel(group),
+  }));
 }
 
 /**
  * Lists and revokes the signed-in user's own OAuth connections, across all
- * their organizations. A connection is part of the user's account, so nobody
- * else sees or revokes it here; leaving an organization ends its connections.
+ * their organizations. A connection is one application in one organization;
+ * each sign-in to it, from any machine, is a grant of its own. A connection is
+ * part of the user's account, so nobody else sees or revokes it here; leaving
+ * an organization ends its connections.
  */
 export const oauthConnectionsRouter = createTRPCRouter({
   list: authenticatedProcedure.query(async ({ ctx }) => {
@@ -29,52 +38,73 @@ export const oauthConnectionsRouter = createTRPCRouter({
         organizationMembership: { userId: ctx.session.user.id },
       },
       select: {
-        id: true,
         scopes: true,
         createdAt: true,
         lastUsedAt: true,
         client: {
-          select: {
-            name: true,
-            clientId: true,
-            registration: true,
-          },
+          select: { id: true, name: true, clientId: true, registration: true },
         },
         organizationMembership: {
           select: { organization: { select: { id: true, name: true } } },
         },
       },
       orderBy: { createdAt: "desc" },
-      take: 500,
+      take: 1000,
     });
+
+    const connections = new Map<string, (typeof grants)[number][]>();
+    for (const grant of grants) {
+      const key = `${grant.client.id}:${grant.organizationMembership.organization.id}`;
+      connections.set(key, [...(connections.get(key) ?? []), grant]);
+    }
+
     return {
-      connections: grants.map((grant) => ({
-        id: grant.id,
-        clientName: grant.client.name,
-        clientHost:
-          grant.client.registration === "CIMD"
-            ? (URL.parse(grant.client.clientId)?.host ?? null)
-            : null,
-        verified: grant.client.registration === "BUILT_IN",
-        organization: grant.organizationMembership.organization,
-        access: accessOf(grant.scopes),
-        createdAt: grant.createdAt,
-        lastUsedAt: grant.lastUsedAt,
-      })),
+      connections: [...connections.entries()].map(([id, signIns]) => {
+        const [{ client, organizationMembership }] = signIns as [
+          (typeof grants)[number],
+        ];
+        const times = (pick: (g: (typeof grants)[number]) => Date) =>
+          signIns.map((g) => pick(g).getTime());
+        return {
+          id,
+          applicationId: client.id,
+          clientName: client.name,
+          clientHost:
+            client.registration === "CIMD"
+              ? (URL.parse(client.clientId)?.host ?? null)
+              : null,
+          verified: client.registration === "BUILT_IN",
+          organization: organizationMembership.organization,
+          permissions: permissionsOf([
+            ...new Set(signIns.flatMap((g) => g.scopes)),
+          ]),
+          signIns: signIns.length,
+          createdAt: new Date(Math.min(...times((g) => g.createdAt))),
+          lastActiveAt: new Date(
+            Math.max(...times((g) => g.lastUsedAt ?? g.createdAt)),
+          ),
+        };
+      }),
     };
   }),
 
+  /** revoke disconnects an application from an organization, ending every sign-in to it. */
   revoke: authenticatedProcedure
-    .input(z.object({ grantId: z.string() }))
+    .input(z.object({ applicationId: z.string(), organizationId: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      const grant = await ctx.prisma.oAuthGrant.findFirst({
+      const grants = await ctx.prisma.oAuthGrant.findMany({
         where: {
-          id: input.grantId,
-          organizationMembership: { userId: ctx.session.user.id },
+          clientId: input.applicationId,
+          organizationMembership: {
+            userId: ctx.session.user.id,
+            orgId: input.organizationId,
+          },
         },
         select: { id: true },
       });
-      if (!grant) throw new TRPCError({ code: "NOT_FOUND" });
-      await revokeGrant(grant.id, { userId: ctx.session.user.id });
+      if (grants.length === 0) throw new TRPCError({ code: "NOT_FOUND" });
+      for (const { id } of grants) {
+        await revokeGrant(id, { userId: ctx.session.user.id });
+      }
     }),
 });

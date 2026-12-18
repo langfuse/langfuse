@@ -11,48 +11,60 @@ import { api, type RouterOutputs } from "@/src/utils/api";
 type Connection =
   RouterOutputs["oauthConnections"]["list"]["connections"][number];
 
-const ACCESS_LABELS: Record<Connection["access"], string> = {
-  read: "Read only",
-  write: "Read and write",
-  gateway: "AI gateway",
-};
+const LEVEL_LABELS: Record<Connection["permissions"][number]["level"], string> =
+  { read: "read", write: "read and write", allow: "" };
+
+const describePermissions = (row: Connection) =>
+  row.permissions
+    .map(({ label, level }) =>
+      LEVEL_LABELS[level] ? `${label}: ${LEVEL_LABELS[level]}` : label,
+    )
+    .join(", ");
 
 const columns = [
   createTextTableColumn<Connection>({
     id: "application",
     header: "Application",
-    size: 240,
+    size: 220,
     sensitive: true,
     accessorFn: (row) =>
-      [row.clientName, row.clientHost, row.verified ? null : "unverified"]
+      [
+        row.clientName,
+        row.clientHost,
+        row.verified ? null : "unverified",
+        row.signIns > 1 ? `${row.signIns} sign-ins` : null,
+      ]
         .filter(Boolean)
         .join(" · "),
   }),
   createTextTableColumn<Connection>({
     id: "organization",
     header: "Organization",
-    size: 150,
+    size: 130,
     sensitive: true,
     accessorFn: (row) => row.organization.name,
   }),
   createTextTableColumn<Connection>({
-    id: "access",
-    header: "Access",
-    size: 120,
-    accessorFn: (row) => ACCESS_LABELS[row.access],
+    id: "permissions",
+    header: "Permissions",
+    size: 240,
+    accessorFn: describePermissions,
+    tooltip: ({ row }) =>
+      row.original.permissions.length > 1
+        ? describePermissions(row.original)
+        : undefined,
   }),
   createDateTableColumn<Connection>({
     accessorKey: "createdAt",
     header: "Connected",
-    size: 120,
+    size: 105,
     mode: "relative",
   }),
   createDateTableColumn<Connection>({
-    accessorKey: "lastUsedAt",
-    header: "Last refreshed",
-    size: 120,
+    accessorKey: "lastActiveAt",
+    header: "Last active",
+    size: 105,
     mode: "relative",
-    emptyValue: "Never",
   }),
 ];
 
@@ -86,13 +98,21 @@ export function ConnectedApplicationsSettings() {
         your role allows.
       </p>
       <ConfirmationDialogController<Connection>
-        title={(connection) => `Disconnect ${connection.clientName}?`}
-        text="Its access ends now. To use it again, sign in from the application."
+        title={(connection) =>
+          `Disconnect ${connection.clientName} from ${connection.organization.name}?`
+        }
+        text={(connection) =>
+          `${connection.signIns > 1 ? `All ${connection.signIns} sign-ins lose` : "It loses"} access now. To use it again, sign in from the application.`
+        }
         confirmLabel="Disconnect"
         variant="destructive"
+        noCapture
         loading={revoke.isPending}
         onConfirm={async (connection) => {
-          await revoke.mutateAsync({ grantId: connection.id });
+          await revoke.mutateAsync({
+            applicationId: connection.applicationId,
+            organizationId: connection.organization.id,
+          });
         }}
       >
         {({ openDialog }) => (

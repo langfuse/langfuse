@@ -227,12 +227,6 @@ export function describeScope(scope: string): string {
   return isApiScope(scope) ? API_SCOPES[scope].description : scope;
 }
 
-const isWriteScope = (scope: string) => scope.endsWith(":write");
-
-export function offersWriteAccess(scopes: string[]): boolean {
-  return scopes.some(isWriteScope);
-}
-
 /** PermissionLevel is what the user picks for one group of scopes at consent. "allow" is for a scope without read and write variants, like the gateway's. */
 export type PermissionLevel = "none" | "read" | "write" | "allow";
 
