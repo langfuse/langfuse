@@ -82,7 +82,7 @@ export default function RenameProject() {
                     text: "Save",
                     variant: "secondary",
                     loading: submission.isSubmitting,
-                    successText: submission.successText,
+                    feedback: submission.submitFeedback,
                   },
                 ]
               : []
@@ -115,7 +115,6 @@ export default function RenameProject() {
               </div>
             )}
           </Form.Field>
-          <Form.Error announce message={submission.formError} />
         </Form>
       </Card>
     </div>

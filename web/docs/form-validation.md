@@ -7,7 +7,7 @@ Every form validates on the client, shows server validation errors on the fields
 1. Validate with `react-hook-form` and `zodResolver`. Reuse the Zod schema the tRPC procedure uses for its input, or a field schema exported next to it, so the client rejects what the server would.
 2. Replace the mutation's default error handler so it does not toast: `useMutation({ onError: (error) => reportTrpcErrorWithoutToast(error, area) })`.
 3. Submit through `useFormSubmission`. It maps server validation issues onto fields with `setError`, turns everything else into one readable form-level error, and exposes a short success confirmation.
-4. Render `submission.formError` with `FormError announce` (or `Form.Error` inside the design-system `Form`) next to the submit button, and pass `submission.successText` to the submit button.
+4. With the design-system `Form`, pass `submission.submitFeedback` as the submit action's `feedback`: it shows the form-level error or a brief "Saved" next to the actions. Forms built from other primitives render `submission.formError` with `FormError announce` next to the submit button.
 
 ```tsx
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -52,7 +52,7 @@ export function RenameProjectForm({ projectId }: { projectId: string }) {
           type: "submit",
           text: "Save",
           loading: submission.isSubmitting,
-          successText: submission.successText,
+          feedback: submission.submitFeedback,
         },
       ]}
     >
@@ -61,7 +61,6 @@ export function RenameProjectForm({ projectId }: { projectId: string }) {
         name="name"
         label="Project name"
       />
-      <Form.Error announce message={submission.formError} />
     </Form>
   );
 }
@@ -81,7 +80,7 @@ Forms built from the legacy `ui/form` primitives work the same way: keep `FormFi
 
 ## Success
 
-`submission.successText` is set (default "Saved") for a moment after `onSubmit` resolves without leaving field errors. Pass it to the design-system `Button` (`successText`) or a `Form` submit action, which swap the label for a check icon and that text. Forms that close or navigate on success can ignore it. Do not add a success toast for a result the user can see.
+After `onSubmit` resolves without leaving field errors, `submission.submitFeedback` holds a success note (default text "Saved", set with the `successText` option) for a moment. The design-system `Form` shows it with a check icon next to the submit button, whose label and size stay the same. Forms that close or navigate on success can ignore it. Do not add a success toast for a result the user can see.
 
 Reset the form in `onAfterSubmitSuccess`, not in `onSubmit`. react-hook-form marks the form as submitted after `onSubmit` returns, which undoes a reset made there and makes every later keystroke run validation.
 

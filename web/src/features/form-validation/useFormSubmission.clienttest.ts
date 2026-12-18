@@ -29,7 +29,10 @@ describe("useFormSubmission", () => {
     await act(() => result.current.submission.handleSubmit());
 
     expect(result.current.isSubmitted).toBe(false);
-    expect(result.current.submission.successText).toBe("Saved");
+    expect(result.current.submission.submitFeedback).toEqual({
+      variant: "success",
+      text: "Saved",
+    });
   });
 
   it("falls back to an error toast when the form unmounts before the request fails", async () => {

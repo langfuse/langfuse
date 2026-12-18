@@ -1,10 +1,6 @@
 import { clsx } from "clsx";
 import { cva } from "class-variance-authority";
-import {
-  Check,
-  SquareArrowOutUpRight,
-  type IconComponent,
-} from "@langfuse/icons";
+import { SquareArrowOutUpRight, type IconComponent } from "@langfuse/icons";
 import Link from "next/link";
 import {
   type ButtonHTMLAttributes,
@@ -84,7 +80,6 @@ type ButtonProps = {
       /** Reports clicks to analytics; it cannot change navigation. */
       onAnalyticsEvent?: (event: "click") => void;
       shortcut?: never;
-      successText?: never;
       type?: never;
     }
   | ({
@@ -98,11 +93,6 @@ type ButtonProps = {
       onAnalyticsEvent?: never;
       /** Display only: draws the keys after the label. The caller binds them. */
       shortcut?: { keys: KeyboardShortcutProps["keys"] };
-      /**
-       * Confirms a completed action in place, e.g. "Saved", with a check icon
-       * instead of the label. The caller clears it after a moment.
-       */
-      successText?: string;
       type?: "button" | "submit";
       "data-state"?: string;
     } & Pick<
@@ -163,9 +153,7 @@ export function Button(props: ButtonProps) {
     );
   }
 
-  const successText = props.loading ? undefined : props.successText;
-  const Icon = successText ? Check : props.icon;
-  const label = successText || props.text;
+  const Icon = props.icon;
   const isFilled =
     props.variant === undefined ||
     props.variant === "primary" ||
@@ -182,7 +170,7 @@ export function Button(props: ButtonProps) {
       onKeyDown={props.onKeyDown}
       tabIndex={props.tabIndex}
       aria-busy={props.loading}
-      aria-label={label}
+      aria-label={props.text}
       id={props.id}
       aria-controls={props["aria-controls"]}
       aria-expanded={props["aria-expanded"]}
@@ -197,7 +185,7 @@ export function Button(props: ButtonProps) {
         )}
       >
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
-        {label}
+        {props.text}
         {props.shortcut ? (
           <span aria-hidden="true" className="inline-flex">
             <KeyboardShortcut

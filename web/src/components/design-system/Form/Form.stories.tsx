@@ -1,18 +1,19 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { Form } from "./Form";
+import { Form, type FormSubmitFeedback } from "./Form";
 
 function FormExample({
   onCancel,
   onSubmit,
-  successText,
+  feedback,
 }: {
   onCancel: () => void;
   onSubmit: (values: { name: string }) => void;
-  successText?: string;
+  feedback?: FormSubmitFeedback | null;
 }) {
   const form = useForm<{ name: string }>({
     defaultValues: { name: "" },
@@ -22,7 +23,7 @@ function FormExample({
     <Form
       onSubmit={form.handleSubmit((values) => onSubmit(values))}
       actions={[
-        { id: "save", type: "submit", text: "Save", successText },
+        { id: "save", type: "submit", text: "Save", feedback },
         {
           id: "cancel",
           type: "button",
@@ -75,14 +76,44 @@ export const Submits = meta.story({
 });
 
 export const SubmitSuccess = meta.story({
-  name: "(Test) Submit success",
-  args: { successText: "Saved" },
+  name: "(Test) Confirms a submit without resizing the button",
+  render: function SubmitSuccessStory(args) {
+    const [feedback, setFeedback] = useState<FormSubmitFeedback | null>(null);
+    return (
+      <FormExample
+        {...args}
+        feedback={feedback}
+        onSubmit={(values) => {
+          args.onSubmit(values);
+          setFeedback({ variant: "success", text: "Saved" });
+        }}
+      />
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const save = canvas.getByRole("button", { name: "Save" });
+    const widthBeforeSubmit = save.getBoundingClientRect().width;
+
+    await userEvent.click(save);
+
+    await expect(canvas.getByRole("status")).toHaveTextContent("Saved");
+    await expect(canvas.getByRole("button", { name: "Save" })).toBe(save);
+    await expect(save.getBoundingClientRect().width).toBe(widthBeforeSubmit);
+  },
+});
+
+export const SubmitError = meta.story({
+  name: "(Test) Shows a form-level submit error",
+  args: {
+    feedback: { variant: "error", text: "Couldn't save. Try again." },
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    await expect(canvas.getByRole("button", { name: "Saved" })).toHaveAttribute(
-      "type",
-      "submit",
+    await expect(canvas.getByRole("alert")).toHaveTextContent(
+      "Couldn't save. Try again.",
     );
+    await expect(canvas.getByRole("status")).toBeEmptyDOMElement();
   },
 });

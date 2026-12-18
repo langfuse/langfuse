@@ -7,6 +7,7 @@ import {
   type UseFormReturn,
 } from "react-hook-form";
 
+import { type FormSubmitFeedback } from "@/src/components/design-system/Form/Form";
 import {
   getFormErrors,
   type ServerFieldPaths,
@@ -41,7 +42,7 @@ type UseFormSubmissionOptions<
   fallbackError: string;
   /** Maps request input paths that differ from form field names. */
   fieldPaths?: ServerFieldPaths<TFieldValues>;
-  /** Shown on the submit button for a moment after success. */
+  /** Shown next to the submit button for a moment after success. */
   successText?: string;
 };
 
@@ -49,7 +50,7 @@ type UseFormSubmissionOptions<
  * Submit handler for a react-hook-form form that keeps all feedback inline:
  * client-side validation through the form's resolver, server validation
  * issues mapped onto the fields that caused them, a readable form-level error
- * for everything else, and a short success confirmation for the submit
+ * for everything else, and a short success confirmation next to the submit
  * button.
  *
  * Toasts stay out of it only when the mutation replaces the default error
@@ -170,6 +171,21 @@ export function useFormSubmission<
     formError: failure?.formError ?? null,
     /** Every problem from the last submit, for a surface that covers the form such as a confirmation dialog. */
     errorSummary: failure?.summary ?? null,
-    successText: isShowingSuccess ? successText : undefined,
+    /** Feedback for the design-system `Form` submit action: the form-level error, else a brief confirmation. */
+    submitFeedback: getSubmitFeedback(failure?.formError ?? null, {
+      isShowingSuccess,
+      successText,
+    }),
   };
+}
+
+function getSubmitFeedback(
+  formError: string | null,
+  success: { isShowingSuccess: boolean; successText: string },
+): FormSubmitFeedback | null {
+  if (formError) return { variant: "error", text: formError };
+  if (success.isShowingSuccess) {
+    return { variant: "success", text: success.successText };
+  }
+  return null;
 }
