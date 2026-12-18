@@ -70,9 +70,11 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
     next: GatewayMcpVirtualServerSourceRow[],
   ) => Promise<void> | void;
 }) {
-  const selectableQuery = api.aiGateway.mcp.listSelectableSources.useQuery(
+  const selectableQuery = api.aiGateway.mcp.list.useQuery(
     {
       orgId: organizationId,
+      type: "REMOTE",
+      page: 0,
       limit: GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
     },
     {

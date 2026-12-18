@@ -55,11 +55,7 @@ const SAMPLE_SOURCES: GatewayMcpVirtualServerSourceRow[] = [
   },
 ];
 
-const CREATE_BASE_ARGS: Extract<
-  GatewayMcpVirtualServerFormProps,
-  { mode: "create" }
-> = {
-  mode: "create",
+const CREATE_BASE_ARGS: GatewayMcpVirtualServerFormProps = {
   gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
   initialValues: { name: "", instructions: "", sources: [] },
   isSubmitting: false,
@@ -105,16 +101,17 @@ export const WithSelectedTools = meta.story({
 });
 
 export const EditSettings = meta.story({
-  args: {
-    mode: "edit",
-    gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
-    initialValues: {
-      name: "support-tools",
-      instructions: "Use these read-only tools to triage support tickets.",
-    },
-    isSubmitting: false,
-    errorMessage: null,
-    savedNotice: true,
-    onSubmit: fn(),
-  },
+  render: () => (
+    <GatewayMcpVirtualServerForm.Settings
+      gatewayBaseUrl="https://gateway.cloud.langfuse.com/v1"
+      initialValues={{
+        name: "support-tools",
+        instructions: "Use these read-only tools to triage support tickets.",
+      }}
+      isSubmitting={false}
+      errorMessage={null}
+      savedNotice
+      onSubmit={fn()}
+    />
+  ),
 });

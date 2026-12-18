@@ -40,7 +40,7 @@ use super::{
     },
 };
 
-const MAX_VIRTUAL_TOOLS_LIST_PAGES: usize = 10;
+const MAX_VIRTUAL_TOOLS_LIST_PAGES: usize = 5;
 
 type HttpErr = (StatusCode, &'static str, &'static str);
 

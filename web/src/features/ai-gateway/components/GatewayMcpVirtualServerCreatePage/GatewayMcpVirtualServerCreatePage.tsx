@@ -51,20 +51,21 @@ export function GatewayMcpVirtualServerCreatePage() {
     }
   }, [shouldRedirectAway, organizationId, router]);
 
-  const selectableSourcesQuery =
-    api.aiGateway.mcp.listSelectableSources.useQuery(
-      {
-        orgId: organizationId ?? "",
-        limit: GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
-      },
-      {
-        enabled:
-          organizationId !== undefined &&
-          access.showMcp &&
-          access.canManageGateway &&
-          !access.showNotDeployedNotice,
-      },
-    );
+  const selectableSourcesQuery = api.aiGateway.mcp.list.useQuery(
+    {
+      orgId: organizationId ?? "",
+      type: "REMOTE",
+      page: 0,
+      limit: GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
+    },
+    {
+      enabled:
+        organizationId !== undefined &&
+        access.showMcp &&
+        access.canManageGateway &&
+        !access.showNotDeployedNotice,
+    },
+  );
 
   const createMutation = api.aiGateway.mcp.createVirtual.useMutation({
     onError: (error) =>
@@ -115,7 +116,6 @@ export function GatewayMcpVirtualServerCreatePage() {
     >
       <GatewayMcpVirtualServerForm
         key={organizationId}
-        mode="create"
         gatewayBaseUrl={getClientGatewayBaseUrl(
           selectableSourcesQuery.data?.gatewayBaseUrl,
         )}

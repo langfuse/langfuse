@@ -15,7 +15,6 @@ import {
 import { env } from "@/src/env.mjs";
 import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
-  GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
@@ -43,7 +42,6 @@ import {
   type GatewayMcpOAuthRegistrationMode,
   GatewayMcpOAuthScopesSchema,
   GatewayMcpOAuthTokenUrlSchema,
-  type GatewayMcpSelectableSourceRow,
   type GatewayMcpServerAuthInput,
   type GatewayMcpServerRow,
   type GatewayMcpServerType,
@@ -138,47 +136,6 @@ export class GatewayMcpServerService {
       organizationCount: organizationCount ?? totalCount,
       gatewayBaseUrl: this.getGatewayBaseUrl(),
       oauthCallbackUrl: GatewayMcpOAuthService.getCallbackUrl(),
-    };
-  }
-
-  async listSelectableSources(params: {
-    organizationId: string;
-    userId: string;
-    searchQuery?: string;
-    excludeIds?: readonly string[];
-    limit?: number;
-  }): Promise<{
-    servers: GatewayMcpSelectableSourceRow[];
-    totalCount: number;
-    gatewayBaseUrl: string;
-  }> {
-    const limit = Math.min(
-      Math.max(
-        params.limit ?? GATEWAY_MCP_VIRTUAL_SELECTABLE_SOURCES_DEFAULT_LIMIT,
-        1,
-      ),
-      GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
-    );
-    const { servers: remoteServers, totalCount } =
-      await this.repo.listSelectableRemote({
-        organizationId: params.organizationId,
-        userId: params.userId,
-        searchQuery: params.searchQuery,
-        excludeIds: params.excludeIds,
-        limit,
-      });
-    return {
-      servers: remoteServers.map((server) => ({
-        id: server.id,
-        name: server.name,
-        authType: server.authType,
-        hasSharedCredential: server.hasSharedCredential,
-        hasUserCredential: server.hasUserCredential,
-        userCredentialDisplayKey: server.userCredentialDisplayKey,
-        userCredentialExpiresAt: server.userCredentialExpiresAt,
-      })),
-      totalCount,
-      gatewayBaseUrl: this.getGatewayBaseUrl(),
     };
   }
 

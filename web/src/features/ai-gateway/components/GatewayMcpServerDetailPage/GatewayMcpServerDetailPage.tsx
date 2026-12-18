@@ -542,9 +542,8 @@ export function GatewayMcpServerDetailPage() {
       ) : null}
 
       {activeTab === GATEWAY_MCP_DETAIL_TABS.settings && isVirtual ? (
-        <GatewayMcpVirtualServerForm
+        <GatewayMcpVirtualServerForm.Settings
           key={`${server.id}-${server.updatedAt.getTime()}`}
-          mode="edit"
           gatewayBaseUrl={gatewayBaseUrl}
           initialValues={{
             name: server.name,

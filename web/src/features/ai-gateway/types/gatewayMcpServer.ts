@@ -358,15 +358,16 @@ export type GatewayMcpVirtualServerSourceRow = {
   tools: string[];
 };
 
-export type GatewayMcpSelectableSourceRow = {
-  id: string;
-  name: string;
-  authType: GatewayMcpAuthType;
-  hasSharedCredential: boolean;
-  hasUserCredential: boolean;
-  userCredentialDisplayKey: string | null;
-  userCredentialExpiresAt: Date | null;
-};
+export type GatewayMcpSelectableSourceRow = Pick<
+  GatewayMcpServerRow,
+  | "id"
+  | "name"
+  | "authType"
+  | "hasSharedCredential"
+  | "hasUserCredential"
+  | "userCredentialDisplayKey"
+  | "userCredentialExpiresAt"
+>;
 
 export type GatewayMcpServerRow = {
   id: string;

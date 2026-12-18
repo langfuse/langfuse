@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type ReactNode, useId } from "react";
-import { useForm } from "react-hook-form";
+import { type Control, type FieldPath, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
@@ -37,11 +37,6 @@ export type GatewayMcpVirtualServerCreateDraft = {
   sources: GatewayMcpVirtualServerSourceRow[];
 };
 
-type GatewayMcpVirtualServerEditDraft = {
-  name: string;
-  instructions: string;
-};
-
 export type GatewayMcpVirtualServerCreateSubmitValues = {
   name: string;
   instructions: string | null;
@@ -52,41 +47,21 @@ export type GatewayMcpVirtualServerEditSubmitValues = {
   instructions: string | null;
 };
 
-type SharedFormProps = {
+export type GatewayMcpVirtualServerFormProps = {
   gatewayBaseUrl: string;
+  initialValues: GatewayMcpVirtualServerCreateDraft;
   readOnly?: boolean;
   isSubmitting: boolean;
   errorMessage: string | null;
+  cancelHref?: string;
+  renderSources: (params: {
+    sources: GatewayMcpVirtualServerSourceRow[];
+    onChangeSources: (next: GatewayMcpVirtualServerSourceRow[]) => void;
+  }) => ReactNode;
+  onSubmit: (values: GatewayMcpVirtualServerCreateSubmitValues) => void;
 };
 
-export type GatewayMcpVirtualServerFormProps =
-  | (SharedFormProps & {
-      mode: "create";
-      initialValues: GatewayMcpVirtualServerCreateDraft;
-      cancelHref?: string;
-      renderSources: (params: {
-        sources: GatewayMcpVirtualServerSourceRow[];
-        onChangeSources: (next: GatewayMcpVirtualServerSourceRow[]) => void;
-      }) => ReactNode;
-      onSubmit: (values: GatewayMcpVirtualServerCreateSubmitValues) => void;
-    })
-  | (SharedFormProps & {
-      mode: "edit";
-      initialValues: GatewayMcpVirtualServerEditDraft;
-      savedNotice?: boolean;
-      onSubmit: (values: GatewayMcpVirtualServerEditSubmitValues) => void;
-    });
-
-export function GatewayMcpVirtualServerForm(
-  props: GatewayMcpVirtualServerFormProps,
-) {
-  if (props.mode === "create") {
-    return <GatewayMcpVirtualServerCreateForm {...props} />;
-  }
-  return <GatewayMcpVirtualServerEditForm {...props} />;
-}
-
-function GatewayMcpVirtualServerCreateForm({
+export function GatewayMcpVirtualServerForm({
   gatewayBaseUrl,
   initialValues,
   readOnly = false,
@@ -95,7 +70,7 @@ function GatewayMcpVirtualServerCreateForm({
   cancelHref,
   renderSources,
   onSubmit,
-}: Extract<GatewayMcpVirtualServerFormProps, { mode: "create" }>) {
+}: GatewayMcpVirtualServerFormProps) {
   const formId = useId();
   const form = useForm<GatewayMcpVirtualServerCreateDraft>({
     resolver: zodResolver(createVirtualServerFormSchema) as never,
@@ -176,6 +151,8 @@ function GatewayMcpVirtualServerCreateForm({
               <div className="pt-2">
                 <VirtualServerIdentityFields
                   control={form.control}
+                  nameField="name"
+                  instructionsField="instructions"
                   endpointUrl={endpointUrl}
                   nameDisabled={readOnly}
                   instructionsDisabled={readOnly}
@@ -204,7 +181,7 @@ function GatewayMcpVirtualServerCreateForm({
   );
 }
 
-function GatewayMcpVirtualServerEditForm({
+function GatewayMcpVirtualServerSettingsForm({
   gatewayBaseUrl,
   initialValues,
   readOnly = false,
@@ -212,9 +189,17 @@ function GatewayMcpVirtualServerEditForm({
   errorMessage,
   savedNotice = false,
   onSubmit,
-}: Extract<GatewayMcpVirtualServerFormProps, { mode: "edit" }>) {
+}: {
+  gatewayBaseUrl: string;
+  initialValues: { name: string; instructions: string };
+  readOnly?: boolean;
+  isSubmitting: boolean;
+  errorMessage: string | null;
+  savedNotice?: boolean;
+  onSubmit: (values: GatewayMcpVirtualServerEditSubmitValues) => void;
+}) {
   const formId = useId();
-  const form = useForm<GatewayMcpVirtualServerEditDraft>({
+  const form = useForm<{ name: string; instructions: string }>({
     resolver: zodResolver(editVirtualServerFormSchema),
     defaultValues: initialValues,
     mode: "onChange",
@@ -261,6 +246,8 @@ function GatewayMcpVirtualServerEditForm({
           <form id={formId} onSubmit={handleSubmit}>
             <VirtualServerIdentityFields
               control={form.control}
+              nameField="name"
+              instructionsField="instructions"
               endpointUrl={endpointUrl}
               nameDisabled
               instructionsDisabled={readOnly}
@@ -307,11 +294,15 @@ function VirtualServerIdentityFields<
   T extends { name: string; instructions: string },
 >({
   control,
+  nameField,
+  instructionsField,
   endpointUrl,
   nameDisabled,
   instructionsDisabled,
 }: {
-  control: ReturnType<typeof useForm<T>>["control"];
+  control: Control<T>;
+  nameField: FieldPath<T>;
+  instructionsField: FieldPath<T>;
   endpointUrl: string;
   nameDisabled: boolean;
   instructionsDisabled: boolean;
@@ -322,7 +313,7 @@ function VirtualServerIdentityFields<
         <div className="max-w-sm">
           <Form.InputField
             control={control}
-            name={"name" as never}
+            name={nameField}
             label="Name"
             placeholder="e.g. support-tools"
             maxLength={GATEWAY_MCP_SERVER_NAME_MAX_LENGTH}
@@ -340,7 +331,7 @@ function VirtualServerIdentityFields<
 
       <Form.Field
         control={control}
-        name={"instructions" as never}
+        name={instructionsField}
         label="Instructions"
         description={[
           { type: "text", text: "Sent to clients as the server's " },
@@ -351,7 +342,7 @@ function VirtualServerIdentityFields<
         {(field) => (
           <Textarea
             aria-label="Instructions"
-            value={field.value}
+            value={String(field.value ?? "")}
             placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
             disabled={instructionsDisabled}
             onChange={(e) => field.onChange(e.target.value)}
@@ -361,3 +352,5 @@ function VirtualServerIdentityFields<
     </div>
   );
 }
+
+GatewayMcpVirtualServerForm.Settings = GatewayMcpVirtualServerSettingsForm;
