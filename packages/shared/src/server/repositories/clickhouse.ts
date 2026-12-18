@@ -204,6 +204,18 @@ export function isClickHouseReadLimitError(error: unknown) {
   );
 }
 
+/**
+ * Fail a read once its result passes `maxBytes`, as a `RESULT_SIZE`
+ * `ClickHouseResourceError`. Without an ORDER BY the result streams, so the
+ * server stops reading there; a sorted read hits it only after sorting it all.
+ */
+export const resultSizeLimitSettings = (
+  maxBytes: number,
+): ClickHouseSettings => ({
+  max_result_bytes: String(maxBytes),
+  result_overflow_mode: "throw",
+});
+
 let s3StorageServiceClient: StorageService;
 
 const getS3StorageServiceClient = (bucketName: string): StorageService => {

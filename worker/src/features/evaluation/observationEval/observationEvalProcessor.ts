@@ -18,7 +18,7 @@ import {
   getTraceCodeEvalVariableMapping,
   observationForEvalSchema,
   observationVariableMappingList,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   type EvalTemplateWithType,
   canRunEvalRule,
 } from "@langfuse/shared";
@@ -415,8 +415,7 @@ function observationTarget(params: {
         observationVariableMappingList.parse(variableMapping);
       const threadsVariables = parsedMapping
         .filter(
-          ({ selectedColumnId }) =>
-            selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
+          ({ selectedColumnId }) => selectedColumnId === TRANSCRIPT_EVAL_COLUMN,
         )
         .map(({ templateVariable }) => `"${templateVariable}"`);
       if (threadsVariables.length > 0) {
