@@ -28,6 +28,8 @@ import { reportTRPCError } from "@/src/server/utils/trpc-utils";
 import {
   createInnerTRPCContext,
   createTRPCRouter,
+  protectedGetTraceProcedure,
+  protectedOrganizationProcedureWithoutTracing,
   protectedProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
@@ -269,6 +271,61 @@ describe("tRPC error formatting", () => {
       expect(res.status).toBe(400);
       expect(await res.text()).toContain("Invalid filter");
       expect(traceException).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("expected 4xx rejections in access middlewares", () => {
+    const router = createTRPCRouter({
+      org: protectedOrganizationProcedureWithoutTracing
+        .input(z.object({ orgId: z.string() }))
+        .query(() => "ok"),
+      trace: protectedGetTraceProcedure
+        .input(
+          z.object({ traceId: z.string().optional(), projectId: z.string() }),
+        )
+        .query(() => "ok"),
+    });
+    const caller = router.createCaller(
+      createInnerTRPCContext({
+        session: {
+          user: { id: "user-1", organizations: [] },
+        } as unknown as Session,
+        headers: {},
+      }),
+    );
+
+    it("logs a non-member org request as a warning, not an error", async () => {
+      await expect(caller.org({ orgId: "other-org" })).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+      });
+
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "User user-1 is not a member of org other-org",
+      );
+    });
+
+    it("logs a non-member trace request as a warning, not an error", async () => {
+      await expect(
+        caller.trace({ projectId: "project-1" }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "User user-1 is not a member of project project-1",
+      );
+    });
+
+    it("logs an invalid trace request body as a warning, not an error", async () => {
+      await expect(
+        caller.trace({ traceId: "trace-1" } as any),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "Invalid input when parsing request body",
+        expect.anything(),
+      );
     });
   });
 });
