@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useRouter } from "next/router";
-import { Lock, Users } from "@langfuse/icons";
+import { useSession } from "next-auth/react";
+import { Lock, Trash2, Users } from "@langfuse/icons";
 import { type ReportVisibility } from "@langfuse/shared";
 import { reportSearch } from "../../../../fns/reportSearch";
 import { withReportSearch } from "../../../../fns/withReportSearch";
@@ -15,6 +16,7 @@ import { createDateTableColumn } from "@/src/components/design-system/table/colu
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { assertUnreachable } from "@/src/utils/types";
+import { ConnectedDeleteReportDialogController } from "../../../ConnectedDeleteReportDialogController/ConnectedDeleteReportDialogController";
 
 type ReportRow = RouterOutputs["reports"]["list"][number];
 
@@ -29,6 +31,8 @@ const visibilityColumnBadges = {
 export function ConnectedReportTable() {
   const projectId = useProjectIdFromURL() ?? "";
   const { asPath } = useRouter();
+  const session = useSession();
+  const currentUserId = session.data?.user?.id;
   const search = reportSearch(asPath);
   const reports = api.reports.list.useQuery(
     { projectId },
@@ -91,11 +95,44 @@ export function ConnectedReportTable() {
   })();
 
   return (
-    <Table
-      tableName="reports"
-      columns={columns}
-      data={tableData}
-      noResultsMessage="No reports yet."
-    />
+    <ConnectedDeleteReportDialogController
+      projectId={projectId}
+      surface="table"
+    >
+      {({ deleteDisabled, openDeleteDialog }) => (
+        <Table
+          tableName="reports"
+          columns={columns}
+          data={tableData}
+          noResultsMessage="No reports yet."
+          actions={(row) =>
+            deleteDisabled
+              ? []
+              : [
+                  {
+                    type: "item",
+                    id: "delete",
+                    title: "Delete",
+                    icon: Trash2,
+                    variant: "destructive",
+                    disabled:
+                      row.ownerId !== currentUserId
+                        ? {
+                            reason:
+                              "Only the report creator can delete this report.",
+                          }
+                        : undefined,
+                    onClick: () =>
+                      openDeleteDialog({
+                        id: row.id,
+                        title: row.title,
+                      }),
+                  },
+                ]
+          }
+          actionsDisabledReason={deleteDisabled?.reason}
+        />
+      )}
+    </ConnectedDeleteReportDialogController>
   );
 }

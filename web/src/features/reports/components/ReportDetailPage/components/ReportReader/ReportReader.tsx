@@ -5,6 +5,7 @@ import {
   History,
   Lock,
   Share2,
+  Trash2,
   Users,
 } from "@langfuse/icons";
 import {
@@ -17,6 +18,7 @@ import { DialogController } from "@/src/components/design-system/DialogControlle
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
 import { type ComponentProps } from "react";
@@ -99,6 +101,11 @@ type ReportExportActions = {
   onCopyMarkdown: () => void;
 };
 
+type ReportDeleteAction = {
+  disabled?: { reason: string };
+  onDelete: () => void;
+};
+
 const NO_VISIBLE_DOCUMENTS_REASON = "No visible documents to export.";
 
 function getDownloadDisabled(state: ReaderState, isExportBusy: boolean) {
@@ -134,6 +141,7 @@ export function ReportReader({
   search,
   share,
   exportActions,
+  deleteAction,
   linkContext,
   resolvedEntities,
   onPeekEntity,
@@ -147,6 +155,7 @@ export function ReportReader({
   search?: string;
   share: ReportShareConfig | null;
   exportActions?: ReportExportActions;
+  deleteAction: ReportDeleteAction;
   linkContext?: ReportLinkContext;
   resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
   onPeekEntity?: (target: ReportPeekTarget) => void;
@@ -162,81 +171,94 @@ export function ReportReader({
     exportActions?.status === "copying";
   const downloadDisabled = getDownloadDisabled(state, isExportBusy);
   const copyDisabled = getCopyDisabled(state, isExportBusy);
-  const hasHeaderActions =
-    state.type === "ready" &&
-    (Boolean(share) || Boolean(exportActions) || state.history.length > 0);
-  const headerActions = hasHeaderActions ? (
-    <div className="flex items-center gap-1">
-      {share ? (
-        <DialogController
-          renderDialog={({ closeDialog }) => (
-            <ReportShareDialog
-              share={share}
-              reportTitle={title}
-              closeDialog={closeDialog}
+  const headerActions =
+    state.type === "ready" ? (
+      <div className="flex items-center gap-1">
+        {share ? (
+          <DialogController
+            renderDialog={({ closeDialog }) => (
+              <ReportShareDialog
+                share={share}
+                reportTitle={title}
+                closeDialog={closeDialog}
+              />
+            )}
+          >
+            {({ openDialog }) => (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={share.mode === "owner" ? Share2 : Lock}
+                text={share.mode === "owner" ? "Share" : "Unshare"}
+                onClick={openDialog}
+              />
+            )}
+          </DialogController>
+        ) : null}
+        {exportActions ? (
+          <DropdownMenu
+            ariaLabel="Export report"
+            placement="bottom-end"
+            noCapture
+            items={[
+              {
+                type: "item",
+                id: "download-markdown",
+                title: DOWNLOAD_MARKDOWN_TITLES[exportActions.status],
+                icon: Download,
+                disabled: downloadDisabled,
+                onClick: exportActions.onDownloadMarkdown,
+              },
+              {
+                type: "item",
+                id: "copy-markdown",
+                title: COPY_MARKDOWN_TITLES[exportActions.status],
+                icon: exportActions.status === "copied" ? Check : Copy,
+                disabled: copyDisabled,
+                onClick: exportActions.onCopyMarkdown,
+              },
+            ]}
+          >
+            {({ getTriggerProps }) => (
+              <IconButton
+                icon={Download}
+                label="Export report"
+                {...getTriggerProps()}
+              />
+            )}
+          </DropdownMenu>
+        ) : null}
+        {state.history.length > 0 ? (
+          <Sheet>
+            <SheetTrigger asChild>
+              <IconButton icon={History} label="Revision history" />
+            </SheetTrigger>
+            <ReportRevisionHistorySheet
+              reportPath={reportPath}
+              search={search}
+              revision={revision}
+              history={state.history}
+              documentId={state.pendingDocumentId ?? state.document?.id}
             />
-          )}
-        >
-          {({ openDialog }) => (
-            <Button
-              variant="outline"
-              size="sm"
-              icon={share.mode === "owner" ? Share2 : Lock}
-              text={share.mode === "owner" ? "Share" : "Unshare"}
-              onClick={openDialog}
-            />
-          )}
-        </DialogController>
-      ) : null}
-      {exportActions ? (
-        <DropdownMenu
-          ariaLabel="Export report"
-          placement="bottom-end"
-          noCapture
-          items={[
-            {
-              type: "item",
-              id: "download-markdown",
-              title: DOWNLOAD_MARKDOWN_TITLES[exportActions.status],
-              icon: Download,
-              disabled: downloadDisabled,
-              onClick: exportActions.onDownloadMarkdown,
-            },
-            {
-              type: "item",
-              id: "copy-markdown",
-              title: COPY_MARKDOWN_TITLES[exportActions.status],
-              icon: exportActions.status === "copied" ? Check : Copy,
-              disabled: copyDisabled,
-              onClick: exportActions.onCopyMarkdown,
-            },
-          ]}
-        >
-          {({ getTriggerProps }) => (
-            <IconButton
-              icon={Download}
-              label="Export report"
-              {...getTriggerProps()}
-            />
-          )}
-        </DropdownMenu>
-      ) : null}
-      {state.history.length > 0 ? (
-        <Sheet>
-          <SheetTrigger asChild>
-            <IconButton icon={History} label="Revision history" />
-          </SheetTrigger>
-          <ReportRevisionHistorySheet
-            reportPath={reportPath}
-            search={search}
-            revision={revision}
-            history={state.history}
-            documentId={state.pendingDocumentId ?? state.document?.id}
+          </Sheet>
+        ) : null}
+        {deleteAction.disabled ? (
+          <Tooltip label={deleteAction.disabled.reason}>
+            {({ getTriggerProps }) => (
+              <span {...getTriggerProps()}>
+                <IconButton icon={Trash2} label="Delete report" disabled />
+              </span>
+            )}
+          </Tooltip>
+        ) : (
+          <IconButton
+            icon={Trash2}
+            label="Delete report"
+            onClick={deleteAction.onDelete}
           />
-        </Sheet>
-      ) : null}
-    </div>
-  ) : null;
+        )}
+      </div>
+    ) : null;
 
   const titleBadges = (
     <>

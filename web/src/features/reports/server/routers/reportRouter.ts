@@ -22,6 +22,7 @@ import {
 } from "@/src/server/api/trpc";
 import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
 import {
+  deleteReport,
   readLatestDraft,
   shareReport,
   unshareReport,
@@ -95,6 +96,14 @@ const read = project.use(({ ctx, input, next }) => {
     session: ctx.session,
     projectId: input.projectId,
     scope: "reports:read",
+  });
+  return next();
+});
+const write = project.use(({ ctx, input, next }) => {
+  throwIfNoProjectAccess({
+    session: ctx.session,
+    projectId: input.projectId,
+    scope: "reports:CUD",
   });
   return next();
 });
@@ -251,6 +260,13 @@ export const reportRouter = createTRPCRouter({
       actor: { session: ctx.session },
     });
   }),
+  delete: write.input(ref).mutation(({ ctx, input }) =>
+    deleteReport({
+      ...input,
+      ownerId: ctx.session.user.id,
+      actor: { session: ctx.session },
+    }),
+  ),
   chart: read.input(blockInput).query(async ({ ctx, input }) => {
     throwIfNoProjectAccess({
       session: ctx.session,

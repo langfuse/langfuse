@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import {
   DataCard,
   type DataCardActions,
@@ -11,7 +10,6 @@ import {
 import { type ViewVersion } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
-import { cn } from "@/src/utils/tailwind";
 import { createTracesTimeFilter } from "@/src/features/dashboard/lib/dashboard-utils";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
 import {
@@ -46,14 +44,15 @@ const scoreNameSourceDataTypeMatch =
 
 export const ScoresTableCard = ({
   actions,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   isLoading = false,
   metricsVersion,
 }: {
   actions?: DataCardActions;
-  className: string;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   isLoading?: boolean;
@@ -200,7 +199,7 @@ export const ScoresTableCard = ({
     zeroValueScores.isPending ||
     oneValueScores.isPending;
   return (
-    <div className={cn(className, "h-full")}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <DataCard
         actions={actions}
         title="Scores"

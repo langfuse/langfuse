@@ -33,9 +33,13 @@ describe("dashboard.executeQuery version contract", () => {
     orgId = org.orgId;
   });
 
-  function makeCaller(options: { v4BetaEnabled: boolean }) {
+  function makeCaller(options: { v4BetaEnabled: boolean; email?: string }) {
     const session: Session = createSession({
-      user: { name: "Test User", v4BetaEnabled: options.v4BetaEnabled },
+      user: {
+        name: "Test User",
+        email: options.email,
+        v4BetaEnabled: options.v4BetaEnabled,
+      },
       organizations: [
         {
           id: orgId,
@@ -207,6 +211,88 @@ describe("dashboard.executeQuery version contract", () => {
         agentScope: { name: "" },
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("distinguishes recorded and inferred rows returned by events.all", async () => {
+    const caller = makeCaller({
+      v4BetaEnabled: true,
+      email: "gallery@langfuse.com",
+    });
+    const name = randomUUID();
+    const start = Date.now() - 60_000;
+    const event = (offset: number, operation: string) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: randomUUID(),
+        start_time: new Date(start + offset),
+        metadata_names: [
+          "attributes.agent.name",
+          "attributes.gen_ai.operation.name",
+        ],
+        metadata_values: [name, operation],
+      });
+    const recorded = event(1000, "invoke_agent");
+    const inferred = event(2000, "chat");
+    await createEventsCh([recorded, inferred]);
+    const { observations } = await caller.events.all({
+      projectId,
+      agentScope: { name, selection: "runs" },
+      filter: [
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: ">=",
+          value: new Date(start),
+        },
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: "<=",
+          value: new Date(),
+        },
+      ],
+      searchQuery: null,
+      searchType: [],
+      orderBy: { column: "startTime", order: "DESC" },
+      page: 1,
+      limit: 2,
+    });
+    expect(observations).toMatchObject([
+      { id: inferred.id, isInferred: true },
+      { id: recorded.id, isInferred: false },
+    ]);
+  });
+
+  it("restricts derived agent rows to eligible users and bounded periods", async () => {
+    const member = makeCaller({ v4BetaEnabled: true });
+    const employee = makeCaller({
+      v4BetaEnabled: true,
+      email: "gallery@langfuse.com",
+    });
+    const agentScope = { name: "Researcher", selection: "runs" as const };
+    const input = {
+      projectId,
+      agentScope,
+      filter: [],
+      searchQuery: null,
+      searchType: [],
+      orderBy: null,
+    };
+    await expect(
+      member.dashboard.executeQuery({
+        projectId,
+        agentScope,
+        version: "v2",
+        query: { ...query, view: "observations" },
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(member.events.countAll(input)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(employee.events.countAll(input)).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "Agent selections require a bounded time range.",
+    });
   });
 
   it("rejects a missing version instead of defaulting to v1", async () => {

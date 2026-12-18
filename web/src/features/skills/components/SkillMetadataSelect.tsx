@@ -186,7 +186,7 @@ export function SkillLabelsSelect({
                 }
               }}
               placeholder="Search or create label…"
-              className="mb-2 h-8"
+              className="mb-2 h-7"
             />
             <div id={listId} className="max-h-52 overflow-y-auto">
               {visibleLabels.map((label) => (
@@ -418,7 +418,7 @@ export function SkillTagsSelect({
                 }
               }}
               placeholder="Search or create tag…"
-              className="h-8 min-w-36 flex-1 border-0 px-1 shadow-none focus-visible:ring-0"
+              className="h-7 min-w-36 flex-1 border-0 px-1 shadow-none focus-visible:ring-0"
             />
           </div>
           <div id={listId} className="max-h-52 overflow-y-auto">

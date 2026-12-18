@@ -68,6 +68,7 @@ export function BillingDiscountCodeDialogController({
                 code: code.trim(),
                 opId: id,
               });
+              // oxlint-disable-next-line typescript/no-deprecated -- Promotion code applied as the dialog closes.
               showSuccessToast({
                 operation: "billing_discount.apply",
                 title: "Promotion code applied",

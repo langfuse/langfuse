@@ -159,29 +159,25 @@ export function addContributor(
   }
 }
 
-/** Split a thread into replayed history and the turn the last trace added. */
+/** Split a thread into replayed history and its current turn. */
 export function splitTurn({
   messages,
   contributors,
   replayEnrichments,
 }: ThreadState): Thread {
-  // Earlier traces are history; the last contributing trace is the current turn.
-  const currentTraceId = contributors.at(-1)?.traceId;
-  const traceStart =
-    messages.findLastIndex(({ traceId }) => traceId !== currentTraceId) + 1;
-  // Within it, input replayed before the first output is history up to the
-  // previous turn's last assistant or tool message.
-  const trace = messages.slice(traceStart);
-  const firstOutput = trace.findIndex(({ source }) => source === "output");
-  const replayed = trace.slice(0, firstOutput === -1 ? undefined : firstOutput);
+  // Input replayed before the first output is history up to the previous
+  // turn's last assistant or tool message.
+  const firstOutput = messages.findIndex(({ source }) => source === "output");
+  const replayed = messages.slice(
+    0,
+    firstOutput === -1 ? undefined : firstOutput,
+  );
   let turnStart =
-    traceStart +
     replayed.findLastIndex(
       (message) =>
         (message.role === "assistant" || message.role === "tool") &&
         !replayEnrichments.has(message),
-    ) +
-    1;
+    ) + 1;
   while (
     turnStart < messages.length &&
     replayEnrichments.has(messages[turnStart]!)

@@ -169,9 +169,9 @@ export async function getTopicExecutionQueueState(execution: TopicExecution) {
   const { projectId, id: executionId } = execution;
   // A snapshot summarizing first has only its setup job until the fit is enqueued.
   if (execution.phase === "summarizing") {
-    const job = await TopicsSetupQueue.getInstance()?.getJob(
-      snapshotSetupJobId(projectId, executionId),
-    );
+    const queue = TopicsSetupQueue.getInstance();
+    if (!queue) return "unknown" as const;
+    const job = await queue.getJob(snapshotSetupJobId(projectId, executionId));
     return job ? job.getState() : ("missing" as const);
   }
   const queue = TopicsUpdateQueue.getInstance();

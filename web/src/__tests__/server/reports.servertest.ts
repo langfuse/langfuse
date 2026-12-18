@@ -179,6 +179,9 @@ it("denies an owner access to existing reports without the Reports opt-in", asyn
   await expect(disabled.view({ projectId, reportId })).rejects.toMatchObject({
     code: "FORBIDDEN",
   });
+  await expect(disabled.delete({ projectId, reportId })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
 });
 
 it("keeps reports private from other users with the same project permissions", async () => {
@@ -207,10 +210,46 @@ it("keeps reports private from other users with the same project permissions", a
   await expect(other.validate(ref)).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
+  await expect(other.delete(ref)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(caller.list({ projectId })).resolves.toEqual([
+    expect.objectContaining({ id: reportId }),
+  ]);
+});
+
+it("deletes a report, cascades its revisions and documents, and writes an audit log", async () => {
+  const { caller, projectId, save } = await prepare();
+  const { reportId } = await save({
+    projectId,
+    title: "Quarterly review",
+    draft,
+  });
+  const ref = { projectId, reportId };
+
+  await expect(caller.delete(ref)).resolves.toEqual({ reportId });
+  await expect(caller.list({ projectId })).resolves.toEqual([]);
+  await expect(caller.view(ref)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(caller.delete(ref)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+  const [versions, documents, audit] = await Promise.all([
+    prisma.reportVersion.findMany({ where: { reportId } }),
+    prisma.reportVersionDocument.findMany({ where: { reportId } }),
+    prisma.auditLog.findFirst({
+      where: {
+        projectId,
+        resourceType: "report",
+        resourceId: reportId,
+        action: "delete",
+      },
+    }),
+  ]);
+  expect(versions).toEqual([]);
+  expect(documents).toEqual([]);
+  expect(audit).not.toBeNull();
 });
 
 it.each([
   ["view", "reports:read"],
+  ["delete", "reports:CUD"],
   ["liveTable", "traces:read"],
   ["chart", "metrics:read"],
 ] as const)("denies %s without %s", async (procedure, scope) => {

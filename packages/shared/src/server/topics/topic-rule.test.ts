@@ -100,7 +100,7 @@ describe("saveTopicRule", () => {
   });
 
   it("creates another rule without an id and updates a rule by id", async () => {
-    mocks.findRules.mockResolvedValue([{ id: "rule-a", name: "Topics" }]);
+    mocks.findRules.mockResolvedValue([savedRow]);
     const input = {
       projectId,
       filter: [],
@@ -174,7 +174,7 @@ describe("deleteTopicRule", () => {
       mocks.findFirst.mock.invocationCallOrder[0],
     );
     expect(mocks.deleteRule).toHaveBeenCalledWith({
-      where: { id: "rule-a" },
+      where: { projectId, id: "rule-a" },
     });
     expect(mocks.deleteRuns).toHaveBeenCalledWith({
       where: { projectId, ruleId: "rule-a" },

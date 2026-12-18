@@ -241,6 +241,7 @@ export const IssueTracker = meta.story({
           onDownloadMarkdown: () => {},
           onCopyMarkdown: () => {},
         }}
+        deleteAction={{ onDelete: () => {} }}
         renderBlock={(block) =>
           block.schema === "table@1" && !("source" in block.props) ? (
             <ReportBlockView
@@ -396,6 +397,7 @@ export const ToolLoopRootCause = meta.story({
         onDownloadMarkdown: () => {},
         onCopyMarkdown: () => {},
       }}
+      deleteAction={{ onDelete: () => {} }}
       renderBlock={(block) =>
         block.schema === "table@1" && !("source" in block.props) ? (
           <ReportBlockView
@@ -463,6 +465,7 @@ export const SortReplayPrivacy = meta.story({
             jsonl: "",
           },
         }}
+        deleteAction={{ onDelete: () => {} }}
         renderBlock={() => null}
       />
     </>
@@ -545,6 +548,7 @@ export const RevisionDocumentLinks = meta.story({
         },
         document: { id: "issue", title: "Issue", jsonl: "" },
       }}
+      deleteAction={{ onDelete: () => {} }}
       renderBlock={() => null}
     />
   ),
@@ -599,6 +603,7 @@ export const ShareConfirmation = meta.story({
             setVisibility("PRIVATE");
           },
         }}
+        deleteAction={{ onDelete: () => {} }}
         renderBlock={() => null}
       />
     );
@@ -723,6 +728,7 @@ export const EntityPillsAndSidebarOverflow = meta.story({
             jsonl: blocks.map((block) => JSON.stringify(block)).join("\n"),
           },
         }}
+        deleteAction={{ onDelete: () => {} }}
         renderBlock={() => null}
       />
     );
@@ -845,6 +851,7 @@ export const CtaBanners = meta.story({
             jsonl: blocks.map((block) => JSON.stringify(block)).join("\n"),
           },
         }}
+        deleteAction={{ onDelete: () => {} }}
         renderBlock={() => null}
       />
     );
