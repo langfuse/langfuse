@@ -7,6 +7,8 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
   createBasicAuthHeader,
+  createEvent,
+  createEventsCh,
   createOrgProjectAndApiKey,
 } from "@langfuse/shared/src/server";
 import {
@@ -30,6 +32,11 @@ import type { ServerContext } from "@/src/features/mcp/types";
 vi.mock("@langfuse/shared/src/server/topics/queue", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   enqueueTopicRuleRefit: vi.fn(),
+}));
+const generateTopicText = vi.hoisted(() => vi.fn());
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  generateTopicText,
 }));
 
 const TOPICS_TOOLS = topicsFeature.tools.map(
@@ -344,6 +351,76 @@ describe("Topics MCP tools access", () => {
       expect(result.isError, tool).toBe(true);
       expect(result.text, tool).toMatch(/not.found/i);
       expect(result.text).not.toContain(prompt);
+    }
+
+    // A foreign facet cannot join the caller's own live maps.
+    const ownMap = { mapId: `live_${other.ruleId}` };
+    const before = await callText(otherClient, "getTopicMap", ownMap);
+    for (const [tool, input] of [
+      [
+        "createLiveTopicMap",
+        {
+          name: "Foreign",
+          filter: [],
+          facetIds: [facetId],
+          sampling: 1,
+          enabled: true,
+          requestId: randomUUID(),
+        },
+      ],
+      [
+        "updateTopicMap",
+        {
+          ...ownMap,
+          ifRevision: JSON.parse(before.text).revision,
+          facetIds: [other.facetId, facetId],
+        },
+      ],
+    ] as const) {
+      const result = await callText(otherClient, tool, input);
+      expect(result.isError, tool).toBe(true);
+      expect(result.text, tool).toContain("Select facets from this project.");
+    }
+    expect(await callText(otherClient, "getTopicMap", ownMap)).toEqual(before);
+  });
+
+  it("sends only the caller's own trace content to the model in a facet test", async () => {
+    const traceId = randomUUID();
+    const start = Date.now() - 60_000;
+    await createEventsCh([
+      createEvent({
+        project_id: owner.projectId,
+        trace_id: traceId,
+        input: "Please refund order 4711.",
+        start_time: start * 1000,
+        event_ts: start * 1000,
+      }),
+    ]);
+    generateTopicText.mockResolvedValue({
+      output: { draft: { status: "applicable", summary: "Refund", notes: "" } },
+    });
+    const test = (client: Client, facetId: string) =>
+      callText(client, "testTopicFacet", {
+        traceId,
+        startTime: new Date(start).toISOString(),
+        facetId,
+      });
+    try {
+      // Positive control: the owner's trace content reaches the model.
+      const own = await test(ownerClient, owner.facetId);
+      expect(JSON.parse(own.text), own.text).toMatchObject({ status: "done" });
+      expect(generateTopicText).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(generateTopicText.mock.calls)).toContain(
+        "refund order 4711",
+      );
+
+      const foreign = await test(otherClient, other.facetId);
+      expect(JSON.parse(foreign.text), foreign.text).toMatchObject({
+        status: "skipped",
+      });
+      expect(generateTopicText).toHaveBeenCalledTimes(1);
+    } finally {
+      generateTopicText.mockReset();
     }
   });
 

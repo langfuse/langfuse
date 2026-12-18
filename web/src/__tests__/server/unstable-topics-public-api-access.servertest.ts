@@ -19,6 +19,7 @@ import {
   readTopicRuleSetup,
   STALE_OPEN_RUN_MS,
   updateTopicFacetOutputConfig,
+  writeTopicSummaries,
 } from "@langfuse/shared/topics/server";
 import {
   createApiKey,
@@ -946,6 +947,87 @@ describe("unstable Topics public API access", () => {
     });
     const pinned = await get(mapHandler, auth, { mapId: create.body.id });
     expect(pinned.body.facets).toMatchObject([{ facetId, facetVersion: 1 }]);
+  });
+
+  it("gates a snapshot only on the key's own project's summaries", async () => {
+    const { auth, projectId, facetId } = await configuredProject();
+    const start = new Date(Date.now() - 7_200_000);
+    const ids = Array.from(
+      { length: TOPICS_ANALYSIS_SMALL_SAMPLE_MIN_TRACES },
+      () => randomUUID(),
+    );
+    // Trace IDs are caller-chosen, so another project can reuse them.
+    await createEventsCh(
+      [projectId, other.projectId].flatMap((project) =>
+        ids.map((traceId) =>
+          createEvent({
+            project_id: project,
+            trace_id: traceId,
+            start_time: start.getTime() * 1000,
+            event_ts: start.getTime() * 1000,
+          }),
+        ),
+      ),
+    );
+    const summarize = (project: string) =>
+      writeTopicSummaries(
+        ids.map((traceId) => ({
+          projectId: project,
+          facetId,
+          facetVersion: 1,
+          traceId,
+          sessionId: null,
+          environment: "production",
+          traceName: "support",
+          unitStartTime: start.toISOString(),
+          triggerType: "rule",
+          ruleIds: [],
+          executionId: null,
+          state: "complete",
+          summary: "Private summary",
+          embedding: Array.from({ length: 1024 }, (_, i) => Number(i === 0)),
+          transcriptId: "test",
+          transcriptVersion: "test",
+          transcriptBytes: 0,
+          summaryModel: "summary-model",
+          embeddingModel: "embedding-model",
+          providedUsageDetails: {},
+          usageDetails: {},
+          providedCostDetails: {},
+          costDetails: {},
+          createdAt: start.toISOString(),
+          metadata: {},
+        })),
+      );
+    const create = (extra: Record<string, unknown> = {}) =>
+      call(
+        mapsHandler,
+        auth,
+        "POST",
+        {},
+        { ...snapshotInput(facetId), ...extra },
+      );
+
+    await summarize(other.projectId);
+    const reuse = await create();
+    expect(reuse.status).toBe(400);
+    expect(reuse.body.message).toContain("at least");
+    // Foreign summaries must not shrink the traces left to summarize either.
+    const withSummaries = await create({
+      summarize: { limit: ids.length, selection: "latest" },
+    });
+    expect(withSummaries.status).toBe(201);
+    const execution = await readTopicExecution(
+      projectId,
+      withSummaries.body.id.slice("snapshot_".length),
+    );
+    expect(execution?.input).toMatchObject({
+      analysis: { summarize: { limit: ids.length } },
+    });
+
+    // Positive control: the same summaries in the key's project pass the gate.
+    await summarize(projectId);
+    expect((await create()).status).toBe(201);
   });
 
   it("only allows deleting an interrupted snapshot once its job has stopped or gone stale", async () => {
