@@ -791,6 +791,24 @@ const LoadedSessionEventsPage: React.FC<
   </PublicShareDialogController>
 );
 
+function SessionManageDialogHold({
+  isMounted,
+  children,
+}: {
+  isMounted: boolean;
+  children: (control: {
+    manageDialogMounted: boolean;
+    holdManageDialog: () => void;
+  }) => React.ReactNode;
+}) {
+  const [held, setHeld] = useState(false);
+  if (!isMounted && held) setHeld(false);
+  return children({
+    manageDialogMounted: held && isMounted,
+    holdManageDialog: () => setHeld(true),
+  });
+}
+
 const SessionEventsPageContent: React.FC<{
   sessionId: string;
   projectId: string;
@@ -979,8 +997,6 @@ const SessionEventsPageContent: React.FC<{
   const annotationCount = session.scores.filter(
     (score) => score.source === "ANNOTATION",
   ).length;
-  const [manageDialogHeld, setManageDialogHeld] = useState(false);
-
   const [showCorrections, setShowCorrections] = useLocalStorage(
     "showCorrections",
     false,
@@ -1815,13 +1831,23 @@ const SessionEventsPageContent: React.FC<{
         return assertUnreachable(state.action);
       }}
     >
-      {({ openDialog }) => {
+      {({ openDialog, openDialogFrom }) => {
         const openViewAction = (state: Parameters<typeof openDialog>[0]) => {
           updateSessionView.reset();
           deleteSessionView.reset();
           duplicateSessionView.reset();
           setDefaultPin.reset();
           openDialog(state);
+        };
+        const openCustomizeFromTabBar = () => {
+          const createButton = document.querySelector<HTMLElement>(
+            '[aria-label="Create custom view"]',
+          );
+          if (createButton) {
+            openDialogFrom(createButton, { action: "customize" });
+            return;
+          }
+          openViewAction({ action: "customize" });
         };
         const handleSetDefaultPin = (
           id: string,
@@ -1879,15 +1905,8 @@ const SessionEventsPageContent: React.FC<{
                   onCreate={
                     canSaveSessionView
                       ? () => {
-                          // The create control inside this dialog unmounts with it.
-                          // Point the next dialog at the tab-bar create button, which stays mounted.
-                          document
-                            .querySelector<HTMLElement>(
-                              '[aria-label="Create custom view"]',
-                            )
-                            ?.focus();
                           closeDialog();
-                          openViewAction({ action: "customize" });
+                          openCustomizeFromTabBar();
                         }
                       : undefined
                   }
@@ -1918,461 +1937,466 @@ const SessionEventsPageContent: React.FC<{
             {({
               openDialog: openSessionViewDialog,
               isMounted: sessionViewDialogMounted,
-            }) => {
-              if (!sessionViewDialogMounted && manageDialogHeld) {
-                setManageDialogHeld(false);
-              }
-              const sessionHeaderWorkflowProps = {
-                projectId,
-                sessionId,
-                isV4: true,
-                commentCount:
-                  getNumberFromMap(sessionCommentCounts.data, sessionId) ?? 0,
-                annotationCount: isModernSessionEnabled
-                  ? annotationCount
-                  : undefined,
-                annotation: {
-                  scoreTarget: { type: "session", sessionId },
-                  scores: session.scores,
-                  analyticsData: {
-                    type: "session",
-                    source: "SessionDetail",
-                    isV4: true,
-                  },
-                  scoreMetadata: {
+            }) => (
+              <SessionManageDialogHold isMounted={sessionViewDialogMounted}>
+                {({ manageDialogMounted, holdManageDialog }) => {
+                  const sessionHeaderWorkflowProps = {
                     projectId,
-                    environment: session.environment,
-                  },
-                },
-              } satisfies Pick<
-                React.ComponentProps<typeof ConnectedSessionDetailHeader>,
-                | "projectId"
-                | "sessionId"
-                | "isV4"
-                | "commentCount"
-                | "annotationCount"
-                | "annotation"
-              >;
-              const headerProps = {
-                title: sessionId,
-                itemType: "SESSION",
-                actions: [
-                  {
-                    id: "session-options",
-                    type: "dropdown",
-                    label: "Session actions",
-                    icon: MoreVertical,
-                    iconOnly: true,
-                    placement: "trailing",
-                    items: sessionMenuItems,
-                  },
-                  {
-                    id: "navigation",
-                    type: "custom",
-                    pinned: true,
-                    render: () =>
-                      !router.query.peek && (
-                        <DetailPageNav
-                          currentId={sessionId}
-                          path={(entry) =>
-                            `/project/${projectId}/sessions/${entry.id}`
-                          }
-                          listKey="sessions"
-                          compact
-                        />
-                      ),
-                  },
-                  ...(webCalloutAction
-                    ? [
-                        {
-                          id: "web-callout",
-                          type: "button" as const,
-                          label: `Call ${webCalloutAction.endpointName}`,
-                          icon: Webhook,
-                          iconOnly: true,
-                          disabled: webCalloutAction.isLoading,
-                          isLoading: webCalloutAction.isLoading,
-                          onClick: () => {
-                            webCalloutAction
-                              .invokeCallout()
-                              .catch(() => undefined);
-                          },
-                        },
-                      ]
-                    : []),
-                  ...(!isModernSessionEnabled
-                    ? [
-                        {
-                          id: "corrections",
-                          type: "checkbox" as const,
-                          label: "Show corrections",
-                          checked: showCorrections,
-                          onCheckedChange: setShowCorrectionsForSession,
-                        },
-                      ]
-                    : []),
-                ],
-              } satisfies React.ComponentProps<
-                typeof ObservabilityEntityDetailHeader
-              >["headerProps"];
-              return (
-                <SessionEventsPageLayout
-                  pageLayout={pageLayout}
-                  headerProps={{
-                    title: sessionId,
-                    hideTitleRow: true,
-                    breadcrumb: [
-                      {
-                        name: "Sessions",
-                        href: `/project/${projectId}/sessions`,
+                    sessionId,
+                    isV4: true,
+                    commentCount:
+                      getNumberFromMap(sessionCommentCounts.data, sessionId) ??
+                      0,
+                    annotationCount: isModernSessionEnabled
+                      ? annotationCount
+                      : undefined,
+                    annotation: {
+                      scoreTarget: { type: "session", sessionId },
+                      scores: session.scores,
+                      analyticsData: {
+                        type: "session",
+                        source: "SessionDetail",
+                        isV4: true,
                       },
+                      scoreMetadata: {
+                        projectId,
+                        environment: session.environment,
+                      },
+                    },
+                  } satisfies Pick<
+                    React.ComponentProps<typeof ConnectedSessionDetailHeader>,
+                    | "projectId"
+                    | "sessionId"
+                    | "isV4"
+                    | "commentCount"
+                    | "annotationCount"
+                    | "annotation"
+                  >;
+                  const headerProps = {
+                    title: sessionId,
+                    itemType: "SESSION",
+                    actions: [
+                      {
+                        id: "session-options",
+                        type: "dropdown",
+                        label: "Session actions",
+                        icon: MoreVertical,
+                        iconOnly: true,
+                        placement: "trailing",
+                        items: sessionMenuItems,
+                      },
+                      {
+                        id: "navigation",
+                        type: "custom",
+                        pinned: true,
+                        render: () =>
+                          !router.query.peek && (
+                            <DetailPageNav
+                              currentId={sessionId}
+                              path={(entry) =>
+                                `/project/${projectId}/sessions/${entry.id}`
+                              }
+                              listKey="sessions"
+                              compact
+                            />
+                          ),
+                      },
+                      ...(webCalloutAction
+                        ? [
+                            {
+                              id: "web-callout",
+                              type: "button" as const,
+                              label: `Call ${webCalloutAction.endpointName}`,
+                              icon: Webhook,
+                              iconOnly: true,
+                              disabled: webCalloutAction.isLoading,
+                              isLoading: webCalloutAction.isLoading,
+                              onClick: () => {
+                                webCalloutAction
+                                  .invokeCallout()
+                                  .catch(() => undefined);
+                              },
+                            },
+                          ]
+                        : []),
+                      ...(!isModernSessionEnabled
+                        ? [
+                            {
+                              id: "corrections",
+                              type: "checkbox" as const,
+                              label: "Show corrections",
+                              checked: showCorrections,
+                              onCheckedChange: setShowCorrectionsForSession,
+                            },
+                          ]
+                        : []),
                     ],
-                  }}
-                >
-                  {!embedded &&
-                    (isModernSessionEnabled ? (
-                      <SessionMetadataJsonPathControl
-                        key={`${projectId}:${sessionId}`}
-                        projectId={projectId}
-                        sessionId={sessionId}
-                        traces={
-                          isTracesSuccess
-                            ? { state: "loaded", data: traces ?? [] }
-                            : { state: "loading" }
-                        }
-                        filterState={
-                          isSessionTimelineEnabled
-                            ? traceFilters
-                            : visibleFilterState
-                        }
-                      >
-                        {(metadataJsonPaths) => (
-                          <SessionHeaderMetricsControl
-                            projectId={projectId}
-                            countTraces={session.countTraces}
-                            minTimestamp={session.minTimestamp}
-                            maxTimestamp={session.maxTimestamp}
-                            tokensIn={session.inputUsage}
-                            tokensOut={session.outputUsage}
-                            totalTokens={session.totalTokens}
-                            totalCost={session.totalCost ?? 0}
-                            users={session.users ?? []}
-                            scores={session.scores}
-                            metadataJsonPaths={metadataJsonPaths}
-                          >
-                            {(metrics) => (
-                              <ConnectedSessionDetailHeader
-                                {...sessionHeaderWorkflowProps}
-                                headerProps={headerProps}
-                                metrics={metrics}
-                              />
-                            )}
-                          </SessionHeaderMetricsControl>
-                        )}
-                      </SessionMetadataJsonPathControl>
-                    ) : (
-                      <ConnectedSessionDetailHeader
-                        {...sessionHeaderWorkflowProps}
-                        headerProps={headerProps}
-                        metrics={getSessionHeaderMetrics({
-                          projectId,
-                          countTraces: session.countTraces,
-                          totalCost: session.totalCost ?? 0,
-                          scores: session.scores,
-                          users: session.users ?? [],
-                        })}
-                      />
-                    ))}
-                  <SessionReviewWorkspace
-                    projectId={projectId}
-                    enabled={navigation?.activeView !== "trace"}
-                  >
-                    <div
-                      className={
-                        isModernSessionEnabled
-                          ? "flex h-full min-h-0 flex-col overflow-hidden"
-                          : "flex h-full flex-col overflow-auto"
-                      }
+                  } satisfies React.ComponentProps<
+                    typeof ObservabilityEntityDetailHeader
+                  >["headerProps"];
+                  return (
+                    <SessionEventsPageLayout
+                      pageLayout={pageLayout}
+                      headerProps={{
+                        title: sessionId,
+                        hideTitleRow: true,
+                        breadcrumb: [
+                          {
+                            name: "Sessions",
+                            href: `/project/${projectId}/sessions`,
+                          },
+                        ],
+                      }}
                     >
-                      {!isModernSessionEnabled && hasSessionControls ? (
-                        <SessionControlsBar
-                          isMobile={isMobile && !isModernSessionEnabled}
-                          desktopClassName="bg-background sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b p-4"
-                          summary={
-                            <>
-                              <span className="text-sm font-bold">
-                                Session controls
-                              </span>
-                              <span
-                                className="text-muted-foreground min-w-0 truncate text-xs"
-                                title={`${session.countTraces} traces · ${formatUsd(
-                                  session.totalCost ?? 0,
-                                  { minimumFractionDigits: 2 },
-                                )}`}
+                      {!embedded &&
+                        (isModernSessionEnabled ? (
+                          <SessionMetadataJsonPathControl
+                            key={`${projectId}:${sessionId}`}
+                            projectId={projectId}
+                            sessionId={sessionId}
+                            traces={
+                              isTracesSuccess
+                                ? { state: "loaded", data: traces ?? [] }
+                                : { state: "loading" }
+                            }
+                            filterState={
+                              isSessionTimelineEnabled
+                                ? traceFilters
+                                : visibleFilterState
+                            }
+                          >
+                            {(metadataJsonPaths) => (
+                              <SessionHeaderMetricsControl
+                                projectId={projectId}
+                                countTraces={session.countTraces}
+                                minTimestamp={session.minTimestamp}
+                                maxTimestamp={session.maxTimestamp}
+                                tokensIn={session.inputUsage}
+                                tokensOut={session.outputUsage}
+                                totalTokens={session.totalTokens}
+                                totalCost={session.totalCost ?? 0}
+                                users={session.users ?? []}
+                                scores={session.scores}
+                                metadataJsonPaths={metadataJsonPaths}
                               >
-                                {session.countTraces} traces ·{" "}
-                                {formatUsd(session.totalCost ?? 0, {
-                                  minimumFractionDigits: 2,
-                                })}
-                              </span>
-                            </>
+                                {(metrics) => (
+                                  <ConnectedSessionDetailHeader
+                                    {...sessionHeaderWorkflowProps}
+                                    headerProps={headerProps}
+                                    metrics={metrics}
+                                  />
+                                )}
+                              </SessionHeaderMetricsControl>
+                            )}
+                          </SessionMetadataJsonPathControl>
+                        ) : (
+                          <ConnectedSessionDetailHeader
+                            {...sessionHeaderWorkflowProps}
+                            headerProps={headerProps}
+                            metrics={getSessionHeaderMetrics({
+                              projectId,
+                              countTraces: session.countTraces,
+                              totalCost: session.totalCost ?? 0,
+                              scores: session.scores,
+                              users: session.users ?? [],
+                            })}
+                          />
+                        ))}
+                      <SessionReviewWorkspace
+                        projectId={projectId}
+                        enabled={navigation?.activeView !== "trace"}
+                      >
+                        <div
+                          className={
+                            isModernSessionEnabled
+                              ? "flex h-full min-h-0 flex-col overflow-hidden"
+                              : "flex h-full flex-col overflow-auto"
                           }
                         >
-                          {/* Saved Views */}
-                          {!isModernSessionEnabled ? (
-                            <TableViewPresetsDrawer
-                              viewConfig={{
-                                tableName:
-                                  TableViewPresetTableName.SessionDetail,
-                                projectId,
-                                controllers: viewControllers,
-                              }}
-                              currentState={{
-                                orderBy: null,
-                                filters: queryFilter.filterState,
-                                columnOrder,
-                                columnVisibility,
-                                searchQuery: "",
-                              }}
-                              systemFilterPresets={
-                                SESSION_DETAIL_SYSTEM_PRESETS
+                          {!isModernSessionEnabled && hasSessionControls ? (
+                            <SessionControlsBar
+                              isMobile={isMobile && !isModernSessionEnabled}
+                              desktopClassName="bg-background sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b p-4"
+                              summary={
+                                <>
+                                  <span className="text-sm font-bold">
+                                    Session controls
+                                  </span>
+                                  <span
+                                    className="text-muted-foreground min-w-0 truncate text-xs"
+                                    title={`${session.countTraces} traces · ${formatUsd(
+                                      session.totalCost ?? 0,
+                                      { minimumFractionDigits: 2 },
+                                    )}`}
+                                  >
+                                    {session.countTraces} traces ·{" "}
+                                    {formatUsd(session.totalCost ?? 0, {
+                                      minimumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                </>
                               }
-                              triggerId={SESSION_DETAIL_VIEW_TRIGGER_ID}
-                            />
-                          ) : null}
+                            >
+                              {/* Saved Views */}
+                              {!isModernSessionEnabled ? (
+                                <TableViewPresetsDrawer
+                                  viewConfig={{
+                                    tableName:
+                                      TableViewPresetTableName.SessionDetail,
+                                    projectId,
+                                    controllers: viewControllers,
+                                  }}
+                                  currentState={{
+                                    orderBy: null,
+                                    filters: queryFilter.filterState,
+                                    columnOrder,
+                                    columnVisibility,
+                                    searchQuery: "",
+                                  }}
+                                  systemFilterPresets={
+                                    SESSION_DETAIL_SYSTEM_PRESETS
+                                  }
+                                  triggerId={SESSION_DETAIL_VIEW_TRIGGER_ID}
+                                />
+                              ) : null}
 
-                          {/* Refines the selected view by filtering observations within each
+                              {/* Refines the selected view by filtering observations within each
                 trace (it does not filter the list of traces) — labelled to say
                 so (LFE-10520). */}
-                          {!isModernSessionEnabled ? (
-                            <FilterInput
-                              key={viewControllers.filterEditorResetKey}
-                              columns={filterColumns.filter(
-                                (
-                                  column,
-                                ): column is React.ComponentProps<
-                                  typeof FilterInput
-                                >["columns"][number] => column.type !== "null",
-                              )}
-                              value={visibleFilterState}
-                              onChange={queryFilter.setFilterState}
-                              onAnalyticsEvent={onFilterAnalyticsEvent}
+                              {!isModernSessionEnabled ? (
+                                <FilterInput
+                                  key={viewControllers.filterEditorResetKey}
+                                  columns={filterColumns.filter(
+                                    (
+                                      column,
+                                    ): column is React.ComponentProps<
+                                      typeof FilterInput
+                                    >["columns"][number] =>
+                                      column.type !== "null",
+                                  )}
+                                  value={visibleFilterState}
+                                  onChange={queryFilter.setFilterState}
+                                  onAnalyticsEvent={onFilterAnalyticsEvent}
 
-                              label="Filter observations"
-                            />
+                                  label="Filter observations"
+                                />
+                              ) : null}
+                            </SessionControlsBar>
                           ) : null}
-                        </SessionControlsBar>
-                      ) : null}
-                      {!isModernSessionEnabled ? (
-                        <div
-                          ref={parentRef}
-                          className="flex-1 overflow-auto p-4"
-                        >
-                          <div
-                            style={{
-                              height: `${virtualizer.getTotalSize()}px`,
-                              width: "100%",
-                              position: "relative",
-                            }}
-                          >
-                            {virtualItems.map((virtualItem) => {
-                              const trace = traces?.[virtualItem.index];
-                              if (!trace) return null;
+                          {!isModernSessionEnabled ? (
+                            <div
+                              ref={parentRef}
+                              className="flex-1 overflow-auto p-4"
+                            >
+                              <div
+                                style={{
+                                  height: `${virtualizer.getTotalSize()}px`,
+                                  width: "100%",
+                                  position: "relative",
+                                }}
+                              >
+                                {virtualItems.map((virtualItem) => {
+                                  const trace = traces?.[virtualItem.index];
+                                  if (!trace) return null;
 
-                              return (
-                                <SessionVirtualizedRow
-                                  key={virtualItem.key}
-                                  itemKey={String(virtualItem.key)}
-                                  measurementKey={`${String(virtualItem.key)}:${showCorrections}:${visibleFilterMeasurementKey}`}
-                                  source="events"
-                                  virtualItem={virtualItem}
-                                  virtualizer={virtualizer}
-                                >
-                                  <LazySessionTraceEventsRow
-                                    trace={trace}
-                                    projectId={projectId}
-                                    sessionId={sessionId}
-                                    openPeek={
-                                      navigation?.onOpenTrace ?? openPeek
+                                  return (
+                                    <SessionVirtualizedRow
+                                      key={virtualItem.key}
+                                      itemKey={String(virtualItem.key)}
+                                      measurementKey={`${String(virtualItem.key)}:${showCorrections}:${visibleFilterMeasurementKey}`}
+                                      source="events"
+                                      virtualItem={virtualItem}
+                                      virtualizer={virtualizer}
+                                    >
+                                      <LazySessionTraceEventsRow
+                                        trace={trace}
+                                        projectId={projectId}
+                                        sessionId={sessionId}
+                                        openPeek={
+                                          navigation?.onOpenTrace ?? openPeek
+                                        }
+                                        traceCommentCounts={asCommentCounts(
+                                          traceCommentCounts.data,
+                                        )}
+                                        index={virtualItem.index}
+                                        filterState={visibleFilterState}
+                                        viewLabel={viewLabel}
+                                      />
+                                    </SessionVirtualizedRow>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ) : (
+                            <ModernSession
+                              navigation={navigation}
+                              activePeek={activePeek}
+                              treeContent={treeContent}
+                              viewMode={viewMode}
+                              viewTabs={{
+                                canManageViews: canSaveSessionView,
+                                onSetDefaultPin: canSetDefaultPin
+                                  ? handleSetDefaultPin
+                                  : undefined,
+                                onViewAction: (id, action) => {
+                                  if (!canSaveSessionView) return;
+                                  if (id === "messages") {
+                                    if (action !== "duplicate") return;
+                                    openViewAction({
+                                      action,
+                                      view: {
+                                        id: "messages",
+                                        name: "Messages",
+                                        filters: [],
+                                        viewMode: "conversational",
+                                        unmatchedTraces: "show",
+                                        canEdit: false,
+                                        ownership: "PROJECT",
+                                      },
+                                    });
+                                    return;
+                                  }
+                                  const view = customSessionViews.find(
+                                    (view) => view.id === id,
+                                  );
+                                  if (!view) return;
+                                  if (action !== "duplicate" && !view.canEdit)
+                                    return;
+                                  openViewAction({ action, view });
+                                },
+                                isMessagesPinned,
+                                customViewCount: viewSelection.savedViews
+                                  .isSuccess
+                                  ? customSessionViews.length
+                                  : undefined,
+                                manageDialogMounted,
+                                value: sessionViewId,
+                                onSaveUnsaved: canSaveSessionView
+                                  ? () => {
+                                      selectSessionView("unsaved");
+                                      openSessionViewDialog({ type: "save" });
                                     }
-                                    traceCommentCounts={asCommentCounts(
-                                      traceCommentCounts.data,
-                                    )}
-                                    index={virtualItem.index}
-                                    filterState={visibleFilterState}
-                                    viewLabel={viewLabel}
-                                  />
-                                </SessionVirtualizedRow>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ) : (
-                        <ModernSession
-                          navigation={navigation}
-                          activePeek={activePeek}
-                          treeContent={treeContent}
-                          viewMode={viewMode}
-                          viewTabs={{
-                            canManageViews: canSaveSessionView,
-                            onSetDefaultPin: canSetDefaultPin
-                              ? handleSetDefaultPin
-                              : undefined,
-                            onViewAction: (id, action) => {
-                              if (!canSaveSessionView) return;
-                              if (id === "messages") {
-                                if (action !== "duplicate") return;
-                                openViewAction({
-                                  action,
-                                  view: {
-                                    id: "messages",
-                                    name: "Messages",
-                                    filters: [],
-                                    viewMode: "conversational",
-                                    unmatchedTraces: "show",
-                                    canEdit: false,
-                                    ownership: "PROJECT",
-                                  },
-                                });
-                                return;
-                              }
-                              const view = customSessionViews.find(
-                                (view) => view.id === id,
-                              );
-                              if (!view) return;
-                              if (action !== "duplicate" && !view.canEdit)
-                                return;
-                              openViewAction({ action, view });
-                            },
-                            isMessagesPinned,
-                            customViewCount: viewSelection.savedViews.isSuccess
-                              ? customSessionViews.length
-                              : undefined,
-                            manageDialogMounted:
-                              manageDialogHeld && sessionViewDialogMounted,
-                            value: sessionViewId,
-                            onSaveUnsaved: canSaveSessionView
-                              ? () => {
+                                  : undefined,
+                                onEditUnsaved: () => {
                                   selectSessionView("unsaved");
-                                  openSessionViewDialog({ type: "save" });
-                                }
-                              : undefined,
-                            onEditUnsaved: () => {
-                              selectSessionView("unsaved");
-                              openViewAction({ action: "customize" });
-                            },
-                            onRemoveUnsaved: viewSelection.removeDraft,
-                            hasUnsavedView:
-                              sessionViewId === "unsaved" ||
-                              unsavedSessionView !== null,
-                            savedViews: customSessionViews.filter((view) =>
-                              pinnedSessionViewIds.includes(view.id),
-                            ),
-                            onUnpin: unpinSessionView,
-                            onManageViews: () => {
-                              setManageDialogHeld(true);
-                              openSessionViewDialog({ type: "manage" });
-                            },
-                            onValueChange: (id) => {
-                              if (id === sessionViewId) return;
-                              capture("saved_views:view_selected", {
-                                tableName: "session-detail",
-                                surface: "session_view",
-                                isV4: true,
-                                viewKind:
-                                  id === "messages"
-                                    ? "messages"
-                                    : id === "unsaved"
-                                      ? "unsaved"
-                                      : "saved",
-                              });
-                              selectSessionView(id);
-                            },
-                            onCreate: () =>
-                              openViewAction({ action: "customize" }),
-                          }}
-                          onSaveView={
-                            canSaveSessionView && sessionViewId === "unsaved"
-                              ? () => openSessionViewDialog({ type: "save" })
-                              : undefined
-                          }
-                          customization={
-                            isSessionTimelineEnabled
-                              ? {
-                                  activeFilterCount: traceFilters.length,
-                                  onCustomizeView: () => {
-                                    const view = canSaveSessionView
-                                      ? customSessionViews.find(
-                                          (view) =>
-                                            view.id === sessionViewId &&
-                                            view.canEdit,
-                                        )
-                                      : undefined;
-                                    openViewAction(
-                                      view
-                                        ? { action: "edit", view }
-                                        : { action: "customize" },
-                                    );
-                                  },
-                                  onClearFilters: () =>
-                                    selectSessionView(
-                                      isMessagesPinned ? "messages" : "",
-                                    ),
-                                }
-                              : undefined
-                          }
-                          isTimelineEnabled={isSessionTimelineEnabled}
-                          session={session}
-                          tracesState={
-                            isTracesSuccess
-                              ? { type: "loaded", traces: traces ?? [] }
-                              : { type: "loading" }
-                          }
-                          projectId={projectId}
-                          sessionId={sessionId}
-                          openPeek={navigation?.onOpenTrace ?? openPeek}
-                          traceCommentCounts={asCommentCounts(
-                            traceCommentCounts.data,
+                                  openViewAction({ action: "customize" });
+                                },
+                                onRemoveUnsaved: viewSelection.removeDraft,
+                                hasUnsavedView:
+                                  sessionViewId === "unsaved" ||
+                                  unsavedSessionView !== null,
+                                savedViews: customSessionViews.filter((view) =>
+                                  pinnedSessionViewIds.includes(view.id),
+                                ),
+                                onUnpin: unpinSessionView,
+                                onManageViews: () => {
+                                  holdManageDialog();
+                                  openSessionViewDialog({ type: "manage" });
+                                },
+                                onValueChange: (id) => {
+                                  if (id === sessionViewId) return;
+                                  capture("saved_views:view_selected", {
+                                    tableName: "session-detail",
+                                    surface: "session_view",
+                                    isV4: true,
+                                    viewKind:
+                                      id === "messages"
+                                        ? "messages"
+                                        : id === "unsaved"
+                                          ? "unsaved"
+                                          : "saved",
+                                  });
+                                  selectSessionView(id);
+                                },
+                                onCreate: () =>
+                                  openViewAction({ action: "customize" }),
+                              }}
+                              onSaveView={
+                                canSaveSessionView &&
+                                sessionViewId === "unsaved"
+                                  ? () =>
+                                      openSessionViewDialog({ type: "save" })
+                                  : undefined
+                              }
+                              customization={
+                                isSessionTimelineEnabled
+                                  ? {
+                                      activeFilterCount: traceFilters.length,
+                                      onCustomizeView: () => {
+                                        const view = canSaveSessionView
+                                          ? customSessionViews.find(
+                                              (view) =>
+                                                view.id === sessionViewId &&
+                                                view.canEdit,
+                                            )
+                                          : undefined;
+                                        openViewAction(
+                                          view
+                                            ? { action: "edit", view }
+                                            : { action: "customize" },
+                                        );
+                                      },
+                                      onClearFilters: () =>
+                                        selectSessionView(
+                                          isMessagesPinned ? "messages" : "",
+                                        ),
+                                    }
+                                  : undefined
+                              }
+                              isTimelineEnabled={isSessionTimelineEnabled}
+                              session={session}
+                              tracesState={
+                                isTracesSuccess
+                                  ? { type: "loaded", traces: traces ?? [] }
+                                  : { type: "loading" }
+                              }
+                              projectId={projectId}
+                              sessionId={sessionId}
+                              openPeek={navigation?.onOpenTrace ?? openPeek}
+                              traceCommentCounts={asCommentCounts(
+                                traceCommentCounts.data,
+                              )}
+                              filterState={
+                                isSessionTimelineEnabled
+                                  ? traceFilters
+                                  : visibleFilterState
+                              }
+                              filterMeasurementKey={
+                                isSessionTimelineEnabled && viewMode === "list"
+                                  ? `${showCorrections}:${JSON.stringify(traceFilters)}`
+                                  : visibleFilterMeasurementKey
+                              }
+                              viewLabel={viewLabel}
+                              showInlineToolCalls={showInlineToolCalls}
+                              showSystemPrompt={showSystemPrompt}
+                              filterControlsProps={{
+                                projectId,
+                                filterState: visibleFilterState,
+                                filterColumns,
+                                onChange: queryFilter.setFilterState,
+                                viewControllers,
+                                currentViewState: {
+                                  orderBy: null,
+                                  filters: queryFilter.filterState,
+                                  columnOrder,
+                                  columnVisibility,
+                                  searchQuery: "",
+                                },
+                              }}
+                              onFilterObservationByName={
+                                isSessionTimelineEnabled && viewMode === "list"
+                                  ? viewSelection.filterObservationByName
+                                  : filterObservationsByName
+                              }
+                            />
                           )}
-                          filterState={
-                            isSessionTimelineEnabled
-                              ? traceFilters
-                              : visibleFilterState
-                          }
-                          filterMeasurementKey={
-                            isSessionTimelineEnabled && viewMode === "list"
-                              ? `${showCorrections}:${JSON.stringify(traceFilters)}`
-                              : visibleFilterMeasurementKey
-                          }
-                          viewLabel={viewLabel}
-                          showInlineToolCalls={showInlineToolCalls}
-                          showSystemPrompt={showSystemPrompt}
-                          filterControlsProps={{
-                            projectId,
-                            filterState: visibleFilterState,
-                            filterColumns,
-                            onChange: queryFilter.setFilterState,
-                            viewControllers,
-                            currentViewState: {
-                              orderBy: null,
-                              filters: queryFilter.filterState,
-                              columnOrder,
-                              columnVisibility,
-                              searchQuery: "",
-                            },
-                          }}
-                          onFilterObservationByName={
-                            isSessionTimelineEnabled && viewMode === "list"
-                              ? viewSelection.filterObservationByName
-                              : filterObservationsByName
-                          }
-                        />
-                      )}
-                    </div>
-                  </SessionReviewWorkspace>
-                </SessionEventsPageLayout>
-              );
-            }}
+                        </div>
+                      </SessionReviewWorkspace>
+                    </SessionEventsPageLayout>
+                  );
+                }}
+              </SessionManageDialogHold>
+            )}
           </DialogController>
         );
       }}
