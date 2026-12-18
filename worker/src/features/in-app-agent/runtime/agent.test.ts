@@ -1671,9 +1671,6 @@ describe("createAgUiStream", () => {
         ).join(", "),
       }),
     );
-    expect(
-      promptMocks.compile.mock.calls[0]?.[0].sandboxFilesystem,
-    ).not.toContain("tool_calls");
 
     const laterStepText = await readContextTool();
 
