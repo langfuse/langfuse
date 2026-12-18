@@ -18,6 +18,7 @@ const selectColumn: LangfuseColumnDef<GatewayMcpServerRow> = {
 const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
   {
     id: "mcp-1",
+    type: "REMOTE",
     name: "context7",
     url: "https://mcp.context7.com/mcp",
     authType: "NONE",
@@ -29,12 +30,15 @@ const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
     userCredentialDisplayKey: null,
     userCredentialExpiresAt: null,
     disabledCapabilities: [],
+    instructions: null,
+    virtualSources: [],
     createdBy: "user-1",
     createdAt: new Date("2026-12-08T12:00:00Z"),
     updatedAt: new Date("2026-12-08T12:00:00Z"),
   },
   {
     id: "mcp-2",
+    type: "REMOTE",
     name: "internal-docs",
     url: "https://docs-mcp.internal.example.com/mcp",
     authType: "API_KEY_SHARED",
@@ -46,12 +50,15 @@ const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
     userCredentialDisplayKey: null,
     userCredentialExpiresAt: null,
     disabledCapabilities: ["PROMPTS"],
+    instructions: null,
+    virtualSources: [],
     createdBy: "user-1",
     createdAt: new Date("2026-12-07T12:00:00Z"),
     updatedAt: new Date("2026-12-07T12:00:00Z"),
   },
   {
     id: "mcp-3",
+    type: "REMOTE",
     name: "linear",
     url: "https://mcp.linear.app/mcp",
     authType: "API_KEY_USER",
@@ -63,12 +70,15 @@ const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
     userCredentialDisplayKey: "··sdas",
     userCredentialExpiresAt: null,
     disabledCapabilities: ["RESOURCES"],
+    instructions: null,
+    virtualSources: [],
     createdBy: "user-1",
     createdAt: new Date("2026-12-06T12:00:00Z"),
     updatedAt: new Date("2026-12-06T12:00:00Z"),
   },
   {
     id: "mcp-4",
+    type: "REMOTE",
     name: "github",
     url: "https://api.githubcopilot.com/mcp/",
     authType: "OAUTH_USER",
@@ -86,6 +96,8 @@ const SAMPLE_SERVERS: GatewayMcpServerRow[] = [
     userCredentialDisplayKey: null,
     userCredentialExpiresAt: null,
     disabledCapabilities: [],
+    instructions: null,
+    virtualSources: [],
     createdBy: "user-1",
     createdAt: new Date("2026-12-04T12:00:00Z"),
     updatedAt: new Date("2026-12-04T12:00:00Z"),
@@ -160,5 +172,63 @@ export const NoSearchResults = meta.story({
 export const Loading = meta.story({
   args: {
     data: { status: "loading" as const },
+  },
+});
+
+const SAMPLE_VIRTUAL_SERVERS: GatewayMcpServerRow[] = [
+  {
+    id: "vs-1",
+    type: "VIRTUAL",
+    name: "support-tools",
+    url: null,
+    authType: "NONE",
+    authHeaderName: null,
+    authHeaderPrefix: null,
+    oauthConfig: null,
+    hasSharedCredential: false,
+    hasUserCredential: false,
+    userCredentialDisplayKey: null,
+    userCredentialExpiresAt: null,
+    disabledCapabilities: [],
+    instructions: "Use these read-only tools to triage support tickets.",
+    virtualSources: [
+      {
+        serverId: "mcp-3",
+        serverName: "linear",
+        authType: "OAUTH_USER",
+        hasSharedCredential: false,
+        hasUserCredential: true,
+        userCredentialDisplayKey: null,
+        userCredentialExpiresAt: null,
+        tools: ["list_issues", "get_issue"],
+      },
+      {
+        serverId: "mcp-2",
+        serverName: "sentry",
+        authType: "API_KEY_SHARED",
+        hasSharedCredential: true,
+        hasUserCredential: false,
+        userCredentialDisplayKey: null,
+        userCredentialExpiresAt: null,
+        tools: ["search_issues"],
+      },
+    ],
+    createdBy: "user-1",
+    createdAt: new Date("2026-12-18T10:00:00Z"),
+    updatedAt: new Date("2026-12-18T10:00:00Z"),
+  },
+];
+
+export const VirtualServersAdmin = meta.story({
+  args: {
+    serverType: "VIRTUAL",
+    data: { status: "success" as const, data: SAMPLE_VIRTUAL_SERVERS },
+    pagination: {
+      mode: "offset" as const,
+      totalCount: SAMPLE_VIRTUAL_SERVERS.length,
+      state: { pageIndex: 0, pageSize: 20 },
+      onChange: fn(),
+      pageSizeOptions: [20, 50],
+    },
   },
 });

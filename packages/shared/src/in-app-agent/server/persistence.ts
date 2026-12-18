@@ -696,10 +696,61 @@ function sanitizeConversationMessagesForReplay(
     messagesWithoutReasoning,
   );
   return stripAssistantRunIds(
-    dropEmptyAssistantMessages(
-      stripToolResultMeta(messagesWithoutOrphanToolCalls),
+    closeToolResultsBeforeUserMessages(
+      dropEmptyAssistantMessages(
+        stripToolResultMeta(messagesWithoutOrphanToolCalls),
+      ),
     ),
   );
+}
+
+const UNANSWERED_TURN_PLACEHOLDER =
+  "(No reply was shown to the user for this turn.)";
+const ANSWERED_TURN_PLACEHOLDER = "(The turn ended after the tool result.)";
+
+/**
+ * A turn that ended on a tool result, or with only reasoning, would otherwise
+ * replay a `tool_result` directly before the next user message. Anthropic
+ * models often answer that shape with an empty `end_turn`, so a placeholder
+ * assistant message closes the earlier turn. Text streamed onto a tool call's
+ * parent message is ordered before that call's result, so a turn whose last
+ * model-visible message is a tool result may still have shown the user an
+ * answer; the placeholder only claims there was no reply when the turn has no
+ * assistant text at all. Activity messages are not sent to the model and do
+ * not count as a separator.
+ */
+function closeToolResultsBeforeUserMessages(
+  messages: readonly AgUiMessage[],
+): readonly AgUiMessage[] {
+  let changed = false;
+  let lastModelRole: AgUiMessage["role"] | undefined;
+  let turnHasAssistantText = false;
+  const closedMessages: AgUiMessage[] = [];
+
+  for (const message of messages) {
+    if (message.role === "user") {
+      if (lastModelRole === "tool") {
+        changed = true;
+        closedMessages.push({
+          id: `${message.id}-unanswered-turn`,
+          role: "assistant",
+          content: turnHasAssistantText
+            ? ANSWERED_TURN_PLACEHOLDER
+            : UNANSWERED_TURN_PLACEHOLDER,
+        });
+      }
+      turnHasAssistantText = false;
+    }
+    if (message.role === "assistant" && message.content) {
+      turnHasAssistantText = true;
+    }
+    if (message.role !== "activity") {
+      lastModelRole = message.role;
+    }
+    closedMessages.push(message);
+  }
+
+  return changed ? closedMessages : messages;
 }
 
 /** UI-only `_meta` of MCP tool results (e.g. widget rows) never reaches the model. */

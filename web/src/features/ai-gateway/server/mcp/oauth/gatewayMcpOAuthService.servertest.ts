@@ -107,6 +107,7 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
   let server: Record<string, unknown> = {
     id: "srv-1",
     organizationId: "org-1",
+    type: "REMOTE",
     name: "linear",
     url: "https://mcp.example.com/mcp",
     authType: "OAUTH_USER",
@@ -115,6 +116,7 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
     oauthConfig: defaultStoredOAuthConfig("automatic"),
     encryptedCredential: null,
     disabledCapabilities: [],
+    instructions: null,
     createdBy: "user-1",
     createdAt: new Date(),
     updatedAt: new Date(),

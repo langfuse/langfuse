@@ -24,9 +24,20 @@ pub(super) struct SseRelayConfig {
     pub(super) session_id: Option<HeaderValue>,
     pub(super) max_execution_time: Duration,
     pub(super) stall_timeout: Duration,
+    pub(super) on_finish: Option<Box<dyn FnOnce() + Send>>,
 }
 
 type SseOutcome = (bool, Option<String>, Option<Value>);
+
+struct OnDrop(Option<Box<dyn FnOnce() + Send>>);
+
+impl Drop for OnDrop {
+    fn drop(&mut self) {
+        if let Some(callback) = self.0.take() {
+            callback();
+        }
+    }
+}
 
 struct McpSseObserver {
     decoder: SseDecoder,
@@ -34,6 +45,7 @@ struct McpSseObserver {
     include_content: bool,
     final_outcome: Option<SseOutcome>,
     telemetry_session: McpTelemetrySession,
+    on_finish: OnDrop,
 }
 
 impl StreamObserver for McpSseObserver {
@@ -84,6 +96,7 @@ impl StreamObserver for McpSseObserver {
             ),
             _ => (McpObservationLevel::Default, None),
         };
+        drop(self.on_finish);
         self.telemetry_session
             .finish(Some(self.status.as_u16()), level, error_message, output);
     }
@@ -106,6 +119,7 @@ pub(super) fn relay_sse_response(
         include_content: telemetry_session.is_full_ingestion(),
         final_outcome: None,
         telemetry_session,
+        on_finish: OnDrop(config.on_finish),
     };
 
     let upstream_chunks = upstream.bytes_stream().map(|chunk| {

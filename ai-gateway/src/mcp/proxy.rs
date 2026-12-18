@@ -18,20 +18,21 @@ use crate::{
     inference::{InferenceService, MemoryReservation},
     observability::Wait,
     resolution::{
-        McpAuthType, McpCredentialStatus, McpResolvedContext, McpServerTarget, ResolutionError,
+        McpAuthType, McpCredentialStatus, McpRemoteServerTarget, McpResolvedContext,
+        McpServerTarget, ResolutionError,
     },
     telemetry::McpObservationLevel,
 };
 
 use super::{
     errors::{
-        CredentialErrorReason, ForwardedResponseHeaders, PENDING_AUTH_SESSION_ID,
+        CredentialErrorReason, ForwardedResponseHeaders, PENDING_AUTH_SESSION_ID, ToolRejection,
         UpstreamCredentialContext, UpstreamReadError, accepted_response, buffered_mcp_response,
         http_error_response, json_mcp_response, mcp_http_error, resolution_error_response,
-        tool_not_allowed_error_response, upstream_credential_error_response,
+        tool_rejection_error_response, upstream_credential_error_response,
         upstream_rejected_reason,
     },
-    legacy_session::{McpSessionBinding, invalid_session_response},
+    legacy_session::{EphemeralLegacyTarget, McpSessionBinding, invalid_session_response},
     policy::{McpToolPolicySet, filter_tools_list_in_place},
     protocol::{
         CapabilityDecision, FilterOutcome, MCP_METHOD_HEADER, MCP_NAME_HEADER,
@@ -56,7 +57,7 @@ pub(super) struct EarlyResponse {
 }
 
 pub(super) struct UpstreamRejectCheck<'a> {
-    pub(super) server: &'a McpServerTarget,
+    pub(super) server: &'a McpRemoteServerTarget,
     pub(super) request_id: &'a Value,
     pub(super) method: &'a str,
     pub(super) era: McpProtocolEra,
@@ -95,12 +96,21 @@ impl ProcessedUpstreamBody {
 }
 
 struct BufferedResponseContext<'a> {
-    server: &'a McpServerTarget,
+    server: &'a McpRemoteServerTarget,
     tool_policy: &'a McpToolPolicySet,
     req_info: &'a ParsedMcpRequest,
     session_binding: &'a McpSessionBinding<'a>,
     execution_limits: crate::config::ExecutionLimits,
     is_sse: bool,
+}
+
+struct UpstreamResponseContext<'a> {
+    inference: &'a InferenceService,
+    resolved: &'a McpResolvedContext,
+    upstream_server: &'a McpRemoteServerTarget,
+    parsed: &'a ParsedMcpRequest,
+    session_binding: &'a McpSessionBinding<'a>,
+    execution_limits: crate::config::ExecutionLimits,
 }
 
 #[derive(Clone, Copy)]
@@ -178,18 +188,57 @@ pub(crate) async fn handle_mcp_post(
         Err(error) => return resolution_error_response(error, correlation),
     };
 
-    let (mut parsed, decision, reservation) = match evaluate_capabilities_on_cpu(
-        inference,
-        parsed,
-        resolved.server(),
-        request_bytes,
-        reservation,
-    )
-    .await
-    {
-        Ok(result) => result,
-        Err(error) => return resolution_error_response(error, correlation),
-    };
+    match resolved.server() {
+        McpServerTarget::Remote(remote) => {
+            handle_remote_mcp_post(
+                inference,
+                &parts.headers,
+                &resolved,
+                remote,
+                parsed,
+                request_bytes,
+                reservation,
+                correlation,
+            )
+            .await
+        }
+        McpServerTarget::Virtual(virtual_server) => {
+            super::virtual_proxy::handle_virtual_mcp_post(
+                inference,
+                &parts.headers,
+                &resolved,
+                virtual_server,
+                parsed,
+                request_bytes,
+                reservation,
+                correlation,
+            )
+            .await
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "dispatches a resolved remote MCP request with its body reservation and correlation"
+)]
+async fn handle_remote_mcp_post(
+    inference: &InferenceService,
+    incoming_headers: &HeaderMap,
+    resolved: &McpResolvedContext,
+    remote: &McpRemoteServerTarget,
+    parsed: ParsedMcpRequest,
+    request_bytes: usize,
+    reservation: MemoryReservation,
+    correlation: &mut RequestCorrelation,
+) -> Response {
+    let (mut parsed, decision, reservation) =
+        match evaluate_capabilities_on_cpu(inference, parsed, remote, request_bytes, reservation)
+            .await
+        {
+            Ok(result) => result,
+            Err(error) => return resolution_error_response(error, correlation),
+        };
 
     let forward_body = match decision {
         CapabilityDecision::Forward(body) => body,
@@ -204,21 +253,29 @@ pub(crate) async fn handle_mcp_post(
     if parsed.method == "tools/call"
         && !resolved
             .tool_policy()
-            .allows_call(resolved.server().name(), parsed.target_name.as_deref())
+            .allows_call(remote.name(), parsed.target_name.as_deref())
     {
-        return tool_not_allowed_response(inference, &resolved, &mut parsed, correlation);
+        return tool_rejection_response(
+            inference,
+            resolved,
+            &mut parsed,
+            ToolRejection::NotAllowed,
+            correlation,
+        );
     }
 
-    if resolved.server().credential_status() != McpCredentialStatus::Ready {
-        return missing_credential_response(inference, &resolved, &mut parsed, correlation);
+    if remote.credential_status() != McpCredentialStatus::Ready {
+        return missing_credential_response(inference, resolved, remote, &mut parsed, correlation);
     }
 
     forward_mcp_request(
         inference,
-        &parts.headers,
+        incoming_headers,
         resolved,
+        remote,
         parsed,
-        forward_body,
+        UpstreamBody::Single(forward_body),
+        ForwardMode::Remote,
         reservation,
         correlation,
     )
@@ -282,10 +339,11 @@ async fn parse_request_on_cpu(
     Ok((parsed, reservation))
 }
 
-fn tool_not_allowed_response(
+pub(super) fn tool_rejection_response(
     inference: &InferenceService,
     resolved: &McpResolvedContext,
     parsed: &mut ParsedMcpRequest,
+    rejection: ToolRejection,
     correlation: &mut RequestCorrelation,
 ) -> Response {
     if parsed.is_notification() {
@@ -293,7 +351,8 @@ fn tool_not_allowed_response(
     }
     let telemetry_session =
         McpTelemetrySession::start(inference.telemetry(), resolved, parsed, correlation);
-    let (message, response) = tool_not_allowed_error_response(
+    let (message, response) = tool_rejection_error_response(
+        rejection,
         resolved.server().name(),
         parsed.id.as_ref().unwrap_or(&Value::Null),
         parsed.target_name.as_deref().unwrap_or(""),
@@ -309,9 +368,10 @@ fn tool_not_allowed_response(
     response
 }
 
-fn missing_credential_response(
+pub(super) fn missing_credential_response(
     inference: &InferenceService,
     resolved: &McpResolvedContext,
+    upstream_server: &McpRemoteServerTarget,
     parsed: &mut ParsedMcpRequest,
     correlation: &mut RequestCorrelation,
 ) -> Response {
@@ -322,7 +382,7 @@ fn missing_credential_response(
         McpTelemetrySession::start(inference.telemetry(), resolved, parsed, correlation);
     let (telemetry_reason, response) = upstream_credential_error_response(
         &UpstreamCredentialContext {
-            server: resolved.server(),
+            server: upstream_server,
             request_id: parsed.id.as_ref().unwrap_or(&Value::Null),
             method: &parsed.method,
             era: parsed.era,
@@ -343,7 +403,7 @@ fn missing_credential_response(
 async fn evaluate_capabilities_on_cpu(
     inference: &InferenceService,
     mut parsed: ParsedMcpRequest,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     request_bytes: usize,
     reservation: MemoryReservation,
 ) -> Result<(ParsedMcpRequest, CapabilityDecision, MemoryReservation), ResolutionError> {
@@ -363,33 +423,76 @@ async fn evaluate_capabilities_on_cpu(
 
 fn needs_response_filtering(
     method: &str,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     tool_policy: &McpToolPolicySet,
 ) -> bool {
     needs_capability_response_filtering(method, server)
         || (method == "tools/list" && !tool_policy.is_unrestricted(server.name()))
 }
 
-async fn forward_mcp_request(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    resolved: McpResolvedContext,
-    mut parsed: ParsedMcpRequest,
-    forward_body: Bytes,
-    reservation: MemoryReservation,
-    correlation: &mut RequestCorrelation,
-) -> Response {
-    let session_binding = McpSessionBinding::new(inference.mcp_session_key(), &resolved);
+#[derive(Clone)]
+pub(super) enum UpstreamBody {
+    Single(Bytes),
+    Spliced([Bytes; 3]),
+}
+
+impl From<Bytes> for UpstreamBody {
+    fn from(bytes: Bytes) -> Self {
+        Self::Single(bytes)
+    }
+}
+
+pub(super) enum ForwardMode<'a> {
+    Remote,
+    VirtualToolCall { upstream_tool_name: &'a str },
+}
+
+fn prepare_forward_session(
+    session_binding: &McpSessionBinding<'_>,
+    parsed: &mut ParsedMcpRequest,
+    is_remote: bool,
+) -> Option<Response> {
+    if !is_remote {
+        parsed.session_id = None;
+        return None;
+    }
     if parsed.era == McpProtocolEra::Legacy
         && parsed.method == "notifications/initialized"
         && parsed.session_id.as_deref() == Some(PENDING_AUTH_SESSION_ID)
     {
-        return accepted_response(parsed.protocol_version, None);
+        return Some(accepted_response(parsed.protocol_version, None));
     }
-    if !session_binding.unwrap_request_session(&mut parsed) {
-        return invalid_session_response(parsed.id.as_ref(), parsed.protocol_version);
+    if !session_binding.unwrap_request_session(parsed) {
+        return Some(invalid_session_response(
+            parsed.id.as_ref(),
+            parsed.protocol_version,
+        ));
     }
-    let upstream_url = match validate_upstream_url(inference, resolved.server().url()) {
+    None
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "forwards a validated MCP request (remote or virtual tool call) with telemetry and reservation"
+)]
+pub(super) async fn forward_mcp_request(
+    inference: &InferenceService,
+    incoming_headers: &HeaderMap,
+    resolved: &McpResolvedContext,
+    upstream_server: &McpRemoteServerTarget,
+    mut parsed: ParsedMcpRequest,
+    forward_body: UpstreamBody,
+    mode: ForwardMode<'_>,
+    mut reservation: MemoryReservation,
+    correlation: &mut RequestCorrelation,
+) -> Response {
+    let session_binding = McpSessionBinding::new(inference.mcp_session_key(), resolved);
+    let is_remote = matches!(mode, ForwardMode::Remote);
+    if let Some(early) = prepare_forward_session(&session_binding, &mut parsed, is_remote) {
+        return early;
+    }
+
+    let upstream_url = match validate_upstream_url(inference, upstream_server.url()) {
         Ok(url) => url,
         Err((code, message)) => {
             return mcp_http_error(StatusCode::BAD_GATEWAY, code, message, correlation);
@@ -397,27 +500,51 @@ async fn forward_mcp_request(
     };
 
     let telemetry_session =
-        McpTelemetrySession::start(inference.telemetry(), &resolved, &mut parsed, correlation);
-    let upstream_headers = build_upstream_headers(
-        incoming_headers,
-        &parsed,
-        resolved.server(),
-        inference.hop_token(),
-    );
+        McpTelemetrySession::start(inference.telemetry(), resolved, &mut parsed, correlation);
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let upstream_response = match send_upstream(
-        inference,
-        reqwest::Method::POST,
-        upstream_url,
-        upstream_headers,
-        Some(forward_body),
-        execution_limits.max_execution_time,
-    )
-    .await
-    {
-        Ok(response) => response,
+    let send_result = match mode {
+        ForwardMode::Remote => {
+            let headers = build_upstream_headers(
+                incoming_headers,
+                &parsed,
+                upstream_server,
+                inference.hop_token(),
+            );
+            send_upstream(
+                inference,
+                reqwest::Method::POST,
+                upstream_url.clone(),
+                headers,
+                Some(forward_body),
+                execution_limits.max_execution_time,
+            )
+            .await
+            .map(|resp| (resp, None))
+        }
+        ForwardMode::VirtualToolCall { upstream_tool_name } => {
+            let target = EphemeralLegacyTarget {
+                inference,
+                incoming_headers,
+                server: upstream_server,
+                url: &upstream_url,
+                started: telemetry_session.started(),
+                max_execution_time: execution_limits.max_execution_time,
+            };
+            target
+                .send_tool_call_with_fallback(
+                    parsed.era,
+                    upstream_tool_name,
+                    forward_body,
+                    &mut reservation,
+                )
+                .await
+        }
+    };
+
+    let (upstream_response, legacy_session) = match send_result {
+        Ok(result) => result,
         Err((status, code, message)) => {
             telemetry_session.finish(
                 Some(status.as_u16()),
@@ -429,44 +556,18 @@ async fn forward_mcp_request(
         }
     };
 
-    if let Some(early) = handle_upstream_short_circuit(
-        upstream_response.status(),
-        upstream_response.headers(),
-        resolved.server(),
-        &parsed,
-        &session_binding,
-        correlation,
-    ) {
-        telemetry_session.finish(Some(early.status), early.level, early.error_message, None);
-        return early.response;
-    }
-
-    let is_sse = is_sse_content_type(upstream_response.headers());
-    if is_sse
-        && (!upstream_response.status().is_success()
-            || !needs_response_filtering(&parsed.method, resolved.server(), resolved.tool_policy()))
-    {
-        let config = build_sse_relay_config(
-            &upstream_response,
-            &parsed,
-            &session_binding,
-            execution_limits,
-        );
-        return relay_sse_response(upstream_response, reservation, telemetry_session, config);
-    }
-
-    let response_ctx = BufferedResponseContext {
-        server: resolved.server(),
-        tool_policy: resolved.tool_policy(),
-        req_info: &parsed,
+    let ctx = UpstreamResponseContext {
+        inference,
+        resolved,
+        upstream_server,
+        parsed: &parsed,
         session_binding: &session_binding,
         execution_limits,
-        is_sse,
     };
-    handle_buffered_upstream_response(
-        inference,
+    finish_upstream_mcp_response(
+        &ctx,
         upstream_response,
-        response_ctx,
+        legacy_session,
         reservation,
         telemetry_session,
         correlation,
@@ -474,11 +575,79 @@ async fn forward_mcp_request(
     .await
 }
 
+async fn finish_upstream_mcp_response(
+    ctx: &UpstreamResponseContext<'_>,
+    upstream_response: reqwest::Response,
+    legacy_session: Option<super::legacy_session::LegacySessionGuard>,
+    reservation: MemoryReservation,
+    telemetry_session: McpTelemetrySession,
+    correlation: &mut RequestCorrelation,
+) -> Response {
+    if let Some(early) = handle_upstream_short_circuit(
+        upstream_response.status(),
+        upstream_response.headers(),
+        ctx.upstream_server,
+        ctx.parsed,
+        ctx.session_binding,
+        correlation,
+    ) {
+        if let Some(guard) = legacy_session {
+            guard.close().await;
+        }
+        telemetry_session.finish(Some(early.status), early.level, early.error_message, None);
+        return early.response;
+    }
+
+    let is_sse = is_sse_content_type(upstream_response.headers());
+    if is_sse
+        && (!upstream_response.status().is_success()
+            || !needs_response_filtering(
+                &ctx.parsed.method,
+                ctx.upstream_server,
+                ctx.resolved.tool_policy(),
+            ))
+    {
+        let on_finish =
+            legacy_session.map(super::legacy_session::LegacySessionGuard::into_callback);
+        let config = build_sse_relay_config(
+            &upstream_response,
+            ctx.parsed,
+            ctx.session_binding,
+            ctx.execution_limits,
+            on_finish,
+        );
+        return relay_sse_response(upstream_response, reservation, telemetry_session, config);
+    }
+
+    let response_ctx = BufferedResponseContext {
+        server: ctx.upstream_server,
+        tool_policy: ctx.resolved.tool_policy(),
+        req_info: ctx.parsed,
+        session_binding: ctx.session_binding,
+        execution_limits: ctx.execution_limits,
+        is_sse,
+    };
+    let response = handle_buffered_upstream_response(
+        ctx.inference,
+        upstream_response,
+        response_ctx,
+        reservation,
+        telemetry_session,
+        correlation,
+    )
+    .await;
+    if let Some(guard) = legacy_session {
+        guard.close().await;
+    }
+    response
+}
+
 fn build_sse_relay_config(
     upstream_response: &reqwest::Response,
     req_info: &ParsedMcpRequest,
     session_binding: &McpSessionBinding<'_>,
     execution_limits: crate::config::ExecutionLimits,
+    on_finish: Option<Box<dyn FnOnce() + Send>>,
 ) -> SseRelayConfig {
     let is_success = upstream_response.status().is_success();
     SseRelayConfig {
@@ -490,13 +659,14 @@ fn build_sse_relay_config(
         ),
         max_execution_time: execution_limits.max_execution_time,
         stall_timeout: execution_limits.stall_timeout,
+        on_finish,
     }
 }
 
 fn handle_upstream_short_circuit(
     status: StatusCode,
     upstream_headers: &HeaderMap,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     req_info: &ParsedMcpRequest,
     session_binding: &McpSessionBinding<'_>,
     correlation: &RequestCorrelation,
@@ -604,7 +774,7 @@ pub(super) async fn send_upstream(
     method: reqwest::Method,
     upstream_url: Url,
     upstream_headers: HeaderMap,
-    body: Option<Bytes>,
+    body: Option<UpstreamBody>,
     timeout: Duration,
 ) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
     let mut upstream_request = inference
@@ -613,7 +783,18 @@ pub(super) async fn send_upstream(
         .with_extension(DisableOtelPropagation)
         .headers(upstream_headers);
     if let Some(body) = body {
-        upstream_request = upstream_request.body(body);
+        upstream_request = match body {
+            UpstreamBody::Single(bytes) => upstream_request.body(bytes),
+            UpstreamBody::Spliced(chunks) => {
+                let len: usize = chunks.iter().map(Bytes::len).sum();
+                let stream = futures_util::stream::iter(
+                    chunks.into_iter().map(Ok::<_, std::convert::Infallible>),
+                );
+                upstream_request
+                    .header(header::CONTENT_LENGTH, len)
+                    .body(reqwest::Body::wrap_stream(stream))
+            }
+        };
     }
     match tokio::time::timeout(timeout, upstream_request.send()).await {
         Ok(Ok(response)) => Ok(response),
@@ -821,7 +1002,7 @@ fn process_buffered_response(
     body_bytes: Vec<u8>,
     method: &str,
     expected_id: Option<&Value>,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     tool_policy: &McpToolPolicySet,
     options: BufferedResponseOptions,
 ) -> ProcessedUpstreamBody {
@@ -900,7 +1081,7 @@ pub(super) fn apply_common_upstream_headers(
     protocol_version: Option<&'static str>,
     session_id: Option<&str>,
     forward_mcp_params: bool,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     own_hop_token: &str,
 ) {
     headers.insert(
@@ -936,10 +1117,20 @@ pub(super) fn apply_common_upstream_headers(
     }
 }
 
-fn build_upstream_headers(
+pub(super) struct McpPostHeaders<'a> {
+    pub(super) era: McpProtocolEra,
+    pub(super) protocol_version: Option<&'static str>,
+    pub(super) method: Option<&'a str>,
+    pub(super) target_name: Option<&'a str>,
+    pub(super) session_id: Option<&'a str>,
+    pub(super) forward_mcp_params: bool,
+    pub(super) inherit_accept: bool,
+}
+
+pub(super) fn build_mcp_post_headers(
     incoming: &HeaderMap,
-    parsed: &ParsedMcpRequest,
-    server: &McpServerTarget,
+    opts: &McpPostHeaders<'_>,
+    server: &McpRemoteServerTarget,
     own_hop_token: &str,
 ) -> HeaderMap {
     let mut headers = HeaderMap::new();
@@ -947,17 +1138,20 @@ fn build_upstream_headers(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );
-    let accept = incoming
-        .get(header::ACCEPT)
-        .cloned()
+    let accept = opts
+        .inherit_accept
+        .then(|| incoming.get(header::ACCEPT).cloned())
+        .flatten()
         .unwrap_or_else(|| HeaderValue::from_static("application/json, text/event-stream"));
     headers.insert(header::ACCEPT, accept);
-    let is_modern = parsed.era == McpProtocolEra::Modern;
+    let is_modern = opts.era == McpProtocolEra::Modern;
     if is_modern {
-        if let Ok(method_value) = HeaderValue::from_str(&parsed.method) {
+        if let Some(method) = opts.method
+            && let Ok(method_value) = HeaderValue::from_str(method)
+        {
             headers.insert(HeaderName::from_static(MCP_METHOD_HEADER), method_value);
         }
-        if let Some(target_name) = &parsed.target_name
+        if let Some(target_name) = opts.target_name
             && let Ok(name_value) = HeaderValue::from_str(target_name)
         {
             headers.insert(HeaderName::from_static(MCP_NAME_HEADER), name_value);
@@ -966,15 +1160,35 @@ fn build_upstream_headers(
     apply_common_upstream_headers(
         &mut headers,
         incoming,
-        parsed.protocol_version,
-        (!is_modern)
-            .then_some(parsed.session_id.as_deref())
-            .flatten(),
-        is_modern,
+        opts.protocol_version,
+        (!is_modern).then_some(opts.session_id).flatten(),
+        opts.forward_mcp_params,
         server,
         own_hop_token,
     );
     headers
+}
+
+fn build_upstream_headers(
+    incoming: &HeaderMap,
+    parsed: &ParsedMcpRequest,
+    server: &McpRemoteServerTarget,
+    own_hop_token: &str,
+) -> HeaderMap {
+    build_mcp_post_headers(
+        incoming,
+        &McpPostHeaders {
+            era: parsed.era,
+            protocol_version: parsed.protocol_version,
+            method: Some(&parsed.method),
+            target_name: parsed.target_name.as_deref(),
+            session_id: parsed.session_id.as_deref(),
+            forward_mcp_params: parsed.era == McpProtocolEra::Modern,
+            inherit_accept: true,
+        },
+        server,
+        own_hop_token,
+    )
 }
 
 fn reserve_buffer_capacity(
@@ -1041,7 +1255,7 @@ pub(super) async fn read_bounded_upstream_body(
     .map_err(|_| UpstreamReadError::Timeout)?
 }
 
-async fn read_buffered_payload(
+pub(super) async fn read_buffered_payload(
     inference: &InferenceService,
     upstream_response: reqwest::Response,
     is_sse: bool,
@@ -1158,7 +1372,7 @@ async fn find_json_rpc_response_event(
     Ok(None)
 }
 
-fn is_sse_content_type(headers: &HeaderMap) -> bool {
+pub(super) fn is_sse_content_type(headers: &HeaderMap) -> bool {
     headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())

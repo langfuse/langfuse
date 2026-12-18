@@ -124,7 +124,7 @@ const PageHeader = ({
               // line therefore stays aligned with the sidebar's 44px row,
               // while wrapped controls form a second full-height row instead
               // of looking squeezed between the header edges.
-              "flex h-full w-full flex-wrap items-center justify-between gap-x-3 gap-y-px px-3 leading-none",
+              "flex h-full w-full flex-wrap items-center justify-between gap-x-3 gap-y-px pr-4 pl-3 leading-none",
               container && containerLayoutClassName,
             )}
           >

@@ -8,6 +8,7 @@ export * from "./features/agentScope/agentScope";
 export * from "./query-ast/filterStateCodec";
 export * from "./query-ast/analyze";
 export * from "./query-ast/sources";
+export * from "./query-ast/timeWindow";
 export * from "./interfaces/orderBy";
 export * from "./interfaces/cloudConfigSchema";
 export * from "./interfaces/parseDbOrg";

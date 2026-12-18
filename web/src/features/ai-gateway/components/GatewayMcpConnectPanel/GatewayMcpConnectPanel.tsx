@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Card } from "@/src/components/design-system/Card/Card";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import {
   Stepper,
@@ -19,11 +20,18 @@ import {
 export type GatewayMcpUserCredentialControl =
   GatewayMcpUserCredentialSectionProps;
 
+export type GatewayMcpVirtualUserCredentialEntry = {
+  serverId: string;
+  serverName: string;
+  control: GatewayMcpUserCredentialControl;
+};
+
 export type GatewayMcpConnectPanelProps = {
   serverName: string;
   endpointUrl: string;
   manageApiKeysHref?: string;
   userCredential?: GatewayMcpUserCredentialControl;
+  virtualUserCredentials?: readonly GatewayMcpVirtualUserCredentialEntry[];
 };
 
 const DEFAULT_CLIENT: GatewayMcpConnectClient = "claude-code";
@@ -37,6 +45,7 @@ export function GatewayMcpConnectPanel({
   endpointUrl,
   manageApiKeysHref,
   userCredential,
+  virtualUserCredentials,
 }: GatewayMcpConnectPanelProps) {
   const [selectedClient, setSelectedClient] =
     useState<GatewayMcpConnectClient>(DEFAULT_CLIENT);
@@ -67,7 +76,9 @@ export function GatewayMcpConnectPanel({
     if (matched) setSelectedClient(matched.id);
   };
 
-  const stepOffset = userCredential ? 1 : 0;
+  const hasVirtualCredentials = (virtualUserCredentials?.length ?? 0) > 0;
+  const hasCredentialStep = Boolean(userCredential) || hasVirtualCredentials;
+  const stepOffset = hasCredentialStep ? 1 : 0;
 
   return (
     <div className="flex flex-col">
@@ -84,6 +95,30 @@ export function GatewayMcpConnectPanel({
           size="sm"
         >
           <GatewayMcpUserCredentialSection {...userCredential} />
+        </Stepper>
+      ) : null}
+
+      {!userCredential && hasVirtualCredentials && virtualUserCredentials ? (
+        <Stepper
+          number={1}
+          title="Authenticate included servers"
+          description="Some servers in this virtual server use per-user credentials. Connect your own account to call their tools."
+          isCollapsible={false}
+          variant="outline"
+          size="sm"
+        >
+          <div className="flex flex-col gap-3 pt-1">
+            {virtualUserCredentials.map((entry) => (
+              <Card key={entry.serverId}>
+                <div className="flex flex-col gap-1.5 p-3">
+                  <span className="ph-no-capture font-mono text-xs font-bold">
+                    {entry.serverName}
+                  </span>
+                  <GatewayMcpUserCredentialSection {...entry.control} />
+                </div>
+              </Card>
+            ))}
+          </div>
         </Stepper>
       ) : null}
 

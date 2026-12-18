@@ -92,6 +92,8 @@ import {
 import { resolveRuntimeSkillSource } from "./skills";
 
 const ASSISTANT_TITLE = "Langfuse Halo";
+// Agent filters match traced runs by this exact name, so keep it stable.
+const TRACED_AGENT_NAME = "halo";
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
 const LANGFUSE_DOCS_MCP_URL = "https://langfuse.com/api/mcp";
 const IN_APP_AGENT_MCP_USER_AGENT = "langfuse-in-app-agent";
@@ -323,6 +325,7 @@ export async function createAgUiStream(params: {
       ? { ...params.options.langfuseTracing, prompt }
       : undefined,
     model: params.options.model.modelId,
+    agentName: TRACED_AGENT_NAME,
   });
   const recordInstrumentation = (
     operation: string,
