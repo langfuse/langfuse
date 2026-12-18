@@ -20,6 +20,7 @@ const entitlements = [
   "external-media-storage",
   "storage-iam-role-auth",
   "bedrock-iam-role-auth",
+  "azure-entra-id-auth",
   "public-sharing-controls",
 ] as const;
 export type Entitlement = (typeof entitlements)[number];
@@ -49,6 +50,7 @@ const selfHostedEnterpriseEntitlements: Entitlement[] = [
   "external-media-storage",
   "storage-iam-role-auth",
   "bedrock-iam-role-auth",
+  "azure-entra-id-auth",
   "public-sharing-controls",
 ];
 
@@ -87,6 +89,7 @@ const cloudEnterpriseAccess: {
     "external-media-storage",
     "storage-iam-role-auth",
     "bedrock-iam-role-auth",
+    "azure-entra-id-auth",
     "public-sharing-controls",
   ],
   entitlementLimits: {

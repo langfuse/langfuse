@@ -1,6 +1,7 @@
 import { type ChangeEvent, type ReactNode } from "react";
 import { Lock } from "@langfuse/icons";
 
+import { AzureServicePrincipalFields } from "@/src/components/AzureServicePrincipalFields/AzureServicePrincipalFields";
 import { FormCompositeField } from "@/src/components/design-system/FormCompositeField/FormCompositeField";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
@@ -54,18 +55,6 @@ export function GatewayAzureAuthFields({
     onAuthMethodChange(value as GatewayAzureAuthMethod);
   };
 
-  const handleTenantIdChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onTenantIdChange(event.target.value);
-  };
-
-  const handleClientIdChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onClientIdChange(event.target.value);
-  };
-
-  const handleClientSecretChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onClientSecretChange(event.target.value);
-  };
-
   const handleManagedIdentityClientIdChange = (
     event: ChangeEvent<HTMLInputElement>,
   ) => {
@@ -104,14 +93,25 @@ export function GatewayAzureAuthFields({
 
       {authMethod === "api_key" ? children : null}
       {authMethod === "service_principal" ? (
-        <AzureServicePrincipalSection
+        <AzureServicePrincipalFields
+          description={
+            <>
+              Langfuse exchanges this Microsoft Entra ID app registration for
+              short-lived bearer tokens. Grant the app the{" "}
+              <code>Foundry User</code> or <code>Cognitive Services User</code>{" "}
+              role on the Microsoft Foundry resource.
+              {hasSavedServicePrincipal
+                ? " Leave all fields empty to keep the current credentials."
+                : null}
+            </>
+          }
           tenantId={tenantId}
           tenantIdError={tenantIdError}
-          onTenantIdChange={handleTenantIdChange}
+          onTenantIdChange={onTenantIdChange}
           clientId={clientId}
-          onClientIdChange={handleClientIdChange}
+          onClientIdChange={onClientIdChange}
           clientSecret={clientSecret}
-          onClientSecretChange={handleClientSecretChange}
+          onClientSecretChange={onClientSecretChange}
           hasSavedServicePrincipal={hasSavedServicePrincipal}
           savedServicePrincipalClientId={savedServicePrincipalClientId}
         />
@@ -122,97 +122,6 @@ export function GatewayAzureAuthFields({
           onManagedIdentityClientIdChange={handleManagedIdentityClientIdChange}
         />
       ) : null}
-    </div>
-  );
-}
-
-type AzureServicePrincipalSectionProps = {
-  tenantId: string;
-  tenantIdError?: string | null;
-  onTenantIdChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  clientId: string;
-  onClientIdChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  clientSecret: string;
-  onClientSecretChange: (event: ChangeEvent<HTMLInputElement>) => void;
-  hasSavedServicePrincipal: boolean;
-  savedServicePrincipalClientId?: string;
-};
-
-function AzureServicePrincipalSection({
-  tenantId,
-  tenantIdError,
-  onTenantIdChange,
-  clientId,
-  onClientIdChange,
-  clientSecret,
-  onClientSecretChange,
-  hasSavedServicePrincipal,
-  savedServicePrincipalClientId,
-}: AzureServicePrincipalSectionProps) {
-  const clientIdPlaceholder =
-    hasSavedServicePrincipal && savedServicePrincipalClientId
-      ? savedServicePrincipalClientId
-      : "Application (client) ID";
-  const clientSecretPlaceholder = hasSavedServicePrincipal
-    ? "Leave blank to keep current credentials"
-    : "Enter client secret";
-
-  return (
-    <div className="ph-no-capture flex flex-col gap-4">
-      <p className="text-muted-foreground text-sm">
-        Langfuse exchanges this Microsoft Entra ID app registration for
-        short-lived bearer tokens. Grant the app the <code>Foundry User</code>{" "}
-        or <code>Cognitive Services User</code> role on the Microsoft Foundry
-        resource.
-        {hasSavedServicePrincipal
-          ? " Leave all fields empty to keep the current credentials."
-          : null}
-      </p>
-
-      <FormField label="Tenant ID" error={tenantIdError ?? undefined}>
-        {({ id, inputDescribedById }) => (
-          <Input
-            id={id}
-            value={tenantId}
-            onChange={onTenantIdChange}
-            placeholder="Directory (tenant) ID"
-            autoComplete="off"
-            data-1p-ignore
-            aria-describedby={inputDescribedById}
-            aria-invalid={Boolean(tenantIdError)}
-            error={Boolean(tenantIdError)}
-          />
-        )}
-      </FormField>
-
-      <FormField label="Client ID">
-        {({ id, inputDescribedById }) => (
-          <Input
-            id={id}
-            value={clientId}
-            onChange={onClientIdChange}
-            placeholder={clientIdPlaceholder}
-            autoComplete="off"
-            data-1p-ignore
-            aria-describedby={inputDescribedById}
-          />
-        )}
-      </FormField>
-
-      <FormField label="Client secret">
-        {({ id, inputDescribedById }) => (
-          <Input
-            id={id}
-            type="password"
-            value={clientSecret}
-            onChange={onClientSecretChange}
-            placeholder={clientSecretPlaceholder}
-            autoComplete="new-password"
-            data-1p-ignore
-            aria-describedby={inputDescribedById}
-          />
-        )}
-      </FormField>
     </div>
   );
 }

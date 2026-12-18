@@ -45,8 +45,9 @@ export class AzureEntraTokenExchangeError extends Error {
     message: string,
     readonly status: number | null,
     readonly isCredentialError: boolean,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
     this.name = "AzureEntraTokenExchangeError";
   }
 }
@@ -244,6 +245,7 @@ function toAzureEntraTokenExchangeError(
       `Failed to obtain a Microsoft Entra ID access token: ${error.message}`,
       status,
       !isTransient,
+      { cause: error },
     );
   }
 
@@ -255,6 +257,7 @@ function toAzureEntraTokenExchangeError(
       `Failed to obtain a Microsoft Entra ID access token: ${error.message}`,
       401,
       true,
+      { cause: error },
     );
   }
 
@@ -275,6 +278,7 @@ function toAzureEntraTokenExchangeError(
       `Failed to obtain a Microsoft Entra ID access token: ${error.message}`,
       hasTransientError ? null : 401,
       !hasTransientError,
+      { cause: error },
     );
   }
 
@@ -282,5 +286,6 @@ function toAzureEntraTokenExchangeError(
     `Failed to obtain a Microsoft Entra ID access token: ${error.message}`,
     null,
     false,
+    { cause: error },
   );
 }
