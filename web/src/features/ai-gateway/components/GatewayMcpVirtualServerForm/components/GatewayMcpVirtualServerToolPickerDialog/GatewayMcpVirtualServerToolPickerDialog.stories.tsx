@@ -119,8 +119,7 @@ export const ChooseTools = meta.story({
     toolsError: null,
     selectedTools: ["search_repositories", "list_issues"],
     onBack: fn(),
-    onToggleTool: fn(),
-    onSetSelectedTools: fn(),
+    onChangeSelectedTools: fn(),
     onDone: fn(),
   },
 });
@@ -144,8 +143,7 @@ export const ChooseToolsNeedsAuth = meta.story({
       onDelete: fn(),
     },
     onBack: fn(),
-    onToggleTool: fn(),
-    onSetSelectedTools: fn(),
+    onChangeSelectedTools: fn(),
     onDone: fn(),
   },
 });

@@ -505,6 +505,7 @@ pub(super) async fn forward_mcp_request(
         &session_binding,
         execution_limits,
         filter_response,
+        None,
         reservation,
         telemetry_session,
         correlation,
@@ -525,6 +526,7 @@ pub(super) async fn finish_upstream_mcp_response(
     session_binding: &McpSessionBinding<'_>,
     execution_limits: crate::config::ExecutionLimits,
     filter_response: bool,
+    on_sse_finish: Option<Box<dyn FnOnce() + Send>>,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &mut RequestCorrelation,
@@ -537,6 +539,9 @@ pub(super) async fn finish_upstream_mcp_response(
         session_binding,
         correlation,
     ) {
+        if let Some(callback) = on_sse_finish {
+            callback();
+        }
         telemetry_session.finish(Some(early.status), early.level, early.error_message, None);
         return early.response;
     }
@@ -552,6 +557,7 @@ pub(super) async fn finish_upstream_mcp_response(
             parsed,
             session_binding,
             execution_limits,
+            on_sse_finish,
         );
         return relay_sse_response(upstream_response, reservation, telemetry_session, config);
     }
@@ -565,9 +571,60 @@ pub(super) async fn finish_upstream_mcp_response(
         is_sse,
         filter_response,
     };
-    handle_buffered_upstream_response(
+    let response = handle_buffered_upstream_response(
         inference,
         upstream_response,
+        response_ctx,
+        reservation,
+        telemetry_session,
+        correlation,
+    )
+    .await;
+    if let Some(callback) = on_sse_finish {
+        callback();
+    }
+    response
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "finalizes an already-buffered upstream MCP response with telemetry and memory reservation"
+)]
+pub(super) async fn finish_buffered_mcp_bytes(
+    inference: &InferenceService,
+    upstream_status: StatusCode,
+    upstream_headers: &HeaderMap,
+    body_bytes: Vec<u8>,
+    resolved: &McpResolvedContext,
+    upstream_server: &McpRemoteServerTarget,
+    parsed: &ParsedMcpRequest,
+    session_binding: &McpSessionBinding<'_>,
+    execution_limits: crate::config::ExecutionLimits,
+    filter_response: bool,
+    reservation: MemoryReservation,
+    telemetry_session: McpTelemetrySession,
+    correlation: &mut RequestCorrelation,
+) -> Response {
+    let response_ctx = BufferedResponseContext {
+        server: upstream_server,
+        tool_policy: resolved.tool_policy(),
+        req_info: parsed,
+        session_binding,
+        execution_limits,
+        is_sse: false,
+        filter_response,
+    };
+    let is_success = upstream_status.is_success();
+    let forwarded_headers = ForwardedResponseHeaders::from_upstream(
+        upstream_headers,
+        is_success.then_some(parsed.protocol_version).flatten(),
+        session_binding.wrap_for_post(upstream_headers, parsed, is_success),
+    );
+    process_and_finalize_buffered_bytes(
+        inference,
+        upstream_status,
+        forwarded_headers,
+        body_bytes,
         response_ctx,
         reservation,
         telemetry_session,
@@ -581,6 +638,7 @@ fn build_sse_relay_config(
     req_info: &ParsedMcpRequest,
     session_binding: &McpSessionBinding<'_>,
     execution_limits: crate::config::ExecutionLimits,
+    on_finish: Option<Box<dyn FnOnce() + Send>>,
 ) -> SseRelayConfig {
     let is_success = upstream_response.status().is_success();
     SseRelayConfig {
@@ -592,6 +650,7 @@ fn build_sse_relay_config(
         ),
         max_execution_time: execution_limits.max_execution_time,
         stall_timeout: execution_limits.stall_timeout,
+        on_finish,
     }
 }
 
@@ -780,6 +839,34 @@ async fn handle_buffered_upstream_response(
         }
     };
 
+    process_and_finalize_buffered_bytes(
+        inference,
+        upstream_status,
+        forwarded_headers,
+        body_bytes,
+        ctx,
+        reservation,
+        telemetry_session,
+        correlation,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parses and finalizes buffered upstream bytes on CPU worker with telemetry and memory reservation"
+)]
+async fn process_and_finalize_buffered_bytes(
+    inference: &InferenceService,
+    upstream_status: StatusCode,
+    mut forwarded_headers: ForwardedResponseHeaders,
+    body_bytes: Vec<u8>,
+    ctx: BufferedResponseContext<'_>,
+    reservation: MemoryReservation,
+    telemetry_session: McpTelemetrySession,
+    correlation: &RequestCorrelation,
+) -> Response {
+    let is_success = upstream_status.is_success();
     let options = BufferedResponseOptions {
         is_success_status: is_success,
         needs_telemetry: telemetry_session.is_active(),

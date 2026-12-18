@@ -54,10 +54,7 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
     : "ready";
 
   const toolsQuery = api.aiGateway.mcp.listTools.useQuery(
-    {
-      orgId: organizationId,
-      id: activeServer?.id ?? "",
-    },
+    { orgId: organizationId, id: activeServer?.id ?? "" },
     {
       enabled: Boolean(activeServer) && authState === "ready",
       retry: false,
@@ -71,7 +68,7 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
     returnPath: oauthReturnPath,
   });
 
-  const wrappedUserCredential =
+  const userCredential =
     baseCredentialControl?.mode === "oauth"
       ? {
           ...baseCredentialControl,
@@ -83,54 +80,27 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
       : baseCredentialControl;
 
   if (dialogState.step === "add-server" || !activeServer) {
-    const handleSelectServer = (server: GatewayMcpSelectableSourceRow) => {
-      onAddServer(server);
-      setDialogState({
-        step: "choose-tools",
-        serverId: server.id,
-        canGoBack: true,
-      });
-    };
-
     return (
       <GatewayMcpVirtualServerToolPickerDialog
         step="add-server"
         availableServers={availableServers}
         isLoadingServers={isLoadingServers}
-        onSelectServer={handleSelectServer}
+        onSelectServer={(server) => {
+          onAddServer(server);
+          setDialogState({
+            step: "choose-tools",
+            serverId: server.id,
+            canGoBack: true,
+          });
+        }}
       />
     );
   }
 
-  const currentTools = selectedToolsByServerId.get(activeServer.id) ?? [];
-
-  const handleToggleTool = (toolName: string) => {
-    if (currentTools.includes(toolName)) {
-      onSetToolsForServer(
-        activeServer.id,
-        currentTools.filter((item) => item !== toolName),
-      );
-    } else {
-      onSetToolsForServer(activeServer.id, [...currentTools, toolName]);
-    }
-  };
-
-  const handleSetSelectedTools = (nextTools: string[]) => {
-    onSetToolsForServer(activeServer.id, nextTools);
-  };
-
-  const handleBack = () => {
+  const syncToolCount = () => {
     if (toolsQuery.data && !toolsQuery.data.error) {
       onToolsCountLoaded?.(activeServer.id, toolsQuery.data.tools.length);
     }
-    setDialogState({ step: "add-server" });
-  };
-
-  const handleDone = () => {
-    if (toolsQuery.data && !toolsQuery.data.error) {
-      onToolsCountLoaded?.(activeServer.id, toolsQuery.data.tools.length);
-    }
-    onClose();
   };
 
   return (
@@ -149,15 +119,22 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
           ? (toolsQuery.error?.message ?? "Could not load tools.")
           : (toolsQuery.data?.error ?? null)
       }
-      selectedTools={currentTools}
+      selectedTools={selectedToolsByServerId.get(activeServer.id) ?? []}
       settingsHref={buildGatewayMcpServerPath(organizationId, activeServer.id, {
         tab: GATEWAY_MCP_DETAIL_TABS.settings,
       })}
-      userCredential={wrappedUserCredential}
-      onBack={handleBack}
-      onToggleTool={handleToggleTool}
-      onSetSelectedTools={handleSetSelectedTools}
-      onDone={handleDone}
+      userCredential={userCredential}
+      onBack={() => {
+        syncToolCount();
+        setDialogState({ step: "add-server" });
+      }}
+      onChangeSelectedTools={(tools) =>
+        onSetToolsForServer(activeServer.id, tools)
+      }
+      onDone={() => {
+        syncToolCount();
+        onClose();
+      }}
     />
   );
 }

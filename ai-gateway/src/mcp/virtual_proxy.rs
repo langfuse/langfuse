@@ -10,6 +10,7 @@ use axum::{
     response::Response,
 };
 use futures_util::future::join_all;
+use reqwest_tracing::DisableOtelPropagation;
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -39,9 +40,9 @@ use super::{
         rewrite_tools_call_name,
     },
     proxy::{
-        apply_common_upstream_headers, finish_upstream_mcp_response, is_sse_content_type,
-        missing_credential_response, read_buffered_payload, remaining_budget, send_upstream,
-        tool_rejection_response, validate_upstream_url,
+        apply_common_upstream_headers, finish_buffered_mcp_bytes, finish_upstream_mcp_response,
+        is_sse_content_type, missing_credential_response, read_buffered_payload, remaining_budget,
+        send_upstream, tool_rejection_response, validate_upstream_url,
     },
     telemetry::McpTelemetrySession,
 };
@@ -771,13 +772,56 @@ async fn initialize_legacy_upstream_session(
     let session_id =
         extract_response_session_id(init_response.headers(), McpProtocolEra::Legacy, true)
             .map(str::to_owned);
+    let session = LegacyUpstreamSession { session_id };
     let is_sse = is_sse_content_type(init_response.headers());
+    let init_check = validate_legacy_init_body(
+        inference,
+        init_response,
+        is_sse,
+        &init_id,
+        max_execution_time.saturating_sub(started.elapsed()),
+        reservation,
+    )
+    .await;
+    if let Err(error) = init_check {
+        close_optional_legacy_session(
+            inference,
+            incoming_headers,
+            server,
+            upstream_url,
+            Some(&session),
+        )
+        .await;
+        return Err(error);
+    }
+
+    send_legacy_initialized_notification(
+        inference,
+        incoming_headers,
+        server,
+        upstream_url,
+        session.session_id.as_deref(),
+        max_execution_time.saturating_sub(started.elapsed()),
+    )
+    .await;
+
+    Ok(session)
+}
+
+async fn validate_legacy_init_body(
+    inference: &InferenceService,
+    init_response: reqwest::Response,
+    is_sse: bool,
+    init_id: &Value,
+    read_budget: Duration,
+    reservation: &mut MemoryReservation,
+) -> Result<(), SourceToolsError> {
     let init_bytes = read_buffered_payload(
         inference,
         init_response,
         is_sse,
-        Some(&init_id),
-        max_execution_time.saturating_sub(started.elapsed()),
+        Some(init_id),
+        read_budget,
         reservation,
     )
     .await
@@ -797,18 +841,7 @@ async fn initialize_legacy_upstream_session(
             "Upstream MCP server rejected initialize handshake",
         ));
     }
-
-    send_legacy_initialized_notification(
-        inference,
-        incoming_headers,
-        server,
-        upstream_url,
-        session_id.as_deref(),
-        max_execution_time.saturating_sub(started.elapsed()),
-    )
-    .await;
-
-    Ok(LegacyUpstreamSession { session_id })
+    Ok(())
 }
 
 async fn send_legacy_initialized_notification(
@@ -1064,7 +1097,7 @@ async fn handle_virtual_tools_call(
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let (upstream_response, legacy_session) = match send_virtual_tools_call_with_fallback(
+    let call_outcome = match send_virtual_tools_call_with_fallback(
         inference,
         incoming_headers,
         source.server(),
@@ -1090,34 +1123,168 @@ async fn handle_virtual_tools_call(
         }
     };
 
-    let is_sse = is_sse_content_type(upstream_response.headers());
-    let response = finish_upstream_mcp_response(
+    finish_virtual_call_outcome(
         inference,
-        upstream_response,
+        incoming_headers,
+        call_outcome,
         resolved,
         source.server(),
+        &upstream_url,
         &parsed,
         &session_binding,
         execution_limits,
-        false,
         reservation,
         telemetry_session,
         correlation,
     )
-    .await;
+    .await
+}
 
-    if !is_sse {
-        close_optional_legacy_session(
-            inference,
-            incoming_headers,
-            source.server(),
-            &upstream_url,
-            legacy_session.as_ref(),
-        )
-        .await;
+#[expect(
+    clippy::too_many_arguments,
+    reason = "relays or finalizes a virtual tools/call outcome and schedules legacy session cleanup"
+)]
+async fn finish_virtual_call_outcome(
+    inference: &InferenceService,
+    incoming_headers: &HeaderMap,
+    call_outcome: VirtualCallOutcome,
+    resolved: &McpResolvedContext,
+    upstream_server: &McpRemoteServerTarget,
+    upstream_url: &reqwest::Url,
+    parsed: &ParsedMcpRequest,
+    session_binding: &McpSessionBinding<'_>,
+    execution_limits: crate::config::ExecutionLimits,
+    reservation: MemoryReservation,
+    telemetry_session: McpTelemetrySession,
+    correlation: &mut RequestCorrelation,
+) -> Response {
+    match call_outcome {
+        VirtualCallOutcome::Buffered {
+            status,
+            headers,
+            bytes,
+        } => {
+            finish_buffered_mcp_bytes(
+                inference,
+                status,
+                &headers,
+                bytes,
+                resolved,
+                upstream_server,
+                parsed,
+                session_binding,
+                execution_limits,
+                false,
+                reservation,
+                telemetry_session,
+                correlation,
+            )
+            .await
+        }
+        VirtualCallOutcome::Response {
+            response: upstream_response,
+            legacy_session,
+        } => {
+            let is_sse = is_sse_content_type(upstream_response.headers());
+            let sse_cleanup = if is_sse {
+                build_spawned_legacy_session_cleanup(
+                    inference,
+                    incoming_headers,
+                    upstream_server,
+                    upstream_url,
+                    legacy_session.as_ref(),
+                )
+            } else {
+                None
+            };
+            let response = finish_upstream_mcp_response(
+                inference,
+                upstream_response,
+                resolved,
+                upstream_server,
+                parsed,
+                session_binding,
+                execution_limits,
+                false,
+                sse_cleanup,
+                reservation,
+                telemetry_session,
+                correlation,
+            )
+            .await;
+
+            if !is_sse {
+                close_optional_legacy_session(
+                    inference,
+                    incoming_headers,
+                    upstream_server,
+                    upstream_url,
+                    legacy_session.as_ref(),
+                )
+                .await;
+            }
+
+            response
+        }
     }
+}
 
-    response
+enum VirtualCallOutcome {
+    Response {
+        response: reqwest::Response,
+        legacy_session: Option<LegacyUpstreamSession>,
+    },
+    Buffered {
+        status: StatusCode,
+        headers: HeaderMap,
+        bytes: Vec<u8>,
+    },
+}
+
+fn build_spawned_legacy_session_cleanup(
+    inference: &InferenceService,
+    incoming_headers: &HeaderMap,
+    server: &McpRemoteServerTarget,
+    upstream_url: &reqwest::Url,
+    session: Option<&LegacyUpstreamSession>,
+) -> Option<Box<dyn FnOnce() + Send>> {
+    let session_id = session?.session_id.as_deref()?;
+    let client = inference.mcp_client().clone();
+    let url = upstream_url.clone();
+    let headers = build_virtual_upstream_headers(
+        incoming_headers,
+        server,
+        McpProtocolEra::Legacy,
+        None,
+        None,
+        Some(session_id),
+        inference.hop_token(),
+    );
+    Some(Box::new(move || {
+        tokio::spawn(async move {
+            let _ = tokio::time::timeout(
+                LEGACY_SESSION_CLEANUP_TIMEOUT,
+                client
+                    .delete(url)
+                    .with_extension(DisableOtelPropagation)
+                    .headers(headers)
+                    .send(),
+            )
+            .await;
+        });
+    }))
+}
+
+fn is_legacy_fallback_jsonrpc_error(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(bytes)
+        .ok()
+        .and_then(|value| value.get("error")?.get("code")?.as_i64())
+        .is_some_and(|code| {
+            matches!(
+                code,
+                JSONRPC_UNSUPPORTED_PROTOCOL_VERSION | JSONRPC_SESSION_NOT_FOUND
+            )
+        })
 }
 
 fn resolve_virtual_call_target<'a>(
@@ -1224,10 +1391,7 @@ async fn send_virtual_tools_call_with_fallback(
     started: Instant,
     execution_limits: crate::config::ExecutionLimits,
     reservation: &mut MemoryReservation,
-) -> Result<
-    (reqwest::Response, Option<LegacyUpstreamSession>),
-    (StatusCode, &'static str, &'static str),
-> {
+) -> Result<VirtualCallOutcome, (StatusCode, &'static str, &'static str)> {
     let headers = build_virtual_upstream_headers(
         incoming_headers,
         upstream_server,
@@ -1247,13 +1411,76 @@ async fn send_virtual_tools_call_with_fallback(
     )
     .await?;
 
-    if !matches!(
-        response.status(),
-        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND
-    ) {
-        return Ok((response, None));
-    }
+    let status = response.status();
+    let is_sse = is_sse_content_type(response.headers());
+    let fallback_on_status = matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND);
 
+    let fallback_response_if_init_fails = if fallback_on_status {
+        VirtualCallOutcome::Response {
+            response,
+            legacy_session: None,
+        }
+    } else if status == StatusCode::OK && !is_sse {
+        let headers = response.headers().clone();
+        let bytes = read_buffered_payload(
+            inference,
+            response,
+            false,
+            None,
+            remaining_budget(started, execution_limits),
+            reservation,
+        )
+        .await?;
+        if !is_legacy_fallback_jsonrpc_error(&bytes) {
+            return Ok(VirtualCallOutcome::Buffered {
+                status,
+                headers,
+                bytes,
+            });
+        }
+        VirtualCallOutcome::Buffered {
+            status,
+            headers,
+            bytes,
+        }
+    } else {
+        return Ok(VirtualCallOutcome::Response {
+            response,
+            legacy_session: None,
+        });
+    };
+
+    retry_virtual_call_with_legacy_session(
+        inference,
+        incoming_headers,
+        upstream_server,
+        upstream_url,
+        upstream_tool_name,
+        rewritten_body,
+        fallback_response_if_init_fails,
+        started,
+        execution_limits,
+        reservation,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "initializes a 2025-11-25 session and retries a virtual tools/call request"
+)]
+async fn retry_virtual_call_with_legacy_session(
+    inference: &InferenceService,
+    incoming_headers: &HeaderMap,
+    upstream_server: &McpRemoteServerTarget,
+    upstream_url: &reqwest::Url,
+    upstream_tool_name: &str,
+    rewritten_body: Bytes,
+    fallback_response_if_init_fails: VirtualCallOutcome,
+    started: Instant,
+    execution_limits: crate::config::ExecutionLimits,
+    reservation: &mut MemoryReservation,
+) -> Result<VirtualCallOutcome, (StatusCode, &'static str, &'static str)> {
     let Ok(session) = initialize_legacy_upstream_session(
         inference,
         incoming_headers,
@@ -1265,8 +1492,7 @@ async fn send_virtual_tools_call_with_fallback(
     )
     .await
     else {
-        // If legacy initialize itself fails, return the original upstream rejection.
-        return Ok((response, None));
+        return Ok(fallback_response_if_init_fails);
     };
 
     let legacy_headers = build_virtual_upstream_headers(
@@ -1289,7 +1515,10 @@ async fn send_virtual_tools_call_with_fallback(
     )
     .await
     {
-        Ok(retry_response) => Ok((retry_response, Some(session))),
+        Ok(retry_response) => Ok(VirtualCallOutcome::Response {
+            response: retry_response,
+            legacy_session: Some(session),
+        }),
         Err(error) => {
             close_optional_legacy_session(
                 inference,
