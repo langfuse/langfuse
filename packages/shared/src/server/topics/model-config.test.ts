@@ -217,8 +217,12 @@ describe("prepareTopicsModelSettings", () => {
       "Embeddings (text-embedding-3-small): The model returned 1536 dimensions instead of 1024. Choose a size this model supports.; Topic clustering (gpt-5.6-terra): Model not found (HTTP 404)",
     );
     expect(mocks.generateText).toHaveBeenCalledTimes(2);
+    // The check runs during the request, so it keeps the request timeout.
     expect(mocks.embed).toHaveBeenCalledWith(
-      expect.objectContaining({ dimensions: 1024 }),
+      expect.objectContaining({
+        dimensions: 1024,
+        timeoutMs: expect.any(Number),
+      }),
     );
     expect(mocks.upsert).not.toHaveBeenCalled();
   });
