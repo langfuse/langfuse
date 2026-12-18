@@ -428,7 +428,7 @@ async function testLlmConnection(
 
     const model = params.customModels?.length
       ? params.customModels[0]
-      : await getDefaultTestModel(params);
+      : supportedModels[params.adapter][0];
     if (!model) {
       throw new Error("No model found");
     }
@@ -472,70 +472,82 @@ async function testLlmConnection(
       parsedConfig = config.location ? { location: config.location } : null;
     }
 
-    const request = mapLegacyLLMCompletionParams({
-      modelParams: {
-        adapter: params.adapter,
-        provider: params.provider,
-        model,
-      },
-      connection: {
-        secretKey: encrypt(params.secretKey),
-        projectId:
-          params.projectId ??
-          (roleOwner?.type === "project" ? roleOwner.projectId : undefined),
-        organizationId:
-          params.organizationId ??
-          (roleOwner?.type === "organization"
-            ? roleOwner.organizationId
-            : undefined),
-        externalId: iamRole
-          ? resolveBedrockExternalId({
-              bedrockIamRole: params.bedrockIamRole,
-              storedExternalId: params.externalId,
-            })
-          : undefined,
-        extraHeaders: params.extraHeaders
-          ? encrypt(JSON.stringify(params.extraHeaders))
-          : undefined,
-        baseURL: params.baseURL || undefined,
-        config: parsedConfig,
-      },
-      messages,
-    });
-    try {
-      await generateLLMText({
-        ...request,
-        maxRetries: 1,
-        timeout: deadline - Date.now(),
+    const testCompletion = async (model: string) => {
+      const request = mapLegacyLLMCompletionParams({
+        modelParams: {
+          adapter: params.adapter,
+          provider: params.provider,
+          model,
+        },
+        connection: {
+          secretKey: encrypt(params.secretKey),
+          projectId:
+            params.projectId ??
+            (roleOwner?.type === "project" ? roleOwner.projectId : undefined),
+          organizationId:
+            params.organizationId ??
+            (roleOwner?.type === "organization"
+              ? roleOwner.organizationId
+              : undefined),
+          externalId: iamRole
+            ? resolveBedrockExternalId({
+                bedrockIamRole: params.bedrockIamRole,
+                storedExternalId: params.externalId,
+              })
+            : undefined,
+          extraHeaders: params.extraHeaders
+            ? encrypt(JSON.stringify(params.extraHeaders))
+            : undefined,
+          baseURL: params.baseURL || undefined,
+          config: parsedConfig,
+        },
+        messages,
       });
-    } catch (chatError) {
-      // Embedding-only deployments (e.g. Azure) reject chat requests; accept them if they embed.
-      // A hang says nothing about embeddings, so it keeps the chat error.
-      const kind = getLLMErrorInfo(chatError)?.kind;
-      const remainingMs = deadline - Date.now();
-      if (
-        params.adapter === LLMAdapter.Anthropic ||
-        kind === "timeout" ||
-        kind === "abort" ||
-        remainingMs <= 0
-      )
-        throw chatError;
       try {
-        await embedLLMText({
-          model: request.model,
-          connection: request.connection,
-          values: ["How are you?"],
+        await generateLLMText({
+          ...request,
           maxRetries: 1,
-          abortSignal: AbortSignal.timeout(remainingMs),
+          timeout: deadline - Date.now(),
         });
-      } catch (embeddingError) {
-        logger.error(embeddingError);
-        throw new Error(
-          `"${model}" failed as both a chat and an embedding model. Chat error: ${
-            chatError instanceof Error ? chatError.message : "Unknown error"
-          }`,
-        );
+      } catch (chatError) {
+        // Embedding-only deployments (e.g. Azure) reject chat requests; accept them if they embed.
+        // A hang says nothing about embeddings, so it keeps the chat error.
+        const kind = getLLMErrorInfo(chatError)?.kind;
+        const remainingMs = deadline - Date.now();
+        if (
+          params.adapter === LLMAdapter.Anthropic ||
+          kind === "timeout" ||
+          kind === "abort" ||
+          remainingMs <= 0
+        )
+          throw chatError;
+        try {
+          await embedLLMText({
+            model: request.model,
+            connection: request.connection,
+            values: ["How are you?"],
+            maxRetries: 1,
+            abortSignal: AbortSignal.timeout(remainingMs),
+          });
+        } catch (embeddingError) {
+          logger.error(embeddingError);
+          throw new Error(
+            `"${model}" failed as both a chat and an embedding model. Chat error: ${
+              chatError instanceof Error ? chatError.message : "Unknown error"
+            }`,
+          );
+        }
       }
+    };
+
+    try {
+      await testCompletion(model);
+    } catch (error) {
+      const listedModel = params.customModels?.length
+        ? undefined
+        : await getListedDefaultModel(params, { except: model, deadline });
+      if (!listedModel || deadline - Date.now() <= 0) throw error;
+      await testCompletion(listedModel);
     }
 
     return { success: true };
@@ -550,27 +562,29 @@ async function testLlmConnection(
 
 /**
  * Gateways and compatible endpoints may not serve the first default model, so
- * test the first default model the endpoint lists. A `{model}` URL serves one
- * model and lists none.
+ * a failed test is retried with another default model the endpoint lists. A
+ * `{model}` URL serves one model and lists none.
  */
-async function getDefaultTestModel(params: TestLlmConnectionParams) {
-  const defaultModels = supportedModels[params.adapter];
+async function getListedDefaultModel(
+  params: TestLlmConnectionParams,
+  options: { except: string; deadline: number },
+) {
   if (
     (params.adapter !== LLMAdapter.OpenAI &&
       params.adapter !== LLMAdapter.Anthropic) ||
     params.baseURL?.includes("{model}")
   ) {
-    return defaultModels[0];
+    return undefined;
   }
   const listedIds = await listModelIds({
     adapter: params.adapter,
     secretKey: params.secretKey,
     baseURL: params.baseURL,
     extraHeaders: params.extraHeaders,
+    deadline: options.deadline,
   });
-  return (
-    defaultModels.find((model) => listedIds?.includes(model)) ??
-    defaultModels[0]
+  return supportedModels[params.adapter].find(
+    (model) => model !== options.except && listedIds?.includes(model),
   );
 }
 

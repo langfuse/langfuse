@@ -16,6 +16,8 @@ export async function listModelIds(params: {
   secretKey: string;
   baseURL?: string | null;
   extraHeaders?: Record<string, string>;
+  /** Epoch ms after which no listing request may run. */
+  deadline: number;
 }): Promise<string[] | null> {
   const extraHeaders = params.extraHeaders ?? {};
   const isAnthropic = params.adapter === LLMAdapter.Anthropic;
@@ -32,7 +34,12 @@ export async function listModelIds(params: {
     for (const [name, value] of Object.entries(extraHeaders)) {
       headers.set(name, value);
     }
-    return secureFetch(input, { ...init, headers });
+    const remainingMs = Math.max(0, params.deadline - Date.now());
+    const deadlineSignal = AbortSignal.timeout(remainingMs);
+    const signal = init?.signal
+      ? AbortSignal.any([init.signal, deadlineSignal])
+      : deadlineSignal;
+    return secureFetch(input, { ...init, headers, signal });
   };
   try {
     const result = await discovery.fetchCatalog({
