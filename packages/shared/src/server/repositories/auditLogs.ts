@@ -529,22 +529,23 @@ export async function getAuditLogsForExport(
 /**
  * The ClickHouse output format of each blob export file type, with the
  * settings of the text formats. Keyed by every file type, so a new one fails
- * the build here.
+ * the build here. Plain string keys, so loading this module does not read the
+ * Prisma enum.
  */
 const AUDIT_LOG_BLOB_EXPORT_FORMATS = {
-  [BlobStorageIntegrationFileType.CSV]: {
+  CSV: {
     format: "CSVWithNames",
     settings: { format_csv_null_representation: "" },
   },
-  [BlobStorageIntegrationFileType.JSON]: {
+  JSON: {
     format: "JSONEachRow",
     settings: { output_format_json_array_of_rows: 1 },
   },
-  [BlobStorageIntegrationFileType.JSONL]: {
+  JSONL: {
     format: "JSONEachRow",
     settings: { output_format_json_array_of_rows: 0 },
   },
-  [BlobStorageIntegrationFileType.PARQUET]: { format: "Parquet", settings: {} },
+  PARQUET: { format: "Parquet", settings: {} },
 } as const satisfies Record<
   BlobStorageIntegrationFileType,
   { format: string; settings: Record<string, unknown> }
