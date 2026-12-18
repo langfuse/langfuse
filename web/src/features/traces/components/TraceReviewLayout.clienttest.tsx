@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState, type ReactNode } from "react";
+import type * as ResizablePanels from "react-resizable-panels";
 import { TraceReviewLayout } from "./TraceReviewLayout";
 import { TracePanelNavigationLayoutDesktop } from "./TracePanelNavigationLayoutDesktop/TracePanelNavigationLayoutDesktop";
 
@@ -33,7 +34,8 @@ vi.mock("./TraceTruncationNotice", () => ({
   TraceTruncationNotice: () => <div />,
 }));
 
-vi.mock("react-resizable-panels", () => ({
+vi.mock("react-resizable-panels", async (importOriginal) => ({
+  ...(await importOriginal<typeof ResizablePanels>()),
   useGroupRef: () => ({ current: { setLayout: vi.fn() } }),
   Group: ({
     children,
