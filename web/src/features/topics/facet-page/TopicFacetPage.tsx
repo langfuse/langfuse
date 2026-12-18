@@ -27,6 +27,7 @@ import {
   facetDraftOutputConfig,
   labelTableError,
   type FacetDraft,
+  withDraftOutputConfig,
 } from "./topic-facet-draft";
 import { TopicFacetForm, type CopyFromFacet } from "./TopicFacetForm";
 import {
@@ -139,14 +140,16 @@ function TopicFacetPageContent({
   const builtIn = facet?.isBuiltIn === true;
   const version = Math.max(0, ...(facet?.versions ?? []).map((v) => v.version));
   const change = facetDraftChange(initialDraft, draft);
-  // A version saved elsewhere, e.g. by Halo, replaces the form unless it holds other edits.
+  // A version saved elsewhere, e.g. by Halo, replaces the form, keeping display edits; other edits raise a callout.
   const [loadedVersion, setLoadedVersion] = useState(version);
   if (facet && version !== loadedVersion) {
     const latest = facetDraftFromFacet(facet);
-    if (change === "none" || facetDraftChange(latest, draft) === "none") {
+    if (change !== "version" || facetDraftChange(latest, draft) === "none") {
       setLoadedVersion(version);
       setInitialDraft(latest);
-      setDraft(latest);
+      setDraft(
+        change === "config" ? withDraftOutputConfig(latest, draft) : latest,
+      );
     }
   }
   const newerVersion = facet && version !== loadedVersion ? version : null;
