@@ -205,21 +205,27 @@ export async function inviteMember({
     return outcome;
   };
 
+  const normalizedEmail = input.email.toLowerCase();
   const user = await ctx.prisma.user.findUnique({
     where: {
-      email: input.email.toLowerCase(),
+      email: normalizedEmail,
     },
   });
 
   // Members and pending invitations both consume a seat, so the limit
   // check counts them together. Reads through the caller-supplied client
-  // so it can run inside the limit transaction.
+  // so it can run inside the limit transaction. When adding an existing user,
+  // exclude any stale pending invitation for the same email that this write
+  // replaces so it is not double-counted.
   const countSeatsInUse = async (tx: Prisma.TransactionClient) => {
     const memberCount = await tx.organizationMembership.count({
       where: { orgId: input.orgId },
     });
     const pendingInviteCount = await tx.membershipInvitation.count({
-      where: { orgId: input.orgId },
+      where: {
+        orgId: input.orgId,
+        ...(user ? { email: { not: normalizedEmail } } : {}),
+      },
     });
     return memberCount + pendingInviteCount;
   };
@@ -306,6 +312,9 @@ export async function inviteMember({
             userId: user.id,
             orgId: input.orgId,
             role: input.orgRole,
+          });
+          await tx.membershipInvitation.deleteMany({
+            where: { orgId: input.orgId, email: normalizedEmail },
           });
           const createdProjectMembership =
             project && input.projectRole && input.projectRole !== Role.NONE

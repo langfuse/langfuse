@@ -22,8 +22,6 @@ import { provisionStarterOrganizationForNewUser } from "@/src/features/onboardin
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { type SignupAttribution } from "@/src/features/auth/lib/signupAttribution";
 import {
-  createOrgMembership,
-  createProjectMembership,
   findOrCreateOrgMembership,
   findOrCreateProjectMembership,
 } from "@langfuse/shared/memberships";
@@ -47,6 +45,45 @@ export async function createProjectMembershipsOnSignup(
       where: { userId: user.id },
       select: { id: true },
     }));
+
+    // SFDC lead upsert (never throws; no-op when SfdcService is not
+    // configured).
+    // Must run BEFORE processMembershipInvitations below so the lead exists
+    // when setUserRole events fire for accepted invitations — which is also
+    // why the invitation lookup for the lead source runs here, while the
+    // invitations still exist.
+    if (options?.userWasJustCreated || isNewUser) {
+      const sfdcService = getSfdcService();
+      if (sfdcService) {
+        const dbUser = await prisma.user.findUnique({
+          where: { id: user.id },
+          select: { createdAt: true },
+        });
+        const hasPendingInvitation = user.email
+          ? (await prisma.membershipInvitation.findFirst({
+              where: { email: user.email.toLowerCase() },
+              select: { id: true },
+            })) !== null
+          : false;
+        await sfdcService.upsertUser({
+          userId: user.id,
+          email: user.email,
+          name: user.name,
+          createdAt: dbUser?.createdAt ?? new Date(),
+          leadSource: hasPendingInvitation
+            ? "Langfuse Cloud Invite"
+            : "Langfuse Cloud Signup",
+        });
+      }
+    }
+
+    // Process invitations BEFORE demo/default org assignments so an explicit
+    // invitation's role wins over default-org config, while still preserving
+    // roles of memberships that existed before signup.
+    // Invites do not work for users without emails (some future SSO users).
+    const joinedRealOrganizationViaInvitation = user.email
+      ? await processMembershipInvitations(user.email, user.id)
+      : false;
 
     // Langfuse Cloud: provide view-only access to the demo project, none access to the demo org
     const demoProject =
@@ -145,42 +182,6 @@ export async function createProjectMembershipsOnSignup(
       }
     }
 
-    // SFDC lead upsert (never throws; no-op when SfdcService is not
-    // configured).
-    // Must run BEFORE processMembershipInvitations below so the lead exists
-    // when setUserRole events fire for accepted invitations — which is also
-    // why the invitation lookup for the lead source runs here, while the
-    // invitations still exist.
-    if (options?.userWasJustCreated || isNewUser) {
-      const sfdcService = getSfdcService();
-      if (sfdcService) {
-        const dbUser = await prisma.user.findUnique({
-          where: { id: user.id },
-          select: { createdAt: true },
-        });
-        const hasPendingInvitation = user.email
-          ? (await prisma.membershipInvitation.findFirst({
-              where: { email: user.email.toLowerCase() },
-              select: { id: true },
-            })) !== null
-          : false;
-        await sfdcService.upsertUser({
-          userId: user.id,
-          email: user.email,
-          name: user.name,
-          createdAt: dbUser?.createdAt ?? new Date(),
-          leadSource: hasPendingInvitation
-            ? "Langfuse Cloud Invite"
-            : "Langfuse Cloud Signup",
-        });
-      }
-    }
-
-    // Invites do not work for users without emails (some future SSO users)
-    const joinedRealOrganizationViaInvitation = user.email
-      ? await processMembershipInvitations(user.email, user.id)
-      : false;
-
     if (
       isCloudDeployment &&
       !joinedRealOrganizationViaInvitation &&
@@ -269,14 +270,35 @@ export function isProductionCloudRegion() {
 }
 
 async function processMembershipInvitations(email: string, userId: string) {
+  const normalizedEmail = email.toLowerCase();
   const invitationsForUser = await prisma.membershipInvitation.findMany({
     where: {
-      email: email.toLowerCase(),
+      email: normalizedEmail,
     },
   });
   if (invitationsForUser.length === 0) return false;
 
-  const joinedRealOrganizationViaInvitation = invitationsForUser.some(
+  // Claim each invitation by deleting it inside the transaction before
+  // creating its membership, so a concurrently revoked or already-accepted
+  // invitation never grants access.
+  const acceptedInvitations = await prisma.$transaction(async (tx) => {
+    const claimed: MembershipInvitation[] = [];
+    for (const invitation of invitationsForUser) {
+      const deleted = await tx.membershipInvitation.deleteMany({
+        where: {
+          id: invitation.id,
+          email: normalizedEmail,
+        },
+      });
+      if (deleted.count === 0) continue;
+      await acceptInvitation(tx, invitation, userId);
+      claimed.push(invitation);
+    }
+    return claimed;
+  });
+  if (acceptedInvitations.length === 0) return false;
+
+  const joinedRealOrganizationViaInvitation = acceptedInvitations.some(
     (invitation) => {
       if (invitation.orgId === env.NEXT_PUBLIC_DEMO_ORG_ID) return false;
       // Gateway-only members see no projects but belong in the inviting org,
@@ -295,24 +317,11 @@ async function processMembershipInvitations(email: string, userId: string) {
     },
   );
 
-  await prisma.$transaction(async (tx) => {
-    for (const invitation of invitationsForUser) {
-      await acceptInvitation(tx, invitation, userId);
-    }
-    await tx.membershipInvitation.deleteMany({
-      where: {
-        id: {
-          in: invitationsForUser.map((invitation) => invitation.id),
-        },
-        email: email.toLowerCase(),
-      },
-    });
-  });
-  captureInvitationsAccepted(userId, invitationsForUser);
+  captureInvitationsAccepted(userId, acceptedInvitations);
 
   // SFDC: link the freshly-created lead to each org as an org-member.
   await Promise.all(
-    invitationsForUser.map((invitation) =>
+    acceptedInvitations.map((invitation) =>
       getSfdcService()?.setUserRole({
         orgId: invitation.orgId,
         userId,
@@ -331,14 +340,16 @@ async function acceptInvitation(
   invitation: MembershipInvitation,
   userId: string,
 ) {
-  const orgMembership = await createOrgMembership(tx, {
+  // Keep any existing org/project role instead of failing on duplicates (e.g.
+  // the Cloud demo org, default orgs, or SCIM) and rolling back other invites.
+  const orgMembership = await findOrCreateOrgMembership(tx, {
     userId,
     orgId: invitation.orgId,
     role: invitation.orgRole,
   });
   if (!invitation.projectId || !invitation.projectRole) return;
   try {
-    await createProjectMembership(tx, {
+    await findOrCreateProjectMembership(tx, {
       orgId: invitation.orgId,
       userId,
       orgMembershipId: orgMembership.id,

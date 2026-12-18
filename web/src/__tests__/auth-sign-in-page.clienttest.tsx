@@ -250,7 +250,9 @@ describe("sign-in page JumpCloud provider button", () => {
     const button = screen.getByRole("button", { name: /JumpCloud/ });
     fireEvent.click(button);
 
-    expect(signInMock).toHaveBeenCalledWith("jumpcloud");
+    expect(signInMock).toHaveBeenCalledWith("jumpcloud", {
+      callbackUrl: "/",
+    });
   });
 
   it("still renders JumpCloud when username/password auth is disabled", () => {
@@ -455,7 +457,9 @@ describe("sign-in page last used SSO email", () => {
     continueWithEmail("jane@acme.com");
 
     await waitFor(() => {
-      expect(signInMock).toHaveBeenCalledWith("acme.com.okta", undefined);
+      expect(signInMock).toHaveBeenCalledWith("acme.com.okta", {
+        callbackUrl: "/",
+      });
       expect(storedSsoEmail()).toBe("jane@acme.com");
     });
   });

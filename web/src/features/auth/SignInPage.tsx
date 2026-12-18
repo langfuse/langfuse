@@ -587,6 +587,10 @@ export default function SignInPage({
   const targetPath = queryTargetPath
     ? getSafeRedirectPath(queryTargetPath)
     : undefined;
+  // Pass an explicit callbackUrl so OAuth/SSO never defaults back to
+  // `/auth/sign-in?email=...` (which would look like an already-signed-in
+  // mismatch when the provider authenticates a different address).
+  const ssoCallbackUrl = targetPath ?? getSafeRedirectPath("/");
 
   // Credentials
   const credentialsForm = useForm({
@@ -797,10 +801,7 @@ export default function SignInPage({
         setLastUsedAuthMethod(providerId as NextAuthProvider);
         setLastUsedSsoEmail(email.data);
 
-        signIn(
-          providerId,
-          targetPath ? { callbackUrl: targetPath } : undefined,
-        );
+        signIn(providerId, { callbackUrl: ssoCallbackUrl });
         return; // stop further execution – page redirect expected
       }
 
@@ -968,7 +969,7 @@ export default function SignInPage({
           ) : null}
           <SSOButtons
             authProviders={authProviders}
-            callbackUrl={targetPath}
+            callbackUrl={ssoCallbackUrl}
             lastUsedMethod={lastUsedAuthMethod}
             onProviderSelect={setLastUsedAuthMethod}
           />

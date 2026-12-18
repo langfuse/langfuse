@@ -47,7 +47,10 @@ const { envMock, prismaMock, loggerMock, fetchMock } = vi.hoisted(() => {
         count: vi.fn(async () => 1),
         create: vi.fn(async (args: { data: unknown }) => args.data),
         update: vi.fn(async (): Promise<unknown> => ({})),
-        upsert: vi.fn(async (): Promise<unknown> => ({})),
+        upsert: vi.fn(
+          async (args?: { create?: unknown }): Promise<unknown> =>
+            args?.create ?? {},
+        ),
       },
       sessionView: {
         findMany: vi.fn(async (): Promise<unknown[]> => []),
@@ -55,11 +58,22 @@ const { envMock, prismaMock, loggerMock, fetchMock } = vi.hoisted(() => {
       },
       projectMembership: {
         create: vi.fn(async (args: { data: unknown }) => args.data),
+        upsert: vi.fn(
+          async (args?: { create?: unknown }): Promise<unknown> =>
+            args?.create ?? {},
+        ),
       },
       membershipInvitation: {
         findFirst: vi.fn(async (): Promise<unknown> => null),
         findMany: vi.fn(async (): Promise<unknown[]> => []),
-        deleteMany: vi.fn(async () => ({ count: 0 })),
+        deleteMany: vi.fn(
+          async (args?: { where?: { id?: string | { in?: unknown[] } } }) => ({
+            count:
+              typeof args?.where?.id === "string"
+                ? 1
+                : (args?.where?.id?.in?.length ?? 0),
+          }),
+        ),
       },
       project: {
         findUnique: vi.fn(async (): Promise<unknown> => null),

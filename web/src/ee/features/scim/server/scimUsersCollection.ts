@@ -175,10 +175,16 @@ export async function handleScimUsersCollection(
         },
         update: {},
       });
-      const orgMembership = await createOrgMembership(prisma, {
-        userId: user.id,
-        orgId: actor.orgId,
-        role,
+      const orgMembership = await prisma.$transaction(async (tx) => {
+        const created = await createOrgMembership(tx, {
+          userId: user.id,
+          orgId: actor.orgId,
+          role,
+        });
+        await tx.membershipInvitation.deleteMany({
+          where: { orgId: actor.orgId, email: normalizedEmail },
+        });
+        return created;
       });
       await auditLog({
         resourceType: "orgMembership",
