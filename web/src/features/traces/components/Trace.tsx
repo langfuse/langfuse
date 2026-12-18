@@ -40,9 +40,13 @@ import { TraceGraphView } from "@/src/features/traces/components/TraceGraphView/
 import { useMemo, type ReactNode } from "react";
 import { useRouter } from "next/router";
 import { getCommentDrawerInitialStateFromUrl } from "@/src/features/comments/CommentDrawerController";
-import { TraceReviewPanelProvider } from "@/src/features/traces/contexts/TraceReviewPanelProvider";
+import {
+  TraceReviewPanelProvider,
+  useTraceReviewPanelOptional,
+} from "@/src/features/traces/contexts/TraceReviewPanelProvider";
 import { getTraceCommentsDeepLink } from "@/src/features/traces/state/traceReviewPanelStore";
 import { TraceReviewPanel } from "./TraceReviewPanel";
+import { TraceReviewLayout } from "./TraceReviewLayout";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { staleProps } from "@/src/features/traces/fns/staleProps";
 import { cn } from "@/src/utils/tailwind";
@@ -669,17 +673,19 @@ function TraceContent({
       }
     : false;
   const messagesView = (
-    <TraceMessagesView
-      variant="ready"
-      onOpenObservation={(traceId, observationId) => {
-        const params = new URLSearchParams({
-          peek: traceId,
-          observation: observationId,
-          aggregation: "trace",
-        });
-        openTracePeek(params.toString());
-      }}
-    />
+    <MessagesTraceReview projectId={projectId}>
+      <TraceMessagesView
+        variant="ready"
+        onOpenObservation={(traceId, observationId) => {
+          const params = new URLSearchParams({
+            peek: traceId,
+            observation: observationId,
+            aggregation: "trace",
+          });
+          openTracePeek(params.toString());
+        }}
+      />
+    </MessagesTraceReview>
   );
   const tabbedBody = showMessagesTab ? (
     <Tabs
@@ -869,6 +875,34 @@ function DesktopTraceReviewProvider({ children }: { children: ReactNode }) {
     >
       {children}
     </TraceReviewPanelProvider>
+  );
+}
+
+function MessagesTraceReview({
+  projectId,
+  children,
+}: {
+  projectId: string;
+  children: ReactNode;
+}) {
+  const store = useTraceReviewPanelOptional();
+  const { query } = useRouter();
+  const canAnnotate = useHasProjectAccess({ projectId, scope: "scores:save" });
+  if (!store) return children;
+  const reviewOpen =
+    (query.annotation === "open" && canAnnotate) || query.comments === "open";
+  return (
+    <div
+      className="h-full min-h-0"
+      data-trace-review-open={reviewOpen || undefined}
+    >
+      <TraceReviewLayout
+        open={reviewOpen}
+        review={<TraceReviewPanel projectId={projectId} />}
+      >
+        {() => children}
+      </TraceReviewLayout>
+    </div>
   );
 }
 
