@@ -13,6 +13,8 @@ import {
 } from "@/src/features/form-validation/getFormErrors";
 import { getValidationIssues } from "@/src/features/form-validation/validationIssues";
 import { reportNonTrpcError } from "@/src/utils/api";
+import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
+import { resolveToastOperation } from "@/src/utils/trpcToastOperation";
 
 const SUCCESS_TEXT_DURATION_MS = 2_000;
 
@@ -45,6 +47,8 @@ type UseFormSubmissionOptions<
  *
  * Toasts stay out of it only when the mutation replaces the default error
  * handler: `useMutation({ onError: (error) => reportTrpcErrorWithoutToast(error, area) })`.
+ * A failure that arrives after the form unmounted, such as a dialog closed
+ * while saving, falls back to an error toast because nothing inline is left.
  */
 export function useFormSubmission<
   TFieldValues extends FieldValues,
@@ -66,9 +70,12 @@ export function useFormSubmission<
   } | null>(null);
   const [isShowingSuccess, setIsShowingSuccess] = useState(false);
   const successTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(false);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (successTimeoutRef.current) clearTimeout(successTimeoutRef.current);
     };
   }, []);
@@ -120,10 +127,17 @@ export function useFormSubmission<
       if (!getValidationIssues(error) && !(error instanceof TRPCClientError)) {
         reportNonTrpcError(error, area);
       }
-      showErrors(error);
+      if (isMountedRef.current) {
+        showErrors(error);
+      } else {
+        trpcErrorToast(
+          error,
+          resolveToastOperation(error, undefined, "mutation.execute"),
+        );
+      }
       return;
     }
-    if (!hasFieldErrors()) showSuccess();
+    if (isMountedRef.current && !hasFieldErrors()) showSuccess();
   };
 
   // Clears the last outcome before client validation, so a resubmit that
