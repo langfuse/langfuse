@@ -53,6 +53,9 @@ const controlledAgent = vi.hoisted(() => ({
     selectedConversationTitle: null,
     selectConversation: vi.fn(),
     submit: vi.fn(),
+    queuedMessages: [],
+    queueMessage: vi.fn(),
+    removeQueuedMessage: vi.fn(),
     submitFeedback: vi.fn(),
   },
 }));

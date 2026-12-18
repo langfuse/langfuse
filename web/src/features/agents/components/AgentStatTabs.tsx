@@ -1,13 +1,18 @@
-import { type ReactNode } from "react";
-
-/** A number in the switch; `corner` sits in its top right corner. */
+/** A number in the switch; `change` sits next to it. */
 export type AgentStatTab = {
   label: string;
   value: string;
   /** Zero or missing: drawn in the faintest text colour. */
   muted?: boolean;
   busy?: boolean;
-  corner?: ReactNode;
+  /** The signed change against the period before, and how it reads. */
+  change?: { text: string; tone: "good" | "bad" | null } | null;
+};
+
+const CHANGE_TONE = {
+  good: "text-dark-green",
+  bad: "text-dark-red",
+  none: "text-muted-foreground",
 };
 
 const CELL =
@@ -159,18 +164,29 @@ export function AgentStatTabs({
                     left || right ? "border-t-border" : "",
                   ].join(" ")}
                 >
-                  <span className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
-                    <span>{stat.label}</span>
-                    {stat.corner && <span>{stat.corner}</span>}
+                  <span className="text-muted-foreground text-sm">
+                    {stat.label}
                   </span>
-                  <span
-                    className={
-                      "text-2xl font-bold tabular-nums" +
-                      (stat.muted ? " text-foreground-tertiary" : "")
-                    }
-                    aria-busy={stat.busy}
-                  >
-                    {stat.value}
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span
+                      className={
+                        "text-2xl font-bold tabular-nums" +
+                        (stat.muted ? " text-foreground-tertiary" : "")
+                      }
+                      aria-busy={stat.busy}
+                    >
+                      {stat.value}
+                    </span>
+                    {stat.change && (
+                      <span
+                        className={
+                          "text-sm tabular-nums " +
+                          CHANGE_TONE[stat.change.tone ?? "none"]
+                        }
+                      >
+                        {stat.change.text}
+                      </span>
+                    )}
                   </span>
                 </button>
               </div>

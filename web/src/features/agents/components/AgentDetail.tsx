@@ -41,9 +41,8 @@ const AGENT_OMITTED_FILTERS: ["topics"] = ["topics"];
 const PAGE_SIZE = 20;
 type Rows = "runs" | "observations";
 
-/** Runs are recorded execution starts; observations are everything carrying the agent's name. */
 const scopeOf = (rows: Rows, name: string): AgentScope =>
-  rows === "runs" ? { name, requireRun: true } : { name };
+  rows === "runs" ? { name, selection: "runs" } : { name };
 
 /** One agent: its card, its numbers with a chart, and its runs or observations as a searchable list. */
 export function AgentDetail({
@@ -114,9 +113,10 @@ export function AgentDetail({
     () => [...filters, ...(rows === "runs" ? AGENT_TRACE_ID_FILTER : [])],
     [filters, rows],
   );
+  const picked = agentDrilldownPick(filters);
   const options = useEventsFilterOptions({
     projectId,
-    agentScope: scope,
+    agentScope: { name },
     startTimeFilter: agentTimeFilter(range),
     refiningFilter: filters,
     lazy: true,
@@ -130,10 +130,10 @@ export function AgentDetail({
   const scopeQuery = useMemo(
     () =>
       lockedQuery(
-        projectAgentSearchFilters([], name, rows === "runs"),
+        projectAgentSearchFilters([], name, false),
         AGENT_SCOPE_REGISTRY,
       ),
-    [name, rows],
+    [name],
   );
   // A changed list starts at its first page with no row open.
   const restart = () => setNavigation({ ...CLEAR_AGENT_SELECTION, tab: rows });
@@ -153,7 +153,7 @@ export function AgentDetail({
       context={{ ...context, deferWidgets }}
       summary={summary}
       mark={mark}
-      picked={agentDrilldownPick(filters)}
+      picked={picked}
       onPick={togglePick}
     >
       <div className="flex items-center gap-3">
@@ -217,11 +217,20 @@ export function AgentDetail({
           />
         </div>
         <Button
-          text="Open Tracing"
+          text={
+            scope.selection ? "Named observations in Tracing" : "Open Tracing"
+          }
           variant="outline"
-          href={agentRowsHref(projectId, scope, range, listFilters, search)}
+          href={agentRowsHref(projectId, { name }, range, filters, search)}
         />
       </div>
+      {rows === "runs" &&
+        (filters.length > 0 || search.searchQuery?.trim()) && (
+          <p className="text-muted-foreground text-xs">
+            For inferred runs, filters and search match the supporting
+            observation. Open the row to see its values.
+          </p>
+        )}
       <div className="grid flex-1 grid-cols-1">
         {!tab && initialRows.isPending ? (
           <SkeletonGroup className="flex flex-col gap-2 pt-1">

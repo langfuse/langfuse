@@ -193,6 +193,26 @@ describe("dispatchProjectNotification", () => {
     );
   });
 
+  it("keeps the base path in admin email links when NEXTAUTH_URL ends in /api/auth", async () => {
+    setEmailEnv({
+      ...emailEnvValues,
+      NEXTAUTH_URL: "https://example.com/langfuse/api/auth",
+    });
+    vi.mocked(getProjectAdminEmails).mockResolvedValue(["admin@example.com"]);
+
+    await dispatchProjectNotification({
+      projectId: "proj_1",
+      event: blobEvent,
+    });
+
+    expect(sendBlobStorageExportFailedEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settingsUrl:
+          "https://example.com/langfuse/project/proj_1/settings/integrations/blobstorage",
+      }),
+    );
+  });
+
   it("still sends admin emails when the channel dispatch throws", async () => {
     setEmailEnv(emailEnvValues);
     // A Postgres/Redis/queue error in the channel path must not suppress email.

@@ -181,7 +181,7 @@ function ChartsLayout({
       >
         <div className="border-section h-full border-t">{renderCharts()}</div>
       </ResizablePanel>
-      <ResizableHandle withHandle aria-label="Resize charts and table" />
+      <ResizableHandle aria-label="Resize charts and table" />
       <ResizablePanel id="table" minSize="150px">
         {/* The charts panel above carries the section line. */}
         <TableTopRuleContext.Provider value="hairline">

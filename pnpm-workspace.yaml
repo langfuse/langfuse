@@ -62,6 +62,8 @@ minimumReleaseAgeExclude:
   - undici@7.30.5
   - undici@6.29.2
   - axios@1.22.0
+  # CVE-2026-133937: grammar ReDoS fixes in 11.13.0.
+  - highlight.js@11.13.0
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -228,6 +230,10 @@ overrides:
   # at its latest 5.x release), so only an override moves them within the
   # same major.
   "semver@7": 7.8.6
+  # CVE-2026-133937: ReDoS in several language grammars, fixed in 11.13.0.
+  # lowlight pins ~11.11.0, including at its latest 3.x release, so only an
+  # override moves it within the same major.
+  "lowlight>highlight.js": 11.13.0
 patchedDependencies:
   # focusFirst crashes on null item refs (items unmounting while entry focus
   # runs), e.g. opening a row-actions dropdown while a table re-renders.

@@ -45,7 +45,7 @@ function useAgentTrend(scope: GalleryScope, name: string) {
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId: scope.projectId,
-      agentScope: runs ? { name, requireRun: true } : { name },
+      agentScope: runs ? { name, selection: "runs" } : { name },
       version: "v2",
       query: agentQuery(scope.range, runs ? "runs" : "traces"),
     },

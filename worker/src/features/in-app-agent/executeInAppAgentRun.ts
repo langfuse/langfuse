@@ -1,10 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { hasProjectAccessByRole, type Role } from "@langfuse/shared";
 import { EventType } from "@ag-ui/core";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   getLangfuseAIAwsProfile,
   getLangfuseAITraceSinkParams,
+  InAppAgentRunQueue,
   logger,
+  QueueJobs,
   recordIncrement,
   traceException,
   type InAppAgentRunQueueEventType,
@@ -43,6 +46,7 @@ import {
   finishClaimedRun,
   heartbeatClaimedRun,
   reconcileConversationRuns,
+  startNextQueuedMessageInTransaction,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import {
   assertHaloAutomationLease,
@@ -73,6 +77,7 @@ import { resolveLangfuseMcpUrl } from "./resolveLangfuseMcpUrl";
 import type { AgUiRunAgentInput } from "./runtime/types";
 
 import { env } from "../../env";
+import { isContextLengthExceededError } from "../../utils/llmContextLengthError";
 
 const inAppAgentApiKeyName = "In-app agent MCP session";
 
@@ -523,6 +528,9 @@ export async function executeInAppAgentRun(
     const pendingPersistedEvents: AgUiEvent[] = [];
     const flushPersistedRunEvents = (
       finish?: Parameters<typeof flushPendingRunEvents>[0]["finish"],
+      onSucceededInTransaction?: Parameters<
+        typeof flushPendingRunEvents
+      >[0]["onSucceededInTransaction"],
     ) =>
       flushPendingRunEvents({
         prisma,
@@ -532,6 +540,7 @@ export async function executeInAppAgentRun(
         automationRunId,
         pendingEvents: pendingPersistedEvents,
         finish,
+        onSucceededInTransaction,
       });
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
@@ -645,11 +654,27 @@ export async function executeInAppAgentRun(
             recordIncrement("langfuse.in_app_agent.output_limit_reached", 1);
           }
 
+          // The next queued follow-up starts in the transaction that settles
+          // this run, so a watching browser never sees the conversation idle.
+          const queued: { runId: string | null } = { runId: null };
           await flushPersistedRunEvents(
             interruptRequest
               ? { status: InAppAgentRunStatus.AWAITING_APPROVAL }
               : resolveCompletedRunFinish(outcome),
+            automationRunId
+              ? undefined
+              : async (tx) => {
+                  queued.runId = await startNextQueuedMessageInTransaction({
+                    tx,
+                    projectId,
+                    conversationId: conversation.id,
+                    finishedRunId: runId,
+                  });
+                },
           );
+          if (queued.runId) {
+            await enqueueQueuedFollowUpRun(projectId, queued.runId);
+          }
         },
         onAbort: async () => {
           const reason = abortController.signal.reason as AbortReason;
@@ -691,6 +716,9 @@ export async function executeInAppAgentRun(
           // erroring it. Mark the job span now so Datadog APM status:error
           // still has @error.message after we ACK the BullMQ job.
           traceException(error);
+          if (isContextLengthExceededError(error)) {
+            recordIncrement("langfuse.in_app_agent.context_length_exceeded", 1);
+          }
           await flushPersistedRunEvents({
             status: InAppAgentRunStatus.FAILED,
             ...(failureCode() ?? {
@@ -839,6 +867,40 @@ async function resolveUserProjectAccess(params: {
     email: user.email,
     v4BetaEnabled: user.v4BetaEnabled,
   };
+}
+
+async function enqueueQueuedFollowUpRun(projectId: string, runId: string) {
+  try {
+    const queue = InAppAgentRunQueue.getInstance();
+    if (!queue) {
+      throw new Error("In-app agent run queue is unavailable");
+    }
+    await queue.add(
+      QueueJobs.InAppAgentRunJob,
+      {
+        timestamp: new Date(),
+        id: randomUUID(),
+        name: QueueJobs.InAppAgentRunJob,
+        payload: { projectId, runId },
+      },
+      { jobId: runId },
+    );
+  } catch (error) {
+    logger.error("Failed to enqueue queued in-app agent follow-up", {
+      error,
+      projectId,
+      runId,
+    });
+    await prisma.inAppAgentRun.updateMany({
+      where: { id: runId, projectId, status: InAppAgentRunStatus.QUEUED },
+      data: {
+        status: InAppAgentRunStatus.FAILED,
+        finishedAt: new Date(),
+        errorCode: InAppAgentRunErrorCode.ENQUEUE_FAILED,
+        errorMessage: "Couldn't start the queued message",
+      },
+    });
+  }
 }
 
 function resolveCompletedRunFinish(outcome?: {

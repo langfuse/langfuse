@@ -1,13 +1,14 @@
 import { createContext, useContext, type ReactNode } from "react";
 import {
   experimentTargetEvalVariableColumns,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
 } from "@langfuse/shared";
 
 export type EvalVariableSourceColumn = { id: string; name: string };
 
-export const TRACE_TRANSCRIPT_SOURCE_COLUMNS: readonly EvalVariableSourceColumn[] =
-  [{ id: TRACE_TRANSCRIPT_EVAL_COLUMN, name: "Threads" }];
+export const TRANSCRIPT_SOURCE_COLUMNS: readonly EvalVariableSourceColumn[] = [
+  { id: TRANSCRIPT_EVAL_COLUMN, name: "Threads" },
+];
 
 // Defaults to the observation columns, so mapping editors outside a trace
 // evaluation setup keep their existing roots.
