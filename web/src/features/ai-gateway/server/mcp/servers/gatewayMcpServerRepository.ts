@@ -336,60 +336,50 @@ export class GatewayMcpServerRepository {
   async create(
     params: {
       organizationId: string;
+      type?: GatewayMcpServerType;
       name: string;
-      url: string;
-      authType: GatewayMcpAuthType;
-      authHeaderName: string | null;
-      authHeaderPrefix: string | null;
+      url?: string | null;
+      authType?: GatewayMcpAuthType;
+      authHeaderName?: string | null;
+      authHeaderPrefix?: string | null;
       oauthConfig?: GatewayMcpStoredOAuthConfig | null;
-      encryptedCredential: string | null;
-      disabledCapabilities: GatewayMcpCapability[];
-      createdBy: string | null;
-    },
-    db: PrismaClient | Prisma.TransactionClient = this.prisma,
-  ): Promise<GatewayMcpServerRecord> {
-    const row = await db.gatewayMcpServer.create({
-      data: {
-        organizationId: params.organizationId,
-        type: "REMOTE",
-        name: params.name,
-        url: params.url,
-        authType: params.authType,
-        authHeaderName: params.authHeaderName,
-        authHeaderPrefix: params.authHeaderPrefix,
-        oauthConfig: params.oauthConfig ?? Prisma.DbNull,
-        encryptedCredential: params.encryptedCredential,
-        disabledCapabilities: params.disabledCapabilities,
-        createdBy: params.createdBy,
-      },
-      select: mcpServerSelectWithCredentials,
-    });
-    return toSafeRecord(row);
-  }
-
-  async createVirtual(
-    params: {
-      organizationId: string;
-      name: string;
-      instructions: string | null;
-      sources: ReadonlyArray<{ serverId: string; tools: string[] }>;
+      encryptedCredential?: string | null;
+      disabledCapabilities?: GatewayMcpCapability[];
+      instructions?: string | null;
+      sources?: ReadonlyArray<{ serverId: string; tools: string[] }>;
       createdBy: string | null;
       userId?: string;
     },
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
   ): Promise<GatewayMcpServerRecord> {
+    const type = params.type ?? "REMOTE";
     const row = await db.gatewayMcpServer.create({
       data: {
         organizationId: params.organizationId,
-        type: "VIRTUAL",
+        type,
         name: params.name,
-        url: null,
-        authType: "NONE",
-        instructions: params.instructions,
-        virtualSources: params.sources as unknown as Prisma.InputJsonValue,
+        url: params.url ?? null,
+        authType: params.authType ?? "NONE",
+        authHeaderName: params.authHeaderName ?? null,
+        authHeaderPrefix: params.authHeaderPrefix ?? null,
+        oauthConfig: params.oauthConfig ?? Prisma.DbNull,
+        encryptedCredential: params.encryptedCredential ?? null,
+        disabledCapabilities: params.disabledCapabilities ?? [],
+        ...(params.instructions !== undefined
+          ? { instructions: params.instructions }
+          : {}),
+        ...(params.sources !== undefined
+          ? {
+              virtualSources:
+                params.sources as unknown as Prisma.InputJsonValue,
+            }
+          : {}),
         createdBy: params.createdBy,
       },
-      select: selectWithUserCredentialHint(params.userId),
+      select:
+        type === "VIRTUAL"
+          ? selectWithUserCredentialHint(params.userId)
+          : mcpServerSelectWithCredentials,
     });
     const sourceSummaryById = await this.loadSourceSummariesForRows({
       organizationId: params.organizationId,
@@ -400,30 +390,35 @@ export class GatewayMcpServerRepository {
     return toSafeRecord(row, sourceSummaryById);
   }
 
-  async update(params: {
-    organizationId: string;
-    id: string;
-    authHeaderName?: string | null;
-    authHeaderPrefix?: string | null;
-    oauthConfig?: GatewayMcpStoredOAuthConfig | null;
-    encryptedCredential?: string | null;
-    disabledCapabilities?: GatewayMcpCapability[];
-    clearUserCredentials?: boolean;
-    userId?: string;
-  }): Promise<{
+  async update(
+    params: {
+      organizationId: string;
+      id: string;
+      authHeaderName?: string | null;
+      authHeaderPrefix?: string | null;
+      oauthConfig?: GatewayMcpStoredOAuthConfig | null;
+      encryptedCredential?: string | null;
+      disabledCapabilities?: GatewayMcpCapability[];
+      clearUserCredentials?: boolean;
+      instructions?: string | null;
+      sources?: ReadonlyArray<{ serverId: string; tools: string[] }>;
+      userId?: string;
+    },
+    tx?: Prisma.TransactionClient,
+  ): Promise<{
     record: GatewayMcpServerRecord;
     removedUserCredentials: string[];
   }> {
-    return this.prisma.$transaction(async (tx) => {
+    const run = async (db: Prisma.TransactionClient) => {
       const removedUserCredentials = params.clearUserCredentials
         ? await listUserEncryptedCredentials(
-            tx,
+            db,
             params.organizationId,
             params.id,
           )
         : [];
 
-      const row = await tx.gatewayMcpServer.update({
+      const row = await db.gatewayMcpServer.update({
         where: { id: params.id, organizationId: params.organizationId },
         data: {
           ...(params.authHeaderName !== undefined
@@ -444,49 +439,35 @@ export class GatewayMcpServerRepository {
           ...(params.clearUserCredentials
             ? { userCredentials: { deleteMany: {} } }
             : {}),
+          ...(params.instructions !== undefined
+            ? { instructions: params.instructions }
+            : {}),
+          ...(params.sources !== undefined
+            ? {
+                virtualSources:
+                  params.sources as unknown as Prisma.InputJsonValue,
+              }
+            : {}),
         },
         select: params.clearUserCredentials
           ? mcpServerSelectWithCredentials
           : selectWithUserCredentialHint(params.userId),
       });
 
-      return { record: toSafeRecord(row), removedUserCredentials };
-    });
-  }
+      const sourceSummaryById = await this.loadSourceSummariesForRows({
+        organizationId: params.organizationId,
+        rows: [row],
+        userId: params.userId,
+        db,
+      });
 
-  async updateVirtual(
-    params: {
-      organizationId: string;
-      id: string;
-      instructions?: string | null;
-      sources?: ReadonlyArray<{ serverId: string; tools: string[] }>;
-      userId?: string;
-    },
-    tx?: Prisma.TransactionClient,
-  ): Promise<GatewayMcpServerRecord> {
-    const db = tx ?? this.prisma;
-    const row = await db.gatewayMcpServer.update({
-      where: { id: params.id, organizationId: params.organizationId },
-      data: {
-        ...(params.instructions !== undefined
-          ? { instructions: params.instructions }
-          : {}),
-        ...(params.sources !== undefined
-          ? {
-              virtualSources:
-                params.sources as unknown as Prisma.InputJsonValue,
-            }
-          : {}),
-      },
-      select: selectWithUserCredentialHint(params.userId),
-    });
-    const sourceSummaryById = await this.loadSourceSummariesForRows({
-      organizationId: params.organizationId,
-      rows: [row],
-      userId: params.userId,
-      db,
-    });
-    return toSafeRecord(row, sourceSummaryById);
+      return {
+        record: toSafeRecord(row, sourceSummaryById),
+        removedUserCredentials,
+      };
+    };
+
+    return tx ? run(tx) : this.prisma.$transaction(run);
   }
 
   async delete(params: { organizationId: string; id: string }): Promise<{

@@ -474,9 +474,10 @@ export class GatewayMcpServerService {
           normalizedSources,
           tx,
         );
-        return this.repo.createVirtual(
+        return this.repo.create(
           {
             organizationId: params.organizationId,
+            type: "VIRTUAL",
             name: normalizedName,
             instructions: normalizedInstructions,
             sources: normalizedSources,
@@ -591,7 +592,7 @@ export class GatewayMcpServerService {
           tx,
         );
       }
-      return this.repo.updateVirtual(
+      const { record } = await this.repo.update(
         {
           organizationId: params.organizationId,
           id: params.id,
@@ -601,6 +602,7 @@ export class GatewayMcpServerService {
         },
         tx,
       );
+      return record;
     });
 
     await invalidateGatewayMcpServerCache(params.organizationId, [
