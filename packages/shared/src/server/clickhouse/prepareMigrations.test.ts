@@ -490,7 +490,16 @@ describe("ClickHouse migration preparation", () => {
       return sourceDirectory;
     }
 
-    function render(sourceDirectory: string, mode: MigrationMode) {
+    function render(
+      sourceDirectory: string,
+      mode: MigrationMode,
+      replicaSync?: string,
+    ) {
+      const env = { ...process.env };
+      delete env.CLICKHOUSE_MIGRATION_REPLICA_SYNC;
+      if (replicaSync !== undefined) {
+        env.CLICKHOUSE_MIGRATION_REPLICA_SYNC = replicaSync;
+      }
       const result = spawnSync(
         "node",
         [
@@ -500,7 +509,7 @@ describe("ClickHouse migration preparation", () => {
           mode,
           "default",
         ],
-        { encoding: "utf8" },
+        { encoding: "utf8", env },
       );
       if (result.status === 0) {
         temporaryDirectories.push(result.stdout.trim());
@@ -508,27 +517,49 @@ describe("ClickHouse migration preparation", () => {
       return result;
     }
 
-    it("renders 3 for unclustered and 2 for clustered", () => {
-      const sourceDirectory = writeMigrationsEndingWith(
-        64,
-        "ALTER TABLE t {CLICKHOUSE_CLUSTER_CLAUSE} ADD COLUMN c String SETTINGS alter_sync = {CLICKHOUSE_REPLICA_SYNC};\n" +
-          "ALTER TABLE t {CLICKHOUSE_CLUSTER_CLAUSE} UPDATE c = 'x' WHERE 1 SETTINGS mutations_sync = {CLICKHOUSE_REPLICA_SYNC};\n",
-      );
+    const placeholderMigration =
+      "ALTER TABLE t {CLICKHOUSE_CLUSTER_CLAUSE} ADD COLUMN c String SETTINGS alter_sync = {CLICKHOUSE_REPLICA_SYNC};\n" +
+      "ALTER TABLE t {CLICKHOUSE_CLUSTER_CLAUSE} UPDATE c = 'x' WHERE 1 SETTINGS mutations_sync = {CLICKHOUSE_REPLICA_SYNC};\n";
 
-      for (const [mode, level] of [
-        ["unclustered", "3"],
-        ["clustered", "2"],
-      ] as const) {
-        const result = render(sourceDirectory, mode);
-        expect(result.status, result.stderr).toBe(0);
-        const rendered = readFileSync(
-          join(result.stdout.trim(), "0064_m.up.sql"),
-          "utf8",
+    it.each([
+      [undefined, "2"],
+      ["", "2"],
+      ["2", "2"],
+      ["3", "3"],
+    ])(
+      "renders CLICKHOUSE_MIGRATION_REPLICA_SYNC=%s as %s in both modes",
+      (replicaSync, level) => {
+        const sourceDirectory = writeMigrationsEndingWith(
+          64,
+          placeholderMigration,
         );
-        expect(rendered).toContain(`SETTINGS alter_sync = ${level};`);
-        expect(rendered).toContain(`SETTINGS mutations_sync = ${level};`);
-      }
-    });
+
+        for (const mode of ["clustered", "unclustered"] as const) {
+          const result = render(sourceDirectory, mode, replicaSync);
+          expect(result.status, result.stderr).toBe(0);
+          const rendered = readFileSync(
+            join(result.stdout.trim(), "0064_m.up.sql"),
+            "utf8",
+          );
+          expect(rendered).toContain(`SETTINGS alter_sync = ${level};`);
+          expect(rendered).toContain(`SETTINGS mutations_sync = ${level};`);
+        }
+      },
+    );
+
+    it.each(["1", "4", "all"])(
+      "rejects CLICKHOUSE_MIGRATION_REPLICA_SYNC=%s",
+      (replicaSync) => {
+        const sourceDirectory = writeMigrationsEndingWith(
+          64,
+          placeholderMigration,
+        );
+
+        const result = render(sourceDirectory, "unclustered", replicaSync);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("CLICKHOUSE_MIGRATION_REPLICA_SYNC");
+      },
+    );
 
     it.each([
       "alter_sync = 2",

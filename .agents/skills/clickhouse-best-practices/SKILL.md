@@ -53,7 +53,7 @@ Comprehensive guidance for ClickHouse covering schema design, query optimization
   by mode; some tables intentionally stay non-replicated in both modes.
 - In new migrations, put `SETTINGS alter_sync = {CLICKHOUSE_REPLICA_SYNC}` on column and index metadata ALTERs for tables that can be replicated. A later ALTER on the same table can reach a replica that still has the old schema, even across migration files or during rollback.
 - Use `mutations_sync = {CLICKHOUSE_REPLICA_SYNC}` when a later step needs a mutation to finish. Keep intentionally deferred index builds asynchronous.
-- `{CLICKHOUSE_REPLICA_SYNC}` renders `3` in unclustered mode: ClickHouse Cloud waits only for active replicas, so an idle service in the warehouse cannot fail the migration with `UNFINISHED`. Clustered mode keeps `2`, because on ReplicatedMergeTree before 26.9 `3` can skip the wait. From migration 0064 on, the renderer rejects a literal `2` or `3`; older migrations keep theirs.
+- `{CLICKHOUSE_REPLICA_SYNC}` renders `2` by default. `CLICKHOUSE_MIGRATION_REPLICA_SYNC=3` renders `3` (active replicas only) so an idle ClickHouse Cloud service in the warehouse cannot fail the migration with `UNFINISHED`. It is opt-in because on ReplicatedMergeTree before 26.9 `3` skips the wait. From migration 0064 on, the renderer rejects a literal `2` or `3`; older migrations keep theirs.
 - For shipped migrations, change historical SQL only for a verified fix. Check the rendered diff in both modes before updating a frozen checksum.
 - Never use `CREATE OR REPLACE VIEW` (nor `CREATE OR REPLACE TABLE` /
   `EXCHANGE TABLES`) in ClickHouse migrations. The atomic replace requires
