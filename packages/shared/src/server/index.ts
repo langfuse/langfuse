@@ -101,6 +101,8 @@ export * from "./llm/testModelCall";
 export * from "./llm/baseUrlValidation";
 export { createSecureLlmFetch } from "./llm/secureLlmFetch";
 export { resolveUpdatedExtraHeaders } from "./llm/resolveUpdatedExtraHeaders";
+export { toAnthropicBaseURL } from "./llm/ai-sdk/providers/anthropic";
+export { trimTrailingSlashes } from "./llm/ai-sdk/providers/utils";
 export * from "./llm/ai-sdk/providers/azureAuth";
 export * from "./llm/ai-sdk/providers/bedrock";
 export * from "./llm/ai-sdk/providers/vertex";
