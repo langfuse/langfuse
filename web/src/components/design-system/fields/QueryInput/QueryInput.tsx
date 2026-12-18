@@ -592,7 +592,7 @@ function QueryInputLocked({
                   <span
                     {...getTriggerProps()}
                     tabIndex={0}
-                    className="focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+                    className="focus-visible:ring-ring rounded-xs focus-visible:ring-2 focus-visible:outline-none"
                   >
                     {countToken(
                       shown === "first"
