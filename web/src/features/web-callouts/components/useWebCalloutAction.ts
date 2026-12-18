@@ -23,6 +23,7 @@ export function useWebCalloutAction(props: WebCalloutTarget, enabled: boolean) {
       const callout = endpoint.data;
       if (!callout?.enabled) return;
 
+      // oxlint-disable-next-line typescript/no-deprecated -- Outbound webhook callout completed off-screen.
       showSuccessToast({
         operation: "web_callout.invoke",
         title: callout.toastMessage,

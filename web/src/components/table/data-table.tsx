@@ -7,6 +7,7 @@ import React, {
   useState,
   useMemo,
   useCallback,
+  useContext,
   useRef,
   useEffect,
   useLayoutEffect,
@@ -30,6 +31,7 @@ import {
   rowHeightPresetForPx,
 } from "@/src/components/table/data-table-row-height-switch";
 import { RowHeightRenderingProvider } from "./RowHeightRenderingProvider";
+import { type TableTopRule, TableTopRuleContext } from "./tableTopRule";
 import {
   type AsyncTableData,
   type DataTableCellBackground,
@@ -164,6 +166,8 @@ interface DataTableProps<TData, TValue> {
   /** Used for row click handling and MemoizedTableBody snapshot only. Render <TablePeekView> as a sibling outside DataTable. */
   peekView?: DataTablePeekViewProps;
   footer?: React.ReactNode;
+  /** Line above the header row. Defaults to the surrounding layout's rule. */
+  topRule?: TableTopRule;
   hidePagination?: boolean;
   tableName: string;
   getRowClassName?: (row: TData) => string;
@@ -315,6 +319,7 @@ export function DataTable<TData extends object, TValue>({
   renderRow,
   peekView,
   footer,
+  topRule: topRuleProp,
   hidePagination = false,
   tableName,
   getRowClassName,
@@ -535,6 +540,9 @@ export function DataTable<TData extends object, TValue>({
   // Cycle length matches the sweep, so a held refresh ends on a whole sweep.
   const refetchBar = useAnimatedBusy(isFetching, REFETCH_SWEEP_MS);
 
+  const layoutTopRule = useContext(TableTopRuleContext);
+  const topRule = topRuleProp ?? layoutTopRule;
+
   const tableHeaders = shouldRenderGroupHeaders
     ? table.getHeaderGroups()
     : [table.getHeaderGroups().slice(-1)[0]];
@@ -555,6 +563,7 @@ export function DataTable<TData extends object, TValue>({
           // still clamps the cursor at the screen edge.
           className={cn(
             "relative min-h-full w-full overflow-auto border-t @container",
+            topRule === "section" && "border-section",
             table.getVisibleLeafColumns().at(-1)?.getCanResize() && "pr-2",
             // Room for the last row's resize strip, which hangs 3px below the table.
             onCustomRowHeightChange != null && "pb-[3px]",

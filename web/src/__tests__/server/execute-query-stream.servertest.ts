@@ -274,6 +274,18 @@ describe("execute-query-stream handler", () => {
     expect(events.at(-1)?.event).toBe("done");
   });
 
+  it("rejects derived agent rows before streaming to a regular project member", async () => {
+    mockGetServerAuthSession.mockResolvedValue(makeSession());
+    const { req, res } = createPostMocks({
+      ...makeBody({ view: "observations" }),
+      version: "v2",
+      agentScope: { name: "Researcher", selection: "runs" },
+    });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(403);
+    expect(res.getHeader("Content-Type")).not.toBe("text/event-stream");
+  });
+
   it("returns 400 before streaming for unsupported or invalid agent scopes", async () => {
     mockGetServerAuthSession.mockResolvedValue(makeSession());
     const observationBody = makeBody({ view: "observations" });

@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
 import { TopicFacetForm } from "./TopicFacetForm";
 import {
@@ -59,6 +59,21 @@ export const NewFacet = meta.story({
   args: {
     editable: "all",
     isNew: true,
+    halo: {
+      status: "ready",
+      openAssistant: fn(() => true),
+      submit: fn(async () => true),
+    },
+    copyFrom: { facets, copiedFrom: null, onPick: () => undefined },
+  },
+});
+
+export const NewFacetAiFeaturesOff = meta.story({
+  name: "New facet: AI features off",
+  args: {
+    editable: "all",
+    isNew: true,
+    halo: { status: "aiFeaturesOff", organizationId: "org-1" },
     copyFrom: { facets, copiedFrom: null, onPick: () => undefined },
   },
 });

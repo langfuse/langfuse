@@ -12,7 +12,7 @@ import {
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 
 const searchInputVariants = cva(
-  "border-input bg-background flex w-full min-w-0 items-stretch overflow-hidden rounded-md border focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
+  "border-input bg-background flex w-full min-w-0 items-stretch overflow-hidden rounded-sm border focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
   {
     variants: {
       size: {

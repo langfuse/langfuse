@@ -2727,6 +2727,8 @@ export default function ObservationsEventsTable({
               // re-renders on the new row array by itself.
               <DataTable
                 tableName="observations"
+                // The strip above carries the section line.
+                topRule={showPulseStrip ? "hairline" : undefined}
                 columns={columns}
                 peekView={peekConfig}
                 isFetching={isFetching}

@@ -175,7 +175,7 @@ function UserDetailView({
             <select
               id="tabs"
               name="tabs"
-              className="border-border bg-background text-foreground block w-full rounded-md py-2 pr-10 pl-3 text-base focus:outline-hidden sm:text-sm"
+              className="border-border bg-background text-foreground block w-full rounded-sm py-2 pr-10 pl-3 text-base focus:outline-hidden sm:text-sm"
               defaultValue={currentTab}
               onChange={(e) => handleTabChange(e.currentTarget.value)}
             >

@@ -655,6 +655,7 @@ function TracesTableInternal({
           ...(variables.isBatchAction ? {} : { itemCount: data.createdCount }),
         });
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen annotation queue job with destination link.
       showSuccessToast({
         operation: "trace.add_to_annotation_queue",
         title: "Traces added to queue",

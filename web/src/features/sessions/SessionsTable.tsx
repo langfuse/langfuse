@@ -503,6 +503,7 @@ export default function SessionsTable({
           ...(variables.isBatchAction ? {} : { itemCount: data.createdCount }),
         });
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen annotation queue job with destination link.
       showSuccessToast({
         operation: "session.add_to_annotation_queue",
         title: "Sessions added to queue",

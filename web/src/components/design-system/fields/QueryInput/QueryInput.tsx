@@ -2112,7 +2112,7 @@ function QueryInputAction({
       className={clsx(
         onClick !== undefined && "absolute right-2 z-20",
         onClick !== undefined && (size === "large" ? "top-1.25" : "top-0.25"),
-        "inline-flex items-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5",
+        "inline-flex items-center gap-1.5 rounded-sm border border-transparent px-1.5 py-0.5",
         "bg-background text-muted-foreground font-sans text-xs",
         "hover:text-foreground transition-colors disabled:opacity-50",
         // Keyboard focus of an outline Button.
