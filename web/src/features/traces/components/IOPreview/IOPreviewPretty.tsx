@@ -86,28 +86,6 @@ function isToolTab(value: string): value is ToolTab {
   return TOOL_TABS.some((tab) => tab.value === value);
 }
 
-function pluralizeTools(count: number) {
-  return count === 1 ? "tool" : "tools";
-}
-
-function getToolContextInfo(params: {
-  totalCount: number;
-  inContextCount: number;
-  searchLoadedCount: number;
-  notLoadedCount: number;
-}) {
-  const { totalCount, inContextCount, searchLoadedCount, notLoadedCount } =
-    params;
-  return [
-    `${inContextCount} of ${totalCount} ${pluralizeTools(totalCount)} were in the model's context.`,
-    searchLoadedCount > 0 &&
-      `Tool search loaded ${searchLoadedCount} deferred ${pluralizeTools(searchLoadedCount)}.`,
-    notLoadedCount > 0 &&
-      `${notLoadedCount} deferred ${pluralizeTools(notLoadedCount)} stayed out of context because tool search did not return them.`,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
 // The user's collapse choice lasts the session, across observations.
 const TOOLS_COLLAPSED_KEY = "toolsSectionCollapsed";
 const EXPANDED_TAIL_LENGTH = 3;
@@ -455,15 +433,18 @@ export function IOPreviewPretty({
     for (const tool of allTools) {
       const wasCalled = (toolCallCounts.get(tool.name) ?? 0) > 0;
       const isDeferred = toolContext?.deferredToolNames.has(tool.name) ?? false;
-      const inContext =
-        !isDeferred ||
-        wasCalled ||
-        (toolContext?.searchLoadedToolNames.has(tool.name) ?? false);
-      if (inContext && isDeferred) {
+      const isKnownLoaded =
+        wasCalled || (toolContext?.loadedToolNames.has(tool.name) ?? false);
+      if (isDeferred && isKnownLoaded) {
         loadedBySearch.add(tool.name);
       }
+      // Without the search result, a deferred tool may have been loaded.
+      const mayBeInContext =
+        !isDeferred ||
+        isKnownLoaded ||
+        (toolContext?.hasUnrecordedSearchResult ?? false);
       if (wasCalled) groups.called.push(tool);
-      else if (inContext) groups["not-called"].push(tool);
+      else if (mayBeInContext) groups["not-called"].push(tool);
       else groups["not-loaded"].push(tool);
     }
     return { toolGroups: groups, searchLoadedToolNames: loadedBySearch };
@@ -478,18 +459,6 @@ export function IOPreviewPretty({
     ? activeToolTab
     : (toolTabItems[0]?.value ?? "called");
   const visibleTools = hasToolTabs ? toolGroups[selectedToolTab] : allTools;
-  const toolContextInfo = toolContext
-    ? {
-        label: "About tools in context",
-        text: getToolContextInfo({
-          totalCount: allTools.length,
-          inContextCount:
-            toolGroups.called.length + toolGroups["not-called"].length,
-          searchLoadedCount: searchLoadedToolNames.size,
-          notLoadedCount: toolGroups["not-loaded"].length,
-        }),
-      }
-    : undefined;
 
   const characterLimit = useMarkdownRenderCharacterLimit();
 
@@ -740,7 +709,6 @@ export function IOPreviewPretty({
             storedToolsCollapsed ?? allTools.length > TOOLS_COLLAPSE_THRESHOLD
           }
           onCollapsedChange={setStoredToolsCollapsed}
-          info={toolContextInfo}
           tabs={
             hasToolTabs
               ? {
@@ -765,7 +733,6 @@ export function IOPreviewPretty({
       {showData && skills && skills.items.length > 0 ? (
         <IOSection
           title="Skills"
-          count={hasSkillTabs ? undefined : skillGroups.size}
           tabs={
             hasSkillTabs
               ? {

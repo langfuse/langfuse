@@ -843,6 +843,75 @@ export const ToolSearchContext = meta.story({
   },
 });
 
+export const ToolSearchResultNotRecorded = meta.story({
+  name: "(Test) Tools stay under Not called when a search result is missing",
+  beforeEach: () => {
+    sessionStorage.setItem(TOOLS_COLLAPSED_KEY, "false");
+  },
+  args: {
+    ...toolPreviewArgs(
+      toolSearchTools,
+      new Map([["toolSearch", 1]]),
+      new Map(),
+    ),
+    input: {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call_0",
+              toolName: "getPrompt",
+              input: { name: "support-reply" },
+            },
+          ],
+        },
+      ],
+      tools: toolSearchTools.map(({ name }) =>
+        name === "toolSearch"
+          ? {
+              type: "provider",
+              id: "anthropic.tool_search_bm25_20251119",
+              name,
+              args: {},
+            }
+          : {
+              type: "function",
+              name,
+              ...(deferredToolSearchNames.has(name)
+                ? { providerOptions: deferredToolOptions }
+                : {}),
+            },
+      ),
+    },
+    output: {
+      tool_calls: [
+        {
+          toolCallId: "srv_2",
+          toolName: "toolSearch",
+          args: { query: "datasets" },
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("tab", { name: /^Not loaded/ })).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("tab", { name: /^Not called\s*6$/ }),
+    );
+    await expect(
+      canvas.getByRole("button", {
+        name: /getPrompt\s*Loaded by tool search$/,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /deleteDataset$/ }),
+    ).toBeVisible();
+  },
+});
+
 export const RowTogglesDetails = meta.story({
   name: "(Test) Row Toggles Details",
   beforeEach: () => {
