@@ -186,7 +186,7 @@ export function cteBodyFrame(declaring: SelectFrame): CteBodyFrame {
  *   select, or a select whose first branch has a `*` over such a relation;
  * - `missing`: the relation has no column of that name.
  */
-export type RelationColumn =
+type RelationColumn =
   | { kind: "tableColumn"; relation: Relation; table: string; column: string }
   | { kind: "output"; relation: Relation; branches: readonly OutputColumn[] }
   | { kind: "opaque"; reason: string }
@@ -202,13 +202,21 @@ export type OutputColumn =
   | { kind: "item"; expression: OperationNode; frame: SelectFrame }
   | RelationColumn;
 
+/** A column whose relation's columns can't be read, with the reason. */
 type OpaqueColumn = Extract<RelationColumn, { kind: "opaque" }>;
 
-type ArrayJoinItem = ArrayJoinNode["items"][number];
-
+/**
+ * An alias of one select: a select-list `… as name` (its AliasNode) or an
+ * ARRAY JOIN `… as name` (its item). `node` identifies the alias on the
+ * resolution stack; `expression` is what the alias stands for.
+ */
 type AliasHit =
   | { kind: "alias"; node: AliasNode; expression: OperationNode }
-  | { kind: "arrayJoinAlias"; node: ArrayJoinItem; expression: OperationNode };
+  | {
+      kind: "arrayJoinAlias";
+      node: ArrayJoinNode["items"][number];
+      expression: OperationNode;
+    };
 
 /**
  * What a column name means where it is read:
@@ -352,7 +360,7 @@ function findRelation(
 }
 
 /** Column `column` of `relation`, a FROM/JOIN item of `scope`'s select. */
-export function relationColumn(
+function relationColumn(
   relation: Relation,
   column: string,
   scope: SelectFrame,
