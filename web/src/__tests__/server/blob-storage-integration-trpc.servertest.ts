@@ -669,14 +669,26 @@ describe("Blob Storage Integration tRPC Router", () => {
 
   describe("S3 host credentials (self-hosted)", () => {
     const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalSharedRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalWhitelistedHosts =
+      sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST;
     const callerEndpoint = "http://127.0.0.1:9999";
 
     beforeEach(() => {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      // Turns on self-hosted endpoint validation, which rejects the loopback
+      // endpoint below if anything still checks it.
+      sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST = [
+        "minio.internal",
+      ];
     });
 
     afterEach(() => {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalSharedRegion;
+      sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST =
+        originalWhitelistedHosts;
     });
 
     it.each([

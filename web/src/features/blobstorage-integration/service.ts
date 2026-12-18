@@ -230,7 +230,10 @@ export async function upsertBlobStorageIntegration(params: {
       })
     : null;
 
-  if (endpoint) {
+  // Self-hosted S3 without a new secret either runs on host credentials and
+  // stores no endpoint, or keeps the stored secret, which requires the stored
+  // endpoint that was validated when it was saved.
+  if (endpoint && !(hostCredentialsAllowed && !secretAccessKey)) {
     try {
       await validateBlobStorageEndpoint(endpoint);
       await validateBlobStorageBucketHost({
