@@ -8,7 +8,6 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { GatewayMcpConnectPanel } from "@/src/features/ai-gateway/components/GatewayMcpConnectPanel/GatewayMcpConnectPanel";
 import { GatewayMcpServerSettingsForm } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerSettingsForm/GatewayMcpServerSettingsForm";
 import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerToolsTab/ConnectedGatewayMcpServerToolsTab";
@@ -17,15 +16,7 @@ import {
   GatewayMcpVirtualServerForm,
   type GatewayMcpVirtualServerFormSubmitValues,
 } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
-import {
-  ConnectedGatewayMcpVirtualServerToolPickerDialog,
-  type ToolPickerDialogState,
-} from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/components/GatewayMcpVirtualServerToolPickerDialog/ConnectedGatewayMcpVirtualServerToolPickerDialog";
-import { getVirtualServerSourceAuthState } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/fns/getVirtualServerSourceAuthState";
-import {
-  GatewayMcpVirtualSourcesTable,
-  type GatewayMcpVirtualSourceTableRow,
-} from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/GatewayMcpVirtualSourcesTable";
+import { ConnectedGatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/ConnectedGatewayMcpVirtualSourcesTable";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
 import { formatDeleteGatewayMcpServerText } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
@@ -55,7 +46,6 @@ import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/
 import type {
   GatewayMcpAuthType,
   GatewayMcpCapability,
-  GatewayMcpSelectableSourceRow,
   GatewayMcpServerAuthInput,
   GatewayMcpServerRow,
   GatewayMcpVirtualServerSourceInput,
@@ -430,369 +420,239 @@ export function GatewayMcpServerDetailPage() {
     tab: GATEWAY_MCP_DETAIL_TABS.connect,
   });
 
-  return (
-    <ConfirmationDialogController
-      title={`Delete ${server.name}`}
-      text={formatDeleteGatewayMcpServerText(server.name, server.type)}
-      confirmLabel={isVirtual ? "Delete virtual server" : "Delete server"}
-      variant="destructive"
-      noCapture
-      loading={deleteMutation.isPending}
-      error={
-        deleteMutation.isError
-          ? (deleteMutation.error?.message ?? "Could not delete server.")
-          : undefined
-      }
-      onConfirm={handleConfirmDelete}
-      onAfterDismiss={handleDismissDelete}
-    >
-      {({ openDialog: openDeleteDialog }) => {
-        let actionButtonsRight = headerAuthAction;
-        if (isVirtual) {
-          if (
-            activeTab === GATEWAY_MCP_DETAIL_TABS.settings &&
-            access.canManageGateway
-          ) {
-            actionButtonsRight = (
-              <Button
-                type="button"
-                variant="outline"
-                icon={Trash2}
-                text="Delete"
-                disabled={deleteMutation.isPending}
-                onClick={openDeleteDialog}
-              />
-            );
-          } else if (
-            activeTab !== GATEWAY_MCP_DETAIL_TABS.connect &&
-            canConnect
-          ) {
-            actionButtonsRight = <Button text="Connect" href={connectHref} />;
-          }
-        }
-
-        return (
-          <Page
-            headerProps={{
-              title: server.name,
-              titleBadges: isVirtual ? (
-                <Badge color="filled" size="sm" text="Virtual server" />
-              ) : undefined,
-              className: "ph-no-capture",
-              breadcrumb,
-              actionButtonsRight,
-              tabsProps,
-            }}
-          >
-            {activeTab === GATEWAY_MCP_DETAIL_TABS.tools && isVirtual ? (
-              <VirtualServerToolsTab
-                organizationId={organizationId}
-                server={server}
-                selectableServers={selectableSourcesQuery.data?.servers ?? []}
-                isLoadingSelectableServers={selectableSourcesQuery.isPending}
-                canManage={access.canManageGateway}
-                isSaving={updateVirtualMutation.isPending}
-                errorMessage={
-                  updateVirtualMutation.isError
-                    ? (updateVirtualMutation.error?.message ??
-                      "Could not update virtual server.")
-                    : null
-                }
-                limitAccessHref={
-                  access.canManageGateway
-                    ? `${listHref}?tab=${GATEWAY_MCP_TABS.policies}`
-                    : undefined
-                }
-                onSaveSources={handleSaveVirtualSources}
-              />
-            ) : null}
-
-            {activeTab === GATEWAY_MCP_DETAIL_TABS.tools && !isVirtual ? (
-              <ConnectedGatewayMcpServerToolsTab
-                organizationId={organizationId}
-                serverId={server.id}
-                isLoading={
-                  !requiresUserAuth &&
-                  (toolsQuery.isPending ||
-                    (toolsQuery.isFetching && !toolsQuery.data))
-                }
-                data={requiresUserAuth ? undefined : toolsQuery.data}
-                queryError={
-                  !requiresUserAuth && toolsQuery.isError
-                    ? (toolsQuery.error?.message ?? "Could not load tools.")
-                    : null
-                }
-                isToolsCapabilityDisabled={server.disabledCapabilities.includes(
-                  "TOOLS",
-                )}
-                canManage={canRefreshTools}
-                accessPoliciesHref={
-                  access.canManageGateway
-                    ? `${listHref}?tab=${GATEWAY_MCP_TABS.policies}`
-                    : undefined
-                }
-                requiredAuthMode={requiredAuthMode}
-              />
-            ) : null}
-
-            {activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? (
-              <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                <div className="max-w-3xl">
-                  <GatewayMcpConnectPanel
-                    serverName={server.name}
-                    endpointUrl={buildGatewayMcpEndpointUrl(
-                      gatewayBaseUrl,
-                      server.name,
-                    )}
-                    manageApiKeysHref={buildGatewayPagePath(
-                      organizationId,
-                      GATEWAY_PAGE_SLUGS.apiKeys,
-                    )}
-                    userCredential={
-                      isVirtual ? undefined : userCredentialControl
-                    }
-                    virtualUserCredentials={
-                      isVirtual ? virtualUserCredentials : undefined
-                    }
-                  />
-                </div>
-              </div>
-            ) : null}
-
-            {activeTab === GATEWAY_MCP_DETAIL_TABS.credentials &&
-            canManageCredentials ? (
-              <ConnectedGatewayMcpUserCredentialsTab
-                organizationId={organizationId}
-                serverId={server.id}
-                isOAuth={server.authType === "OAUTH_USER"}
-              />
-            ) : null}
-
-            {activeTab === GATEWAY_MCP_DETAIL_TABS.settings && isVirtual ? (
-              <GatewayMcpVirtualServerForm
-                key={`${server.id}-${server.updatedAt.getTime()}`}
-                mode="edit"
-                organizationId={organizationId}
-                gatewayBaseUrl={gatewayBaseUrl}
-                initialValues={{
-                  name: server.name,
-                  instructions: server.instructions ?? "",
-                  sources: server.virtualSources.map((source) => ({
-                    serverId: source.serverId,
-                    serverName: source.serverName,
-                    tools: source.tools,
-                  })),
-                }}
-                readOnly={!access.canManageGateway}
-                isSubmitting={updateVirtualMutation.isPending}
-                errorMessage={
-                  updateVirtualMutation.isError
-                    ? (updateVirtualMutation.error?.message ??
-                      "Could not save changes.")
-                    : null
-                }
-                savedNotice={savedNotice}
-                onSubmit={handleSaveVirtualSettings}
-              />
-            ) : null}
-
-            {activeTab === GATEWAY_MCP_DETAIL_TABS.settings && !isVirtual ? (
-              <GatewayMcpServerSettingsForm
-                key={`${server.id}-${server.updatedAt.getTime()}`}
-                gatewayBaseUrl={gatewayBaseUrl}
-                oauthCallbackUrl={oauthCallbackUrl}
-                initialValues={{
-                  name: server.name,
-                  url: server.url ?? "",
-                  authType: server.authType,
-                  authHeaderName:
-                    server.authHeaderName ??
-                    GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
-                  authHeaderPrefix:
-                    server.authType === "NONE" ||
-                    server.authType === "OAUTH_USER" ||
-                    server.authType === "OAUTH_CLIENT_CREDENTIALS"
-                      ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
-                      : (server.authHeaderPrefix ?? ""),
-                  authHeaderValue: "",
-                  oauthRegistrationMode:
-                    server.authType === "OAUTH_CLIENT_CREDENTIALS"
-                      ? "static"
-                      : (server.oauthConfig?.registrationMode ?? "automatic"),
-                  oauthTokenUrl: server.oauthConfig?.tokenUrlOverride ?? "",
-                  oauthClientId: server.oauthConfig?.clientId ?? "",
-                  oauthClientSecret: "",
-                  oauthScopes: server.oauthConfig?.scopes ?? "",
-                  disabledCapabilities: server.disabledCapabilities,
-                }}
-                existingServer={{
-                  url: server.url ?? "",
-                  authType: server.authType,
-                  hasSharedCredential: server.hasSharedCredential,
-                  oauthConfig: server.oauthConfig,
-                }}
-                readOnly={!access.canManageGateway}
-                isSubmitting={updateMutation.isPending}
-                errorMessage={
-                  updateMutation.isError
-                    ? (updateMutation.error?.message ??
-                      "Could not save changes.")
-                    : null
-                }
-                savedNotice={savedNotice}
-                onSubmit={handleSaveRemoteSettings}
-                onRequestDelete={
-                  access.canManageGateway ? openDeleteDialog : undefined
-                }
-              />
-            ) : null}
-          </Page>
-        );
-      }}
-    </ConfirmationDialogController>
-  );
-}
-
-function VirtualServerToolsTab({
-  organizationId,
-  server,
-  selectableServers,
-  isLoadingSelectableServers,
-  canManage,
-  isSaving,
-  errorMessage,
-  limitAccessHref,
-  onSaveSources,
-}: {
-  organizationId: string;
-  server: GatewayMcpServerRow;
-  selectableServers: readonly GatewayMcpSelectableSourceRow[];
-  isLoadingSelectableServers: boolean;
-  canManage: boolean;
-  isSaving: boolean;
-  errorMessage: string | null;
-  limitAccessHref?: string;
-  onSaveSources: (
-    nextSources: GatewayMcpVirtualServerSourceInput[],
-  ) => Promise<void>;
-}) {
-  const [toolCounts, setToolCounts] = useState<Record<string, number>>({});
-  const selectableById = new Map(selectableServers.map((s) => [s.id, s]));
-  const addedIds = new Set(server.virtualSources.map((s) => s.serverId));
-  const availableServers = selectableServers.filter((s) => !addedIds.has(s.id));
-
-  const tableRows: GatewayMcpVirtualSourceTableRow[] =
-    server.virtualSources.map((source) => {
-      const liveServer = selectableById.get(source.serverId);
-      const authState = getVirtualServerSourceAuthState({
-        authType: liveServer?.authType ?? source.authType,
-        hasSharedCredential: liveServer?.hasSharedCredential ?? true,
-        hasUserCredential:
-          liveServer?.hasUserCredential ?? source.hasUserCredential,
-      });
-      return {
-        serverId: source.serverId,
-        serverName: liveServer?.name ?? source.serverName,
-        tools: source.tools,
-        totalToolCount:
-          toolCounts[source.serverId] ?? liveServer?.cachedToolCount ?? null,
-        authState,
-      };
-    });
-
-  const toSelectableRow = (
-    serverId: string,
-  ): GatewayMcpSelectableSourceRow | null => {
-    const live = selectableById.get(serverId);
-    if (live) return live;
-    const existing = server.virtualSources.find((s) => s.serverId === serverId);
-    if (!existing) return null;
-    return {
-      id: existing.serverId,
-      name: existing.serverName,
-      authType: existing.authType,
-      hasSharedCredential: true,
-      hasUserCredential: existing.hasUserCredential,
-      userCredentialDisplayKey: existing.userCredentialDisplayKey,
-      userCredentialExpiresAt: null,
-      cachedToolCount: null,
-    };
+  const deleteDialogProps = {
+    title: `Delete ${server.name}`,
+    text: formatDeleteGatewayMcpServerText(server.name, server.type),
+    confirmLabel: isVirtual ? "Delete virtual server" : "Delete server",
+    variant: "destructive" as const,
+    noCapture: true,
+    loading: deleteMutation.isPending,
+    error: deleteMutation.isError
+      ? (deleteMutation.error?.message ?? "Could not delete server.")
+      : undefined,
+    onConfirm: handleConfirmDelete,
+    onAfterDismiss: handleDismissDelete,
   };
 
+  const showVirtualDelete =
+    isVirtual &&
+    activeTab === GATEWAY_MCP_DETAIL_TABS.settings &&
+    access.canManageGateway;
+  const showVirtualConnect =
+    isVirtual &&
+    !showVirtualDelete &&
+    activeTab !== GATEWAY_MCP_DETAIL_TABS.connect &&
+    canConnect;
+  const actionButtonsRight = (() => {
+    if (showVirtualDelete) {
+      return (
+        <ConfirmationDialogController {...deleteDialogProps}>
+          {({ openDialog }) => (
+            <Button
+              type="button"
+              variant="outline"
+              icon={Trash2}
+              text="Delete"
+              disabled={deleteMutation.isPending}
+              onClick={openDialog}
+            />
+          )}
+        </ConfirmationDialogController>
+      );
+    }
+    if (showVirtualConnect) {
+      return <Button text="Connect" href={connectHref} />;
+    }
+    return headerAuthAction;
+  })();
+
   return (
-    <DialogController<ToolPickerDialogState>
-      renderDialog={({ state, closeDialog }) => {
-        const existingTools =
-          server.virtualSources.find((s) => s.serverId === state.server.id)
-            ?.tools ?? [];
-        return (
-          <ConnectedGatewayMcpVirtualServerToolPickerDialog
-            organizationId={organizationId}
-            state={state}
-            initialSelectedTools={existingTools}
-            isSubmitting={isSaving}
-            onConfirm={(targetServer, tools) => {
-              const current = server.virtualSources.map((s) => ({
-                serverId: s.serverId,
-                tools: s.tools,
-              }));
-              const next = current.some((s) => s.serverId === targetServer.id)
-                ? current.map((s) =>
-                    s.serverId === targetServer.id ? { ...s, tools } : s,
-                  )
-                : [...current, { serverId: targetServer.id, tools }];
-              onSaveSources(next)
-                .then(closeDialog)
-                .catch(() => {});
-            }}
-            onToolsCountLoaded={(id, count) =>
-              setToolCounts((prev) =>
-                prev[id] === count ? prev : { ...prev, [id]: count },
-              )
-            }
-            onClose={closeDialog}
-          />
-        );
+    <Page
+      headerProps={{
+        title: server.name,
+        titleBadges: isVirtual ? (
+          <Badge color="filled" size="sm" text="Virtual server" />
+        ) : undefined,
+        className: "ph-no-capture",
+        breadcrumb,
+        actionButtonsRight,
+        tabsProps,
       }}
     >
-      {({ openDialog }) => (
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.tools && isVirtual ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           <div className="flex max-w-5xl flex-col gap-4">
-            {errorMessage ? (
+            {updateVirtualMutation.isError ? (
               <Banner variant="error" title="Could not update virtual server">
-                {errorMessage}
+                {updateVirtualMutation.error?.message ??
+                  "Could not update virtual server."}
               </Banner>
             ) : null}
-
-            <GatewayMcpVirtualSourcesTable
+            <ConnectedGatewayMcpVirtualSourcesTable
               tableName="gateway-mcp-virtual-detail-sources"
-              sources={tableRows}
-              availableServers={availableServers}
-              totalSelectableCount={selectableServers.length}
-              isLoadingServers={isLoadingSelectableServers}
-              canEdit={canManage}
+              organizationId={organizationId}
+              sources={server.virtualSources}
+              selectableServers={selectableSourcesQuery.data?.servers ?? []}
+              isLoadingServers={selectableSourcesQuery.isPending}
+              canEdit={access.canManageGateway}
               canRemoveLastSource={false}
-              isUpdating={isSaving}
-              limitAccessHref={limitAccessHref}
-              onSelectServerToAdd={(targetServer) =>
-                openDialog({ mode: "add", server: targetServer })
+              isUpdating={updateVirtualMutation.isPending}
+              limitAccessHref={
+                access.canManageGateway
+                  ? `${listHref}?tab=${GATEWAY_MCP_TABS.policies}`
+                  : undefined
               }
-              onEditTools={(targetId) => {
-                const row = toSelectableRow(targetId);
-                if (row) openDialog({ mode: "edit", server: row });
-              }}
-              onRemoveServer={(targetId) => {
-                const next = server.virtualSources
-                  .filter((s) => s.serverId !== targetId)
-                  .map((s) => ({ serverId: s.serverId, tools: s.tools }));
-                if (next.length === 0) return;
-                onSaveSources(next).catch(() => {});
-              }}
+              onChangeSources={(next) =>
+                handleSaveVirtualSources(
+                  next.map(({ serverId: id, tools }) => ({
+                    serverId: id,
+                    tools,
+                  })),
+                )
+              }
             />
           </div>
         </div>
-      )}
-    </DialogController>
+      ) : null}
+
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.tools && !isVirtual ? (
+        <ConnectedGatewayMcpServerToolsTab
+          organizationId={organizationId}
+          serverId={server.id}
+          isLoading={
+            !requiresUserAuth &&
+            (toolsQuery.isPending ||
+              (toolsQuery.isFetching && !toolsQuery.data))
+          }
+          data={requiresUserAuth ? undefined : toolsQuery.data}
+          queryError={
+            !requiresUserAuth && toolsQuery.isError
+              ? (toolsQuery.error?.message ?? "Could not load tools.")
+              : null
+          }
+          isToolsCapabilityDisabled={server.disabledCapabilities.includes(
+            "TOOLS",
+          )}
+          canManage={canRefreshTools}
+          accessPoliciesHref={
+            access.canManageGateway
+              ? `${listHref}?tab=${GATEWAY_MCP_TABS.policies}`
+              : undefined
+          }
+          requiredAuthMode={requiredAuthMode}
+        />
+      ) : null}
+
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.connect ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="max-w-3xl">
+            <GatewayMcpConnectPanel
+              serverName={server.name}
+              endpointUrl={buildGatewayMcpEndpointUrl(
+                gatewayBaseUrl,
+                server.name,
+              )}
+              manageApiKeysHref={buildGatewayPagePath(
+                organizationId,
+                GATEWAY_PAGE_SLUGS.apiKeys,
+              )}
+              userCredential={isVirtual ? undefined : userCredentialControl}
+              virtualUserCredentials={
+                isVirtual ? virtualUserCredentials : undefined
+              }
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.credentials &&
+      canManageCredentials ? (
+        <ConnectedGatewayMcpUserCredentialsTab
+          organizationId={organizationId}
+          serverId={server.id}
+          isOAuth={server.authType === "OAUTH_USER"}
+        />
+      ) : null}
+
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.settings && isVirtual ? (
+        <GatewayMcpVirtualServerForm
+          key={`${server.id}-${server.updatedAt.getTime()}`}
+          mode="edit"
+          organizationId={organizationId}
+          gatewayBaseUrl={gatewayBaseUrl}
+          initialValues={{
+            name: server.name,
+            instructions: server.instructions ?? "",
+            sources: server.virtualSources.map((source) => ({
+              serverId: source.serverId,
+              serverName: source.serverName,
+              tools: source.tools,
+            })),
+          }}
+          readOnly={!access.canManageGateway}
+          isSubmitting={updateVirtualMutation.isPending}
+          errorMessage={
+            updateVirtualMutation.isError
+              ? (updateVirtualMutation.error?.message ??
+                "Could not save changes.")
+              : null
+          }
+          savedNotice={savedNotice}
+          onSubmit={handleSaveVirtualSettings}
+        />
+      ) : null}
+
+      {activeTab === GATEWAY_MCP_DETAIL_TABS.settings && !isVirtual ? (
+        <ConfirmationDialogController {...deleteDialogProps}>
+          {({ openDialog }) => (
+            <GatewayMcpServerSettingsForm
+              key={`${server.id}-${server.updatedAt.getTime()}`}
+              gatewayBaseUrl={gatewayBaseUrl}
+              oauthCallbackUrl={oauthCallbackUrl}
+              initialValues={{
+                name: server.name,
+                url: server.url ?? "",
+                authType: server.authType,
+                authHeaderName:
+                  server.authHeaderName ?? GATEWAY_MCP_DEFAULT_AUTH_HEADER_NAME,
+                authHeaderPrefix:
+                  server.authType === "NONE" ||
+                  server.authType === "OAUTH_USER" ||
+                  server.authType === "OAUTH_CLIENT_CREDENTIALS"
+                    ? GATEWAY_MCP_DEFAULT_AUTH_HEADER_PREFIX
+                    : (server.authHeaderPrefix ?? ""),
+                authHeaderValue: "",
+                oauthRegistrationMode:
+                  server.authType === "OAUTH_CLIENT_CREDENTIALS"
+                    ? "static"
+                    : (server.oauthConfig?.registrationMode ?? "automatic"),
+                oauthTokenUrl: server.oauthConfig?.tokenUrlOverride ?? "",
+                oauthClientId: server.oauthConfig?.clientId ?? "",
+                oauthClientSecret: "",
+                oauthScopes: server.oauthConfig?.scopes ?? "",
+                disabledCapabilities: server.disabledCapabilities,
+              }}
+              existingServer={{
+                url: server.url ?? "",
+                authType: server.authType,
+                hasSharedCredential: server.hasSharedCredential,
+                oauthConfig: server.oauthConfig,
+              }}
+              readOnly={!access.canManageGateway}
+              isSubmitting={updateMutation.isPending}
+              errorMessage={
+                updateMutation.isError
+                  ? (updateMutation.error?.message ?? "Could not save changes.")
+                  : null
+              }
+              savedNotice={savedNotice}
+              onSubmit={handleSaveRemoteSettings}
+              onRequestDelete={access.canManageGateway ? openDialog : undefined}
+            />
+          )}
+        </ConfirmationDialogController>
+      ) : null}
+    </Page>
   );
 }
 
