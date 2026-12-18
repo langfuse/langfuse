@@ -73,7 +73,7 @@ const halfVariants = cva(
   },
 );
 
-const dividerVariants = cva("my-1.5 w-px", {
+const dividerVariants = cva("w-px mask-y-from-50%", {
   variants: {
     variant: {
       secondary: "bg-border",
