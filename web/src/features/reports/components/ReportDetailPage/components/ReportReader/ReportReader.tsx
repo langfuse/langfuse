@@ -4,8 +4,18 @@ import {
   Download,
   FileText,
   History,
+  Lock,
+  Share2,
   Trash2,
+  Users,
 } from "@langfuse/icons";
+import {
+  buildReportDocumentUrl,
+  type ReportLinkContext,
+  type ReportVisibility,
+} from "@langfuse/shared";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -27,9 +37,9 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { getReportProperties } from "../../../../fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
 import {
-  buildReportDocumentUrl,
-  type ReportLinkContext,
-} from "@langfuse/shared";
+  ReportShareDialog,
+  type ReportShareConfig,
+} from "./components/ReportShareDialog/ReportShareDialog";
 
 const propertyBadgeColors = {
   danger: "error",
@@ -39,6 +49,18 @@ const propertyBadgeColors = {
   warning: "warning",
 } as const;
 
+const visibilityBadges = {
+  PRIVATE: { text: "Private", color: "outline", icon: Lock },
+  PROJECT: { text: "Project", color: "info", icon: Users },
+} as const satisfies Record<
+  ReportVisibility,
+  {
+    text: string;
+    color: ComponentProps<typeof Badge>["color"];
+    icon: ComponentProps<typeof Badge>["leadingIcon"];
+  }
+>;
+
 type Report = RouterOutputs["reports"]["view"];
 type Revision = RouterOutputs["reports"]["history"][number];
 
@@ -47,7 +69,10 @@ type ReaderState =
   | { type: "unavailable" }
   | {
       type: "ready";
-      report: Pick<Report, "title" | "number" | "layout" | "documents">;
+      report: Pick<
+        Report,
+        "title" | "number" | "layout" | "documents" | "visibility"
+      >;
       history: Revision[];
       refreshFailed?: boolean;
       documentLoading?: boolean;
@@ -131,6 +156,7 @@ export function ReportReader({
   cta,
   reportsPath,
   search,
+  share,
   exportActions,
   deleteAction,
   linkContext,
@@ -144,94 +170,135 @@ export function ReportReader({
   cta: ReportCtaConfig;
   reportsPath?: string;
   search?: string;
+  share: ReportShareConfig | null;
   exportActions?: ReportExportActions;
   deleteAction: ReportDeleteAction;
   linkContext?: ReportLinkContext;
   resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
   onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
+  const title = state.type === "ready" ? state.report.title : "Report";
+  const visibilityBadge =
+    state.type === "ready"
+      ? visibilityBadges[state.report.visibility]
+      : undefined;
+
   const isExportBusy =
     exportActions?.status === "downloading-markdown" ||
     exportActions?.status === "downloading-pdf" ||
     exportActions?.status === "copying";
   const downloadDisabled = getDownloadDisabled(state, isExportBusy);
   const copyDisabled = getCopyDisabled(state, isExportBusy);
-  const headerActions = state.type === "ready" && (
-    <div className="flex items-center gap-1">
-      {exportActions && (
-        <DropdownMenu
-          ariaLabel="Export report"
-          placement="bottom-end"
-          noCapture
-          items={[
-            {
-              type: "item",
-              id: "download-pdf",
-              title: DOWNLOAD_PDF_TITLES[exportActions.status],
-              icon: FileText,
-              disabled: downloadDisabled,
-              onClick: exportActions.onDownloadPdf,
-            },
-            {
-              type: "item",
-              id: "download-markdown",
-              title: DOWNLOAD_MARKDOWN_TITLES[exportActions.status],
-              icon: Download,
-              disabled: downloadDisabled,
-              onClick: exportActions.onDownloadMarkdown,
-            },
-            {
-              type: "item",
-              id: "copy-markdown",
-              title: COPY_MARKDOWN_TITLES[exportActions.status],
-              icon: exportActions.status === "copied" ? Check : Copy,
-              disabled: copyDisabled,
-              onClick: exportActions.onCopyMarkdown,
-            },
-          ]}
-        >
-          {({ getTriggerProps }) => (
-            <IconButton
-              icon={Download}
-              label="Export report"
-              {...getTriggerProps()}
+  const headerActions =
+    state.type === "ready" ? (
+      <div className="flex items-center gap-1">
+        {share ? (
+          <DialogController
+            renderDialog={({ closeDialog }) => (
+              <ReportShareDialog
+                share={share}
+                reportTitle={title}
+                closeDialog={closeDialog}
+              />
+            )}
+          >
+            {({ openDialog }) => (
+              <Button
+                variant="outline"
+                size="sm"
+                icon={share.mode === "owner" ? Share2 : Lock}
+                text={share.mode === "owner" ? "Share" : "Unshare"}
+                onClick={openDialog}
+              />
+            )}
+          </DialogController>
+        ) : null}
+        {exportActions ? (
+          <DropdownMenu
+            ariaLabel="Export report"
+            placement="bottom-end"
+            noCapture
+            items={[
+              {
+                type: "item",
+                id: "download-pdf",
+                title: DOWNLOAD_PDF_TITLES[exportActions.status],
+                icon: FileText,
+                disabled: downloadDisabled,
+                onClick: exportActions.onDownloadPdf,
+              },
+              {
+                type: "item",
+                id: "download-markdown",
+                title: DOWNLOAD_MARKDOWN_TITLES[exportActions.status],
+                icon: Download,
+                disabled: downloadDisabled,
+                onClick: exportActions.onDownloadMarkdown,
+              },
+              {
+                type: "item",
+                id: "copy-markdown",
+                title: COPY_MARKDOWN_TITLES[exportActions.status],
+                icon: exportActions.status === "copied" ? Check : Copy,
+                disabled: copyDisabled,
+                onClick: exportActions.onCopyMarkdown,
+              },
+            ]}
+          >
+            {({ getTriggerProps }) => (
+              <IconButton
+                icon={Download}
+                label="Export report"
+                {...getTriggerProps()}
+              />
+            )}
+          </DropdownMenu>
+        ) : null}
+        {state.history.length > 0 ? (
+          <Sheet>
+            <SheetTrigger asChild>
+              <IconButton icon={History} label="Revision history" />
+            </SheetTrigger>
+            <ReportRevisionHistorySheet
+              reportPath={reportPath}
+              search={search}
+              revision={revision}
+              history={state.history}
+              documentId={state.pendingDocumentId ?? state.document?.id}
             />
-          )}
-        </DropdownMenu>
-      )}
-      {state.history.length > 0 && (
-        <Sheet>
-          <SheetTrigger asChild>
-            <IconButton icon={History} label="Revision history" />
-          </SheetTrigger>
-          <ReportRevisionHistorySheet
-            reportPath={reportPath}
-            search={search}
-            revision={revision}
-            history={state.history}
-            documentId={state.pendingDocumentId ?? state.document?.id}
+          </Sheet>
+        ) : null}
+        {deleteAction.disabled ? (
+          <Tooltip label={deleteAction.disabled.reason}>
+            {({ getTriggerProps }) => (
+              <span {...getTriggerProps()}>
+                <IconButton icon={Trash2} label="Delete report" disabled />
+              </span>
+            )}
+          </Tooltip>
+        ) : (
+          <IconButton
+            icon={Trash2}
+            label="Delete report"
+            onClick={deleteAction.onDelete}
           />
-        </Sheet>
-      )}
-      {deleteAction.disabled ? (
-        <Tooltip label={deleteAction.disabled.reason}>
-          {({ getTriggerProps }) => (
-            <span {...getTriggerProps()}>
-              <IconButton icon={Trash2} label="Delete report" disabled />
-            </span>
-          )}
-        </Tooltip>
-      ) : (
-        <IconButton
-          icon={Trash2}
-          label="Delete report"
-          onClick={deleteAction.onDelete}
-        />
-      )}
-    </div>
-  );
+        )}
+      </div>
+    ) : null;
 
-  const title = state.type === "ready" ? state.report.title : "Report";
+  const titleBadges = (
+    <>
+      <FeatureReleaseStatus status="internal" />
+      {visibilityBadge ? (
+        <Badge
+          size="md"
+          color={visibilityBadge.color}
+          leadingIcon={visibilityBadge.icon}
+          text={visibilityBadge.text}
+        />
+      ) : null}
+    </>
+  );
   const documentTitle =
     state.type === "ready" ? state.document?.title : undefined;
   const showDocumentTitle =
@@ -384,7 +451,7 @@ export function ReportReader({
         <Page
           headerProps={{
             title,
-            titleBadges: <FeatureReleaseStatus status="internal" />,
+            titleBadges,
             titleLayout: readingLayout ? "reading" : "full",
             actionButtonsRight: headerActions,
             mobileActionButtons: headerActions,
@@ -408,7 +475,7 @@ export function ReportReader({
               >
                 {title}
               </h1>
-              <FeatureReleaseStatus status="internal" />
+              {titleBadges}
               <div className="ml-auto shrink-0">{headerActions}</div>
             </div>
           </header>
