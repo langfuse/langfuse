@@ -20,6 +20,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
   GATEWAY_MCP_DETAIL_TABS,
+  GATEWAY_MCP_TABS,
   type GatewayMcpDetailTab,
 } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
@@ -350,6 +351,11 @@ export function GatewayMcpServerDetailPage() {
             "TOOLS",
           )}
           canManage={canRefreshTools}
+          accessPoliciesHref={
+            access.canManageGateway
+              ? `${listHref}?tab=${GATEWAY_MCP_TABS.policies}`
+              : undefined
+          }
           requiredAuthMode={requiredAuthMode}
         />
       ) : null}

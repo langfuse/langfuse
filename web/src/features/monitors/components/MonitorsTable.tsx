@@ -8,12 +8,13 @@ import {
 } from "@langfuse/icons";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useMemo } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { useMediaQuery } from "react-responsive";
 
 import { ConnectedDeleteMonitorDialogController } from "./DeleteMonitorDialogController/ConnectedDeleteMonitorDialogController";
 import { IconOnlyButton } from "@/src/components/IconOnlyButton";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { DataTable } from "@/src/components/table/data-table";
 import { DataTableControls } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
@@ -21,15 +22,18 @@ import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { Button } from "@/src/components/ui/button";
 import { getMonitorFilterConfig } from "@/src/features/filters/config/monitors-config";
 import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
-import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  type RouterInputs,
+  type RouterOutputs,
+} from "@/src/utils/api";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 import { cn } from "@/src/utils/tailwind";
 import { type FilterState, TableViewPresetTableName } from "@langfuse/shared";
 import {
@@ -65,6 +69,71 @@ type MonitorRow = RouterOutputs["monitors"]["all"]["monitors"][number];
 /** MonitorsOrderBy is the order-by argument accepted by the `monitors.all` tRPC query. */
 type MonitorsOrderBy = RouterInputs["monitors"]["all"]["orderBy"];
 
+type MonitorsTableCellContextValue = {
+  statusErrors: Record<string, string>;
+  isStatusPending: boolean;
+  onToggleStatus: (monitor: MonitorRow) => void;
+};
+
+const MonitorsTableCellContext = createContext<MonitorsTableCellContextValue>({
+  statusErrors: {},
+  isStatusPending: false,
+  onToggleStatus: () => {},
+});
+
+function MonitorNameCell({ monitor }: { monitor: MonitorRow }) {
+  const { statusErrors } = useContext(MonitorsTableCellContext);
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 whitespace-normal">
+      <span
+        className={cn(
+          "text-sm font-bold",
+          monitor.severity === "PAUSED" && "opacity-50",
+        )}
+      >
+        {monitor.name}
+      </span>
+      <FormError message={statusErrors[monitor.id]} announce />
+    </div>
+  );
+}
+
+function MonitorActionsCell({
+  monitor,
+  projectId,
+  hasCUDAccess,
+  collapsed,
+}: {
+  monitor: MonitorRow;
+  projectId: string;
+  hasCUDAccess: boolean;
+  collapsed: boolean;
+}) {
+  const { isStatusPending, onToggleStatus } = useContext(
+    MonitorsTableCellContext,
+  );
+  return (
+    <ConnectedDeleteMonitorDialogController
+      itemId={monitor.id}
+      monitorName={monitor.name}
+      projectId={projectId}
+    >
+      {({ openDialog, disabledReason }) => (
+        <MonitorRowActions
+          monitor={monitor}
+          projectId={projectId}
+          hasCUDAccess={hasCUDAccess}
+          collapsed={collapsed}
+          isStatusPending={isStatusPending}
+          onToggleStatus={() => onToggleStatus(monitor)}
+          onDelete={openDialog}
+          deleteDisabledReason={disabledReason}
+        />
+      )}
+    </ConnectedDeleteMonitorDialogController>
+  );
+}
+
 /** MonitorsTable renders the project's monitors as a sortable, filterable, paginated table with row navigation to the edit page. */
 export function MonitorsTable() {
   const router = useRouter();
@@ -78,26 +147,32 @@ export function MonitorsTable() {
   /** isWiderThanPhone is true at viewports wider than the main nav's drawer breakpoint (768px / Tailwind `md`), the threshold at which the Tags column appears. */
   const isWiderThanPhone = useMediaQuery({ query: "(min-width: 768px)" });
 
+  const [statusErrors, setStatusErrors] = useState<Record<string, string>>({});
+
   /** statusMutation flips a monitor's status between ACTIVE and PAUSED from the row's pause/resume action. */
   const statusMutation = api.monitors.update.useMutation({
-    onSuccess: async (_data, variables) => {
-      await utils.monitors.invalidate();
-      showSuccessToast({
-        operation:
-          variables.status === "PAUSED" ? "monitor.pause" : "monitor.resume",
-        title: variables.status === "PAUSED" ? "Alert paused" : "Alert resumed",
-        description:
-          variables.status === "PAUSED"
-            ? "Evaluations are halted until you resume."
-            : "Evaluations have resumed.",
+    onMutate: (variables) => {
+      setStatusErrors((prev) => {
+        if (!(variables.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[variables.id];
+        return next;
       });
     },
-    onError: (e) =>
-      showErrorToast(
-        "Failed to update alert status",
-        e.message,
-        classifyTrpcToastError(e, "monitor.status_update"),
-      ),
+    onSuccess: async () => {
+      await utils.monitors.invalidate();
+    },
+    onError: (error, variables) => {
+      reportTrpcErrorWithoutToast(error, "monitors");
+      const fallback =
+        variables.status === "PAUSED"
+          ? "Couldn't pause the alert. Try again."
+          : "Couldn't resume the alert. Try again.";
+      setStatusErrors((prev) => ({
+        ...prev,
+        [variables.id]: formatInlineActionError(error, fallback),
+      }));
+    },
   });
 
   /** paginationState is the bound page index + size, defaulting to 50 per page and synced to the `pageIndex`/`pageSize` URL params. */
@@ -184,101 +259,94 @@ export function MonitorsTable() {
     },
   );
 
+  const { mutate: mutateStatus, isPending: isStatusPending } = statusMutation;
+  const tableCellContext = useMemo<MonitorsTableCellContextValue>(
+    () => ({
+      statusErrors,
+      isStatusPending,
+      onToggleStatus: (monitor) =>
+        mutateStatus(buildStatusToggleUpdate(monitor)),
+    }),
+    [isStatusPending, mutateStatus, statusErrors],
+  );
+
   /** columns is the DataTable column schema, conditionally including Tags on viewports wider than a phone. */
-  const columns: LangfuseColumnDef<MonitorRow>[] = [
-    {
-      accessorKey: "severity",
-      header: "Severity",
-      id: "severity",
-      enableSorting: true,
-      enableResizing: false,
-      size: 100,
-      minSize: 100,
-      maxSize: 100,
-      loadingCell: <div className="bg-skeleton h-6 w-20 shrink-0 rounded-sm" />,
-      cell: ({ row }) => (
-        <MonitorSeverityBadge severity={row.original.severity} />
-      ),
-    },
-    {
-      accessorKey: "name",
-      header: "Name",
-      id: "name",
-      enableSorting: true,
-      enableResizing: false,
-      isFlexWidth: true,
-      cell: ({ row }) => (
-        <span
-          className={cn(
-            "text-sm font-bold",
-            row.original.severity === "PAUSED" && "opacity-50",
-          )}
-        >
-          {row.original.name}
-        </span>
-      ),
-    },
-    ...(isWiderThanPhone
-      ? [
-          {
-            accessorKey: "tags",
-            header: "Tags",
-            id: "tags",
-            enableSorting: false,
-            enableResizing: false,
-            size: 250,
-            minSize: 250,
-            maxSize: 250,
-            cell: ({ row }) => (
-              <div
-                className={cn(
-                  "flex flex-wrap gap-1",
-                  row.original.severity === "PAUSED" && "opacity-50",
-                )}
-              >
-                <TagList
-                  selectedTags={row.original.tags ?? []}
-                  isLoading={false}
-                  viewOnly
-                />
-              </div>
-            ),
-          } satisfies LangfuseColumnDef<MonitorRow>,
-        ]
-      : []),
-    {
-      accessorKey: "actions",
-      header: "Actions",
-      id: "actions",
-      enableSorting: false,
-      enableResizing: false,
-      size: 120,
-      minSize: 120,
-      maxSize: 120,
-      cell: ({ row }) => (
-        <ConnectedDeleteMonitorDialogController
-          itemId={row.original.id}
-          monitorName={row.original.name}
-          projectId={projectId}
-        >
-          {({ openDialog, disabledReason }) => (
-            <MonitorRowActions
-              monitor={row.original}
-              projectId={projectId}
-              hasCUDAccess={hasCUDAccess}
-              collapsed={!isWiderThanPhone}
-              isStatusPending={statusMutation.isPending}
-              onToggleStatus={() =>
-                statusMutation.mutate(buildStatusToggleUpdate(row.original))
-              }
-              onDelete={openDialog}
-              deleteDisabledReason={disabledReason}
-            />
-          )}
-        </ConnectedDeleteMonitorDialogController>
-      ),
-    },
-  ];
+  const columns: LangfuseColumnDef<MonitorRow>[] = useMemo(
+    () => [
+      {
+        accessorKey: "severity",
+        header: "Severity",
+        id: "severity",
+        enableSorting: true,
+        enableResizing: false,
+        size: 100,
+        minSize: 100,
+        maxSize: 100,
+        loadingCell: (
+          <div className="bg-skeleton h-6 w-20 shrink-0 rounded-sm" />
+        ),
+        cell: ({ row }) => (
+          <MonitorSeverityBadge severity={row.original.severity} />
+        ),
+      },
+      {
+        accessorKey: "name",
+        header: "Name",
+        id: "name",
+        enableSorting: true,
+        enableResizing: false,
+        isFlexWidth: true,
+        cell: ({ row }) => <MonitorNameCell monitor={row.original} />,
+      },
+      ...(isWiderThanPhone
+        ? [
+            {
+              accessorKey: "tags",
+              header: "Tags",
+              id: "tags",
+              enableSorting: false,
+              enableResizing: false,
+              size: 250,
+              minSize: 250,
+              maxSize: 250,
+              cell: ({ row }) => (
+                <div
+                  className={cn(
+                    "flex flex-wrap gap-1",
+                    row.original.severity === "PAUSED" && "opacity-50",
+                  )}
+                >
+                  <TagList
+                    selectedTags={row.original.tags ?? []}
+                    isLoading={false}
+                    viewOnly
+                  />
+                </div>
+              ),
+            } satisfies LangfuseColumnDef<MonitorRow>,
+          ]
+        : []),
+      {
+        accessorKey: "actions",
+        header: "Actions",
+        id: "actions",
+        enableSorting: false,
+        enableResizing: false,
+        size: 120,
+        minSize: 120,
+        maxSize: 120,
+        cell: ({ row }) => (
+          <MonitorActionsCell
+            monitor={row.original}
+            projectId={projectId}
+            hasCUDAccess={hasCUDAccess}
+            collapsed={!isWiderThanPhone}
+          />
+        ),
+      },
+    ],
+    [hasCUDAccess, isWiderThanPhone, projectId],
+  );
 
   const [columnVisibility, setColumnVisibility] =
     useColumnVisibility<MonitorRow>("monitorsColumnVisibility", columns);
@@ -362,44 +430,46 @@ export function MonitorsTable() {
           queryFilter={queryFilter}
         />
         <div className="flex flex-1 flex-col overflow-hidden">
-          <DataTable
-            tableName="monitors"
-            columns={columns}
-            data={
-              monitors.isLoading || isViewLoading
-                ? { isLoading: true, isError: false }
-                : monitors.isError
-                  ? {
-                      isLoading: false,
-                      isError: true,
-                      error: monitors.error.message,
-                    }
-                  : {
-                      isLoading: false,
-                      isError: false,
-                      data: monitors.data?.monitors ?? [],
-                    }
-            }
-            orderBy={orderByState}
-            setOrderBy={(next) => {
-              viewControllers.handleUserStateChange(orderByState, next);
-              setOrderByState(next);
-            }}
-            columnOrder={columnOrder}
-            onColumnOrderChange={handleColumnOrderChange}
-            columnVisibility={columnVisibility}
-            onColumnVisibilityChange={handleColumnVisibilityChange}
-            pagination={{
-              totalCount: monitors.data?.totalCount ?? null,
-              onChange: setPaginationState,
-              state: paginationState,
-            }}
-            onRowClick={(row) => {
-              router.push(monitorHref(projectId, row.id));
-            }}
-            getRowClassName={() => "group/monitor-row"}
-            cellPadding="comfortable"
-          />
+          <MonitorsTableCellContext.Provider value={tableCellContext}>
+            <DataTable
+              tableName="monitors"
+              columns={columns}
+              data={
+                monitors.isLoading || isViewLoading
+                  ? { isLoading: true, isError: false }
+                  : monitors.isError
+                    ? {
+                        isLoading: false,
+                        isError: true,
+                        error: monitors.error.message,
+                      }
+                    : {
+                        isLoading: false,
+                        isError: false,
+                        data: monitors.data?.monitors ?? [],
+                      }
+              }
+              orderBy={orderByState}
+              setOrderBy={(next) => {
+                viewControllers.handleUserStateChange(orderByState, next);
+                setOrderByState(next);
+              }}
+              columnOrder={columnOrder}
+              onColumnOrderChange={handleColumnOrderChange}
+              columnVisibility={columnVisibility}
+              onColumnVisibilityChange={handleColumnVisibilityChange}
+              pagination={{
+                totalCount: monitors.data?.totalCount ?? null,
+                onChange: setPaginationState,
+                state: paginationState,
+              }}
+              onRowClick={(row) => {
+                router.push(monitorHref(projectId, row.id));
+              }}
+              getRowClassName={() => "group/monitor-row"}
+              cellPadding="comfortable"
+            />
+          </MonitorsTableCellContext.Provider>
         </div>
       </SearchableTableFilterLayout>
     </div>

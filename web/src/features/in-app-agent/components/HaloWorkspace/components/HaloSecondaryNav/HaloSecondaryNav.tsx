@@ -1,0 +1,385 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { ArrowRight, ClipboardPen, Clock, Plus, Trash2 } from "@langfuse/icons";
+
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
+import { ConversationActivityIndicator } from "../../../ConversationActivityIndicator";
+import { type InAppAgentActivityState } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
+
+type HaloSecondaryNavConversation = {
+  id: string;
+  title: string;
+  href: string;
+  isActive: boolean;
+  activityState?: InAppAgentActivityState;
+};
+
+type HaloSecondaryNavReport = {
+  id: string;
+  title: string;
+  href: string;
+  isActive: boolean;
+};
+
+type HaloSecondaryNavChatsSection = {
+  newChatHref: string;
+  isAiFeaturesOff: boolean;
+  isLoading: boolean;
+  conversations: readonly HaloSecondaryNavConversation[];
+  hasMore: boolean;
+  isLoadingMore: boolean;
+  onLoadMore: () => void;
+  onDeleteConversation: (conversation: { id: string; title: string }) => void;
+  onEnableAiFeatures: () => void;
+  /** Optional in-place handler (e.g. full-page overlay over another page). */
+  onSelectNewChat?: () => void;
+  /** Optional in-place handler (e.g. full-page overlay over another page). */
+  onSelectConversation?: (conversationId: string) => void;
+};
+
+type HaloSecondaryNavReportsSection = {
+  reports: readonly HaloSecondaryNavReport[];
+  viewAllHref: string;
+  isViewAllActive: boolean;
+  isLoading: boolean;
+};
+
+type HaloSecondaryNavAutomationsSection = {
+  href: string;
+  isActive: boolean;
+};
+
+type HaloSecondaryNavProps = {
+  chatsSection: HaloSecondaryNavChatsSection | null;
+  reportsSection: HaloSecondaryNavReportsSection | null;
+  automationsSection: HaloSecondaryNavAutomationsSection | null;
+  onNavigate?: () => void;
+};
+
+const NAV_ROW_CLASS =
+  "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring flex h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-sm outline-hidden transition-colors focus-visible:ring-2 aria-[current=page]:font-bold";
+
+const NEW_CHAT_BUTTON_CLASS = `${NAV_ROW_CLASS} w-full cursor-pointer text-left`;
+
+const SECTION_HEADING_CLASS = "text-sidebar-foreground/70 text-xs font-bold";
+
+const COLLAPSED_CHAT_COUNT = 10;
+
+export function HaloSecondaryNav({
+  chatsSection,
+  reportsSection,
+  automationsSection,
+  onNavigate,
+}: HaloSecondaryNavProps) {
+  const [isChatListExpanded, setIsChatListExpanded] = useState(false);
+  const loadedChatCount = chatsSection?.conversations.length ?? 0;
+  const activeConversationIndex =
+    chatsSection?.conversations.findIndex(
+      (conversation) => conversation.isActive,
+    ) ?? -1;
+  const effectiveChatListExpanded =
+    isChatListExpanded || activeConversationIndex >= COLLAPSED_CHAT_COUNT;
+  const hasMoreChats = chatsSection?.hasMore ?? false;
+  const hasHiddenChats = effectiveChatListExpanded
+    ? hasMoreChats && !chatsSection?.isLoadingMore
+    : loadedChatCount > COLLAPSED_CHAT_COUNT || hasMoreChats;
+  const canShowMoreChats =
+    chatsSection !== null && !chatsSection.isAiFeaturesOff && hasHiddenChats;
+
+  const showMoreChats = () => {
+    setIsChatListExpanded(true);
+
+    if (hasMoreChats) {
+      chatsSection?.onLoadMore();
+    }
+  };
+
+  const renderChatsList = () => {
+    if (!chatsSection) {
+      return null;
+    }
+
+    if (chatsSection.isAiFeaturesOff) {
+      return (
+        <p className="text-muted-foreground px-2 py-1.5 text-xs">
+          Enable AI features to start and view chats.
+        </p>
+      );
+    }
+
+    if (chatsSection.isLoading && chatsSection.conversations.length === 0) {
+      return (
+        <div
+          className="flex items-center px-2 py-2"
+          role="status"
+          aria-label="Loading chats"
+        >
+          <Spinner size="sm" />
+        </div>
+      );
+    }
+
+    if (chatsSection.conversations.length === 0) {
+      return (
+        <p className="text-muted-foreground px-2 py-1.5 text-xs">
+          No chats yet.
+        </p>
+      );
+    }
+
+    return (
+      <ul className="ph-no-capture flex flex-col gap-0.5">
+        {chatsSection.conversations
+          .slice(
+            0,
+            effectiveChatListExpanded ? undefined : COLLAPSED_CHAT_COUNT,
+          )
+          .map((conversation) => (
+            <li
+              key={conversation.id}
+              className="group relative flex min-w-0 items-center rounded-sm"
+            >
+              {chatsSection.onSelectConversation ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    chatsSection.onSelectConversation?.(conversation.id);
+                    onNavigate?.();
+                  }}
+                  aria-current={conversation.isActive ? "page" : undefined}
+                  className={`${NAV_ROW_CLASS} flex-1 cursor-pointer pr-7 text-left`}
+                >
+                  <span
+                    className="min-w-0 flex-1 truncate"
+                    title={conversation.title}
+                  >
+                    {conversation.title}
+                  </span>
+                  {conversation.activityState ? (
+                    <ConversationActivityIndicator
+                      state={conversation.activityState}
+                    />
+                  ) : null}
+                </button>
+              ) : (
+                <Link
+                  href={conversation.href}
+                  onClick={onNavigate}
+                  aria-current={conversation.isActive ? "page" : undefined}
+                  className={`${NAV_ROW_CLASS} flex-1 pr-7`}
+                >
+                  <span
+                    className="min-w-0 flex-1 truncate"
+                    title={conversation.title}
+                  >
+                    {conversation.title}
+                  </span>
+                  {conversation.activityState ? (
+                    <ConversationActivityIndicator
+                      state={conversation.activityState}
+                    />
+                  ) : null}
+                </Link>
+              )}
+              <div className="absolute right-1 opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100">
+                <IconButton
+                  icon={Trash2}
+                  size="sm"
+                  variant="ghost"
+                  label={`Delete ${conversation.title}`}
+                  onClick={() => {
+                    chatsSection.onDeleteConversation({
+                      id: conversation.id,
+                      title: conversation.title,
+                    });
+                  }}
+                />
+              </div>
+            </li>
+          ))}
+      </ul>
+    );
+  };
+
+  const renderReportsList = () => {
+    if (!reportsSection) {
+      return null;
+    }
+
+    if (reportsSection.isLoading && reportsSection.reports.length === 0) {
+      return (
+        <div
+          className="flex items-center px-2 py-1.5"
+          role="status"
+          aria-label="Loading reports"
+        >
+          <Spinner size="sm" />
+        </div>
+      );
+    }
+
+    if (reportsSection.reports.length === 0) {
+      return null;
+    }
+
+    return (
+      <ul className="ph-no-capture flex flex-col gap-0.5">
+        {reportsSection.reports.map((report) => (
+          <li key={report.id}>
+            <Link
+              href={report.href}
+              onClick={onNavigate}
+              aria-current={report.isActive ? "page" : undefined}
+              className={NAV_ROW_CLASS}
+            >
+              <ClipboardPen size="base" color="muted" aria-hidden />
+              <span className="min-w-0 flex-1 truncate" title={report.title}>
+                {report.title}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    );
+  };
+
+  const renderNewChatAction = () => {
+    if (!chatsSection) {
+      return null;
+    }
+
+    if (chatsSection.isAiFeaturesOff) {
+      return (
+        <button
+          type="button"
+          onClick={chatsSection.onEnableAiFeatures}
+          className={NEW_CHAT_BUTTON_CLASS}
+        >
+          <Plus size="base" color="muted" aria-hidden />
+          <span className="truncate" title="Enable AI features">
+            Enable AI features
+          </span>
+        </button>
+      );
+    }
+
+    if (chatsSection.onSelectNewChat) {
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            chatsSection.onSelectNewChat?.();
+            onNavigate?.();
+          }}
+          className={NEW_CHAT_BUTTON_CLASS}
+        >
+          <Plus size="base" color="muted" aria-hidden />
+          <span className="truncate" title="New chat">
+            New chat
+          </span>
+        </button>
+      );
+    }
+
+    return (
+      <Link
+        href={chatsSection.newChatHref}
+        onClick={onNavigate}
+        className={NEW_CHAT_BUTTON_CLASS}
+      >
+        <Plus size="base" color="muted" aria-hidden />
+        <span className="truncate" title="New chat">
+          New chat
+        </span>
+      </Link>
+    );
+  };
+
+  const hasBottomSections =
+    reportsSection !== null || automationsSection !== null;
+
+  return (
+    <nav
+      aria-label="Halo navigation"
+      className="bg-sidebar text-sidebar-foreground flex h-full min-h-0 w-full flex-col px-2 py-2"
+    >
+      {chatsSection !== null ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="shrink-0 pb-5">{renderNewChatAction()}</div>
+
+          <div className={`${SECTION_HEADING_CLASS} shrink-0 px-2 pt-1 pb-1.5`}>
+            Recent chats
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+            {renderChatsList()}
+
+            {canShowMoreChats ? (
+              <div className="flex h-8 items-center px-2">
+                <button
+                  type="button"
+                  onClick={showMoreChats}
+                  className="text-muted-foreground hover:text-sidebar-foreground focus-visible:ring-sidebar-ring cursor-pointer rounded-sm text-sm outline-hidden hover:underline focus-visible:ring-2"
+                >
+                  Show more
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1" aria-hidden="true" />
+      )}
+
+      {hasBottomSections ? (
+        <div className="flex shrink-0 flex-col gap-2 pt-2">
+          {reportsSection !== null ? (
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-center justify-between gap-2 px-2 pb-1">
+                <span className={SECTION_HEADING_CLASS}>Reports</span>
+                <FeatureReleaseStatus status="internal" />
+              </div>
+
+              {renderReportsList()}
+
+              <Link
+                href={reportsSection.viewAllHref}
+                onClick={onNavigate}
+                aria-current={
+                  reportsSection.isViewAllActive ? "page" : undefined
+                }
+                className={`${NAV_ROW_CLASS} text-muted-foreground`}
+              >
+                <ArrowRight size="base" color="muted" aria-hidden />
+                <span className="truncate" title="View all reports">
+                  View all reports
+                </span>
+              </Link>
+            </div>
+          ) : null}
+
+          {automationsSection !== null ? (
+            <Link
+              href={automationsSection.href}
+              onClick={onNavigate}
+              aria-current={automationsSection.isActive ? "page" : undefined}
+              className={`${NAV_ROW_CLASS} justify-between`}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Clock size="base" aria-hidden />
+                <span className="truncate" title="Automations">
+                  Automations
+                </span>
+              </span>
+              <FeatureReleaseStatus status="internal" />
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+    </nav>
+  );
+}

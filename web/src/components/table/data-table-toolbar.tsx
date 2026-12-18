@@ -585,7 +585,10 @@ export function DataTableToolbar<TData, TValue>({
                           )}
                         >
                           {({ getTriggerProps }) => (
-                            <DocPopupTrigger triggerProps={getTriggerProps()} />
+                            <DocPopupTrigger
+                              as="span"
+                              triggerProps={getTriggerProps()}
+                            />
                           )}
                         </DocPopup>
                       ),

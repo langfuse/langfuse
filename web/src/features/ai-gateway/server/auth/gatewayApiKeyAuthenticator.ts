@@ -25,7 +25,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
@@ -42,7 +42,11 @@ import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-ga
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { parseAssignedModelAccessPolicies } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
-import { GatewayPolicyService } from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
+import {
+  GatewayPolicyService,
+  parseAssignedAccessPolicies,
+} from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
+import { GatewayMcpEffectivePolicySchema } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import { parseAssignedRateLimitPolicies } from "@/src/features/ai-gateway/server/rateLimits/gatewayRateLimitService";
 import {
   GatewayModelRoutingService,
@@ -556,6 +560,11 @@ export class GatewayApiKeyAuthenticator {
         row.gatewayAssociation?.allowedModels ?? null,
       ),
       modelAccessPolicies: parseAssignedModelAccessPolicies(assignedPolicies),
+      mcpAccessPolicies: parseAssignedAccessPolicies(
+        assignedPolicies,
+        "MCP_ACCESS",
+        GatewayMcpEffectivePolicySchema,
+      ),
       // Additive layers: key budget, user budget (explicit USER > winning
       // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
       // the organization budget. Whichever is reached first blocks the request.
@@ -623,7 +632,7 @@ function assertModelSlugAllowed(params: {
   keyAllowedModels: readonly string[] | null;
   policyMatcher: ReturnType<typeof compileGatewayModelAccessPolicies>;
 }) {
-  if (!matchesGatewayModelPatterns(params.keyAllowedModels, params.slug)) {
+  if (!matchesGatewayPatterns(params.keyAllowedModels, params.slug)) {
     throw new GatewayControlPlaneError(
       "Model is not allowed for this provider connection",
       403,
