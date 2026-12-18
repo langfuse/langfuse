@@ -47,6 +47,7 @@ import {
   BlobStorageIntegrationFileType,
   ForbiddenError,
   InvalidRequestError,
+  LangfuseNotFoundError,
 } from "@langfuse/shared";
 
 // Reading and deleting stay open without the entitlement, so an organization
@@ -237,13 +238,12 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           },
         });
         if (!deleted) {
-          throw new TRPCError({
-            code: "NOT_FOUND",
-            message: "Blob storage integration not found for this project",
-          });
+          throw new LangfuseNotFoundError(
+            "Blob storage integration not found for this project",
+          );
         }
       } catch (e) {
-        if (e instanceof TRPCError) {
+        if (e instanceof TRPCError || e instanceof LangfuseNotFoundError) {
           throw e;
         }
         logger.error(`Failed to delete blob storage integration`, e);

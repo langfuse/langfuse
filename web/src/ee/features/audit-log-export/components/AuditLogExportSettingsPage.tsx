@@ -1,7 +1,7 @@
-import Link from "next/link";
+import { ArrowLeft } from "@langfuse/icons";
 import Header from "@/src/components/layouts/header";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
@@ -92,16 +92,16 @@ export function AuditLogExportSettingsPage({
     <div className="flex flex-col gap-5">
       <div>
         {showAuditLogsLink && (
-          <Link
+          <Button
+            text="Back to audit logs"
+            icon={ArrowLeft}
+            variant="ghost"
+            size="sm"
             href={`/organization/${orgId}/settings/audit-logs`}
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm hover:underline"
-          >
-            <span aria-hidden="true">←</span>
-            Back to audit logs
-          </Link>
+          />
         )}
         <Header
-          title="Scheduled Audit Log Export"
+          title="Scheduled audit log export"
           status={hasAccess ? getBlobStorageStatus(config) : undefined}
           help={{
             description:
@@ -140,6 +140,7 @@ function DeleteExportButton({ orgId }: { orgId: string }) {
   const mutDelete = useDeleteAuditLogExport(orgId);
   return (
     <Button
+      text="Delete export"
       variant="destructive"
       loading={mutDelete.isPending}
       onClick={() => {
@@ -150,9 +151,7 @@ function DeleteExportButton({ orgId }: { orgId: string }) {
         )
           mutDelete.mutate({ orgId });
       }}
-    >
-      Delete export
-    </Button>
+    />
   );
 }
 

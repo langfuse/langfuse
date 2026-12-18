@@ -318,7 +318,7 @@ const getOrganizationSettingsPages = ({
   },
   {
     // Opened from the audit logs page and from the command menu.
-    title: "Scheduled Audit Log Export",
+    title: "Scheduled audit log export",
     slug: "audit-log-export",
     section: "Organization",
     hideInNav: true,

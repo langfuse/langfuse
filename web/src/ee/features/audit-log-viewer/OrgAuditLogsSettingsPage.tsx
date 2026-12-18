@@ -24,7 +24,9 @@ export function OrgAuditLogsSettingsPage(props: { orgId: string }) {
     organizationId: props.orgId,
     scope: "orgAuditLogExport:CRUD",
   });
-  const showScheduledExport = hasEntitlement && canManageScheduledExport;
+  // Not gated on the plan: after a downgrade the export page is still where the
+  // stored export can be deleted.
+  const showScheduledExport = canManageScheduledExport;
 
   const body = (() => {
     if (!hasAccess) {
@@ -52,7 +54,7 @@ export function OrgAuditLogsSettingsPage(props: { orgId: string }) {
       {(showAccessLogging || showScheduledExport) && (
         <div>
           <Header
-            title={showAccessLogging ? "Access Logging" : "Scheduled Export"}
+            title={showAccessLogging ? "Access Logging" : "Scheduled export"}
           />
           <div className="flex items-center gap-2">
             {showAccessLogging ? (
@@ -69,7 +71,7 @@ export function OrgAuditLogsSettingsPage(props: { orgId: string }) {
                 {({ getTriggerProps }) => (
                   <span {...getTriggerProps()}>
                     <Button
-                      text="Scheduled Export"
+                      text="Scheduled export"
                       icon={Clock}
                       variant="outline"
                       href={`/organization/${props.orgId}/settings/audit-log-export`}

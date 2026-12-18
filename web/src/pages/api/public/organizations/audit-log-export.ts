@@ -98,7 +98,7 @@ export default withMiddlewares({
       data: {
         ...toPublicApiStorageData(body, existing),
         // An update without groups keeps the stored ones.
-        exportFieldGroups: body.exportFieldGroups,
+        exportFieldGroups: body.exportFieldGroups ?? undefined,
       },
     });
 

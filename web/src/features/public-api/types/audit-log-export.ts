@@ -11,7 +11,7 @@ const AuditLogExportFieldGroup = z.enum(AUDIT_LOG_EXPORT_FIELD_GROUPS);
 
 // The organization comes from the API key, so the body names no owner.
 export const UpsertAuditLogExportRequest = BlobStorageExportRequestBase.extend({
-  exportFieldGroups: z.array(AuditLogExportFieldGroup).optional(),
+  exportFieldGroups: z.array(AuditLogExportFieldGroup).nullable().optional(),
 })
   .strict()
   .superRefine(refineBlobStorageExportRequest);
