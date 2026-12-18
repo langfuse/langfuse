@@ -17,7 +17,7 @@ export type CrossPageSelection = {
 };
 
 /** Every row of a first page that has more pages is selected, so selecting across pages is on offer. */
-export function isSelectAllBannerVisible(
+function isSelectAllBannerVisible(
   selection: Pick<
     CrossPageSelection,
     | "pageIndex"

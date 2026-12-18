@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  isSelectAllBannerVisible,
   resolveSelectionBarState,
   type CrossPageSelection,
 } from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
@@ -21,82 +20,82 @@ function selection(overrides: Partial<CrossPageSelection>): CrossPageSelection {
   };
 }
 
-describe("isSelectAllBannerVisible", () => {
+describe("resolveSelectionBarState select-all offer", () => {
   it("offers select-all when the full first page is selected and more rows exist", () => {
     expect(
-      isSelectAllBannerVisible(
+      resolveSelectionBarState(
         selection({
           totalCount: 500,
           selectedCount: 50,
           pageSelectedCount: 50,
         }),
-      ),
-    ).toBe(true);
+      )?.selection.status,
+    ).toBe("page");
   });
 
-  it("stays hidden when the count is unknown and no further page is known", () => {
+  it("stays a partial selection when the count is unknown and no further page is known", () => {
     expect(
-      isSelectAllBannerVisible(
+      resolveSelectionBarState(
         selection({ selectedCount: 50, pageSelectedCount: 50 }),
-      ),
-    ).toBe(false);
+      )?.selection.status,
+    ).toBe("partial");
   });
 
-  it("stays hidden when every row already fits on the page", () => {
+  it("stays a partial selection when every row already fits on the page", () => {
     expect(
-      isSelectAllBannerVisible(
+      resolveSelectionBarState(
         selection({
           totalCount: 30,
           pageSize: 50,
           selectedCount: 30,
           pageSelectedCount: 30,
         }),
-      ),
-    ).toBe(false);
+      )?.selection.status,
+    ).toBe("partial");
   });
 
   it("offers select-all from a more-pages signal while the count is still unknown", () => {
     expect(
-      isSelectAllBannerVisible(
+      resolveSelectionBarState(
         selection({
           hasNextPage: true,
           selectedCount: 50,
           pageSelectedCount: 50,
         }),
-      ),
-    ).toBe(true);
+      )?.selection,
+    ).toMatchObject({ status: "page", total: { status: "matching" } });
   });
 
-  it("stays hidden on a partial page, the last page, and any page after the first", () => {
+  it("stays a partial selection on a partial page, the last page, and any page after the first", () => {
     expect(
-      isSelectAllBannerVisible(
+      resolveSelectionBarState(
         selection({
           hasNextPage: true,
           selectedCount: 10,
           pageSelectedCount: 10,
         }),
-      ),
-    ).toBe(false);
+      )?.selection.status,
+    ).toBe("partial");
     expect(
-      isSelectAllBannerVisible(
+      resolveSelectionBarState(
         selection({
           hasNextPage: false,
           totalCount: null,
           selectedCount: 50,
           pageSelectedCount: 50,
         }),
-      ),
-    ).toBe(false);
+      )?.selection.status,
+    ).toBe("partial");
     expect(
-      isSelectAllBannerVisible(
+      resolveSelectionBarState(
         selection({
           hasNextPage: true,
           pageIndex: 1,
           selectedCount: 50,
           pageSelectedCount: 50,
         }),
-      ),
-    ).toBe(false);
+      )?.selection.status,
+    ).toBe("partial");
   });
 });
 
