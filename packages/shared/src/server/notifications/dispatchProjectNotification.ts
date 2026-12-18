@@ -175,7 +175,7 @@ async function sendEventAdminEmails({
     case "blob-export-failed": {
       await sendBlobStorageExportFailedEmail({
         env: emailEnv,
-        projectName: event.projectName,
+        subjectName: event.projectName,
         settingsUrl: buildIntegrationSettingsUrl({
           projectId: event.projectId,
           integration: "blobstorage",
@@ -188,7 +188,7 @@ async function sendEventAdminEmails({
     case "posthog-export-failed": {
       await sendPostHogExportFailedEmail({
         env: emailEnv,
-        projectName: event.projectName,
+        subjectName: event.projectName,
         settingsUrl: buildIntegrationSettingsUrl({
           projectId: event.projectId,
           integration: "posthog",
@@ -201,7 +201,7 @@ async function sendEventAdminEmails({
     case "mixpanel-export-failed": {
       await sendMixpanelExportFailedEmail({
         env: emailEnv,
-        projectName: event.projectName,
+        subjectName: event.projectName,
         settingsUrl: buildIntegrationSettingsUrl({
           projectId: event.projectId,
           integration: "mixpanel",
