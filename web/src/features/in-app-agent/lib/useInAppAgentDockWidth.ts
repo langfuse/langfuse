@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useState,
   type HTMLAttributes,
   type KeyboardEvent,
@@ -57,6 +58,23 @@ export function useInAppAgentDockWidth({
     ? Math.max(storedWidthPx, IN_APP_AGENT_DOCK_MIN_WIDTH_PX)
     : IN_APP_AGENT_DOCK_MIN_WIDTH_PX;
   const widthPx = drag?.widthPx ?? committedWidthPx;
+  const isResizing = drag !== null;
+
+  // The page keeps its text unselected and the resize cursor while the pointer
+  // runs off the handle.
+  useEffect(() => {
+    if (!isResizing) {
+      return;
+    }
+
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "ew-resize";
+
+    return () => {
+      document.body.style.removeProperty("user-select");
+      document.body.style.removeProperty("cursor");
+    };
+  }, [isResizing]);
 
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     const frame = event.currentTarget.parentElement;
@@ -64,8 +82,8 @@ export function useInAppAgentDockWidth({
       return;
     }
 
-    // No text selection while dragging; the capture keeps the moves coming
-    // when the pointer runs ahead of the handle.
+    // The capture keeps the moves coming when the pointer runs ahead of the
+    // handle.
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     const startWidthPx = frame.offsetWidth;
@@ -142,5 +160,5 @@ export function useInAppAgentDockWidth({
     onKeyDown: handleKeyDown,
   } satisfies HTMLAttributes<HTMLElement>;
 
-  return { widthPx, isResizing: drag !== null, resizeHandleProps };
+  return { widthPx, isResizing, resizeHandleProps };
 }

@@ -29,10 +29,7 @@ function InAppAgentDockedFrame({
         // A width kept from a wider window still leaves the page its share.
         maxWidth: `calc(100% - ${IN_APP_AGENT_DOCK_MIN_PAGE_WIDTH_PX}px)`,
       }}
-      className={cn(
-        "bg-background relative flex min-h-0 min-w-100 shrink-0 flex-col border-l",
-        isResizing && "select-none",
-      )}
+      className="bg-background relative flex min-h-0 min-w-100 shrink-0 flex-col border-l"
     >
       {children}
       {/* Straddles the left edge so it can be grabbed from either side. */}
