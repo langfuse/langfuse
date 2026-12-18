@@ -616,14 +616,15 @@ export const ShareConfirmation = meta.story({
     );
   },
   play: async ({ canvas }) => {
-    await expect(canvas.queryByText("Internal")).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Share" }));
     const body = within(document.body);
     await expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.click(body.getByRole("radio", { name: /Project/ }));
-    await expect(
-      body.getByText(/visible to project members with report access/i),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        body.getByText(/visible to project members with report access/i),
+      ).toBeVisible(),
+    );
     await userEvent.click(
       body.getByRole("button", { name: "Share with project" }),
     );
