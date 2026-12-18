@@ -219,6 +219,24 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         ),
   ],
   [
+    "an enclosing select's alias whose column is also a lambda parameter of the key",
+    "GROUP BY key reads traces.metadata",
+    () =>
+      db.selectFrom("traces").select((eb) => [
+        "metadata as m",
+        eb
+          .selectFrom("traces as i")
+          .select((inner) => inner.fn.countAll().as("n"))
+          .groupBy((inner) =>
+            arrayMap(() => aliasRef("m"), [inner.ref("i.tags")], {
+              params: ["metadata"],
+            }),
+          )
+          .limit(1)
+          .as("n"),
+      ]),
+  ],
+  [
     "a metadata value of a key not declared short",
     "GROUP BY key reads e.metadata_values",
     () =>
