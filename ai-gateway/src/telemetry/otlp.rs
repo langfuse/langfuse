@@ -110,13 +110,17 @@ impl Uploader {
             HeaderValue::from_str(&format!("Bearer {}", grant.access_token.expose_secret()))
                 .map_err(|_| ExportError::Payload)?;
         authorization.set_sensitive(true);
-        let mut signature = HeaderValue::from_str(&signing::authorization(
+        let signature = signing::authorization_header(
             self.service_key.expose_secret(),
-            grant.access_token.expose_secret(),
-            now.as_secs(),
-        ))
-        .map_err(|_| ExportError::Payload)?;
-        signature.set_sensitive(true);
+            &signing::RequestSignatureInput {
+                method: &reqwest::Method::POST,
+                path: INGESTION_PATH,
+                query: None,
+                credential: grant.access_token.expose_secret(),
+                body: &payload.0,
+                timestamp: now.as_secs(),
+            },
+        );
         let mut response = self
             .client
             .post(self.endpoint.clone())

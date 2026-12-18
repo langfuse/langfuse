@@ -1026,7 +1026,7 @@ cargo test --locked
 - `transport/mod.rs`: per-format header policies, bounded byte relay and response lifetime.
 - `resolution/mod.rs`: trusted base URL configuration and bounded Web HTTP client.
 - `resolution/contracts.rs`: strict Web response validation and immutable execution context.
-- `resolution/signing.rs`: Web v1 HMAC; a literal shared fixture pins byte compatibility.
+- `resolution/signing.rs`: Web v2 HMAC; a literal shared fixture pins byte compatibility.
 - `tests/support`: local ephemeral-port HTTP servers with injected Axum routers.
   `fake_dependency_records_requests_and_returns_scripted_response` demonstrates
   configurable status/body/headers and request recording. Specialized provider

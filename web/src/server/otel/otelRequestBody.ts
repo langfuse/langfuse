@@ -74,10 +74,38 @@ function isRawBodyTooLargeError(error: unknown): error is RawBodyError {
   );
 }
 
+const cachedOtelRequestBodies = new WeakMap<IncomingMessage, Buffer>();
+
+export async function readAndCacheOtelRequestBody(
+  req: IncomingMessage,
+  maxBytes: number,
+): Promise<Buffer> {
+  const cached = cachedOtelRequestBodies.get(req);
+  if (cached) {
+    if (cached.byteLength > maxBytes) {
+      throw new OtelRequestBodyTooLargeError(maxBytes);
+    }
+    return cached;
+  }
+
+  const body = await readOtelRequestBody(req, maxBytes);
+  cachedOtelRequestBodies.set(req, body);
+  return body;
+}
+
 export async function readOtelRequestBody(
   req: IncomingMessage,
   maxBytes: number,
 ): Promise<Buffer> {
+  const cached = cachedOtelRequestBodies.get(req);
+  if (cached) {
+    cachedOtelRequestBodies.delete(req);
+    if (cached.byteLength > maxBytes) {
+      throw new OtelRequestBodyTooLargeError(maxBytes);
+    }
+    return cached;
+  }
+
   try {
     return await getRawBody(req, {
       length: req.headers["content-length"],

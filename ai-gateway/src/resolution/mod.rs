@@ -297,13 +297,11 @@ impl ControlPlaneClient {
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| ResolutionError::Unavailable)?;
-        let mut endpoint = self.config.endpoint(MODELS_PATH);
-        endpoint
-            .query_pairs_mut()
-            .append_pair("api_format", api_format.as_str());
         let mut request = self.authenticated_request(
             Method::GET,
-            endpoint,
+            MODELS_PATH,
+            &[("api_format", api_format.as_str())],
+            &[],
             gateway_key,
             timestamp.as_secs(),
             request_id,
@@ -335,7 +333,9 @@ impl ControlPlaneClient {
         let request = self
             .authenticated_request(
                 Method::POST,
-                self.config.endpoint(SPEND_LIMIT_ALERTS_PATH),
+                SPEND_LIMIT_ALERTS_PATH,
+                &[],
+                &body,
                 gateway_key,
                 timestamp.as_secs(),
                 request_id,
@@ -378,7 +378,9 @@ impl ControlPlaneClient {
         let request = self
             .authenticated_request(
                 Method::POST,
-                self.config.endpoint(SPEND_LIMIT_USAGE_PATH),
+                SPEND_LIMIT_USAGE_PATH,
+                &[],
+                &body,
                 gateway_key,
                 timestamp.as_secs(),
                 request_id,
@@ -429,7 +431,9 @@ impl ControlPlaneClient {
         let request = self
             .authenticated_request(
                 Method::POST,
-                self.config.endpoint(MCP_RESOLVE_PATH),
+                MCP_RESOLVE_PATH,
+                &[],
+                &body,
                 gateway_key,
                 timestamp.as_secs(),
                 request_id,
@@ -461,7 +465,9 @@ impl ControlPlaneClient {
         let request = self
             .authenticated_request(
                 Method::POST,
-                self.config.endpoint(RESOLVE_PATH),
+                RESOLVE_PATH,
+                &[],
+                &body,
                 gateway_key,
                 timestamp.as_secs(),
                 request_id,
@@ -479,10 +485,16 @@ impl ControlPlaneClient {
         )
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "binds every signed request component in one choke point"
+    )]
     fn authenticated_request(
         &self,
         method: Method,
-        endpoint: Url,
+        route_path: &str,
+        query_pairs: &[(&str, &str)],
+        body: &[u8],
         gateway_key: &str,
         timestamp: u64,
         request_id: &str,
@@ -490,16 +502,27 @@ impl ControlPlaneClient {
         if gateway_key.len() > 8192 || !valid_token(gateway_key) {
             return Err(ResolutionError::InvalidCredential);
         }
+        let mut endpoint = self.config.endpoint(route_path);
+        if !query_pairs.is_empty() {
+            let mut pairs = endpoint.query_pairs_mut();
+            for &(name, value) in query_pairs {
+                pairs.append_pair(name, value);
+            }
+        }
         let mut credential = HeaderValue::from_str(&format!("Bearer {gateway_key}"))
             .map_err(|_| ResolutionError::InvalidCredential)?;
         credential.set_sensitive(true);
-        let mut signature = HeaderValue::from_str(&signing::authorization(
+        let signature = signing::authorization_header(
             self.config.service_key.expose_secret(),
-            gateway_key,
-            timestamp,
-        ))
-        .map_err(|_| ResolutionError::Configuration)?;
-        signature.set_sensitive(true);
+            &signing::RequestSignatureInput {
+                method: &method,
+                path: route_path,
+                query: endpoint.query(),
+                credential: gateway_key,
+                body,
+                timestamp,
+            },
+        );
         Ok(self
             .client
             .request(method, endpoint)

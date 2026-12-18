@@ -805,12 +805,20 @@ export async function gatewayControlPlaneRequest(input: {
   model: string;
 }): Promise<unknown> {
   const timestamp = Math.floor(Date.now() / 1000);
+  const body = JSON.stringify({
+    apiFormat: input.apiFormat,
+    model: input.model,
+    requestBytes: 0,
+  });
   const canonicalMessage = [
-    "gateway-web-v1",
+    "gateway-web-v2",
     timestamp.toString(),
+    "POST",
+    RESOLVE_PATH,
     sha256Hex(input.virtualSecretKey),
+    sha256Hex(body),
   ].join("\n");
-  const gatewayAuthorization = `HMAC timestamp=${timestamp},signature=${signHmacSha256(
+  const gatewayAuthorization = `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,
     env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
   )}`;
@@ -822,11 +830,7 @@ export async function gatewayControlPlaneRequest(input: {
       "Content-Type": "application/json",
       "Langfuse-Gateway-Authorization": gatewayAuthorization,
     },
-    body: JSON.stringify({
-      apiFormat: input.apiFormat,
-      model: input.model,
-      requestBytes: 0,
-    }),
+    body,
   });
   return readJsonResponse(response, 200, RESOLVE_PATH);
 }
@@ -913,8 +917,10 @@ export async function ingestTrace(
     method: "POST",
     headers: {
       Authorization: `Bearer ${ingestionToken}`,
-      "Langfuse-Gateway-Authorization":
-        gatewayIngestionAuthorization(ingestionToken),
+      "Langfuse-Gateway-Authorization": gatewayIngestionAuthorization(
+        ingestionToken,
+        requestBody,
+      ),
       "Content-Type": "application/x-protobuf",
       "x-langfuse-ingestion-version": "4",
       "x-langfuse-sdk-name": "ai-gateway-e2e",
@@ -1139,14 +1145,17 @@ async function expectStoredInOneProject(input: {
   ]);
 }
 
-function gatewayIngestionAuthorization(token: string) {
+function gatewayIngestionAuthorization(token: string, body: Uint8Array) {
   const timestamp = Math.floor(Date.now() / 1000);
   const canonicalMessage = [
-    "gateway-web-v1",
+    "gateway-web-v2",
     timestamp.toString(),
+    "POST",
+    "/api/public/otel/v1/traces",
     sha256Hex(token),
+    sha256Hex(body),
   ].join("\n");
-  return `HMAC timestamp=${timestamp},signature=${signHmacSha256(
+  return `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,
     env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
   )}`;
@@ -1203,8 +1212,10 @@ async function expectResponseStatus(
   );
 }
 
-function sha256Hex(value: string) {
-  return createHash("sha256").update(value, "utf8").digest("hex");
+function sha256Hex(value: string | Uint8Array) {
+  return typeof value === "string"
+    ? createHash("sha256").update(value, "utf8").digest("hex")
+    : createHash("sha256").update(value).digest("hex");
 }
 
 function expectRequestedProviderModel(actual: unknown, requested: string) {

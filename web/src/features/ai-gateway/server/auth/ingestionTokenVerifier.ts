@@ -1,3 +1,4 @@
+import { type NextApiRequest } from "next";
 import { env } from "@/src/env.mjs";
 import {
   getOrganizationPlanServerSide,
@@ -5,7 +6,11 @@ import {
   type ApiAccessScopeWithOptionalApiKeyId,
   logger,
 } from "@langfuse/shared/src/server";
-import { CloudConfigSchema, UnauthorizedError } from "@langfuse/shared";
+import {
+  CloudConfigSchema,
+  PayloadTooLargeError,
+  UnauthorizedError,
+} from "@langfuse/shared";
 import { prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import { z } from "zod/v4";
 
@@ -14,12 +19,20 @@ import {
   deriveEs256KeyId,
   type JwtRegisteredClaims,
 } from "@/src/server/utils/jwt";
+import {
+  OtelRequestBodyTooLargeError,
+  readAndCacheOtelRequestBody,
+} from "@/src/server/otel/otelRequestBody";
 import { requireGatewayEnabledForOrganization } from "../availability";
 import { resolveGatewayJwtKeys } from "./gatewayJwtKeys";
-import { verifyGatewayRequestSignature } from "./gatewayRequestSignatureVerifier";
+import {
+  parseGatewayAuthorizationHeader,
+  verifyGatewayRequestSignature,
+} from "./gatewayRequestSignatureVerifier";
 
 /** Outlives the gateway's default ten-minute execution ceiling plus upload batching. */
 export const GATEWAY_INGESTION_TOKEN_TTL_SECONDS = 15 * 60;
+const GATEWAY_INGESTION_PATH = "/api/public/otel/v1/traces";
 
 const GatewayIngestionClaimsSchema = z.strictObject({
   version: z.literal(1),
@@ -109,11 +122,10 @@ function createGatewayIngestionTokenVerifier() {
 }
 
 export async function verifyGatewayIngestionAuthorization(
-  authorization: string | undefined,
-  gatewayAuthorization: string | string[] | undefined,
+  req: NextApiRequest,
   database: PrismaClient = prisma,
 ): Promise<GatewayProjectAuth | null> {
-  const [scheme, token, ...additionalParts] = (authorization ?? "")
+  const [scheme, token, ...additionalParts] = (req.headers.authorization ?? "")
     .trim()
     .split(/\s+/);
   if (scheme !== "Bearer" || !token || additionalParts.length > 0) return null;
@@ -123,6 +135,7 @@ export async function verifyGatewayIngestionAuthorization(
   // through so the regular API-key verifier still gets to see the header.
   if (!gatewayIngestionTokenVerifier) return null;
 
+  const gatewayAuthorization = req.headers["langfuse-gateway-authorization"];
   const serviceKeys = [
     ...(env.LANGFUSE_AI_GATEWAY_SERVICE_KEY
       ? [env.LANGFUSE_AI_GATEWAY_SERVICE_KEY]
@@ -131,24 +144,50 @@ export async function verifyGatewayIngestionAuthorization(
       ? [env.LANGFUSE_AI_GATEWAY_SERVICE_KEY_PREVIOUS]
       : []),
   ];
-  if (
-    Array.isArray(gatewayAuthorization) ||
-    !verifyGatewayRequestSignature(
-      {
-        credential: token,
-        gatewayAuthorization,
-      },
-      serviceKeys,
-    )
-  ) {
+  const parsedAuth = parseGatewayAuthorizationHeader(gatewayAuthorization);
+  if (!parsedAuth || serviceKeys.length === 0) {
     throw new UnauthorizedError("Invalid gateway ingestion authorization");
   }
 
+  // Verify the ES256 JWT before reading the potentially multi-MiB OTLP body so
+  // unauthenticated callers cannot force body buffering.
   let claims: GatewayIngestionClaims;
   try {
     claims = gatewayIngestionTokenVerifier.verify({ token });
   } catch {
     throw new UnauthorizedError("Invalid gateway ingestion token");
+  }
+
+  let rawBody: Buffer | undefined;
+  if (parsedAuth.version === 2) {
+    try {
+      rawBody = await readAndCacheOtelRequestBody(
+        req,
+        env.LANGFUSE_OTEL_INGESTION_MAX_BODY_BYTES,
+      );
+    } catch (error) {
+      if (error instanceof OtelRequestBodyTooLargeError) {
+        req.resume();
+        throw new PayloadTooLargeError(error.message);
+      }
+      throw new UnauthorizedError("Invalid gateway ingestion authorization");
+    }
+  }
+
+  if (
+    !verifyGatewayRequestSignature(
+      {
+        credential: token,
+        gatewayAuthorization,
+        method: req.method ?? "",
+        routePath: GATEWAY_INGESTION_PATH,
+        requestUrl: req.url,
+        rawBody,
+      },
+      serviceKeys,
+    )
+  ) {
+    throw new UnauthorizedError("Invalid gateway ingestion authorization");
   }
   requireGatewayEnabledForOrganization(claims.organization_id);
 
