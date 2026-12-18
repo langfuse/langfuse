@@ -6,7 +6,15 @@ Web owns configuration, map and snapshot controls, and result exploration. Proce
 
 Topics is a beta feature available on every deployment. The page, sidebar, in-app agent, and tRPC routes use [topicsAccess.ts](topicsAccess.ts) to check `topics:read`. Mutations additionally require `topics:CUD`.
 
-The [public API](server/publicApi.ts) and MCP tools accept project-scoped API keys with `topics:read`. The public API resource contract is defined in [Fern](../../../../fern/apis/server/definition/unstable/topics.yml).
+The [public reads](server/publicApi.ts) require `topics:read`. The [management service](server/management.ts) backs MCP and the [unstable REST API](../../../../fern/apis/server/definition/unstable/topics.yml). Mutations also require `topics:CUD`; previews and single-trace facet tests require `traces:read`. Facet tests are MCP-only, accept a draft or saved facet and may incur charges. Halo requires approval for paid tests and mutations.
+
+For configured projects, preview matching trace references before saving a custom facet. Snapshots pin saved versions and only generate new summaries with an explicit limit. Live maps start without a backfill and follow the latest facet version for future traces. A manual refresh reclusters existing summaries. A user pause does not disable explicit one-off work or change the project's automatic processing setting.
+
+MCP exposes `createLiveTopicMap` and `createTopicSnapshot` separately. REST uses a single `POST /unstable/topic-maps` with `kind: "live"` or `kind: "snapshot"`. Read `revision` from the detail endpoint and send it as `ifRevision` on edits and deletion. When editing a facet, omit `outputDefinition` to keep its labels or send `{}` to remove them.
+
+Live maps and snapshots are visible to everyone with `topics:read` in the project. Interactive Halo attributes creation to the verified user and also records the temporary key ID in the audit log.
+
+Creates and refreshes use `requestId` to replay the original receipt for the same project, caller, operation and input for 24 hours. Ordinary API keys are separate callers. Interactive Halo uses the verified user across runs, rechecking current access on every call. Pass the original `requestId` as `refreshRequestId` when reading the map to check each attempt in `refresh.runs`. A failed or skipped attempt does not replace the published `clusteringRunId`.
 
 ## Results and maps
 

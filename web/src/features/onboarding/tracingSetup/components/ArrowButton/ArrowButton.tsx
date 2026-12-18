@@ -11,7 +11,7 @@ export function ArrowButton({ text, onClick }: ArrowButtonProps) {
     <button
       type="button"
       onClick={onClick}
-      className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-foreground/20 inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 py-1 text-sm whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:outline-hidden"
+      className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-foreground/20 inline-flex h-7 items-center justify-center gap-1.5 rounded-sm px-2.5 py-1 text-sm whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:outline-hidden"
     >
       {text}
       <ArrowRight size="base" aria-hidden="true" />

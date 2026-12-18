@@ -59,6 +59,7 @@ export function ControlledInAppAgentWindow(
   const internalFeaturesEnabled = useInternalFeaturesEnabled();
   const {
     activityByConversationId,
+    composerDraft,
     conversations,
     error,
     hasMoreConversations,
@@ -83,6 +84,9 @@ export function ControlledInAppAgentWindow(
     selectedConversationId,
     selectedConversationTitle,
     submit,
+    queuedMessages,
+    queueMessage,
+    removeQueuedMessage,
     submitFeedback,
   } = useInAppAiAgent();
   const isCancellingRun = execution.isCancelling;
@@ -203,6 +207,7 @@ export function ControlledInAppAgentWindow(
 
   return (
     <InAppAgentWindow
+      composerDraft={composerDraft}
       error={error}
       isAssistantTurnInProgress={isAssistantTurnInProgress}
       isRunUnsettled={isRunUnsettled}
@@ -239,6 +244,11 @@ export function ControlledInAppAgentWindow(
       }}
       onExpandedChange={props.onExpandedChange}
       onSubmit={submit}
+      messageQueue={{
+        messages: queuedMessages,
+        onQueue: isAwaitingApproval ? null : queueMessage,
+        onRemove: removeQueuedMessage,
+      }}
       executionUi={windowExecutionUi}
       onApproveToolCall={approveToolCall}
       approvalMode={approvalMode}

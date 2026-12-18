@@ -271,8 +271,8 @@ export const MultiStepExperimentForm = ({
     },
   );
 
-  const datasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId },
+  const datasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId, recentFirst: false },
     {
       trpc: {
         context: {

@@ -193,7 +193,7 @@ function ObservationListRows({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="text-muted-foreground hover:text-muted-foreground -my-1 -mr-0.5 h-8 w-8 shrink-0 hover:bg-transparent"
+                    className="text-muted-foreground hover:text-muted-foreground -my-1 -mr-0.5 h-7 w-7 shrink-0 hover:bg-transparent"
                     aria-label={`Actions for ${name}`}
                   >
                     <MoreHorizontal size="base" color="default" />

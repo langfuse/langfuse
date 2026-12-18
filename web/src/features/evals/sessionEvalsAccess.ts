@@ -1,4 +1,5 @@
 import { type Session } from "next-auth";
+import { useSession } from "next-auth/react";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 
@@ -31,4 +32,8 @@ export function canViewSessionEvals(
     (isInternalViewEnabled(session) ||
       session?.user?.featureFlags.sessionTranscriptEvals === true)
   );
+}
+
+export function useCanViewSessionEvals(projectId: string) {
+  return canViewSessionEvals(useSession().data, projectId);
 }

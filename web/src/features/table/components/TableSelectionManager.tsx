@@ -210,7 +210,7 @@ export function TableSelectionManager<TData>({
       cellClassName: "first:pl-3",
       isFixedPosition: true,
       isPinnedLeft: true,
-      loadingCell: <div className="bg-skeleton h-4 w-4 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-4 w-4 shrink-0 rounded-xs" />,
       // eslint-disable-next-line react/no-unstable-nested-components
       header: ({ table }: { table: Table<TData> }) => (
         <SelectionHeaderCheckbox

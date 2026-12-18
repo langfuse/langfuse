@@ -28,7 +28,6 @@ import { useSession } from "next-auth/react";
 import { createProjectRoute } from "@/src/features/setup/setupRoutes";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { type Session } from "next-auth";
-import { AgentToolsBanner } from "@/src/features/developer-tools/components/AgentToolsBanner";
 import { V4MigrationProjectChip } from "@/src/features/v4-migration/V4MigrationProjectChip";
 import { api } from "@/src/utils/api";
 import { formatCompactRelativeTime } from "@/src/utils/dates";
@@ -310,18 +309,6 @@ const OrganizationProjects = ({
   );
 };
 
-/** One banner at a time: the gateway launch, else the agent-tools pitch. */
-const pageBanner = ({
-  v4UpgradeUiEnabled,
-  gatewayBanner,
-}: {
-  v4UpgradeUiEnabled: boolean;
-  gatewayBanner: ReactNode;
-}): ReactNode => {
-  if (gatewayBanner) return gatewayBanner;
-  return v4UpgradeUiEnabled ? null : <AgentToolsBanner />;
-};
-
 const SingleOrganizationPage = ({
   org,
   search,
@@ -397,7 +384,6 @@ export const OrganizationProjectOverview = () => {
   const router = useRouter();
   const queryOrgId = router.query.organizationId;
   const session = useSession();
-  const v4UpgradeUiEnabled = useV4UpgradeUiEnabled();
   const organizations = session.data?.user?.organizations;
   const [{ search, projectSort }, setQueryParams] = useQueryParams({
     search: StringParam,
@@ -469,21 +455,19 @@ export const OrganizationProjectOverview = () => {
       onSortChange={(nextSort) =>
         setQueryParams({ projectSort: nextSort ?? undefined })
       }
-      banner={pageBanner({
-        v4UpgradeUiEnabled,
-        gatewayBanner:
-          gatewayLaunchTarget && userId ? (
-            <GatewayLaunchBanner
-              target={gatewayLaunchTarget}
-              userId={userId}
-              requestSetup={
-                gatewayLaunchTarget.state === "ask-admin"
-                  ? gatewaySetupRequest
-                  : undefined
-              }
-            />
-          ) : null,
-      })}
+      banner={
+        gatewayLaunchTarget && userId ? (
+          <GatewayLaunchBanner
+            target={gatewayLaunchTarget}
+            userId={userId}
+            requestSetup={
+              gatewayLaunchTarget.state === "ask-admin"
+                ? gatewaySetupRequest
+                : undefined
+            }
+          />
+        ) : null
+      }
     />
   );
 };

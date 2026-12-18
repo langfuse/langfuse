@@ -1,28 +1,22 @@
 import { useState } from "react";
-import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Card } from "@/src/components/design-system/Card/Card";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
-import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { useAgentDiscovery, agentTimeFilter } from "../hooks/useAgentDiscovery";
 import {
-  type AgentDiscovery,
-  agentTimeFilter,
-} from "../hooks/useAgentDiscovery";
-import {
-  useAgentInventory,
-  type ListedAgent,
-} from "../hooks/useAgentInventory";
-import {
-  orderByAgentCount,
-  useAgentListCounts,
-} from "../hooks/useAgentListCounts";
+  isCappedFacetValue,
+  mergeExpandedAgentNames,
+  type AgentName,
+} from "../lib/discovery";
+import { useAgentNameConfirmation } from "../hooks/useAgentNameConfirmation";
 import { agentHref } from "../lib/agentLinks";
-import { isCappedFacetValue } from "../lib/discovery";
-import { AgentCards } from "./AgentCards";
-import { AgentsEmptyState } from "./AgentsEmptyState";
 import { AgentNameConfirmationCard } from "./AgentNameConfirmationCard";
+import { AgentGalleryCard } from "./AgentGalleryCard";
+import { AgentsEmptyState } from "./AgentsEmptyState";
+import { AgentRecentCalls } from "./AgentRecentCalls";
 
 const PAGE_SIZE = 24;
 
@@ -34,87 +28,27 @@ function nameLookupMessage(partial: boolean, limited: boolean) {
   return "Name discovery is sampled and limited; narrow the period to resolve more names.";
 }
 
-/** All agents as cards under a search box; a card opens the agent. */
 export function AgentGallery({
   projectId,
-  discovery,
+  scope,
   range,
   changePeriod,
 }: {
   projectId: string;
-  discovery: AgentDiscovery;
+  scope: string;
   range: AbsoluteTimeRange;
   changePeriod?: () => void;
 }) {
+  const discovery = useAgentDiscovery(projectId, scope, range);
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(PAGE_SIZE);
-  const inventory = useAgentInventory(
-    projectId,
-    discovery,
-    range,
-    search,
-    shown,
-  );
-  const { confirmations } = inventory;
-
-  const confirmationRow = (agent: ListedAgent) => {
-    if (isCappedFacetValue(agent.name) && !agent.confirmed) {
-      const confirmation = confirmations.get(agent.name);
-      if (
-        confirmation?.status === "error" ||
-        (confirmation?.status === "success" && confirmation.partial)
-      )
-        return (
-          <AgentNameConfirmationCard
-            key={agent.name}
-            name={agent.name}
-            status="error"
-            retry={confirmation.retry}
-          />
-        );
-      let status: "loading" | "limited" | "empty" = "loading";
-      if (confirmation?.status === "success")
-        status = confirmation.capped ? "limited" : "empty";
-      return (
-        <AgentNameConfirmationCard
-          key={agent.name}
-          name={agent.name}
-          status={status}
-        />
-      );
-    }
-    if (agentHref(projectId, agent.name, range).length > 2048)
-      return (
-        <AgentNameConfirmationCard
-          key={agent.name}
-          name={agent.name}
-          status="unsupported"
-        />
-      );
-    return null;
-  };
-  const openable = (agent: ListedAgent) => confirmationRow(agent) === null;
-
-  const page = inventory.matching.slice(0, shown);
-  const agents = page.filter(openable);
-  const unresolved = page.filter((agent) => !openable(agent));
-  const router = useRouter();
-  const measure = router.query.count === "runs" ? "runs" : "traces";
-  const hrefOf = (agent: string) =>
-    agentHref(projectId, agent, range) +
-    (measure === "runs" ? "&count=runs" : "");
-  const counts = useAgentListCounts(
-    projectId,
-    agents.map((agent) => agent.name),
-    range,
-    measure,
-  );
+  const [showCalls, setShowCalls] = useState(false);
   const empty =
     !discovery.accessDenied &&
     !discovery.isPending &&
     !discovery.failed &&
     discovery.names.length === 0;
-  const observed = api.events.countAll.useQuery(
+  const count = api.events.countAll.useQuery(
     {
       projectId,
       filter: agentTimeFilter(range),
@@ -124,57 +58,90 @@ export function AgentGallery({
     },
     { enabled: empty, retry: 1, refetchOnWindowFocus: false },
   );
-
+  const searchTerm = search.toLocaleLowerCase();
+  const matchingDiscoveredNames = discovery.names.filter((agent) =>
+    agent.name.toLocaleLowerCase().includes(searchTerm),
+  );
+  // Resolve the initial inventory as well as requested search results. Actual
+  // requests stay capped at two; Show more widens the requested inventory.
+  const confirmationCandidates = Array.from(
+    new Map(
+      discovery.names
+        .slice(0, shown)
+        .concat(matchingDiscoveredNames.slice(0, shown))
+        .map((agent) => [agent.name, agent]),
+    ).values(),
+  );
+  const confirmations = useAgentNameConfirmation(
+    projectId,
+    discovery.accessDenied ? [] : confirmationCandidates,
+    range,
+  );
+  const names = mergeExpandedAgentNames(
+    discovery.names.flatMap(
+      (agent): Array<AgentName & { confirmed?: true }> => {
+        const confirmation = confirmations.get(agent.name);
+        return confirmation?.status === "success" &&
+          confirmation.names.length > 0
+          ? confirmation.names.map((name) => ({ ...name, confirmed: true }))
+          : [agent];
+      },
+    ),
+  ).filter((agent) => agent.name.toLocaleLowerCase().includes(searchTerm));
+  const confirmationLimited = Array.from(confirmations.values()).some(
+    (result) => result.status === "success" && result.capped,
+  );
+  const partialConfirmations = Array.from(confirmations.values()).filter(
+    (result) => result.status === "success" && result.partial,
+  );
+  const confirmationIncomplete = Array.from(confirmations.values()).some(
+    (result) => result.status !== "success" || result.partial,
+  );
+  const lookupMessage = nameLookupMessage(
+    partialConfirmations.length > 0,
+    confirmationLimited || discovery.capped,
+  );
   if (discovery.accessDenied)
     return (
       <p role="alert" className="p-6 text-sm">
         You no longer have access to Agents in this project.
       </p>
     );
-  if (empty)
-    return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
-        <AgentsEmptyState
-          emptyPeriod={observed.data?.totalCount === 0}
-          changePeriod={changePeriod}
-        />
-      </div>
-    );
-
-  const sorted = orderByAgentCount(agents, counts.data);
-  const countOf = (agent: string) => {
-    const count = counts.data.get(agent);
-    return count === undefined
-      ? "—"
-      : formatNumber(count, { notation: "compact" });
-  };
-  const loadingAgents = discovery.isPending && discovery.names.length === 0;
-  const noMatch =
-    search !== "" &&
-    inventory.matching.length === 0 &&
-    discovery.names.length > 0 &&
-    !inventory.incomplete;
-  const more = inventory.matching.length - shown;
-  const galleryItems = !loadingAgents && agents.length > 0 && (
-    <AgentCards
-      items={sorted.map((agent) => ({
-        name: agent.name,
-        count: countOf(agent.name),
-        href: hrefOf(agent.name),
-      }))}
-      scope={{
-        projectId,
-        range,
-        measure,
-      }}
-    />
-  );
   return (
-    <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 pb-4">
+        <div className="w-full sm:w-72">
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setShown(PAGE_SIZE);
+            }}
+            onSubmit={() => {}}
+            placeholder="Find an agent…"
+            aria-label="Find a discovered agent"
+          />
+        </div>
+        <div className="text-muted-foreground flex min-h-8 flex-wrap items-center gap-3 text-xs">
+          <span>All environments</span>
+          <span role="status">
+            {discovery.isRefreshing
+              ? "Refreshing names…"
+              : discovery.names.length + " discovered names"}
+          </span>
+          <Button
+            text="Refresh"
+            size="sm"
+            variant="ghost"
+            onClick={discovery.refresh}
+            disabled={discovery.isRefreshing}
+          />
+        </div>
+      </div>
       {discovery.failed > 0 && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm"
         >
           <p>
             {discovery.names.length > 0
@@ -189,88 +156,130 @@ export function AgentGallery({
           />
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
-        <div>
-          <SearchInput
-            value={search}
-            onChange={(value) => {
-              setSearch(value);
-              setShown(PAGE_SIZE);
-            }}
-            onSubmit={() => {}}
-            placeholder="Find an agent…"
-            aria-label="Find a discovered agent"
-          />
-        </div>
-        {counts.isError && (
-          <div
-            role="status"
-            className="flex items-center justify-between gap-2 text-sm"
-          >
-            Some counts are unavailable.
+      {(partialConfirmations.length > 0 ||
+        confirmationLimited ||
+        discovery.capped) && (
+        <div
+          role="status"
+          className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 pt-4 text-xs"
+        >
+          <p>{lookupMessage}</p>
+          {partialConfirmations.length > 0 && (
             <Button
+              text="Retry full-name lookups"
               size="sm"
-              text="Retry counts"
               variant="outline"
-              onClick={counts.retry}
-            />
-          </div>
-        )}
-        {loadingAgents && (
-          <SkeletonGroup className="flex flex-col gap-2 pt-1">
-            {Array.from({ length: 6 }, (_, index) => (
-              <div key={index} className="bg-skeleton h-6 rounded" />
-            ))}
-          </SkeletonGroup>
-        )}
-        {(inventory.partial.length > 0 || inventory.limited) && (
-          <div
-            role="status"
-            className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs"
-          >
-            <p>
-              {nameLookupMessage(
-                inventory.partial.length > 0,
-                inventory.limited,
+              disabled={partialConfirmations.some(
+                (result) => result.status === "success" && result.isRefreshing,
               )}
-            </p>
-            {inventory.partial.length > 0 && (
-              <Button
-                text="Retry full-name lookups"
-                size="sm"
-                variant="outline"
-                disabled={inventory.partial.some(
-                  (result) =>
-                    result.status === "success" && result.isRefreshing,
-                )}
-                onClick={() => {
-                  for (const result of inventory.partial)
-                    if (result.status === "success") result.retry();
-                }}
+              onClick={() => {
+                for (const result of partialConfirmations)
+                  if (result.status === "success") result.retry();
+              }}
+            />
+          )}
+        </div>
+      )}
+      {discovery.isPending && discovery.names.length === 0 && (
+        <SkeletonGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          {Array.from({ length: 6 }, (_, index) => (
+            <Card key={index}>
+              <div className="flex h-50 flex-col gap-5 p-4">
+                <div className="bg-skeleton h-5 w-2/3 rounded" />
+                <div className="bg-skeleton h-10 w-1/3 rounded" />
+                <div className="bg-skeleton h-9 rounded" />
+              </div>
+            </Card>
+          ))}
+        </SkeletonGroup>
+      )}
+      {empty && (
+        <AgentsEmptyState
+          emptyPeriod={count.data?.totalCount === 0}
+          changePeriod={changePeriod}
+        />
+      )}
+      {names.length > 0 && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          {names.slice(0, shown).map((agent) => {
+            if (isCappedFacetValue(agent.name) && !agent.confirmed) {
+              const confirmation = confirmations.get(agent.name);
+              if (
+                confirmation?.status === "error" ||
+                (confirmation?.status === "success" && confirmation.partial)
+              )
+                return (
+                  <AgentNameConfirmationCard
+                    key={agent.name}
+                    name={agent.name}
+                    status="error"
+                    retry={confirmation.retry}
+                  />
+                );
+              if (confirmation?.status === "success")
+                return (
+                  <AgentNameConfirmationCard
+                    key={agent.name}
+                    name={agent.name}
+                    status={confirmation.capped ? "limited" : "empty"}
+                  />
+                );
+              return (
+                <AgentNameConfirmationCard
+                  key={agent.name}
+                  name={agent.name}
+                  status="loading"
+                />
+              );
+            }
+            if (agentHref(projectId, agent.name, range).length > 2048)
+              return (
+                <AgentNameConfirmationCard
+                  key={agent.name}
+                  name={agent.name}
+                  status="unsupported"
+                />
+              );
+            return (
+              <AgentGalleryCard
+                key={agent.name}
+                projectId={projectId}
+                agent={agent}
+                range={range}
               />
-            )}
-          </div>
-        )}
-        {galleryItems}
-        {unresolved.length > 0 && (
-          <div className="flex flex-col divide-y rounded-md border">
-            {unresolved.map(confirmationRow)}
-          </div>
-        )}
-        {noMatch && (
-          <p role="status" className="text-muted-foreground text-sm">
+            );
+          })}
+        </div>
+      )}
+      {search &&
+        names.length === 0 &&
+        discovery.names.length > 0 &&
+        !confirmationIncomplete && (
+          <p
+            role="status"
+            className="text-muted-foreground p-8 text-center text-sm"
+          >
             No discovered names match this search.
           </p>
         )}
-        {more > 0 && (
-          <div className="flex">
-            <Button
-              text={"Show more (" + more + ")"}
-              variant="outline"
-              onClick={() => setShown(shown + PAGE_SIZE)}
-            />
-          </div>
-        )}
+      {names.length > shown && (
+        <div className="flex justify-center py-4">
+          <Button
+            text={"Show more (" + (names.length - shown) + ")"}
+            variant="outline"
+            onClick={() => setShown(shown + PAGE_SIZE)}
+          />
+        </div>
+      )}
+      <div className="mt-6 border-t pt-4">
+        <Button
+          text={
+            showCalls ? "Hide calls in recent traces" : "Calls in recent traces"
+          }
+          variant="ghost"
+          onClick={() => setShowCalls(!showCalls)}
+        />
+        {showCalls && <AgentRecentCalls projectId={projectId} range={range} />}
       </div>
     </div>
   );

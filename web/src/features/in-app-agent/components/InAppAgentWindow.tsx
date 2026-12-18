@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   ArrowDown,
@@ -58,6 +59,10 @@ import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/compone
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
 import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
 import {
+  InAppAgentQueuedMessages,
+  type InAppAgentQueuedMessage,
+} from "./InAppAgentQueuedMessages";
+import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
 } from "@/src/features/in-app-agent/fns/buildConversationDisplayItems";
@@ -80,6 +85,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
+import type { InAppAgentComposerDraft } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 
 const AUTO_SCROLL_THRESHOLD_PX = 50;
 // A starter previews its prompt from the pointer or from keyboard focus.
@@ -202,18 +208,28 @@ function InAppAgentQuickActionPicker({
   );
 }
 
+const subscribeToPlatform = () => () => undefined;
+const getIsMac = () => navigator.userAgent.includes("Mac");
+const getServerIsMac = () => false;
+
 /** The previewed starter prompt stands in for the placeholder. */
 function getComposerPlaceholder({
   hasPromptPreview,
   hasUserMessage,
   pagePlaceholder,
+  queueShortcut,
 }: {
   hasPromptPreview: boolean;
   hasUserMessage: boolean;
   pagePlaceholder: string;
+  /** Set while a turn runs and a follow-up can be queued. */
+  queueShortcut: string | null;
 }) {
   if (hasPromptPreview) {
     return undefined;
+  }
+  if (queueShortcut) {
+    return `Press ${queueShortcut} to queue a follow-up`;
   }
   if (hasUserMessage) {
     return "Ask a follow-up…";
@@ -370,7 +386,7 @@ function ConversationScroller({
           variant="outline"
           size="sm"
           aria-label="Scroll to latest message"
-          className="bg-background absolute bottom-3 left-1/2 z-10 h-8 -translate-x-1/2 rounded-full px-3 shadow-sm"
+          className="bg-background absolute bottom-3 left-1/2 z-10 h-7 -translate-x-1/2 rounded-full px-3 shadow-sm"
           onClick={() => {
             isAutoScrollAttachedRef.current = true;
             isScrollingToLatestRef.current = true;
@@ -424,6 +440,7 @@ export type InAppAgentWindowExecutionUi = {
 };
 
 export type InAppAgentWindowProps = {
+  composerDraft?: InAppAgentComposerDraft | null;
   conversations: InAppAgentWindowConversation[];
   /** Per-conversation attention state, for the recent-conversation indicators. */
   activityByConversationId: InAppAgentActivityByConversationId;
@@ -477,6 +494,13 @@ export type InAppAgentWindowProps = {
     input: string,
     options?: InAppAgentSubmitOptions,
   ) => boolean | Promise<boolean>;
+  /** Lets the composer queue follow-ups while a turn runs. */
+  messageQueue?: {
+    messages: readonly InAppAgentQueuedMessage[];
+    /** Null while the turn waits on a tool approval, which can't be queued behind. */
+    onQueue: ((input: string) => Promise<boolean>) | null;
+    onRemove: (messageId: string) => void;
+  };
   onSubmitFeedback: (params: {
     messageId: string;
     runId: string;
@@ -544,6 +568,7 @@ function InAppAgentIssueNotice({ isExpanded }: { isExpanded: boolean }) {
 export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const {
     activityByConversationId,
+    composerDraft = null,
     conversations,
     error,
     executionUi,
@@ -569,6 +594,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     onOpenConversationHistory,
     onSelectConversation,
     onSubmit,
+    messageQueue,
     onSubmitFeedback,
     focusedQuickActions,
     quickActionContext,
@@ -597,16 +623,47 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const isComposerDisabled = isConversationInteractionDisabled;
   const isSubmitDisabled =
     isComposerDisabled || isRateLimited || isAssistantTurnInProgress;
+  // While a turn runs, ⌘/Ctrl+Enter lines a message up behind it; plain Enter
+  // stays blocked.
+  const canQueue =
+    messageQueue?.onQueue != null &&
+    selectedConversationId !== undefined &&
+    isAssistantTurnInProgress &&
+    !isComposerDisabled &&
+    !isRateLimited;
   const backgroundNotice = executionUi.notice;
   const executionStop = executionUi.stop;
   const canStopRun = executionStop !== null && isAssistantTurnInProgress;
   const isCancellingRun = executionStop?.status === "stopping";
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lastFocusedDraftIdRef = useRef<number | null>(null);
   const previousIsInputDisabledRef = useRef(isComposerDisabled);
   const previousIsAssistantTurnInProgressRef = useRef(
     isAssistantTurnInProgress,
   );
-  const [input, setInput] = useState("");
+  const [draftState, setDraftState] = useState<{
+    draftId: number | null;
+    text: string;
+  }>(() => ({
+    draftId: composerDraft?.id ?? null,
+    text: composerDraft?.text ?? "",
+  }));
+  const input =
+    composerDraft && composerDraft.id !== draftState.draftId
+      ? composerDraft.text
+      : draftState.text;
+  const setInput = (nextValue: string | ((current: string) => string)) => {
+    setDraftState((current) => {
+      const base =
+        composerDraft && composerDraft.id !== current.draftId
+          ? composerDraft.text
+          : current.text;
+      return {
+        draftId: composerDraft?.id ?? null,
+        text: typeof nextValue === "function" ? nextValue(base) : nextValue,
+      };
+    });
+  };
   // Prompt of the starter under the pointer, else of the one with keyboard
   // focus. It stands in for the placeholder, so it only previews while the
   // field is empty.
@@ -631,10 +688,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     messages.length === 0 && !input
       ? (starterPreview.pointer ?? starterPreview.focus)
       : null;
+  const isMac = useSyncExternalStore(
+    subscribeToPlatform,
+    getIsMac,
+    getServerIsMac,
+  );
   const placeholder = getComposerPlaceholder({
     hasPromptPreview: promptPreview !== null,
     hasUserMessage,
     pagePlaceholder: pageContext.placeholder,
+    queueShortcut: canQueue ? (isMac ? "⌘↵" : "Ctrl+Enter") : null,
   });
   // A turn in flight belongs to a conversation even before its first message.
   const hasConversation =
@@ -665,6 +728,29 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     error !== null ||
     isBackgroundHintShown;
 
+  const clearInput = (sentContent: string) => {
+    setInput((currentInput) =>
+      currentInput.trim() === sentContent ? "" : currentInput,
+    );
+  };
+
+  const queueInput = (content: string) => {
+    const trimmedContent = content.trim();
+
+    const onQueue = messageQueue?.onQueue;
+    if (!trimmedContent || !onQueue) {
+      return;
+    }
+
+    onQueue(trimmedContent)
+      .then((queued) => {
+        if (queued) {
+          clearInput(trimmedContent);
+        }
+      })
+      .catch(() => undefined);
+  };
+
   const submitInput = (content: string, options?: InAppAgentSubmitOptions) => {
     const trimmedContent = content.trim();
 
@@ -686,9 +772,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             backgroundHint.show();
           }
 
-          setInput((currentInput) =>
-            currentInput.trim() === trimmedContent ? "" : currentInput,
-          );
+          clearInput(trimmedContent);
         }
       })
       .catch(() => undefined);
@@ -706,28 +790,37 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
 
       // Skip on mobile: refocusing after a turn re-springs the keyboard, even
       // for the quick-action flow that never focused the input.
+      const hasNewComposerDraft =
+        composerDraft !== null &&
+        composerDraft.id !== lastFocusedDraftIdRef.current;
       const shouldRefocusInput =
         ((previousIsInputDisabledRef.current && !isComposerDisabled) ||
           (previousIsAssistantTurnInProgressRef.current &&
-            !isAssistantTurnInProgress)) &&
+            !isAssistantTurnInProgress) ||
+          hasNewComposerDraft) &&
         !isHandheld;
 
       if (input && shouldRefocusInput) {
+        if (hasNewComposerDraft) {
+          lastFocusedDraftIdRef.current = composerDraft.id;
+          const end = input.value.length;
+          input.setSelectionRange(end, end);
+        }
         input.focus();
       }
     },
-    [isAssistantTurnInProgress, isComposerDisabled, isHandheld],
+    [composerDraft, isAssistantTurnInProgress, isComposerDisabled, isHandheld],
   );
 
   useEffect(() => {
-    const input = inputRef.current;
+    const textarea = inputRef.current;
 
-    if (!input) {
+    if (!textarea) {
       return;
     }
 
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   }, [input]);
 
   return (
@@ -740,7 +833,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
       {showHeader ? (
         <header
           className={cn(
-            "bg-card flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
+            "bg-card border-section flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
             // Double-click toggles, so never let it select the title instead.
             !isHandheld && showLayoutToggle && "select-none",
           )}
@@ -1080,6 +1173,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         {error?.type === "rate_limit" && (
           <InAppAgentRateLimitError error={error} isExpanded={isExpanded} />
         )}
+        {messageQueue && messageQueue.messages.length > 0 ? (
+          <div className={cn("px-3", isExpanded && "mx-auto w-full max-w-3xl")}>
+            <InAppAgentQueuedMessages
+              messages={messageQueue.messages}
+              isPaused={!isAssistantTurnInProgress}
+              onRemove={messageQueue.onRemove}
+            />
+          </div>
+        ) : null}
         {/* -mt-px: the run line adds no height above the composer. */}
         {isAssistantTurnInProgress && pendingToolCalls.length === 0 ? (
           <div className="pointer-events-none relative mx-auto -mt-px h-px w-[calc(100%-1.5rem)] max-w-[calc(48rem-0.75rem)] shrink-0 select-none">
@@ -1145,11 +1247,19 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   setInput(event.target.value);
                 }}
                 onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+                  if (commitsImeComposition(event.nativeEvent)) {
+                    return;
+                  }
                   if (
+                    canQueue &&
                     event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !commitsImeComposition(event.nativeEvent)
+                    (event.metaKey || event.ctrlKey)
                   ) {
+                    event.preventDefault();
+                    queueInput(input);
+                    return;
+                  }
+                  if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();
                   }

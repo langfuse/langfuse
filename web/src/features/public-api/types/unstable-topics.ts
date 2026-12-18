@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { optionalJsonParam, singleFilterList } from "@langfuse/shared";
-import { TOPIC_SUMMARY_STATES } from "@langfuse/shared/topics";
+import {
+  TOPIC_SUMMARY_STATES,
+  topicFacetOutputConfigSchema,
+  topicFacetOutputDefinitionSchema,
+  topicIdSchema,
+} from "@langfuse/shared/topics";
 
 export const TOPIC_MAP_KINDS = ["live", "snapshot"] as const;
 export type TopicMapKind = (typeof TOPIC_MAP_KINDS)[number];
@@ -121,8 +126,13 @@ export const GetUnstableTopicFacetsResponse = z
   .strict();
 
 export const TopicFacetIdQuery = z.object({ facetId: z.string() });
-/** @alias */
-export const GetUnstableTopicFacetResponse = TopicFacetSchema;
+export const GetUnstableTopicFacetResponse = TopicFacetSchema.extend({
+  url: z.string(),
+  revision: z.string(),
+  automaticProcessing: z.boolean(),
+  outputDefinition: topicFacetOutputDefinitionSchema.nullable(),
+  outputConfig: topicFacetOutputConfigSchema,
+});
 
 export const GetUnstableTopicMapsQuery = pagination.extend({
   kind: z.enum(TOPIC_MAP_KINDS).optional(),
@@ -136,8 +146,37 @@ export const GetUnstableTopicMapsResponse = z
   .strict();
 
 export const TopicMapIdQuery = z.object({ mapId: z.string() });
-/** @alias */
-export const GetUnstableTopicMapResponse = TopicMapSchema;
+export const GetUnstableTopicMapQuery = TopicMapIdQuery.extend({
+  refreshRequestId: topicIdSchema.optional(),
+});
+export const GetUnstableTopicMapResponse = TopicMapSchema.extend({
+  url: z.string(),
+  revision: z.string(),
+  automaticProcessing: z.boolean(),
+  refresh: z
+    .strictObject({
+      running: z.boolean(),
+      availableAt: z.coerce.date().nullable(),
+      runs: z
+        .array(
+          z.strictObject({
+            facetId: z.string(),
+            facetVersion: z.number().int(),
+            runId: z.string(),
+            status: z.enum([
+              "pending",
+              "running",
+              "completed",
+              "failed",
+              "skipped",
+            ]),
+            reason: z.string().nullable(),
+          }),
+        )
+        .optional(),
+    })
+    .nullable(),
+});
 
 const TOPICS_ORDER_BY = [
   "traceCount.desc",

@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "4.100.0",
+  "version": "4.101.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -63,6 +63,7 @@
     "@langfuse/icons": "workspace:*",
     "@langfuse/shared": "workspace:*",
     "@lezer/highlight": "^1.2.3",
+    "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
@@ -136,7 +137,7 @@
     "exponential-backoff": "^3.1.2",
     "fastest-levenshtein": "^1.0.16",
     "fflate": "0.8.3",
-    "highlight.js": "^11.12.0",
+    "highlight.js": "^11.13.0",
     "https-proxy-agent": "^7.0.6",
     "ioredis": "catalog:",
     "jose": "6.2.3",
@@ -187,7 +188,6 @@
   "devDependencies": {
     "@jedmao/location": "^3.0.0",
     "@langfuse/core": "6.1.0",
-    "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/core": "2.4.0",
     "@playwright/test": "^1.60.0",
     "@repo/oxlint-config": "workspace:*",

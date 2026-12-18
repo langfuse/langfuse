@@ -1,19 +1,30 @@
 // @vitest-environment jsdom
 
 import type { PostHogConfig, CaptureResult } from "posthog-js";
-import { fireEvent, render, screen } from "@testing-library/react";
+import type { eventWithTime } from "posthog-js/dist/rrweb";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import {
   QueryInput,
   useQueryInputController,
 } from "@/src/components/design-system/fields/QueryInput/QueryInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { LayerContainerProvider } from "@/src/context/LayerContext/LayerContext";
+import { AgentTopPaths } from "@/src/features/agents/components/AgentTopPaths";
+import { agentHref } from "@/src/features/agents/lib/agentLinks";
 import { ComposerWithPreview } from "@/src/features/search-bar/components/ComposerWithPreview";
 import { SearchComposer } from "@/src/features/search-bar/components/SearchComposer/SearchComposer";
 import { SearchBarStoreProvider } from "@/src/features/search-bar/store/SearchBarStoreProvider";
 import { createSearchBarStore } from "@/src/features/search-bar/store/searchBarStore";
 
-const { initMock } = vi.hoisted(() => ({
+const { initMock, agentSentinel } = vi.hoisted(() => ({
   initMock: vi.fn(),
+  agentSentinel: "qx7f3c9a2e-replay-sentinel",
 }));
 
 vi.mock("posthog-js", () => ({
@@ -27,6 +38,42 @@ vi.mock("posthog-js", () => ({
 vi.mock("posthog-js/react", () => ({
   PostHogProvider: vi.fn(),
 }));
+
+const inspection = {
+  denied: false,
+  hasMore: false,
+  progress: null,
+  more: vi.fn(),
+  retry: vi.fn(),
+  loading: false,
+  failed: false,
+  data: {
+    inspectedTraceCount: 1,
+    capped: false,
+    paused: false,
+    batches: 1,
+    observationCount: 2,
+    calls: [
+      { from: agentSentinel, to: "recorded-planner", count: 1, examples: [] },
+    ],
+    skipped: { large: 0, incomplete: 0, bytes: 0, timeout: 0, request: 0 },
+    skippedTraceCount: 0,
+    traces: [
+      {
+        traceId: "trace-1",
+        pairs: [],
+        entries: [],
+        paths: [
+          {
+            agents: [agentSentinel, "recorded-planner"],
+            observationId: "obs-1",
+            startTime: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      },
+    ],
+  },
+};
 
 describe("PostHog session replay privacy", () => {
   beforeEach(() => {
@@ -180,4 +227,122 @@ describe("PostHog session replay privacy", () => {
     const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
     expect(config.disable_session_recording).toBe(true);
   });
+
+  it("keeps an agent identity out of the emitted replay", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "https://eu.i.posthog.com");
+    vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "EU");
+    const filter = `agentName;stringOptions;;any of;${agentSentinel}`;
+    window.history.pushState(
+      null,
+      "",
+      `/project/p/agents?agent=${encodeURIComponent(agentSentinel)}&filter=${encodeURIComponent(filter)}`,
+    );
+    cleanup();
+    const range = {
+      from: new Date("2026-12-01T00:00:00.000Z"),
+      to: new Date("2026-12-08T00:00:00.000Z"),
+    };
+    render(
+      <>
+        <p>Public agents navigation</p>
+        <SearchInput
+          aria-label="Find an agent"
+          placeholder="Find an agent"
+          value={agentSentinel}
+          onChange={vi.fn()}
+          onSubmit={vi.fn()}
+        />
+        <AgentTopPaths
+          inspection={inspection}
+          projectId="project-a"
+          range={range}
+          hrefOf={(agent) => agentHref("project-a", agent, range)}
+        >
+          <p>Agent gallery</p>
+        </AgentTopPaths>
+      </>,
+    );
+
+    await import("@/src/pages/_app");
+    const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
+    const { record, EventType } = await import("posthog-js/dist/rrweb");
+    const events: eventWithTime[] = [];
+    const stop = record({
+      blockClass: config.session_recording?.blockClass,
+      maskAllInputs: config.session_recording?.maskAllInputs,
+      maskTextSelector: config.session_recording?.maskTextSelector ?? undefined,
+      inlineStylesheet: false,
+      emit: (event) => {
+        events.push(event);
+      },
+    });
+    try {
+      expect(window.location.href).toContain(agentSentinel);
+      await waitFor(() => {
+        expect(
+          events.some((event) => event.type === EventType.FullSnapshot),
+        ).toBe(true);
+        expect(events.some((event) => event.type === EventType.Meta)).toBe(
+          true,
+        );
+      });
+      // The recorder sees the identity. The emitted payload is what leaves
+      // after the page URL is masked and $snapshot_data is left unchanged.
+      expect(JSON.stringify(events)).toContain(agentSentinel);
+      const emitted = emittedReplay(events, config, EventType.Meta);
+      const serialized = JSON.stringify(emitted);
+      expect(serialized).not.toContain(agentSentinel);
+      expect(serialized).toContain("Public agents navigation");
+      expect(serialized).toContain("Top paths");
+      expect(serialized).toContain("/project/[projectId]/agents/[agent]");
+    } finally {
+      stop?.();
+    }
+  });
 });
+
+/** Replay ships recorded events as `$snapshot_data`. The page URL is masked first. */
+function emittedReplay(
+  events: eventWithTime[],
+  config: Partial<PostHogConfig>,
+  metaType: number,
+): CaptureResult | null {
+  const mask = config.session_recording?.maskCapturedNetworkRequestFn;
+  const beforeSend = config.before_send;
+  if (typeof beforeSend !== "function") {
+    throw new TypeError("PostHog before_send must be a function");
+  }
+  const recorded: unknown[] = events.flatMap((event): unknown[] => {
+    if (event.type !== metaType || !isMetaEvent(event)) return [event];
+    const href = event.data.href;
+    if (!href || !mask) return [event];
+    const request = mask({
+      name: href,
+      duration: 0,
+      entryType: "navigation",
+      startTime: 0,
+    });
+    if (!request?.name) return [];
+    return [{ ...event, data: { ...event.data, href: request.name } }];
+  });
+  return beforeSend({
+    uuid: "00000000-0000-4000-8000-000000000002",
+    event: "$snapshot",
+    properties: {
+      $current_url: window.location.href,
+      $snapshot_data: recorded,
+    },
+  } as CaptureResult);
+}
+
+function isMetaEvent(
+  event: eventWithTime,
+): event is eventWithTime & { data: { href: string } } {
+  return (
+    typeof event.data === "object" &&
+    event.data !== null &&
+    "href" in event.data &&
+    typeof event.data.href === "string"
+  );
+}

@@ -1,12 +1,17 @@
 import { isDeepStrictEqual } from "node:util";
 import {
+  ForbiddenError,
   InternalServerError,
   InvalidRequestError,
   LangfuseConflictError,
   LangfuseNotFoundError,
   parseReportLink,
 } from "@langfuse/shared";
-import { type Prisma, prisma } from "@langfuse/shared/src/db";
+import {
+  type Prisma,
+  type ReportVisibility,
+  prisma,
+} from "@langfuse/shared/src/db";
 import { planReportChart } from "../../fns/planReportChart";
 import { reportTextSchema } from "../../reportTextSchema";
 import { prepareExecuteQuery } from "@langfuse/shared/query/server";
@@ -31,10 +36,15 @@ import {
 } from "../../schema";
 import { getReportAppOrigin } from "./reportEntityLinksService";
 import { readRevisionDocuments } from "./reportDocuments";
+import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
 
 type Draft = z.output<typeof ReportDraftSchema>;
 type ReportOwner = { projectId: string; ownerId: string };
 type ReportRef = ReportOwner & { reportId: string };
+type DraftReadRef = { projectId: string; reportId: string } & (
+  | { access: "owner"; ownerId: string }
+  | { access: "readable"; viewerId: string }
+);
 
 async function validateDocument(
   content: string | Prisma.JsonArray,
@@ -62,11 +72,19 @@ async function validateDocument(
     }
   }
   const chartQueries: ReturnType<typeof planReportChart>["queries"] = [];
-  function checkIds(block: z.output<typeof StoredReportBlockSchema>): void {
+  function checkIds(
+    block: z.output<typeof StoredReportBlockSchema>,
+    insideRow: boolean,
+  ): void {
     if (ids.has(block.id)) throw new Error(`Duplicate block ID: ${block.id}`);
     ids.add(block.id);
     if (ids.size > MAX_REPORT_BLOCKS) throw new Error("Too many blocks.");
-    if (block.schema === "row@1") block.props.children.forEach(checkIds);
+    if (block.schema === "cta@1" && insideRow) {
+      throw new Error("CTA banners cannot be nested inside row blocks.");
+    }
+    if (block.schema === "row@1") {
+      block.props.children.forEach((child) => checkIds(child, true));
+    }
     if (block.schema === "text@1") {
       try {
         reportTextSchema
@@ -103,7 +121,7 @@ async function validateDocument(
       }
       visit(value, 0);
       const block = StoredReportBlockSchema.parse(value);
-      checkIds(block);
+      checkIds(block, false);
       blocks.push(block);
     } catch (cause) {
       throw new InvalidRequestError(
@@ -395,17 +413,159 @@ export async function saveDraft(
   });
 }
 
-export async function validateReport(ref: ReportRef) {
-  const revision = await readLatestDraft(ref);
+async function lockProjectReport(
+  tx: Prisma.TransactionClient,
+  ref: { projectId: string; reportId: string },
+) {
+  const [report] = await tx.$queryRaw<
+    { ownerId: string | null; visibility: ReportVisibility }[]
+  >`
+    SELECT owner_id AS "ownerId", visibility
+    FROM reports
+    WHERE id = ${ref.reportId} AND project_id = ${ref.projectId}
+    FOR UPDATE
+  `;
+  return report ?? null;
+}
+
+export async function shareReport(input: {
+  projectId: string;
+  reportId: string;
+  userId: string;
+  actor: AuditLogActor;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const report = await lockProjectReport(tx, input);
+    if (
+      !report ||
+      (report.visibility === "PRIVATE" && report.ownerId !== input.userId)
+    ) {
+      throw new LangfuseNotFoundError("Report not found.");
+    }
+    if (report.ownerId !== input.userId) {
+      throw new ForbiddenError(
+        "Only the report creator can share this report.",
+      );
+    }
+    if (report.visibility === "PROJECT") {
+      return { reportId: input.reportId, visibility: "PROJECT" as const };
+    }
+    await tx.report.update({
+      where: { id: input.reportId, projectId: input.projectId },
+      data: { visibility: "PROJECT" },
+    });
+    await auditLog(
+      {
+        ...input.actor,
+        projectId: input.projectId,
+        resourceType: "report",
+        resourceId: input.reportId,
+        action: "share",
+        before: { visibility: report.visibility },
+        after: { visibility: "PROJECT" },
+      },
+      tx,
+    );
+    return { reportId: input.reportId, visibility: "PROJECT" as const };
+  });
+}
+
+export async function unshareReport(input: {
+  projectId: string;
+  reportId: string;
+  userId: string;
+  canUnshareAny: boolean;
+  actor: AuditLogActor;
+}): Promise<
+  | { reportId: string; outcome: "unshared"; visibility: "PRIVATE" }
+  | { reportId: string; outcome: "deleted" }
+> {
+  return prisma.$transaction(async (tx) => {
+    const report = await lockProjectReport(tx, input);
+    if (
+      !report ||
+      (report.visibility === "PRIVATE" && report.ownerId !== input.userId)
+    ) {
+      throw new LangfuseNotFoundError("Report not found.");
+    }
+    if (report.ownerId !== input.userId && !input.canUnshareAny) {
+      throw new ForbiddenError(
+        "You do not have permission to unshare this report.",
+      );
+    }
+    if (report.ownerId === null) {
+      await tx.report.delete({
+        where: { id: input.reportId, projectId: input.projectId },
+      });
+      await auditLog(
+        {
+          ...input.actor,
+          projectId: input.projectId,
+          resourceType: "report",
+          resourceId: input.reportId,
+          action: "delete",
+          before: { visibility: report.visibility, ownerId: null },
+          after: null,
+        },
+        tx,
+      );
+      return { reportId: input.reportId, outcome: "deleted" };
+    }
+    if (report.visibility === "PRIVATE") {
+      return {
+        reportId: input.reportId,
+        outcome: "unshared",
+        visibility: "PRIVATE",
+      };
+    }
+    await tx.report.update({
+      where: { id: input.reportId, projectId: input.projectId },
+      data: { visibility: "PRIVATE" },
+    });
+    await auditLog(
+      {
+        ...input.actor,
+        projectId: input.projectId,
+        resourceType: "report",
+        resourceId: input.reportId,
+        action: "unshare",
+        before: { visibility: report.visibility },
+        after: { visibility: "PRIVATE" },
+      },
+      tx,
+    );
+    return {
+      reportId: input.reportId,
+      outcome: "unshared",
+      visibility: "PRIVATE",
+    };
+  });
+}
+
+export async function validateReport(ref: {
+  projectId: string;
+  reportId: string;
+  viewerId: string;
+}) {
+  const revision = await readLatestDraft({
+    projectId: ref.projectId,
+    reportId: ref.reportId,
+    access: "readable",
+    viewerId: ref.viewerId,
+  });
   await validateRevision(revision, ref.projectId);
   return { revision: revision.version };
 }
 
-export async function readLatestDraft(ref: ReportRef) {
+export async function readLatestDraft(ref: DraftReadRef) {
+  const reportWhere =
+    ref.access === "owner"
+      ? { projectId: ref.projectId, ownerId: ref.ownerId }
+      : buildReadableReportWhere(ref.projectId, ref.viewerId);
   const revision = await prisma.reportVersion.findFirst({
     where: {
       reportId: ref.reportId,
-      report: { projectId: ref.projectId, ownerId: ref.ownerId },
+      report: reportWhere,
     },
     orderBy: { version: "desc" },
   });
@@ -417,4 +577,31 @@ export async function readLatestDraft(ref: ReportRef) {
     true,
   );
   return { ...revision, documents };
+}
+
+export async function deleteReport(
+  input: ReportRef & { actor: AuditLogActor },
+) {
+  return prisma.$transaction(async (tx) => {
+    const report = await lockReport(tx, input);
+    await tx.report.delete({
+      where: {
+        id: input.reportId,
+        projectId: input.projectId,
+        ownerId: input.ownerId,
+      },
+    });
+    await auditLog(
+      {
+        ...input.actor,
+        projectId: input.projectId,
+        resourceType: "report",
+        resourceId: input.reportId,
+        action: "delete",
+        before: { title: report.title },
+      },
+      tx,
+    );
+    return { reportId: input.reportId };
+  });
 }

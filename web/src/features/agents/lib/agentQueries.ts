@@ -14,11 +14,10 @@ export type AgentRecipe =
   | "latency"
   | "latencySeries"
   | "tools";
-/** Recipes that count recorded agent starts, not every named observation. */
+/** Recipes that require navigable traces. */
 export const AGENT_RUN_RECIPES: ReadonlySet<AgentRecipe> = new Set([
   "runs",
   "runsByLevel",
-  "traces",
   "latency",
   "latencySeries",
 ]);
@@ -115,7 +114,7 @@ export function agentDashboardFilters(
   return value === null ? filters : agentDrilldownFilters(filters, pick, value);
 }
 
-function agentActivityInterval(range: AbsoluteTimeRange) {
+export function agentActivityInterval(range: AbsoluteTimeRange) {
   const duration = range.to.getTime() - range.from.getTime();
   if (duration <= 3 * 60 * 60 * 1000)
     return { granularity: "minute" as const, milliseconds: 60_000 };
@@ -153,7 +152,9 @@ export function agentQuery(
     })().map((metric) => ({ ...metric })),
     filters: toChartFilters([
       ...filters,
-      ...(AGENT_RUN_RECIPES.has(kind) ? AGENT_TRACE_ID_FILTER : []),
+      ...(kind === "traces" || AGENT_RUN_RECIPES.has(kind)
+        ? AGENT_TRACE_ID_FILTER
+        : []),
       ...(AGENT_COST_RECIPES.has(kind) ? AGENT_MODEL_FILTER : []),
       ...(kind === "tools" ? AGENT_TOOL_FILTER : []),
     ]),
@@ -167,7 +168,7 @@ export function agentQuery(
 }
 
 /** The start of every interval `activityValues` counts, in the same order. */
-export function activityTimes(range: AbsoluteTimeRange): number[] {
+function activityTimes(range: AbsoluteTimeRange): number[] {
   const interval = agentActivityInterval(range).milliseconds;
   const times: number[] = [];
   for (

@@ -1,7 +1,14 @@
 /**
- * Date and time functions and intervals.
+ * Date and time functions, intervals, and time-range predicates.
  */
-import { ValueNode, type Expression } from "kysely";
+import {
+  ValueNode,
+  type Expression,
+  type ExpressionBuilder,
+  type SelectQueryBuilder,
+  type StringReference,
+} from "kysely";
+import { type TimeWindow } from "../../../query-ast/timeWindow";
 import { QueryCompileError } from "../errors";
 import {
   type OperationNodeSource,
@@ -141,4 +148,65 @@ export function toStartOfInterval(
   step: Expression<IntervalValue>,
 ): ChExpression<Date> {
   return functionCall("toStartOfInterval", [dateArg(value), step]);
+}
+
+/**
+ * A date expression of the calling query, normally a column, built from its
+ * expression builder: `(eb) => eb.ref("e.start_time")` or
+ * `column("e.start_time")`. A column of another type (`e.name`) or another
+ * relation does not type-check. Any other `Date` expression does, including
+ * an aggregate, which ClickHouse rejects in `WHERE`.
+ */
+type DateColumn<DB, TB extends keyof DB> = (
+  eb: ExpressionBuilder<DB, TB>,
+) => Expression<Date | null>;
+
+/**
+ * How a range treats `to`: `"exclusive"` (`< to`, the default) or
+ * `"inclusive"` (`<= to`). Prefer the default: with `"inclusive"`, a row at
+ * exactly `to` falls in this window and in the next one starting at `to`, so
+ * adjacent windows count it twice. Use it only to keep the result of an
+ * existing read that already ends with `<= to`.
+ */
+type RangeEndOption = { end?: "exclusive" | "inclusive" };
+
+/**
+ * `ref` as a column callback for `$call` helpers: `column("e.start_time")` is
+ * `(eb) => eb.ref("e.start_time")`, checked against the calling query.
+ */
+export function column<
+  DB,
+  TB extends keyof DB,
+  R extends StringReference<DB, TB>,
+>(ref: R) {
+  return (eb: ExpressionBuilder<DB, TB>) => eb.ref(ref);
+}
+
+/**
+ * Keeps rows whose `column` lies in `window`, as a `$call` step:
+ * `qb.$call(within(column("e.start_time"), window))` →
+ *
+ *     and e.start_time >= {from} and e.start_time < {to}
+ *
+ * Half-open, so adjacent windows never share a row; `{ end: "inclusive" }`
+ * emits `<= {to}` and is discouraged ({@link RangeEndOption}). The binds take the column's type when `column` is one.
+ * A `DateTime` column (whole seconds, as `billable_events.ingested_at`) needs
+ * a window on whole seconds: the compiler throws `QueryCompileError` for any
+ * other. A read with only a lower bound writes `.where(col, ">=", from)`
+ * by hand.
+ */
+export function within<DB, TB extends keyof DB>(
+  column: DateColumn<DB, TB>,
+  window: TimeWindow,
+  { end = "exclusive" }: RangeEndOption = {},
+) {
+  return <O>(
+    qb: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> =>
+    // Two `where` calls, so each bound is its own conjunct.
+    qb
+      .where((eb) => eb(column(eb), ">=", window.from))
+      .where((eb) =>
+        eb(column(eb), end === "inclusive" ? "<=" : "<", window.to),
+      );
 }

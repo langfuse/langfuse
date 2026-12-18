@@ -3,13 +3,22 @@ import {
   SESSION_IDLE_MS_MIN,
   TRACE_IDLE_MS_MAX,
   TRACE_IDLE_MS_MIN,
+  getSessionIdsFromEvents,
   getTracingReadinessSettings,
   saveTracingReadinessSettings as persistTracingReadinessSettings,
   type TracingReadinessSettings,
 } from "@langfuse/shared/src/server";
-import { EvalTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  validateEvaluatorFiltersForTarget,
+} from "@langfuse/shared";
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import {
+  auditedQuery,
+  ref,
+} from "@/src/features/audit-logs/server/auditedQuery";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
@@ -29,6 +38,7 @@ import {
   CreateTraceTranscriptRuleSchema,
   EvaluatorRulesSchema,
   ExperimentDatasetRulesSchema,
+  ListMatchingSessionsSchema,
   ListRulesSchema,
   RuleAssignmentIdSchema,
   RuleAssignmentSchema,
@@ -185,6 +195,51 @@ export const ruleRouter = createTRPCRouter({
         input.datasetId,
       );
     }),
+
+  /**
+   * Sessions with an observation in the window that meets every condition of
+   * a session rule's filter on its own, as when the rule runs, for testing an
+   * evaluator on one. Ordered by each session's latest matching observation.
+   */
+  listMatchingSessions: auditedQuery(
+    protectedProjectProcedure.input(ListMatchingSessionsSchema),
+    { resourceType: "session", action: "list" },
+    async ({ input, ctx, audit }) => {
+      // The filter probes observation fields and the result lists sessions.
+      for (const scope of [
+        "evaluationRule:read",
+        "traces:read",
+        "sessions:read",
+      ] as const) {
+        throwIfNoProjectAccess({
+          session: ctx.session,
+          projectId: ctx.session.projectId,
+          scope,
+        });
+      }
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      const { isValid, issues } = validateEvaluatorFiltersForTarget({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        filter: input.filter,
+      });
+      if (!isValid) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: issues.map(({ message }) => message).join(" "),
+        });
+      }
+      const sessions = await getSessionIdsFromEvents({
+        projectId: ctx.session.projectId,
+        filter: input.filter,
+        from: input.fromTimestamp,
+        to: input.toTimestamp,
+        limit: input.limit,
+      });
+      audit.refs(sessions.map(({ sessionId }) => ref("session", sessionId)));
+      audit.count(sessions.length);
+      return sessions;
+    },
+  ),
 
   suggestName: protectedProjectProcedure
     .input(SuggestRuleNameSchema)
