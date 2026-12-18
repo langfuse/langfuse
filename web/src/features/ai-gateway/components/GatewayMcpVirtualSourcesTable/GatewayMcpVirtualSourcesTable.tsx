@@ -9,6 +9,7 @@ import { SearchInput } from "@/src/components/design-system/fields/SearchInput/S
 import { Table } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
+import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import {
   getVirtualServerSourceAuthState,
@@ -90,6 +91,24 @@ function getAddDisabledReason(
   return null;
 }
 
+const EMPTY_STATE_SERVER_BADGES = [
+  {
+    name: "github",
+    className:
+      "-rotate-6 bg-light-blue text-dark-blue border-border-hairline shadow-xs",
+  },
+  {
+    name: "linear",
+    className:
+      "z-10 bg-light-violet text-dark-violet border-border-hairline shadow-xs",
+  },
+  {
+    name: "notion",
+    className:
+      "rotate-6 bg-light-yellow text-dark-yellow border-border-hairline shadow-xs",
+  },
+] as const;
+
 const COLUMNS = [
   createTextTableColumn<GatewayMcpVirtualSourceTableRow>({
     id: "server",
@@ -149,56 +168,82 @@ export function GatewayMcpVirtualSourcesTable({
   );
   const canAddMore = canEdit && !isUpdating && addDisabledReason === null;
 
-  const serverPicker = (
-    <DropdownMenu
-      ariaLabel="Add server"
-      noCapture
-      placement="bottom-end"
-      width="wide"
-      maxHeight="18rem"
-      disabled={!canAddMore}
-      items={
-        isLoadingServers
-          ? [{ id: "loading", type: "loading" as const }]
-          : availableServers.map((server) => ({
-              type: "item" as const,
-              id: server.id,
-              title: server.name,
-              icon: getGatewayMcpServerIcon(server.name),
-              description: getAuthLabel(
-                getVirtualServerSourceAuthState(server),
-              ),
-              onClick: () => onSelectServerToAdd(server),
-            }))
-      }
-      search={
-        totalSelectableCount > GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD
-          ? { placeholder: "Search servers" }
-          : undefined
-      }
-      emptyText="No matching MCP servers."
-    >
-      {({ getTriggerProps }) => (
-        <Button
-          text="Add server"
-          icon={Plus}
-          variant={addButtonVariant}
-          size={showSearch ? "default" : "sm"}
-          disabled={!canAddMore}
-          {...getTriggerProps()}
-        />
-      )}
-    </DropdownMenu>
-  );
+  const isEmpty = sources.length === 0;
+  const showToolbarAddControl = canEdit && !isEmpty;
 
-  const emptyMessage = (() => {
-    if (showSearch && normalizedQuery) {
-      return "No servers or tools match your search.";
+  const renderServerPicker = (
+    variant: "primary" | "secondary",
+    size: "default" | "sm",
+    placement: "bottom" | "bottom-end",
+  ) => {
+    const picker = (
+      <DropdownMenu
+        ariaLabel="Add server"
+        noCapture
+        placement={placement}
+        width="wide"
+        maxHeight="18rem"
+        disabled={!canAddMore}
+        items={
+          isLoadingServers
+            ? [{ id: "loading", type: "loading" as const }]
+            : availableServers.map((server) => ({
+                type: "item" as const,
+                id: server.id,
+                title: server.name,
+                icon: getGatewayMcpServerIcon(server.name),
+                description: getAuthLabel(
+                  getVirtualServerSourceAuthState(server),
+                ),
+                onClick: () => onSelectServerToAdd(server),
+              }))
+        }
+        search={
+          totalSelectableCount > GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD
+            ? { placeholder: "Search servers" }
+            : undefined
+        }
+        emptyText="No matching MCP servers."
+      >
+        {({ getTriggerProps }) => (
+          <Button
+            text="Add server"
+            icon={Plus}
+            variant={variant}
+            size={size}
+            disabled={!canAddMore}
+            {...getTriggerProps()}
+          />
+        )}
+      </DropdownMenu>
+    );
+
+    if (serversError) {
+      return (
+        <InlineErrorState
+          message="Couldn't load MCP servers"
+          onRetry={serversError.onRetry}
+          isRetrying={serversError.isRetrying}
+        />
+      );
     }
-    return canEdit
-      ? "No servers yet. Use Add server to pick one and choose its tools."
-      : "No servers configured yet.";
-  })();
+    if (addDisabledReason) {
+      return (
+        <DisabledActionTooltip label={addDisabledReason}>
+          {picker}
+        </DisabledActionTooltip>
+      );
+    }
+    return picker;
+  };
+
+  const emptySearchMessage = "No servers or tools match your search.";
+
+  const showToolbar =
+    showSearch ||
+    Boolean(description) ||
+    Boolean(limitAccessHref) ||
+    showToolbarAddControl;
 
   return (
     <div
@@ -208,7 +253,7 @@ export function GatewayMcpVirtualSourcesTable({
           : "flex flex-col gap-2"
       }
     >
-      {showSearch || description || canEdit || limitAccessHref ? (
+      {showToolbar ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           {showSearch ? (
             <div className="w-full max-w-sm">
@@ -226,32 +271,26 @@ export function GatewayMcpVirtualSourcesTable({
             <p className="text-muted-foreground text-sm">{description}</p>
           ) : null}
 
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {limitAccessHref ? (
-              <Button
-                variant="outline"
-                size={showSearch ? "default" : "sm"}
-                icon={ArrowUpRight}
-                text="Limit access"
-                href={limitAccessHref}
-              />
-            ) : null}
-            {canEdit && serversError ? (
-              <InlineErrorState
-                message="Couldn't load MCP servers"
-                onRetry={serversError.onRetry}
-                isRetrying={serversError.isRetrying}
-              />
-            ) : null}
-            {canEdit && !serversError && addDisabledReason ? (
-              <DisabledActionTooltip label={addDisabledReason}>
-                {serverPicker}
-              </DisabledActionTooltip>
-            ) : null}
-            {canEdit && !serversError && !addDisabledReason
-              ? serverPicker
-              : null}
-          </div>
+          {limitAccessHref || showToolbarAddControl ? (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {limitAccessHref ? (
+                <Button
+                  variant="outline"
+                  size={showSearch ? "default" : "sm"}
+                  icon={ArrowUpRight}
+                  text="Limit access"
+                  href={limitAccessHref}
+                />
+              ) : null}
+              {showToolbarAddControl
+                ? renderServerPicker(
+                    addButtonVariant,
+                    showSearch ? "default" : "sm",
+                    "bottom-end",
+                  )
+                : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -263,43 +302,86 @@ export function GatewayMcpVirtualSourcesTable({
         }
       >
         <TableCardContainer height={showSearch ? "fill" : undefined}>
-          <Table
-            tableName={tableName}
-            columns={COLUMNS}
-            data={{ status: "success", data: [...visibleSources] }}
-            onRowClick={
-              canEdit && !isUpdating
-                ? (row) => onEditTools(row.serverId)
-                : undefined
-            }
-            primaryAction={
-              canEdit
-                ? (row) => ({
-                    text: "Edit tools",
-                    disabled: isUpdating,
-                    onClick: () => onEditTools(row.serverId),
-                  })
-                : undefined
-            }
-            actions={
-              canEdit
-                ? (row) => [
-                    {
-                      id: "remove",
-                      type: "item",
-                      title: "Remove",
-                      icon: Trash2,
-                      variant: "destructive",
-                      disabled: isUpdating
-                        ? { reason: "Saving changes…" }
-                        : undefined,
-                      onClick: () => onRemoveServer(row.serverId),
-                    },
-                  ]
-                : undefined
-            }
-            noResultsMessage={emptyMessage}
-          />
+          {isEmpty ? (
+            <div className="flex flex-1 flex-col">
+              <div className="text-muted-foreground bg-surface-sunken/40 grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_minmax(0,7.5rem)] items-center border-b px-4 py-2 text-xs">
+                <span>Server</span>
+                <span>Tools</span>
+                <span>Selected</span>
+              </div>
+              <div className="flex flex-1 items-center justify-center py-6">
+                <EmptyState size="md">
+                  <div
+                    aria-hidden="true"
+                    className="mb-2 flex items-center justify-center -space-x-1.5"
+                  >
+                    {EMPTY_STATE_SERVER_BADGES.map(({ name, className }) => {
+                      const Icon = getGatewayMcpServerIcon(name);
+                      return (
+                        <span
+                          key={name}
+                          className={`inline-flex size-8 items-center justify-center rounded-lg border ${className}`}
+                        >
+                          <Icon size="base" />
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <EmptyState.Title level="h3">
+                    {canEdit ? "Add your first server" : "No servers yet"}
+                  </EmptyState.Title>
+                  <EmptyState.Description>
+                    {canEdit
+                      ? "Pick a server, then choose which of its tools this virtual server exposes."
+                      : "This virtual server doesn't include any MCP servers yet."}
+                  </EmptyState.Description>
+                  {canEdit ? (
+                    <EmptyState.Actions>
+                      {renderServerPicker("primary", "default", "bottom")}
+                    </EmptyState.Actions>
+                  ) : null}
+                </EmptyState>
+              </div>
+            </div>
+          ) : (
+            <Table
+              tableName={tableName}
+              columns={COLUMNS}
+              data={{ status: "success", data: [...visibleSources] }}
+              onRowClick={
+                canEdit && !isUpdating
+                  ? (row) => onEditTools(row.serverId)
+                  : undefined
+              }
+              primaryAction={
+                canEdit
+                  ? (row) => ({
+                      text: "Edit tools",
+                      disabled: isUpdating,
+                      onClick: () => onEditTools(row.serverId),
+                    })
+                  : undefined
+              }
+              actions={
+                canEdit
+                  ? (row) => [
+                      {
+                        id: "remove",
+                        type: "item",
+                        title: "Remove",
+                        icon: Trash2,
+                        variant: "destructive",
+                        disabled: isUpdating
+                          ? { reason: "Saving changes…" }
+                          : undefined,
+                        onClick: () => onRemoveServer(row.serverId),
+                      },
+                    ]
+                  : undefined
+              }
+              noResultsMessage={emptySearchMessage}
+            />
+          )}
         </TableCardContainer>
       </div>
     </div>
