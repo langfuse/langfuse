@@ -369,6 +369,7 @@
     "nodemailer": "^10.4.1",
     "oci-common": "^2.140.0",
     "oci-objectstorage": "^2.140.0",
+    "re2js": "2.11.0",
     "safe-regex2": "^5.0.0",
     "slackify-markdown": "^5.0.0",
     "undici": "^7.30.5",

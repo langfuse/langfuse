@@ -29,32 +29,32 @@ describe("model pricing usage_detail_pattern validation", () => {
     }
   });
 
-  it("rejects patterns with excessive bounded repetitions", () => {
-    const excessiveRepetitionPatterns = [
-      "a{101}",
+  it("rejects patterns with excessive repetitions or unsupported features", () => {
+    const rejectedByRe2 = [
+      "a{1001}",
       "a{10000}",
-      "a{1,101}",
-      "a{101,}",
       ".{50000}",
       "[a-z0-9_]{10000}",
-      "(?:input|output){500}",
+      "(a|b{100}){100}",
+      "(?=input)input",
+      "(a)\\1",
     ];
 
-    for (const pattern of excessiveRepetitionPatterns) {
+    for (const pattern of rejectedByRe2) {
       expect(() => validateRegexPattern(pattern)).toThrow(
-        "repetition count exceeds maximum",
+        "too complex or uses unsupported regex features",
       );
     }
   });
 
-  it("rejects patterns exceeding the compiled size budget", () => {
+  it("rejects patterns exceeding the compiled RE2 program size limit", () => {
     const oversizedPatterns = [
-      "\\w{10}",
-      "\\p{L}{10}",
-      "\\pL{10}",
-      "[[:alpha:]]{10}",
-      "\\w".repeat(10),
-      "(a|b{100}){100}",
+      "a{500}",
+      ".{500}",
+      "\\w{500}",
+      "\\p{L}{500}",
+      "[[:alpha:]]{500}",
+      "(?:input|output){100}",
       ".{100}".repeat(6),
     ];
 
@@ -72,7 +72,7 @@ describe("model pricing usage_detail_pattern validation", () => {
       priority: 1,
       conditions: [
         {
-          usageDetailPattern: "\\w{100}",
+          usageDetailPattern: "\\w{1000}",
           operator: "gt",
           value: 0,
           caseSensitive: false,
