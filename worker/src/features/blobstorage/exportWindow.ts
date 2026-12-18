@@ -96,17 +96,30 @@ export const getMinTimestampForExport = async (
 /**
  * The event-time lower bound of every audit log export run, if any. Bounds
  * `FROM_TODAY` too, since a backfill inserts old events after the setup time.
+ * A `FROM_TODAY` row without a start date counts from its creation.
  */
 export const getAuditLogExportMinEventTimestamp = ({
   exportMode,
   exportStartDate,
+  createdAt,
 }: {
   exportMode: BlobStorageExportMode;
   exportStartDate: Date | null;
-}): Date | undefined =>
-  exportMode === BlobStorageExportMode.FULL_HISTORY
-    ? undefined
-    : (exportStartDate ?? undefined);
+  createdAt: Date;
+}): Date | undefined => {
+  switch (exportMode) {
+    case BlobStorageExportMode.FULL_HISTORY:
+      return undefined;
+    case BlobStorageExportMode.FROM_CUSTOM_DATE:
+      return exportStartDate ?? undefined;
+    case BlobStorageExportMode.FROM_TODAY:
+      return exportStartDate ?? createdAt;
+    default: {
+      const _exhaustiveCheck: never = exportMode;
+      throw new Error(`Invalid export mode: ${_exhaustiveCheck}`);
+    }
+  }
+};
 
 /**
  * The insert-time start of an audit log export run: after lastSyncAt, the
@@ -118,18 +131,20 @@ export const getMinInsertedAtForAuditLogExport = async ({
   lastSyncAt,
   exportMode,
   exportStartDate,
+  createdAt,
 }: {
   orgId: string;
   lastSyncAt: Date | null;
   exportMode: BlobStorageExportMode;
   exportStartDate: Date | null;
+  createdAt: Date;
 }): Promise<Date> => {
   if (lastSyncAt) {
     return lastSyncAt;
   }
   switch (exportMode) {
     case BlobStorageExportMode.FROM_TODAY:
-      return exportStartDate ?? new Date();
+      return exportStartDate ?? createdAt;
     case BlobStorageExportMode.FULL_HISTORY:
     case BlobStorageExportMode.FROM_CUSTOM_DATE: {
       const oldest = await getOldestAuditLogInsertedAt({
@@ -137,6 +152,7 @@ export const getMinInsertedAtForAuditLogExport = async ({
         minEventTimestamp: getAuditLogExportMinEventTimestamp({
           exportMode,
           exportStartDate,
+          createdAt,
         }),
       });
       logger.info(

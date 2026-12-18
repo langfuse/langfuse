@@ -87,6 +87,7 @@ export const handleBlobStorageIntegrationOrgJob = async (
       lastSyncAt: integration.lastSyncAt,
       exportMode: integration.exportMode,
       exportStartDate: integration.exportStartDate,
+      createdAt: integration.createdAt,
     }),
     exportFrequency: integration.exportFrequency,
     now: new Date(),
