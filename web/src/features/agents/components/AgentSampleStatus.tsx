@@ -1,9 +1,30 @@
+import { cva } from "class-variance-authority";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { AGENT_CALL_SAMPLE as limits } from "../lib/nativeAgentReads";
 import type { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
+
+const statusLayout = cva(
+  "text-muted-foreground flex flex-wrap justify-between gap-3 px-4 text-xs leading-relaxed",
+  {
+    variants: {
+      empty: {
+        true: "m-auto w-full max-w-md flex-col items-start py-7",
+        false: "items-center border-b py-3",
+      },
+    },
+  },
+);
+const detailsLayout = cva("flex min-w-0 flex-col", {
+  variants: {
+    empty: {
+      true: "w-full gap-2",
+      false: "flex-1 basis-52 gap-1.5",
+    },
+  },
+});
 
 type Sample = ReturnType<typeof useAgentRecentCalls>;
 
@@ -86,21 +107,8 @@ export function AgentSampleStatus({ sample }: { sample: Sample }) {
   const empty = !count;
   const retry = failed || (empty && !!data?.skippedTraceCount);
   return (
-    <div
-      className={
-        "text-muted-foreground flex flex-wrap justify-between gap-3 px-4 text-xs leading-relaxed " +
-        (empty
-          ? "m-auto w-full max-w-md flex-col items-start py-7"
-          : "items-center border-b py-3")
-      }
-    >
-      <div
-        className={
-          empty
-            ? "flex w-full min-w-0 flex-col gap-2"
-            : "flex min-w-0 flex-1 basis-52 flex-col gap-1.5"
-        }
-      >
+    <div className={statusLayout({ empty })}>
+      <div className={detailsLayout({ empty })}>
         {data && !denied && (
           <p className="tabular-nums">
             {count.toLocaleString()} {count === 1 ? "trace" : "traces"} sampled

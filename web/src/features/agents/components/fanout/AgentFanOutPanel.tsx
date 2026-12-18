@@ -112,15 +112,18 @@ export function AgentFanOutPanel({
       ]}
     >
       {!sample && <AgentSampleStatus sample={inspection} />}
-      {flows.nodes.length > 0 && (
-        <div className="relative min-h-0 flex-1">
-          <div
-            ref={fill ? roomRef : undefined}
-            className={
-              (fill ? "absolute inset-0 overflow-y-auto " : "") +
-              "pt-4.5 pr-9.5 pb-5.5 pl-10"
-            }
-          >
+      <div
+        hidden={flows.nodes.length === 0}
+        className="relative min-h-0 flex-1"
+      >
+        <div
+          ref={fill ? roomRef : undefined}
+          className={
+            (fill ? "absolute inset-0 overflow-y-auto " : "") +
+            "pt-4.5 pr-9.5 pb-5.5 pl-10"
+          }
+        >
+          {flows.nodes.length > 0 && (
             <AgentFanOut
               nodes={flows.nodes}
               links={flows.links}
@@ -148,9 +151,9 @@ export function AgentFanOutPanel({
                 sampleColors.get(agent) ?? identityOfAgent(agent).color
               }
             />
-          </div>
+          )}
         </div>
-      )}
+      </div>
     </AgentViewFrame>
   );
 }

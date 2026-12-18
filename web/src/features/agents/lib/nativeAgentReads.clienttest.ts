@@ -248,7 +248,10 @@ it("continues after skipped traces and counts each trace once across candidate p
       if (trace && typeof trace.value === "string")
         return { observations: [node(trace.value)], hasMore: false };
       return {
-        observations: (page === 1 ? ["a", "failed"] : ["a", "b"]).map(node),
+        observations: (page === 1
+          ? ["a", "failed", "deferred"]
+          : ["a", "b"]
+        ).map(node),
         hasMore: page === 1,
       };
     },
@@ -263,7 +266,11 @@ it("continues after skipped traces and counts each trace once across candidate p
       rows.map((row) => ({
         traceId: row.traceId!,
         id: row.id,
-        metadata: { [AGENT_NAME_KEYS[0]]: "Planner" },
+        metadata: {
+          [AGENT_NAME_KEYS[0]]: "Planner",
+          // Both traces fit individually but together exceed the batch budget.
+          payload: row.traceId === "b" ? "" : "x".repeat(1_100_000),
+        },
       })),
   };
   const progress: number[] = [];
@@ -284,6 +291,6 @@ it("continues after skipped traces and counts each trace once across candidate p
     signal,
     first.next,
   );
-  expect(second.traces.map((t) => t.traceId)).toEqual(["b"]);
+  expect(second.traces.map((t) => t.traceId)).toEqual(["deferred", "b"]);
   expect(second.next).toBeUndefined();
 });

@@ -439,6 +439,9 @@ async function readCallSample(
     if (externalSignal.aborted)
       throw new DOMException("Canceled", "AbortError");
     if (signal.aborted || bytes >= MAX_SAMPLE_BYTES) break;
+    // Leave a budget-interrupted trace first in line for one fresh batch.
+    // If it still exceeds the limit on its own, skip it to keep advancing.
+    let deferred = false;
     try {
       const trace = await reader.trace(projectId, traceId, signal);
       const nodes = trace.observations;
@@ -489,6 +492,10 @@ async function readCallSample(
       const metadataRows = await reader.metadata(projectId, nodes, signal);
       bytes += responseBytes(metadataRows);
       if (bytes > MAX_SAMPLE_BYTES) {
+        if (checked.length > 0) {
+          deferred = true;
+          break;
+        }
         skipped.bytes++;
         continue;
       }
@@ -595,11 +602,17 @@ async function readCallSample(
       }
     } catch (error) {
       if (externalSignal.aborted || agentReadDenied(error)) throw error;
+      if (signal.aborted && checked.length > 0) {
+        deferred = true;
+        break;
+      }
       if (signal.aborted) skipped.timeout++;
       else skipped.request++;
     } finally {
-      checked.push(traceId);
-      report();
+      if (!deferred) {
+        checked.push(traceId);
+        report();
+      }
     }
   }
   const seen = [...previous.seen, ...checked];
