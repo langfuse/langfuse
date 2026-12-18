@@ -133,11 +133,13 @@ export function TopicFacetForm({
                   )}
                 </DropdownMenu>
               </div>
-            ) : instructionsAction ? (
-              <div className="flex flex-1 justify-end">
-                {instructionsAction}
-              </div>
-            ) : undefined
+            ) : (
+              instructionsAction && (
+                <div className="flex flex-1 justify-end">
+                  {instructionsAction}
+                </div>
+              )
+            )
           }
         >
           <div className="flex flex-col gap-2 pt-2">

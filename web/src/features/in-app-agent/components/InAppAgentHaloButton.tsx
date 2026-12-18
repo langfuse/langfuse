@@ -28,7 +28,9 @@ export function InAppAgentHaloButton({
       size="sm"
       disabled={halo.status === "aiFeaturesOff"}
       onClick={async () => {
-        if (halo.status !== "ready" || !halo.openAssistant(source)) return;
+        if (halo.status !== "ready" || !halo.openAssistant(source)) {
+          return;
+        }
         await halo.submit(prompt, { newConversation: true, entryPoint });
       }}
     />

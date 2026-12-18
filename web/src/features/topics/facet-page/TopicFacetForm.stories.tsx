@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
-import { InAppAgentTopicFacetImproveButton } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetComposer";
+import { InAppAgentTopicFacetImproveButton } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetImproveButton";
 import { TopicFacetForm } from "./TopicFacetForm";
 import {
   EMPTY_FACET_DRAFT,
