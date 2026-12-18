@@ -68,7 +68,7 @@ export class OtelIngestionQueue {
           ...queueOptionsWithRedis,
           defaultJobOptions: {
             removeOnComplete: true,
-            removeOnFail: 100_000,
+            removeOnFail: { age: 7 * 24 * 3600, count: 100_000 },
             attempts: 6,
             backoff: {
               type: "exponential",
@@ -151,7 +151,7 @@ export class SecondaryOtelIngestionQueue {
           ...queueOptionsWithRedis,
           defaultJobOptions: {
             removeOnComplete: true,
-            removeOnFail: 100_000,
+            removeOnFail: { age: 7 * 24 * 3600, count: 100_000 },
             attempts: 5,
             backoff: {
               type: "exponential",

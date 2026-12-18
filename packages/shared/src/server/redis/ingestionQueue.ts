@@ -63,7 +63,7 @@ export class IngestionQueue {
           ...queueOptionsWithRedis,
           defaultJobOptions: {
             removeOnComplete: true,
-            removeOnFail: 100_000,
+            removeOnFail: { age: 7 * 24 * 3600, count: 100_000 },
             attempts: 6,
             backoff: {
               type: "exponential",
@@ -145,7 +145,7 @@ export class SecondaryIngestionQueue {
           ...queueOptionsWithRedis,
           defaultJobOptions: {
             removeOnComplete: true,
-            removeOnFail: 100_000,
+            removeOnFail: { age: 7 * 24 * 3600, count: 100_000 },
             attempts: 8,
             backoff: {
               type: "exponential",
