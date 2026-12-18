@@ -580,7 +580,10 @@ function MapAndRowsSplit({ map, rows }: { map: ReactNode; rows: ReactNode }) {
       <ResizablePanel id="map" minSize="30%" className="flex flex-col">
         {map}
       </ResizablePanel>
-      <ResizableHandle aria-label="Resize topic map and topics" />
+      <ResizableHandle
+        withHandle="hover"
+        aria-label="Resize topic map and topics"
+      />
       {/* Five rows and the top of the sixth, so the list reads as scrollable. */}
       <ResizablePanel
         id="rows"

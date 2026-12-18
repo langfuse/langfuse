@@ -155,7 +155,7 @@ export function SessionViewLayout({
             </ResizablePanel>
           )}
           {showSidebar && (
-            <ResizableHandle aria-label="Resize session sidebar" />
+            <ResizableHandle withHandle aria-label="Resize session sidebar" />
           )}
           <ResizablePanel id="timeline" minSize={showSidebar ? "300px" : "0%"}>
             {children}

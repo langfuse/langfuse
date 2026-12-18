@@ -1,5 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { ResizeEdgeBar } from "@/src/components/ui/resizable";
+import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, ChevronRight, Loader2 } from "@langfuse/icons";
 
@@ -141,7 +140,6 @@ function ResizeHandle({
     startHeight: number;
     defaultHeight: number;
   } | null>(null);
-  const [isResizing, setIsResizing] = useState(false);
 
   const measure = () => {
     const height = getHeight();
@@ -170,7 +168,6 @@ function ResizeHandle({
       startHeight: height,
       defaultHeight,
     };
-    setIsResizing(true);
   };
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
@@ -196,16 +193,15 @@ function ResizeHandle({
       aria-valuemin={0}
       aria-valuenow={size ? size.height - size.defaultHeight : 0}
       tabIndex={0}
-      className="group/resize focus-visible:ring-ring absolute inset-x-0 -top-px flex h-px cursor-row-resize touch-none items-center justify-center after:absolute after:inset-x-0 after:-inset-y-1 focus-visible:ring-1 focus-visible:outline-hidden"
+      className="focus-visible:ring-ring absolute inset-x-0 -top-px flex h-px cursor-row-resize touch-none items-center justify-center after:absolute after:inset-x-0 after:-inset-y-1 focus-visible:ring-1 focus-visible:outline-hidden"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onLostPointerCapture={() => {
         dragRef.current = null;
-        setIsResizing(false);
       }}
       onKeyDown={handleKeyDown}
     >
-      <ResizeEdgeBar isResizing={isResizing} />
+      <div className="bg-border h-1 w-6 rounded-lg" />
     </div>
   );
 }

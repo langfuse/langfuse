@@ -180,7 +180,7 @@ function ChartsLayout({
       >
         <div className="h-full border-t">{renderCharts()}</div>
       </ResizablePanel>
-      <ResizableHandle aria-label="Resize charts and table" />
+      <ResizableHandle withHandle aria-label="Resize charts and table" />
       <ResizablePanel id="table" minSize="150px">
         <div className="flex h-full min-h-0 flex-col overflow-hidden">
           {children}

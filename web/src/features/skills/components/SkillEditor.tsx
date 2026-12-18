@@ -796,7 +796,7 @@ export function SkillEditor({
                             onUpload={() => setIsUploadOpen(true)}
                           />
                         </ResizablePanel>
-                        <ResizableHandle />
+                        <ResizableHandle withHandle />
                         <ResizablePanel
                           defaultSize={isDesktop ? "72%" : "68%"}
                           minSize={isDesktop ? "45%" : "42%"}

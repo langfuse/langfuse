@@ -1,4 +1,4 @@
-import { ResizeEdgeBar, useDefaultLayout } from "@/src/components/ui/resizable";
+import { useDefaultLayout } from "@/src/components/ui/resizable";
 import { useRouter } from "next/router";
 import { StringParam, useQueryParam } from "use-query-params";
 import {
@@ -628,11 +628,9 @@ TraceLayoutDesktop.ResizeHandle = function ResizeHandle() {
     <Separator
       id={RESIZABLE_PANEL_HANDLE_ID}
       disabled={reviewOpen && isNavigationPanelCollapsed}
-      className="group/resize bg-border relative z-1 flex w-px justify-center"
+      className="bg-border relative w-px transition-colors duration-200 after:absolute after:inset-y-0 after:left-0 after:w-1 after:bg-blue-200 after:opacity-0 after:transition-opacity after:duration-200 hover:after:opacity-100 active:after:opacity-100"
       onDoubleClick={handleTogglePanel}
-    >
-      <ResizeEdgeBar />
-    </Separator>
+    />
   );
 };
 
