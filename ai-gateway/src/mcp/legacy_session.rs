@@ -32,9 +32,9 @@ use super::{
         method_not_allowed_response, resolution_error_response, upstream_credential_error_response,
     },
     protocol::{
-        DeleteHeaderRejection, MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION, McpProtocolEra,
-        ParsedDeleteRequest, ParsedMcpRequest, extract_response_session_id, jsonrpc_error,
-        jsonrpc_has_error, jsonrpc_has_result, validate_delete_headers,
+        DeleteHeaderRejection, JSONRPC_METHOD_NOT_FOUND, MCP_LEGACY_PROTOCOL_VERSION,
+        MCP_PROTOCOL_VERSION, McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest,
+        extract_response_session_id, jsonrpc_error, jsonrpc_has_error, validate_delete_headers,
     },
     proxy::{
         McpPostHeaders, UpstreamBody, UpstreamRejectCheck, apply_common_upstream_headers,
@@ -751,8 +751,12 @@ impl EphemeralLegacyTarget<'_> {
         else {
             return false;
         };
-        if !resp.status().is_success() {
-            return true;
+        let status = resp.status();
+        if !matches!(
+            status,
+            StatusCode::OK | StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND
+        ) {
+            return false;
         }
         let is_sse = is_sse_content_type(resp.headers());
         let Ok(bytes) = read_buffered_error_payload(
@@ -766,9 +770,16 @@ impl EphemeralLegacyTarget<'_> {
         else {
             return false;
         };
-        let is_modern_result = serde_json::from_slice::<Value>(&bytes)
-            .is_ok_and(|val| jsonrpc_has_result(&val) && !jsonrpc_has_error(&val));
-        !is_modern_result
+        if matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
+            return is_legacy_protocol_rejection(status, &bytes);
+        }
+        let is_method_not_found = serde_json::from_slice::<Value>(&bytes).is_ok_and(|val| {
+            val.get("error")
+                .and_then(|err| err.get("code"))
+                .and_then(Value::as_i64)
+                == Some(JSONRPC_METHOD_NOT_FOUND)
+        });
+        is_method_not_found || is_legacy_protocol_rejection(StatusCode::OK, &bytes)
     }
 
     pub(super) async fn send_tool_call_with_fallback(

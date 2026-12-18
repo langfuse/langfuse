@@ -3242,3 +3242,67 @@ async fn mcp_virtual_modern_tools_list_caps_and_no_modern_400_retry() {
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     assert_eq!(*call_attempts.lock().unwrap(), 1);
 }
+
+#[tokio::test]
+async fn mcp_virtual_does_not_retry_tool_call_when_discover_probe_returns_500() {
+    let call_attempts = Arc::new(Mutex::new(0usize));
+    let calls_ref = Arc::clone(&call_attempts);
+
+    let upstream = FakeServer::start(move |req| {
+        let calls_ref = Arc::clone(&calls_ref);
+        async move {
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            match body["method"].as_str().unwrap_or("") {
+                "server/discover" => Response::builder()
+                    .status(StatusCode::INTERNAL_SERVER_ERROR)
+                    .body(Body::empty())
+                    .unwrap(),
+                "tools/call" => {
+                    *calls_ref.lock().unwrap() += 1;
+                    Response::builder()
+                        .status(StatusCode::BAD_REQUEST)
+                        .body(Body::empty())
+                        .unwrap()
+                }
+                _ => Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let url = format!("{}/mcp", upstream.url);
+    let web = FakeServer::start(move |_| {
+        let url = url.clone();
+        async move {
+            let sources = json!([{"id": "mcp-flaky-1", "name": "flaky", "url": url, "auth_type": "none", "credential_status": "ready", "auth_header": Value::Null, "setup_url": Value::Null, "disabled_capabilities": [], "tools": ["mutate"]}]);
+            json_ok(&virtual_resolve_payload(
+                "flaky-bundle",
+                &Value::Null,
+                &sources,
+                &json!([]),
+            ))
+        }
+    })
+    .await;
+
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{}/mcp/flaky-bundle", gateway.url))
+        .header("authorization", "Bearer lg_ready")
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "flaky__mutate", "arguments": {}}}).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(*call_attempts.lock().unwrap(), 1);
+}
