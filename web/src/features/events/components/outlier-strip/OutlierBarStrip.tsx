@@ -5,6 +5,7 @@ import { cn } from "@/src/utils/tailwind";
 import { X } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
+import { METRIC_STRIP_BAR_COLOR } from "@/src/components/metric-strip/barColor";
 import {
   formatBucketRange,
   OUTLIER_STRIP_METRICS,
@@ -26,12 +27,6 @@ import {
  * visible even where the range holds no data; sparse time labels sit on the
  * tick grid without any vertical lines.
  */
-
-const METRIC_COLOR: Record<OutlierStripMetricKey, string> = {
-  count: "hsl(var(--chart-4))",
-  cost: "hsl(var(--chart-1))",
-  latency: "hsl(var(--chart-2))",
-};
 
 /** Widest y-axis label in px at the strip's default height and scale. */
 export function estimateYLabelWidthPx(
@@ -165,7 +160,6 @@ export function OutlierBarStrip({
   }, []);
 
   const metricSpec = OUTLIER_STRIP_METRICS[metric];
-  const color = METRIC_COLOR[metric];
   const binCount = Math.max(dense.length, 1);
   // Fractional slots: the plot always spans the full width, so empty regions
   // read as "chart with no data here" instead of trailing whitespace.
@@ -266,8 +260,7 @@ export function OutlierBarStrip({
               y={plotHeight - h}
               width={barWidth}
               height={h}
-              fill={color}
-              opacity={0.8}
+              fill={METRIC_STRIP_BAR_COLOR}
             />
           );
         })}
@@ -314,7 +307,6 @@ export function OutlierBarStrip({
     heightPx,
     plotHeight,
     widthPx,
-    color,
     ticks,
     maxValue,
     metric,
