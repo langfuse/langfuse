@@ -99,32 +99,11 @@ function resolveGraph({
         });
       }
 
-      const resolvedDepPrompt = resolve(depPrompt, level + 1);
-      const versionPattern = `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|version=${escapeRegex(depPrompt.version)}@@@`;
-      const labelPatterns = depPrompt.labels.map(
-        (label) =>
-          `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|label=${escapeRegex(label)}@@@`,
+      resolvedPrompt = substituteDependency(
+        resolvedPrompt,
+        depPrompt,
+        resolve(depPrompt, level + 1),
       );
-      const combinedPattern = [versionPattern, ...labelPatterns].join("|");
-      const regex = new RegExp(combinedPattern, "g");
-
-      // Keep JSON escaping but drop the enclosing quotes. Replacement strings
-      // need doubled dollar signs to preserve literal $1, $&, etc.
-      const replaceValue = JSON.stringify(resolvedDepPrompt)
-        .slice(1, -1)
-        .replace(/\$/g, "$$$$");
-
-      const occurrences = resolvedPrompt.match(regex)?.length ?? 0;
-      if (
-        resolvedPrompt.length + occurrences * replaceValue.length >
-        MAX_RESOLVED_PROMPT_LENGTH
-      ) {
-        throw new LangfuseConflictError(
-          `Resolved prompt exceeds maximum size (${MAX_RESOLVED_PROMPT_LENGTH} characters)`,
-        );
-      }
-
-      resolvedPrompt = resolvedPrompt.replace(regex, replaceValue);
     }
 
     seen.delete(currentPrompt.id);
@@ -142,8 +121,46 @@ function resolveGraph({
   };
 }
 
-function escapeRegex(str: string | number) {
-  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function substituteDependency(
+  source: string,
+  dependency: DependencyPrompt,
+  value: Prompt["prompt"],
+) {
+  const prefix = `@@@langfusePrompt:name=${dependency.name}|`;
+  const selectors = [
+    `version=${dependency.version}@@@`,
+    ...dependency.labels.map((label) => `label=${label}@@@`),
+  ];
+  // Match the version and its label aliases in one pass over the source. A
+  // replacement must not be scanned again for another alias of this dependency.
+  const parts: string[] = [];
+  let start = 0;
+  let index = source.indexOf(prefix);
+  while (index !== -1) {
+    const offset = index + prefix.length;
+    const selector = selectors.find((tag) => source.startsWith(tag, offset));
+    if (selector) {
+      parts.push(source.slice(start, index));
+      start = offset + selector.length;
+    }
+    index = source.indexOf(prefix, selector ? start : index + 1);
+  }
+
+  // Preserve the size guard's conservative accounting, including escaped
+  // dollar signs. The join itself inserts literal text without $ substitutions.
+  const replacement = JSON.stringify(value).slice(1, -1);
+  const escapedLength = replacement.replace(/\$/g, "$$$$").length;
+  if (
+    source.length + parts.length * escapedLength >
+    MAX_RESOLVED_PROMPT_LENGTH
+  ) {
+    throw new LangfuseConflictError(
+      `Resolved prompt exceeds maximum size (${MAX_RESOLVED_PROMPT_LENGTH} characters)`,
+    );
+  }
+  if (parts.length === 0) return source;
+  parts.push(source.slice(start));
+  return parts.join(replacement);
 }
 
 export type PartialPrompt = Pick<

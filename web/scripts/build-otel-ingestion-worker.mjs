@@ -63,11 +63,11 @@ const promptWorker = createPool("expandPromptGraph.js");
 try {
   const child = {
     id: "child",
-    name: "child",
+    name: "child.v1",
     version: 1,
     labels: ["production"],
     type: "text",
-    prompt: 'Use "$1"',
+    prompt: 'Use "$1" and $&',
   };
   const input = {
     parentPrompt: {
@@ -76,18 +76,22 @@ try {
       version: 1,
       labels: [],
       prompt: [
-        { role: "user", content: "@@@langfusePrompt:name=child|version=1@@@" },
+        {
+          role: "user",
+          content:
+            "@@@langfusePrompt:name=child.v1|version=1@@@ / @@@langfusePrompt:name=child.v1|label=production@@@",
+        },
       ],
     },
-    promptsByFetchKey: new Map([["child|version|1", child]]),
+    promptsByFetchKey: new Map([["child.v1|version|1", child]]),
     tagsByPromptId: new Map([
-      ["root", [{ name: "child", type: "version", version: 1 }]],
+      ["root", [{ name: child.name, type: "version", version: 1 }]],
       ["child", []],
     ]),
   };
   const result = await promptWorker.run(input);
   assert.deepEqual(result.resolvedPrompt, [
-    { role: "user", content: child.prompt },
+    { role: "user", content: `${child.prompt} / ${child.prompt}` },
   ]);
   assert.deepEqual(result.graph.dependencies.root, [
     { id: child.id, name: child.name, version: child.version },
@@ -95,7 +99,7 @@ try {
 
   input.promptsByFetchKey.clear();
   assert.deepEqual(await promptWorker.run(input), {
-    conflict: "Prompt dependency not found: child - version 1",
+    conflict: "Prompt dependency not found: child.v1 - version 1",
   });
 } finally {
   await promptWorker.destroy();
