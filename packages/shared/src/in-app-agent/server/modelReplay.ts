@@ -123,6 +123,8 @@ export function getModelReplayMessages(
       finishStep();
       currentRunId = runId;
     }
+    // A newer deployment may have stored event types this one doesn't know.
+    if (!isKnownEventType(event.type)) continue;
 
     switch (event.type) {
       case EventType.RUN_STARTED: {
@@ -266,6 +268,10 @@ function emptyStep(): Step {
 function getString(event: unknown, key: string): string | undefined {
   const value = isRecord(event) ? event[key] : undefined;
   return typeof value === "string" ? value : undefined;
+}
+
+function isKnownEventType(type: unknown): type is EventType {
+  return Object.values(EventType).some((eventType) => eventType === type);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
