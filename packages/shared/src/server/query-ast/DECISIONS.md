@@ -135,3 +135,15 @@ Decided: 2026-12-04
 **Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`, and a `latest` key to take `"latest"`. On a right or full join, a FINAL item's tenancy scope sits in WHERE and drops its null-extended rows, while a `"latest"` item keeps them: its scope is inside the subquery. `"latest"` ignores `is_deleted`, which nothing writes; a soft-delete writer would need it added to the lowering.
 
 **Enforced in:** `dedupChoice.ts:DedupChoicePlugin`, `dedup.ts:DedupLoweringPlugin`, `schema.ts:defineTable`, `extensions.ts:dedup`, `extensions.ts:withoutDedup`; `dedupChoice.test.ts`, `dedup.test.ts`, `dedup.golden.test.ts`.
+
+## DR-012 · Compiler and passes resolve names through `scopes.ts`
+
+Decided: 2026-12-18
+
+**Context:** The compiler typed bound values with its own scope stack, lambda list and CTE lookup, and a pass that needed to know what a name reads would have written a third. Each copy drifted on a different edge: a subquery column named like an enclosing lambda parameter was bound by value because the lambda list was checked before the subquery's own relations.
+
+**Decision:** `scopes.ts` owns name resolution. A caller builds a chain of frames (`selectFrame`, `lambdaFrame`, `cteBodyFrame`) from the name out to the root select, and `resolveColumn` says what the name reads there: a lambda parameter, an alias expanded at its use site, a registry table column, a CTE or subquery output with one entry per set-operation branch, an opaque column, or nothing. The module is pure: it reads the AST and throws only for a table that is neither a CTE in scope nor a registry table. Policy stays with the caller: the compiler still types an unqualified name only through the innermost select, and an output from its first branch.
+
+**Consequences:** A new name rule (a frame kind, a relation shape) lands once in `scopes.ts` with a resolver test, and every caller gets it. A caller that resolves names by hand instead drifts from the compiler.
+
+**Enforced in:** `scopes.ts:resolveColumn`, `compiler.ts:ClickHouseQueryCompiler.columnBindType`; `scopes.test.ts`, `binds.test.ts` ("types a subquery column named like an enclosing lambda parameter from its relation").
