@@ -14,7 +14,7 @@ use crate::{
     inference::MemoryReservation,
     observability::ErrorOrigin,
     resolution::{
-        McpAuthType, McpCapability, McpCredentialStatus, McpServerTarget, ResolutionError,
+        McpAuthType, McpCapability, McpCredentialStatus, McpRemoteServerTarget, ResolutionError,
     },
     transport,
 };
@@ -34,7 +34,7 @@ pub(super) enum CredentialErrorReason {
 }
 
 pub(super) struct UpstreamCredentialContext<'a> {
-    pub(super) server: &'a McpServerTarget,
+    pub(super) server: &'a McpRemoteServerTarget,
     pub(super) request_id: &'a Value,
     pub(super) method: &'a str,
     pub(super) reason: CredentialErrorReason,
@@ -218,7 +218,7 @@ pub(super) fn upstream_rejected_reason(status: StatusCode) -> &'static str {
 }
 
 fn describe_credential_failure(
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     reason: CredentialErrorReason,
 ) -> CredentialFailureDetails {
     match reason {
@@ -229,7 +229,12 @@ fn describe_credential_failure(
     }
 }
 
-fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDetails {
+pub(super) fn missing_credential_instruction_hint(server: &McpRemoteServerTarget) -> String {
+    let details = describe_missing_credential(server);
+    format_credential_hint(&details.base_message, server.setup_url())
+}
+
+fn describe_missing_credential(server: &McpRemoteServerTarget) -> CredentialFailureDetails {
     let is_oauth = matches!(
         server.auth_type(),
         McpAuthType::OauthUser | McpAuthType::OauthClientCredentials
@@ -297,7 +302,7 @@ fn describe_missing_credential(server: &McpServerTarget) -> CredentialFailureDet
 }
 
 fn describe_rejected_credential(
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
     status: StatusCode,
 ) -> CredentialFailureDetails {
     let status_code = status.as_u16();
@@ -410,7 +415,10 @@ fn build_upstream_credential_body(
     )
 }
 
-fn build_unauthenticated_discover_result(server: &McpServerTarget, instructions: &str) -> Value {
+fn build_unauthenticated_discover_result(
+    server: &McpRemoteServerTarget,
+    instructions: &str,
+) -> Value {
     let mut capabilities = serde_json::Map::new();
     for cap in McpCapability::ALL {
         if !server.is_disabled(cap) {
@@ -453,6 +461,33 @@ pub(super) fn tool_not_allowed_error_response(
         &message,
         Some(json!({
             "code": "mcp_tool_not_allowed",
+            "server": server_name,
+            "tool": tool_name,
+        })),
+    );
+    (message, json_mcp_response(StatusCode::OK, body))
+}
+
+pub(super) fn tool_not_found_error_response(
+    server_name: &str,
+    request_id: &Value,
+    tool_name: &str,
+    correlation: &RequestCorrelation,
+) -> (String, Response) {
+    let message = if tool_name.is_empty() {
+        format!("Tool is not available on virtual MCP server '{server_name}'")
+    } else {
+        format!("Tool '{tool_name}' is not available on virtual MCP server '{server_name}'")
+    };
+    correlation
+        .observation()
+        .record_error(ErrorOrigin::Client, "mcp_tool_not_found");
+    let body = jsonrpc_error(
+        request_id,
+        JSONRPC_INVALID_PARAMS,
+        &message,
+        Some(json!({
+            "code": "mcp_tool_not_found",
             "server": server_name,
             "tool": tool_name,
         })),

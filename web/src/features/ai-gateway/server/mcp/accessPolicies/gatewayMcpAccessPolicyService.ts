@@ -7,6 +7,7 @@ import {
   GATEWAY_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
+import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
   type GatewayPolicyBulkTarget,
@@ -97,15 +98,36 @@ export class GatewayMcpAccessPolicyService {
     const servers = await this.prisma.gatewayMcpServer.findMany({
       where: { organizationId: params.organizationId },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, authType: true, updatedAt: true },
+      select: {
+        id: true,
+        type: true,
+        name: true,
+        authType: true,
+        updatedAt: true,
+        virtualSources: {
+          orderBy: { position: "asc" },
+          select: {
+            tools: true,
+            sourceServer: { select: { name: true } },
+          },
+        },
+      },
     });
     const cachedByServer = await Promise.all(
       servers.map((server) =>
-        this.toolCatalog.readCachedToolNames({
-          organizationId: params.organizationId,
-          userId: params.userId,
-          server,
-        }),
+        server.type === "VIRTUAL"
+          ? Promise.resolve(
+              server.virtualSources.flatMap((source) =>
+                source.tools.map((toolName) =>
+                  formatVirtualMcpToolName(source.sourceServer.name, toolName),
+                ),
+              ),
+            )
+          : this.toolCatalog.readCachedToolNames({
+              organizationId: params.organizationId,
+              userId: params.userId,
+              server,
+            }),
       ),
     );
     return {

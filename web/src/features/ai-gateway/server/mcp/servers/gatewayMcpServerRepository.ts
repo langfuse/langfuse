@@ -1,6 +1,7 @@
 import {
   type GatewayMcpAuthType,
   type GatewayMcpCapability,
+  type GatewayMcpServerType,
   Prisma,
   type PrismaClient,
 } from "@langfuse/shared/src/db";
@@ -9,11 +10,13 @@ import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 import {
   type GatewayMcpStoredOAuthConfig,
   GatewayMcpStoredOAuthConfigSchema,
+  type GatewayMcpVirtualServerSourceRow,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 const mcpServerSelectWithCredentials = {
   id: true,
   organizationId: true,
+  type: true,
   name: true,
   url: true,
   authType: true,
@@ -22,6 +25,7 @@ const mcpServerSelectWithCredentials = {
   oauthConfig: true,
   encryptedCredential: true,
   disabledCapabilities: true,
+  instructions: true,
   createdBy: true,
   createdAt: true,
   updatedAt: true,
@@ -31,11 +35,27 @@ type GatewayMcpServerRawRecord = Prisma.GatewayMcpServerGetPayload<{
   select: typeof mcpServerSelectWithCredentials;
 }>;
 
+type RawVirtualSourceRow = {
+  sourceServerId: string;
+  tools: string[];
+  sourceServer: {
+    id: string;
+    name: string;
+    authType: GatewayMcpAuthType;
+    encryptedCredential: string | null;
+    userCredentials?: Array<{
+      displaySecretKey: string | null;
+      expiresAt: Date | null;
+    }>;
+  };
+};
+
 export type GatewayMcpServerRecord = {
   id: string;
   organizationId: string;
+  type: GatewayMcpServerType;
   name: string;
-  url: string;
+  url: string | null;
   authType: GatewayMcpAuthType;
   authHeaderName: string | null;
   authHeaderPrefix: string | null;
@@ -45,6 +65,8 @@ export type GatewayMcpServerRecord = {
   userCredentialDisplayKey: string | null;
   userCredentialExpiresAt: Date | null;
   disabledCapabilities: GatewayMcpCapability[];
+  instructions: string | null;
+  virtualSources: GatewayMcpVirtualServerSourceRow[];
   createdBy: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -54,6 +76,17 @@ export type GatewayMcpServerRecord = {
 export type GatewayMcpServerWithCredentialsRecord = GatewayMcpServerRecord & {
   encryptedCredential: string | null;
 };
+
+export type GatewayMcpServerWithResolveSources =
+  GatewayMcpServerWithCredentialsRecord & {
+    userEncryptedCredential?: string | null;
+    resolvedVirtualSources?: Array<{
+      tools: string[];
+      sourceServer: GatewayMcpServerWithCredentialsRecord & {
+        userEncryptedCredential?: string | null;
+      };
+    }>;
+  };
 
 export type RemovedOAuthCredentialsSnapshot = {
   oauthConfig: GatewayMcpStoredOAuthConfig | null;
@@ -66,12 +99,17 @@ export class GatewayMcpServerRepository {
 
   async list(params: {
     organizationId: string;
+    type?: GatewayMcpServerType;
     searchQuery?: string;
     page: number;
     limit: number;
     userId?: string;
   }): Promise<{ servers: GatewayMcpServerRecord[]; totalCount: number }> {
-    const where = buildSearchWhere(params.organizationId, params.searchQuery);
+    const where = buildSearchWhere(
+      params.organizationId,
+      params.searchQuery,
+      params.type,
+    );
 
     const [servers, totalCount] = await Promise.all([
       this.prisma.gatewayMcpServer.findMany({
@@ -87,11 +125,28 @@ export class GatewayMcpServerRepository {
     return { servers: servers.map(toSafeRecord), totalCount };
   }
 
+  async listAllRemote(params: {
+    organizationId: string;
+    userId?: string;
+  }): Promise<GatewayMcpServerRecord[]> {
+    const rows = await this.prisma.gatewayMcpServer.findMany({
+      where: { organizationId: params.organizationId, type: "REMOTE" },
+      orderBy: [{ name: "asc" }],
+      select: selectWithUserCredentialHint(params.userId),
+    });
+    return rows.map(toSafeRecord);
+  }
+
   async listMatching(params: {
     organizationId: string;
+    type?: GatewayMcpServerType;
     searchQuery?: string;
   }): Promise<{ id: string; name: string }[]> {
-    const where = buildSearchWhere(params.organizationId, params.searchQuery);
+    const where = buildSearchWhere(
+      params.organizationId,
+      params.searchQuery,
+      params.type,
+    );
     return this.prisma.gatewayMcpServer.findMany({
       where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -103,12 +158,7 @@ export class GatewayMcpServerRepository {
     organizationId: string;
     name: string;
     userId?: string;
-  }): Promise<
-    | (GatewayMcpServerWithCredentialsRecord & {
-        userEncryptedCredential?: string | null;
-      })
-    | null
-  > {
+  }): Promise<GatewayMcpServerWithResolveSources | null> {
     const row = await this.prisma.gatewayMcpServer.findUnique({
       where: {
         organizationId_name: {
@@ -127,19 +177,94 @@ export class GatewayMcpServerRepository {
               },
             }
           : {}),
+        virtualSources: {
+          orderBy: { position: "asc" },
+          select: {
+            sourceServerId: true,
+            tools: true,
+            sourceServer: {
+              select: {
+                ...mcpServerSelectWithCredentials,
+                ...(params.userId
+                  ? {
+                      userCredentials: {
+                        where: { userId: params.userId },
+                        take: 1,
+                        select: { encryptedCredential: true },
+                      },
+                    }
+                  : {}),
+              },
+            },
+          },
+        },
       },
     });
     if (!row) return null;
     const base = toRecordWithCredentials(row);
-    if (!params.userId) return base;
-    const userCredentials =
-      "userCredentials" in row && Array.isArray(row.userCredentials)
-        ? (row.userCredentials as Array<{ encryptedCredential: string }>)
-        : [];
+    const userEncryptedCredential = params.userId
+      ? extractSingleEncryptedCredential(row)
+      : undefined;
+    const resolvedVirtualSources =
+      row.type === "VIRTUAL"
+        ? row.virtualSources.map((source) => ({
+            tools: source.tools,
+            sourceServer: {
+              ...toRecordWithCredentials(source.sourceServer),
+              ...(params.userId
+                ? {
+                    userEncryptedCredential: extractSingleEncryptedCredential(
+                      source.sourceServer,
+                    ),
+                  }
+                : {}),
+            },
+          }))
+        : undefined;
     return {
       ...base,
-      userEncryptedCredential: userCredentials[0]?.encryptedCredential ?? null,
+      ...(params.userId ? { userEncryptedCredential } : {}),
+      ...(resolvedVirtualSources ? { resolvedVirtualSources } : {}),
     };
+  }
+
+  async findManyByIdsWithCredentials(params: {
+    organizationId: string;
+    ids: readonly string[];
+    userId?: string;
+  }): Promise<
+    Array<
+      GatewayMcpServerWithCredentialsRecord & {
+        userEncryptedCredential?: string | null;
+      }
+    >
+  > {
+    if (params.ids.length === 0) return [];
+    const rows = await this.prisma.gatewayMcpServer.findMany({
+      where: {
+        organizationId: params.organizationId,
+        id: { in: [...params.ids] },
+        type: "REMOTE",
+      },
+      select: {
+        ...mcpServerSelectWithCredentials,
+        ...(params.userId
+          ? {
+              userCredentials: {
+                where: { userId: params.userId },
+                take: 1,
+                select: { encryptedCredential: true },
+              },
+            }
+          : {}),
+      },
+    });
+    return rows.map((row) => ({
+      ...toRecordWithCredentials(row),
+      ...(params.userId
+        ? { userEncryptedCredential: extractSingleEncryptedCredential(row) }
+        : {}),
+    }));
   }
 
   async findById(params: {
@@ -160,16 +285,61 @@ export class GatewayMcpServerRepository {
   }): Promise<GatewayMcpServerWithCredentialsRecord | null> {
     const row = await this.prisma.gatewayMcpServer.findFirst({
       where: { id: params.id, organizationId: params.organizationId },
-      select: mcpServerSelectWithCredentials,
+      select: {
+        ...mcpServerSelectWithCredentials,
+        virtualSources: {
+          orderBy: { position: "asc" },
+          select: selectVirtualSource(undefined),
+        },
+      },
     });
     return row ? toRecordWithCredentials(row) : null;
+  }
+
+  async findVirtualServerNamesReferencingSource(
+    organizationId: string,
+    sourceServerId: string,
+    db: PrismaClient | Prisma.TransactionClient = this.prisma,
+  ): Promise<string[]> {
+    const rows = await db.gatewayMcpVirtualServerSource.findMany({
+      where: {
+        sourceServerId,
+        virtualServer: { organizationId },
+      },
+      select: {
+        virtualServer: { select: { name: true } },
+      },
+    });
+    return rows.map((row) => row.virtualServer.name);
+  }
+
+  async findRemoteServersByIds(
+    organizationId: string,
+    ids: readonly string[],
+    db: PrismaClient | Prisma.TransactionClient = this.prisma,
+  ): Promise<Array<{ id: string; name: string }>> {
+    if (ids.length === 0) return [];
+    return db.gatewayMcpServer.findMany({
+      where: {
+        organizationId,
+        id: { in: [...ids] },
+        type: "REMOTE",
+      },
+      select: { id: true, name: true },
+    });
   }
 
   async countByOrganization(
     organizationId: string,
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
+    type?: GatewayMcpServerType,
   ): Promise<number> {
-    return db.gatewayMcpServer.count({ where: { organizationId } });
+    return db.gatewayMcpServer.count({
+      where: {
+        organizationId,
+        ...(type ? { type } : {}),
+      },
+    });
   }
 
   async create(
@@ -190,6 +360,7 @@ export class GatewayMcpServerRepository {
     const row = await db.gatewayMcpServer.create({
       data: {
         organizationId: params.organizationId,
+        type: "REMOTE",
         name: params.name,
         url: params.url,
         authType: params.authType,
@@ -201,6 +372,39 @@ export class GatewayMcpServerRepository {
         createdBy: params.createdBy,
       },
       select: mcpServerSelectWithCredentials,
+    });
+    return toSafeRecord(row);
+  }
+
+  async createVirtual(
+    params: {
+      organizationId: string;
+      name: string;
+      instructions: string | null;
+      sources: ReadonlyArray<{ serverId: string; tools: string[] }>;
+      createdBy: string | null;
+      userId?: string;
+    },
+    db: PrismaClient | Prisma.TransactionClient = this.prisma,
+  ): Promise<GatewayMcpServerRecord> {
+    const row = await db.gatewayMcpServer.create({
+      data: {
+        organizationId: params.organizationId,
+        type: "VIRTUAL",
+        name: params.name,
+        url: null,
+        authType: "NONE",
+        instructions: params.instructions,
+        createdBy: params.createdBy,
+        virtualSources: {
+          create: params.sources.map((source, index) => ({
+            sourceServerId: source.serverId,
+            tools: source.tools,
+            position: index,
+          })),
+        },
+      },
+      select: selectWithUserCredentialHint(params.userId),
     });
     return toSafeRecord(row);
   }
@@ -259,20 +463,53 @@ export class GatewayMcpServerRepository {
     });
   }
 
-  async delete(params: {
+  async updateVirtual(params: {
     organizationId: string;
     id: string;
-  }): Promise<{ removedUserCredentials: string[] }> {
+    instructions: string | null;
+    sources: ReadonlyArray<{ serverId: string; tools: string[] }>;
+    userId?: string;
+  }): Promise<GatewayMcpServerRecord> {
     return this.prisma.$transaction(async (tx) => {
-      const removedUserCredentials = await listUserEncryptedCredentials(
-        tx,
-        params.organizationId,
-        params.id,
-      );
+      await tx.gatewayMcpVirtualServerSource.deleteMany({
+        where: { virtualServerId: params.id },
+      });
+      const row = await tx.gatewayMcpServer.update({
+        where: { id: params.id, organizationId: params.organizationId },
+        data: {
+          instructions: params.instructions,
+          virtualSources: {
+            create: params.sources.map((source, index) => ({
+              sourceServerId: source.serverId,
+              tools: source.tools,
+              position: index,
+            })),
+          },
+        },
+        select: selectWithUserCredentialHint(params.userId),
+      });
+      return toSafeRecord(row);
+    });
+  }
+
+  async delete(params: { organizationId: string; id: string }): Promise<{
+    removedUserCredentials: string[];
+    affectedVirtualServerNames: string[];
+  }> {
+    return this.prisma.$transaction(async (tx) => {
+      const [removedUserCredentials, affectedVirtualServerNames] =
+        await Promise.all([
+          listUserEncryptedCredentials(tx, params.organizationId, params.id),
+          this.findVirtualServerNamesReferencingSource(
+            params.organizationId,
+            params.id,
+            tx,
+          ),
+        ]);
       await tx.gatewayMcpServer.delete({
         where: { id: params.id, organizationId: params.organizationId },
       });
-      return { removedUserCredentials };
+      return { removedUserCredentials, affectedVirtualServerNames };
     });
   }
 
@@ -448,6 +685,30 @@ async function listUserEncryptedCredentials(
   return rows.map((row) => row.encryptedCredential);
 }
 
+function selectVirtualSource(userId?: string) {
+  return {
+    sourceServerId: true,
+    tools: true,
+    sourceServer: {
+      select: {
+        id: true,
+        name: true,
+        authType: true,
+        encryptedCredential: true,
+        ...(userId
+          ? {
+              userCredentials: {
+                where: { userId },
+                take: 1,
+                select: { displaySecretKey: true, expiresAt: true },
+              },
+            }
+          : {}),
+      },
+    },
+  } satisfies Prisma.GatewayMcpVirtualServerSourceSelect;
+}
+
 function selectWithUserCredentialHint(userId?: string) {
   return {
     ...mcpServerSelectWithCredentials,
@@ -460,7 +721,26 @@ function selectWithUserCredentialHint(userId?: string) {
           },
         }
       : {}),
+    virtualSources: {
+      orderBy: { position: "asc" as const },
+      select: selectVirtualSource(userId),
+    },
   } satisfies Prisma.GatewayMcpServerSelect;
+}
+
+function extractSingleEncryptedCredential(row: unknown): string | null {
+  if (
+    row &&
+    typeof row === "object" &&
+    "userCredentials" in row &&
+    Array.isArray(row.userCredentials)
+  ) {
+    const first = row.userCredentials[0] as
+      | { encryptedCredential?: string }
+      | undefined;
+    return first?.encryptedCredential ?? null;
+  }
+  return null;
 }
 
 function parseStoredOAuthConfig(
@@ -471,12 +751,37 @@ function parseStoredOAuthConfig(
   return parsed.success ? parsed.data : null;
 }
 
+function toVirtualSourceRow(
+  source: RawVirtualSourceRow,
+): GatewayMcpVirtualServerSourceRow {
+  const userCredential =
+    source.sourceServer.authType === "API_KEY_USER" ||
+    source.sourceServer.authType === "OAUTH_USER"
+      ? source.sourceServer.userCredentials?.[0]
+      : undefined;
+
+  return {
+    serverId: source.sourceServer.id,
+    serverName: source.sourceServer.name,
+    authType: source.sourceServer.authType,
+    hasSharedCredential:
+      (source.sourceServer.authType === "API_KEY_SHARED" ||
+        source.sourceServer.authType === "OAUTH_CLIENT_CREDENTIALS") &&
+      source.sourceServer.encryptedCredential !== null,
+    hasUserCredential: userCredential !== undefined,
+    userCredentialDisplayKey: userCredential?.displaySecretKey ?? null,
+    userCredentialExpiresAt: userCredential?.expiresAt ?? null,
+    tools: source.tools,
+  };
+}
+
 function toSafeRecord(
   row: GatewayMcpServerRawRecord & {
     userCredentials?: Array<{
       displaySecretKey: string | null;
       expiresAt: Date | null;
     }>;
+    virtualSources?: RawVirtualSourceRow[];
   },
 ): GatewayMcpServerRecord {
   const userCredential =
@@ -487,6 +792,7 @@ function toSafeRecord(
   return {
     id: row.id,
     organizationId: row.organizationId,
+    type: row.type,
     name: row.name,
     url: row.url,
     authType: row.authType,
@@ -499,6 +805,8 @@ function toSafeRecord(
     userCredentialDisplayKey: userCredential?.displaySecretKey ?? null,
     userCredentialExpiresAt: userCredential?.expiresAt ?? null,
     disabledCapabilities: row.disabledCapabilities,
+    instructions: row.instructions,
+    virtualSources: (row.virtualSources ?? []).map(toVirtualSourceRow),
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -506,7 +814,9 @@ function toSafeRecord(
 }
 
 function toRecordWithCredentials(
-  row: GatewayMcpServerRawRecord,
+  row: GatewayMcpServerRawRecord & {
+    virtualSources?: RawVirtualSourceRow[];
+  },
 ): GatewayMcpServerWithCredentialsRecord {
   return {
     ...toSafeRecord(row),
@@ -517,9 +827,11 @@ function toRecordWithCredentials(
 function buildSearchWhere(
   organizationId: string,
   searchQuery?: string,
+  type?: GatewayMcpServerType,
 ): Prisma.GatewayMcpServerWhereInput {
   return {
     organizationId,
+    ...(type ? { type } : {}),
     ...(searchQuery
       ? {
           OR: [

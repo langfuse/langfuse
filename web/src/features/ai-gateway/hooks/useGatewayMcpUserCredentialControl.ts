@@ -13,15 +13,24 @@ import {
 } from "@/src/utils/api";
 import { stripBasePath } from "@/src/utils/redirect";
 
+export type GatewayMcpUserCredentialServerInput = Pick<
+  GatewayMcpServerRow,
+  "id" | "authType" | "hasUserCredential" | "userCredentialDisplayKey"
+>;
+
 export function useGatewayMcpUserCredentialControl({
   organizationId,
   server,
   oauthErrorMessage,
+  returnPath,
+  onAfterSave,
   onAfterDelete,
 }: {
   organizationId: string;
-  server: GatewayMcpServerRow | null;
+  server: GatewayMcpUserCredentialServerInput | null;
   oauthErrorMessage?: string | null;
+  returnPath?: string;
+  onAfterSave?: () => void;
   onAfterDelete?: () => void;
 }): GatewayMcpUserCredentialControl | undefined {
   const router = useRouter();
@@ -71,6 +80,7 @@ export function useGatewayMcpUserCredentialControl({
           organizationId,
           serverId: server.id,
           tab: GATEWAY_MCP_DETAIL_TABS.connect,
+          returnPath,
         });
         const isRelative = destination.startsWith("/");
         await router.push(
@@ -108,6 +118,7 @@ export function useGatewayMcpUserCredentialControl({
         apiKey,
       });
       await invalidateMcpServers({ updatedServerId: server.id });
+      onAfterSave?.();
     } catch (error) {
       reportNonTrpcError(error, "ai-gateway-mcp-credentials");
       throw error;

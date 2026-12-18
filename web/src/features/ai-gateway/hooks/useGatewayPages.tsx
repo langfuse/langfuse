@@ -414,7 +414,20 @@ function getMcpPageHeaderActions({
     return undefined;
   }
   if (mcpTab === GATEWAY_MCP_TABS.servers) {
-    return <GatewayMcpHeaderActions organizationId={organizationId} />;
+    return (
+      <GatewayMcpHeaderActions
+        organizationId={organizationId}
+        tab={GATEWAY_MCP_TABS.servers}
+      />
+    );
+  }
+  if (mcpTab === GATEWAY_MCP_TABS.virtualServers) {
+    return (
+      <GatewayMcpHeaderActions
+        organizationId={organizationId}
+        tab={GATEWAY_MCP_TABS.virtualServers}
+      />
+    );
   }
   if (mcpTab === GATEWAY_MCP_TABS.policies) {
     return (

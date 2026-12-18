@@ -37,3 +37,9 @@ export type GatewayMcpConnectClient =
 export function formatDeleteGatewayMcpServerText(serverName: string): string {
   return `Delete the "${serverName}" MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`;
 }
+
+export function formatDeleteGatewayMcpVirtualServerText(
+  serverName: string,
+): string {
+  return `Delete the "${serverName}" virtual MCP server? Clients pointed at its gateway endpoint will immediately fail until a server with the same name is recreated.`;
+}

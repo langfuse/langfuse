@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::http::{HeaderName, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -72,7 +74,7 @@ impl McpAuthHeader {
 }
 
 #[derive(Clone, Deserialize)]
-pub(crate) struct McpServerTarget {
+pub(crate) struct McpRemoteServerTarget {
     id: String,
     name: String,
     url: String,
@@ -88,7 +90,7 @@ pub(crate) struct McpServerTarget {
     disabled_capabilities: Vec<McpCapability>,
 }
 
-impl McpServerTarget {
+impl McpRemoteServerTarget {
     pub(crate) fn id(&self) -> &str {
         &self.id
     }
@@ -123,6 +125,134 @@ impl McpServerTarget {
 
     pub(crate) fn has_disabled_capabilities(&self) -> bool {
         !self.disabled_capabilities.is_empty()
+    }
+
+    fn is_valid(&self) -> bool {
+        !self.id.trim().is_empty()
+            && !self.name.trim().is_empty()
+            && valid_mcp_server_url(&self.url)
+    }
+}
+
+#[derive(Clone, Deserialize)]
+pub(crate) struct McpVirtualSourceTarget {
+    #[serde(flatten)]
+    server: McpRemoteServerTarget,
+    #[serde(default)]
+    tools: Vec<String>,
+}
+
+impl McpVirtualSourceTarget {
+    pub(crate) fn server(&self) -> &McpRemoteServerTarget {
+        &self.server
+    }
+
+    pub(crate) fn tools(&self) -> &[String] {
+        &self.tools
+    }
+
+    pub(crate) fn allows_tool(&self, tool_name: &str) -> bool {
+        self.tools.iter().any(|allowed| allowed == tool_name)
+    }
+
+    fn is_valid(&self) -> bool {
+        self.server.is_valid()
+            && !self.server.name.contains("__")
+            && self
+                .tools
+                .iter()
+                .all(|tool| !tool.is_empty() && tool.trim() == tool)
+    }
+}
+
+#[derive(Clone, Deserialize)]
+pub(crate) struct McpVirtualServerTarget {
+    id: String,
+    name: String,
+    #[serde(default)]
+    instructions: Option<String>,
+    #[serde(default)]
+    sources: Vec<McpVirtualSourceTarget>,
+}
+
+impl McpVirtualServerTarget {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn instructions(&self) -> Option<&str> {
+        self.instructions
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    }
+
+    pub(crate) fn sources(&self) -> &[McpVirtualSourceTarget] {
+        &self.sources
+    }
+
+    /// Resolves a `<source_name>__<tool_name>` call target against this virtual
+    /// server's hand-picked allowlist and source capability settings.
+    pub(crate) fn find_source_for_tool<'a>(
+        &self,
+        prefixed_name: &'a str,
+    ) -> Option<(&McpVirtualSourceTarget, &'a str)> {
+        let (source_name, tool_name) = prefixed_name.split_once("__")?;
+        if source_name.is_empty() || tool_name.is_empty() || tool_name.trim() != tool_name {
+            return None;
+        }
+        let source = self
+            .sources
+            .iter()
+            .find(|candidate| candidate.server.name == source_name)?;
+        if source.server.is_disabled(McpCapability::Tools) || !source.allows_tool(tool_name) {
+            return None;
+        }
+        Some((source, tool_name))
+    }
+
+    fn is_valid(&self) -> bool {
+        if self.id.trim().is_empty() || self.name.trim().is_empty() {
+            return false;
+        }
+        let mut seen_names = HashSet::with_capacity(self.sources.len());
+        self.sources
+            .iter()
+            .all(|source| source.is_valid() && seen_names.insert(source.server.name.as_str()))
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum McpServerTarget {
+    Remote(McpRemoteServerTarget),
+    Virtual(McpVirtualServerTarget),
+}
+
+impl McpServerTarget {
+    pub(crate) fn id(&self) -> &str {
+        match self {
+            Self::Remote(server) => server.id(),
+            Self::Virtual(server) => server.id(),
+        }
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Remote(server) => server.name(),
+            Self::Virtual(server) => server.name(),
+        }
+    }
+
+    fn is_valid(&self) -> bool {
+        match self {
+            Self::Remote(server) => server.is_valid(),
+            Self::Virtual(server) => server.is_valid(),
+        }
     }
 }
 
@@ -184,9 +314,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
     let wire: WireMcpResolutionResponse =
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
     if wire.version != 1
-        || wire.server.id.trim().is_empty()
-        || wire.server.name.trim().is_empty()
-        || !valid_mcp_server_url(&wire.server.url)
+        || !wire.server.is_valid()
         || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),

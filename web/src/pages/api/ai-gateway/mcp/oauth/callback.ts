@@ -135,13 +135,16 @@ function buildErrorRedirectPath(params: {
 }): string {
   const memberOrgIds = new Set(params.userOrganizations.map((org) => org.id));
   if (params.cookie && memberOrgIds.has(params.cookie.orgId)) {
-    const serverPath = buildGatewayMcpServerPath(
-      params.cookie.orgId,
-      params.cookie.serverId,
-      { tab: params.cookie.tab },
-    );
-    const separator = serverPath.includes("?") ? "&" : "?";
-    return `${serverPath}${separator}oauth_status=error&oauth_error=${params.errorCode}`;
+    const basePath =
+      params.cookie.returnPath ??
+      buildGatewayMcpServerPath(params.cookie.orgId, params.cookie.serverId, {
+        tab: params.cookie.tab,
+      });
+    const separator = basePath.includes("?") ? "&" : "?";
+    const serverParam = params.cookie.returnPath
+      ? `&oauth_server=${encodeURIComponent(params.cookie.serverId)}`
+      : "";
+    return `${basePath}${separator}oauth_status=error&oauth_error=${params.errorCode}${serverParam}`;
   }
   const firstOrgId = params.userOrganizations[0]?.id;
   if (firstOrgId) {

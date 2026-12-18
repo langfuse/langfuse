@@ -198,7 +198,12 @@ export class GatewayMcpCredentialService {
     if (!server) {
       throw new LangfuseNotFoundError("MCP server not found");
     }
-    if (server.authType !== "API_KEY_USER" || !server.authHeaderName) {
+    if (
+      server.type !== "REMOTE" ||
+      !server.url ||
+      server.authType !== "API_KEY_USER" ||
+      !server.authHeaderName
+    ) {
       throw new InvalidRequestError(
         "This MCP server does not accept per-user API keys",
       );

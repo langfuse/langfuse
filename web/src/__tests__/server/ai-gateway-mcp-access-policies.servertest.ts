@@ -299,4 +299,166 @@ describe("AI Gateway MCP access policies", () => {
       code: "mcp_server_not_allowed",
     });
   });
+
+  it("creates, updates, resolves, and enforces access policies on virtual MCP servers", async () => {
+    const { orgId, admin, adminCaller } = await setupOrgWithServers([]);
+    const member = await createUser("Virtual Member");
+    const memberCaller = createCaller({
+      orgId,
+      userId: member.id,
+      role: Role.MEMBER,
+    });
+    const otherOrg = await prisma.organization.create({
+      data: { id: randomUUID(), name: "Other org for virtual MCP test" },
+    });
+    organizationIds.push(otherOrg.id);
+    const foreignServer = await prisma.gatewayMcpServer.create({
+      data: {
+        organizationId: otherOrg.id,
+        name: "foreign",
+        url: "https://1.1.1.1/foreign",
+        authType: "NONE",
+      },
+    });
+
+    const linear = await adminCaller.aiGateway.mcp.create({
+      orgId,
+      name: "linear",
+      url: "https://1.1.1.1/linear",
+      auth: {
+        type: "API_KEY_USER",
+        headerName: "Authorization",
+        headerPrefix: "Bearer",
+      },
+    });
+    const sentry = await adminCaller.aiGateway.mcp.create({
+      orgId,
+      name: "sentry",
+      url: "https://1.1.1.1/sentry",
+      auth: { type: "NONE" },
+    });
+
+    // Rejects duplicate name with an existing remote server, cross-org source, and member writes.
+    await expect(
+      adminCaller.aiGateway.mcp.createVirtual({
+        orgId,
+        name: "linear",
+        sources: [{ serverId: sentry.id, tools: ["search_issues"] }],
+      }),
+    ).rejects.toThrow(/already exists/i);
+    await expect(
+      adminCaller.aiGateway.mcp.createVirtual({
+        orgId,
+        name: "bad-cross-org",
+        sources: [{ serverId: foreignServer.id, tools: ["ping"] }],
+      }),
+    ).rejects.toThrow(/remote MCP server in this organization/i);
+    await expect(
+      memberCaller.aiGateway.mcp.createVirtual({
+        orgId,
+        name: "member-virtual",
+        sources: [{ serverId: sentry.id, tools: ["search_issues"] }],
+      }),
+    ).rejects.toThrow();
+
+    const created = await adminCaller.aiGateway.mcp.createVirtual({
+      orgId,
+      name: "support-tools",
+      instructions: "Use these read-only tools to triage tickets.",
+      sources: [
+        { serverId: linear.id, tools: ["list_issues", "get_issue"] },
+        { serverId: sentry.id, tools: ["search_issues"] },
+      ],
+    });
+    expect(created.type).toBe("VIRTUAL");
+    expect(created.url).toBeNull();
+    expect(created.instructions).toBe(
+      "Use these read-only tools to triage tickets.",
+    );
+    expect(created.virtualSources.map((s) => s.serverName)).toEqual([
+      "linear",
+      "sentry",
+    ]);
+
+    // Rejects nesting a virtual server inside another virtual server.
+    await expect(
+      adminCaller.aiGateway.mcp.createVirtual({
+        orgId,
+        name: "nested-virtual",
+        sources: [{ serverId: created.id, tools: ["linear__list_issues"] }],
+      }),
+    ).rejects.toThrow(/remote MCP server in this organization/i);
+
+    // List filters cleanly by REMOTE vs VIRTUAL while organizationCount covers both.
+    const [remoteList, virtualList] = await Promise.all([
+      adminCaller.aiGateway.mcp.list({ orgId, type: "REMOTE" }),
+      adminCaller.aiGateway.mcp.list({ orgId, type: "VIRTUAL" }),
+    ]);
+    expect(remoteList.typeCount).toBe(2);
+    expect(virtualList.typeCount).toBe(1);
+    expect(virtualList.organizationCount).toBe(3);
+
+    // Access policy catalog immediately exposes `<source>__<tool>` for virtual servers.
+    const catalog = await adminCaller.aiGateway.mcpAccessPolicies.listCatalog({
+      orgId,
+    });
+    const virtualEntry = catalog.servers.find(
+      (s) => s.name === "support-tools",
+    );
+    expect(virtualEntry).toMatchObject({
+      toolsLoaded: true,
+      tools: [
+        "linear__list_issues",
+        "linear__get_issue",
+        "sentry__search_issues",
+      ],
+    });
+
+    // Resolve returns tagged virtual payload and maps missing credential setup_url to virtual server path.
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+    });
+    const adminKey = await createGatewayKey(orgId, admin.id);
+    const resolveService = new GatewayMcpResolveService(prisma);
+    const resolved = await resolveService.resolve({
+      fastHashedSecretKey: adminKey.fastHashedSecretKey,
+      serverName: "support-tools",
+      requestBytes: 64,
+    });
+    expect(resolved.server.type).toBe("virtual");
+    if (resolved.server.type === "virtual") {
+      expect(resolved.server.instructions).toBe(
+        "Use these read-only tools to triage tickets.",
+      );
+      expect(resolved.server.sources).toHaveLength(2);
+      const linearSource = resolved.server.sources[0]!;
+      expect(linearSource.name).toBe("linear");
+      expect(linearSource.credential_status).toBe("missing_user_credential");
+      expect(linearSource.setup_url).toContain(
+        `/organization/${orgId}/ai-gateway/mcp/${created.id}?tab=connect`,
+      );
+      expect(linearSource.tools).toEqual(["list_issues", "get_issue"]);
+      expect(resolved.server.sources[1]!.credential_status).toBe("ready");
+    }
+
+    // Updating virtual server replaces sources and instructions.
+    const updated = await adminCaller.aiGateway.mcp.updateVirtual({
+      orgId,
+      id: created.id,
+      instructions: null,
+      sources: [{ serverId: sentry.id, tools: ["search_issues"] }],
+    });
+    expect(updated.instructions).toBeNull();
+    expect(updated.virtualSources).toHaveLength(1);
+
+    // Deleting an upstream remote server cascades cleanly out of virtual server sources.
+    await adminCaller.aiGateway.mcp.delete({ orgId, id: sentry.id });
+    const afterUpstreamDelete = await adminCaller.aiGateway.mcp.getById({
+      orgId,
+      id: created.id,
+    });
+    expect(afterUpstreamDelete.server.virtualSources).toHaveLength(0);
+  });
 });

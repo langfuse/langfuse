@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::{
     body::Bytes,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
@@ -6,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
-    resolution::{McpCapability, McpServerTarget},
+    resolution::{McpCapability, McpRemoteServerTarget},
     telemetry::McpObservationKind,
 };
 
@@ -19,7 +21,7 @@ pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
-const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
+pub(crate) const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const JSONRPC_INVALID_PARAMS: i64 = -32602;
 const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
@@ -102,6 +104,10 @@ impl ParsedMcpRequest {
 
     pub(crate) fn drop_params_raw(&mut self) {
         self.params_raw = None;
+    }
+
+    pub(crate) fn take_raw_body(&mut self) -> Bytes {
+        self.raw_body.take().unwrap_or_default()
     }
 }
 
@@ -340,7 +346,7 @@ fn method_capability_gate(method: &str) -> Option<(McpCapability, DisabledAction
 
 pub(crate) fn check_request_capabilities(
     request: &mut ParsedMcpRequest,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
 ) -> CapabilityDecision {
     if let Some((capability, action)) = method_capability_gate(request.method.as_str())
         && server.is_disabled(capability)
@@ -366,9 +372,29 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
+/// Rewrites `params.name` in a JSON-RPC request body while preserving every
+/// other field (`arguments`, `_meta`, `id`, large integers) verbatim via `RawValue`.
+pub(crate) fn rewrite_tools_call_name(raw_body: &[u8], new_tool_name: &str) -> Option<Bytes> {
+    let mut envelope = serde_json::from_slice::<BTreeMap<String, Box<RawValue>>>(raw_body).ok()?;
+    let raw_params = envelope.get("params")?;
+    let mut params =
+        serde_json::from_str::<BTreeMap<String, Box<RawValue>>>(raw_params.get()).ok()?;
+    let encoded_name = serde_json::to_string(new_tool_name).ok()?;
+    params.insert("name".to_owned(), RawValue::from_string(encoded_name).ok()?);
+    let encoded_params = serde_json::to_string(&params).ok()?;
+    envelope.insert(
+        "params".to_owned(),
+        RawValue::from_string(encoded_params).ok()?,
+    );
+    serde_json::to_vec(&envelope).ok().map(Bytes::from)
+}
+
 /// Strips disabled capabilities from a `server/discover` JSON-RPC response in place.
 /// Returns `true` only when modified so callers forward original bytes verbatim otherwise.
-pub(crate) fn filter_server_discover_in_place(value: &mut Value, server: &McpServerTarget) -> bool {
+pub(crate) fn filter_server_discover_in_place(
+    value: &mut Value,
+    server: &McpRemoteServerTarget,
+) -> bool {
     let Some(capabilities) = value
         .get_mut("result")
         .and_then(Value::as_object_mut)

@@ -9,6 +9,7 @@ import {
 import type { Cluster, Redis } from "ioredis";
 import { z } from "zod/v4";
 
+import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import {
   type GatewayMcpTool,
   type GatewayMcpToolParameter,
@@ -189,6 +190,25 @@ export class GatewayMcpToolCatalogService {
     }
     params.authorize?.(server);
 
+    if (server.type === "VIRTUAL") {
+      return this.listVirtualServerTools({
+        organizationId: params.organizationId,
+        server,
+        userId: params.userId,
+        forceRefresh: params.forceRefresh,
+        canManage: params.canManage,
+        canInvoke: params.canInvoke,
+      });
+    }
+
+    if (!server.url) {
+      return {
+        tools: [],
+        syncedAt: null,
+        error: "MCP server URL is not configured.",
+      };
+    }
+
     const serverUpdatedAt = server.updatedAt.getTime();
     const isUserScoped =
       server.authType === "API_KEY_USER" || server.authType === "OAUTH_USER";
@@ -353,6 +373,74 @@ export class GatewayMcpToolCatalogService {
     }
   }
 
+  private async listVirtualServerTools(params: {
+    organizationId: string;
+    server: GatewayMcpServerWithCredentialsRecord;
+    userId?: string;
+    forceRefresh?: boolean;
+    canManage?: boolean;
+    canInvoke?: boolean;
+  }): Promise<GatewayMcpToolsResult> {
+    if (params.server.virtualSources.length === 0) {
+      return { tools: [], syncedAt: null, error: null };
+    }
+
+    const results = await Promise.all(
+      params.server.virtualSources.map(async (source) => {
+        try {
+          const catalog = await this.listTools({
+            organizationId: params.organizationId,
+            serverId: source.serverId,
+            userId: params.userId,
+            forceRefresh: params.forceRefresh,
+            canManage: params.canManage,
+            canInvoke: params.canInvoke,
+          });
+          return { source, catalog };
+        } catch {
+          return {
+            source,
+            catalog: { tools: [], syncedAt: null, error: null },
+          };
+        }
+      }),
+    );
+
+    const tools: GatewayMcpTool[] = [];
+    let latestSyncedAt: string | null = null;
+    const sourceErrors: string[] = [];
+
+    for (const { source, catalog } of results) {
+      if (
+        catalog.syncedAt &&
+        (!latestSyncedAt || catalog.syncedAt > latestSyncedAt)
+      ) {
+        latestSyncedAt = catalog.syncedAt;
+      }
+      if (catalog.error) {
+        sourceErrors.push(`${source.serverName}: ${catalog.error}`);
+      }
+      const catalogByName = new Map(
+        catalog.tools.map((tool) => [tool.name, tool]),
+      );
+      for (const toolName of source.tools) {
+        const matched = catalogByName.get(toolName);
+        tools.push({
+          name: formatVirtualMcpToolName(source.serverName, toolName),
+          description: matched?.description ?? null,
+          type: matched?.type ?? "unspecified",
+          parameters: matched?.parameters ?? [],
+        });
+      }
+    }
+
+    return {
+      tools,
+      syncedAt: latestSyncedAt,
+      error: sourceErrors.length > 0 ? sourceErrors.join(" ") : null,
+    };
+  }
+
   private async hasConfiguredDiscoveryAuth(
     server: GatewayMcpServerWithCredentialsRecord,
     organizationId: string,
@@ -408,7 +496,11 @@ export class GatewayMcpToolCatalogService {
     if (server.authType === "OAUTH_USER" && userId) {
       header = await this.oauthService.resolveBearerHeader({
         organizationId,
-        server,
+        server: {
+          id: server.id,
+          url: server.url!,
+          oauthConfig: server.oauthConfig,
+        },
         userId,
         userEncryptedCredential,
         isResolvePath: false,
@@ -416,7 +508,13 @@ export class GatewayMcpToolCatalogService {
     } else if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
       const m2m = await this.oauthService.resolveClientCredentialsBearerHeader({
         organizationId,
-        server: { ...server, updatedAt: server.updatedAt.getTime() },
+        server: {
+          id: server.id,
+          url: server.url!,
+          oauthConfig: server.oauthConfig,
+          encryptedCredential: server.encryptedCredential,
+          updatedAt: server.updatedAt.getTime(),
+        },
         isResolvePath: false,
         forceRefresh,
       });

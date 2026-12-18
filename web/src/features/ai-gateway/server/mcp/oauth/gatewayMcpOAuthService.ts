@@ -90,6 +90,7 @@ const PendingOAuthStateSchema = z.object({
   clientId: z.string().min(1),
   scopes: z.string().nullable().default(null),
   browserNonce: z.string().min(1),
+  returnPath: z.string().min(1).optional(),
   discoveryState: z.object({
     authorizationServerUrl: z.url(),
     resourceMetadataUrl: z.url().optional(),
@@ -149,6 +150,7 @@ export class GatewayMcpOAuthService {
   async startAuthorization(params: {
     organizationId: string;
     serverId: string;
+    returnPath?: string;
     session: OrgAuthedContext["session"];
   }): Promise<{
     authorizationUrl: string;
@@ -160,9 +162,14 @@ export class GatewayMcpOAuthService {
       id: params.serverId,
     });
     if (!server) throw new LangfuseNotFoundError("MCP server not found");
-    if (server.authType !== "OAUTH_USER") {
+    if (
+      server.type !== "REMOTE" ||
+      !server.url ||
+      server.authType !== "OAUTH_USER"
+    ) {
       throw new InvalidRequestError("This MCP server does not use OAuth.");
     }
+    const serverUrl = server.url;
     requireGatewayMcpInvoke({
       session: params.session,
       orgId: params.organizationId,
@@ -185,12 +192,8 @@ export class GatewayMcpOAuthService {
     const callbackUrl = GatewayMcpOAuthService.getCallbackUrl();
     const cimdUrl = getClientMetadataUrl();
     const fetchFn = createOAuthFetch(DISCOVERY_TIMEOUT_MS);
-    const serverOrigin = new URL(server.url).origin;
-    const challenge = await probeMcpChallenge(
-      server.url,
-      fetchFn,
-      serverOrigin,
-    );
+    const serverOrigin = new URL(serverUrl).origin;
+    const challenge = await probeMcpChallenge(serverUrl, fetchFn, serverOrigin);
     const state = randomBytes(32).toString("base64url");
     const browserNonce = randomBytes(32).toString("base64url");
 
@@ -222,9 +225,9 @@ export class GatewayMcpOAuthService {
             authorizationUrl = url.toString();
           },
           validateResourceURL: (_url, resource) =>
-            Promise.resolve(validateResourceUrl(server.url, resource)),
+            Promise.resolve(validateResourceUrl(serverUrl, resource)),
           saveDiscoveryState: async (next) => {
-            validated = await validateDiscovery(next, server.url);
+            validated = await validateDiscovery(next, serverUrl);
             discoveryState = next;
           },
           clientInformation: () => {
@@ -252,7 +255,7 @@ export class GatewayMcpOAuthService {
             : {}),
         },
         {
-          serverUrl: server.url,
+          serverUrl,
           resourceMetadataUrl: challenge.resourceMetadataUrl,
           scope: existing.scopes ?? challenge.scope,
           fetchFn,
@@ -409,6 +412,7 @@ export class GatewayMcpOAuthService {
           clientId: activeClientId,
           scopes: existing.scopes ?? null,
           browserNonce,
+          ...(params.returnPath ? { returnPath: params.returnPath } : {}),
           discoveryState,
         }),
       ),
@@ -471,13 +475,16 @@ export class GatewayMcpOAuthService {
         ?.authorization_response_iss_parameter_supported === true;
     const resource = pending.discoveryState.resourceMetadata!.resource;
 
-    const baseRedirectPath = buildGatewayMcpServerPath(
-      pending.organizationId,
-      pending.serverId,
-      { tab: GATEWAY_MCP_DETAIL_TABS.connect },
-    );
+    const baseRedirectPath =
+      pending.returnPath ??
+      buildGatewayMcpServerPath(pending.organizationId, pending.serverId, {
+        tab: GATEWAY_MCP_DETAIL_TABS.connect,
+      });
     const redirect = (query: Record<string, string>) => {
       const url = new URL(baseRedirectPath, "http://langfuse.invalid");
+      if (pending.returnPath) {
+        url.searchParams.set("oauth_server", pending.serverId);
+      }
       for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
       return { redirectPath: `${url.pathname}${url.search}` };
     };
@@ -514,6 +521,8 @@ export class GatewayMcpOAuthService {
       server?.authType === "OAUTH_USER" ? server.oauthConfig : null;
     if (
       !server ||
+      server.type !== "REMOTE" ||
+      !server.url ||
       !oauthConfig ||
       new URL(server.url).origin !== pending.serverUrlOrigin ||
       !matchesServerResource(resource, server.url) ||
@@ -804,7 +813,13 @@ export class GatewayMcpOAuthService {
       organizationId: params.organizationId,
       id: params.serverId,
     });
-    if (!server || server.authType !== "OAUTH_USER" || !server.oauthConfig) {
+    if (
+      !server ||
+      server.type !== "REMOTE" ||
+      !server.url ||
+      server.authType !== "OAUTH_USER" ||
+      !server.oauthConfig
+    ) {
       return null;
     }
     const encryptedCredential = await this.repo.findUserEncryptedCredential({
@@ -813,7 +828,7 @@ export class GatewayMcpOAuthService {
       userId: params.userId,
     });
     return {
-      server,
+      server: { ...server, url: server.url },
       oauthConfig: server.oauthConfig,
       clientSecret: tryDecrypt(server.encryptedCredential),
       token: decryptJson(

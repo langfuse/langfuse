@@ -13,6 +13,11 @@ import {
   GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH,
   GATEWAY_MCP_OAUTH_TOKEN_AUTH_METHODS,
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
+  GATEWAY_MCP_SERVER_TYPES,
+  GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH,
+  GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
+  GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE,
+  GATEWAY_MCP_VIRTUAL_TOOL_NAME_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 
@@ -45,6 +50,9 @@ const RESERVED_MCP_AUTH_HEADERS = new Set([
 ]);
 
 const RESERVED_MCP_AUTH_HEADER_PREFIXES = ["proxy-", "mcp-param-", "langfuse-"];
+
+export const GatewayMcpServerTypeSchema = z.enum(GATEWAY_MCP_SERVER_TYPES);
+export type GatewayMcpServerType = z.infer<typeof GatewayMcpServerTypeSchema>;
 
 export const GatewayMcpCapabilitySchema = z.enum(GATEWAY_MCP_CAPABILITIES);
 export type GatewayMcpCapability = z.infer<typeof GatewayMcpCapabilitySchema>;
@@ -281,10 +289,72 @@ export type GatewayMcpPublicOAuthConfig = {
   tokenUrlOverride: string | null;
 };
 
-export type GatewayMcpServerRow = {
+export const GatewayMcpVirtualInstructionsSchema = z
+  .string()
+  .trim()
+  .max(
+    GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH,
+    `Instructions can be at most ${GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH} characters.`,
+  );
+
+const GatewayMcpVirtualToolNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Tool name cannot be empty.")
+  .max(
+    GATEWAY_MCP_VIRTUAL_TOOL_NAME_MAX_LENGTH,
+    `Tool name can be at most ${GATEWAY_MCP_VIRTUAL_TOOL_NAME_MAX_LENGTH} characters.`,
+  );
+
+const GatewayMcpVirtualServerSourceInputSchema = z.object({
+  serverId: z.string().trim().min(1),
+  tools: z
+    .array(GatewayMcpVirtualToolNameSchema)
+    .min(1, "Select at least one tool for each included server.")
+    .max(
+      GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE,
+      `You can select at most ${GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE} tools per server.`,
+    ),
+});
+export type GatewayMcpVirtualServerSourceInput = z.infer<
+  typeof GatewayMcpVirtualServerSourceInputSchema
+>;
+
+export const GatewayMcpVirtualServerSourcesInputSchema = z
+  .array(GatewayMcpVirtualServerSourceInputSchema)
+  .min(1, "Add at least one MCP server.")
+  .max(
+    GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
+    `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`,
+  );
+
+export type GatewayMcpVirtualServerSourceRow = {
+  serverId: string;
+  serverName: string;
+  authType: GatewayMcpAuthType;
+  hasSharedCredential: boolean;
+  hasUserCredential: boolean;
+  userCredentialDisplayKey: string | null;
+  userCredentialExpiresAt: Date | null;
+  tools: string[];
+};
+
+export type GatewayMcpSelectableSourceRow = {
   id: string;
   name: string;
-  url: string;
+  authType: GatewayMcpAuthType;
+  hasSharedCredential: boolean;
+  hasUserCredential: boolean;
+  userCredentialDisplayKey: string | null;
+  userCredentialExpiresAt: Date | null;
+  cachedToolCount: number | null;
+};
+
+export type GatewayMcpServerRow = {
+  id: string;
+  type: GatewayMcpServerType;
+  name: string;
+  url: string | null;
   authType: GatewayMcpAuthType;
   authHeaderName: string | null;
   authHeaderPrefix: string | null;
@@ -294,6 +364,8 @@ export type GatewayMcpServerRow = {
   userCredentialDisplayKey: string | null;
   userCredentialExpiresAt: Date | null;
   disabledCapabilities: GatewayMcpCapability[];
+  instructions: string | null;
+  virtualSources: GatewayMcpVirtualServerSourceRow[];
   createdBy: string | null;
   createdAt: Date;
   updatedAt: Date;

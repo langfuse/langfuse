@@ -960,7 +960,7 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           organizationId: ORGANIZATION_ID,
           server: {
             id: storedServer.id,
-            url: storedServer.url,
+            url: storedServer.url!,
             oauthConfig: storedServer.oauthConfig as never,
           },
           userId: memberUser.id,

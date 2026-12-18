@@ -41,10 +41,15 @@ import {
   type GatewayMcpOAuthRegistrationMode,
   GatewayMcpOAuthScopesSchema,
   GatewayMcpOAuthTokenUrlSchema,
+  type GatewayMcpSelectableSourceRow,
   type GatewayMcpServerAuthInput,
   type GatewayMcpServerRow,
+  type GatewayMcpServerType,
   GatewayMcpServerUrlSchema,
   type GatewayMcpStoredOAuthConfig,
+  GatewayMcpVirtualInstructionsSchema,
+  type GatewayMcpVirtualServerSourceInput,
+  GatewayMcpVirtualServerSourcesInputSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -55,6 +60,7 @@ import {
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
 } from "./gatewayMcpServerRepository";
+import { GatewayMcpToolCatalogService } from "./gatewayMcpToolCatalogService";
 
 const DUPLICATE_NAME_MESSAGE = GATEWAY_MCP_SERVER_NAME_ERRORS.duplicate;
 
@@ -78,6 +84,7 @@ export class GatewayMcpServerService {
   private readonly credentialService: GatewayMcpCredentialService;
   private readonly oauthService: GatewayMcpOAuthService;
   private readonly mcpAccessPolicies: GatewayMcpAccessPolicyService;
+  private readonly toolCatalog: GatewayMcpToolCatalogService;
 
   constructor(private readonly prisma: PrismaClient) {
     this.repo = new GatewayMcpServerRepository(prisma);
@@ -85,6 +92,7 @@ export class GatewayMcpServerService {
     this.credentialService = new GatewayMcpCredentialService(prisma);
     this.oauthService = new GatewayMcpOAuthService(prisma);
     this.mcpAccessPolicies = new GatewayMcpAccessPolicyService(prisma);
+    this.toolCatalog = new GatewayMcpToolCatalogService(prisma);
   }
 
   private getGatewayBaseUrl(): string {
@@ -96,6 +104,7 @@ export class GatewayMcpServerService {
 
   async list(params: {
     organizationId: string;
+    type?: GatewayMcpServerType;
     userId?: string;
     searchQuery?: string;
     page: number;
@@ -103,22 +112,67 @@ export class GatewayMcpServerService {
   }): Promise<{
     servers: GatewayMcpServerRow[];
     totalCount: number;
+    typeCount: number;
     organizationCount: number;
     gatewayBaseUrl: string;
     oauthCallbackUrl: string;
   }> {
-    const [{ servers, totalCount }, organizationCount] = await Promise.all([
-      this.repo.list(params),
-      params.searchQuery
-        ? this.repo.countByOrganization(params.organizationId)
-        : Promise.resolve(null),
-    ]);
+    const [{ servers, totalCount }, typeCount, organizationCount] =
+      await Promise.all([
+        this.repo.list(params),
+        params.searchQuery
+          ? this.repo.countByOrganization(
+              params.organizationId,
+              undefined,
+              params.type,
+            )
+          : Promise.resolve(null),
+        params.type || params.searchQuery
+          ? this.repo.countByOrganization(params.organizationId)
+          : Promise.resolve(null),
+      ]);
     return {
       servers: servers.map(toRow),
       totalCount,
+      typeCount: typeCount ?? totalCount,
       organizationCount: organizationCount ?? totalCount,
       gatewayBaseUrl: this.getGatewayBaseUrl(),
       oauthCallbackUrl: GatewayMcpOAuthService.getCallbackUrl(),
+    };
+  }
+
+  async listSelectableSources(params: {
+    organizationId: string;
+    userId: string;
+  }): Promise<{
+    servers: GatewayMcpSelectableSourceRow[];
+    gatewayBaseUrl: string;
+  }> {
+    const remoteServers = await this.repo.listAllRemote({
+      organizationId: params.organizationId,
+      userId: params.userId,
+    });
+    const cachedToolNames = await Promise.all(
+      remoteServers.map((server) =>
+        this.toolCatalog.readCachedToolNames({
+          organizationId: params.organizationId,
+          userId: params.userId,
+          server,
+        }),
+      ),
+    );
+    return {
+      servers: remoteServers.map((server, index) => ({
+        id: server.id,
+        name: server.name,
+        authType: server.authType,
+        hasSharedCredential: server.hasSharedCredential,
+        hasUserCredential: server.hasUserCredential,
+        userCredentialDisplayKey: server.userCredentialDisplayKey,
+        userCredentialExpiresAt: server.userCredentialExpiresAt,
+        cachedToolCount: cachedToolNames[index]?.length ?? null,
+      })),
+      gatewayBaseUrl: this.getGatewayBaseUrl(),
     };
   }
 
@@ -146,6 +200,7 @@ export class GatewayMcpServerService {
 
   async listMatching(params: {
     organizationId: string;
+    type?: GatewayMcpServerType;
     searchQuery?: string;
   }): Promise<{ id: string; name: string }[]> {
     return this.repo.listMatching(params);
@@ -156,6 +211,7 @@ export class GatewayMcpServerService {
     fromTimestamp: Date;
     toTimestamp: Date;
     granularity: GatewayGuardrailTimeBucket;
+    type?: GatewayMcpServerType;
     selection?: GatewayMcpTimeSeriesSelection;
   }) {
     const recordingProjectId = await this.configService.getRecordingProjectId(
@@ -168,8 +224,13 @@ export class GatewayMcpServerService {
     const serverIds = await this.resolveTimeSeriesServerIds(
       params.organizationId,
       params.selection,
+      params.type,
     );
+    if (serverIds !== undefined && serverIds.length === 0) {
+      return { groupByServer: false, points: [] };
+    }
     const groupByServer =
+      params.selection !== undefined &&
       serverIds !== undefined &&
       serverIds.length > 0 &&
       serverIds.length <= MAX_TIME_SERIES_BREAKDOWN_VALUES;
@@ -189,11 +250,17 @@ export class GatewayMcpServerService {
   private async resolveTimeSeriesServerIds(
     organizationId: string,
     selection: GatewayMcpTimeSeriesSelection | undefined,
+    type?: GatewayMcpServerType,
   ): Promise<string[] | undefined> {
-    if (!selection) return undefined;
+    if (!selection) {
+      if (!type) return undefined;
+      const typed = await this.repo.listMatching({ organizationId, type });
+      return typed.map(({ id }) => id);
+    }
     if (selection.type === "ids") return [...new Set(selection.ids)];
     const matching = await this.repo.listMatching({
       organizationId,
+      type,
       searchQuery: selection.searchQuery,
     });
     return matching.map(({ id }) => id);
@@ -314,6 +381,11 @@ export class GatewayMcpServerService {
       id: params.id,
     });
     if (!existing) throw new LangfuseNotFoundError("MCP server not found");
+    if (existing.type !== "REMOTE" || !existing.url) {
+      throw new InvalidRequestError(
+        "Use the virtual server update endpoint to edit virtual MCP servers.",
+      );
+    }
 
     if (params.auth && params.auth.type !== existing.authType) {
       throw new InvalidRequestError(
@@ -405,6 +477,132 @@ export class GatewayMcpServerService {
     return toRow(updated);
   }
 
+  async createVirtual(params: {
+    organizationId: string;
+    name: string;
+    instructions?: string | null;
+    sources: readonly GatewayMcpVirtualServerSourceInput[];
+    session: OrgAuthedContext["session"];
+  }): Promise<GatewayMcpServerRow> {
+    const normalizedName = validateServerName(params.name);
+    const normalizedInstructions = validateInstructions(params.instructions);
+    const normalizedSources = normalizeVirtualSources(params.sources);
+
+    let created: GatewayMcpServerRecord;
+    let seededDefaultPolicy = false;
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const existingCount = await this.repo.countByOrganization(
+          params.organizationId,
+          tx,
+        );
+        if (existingCount >= GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION) {
+          throw new InvalidRequestError(
+            `Organizations can have at most ${GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION} MCP servers`,
+          );
+        }
+
+        await this.assertValidRemoteSources(
+          params.organizationId,
+          normalizedSources,
+          tx,
+        );
+
+        const record = await this.repo.createVirtual(
+          {
+            organizationId: params.organizationId,
+            name: normalizedName,
+            instructions: normalizedInstructions,
+            sources: normalizedSources,
+            createdBy: params.session.user.id,
+            userId: params.session.user.id,
+          },
+          tx,
+        );
+        const seeded =
+          await this.mcpAccessPolicies.ensureDefaultPolicyForNewServer(tx, {
+            organizationId: params.organizationId,
+            existingServerCount: existingCount,
+            userId: params.session.user.id,
+          });
+        return { record, seeded };
+      });
+      created = result.record;
+      seededDefaultPolicy = result.seeded;
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
+      }
+      throw error;
+    }
+
+    await Promise.all([
+      invalidateGatewayMcpServerCache(params.organizationId, [created.name]),
+      seededDefaultPolicy
+        ? invalidateGatewayResolveCacheForOrganization(params.organizationId)
+        : Promise.resolve(),
+    ]);
+    await auditLog({
+      session: params.session,
+      orgId: params.organizationId,
+      resourceType: "gatewayMcpServer",
+      resourceId: created.id,
+      action: "create",
+      after: toAuditPayload(created),
+    });
+
+    return toRow(created);
+  }
+
+  async updateVirtual(params: {
+    organizationId: string;
+    id: string;
+    instructions?: string | null;
+    sources: readonly GatewayMcpVirtualServerSourceInput[];
+    session: OrgAuthedContext["session"];
+  }): Promise<GatewayMcpServerRow> {
+    const existing = await this.repo.findByIdWithCredentials({
+      organizationId: params.organizationId,
+      id: params.id,
+    });
+    if (!existing) throw new LangfuseNotFoundError("MCP server not found");
+    if (existing.type !== "VIRTUAL") {
+      throw new InvalidRequestError(
+        "Only virtual MCP servers can be updated with virtual server configuration.",
+      );
+    }
+
+    const normalizedInstructions = validateInstructions(params.instructions);
+    const normalizedSources = normalizeVirtualSources(params.sources);
+    await this.assertValidRemoteSources(
+      params.organizationId,
+      normalizedSources,
+    );
+
+    const updated = await this.repo.updateVirtual({
+      organizationId: params.organizationId,
+      id: params.id,
+      instructions: normalizedInstructions,
+      sources: normalizedSources,
+      userId: params.session.user.id,
+    });
+
+    await invalidateGatewayMcpServerCache(params.organizationId, [
+      existing.name,
+    ]);
+    await auditLog({
+      session: params.session,
+      orgId: params.organizationId,
+      resourceType: "gatewayMcpServer",
+      resourceId: updated.id,
+      action: "update",
+      before: toAuditPayload(existing),
+      after: toAuditPayload(updated),
+    });
+
+    return toRow(updated);
+  }
+
   async delete(params: {
     organizationId: string;
     id: string;
@@ -416,13 +614,15 @@ export class GatewayMcpServerService {
     });
     if (!existing) throw new LangfuseNotFoundError("MCP server not found");
 
-    const { removedUserCredentials } = await this.repo.delete({
-      organizationId: params.organizationId,
-      id: params.id,
-    });
+    const { removedUserCredentials, affectedVirtualServerNames } =
+      await this.repo.delete({
+        organizationId: params.organizationId,
+        id: params.id,
+      });
 
     await invalidateGatewayMcpServerCache(params.organizationId, [
       existing.name,
+      ...affectedVirtualServerNames,
     ]);
     await auditLog({
       session: params.session,
@@ -445,6 +645,24 @@ export class GatewayMcpServerService {
     }
 
     return { id: existing.id };
+  }
+
+  private async assertValidRemoteSources(
+    organizationId: string,
+    sources: ReadonlyArray<{ serverId: string; tools: string[] }>,
+    db?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const requestedIds = sources.map(({ serverId }) => serverId);
+    const found = await this.repo.findRemoteServersByIds(
+      organizationId,
+      requestedIds,
+      db,
+    );
+    if (found.length !== requestedIds.length) {
+      throw new InvalidRequestError(
+        "Every included server must be an existing remote MCP server in this organization.",
+      );
+    }
   }
 
   private resolveAuthWriteConfig(params: {
@@ -726,9 +944,47 @@ function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
+function validateInstructions(raw: string | null | undefined): string | null {
+  if (raw === undefined || raw === null) return null;
+  const parsed = GatewayMcpVirtualInstructionsSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      parsed.error.issues[0]?.message ?? "Invalid virtual server instructions.",
+    );
+  }
+  return parsed.data.length > 0 ? parsed.data : null;
+}
+
+function normalizeVirtualSources(
+  rawSources: readonly GatewayMcpVirtualServerSourceInput[],
+): Array<{ serverId: string; tools: string[] }> {
+  const parsed =
+    GatewayMcpVirtualServerSourcesInputSchema.safeParse(rawSources);
+  if (!parsed.success) {
+    throw new InvalidRequestError(
+      parsed.error.issues[0]?.message ?? "Invalid virtual server sources.",
+    );
+  }
+  const seenServerIds = new Set<string>();
+  return parsed.data.map((source) => {
+    if (seenServerIds.has(source.serverId)) {
+      throw new InvalidRequestError(
+        "Each MCP server can only be included once in a virtual server.",
+      );
+    }
+    seenServerIds.add(source.serverId);
+    const dedupedTools = [...new Set(source.tools)];
+    return {
+      serverId: source.serverId,
+      tools: dedupedTools,
+    };
+  });
+}
+
 function toRow(record: GatewayMcpServerRecord): GatewayMcpServerRow {
   return {
     id: record.id,
+    type: record.type,
     name: record.name,
     url: record.url,
     authType: record.authType,
@@ -740,6 +996,8 @@ function toRow(record: GatewayMcpServerRecord): GatewayMcpServerRow {
     userCredentialDisplayKey: record.userCredentialDisplayKey,
     userCredentialExpiresAt: record.userCredentialExpiresAt,
     disabledCapabilities: record.disabledCapabilities,
+    instructions: record.instructions,
+    virtualSources: record.virtualSources,
     createdBy: record.createdBy,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -749,6 +1007,7 @@ function toRow(record: GatewayMcpServerRecord): GatewayMcpServerRow {
 function toAuditPayload(record: GatewayMcpServerRecord) {
   return {
     id: record.id,
+    type: record.type,
     name: record.name,
     url: record.url,
     authType: record.authType,
@@ -761,5 +1020,11 @@ function toAuditPayload(record: GatewayMcpServerRecord) {
     oauthHasClientSecret: record.oauthConfig?.hasClientSecret ?? false,
     hasSharedCredential: record.hasSharedCredential,
     disabledCapabilities: record.disabledCapabilities,
+    instructions: record.instructions,
+    virtualSources: record.virtualSources.map((source) => ({
+      serverId: source.serverId,
+      serverName: source.serverName,
+      toolCount: source.tools.length,
+    })),
   };
 }

@@ -11,6 +11,7 @@ export async function startGatewayMcpOAuth(params: {
   organizationId: string;
   serverId: string;
   tab?: Extract<GatewayMcpDetailTab, "connect" | "settings">;
+  returnPath?: string;
 }): Promise<string> {
   const basePath = (env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
   const response = await fetch(
@@ -25,6 +26,7 @@ export async function startGatewayMcpOAuth(params: {
         orgId: params.organizationId,
         serverId: params.serverId,
         ...(params.tab ? { tab: params.tab } : {}),
+        ...(params.returnPath ? { returnPath: params.returnPath } : {}),
       }),
     },
   );
