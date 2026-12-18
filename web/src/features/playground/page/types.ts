@@ -77,8 +77,6 @@ export interface WindowCoordinationReturn {
   executeAllWindows: () => void;
   /** Stop all currently executing windows */
   stopAllWindows: () => void;
-  /** Get current execution status across all windows */
-  getExecutionStatus: () => string | null;
   /** Whether any windows are currently executing */
   isExecutingAll: boolean;
   /** Whether any window has a model configured */
