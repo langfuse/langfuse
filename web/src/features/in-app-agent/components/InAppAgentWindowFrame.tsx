@@ -32,10 +32,11 @@ function InAppAgentDockedFrame({
       className="bg-background relative flex min-h-0 min-w-100 shrink-0 flex-col border-l"
     >
       {children}
-      {/* Straddles the left edge so it can be grabbed from either side. */}
+      {/* Sits inside the window; only the bar reaches over the edge, so the
+          page's scrollbar next to it stays usable. */}
       <div
         {...resizeHandleProps}
-        className="group/resize absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
+        className="group/resize absolute inset-y-0 -left-0.5 z-1 flex w-2.5 cursor-ew-resize touch-none focus-visible:outline-hidden"
       >
         <div
           aria-hidden="true"

@@ -1,9 +1,11 @@
 import {
+  useCallback,
   useEffect,
   useState,
   type HTMLAttributes,
   type KeyboardEvent,
   type PointerEvent,
+  type Ref,
 } from "react";
 
 import useLocalStorage from "@/src/components/useLocalStorage";
@@ -25,11 +27,16 @@ function clampDockWidth(widthPx: number, maxWidthPx: number) {
   );
 }
 
-/** The widest the window gets inside the row it shares with the page. */
-function maxDockWidthPx(handle: HTMLElement) {
-  const row = handle.parentElement?.parentElement;
+/** The row the window shares with the page. */
+function dockRow(handle: HTMLElement) {
+  return handle.parentElement?.parentElement ?? null;
+}
 
-  return (row?.clientWidth ?? 0) - IN_APP_AGENT_DOCK_MIN_PAGE_WIDTH_PX;
+/** The widest the window gets inside its row. */
+function maxDockWidthPx(handle: HTMLElement) {
+  return (
+    (dockRow(handle)?.clientWidth ?? 0) - IN_APP_AGENT_DOCK_MIN_PAGE_WIDTH_PX
+  );
 }
 
 /**
@@ -54,10 +61,39 @@ export function useInAppAgentDockWidth({
     widthPx: number;
   } | null>(null);
 
-  const committedWidthPx = Number.isFinite(storedWidthPx)
-    ? Math.max(storedWidthPx, IN_APP_AGENT_DOCK_MIN_WIDTH_PX)
-    : IN_APP_AGENT_DOCK_MIN_WIDTH_PX;
-  const widthPx = drag?.widthPx ?? committedWidthPx;
+  const [maxWidthPx, setMaxWidthPx] = useState<number | null>(null);
+
+  const measureHandle = useCallback((handle: HTMLElement | null) => {
+    const row = handle ? dockRow(handle) : null;
+    if (!handle || !row) {
+      return;
+    }
+
+    const measure = () => {
+      setMaxWidthPx(maxDockWidthPx(handle));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // A width kept from a wider window stays stored and shows capped, so it
+  // comes back when the window grows again.
+  const shownWidthPx = clampDockWidth(
+    Number.isFinite(storedWidthPx)
+      ? storedWidthPx
+      : IN_APP_AGENT_DOCK_MIN_WIDTH_PX,
+    maxWidthPx ?? Number.POSITIVE_INFINITY,
+  );
+  const widthPx = drag?.widthPx ?? shownWidthPx;
   const isResizing = drag !== null;
 
   // The page keeps its text unselected and the resize cursor while the pointer
@@ -117,7 +153,7 @@ export function useInAppAgentDockWidth({
     }
 
     setDrag(null);
-    if (drag.widthPx !== committedWidthPx) {
+    if (drag.widthPx !== shownWidthPx) {
       setStoredWidthPx(drag.widthPx);
       onResized?.(drag.widthPx, "drag");
     }
@@ -135,11 +171,11 @@ export function useInAppAgentDockWidth({
 
     event.preventDefault();
     const nextWidthPx = clampDockWidth(
-      widthPx +
+      shownWidthPx +
         (event.key === "ArrowLeft" ? KEYBOARD_STEP_PX : -KEYBOARD_STEP_PX),
       maxDockWidthPx(event.currentTarget),
     );
-    if (nextWidthPx !== committedWidthPx) {
+    if (nextWidthPx !== shownWidthPx) {
       setStoredWidthPx(nextWidthPx);
       onResized?.(nextWidthPx, "keyboard");
     }
@@ -150,15 +186,20 @@ export function useInAppAgentDockWidth({
     "aria-orientation": "vertical",
     "aria-label": "Resize Halo",
     "aria-valuemin": IN_APP_AGENT_DOCK_MIN_WIDTH_PX,
+    "aria-valuemax": Math.max(
+      maxWidthPx ?? widthPx,
+      IN_APP_AGENT_DOCK_MIN_WIDTH_PX,
+    ),
     "aria-valuenow": widthPx,
     tabIndex: 0,
+    ref: measureHandle,
     onPointerDown: handlePointerDown,
     onPointerMove: handlePointerMove,
     onPointerUp: handlePointerUp,
     onPointerCancel: handlePointerCancel,
     onLostPointerCapture: handlePointerCancel,
     onKeyDown: handleKeyDown,
-  } satisfies HTMLAttributes<HTMLElement>;
+  } satisfies HTMLAttributes<HTMLElement> & { ref: Ref<HTMLElement> };
 
   return { widthPx, isResizing, resizeHandleProps };
 }
