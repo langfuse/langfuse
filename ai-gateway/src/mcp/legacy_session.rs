@@ -37,10 +37,10 @@ use super::{
         validate_delete_headers,
     },
     proxy::{
-        McpPostHeaders, UpstreamRejectCheck, apply_common_upstream_headers, build_mcp_post_headers,
-        check_redirect_or_auth_rejection, delivery_deadline, is_sse_content_type,
-        read_bounded_upstream_body, read_buffered_payload, remaining_budget, resolve_mcp_context,
-        send_upstream, validate_upstream_url,
+        McpPostHeaders, UpstreamBody, UpstreamRejectCheck, apply_common_upstream_headers,
+        build_mcp_post_headers, check_redirect_or_auth_rejection, delivery_deadline,
+        is_sse_content_type, read_bounded_upstream_body, read_buffered_payload, remaining_budget,
+        resolve_mcp_context, send_upstream, validate_upstream_url,
     },
 };
 
@@ -443,7 +443,7 @@ impl EphemeralLegacyTarget<'_> {
             reqwest::Method::POST,
             self.url.clone(),
             self.legacy_headers(None),
-            Some(init_body),
+            Some(init_body.into()),
             remaining,
         )
         .await
@@ -496,9 +496,12 @@ impl EphemeralLegacyTarget<'_> {
                 reqwest::Method::POST,
                 self.url.clone(),
                 self.legacy_headers(session_id.as_deref()),
-                Some(Bytes::from_static(
-                    br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-                )),
+                Some(
+                    Bytes::from_static(
+                        br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                    )
+                    .into(),
+                ),
                 self.remaining().min(LEGACY_SESSION_CLEANUP_TIMEOUT),
             )
             .await;
@@ -510,7 +513,7 @@ impl EphemeralLegacyTarget<'_> {
         &self,
         era: McpProtocolEra,
         tool_name: &str,
-        body: Bytes,
+        body: UpstreamBody,
         reservation: &mut MemoryReservation,
     ) -> Result<(reqwest::Response, Option<String>), (StatusCode, &'static str, &'static str)> {
         let protocol_version = match era {

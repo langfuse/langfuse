@@ -644,10 +644,10 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-/// Rewrites `params.name` in a JSON-RPC request body by borrowing the exact
-/// byte span of `params.name` via `&RawValue` and splicing the new encoded tool
-/// name into a single output buffer, preserving every other byte verbatim.
-pub(crate) fn rewrite_tools_call_name(raw_body: &[u8], new_tool_name: &str) -> Option<Bytes> {
+/// Rewrites `params.name` in a JSON-RPC request body without copying the body:
+/// borrows the exact byte span of `params.name` via `&RawValue` and returns
+/// zero-copy `[prefix, encoded_name, suffix]` `Bytes` slices (strictly 1x peak memory).
+pub(crate) fn rewrite_tools_call_name(raw_body: &Bytes, new_tool_name: &str) -> Option<[Bytes; 3]> {
     #[derive(Deserialize)]
     struct Envelope<'a> {
         #[serde(borrow)]
@@ -669,11 +669,11 @@ pub(crate) fn rewrite_tools_call_name(raw_body: &[u8], new_tool_name: &str) -> O
     }
 
     let encoded_name = serde_json::to_string(new_tool_name).ok()?;
-    let mut out = Vec::with_capacity(raw_body.len() - name_bytes.len() + encoded_name.len());
-    out.extend_from_slice(raw_body.get(..start)?);
-    out.extend_from_slice(encoded_name.as_bytes());
-    out.extend_from_slice(raw_body.get(end..)?);
-    Some(Bytes::from(out))
+    Some([
+        raw_body.slice(..start),
+        Bytes::from(encoded_name),
+        raw_body.slice(end..),
+    ])
 }
 
 pub(crate) fn needs_capability_response_filtering(

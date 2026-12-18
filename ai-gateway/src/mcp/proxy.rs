@@ -266,7 +266,7 @@ async fn handle_remote_mcp_post(
         resolved,
         remote,
         parsed,
-        forward_body,
+        UpstreamBody::Single(forward_body),
         ForwardMode::Remote,
         reservation,
         correlation,
@@ -422,6 +422,18 @@ fn needs_response_filtering(
         || (method == "tools/list" && !tool_policy.is_unrestricted(server.name()))
 }
 
+#[derive(Clone)]
+pub(super) enum UpstreamBody {
+    Single(Bytes),
+    Spliced([Bytes; 3]),
+}
+
+impl From<Bytes> for UpstreamBody {
+    fn from(bytes: Bytes) -> Self {
+        Self::Single(bytes)
+    }
+}
+
 pub(super) enum ForwardMode<'a> {
     Remote,
     VirtualToolCall { upstream_tool_name: &'a str },
@@ -461,7 +473,7 @@ pub(super) async fn forward_mcp_request(
     resolved: &McpResolvedContext,
     upstream_server: &McpRemoteServerTarget,
     mut parsed: ParsedMcpRequest,
-    forward_body: Bytes,
+    forward_body: UpstreamBody,
     mode: ForwardMode<'_>,
     mut reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
@@ -775,7 +787,7 @@ pub(super) async fn send_upstream(
     method: reqwest::Method,
     upstream_url: Url,
     upstream_headers: HeaderMap,
-    body: Option<Bytes>,
+    body: Option<UpstreamBody>,
     timeout: Duration,
 ) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
     let mut upstream_request = inference
@@ -784,7 +796,18 @@ pub(super) async fn send_upstream(
         .with_extension(DisableOtelPropagation)
         .headers(upstream_headers);
     if let Some(body) = body {
-        upstream_request = upstream_request.body(body);
+        upstream_request = match body {
+            UpstreamBody::Single(bytes) => upstream_request.body(bytes),
+            UpstreamBody::Spliced(chunks) => {
+                let len: usize = chunks.iter().map(Bytes::len).sum();
+                let stream = futures_util::stream::iter(
+                    chunks.into_iter().map(Ok::<_, std::convert::Infallible>),
+                );
+                upstream_request
+                    .header(header::CONTENT_LENGTH, len)
+                    .body(reqwest::Body::wrap_stream(stream))
+            }
+        };
     }
     match tokio::time::timeout(timeout, upstream_request.send()).await {
         Ok(Ok(response)) => Ok(response),

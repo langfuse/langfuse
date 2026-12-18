@@ -32,7 +32,7 @@ use super::{
         rewrite_tools_call_name,
     },
     proxy::{
-        ForwardMode, McpPostHeaders, build_mcp_post_headers, forward_mcp_request,
+        ForwardMode, McpPostHeaders, UpstreamBody, build_mcp_post_headers, forward_mcp_request,
         is_sse_content_type, missing_credential_response, read_buffered_payload, send_upstream,
         tool_rejection_response, validate_upstream_url,
     },
@@ -374,7 +374,7 @@ impl<'a> VirtualCtx<'a> {
             )
             .await
         {
-            Ok((Some(body), reservation)) => (body, reservation),
+            Ok((Some(chunks), reservation)) => (UpstreamBody::Spliced(chunks), reservation),
             Ok((None, _)) => {
                 return mcp_http_error(
                     StatusCode::BAD_REQUEST,
@@ -544,7 +544,7 @@ async fn fetch_tools_page(
         reqwest::Method::POST,
         target.url.clone(),
         headers,
-        Some(body),
+        Some(body.into()),
         remaining,
     )
     .await
