@@ -3056,7 +3056,7 @@ export const QueuedMessages = meta.story({
         },
       ],
       onQueue: fn(async () => true),
-      onRemove: fn(),
+      onRemove: fn(async () => true),
     },
     messages: [
       {

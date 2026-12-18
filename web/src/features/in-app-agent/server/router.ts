@@ -342,6 +342,7 @@ export const inAppAgentRouter = createTRPCRouter({
           },
         );
       }
+      return { removed };
     }),
 
   cancelRun: protectedProjectProcedureWithoutTracing

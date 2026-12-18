@@ -195,7 +195,9 @@ vi.mock("@/src/utils/api", () => ({
         useMutation: () => providerMocks.mutations.queueMessage,
       },
       removeQueuedMessage: {
-        useMutation: () => ({ mutateAsync: vi.fn() }),
+        useMutation: () => ({
+          mutateAsync: vi.fn(async () => ({ removed: true })),
+        }),
       },
       setApprovalMode: {
         useMutation: () => ({ mutate: vi.fn(), isPending: false }),

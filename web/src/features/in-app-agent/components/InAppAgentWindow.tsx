@@ -499,7 +499,8 @@ export type InAppAgentWindowProps = {
     messages: readonly InAppAgentQueuedMessage[];
     /** Null while the turn waits on a tool approval, which can't be queued behind. */
     onQueue: ((input: string) => Promise<boolean>) | null;
-    onRemove: (messageId: string) => void;
+    /** Resolves true once the message is off the queue. */
+    onRemove: (messageId: string) => Promise<boolean>;
   };
   onSubmitFeedback: (params: {
     messageId: string;
@@ -747,6 +748,24 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         if (queued) {
           clearInput(trimmedContent);
         }
+      })
+      .catch(() => undefined);
+  };
+
+  // Takes a queued message back into the composer, after any draft there.
+  const editQueuedMessage = (message: InAppAgentQueuedMessage) => {
+    messageQueue
+      ?.onRemove(message.id)
+      .then((removed) => {
+        if (!removed) {
+          return;
+        }
+        setInput((currentInput) =>
+          currentInput.trim()
+            ? `${currentInput}\n\n${message.content}`
+            : message.content,
+        );
+        inputRef.current?.focus();
       })
       .catch(() => undefined);
   };
@@ -1173,6 +1192,18 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         {error?.type === "rate_limit" && (
           <InAppAgentRateLimitError error={error} isExpanded={isExpanded} />
         )}
+        {messageQueue && messageQueue.messages.length > 0 ? (
+          <div className={cn("px-3", isExpanded && "mx-auto w-full max-w-3xl")}>
+            <InAppAgentQueuedMessages
+              messages={messageQueue.messages}
+              isPaused={!isAssistantTurnInProgress}
+              onEdit={editQueuedMessage}
+              onRemove={(messageId) => {
+                messageQueue.onRemove(messageId).catch(() => undefined);
+              }}
+            />
+          </div>
+        ) : null}
         {/* -mt-px: the run line adds no height above the composer. */}
         {isAssistantTurnInProgress && pendingToolCalls.length === 0 ? (
           <div className="pointer-events-none relative mx-auto -mt-px h-px w-[calc(100%-1.5rem)] max-w-[calc(48rem-0.75rem)] shrink-0 select-none">
@@ -1201,15 +1232,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               "pt-0",
           )}
         >
-          {messageQueue && messageQueue.messages.length > 0 ? (
-            <div className={cn(isExpanded && "mx-auto max-w-3xl")}>
-              <InAppAgentQueuedMessages
-                messages={messageQueue.messages}
-                isPaused={!isAssistantTurnInProgress}
-                onRemove={messageQueue.onRemove}
-              />
-            </div>
-          ) : null}
           {/* The composer separates from the transcript by elevation, not by a
               rule: one contrast edge and a lifted surface. */}
           <form
