@@ -273,6 +273,13 @@ export { EXPORT_FIELD_GROUPS } from "./domain/export-field-groups";
 export { type ExportFieldGroup } from "./domain/export-field-groups";
 export { getObservationFieldGroups } from "./domain/export-field-groups";
 export { getScoreFieldGroups } from "./domain/export-field-groups";
+export {
+  AUDIT_LOG_EXPORT_FIELD_GROUPS,
+  AUDIT_LOG_EXPORT_CORE_FIELDS,
+  AUDIT_LOG_EXPORT_GROUP_FIELDS,
+  type AuditLogExportFieldGroup,
+  toAuditLogExportFieldGroups,
+} from "./domain/export-field-groups";
 export { EventsStreamCursorSchema } from "./domain/eventsStreamCursor";
 export { type EventsStreamCursor } from "./domain/eventsStreamCursor";
 export { ObservationType } from "./domain/observations";

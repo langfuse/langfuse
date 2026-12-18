@@ -116,137 +116,157 @@ export const toPublicExportFieldGroups = (
  * Request/Response Types
  */
 
-export const CreateBlobStorageIntegrationRequest = z
-  .object({
+// The destination and schedule fields every export shares.
+export const BlobStorageExportRequestBase = z.object({
+  type: BlobStorageIntegrationType,
+  bucketName: z.string().min(1),
+  endpoint: z.string().nullable().optional(),
+  region: z.string().trim().min(1).regex(BLOB_STORAGE_REGION_REGEX, {
+    message: BLOB_STORAGE_REGION_INVALID_MESSAGE,
+  }),
+  authType: BlobStorageIntegrationAuthType.optional(),
+  accessKeyId: z.string().nullable().optional(),
+  secretAccessKey: z.string().nullable().optional(),
+  roleArn: z
+    .string()
+    .trim()
+    .regex(STORAGE_ROLE_ARN_REGEX, {
+      message: STORAGE_ROLE_ARN_INVALID_MESSAGE,
+    })
+    .nullable()
+    .optional(),
+  prefix: z
+    .string()
+    .optional()
+    .default("")
+    .refine(
+      (value) => value === "" || value.endsWith("/"),
+      "Prefix must be empty or end with a forward slash",
+    ),
+  exportFrequency: z.enum(["every_20_minutes", "hourly", "daily", "weekly"]),
+  enabled: z.boolean(),
+  forcePathStyle: z.boolean(),
+  fileType: BlobStorageIntegrationFileType,
+  exportMode: BlobStorageExportMode,
+  exportStartDate: z.coerce
+    .date()
+    .refine(exportStartDateNotInFuture, {
+      message: EXPORT_START_DATE_FUTURE_ERROR,
+    })
+    .nullable()
+    .optional(),
+  compressed: z.boolean().optional().default(true),
+});
+
+export type BlobStorageExportRequestBaseType = z.infer<
+  typeof BlobStorageExportRequestBase
+>;
+
+// The checks across fields of BlobStorageExportRequestBase.
+export const refineBlobStorageExportRequest = (
+  data: BlobStorageExportRequestBaseType,
+  ctx: z.RefinementCtx,
+) => {
+  if (data.exportMode === "FROM_CUSTOM_DATE" && !data.exportStartDate) {
+    ctx.addIssue({
+      code: "custom",
+      message:
+        "exportStartDate is required when exportMode is FROM_CUSTOM_DATE",
+      path: ["exportStartDate"],
+    });
+  }
+  validateAzureContainerName(data, ctx);
+  if (data.authType !== "ROLE_ARN") return;
+  if (data.type !== "S3") {
+    ctx.addIssue({
+      code: "custom",
+      message: "authType ROLE_ARN is only available for type S3",
+      path: ["authType"],
+    });
+  }
+  if (data.accessKeyId || data.secretAccessKey) {
+    ctx.addIssue({
+      code: "custom",
+      message:
+        "accessKeyId and secretAccessKey must not be set when authType is ROLE_ARN",
+      path: ["authType"],
+    });
+  }
+};
+
+export const CreateBlobStorageIntegrationRequest =
+  BlobStorageExportRequestBase.extend({
     projectId: z.string(),
-    type: BlobStorageIntegrationType,
-    bucketName: z.string().min(1),
-    endpoint: z.string().nullable().optional(),
-    region: z.string().trim().min(1).regex(BLOB_STORAGE_REGION_REGEX, {
-      message: BLOB_STORAGE_REGION_INVALID_MESSAGE,
-    }),
-    authType: BlobStorageIntegrationAuthType.optional(),
-    accessKeyId: z.string().nullable().optional(),
-    secretAccessKey: z.string().nullable().optional(),
-    roleArn: z
-      .string()
-      .trim()
-      .regex(STORAGE_ROLE_ARN_REGEX, {
-        message: STORAGE_ROLE_ARN_INVALID_MESSAGE,
-      })
-      .nullable()
-      .optional(),
-    prefix: z
-      .string()
-      .optional()
-      .default("")
-      .refine(
-        (value) => value === "" || value.endsWith("/"),
-        "Prefix must be empty or end with a forward slash",
-      ),
-    exportFrequency: z.enum(["every_20_minutes", "hourly", "daily", "weekly"]),
-    enabled: z.boolean(),
-    forcePathStyle: z.boolean(),
-    fileType: BlobStorageIntegrationFileType,
-    exportMode: BlobStorageExportMode,
-    exportStartDate: z.coerce
-      .date()
-      .refine(exportStartDateNotInFuture, {
-        message: EXPORT_START_DATE_FUTURE_ERROR,
-      })
-      .nullable()
-      .optional(),
-    compressed: z.boolean().optional().default(true),
     exportSource: BlobStorageExportSource.nullable().optional(),
     exportFieldGroups: z
       .array(BlobStorageExportFieldGroup)
       .nullable()
       .optional(),
   })
-  .strict()
-  .refine(
-    (data) => {
-      return !(data.exportMode === "FROM_CUSTOM_DATE" && !data.exportStartDate);
-    },
-    {
-      message:
-        "exportStartDate is required when exportMode is FROM_CUSTOM_DATE",
-      path: ["exportStartDate"],
-    },
-  )
-  .superRefine(validateAzureContainerName)
-  .superRefine((data, ctx) => {
-    if (data.authType !== "ROLE_ARN") return;
-    if (data.type !== "S3") {
-      ctx.addIssue({
-        code: "custom",
-        message: "authType ROLE_ARN is only available for type S3",
-        path: ["authType"],
-      });
-    }
-    if (data.accessKeyId || data.secretAccessKey) {
-      ctx.addIssue({
-        code: "custom",
-        message:
-          "accessKeyId and secretAccessKey must not be set when authType is ROLE_ARN",
-        path: ["authType"],
-      });
-    }
-  })
-  .superRefine((data, ctx) => {
-    if (data.exportSource == null && data.exportFieldGroups != null) {
-      ctx.addIssue({
-        code: "custom",
-        message: "exportSource is required when exportFieldGroups is provided",
-        path: ["exportSource"],
-      });
-      return;
-    }
-    if (data.exportFieldGroups != null && data.exportSource != null) {
-      validateExportFieldGroups(
-        { exportFieldGroups: data.exportFieldGroups },
-        ctx,
-      );
-    }
-  });
+    .strict()
+    .superRefine(refineBlobStorageExportRequest)
+    .superRefine((data, ctx) => {
+      if (data.exportSource == null && data.exportFieldGroups != null) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "exportSource is required when exportFieldGroups is provided",
+          path: ["exportSource"],
+        });
+        return;
+      }
+      if (data.exportFieldGroups != null && data.exportSource != null) {
+        validateExportFieldGroups(
+          { exportFieldGroups: data.exportFieldGroups },
+          ctx,
+        );
+      }
+    });
 
-const BlobStorageIntegrationResponse = z
-  .object({
-    id: z.string(),
-    projectId: z.string(),
-    type: BlobStorageIntegrationType,
-    bucketName: z.string(),
-    endpoint: z.string().nullable(),
-    region: z.string(),
-    authType: BlobStorageIntegrationAuthType,
-    accessKeyId: z.string().nullable(),
-    roleArn: z.string().nullable(),
-    externalId: z.string().nullable(),
-    crossAccountRoleArn: z.string().nullable(),
-    prefix: z.string(),
-    exportFrequency: z.string(),
-    enabled: z.boolean(),
-    forcePathStyle: z.boolean(),
-    fileType: BlobStorageIntegrationFileTypeResponse,
-    exportMode: BlobStorageExportMode,
-    exportStartDate: z.coerce.date().nullable(),
-    compressed: z.boolean(),
-    exportSource: BlobStorageExportSource,
-    exportFieldGroups: z.array(BlobStorageExportFieldGroup).nullable(),
-    nextSyncAt: z.coerce.date().nullable(),
-    lastSyncAt: z.coerce.date().nullable(),
-    lastError: z.string().nullable(),
-    lastErrorAt: z.coerce.date().nullable(),
-    createdAt: z.coerce.date(),
-    updatedAt: z.coerce.date(),
-  })
-  .strict();
+// The response fields every export shares. Never includes the secret access
+// key.
+export const BlobStorageExportResponseBase = z.object({
+  type: BlobStorageIntegrationType,
+  bucketName: z.string(),
+  endpoint: z.string().nullable(),
+  region: z.string(),
+  authType: BlobStorageIntegrationAuthType,
+  accessKeyId: z.string().nullable(),
+  roleArn: z.string().nullable(),
+  externalId: z.string().nullable(),
+  crossAccountRoleArn: z.string().nullable(),
+  prefix: z.string(),
+  exportFrequency: z.string(),
+  enabled: z.boolean(),
+  forcePathStyle: z.boolean(),
+  fileType: BlobStorageIntegrationFileTypeResponse,
+  exportMode: BlobStorageExportMode,
+  exportStartDate: z.coerce.date().nullable(),
+  compressed: z.boolean(),
+  nextSyncAt: z.coerce.date().nullable(),
+  lastSyncAt: z.coerce.date().nullable(),
+  lastError: z.string().nullable(),
+  lastErrorAt: z.coerce.date().nullable(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+});
+
+export type BlobStorageExportResponseBaseType = z.infer<
+  typeof BlobStorageExportResponseBase
+>;
+
+const BlobStorageIntegrationResponse = BlobStorageExportResponseBase.extend({
+  id: z.string(),
+  projectId: z.string(),
+  exportSource: BlobStorageExportSource,
+  exportFieldGroups: z.array(BlobStorageExportFieldGroup).nullable(),
+}).strict();
 
 export type BlobStorageIntegrationResponseType = z.infer<
   typeof BlobStorageIntegrationResponse
 >;
 
-const BlobStorageSyncStatus = z.enum([
+export const BlobStorageSyncStatus = z.enum([
   "idle",
   "running",
   "queued",
