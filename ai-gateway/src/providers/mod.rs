@@ -1,5 +1,5 @@
 mod chat_completions;
-pub(crate) use chat_completions::{StreamOptions, is_valid_stream_options};
+pub(crate) use chat_completions::StreamOptions;
 mod forward;
 pub(crate) mod model_list;
 mod outbound;
