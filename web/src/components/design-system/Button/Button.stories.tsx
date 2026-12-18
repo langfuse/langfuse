@@ -192,3 +192,16 @@ export const TestClick = meta.story({
     await expect(onClick).toHaveBeenCalledOnce();
   },
 });
+
+export const SuccessText = meta.story({
+  name: "(Test) Success text",
+  args: {
+    onClick: fn(),
+    successText: "Saved",
+  },
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole("button", { name: "Saved" });
+    await expect(button).toHaveTextContent("Saved");
+    await expect(button.querySelector("svg")).not.toBeNull();
+  },
+});

@@ -8,9 +8,11 @@ import { Form } from "./Form";
 function FormExample({
   onCancel,
   onSubmit,
+  successText,
 }: {
   onCancel: () => void;
   onSubmit: (values: { name: string }) => void;
+  successText?: string;
 }) {
   const form = useForm<{ name: string }>({
     defaultValues: { name: "" },
@@ -20,7 +22,7 @@ function FormExample({
     <Form
       onSubmit={form.handleSubmit((values) => onSubmit(values))}
       actions={[
-        { id: "save", type: "submit", text: "Save" },
+        { id: "save", type: "submit", text: "Save", successText },
         {
           id: "cancel",
           type: "button",
@@ -69,5 +71,18 @@ export const Submits = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Save" }));
 
     await expect(onSubmit).toHaveBeenCalledWith({ name: "PostHog" });
+  },
+});
+
+export const SubmitSuccess = meta.story({
+  name: "(Test) Submit success",
+  args: { successText: "Saved" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(canvas.getByRole("button", { name: "Saved" })).toHaveAttribute(
+      "type",
+      "submit",
+    );
   },
 });

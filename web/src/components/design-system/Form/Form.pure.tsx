@@ -245,6 +245,8 @@ export type FormAction = {
   | {
       type: "submit";
       onClick?: never;
+      /** Briefly confirms a successful submit in place of the label, e.g. "Saved". */
+      successText?: string;
     }
   | {
       type: "button";
@@ -288,6 +290,7 @@ function FormRoot({
                   variant={action.variant}
                   disabled={action.disabled}
                   loading={action.loading}
+                  successText={action.successText}
                 />
               );
             }
