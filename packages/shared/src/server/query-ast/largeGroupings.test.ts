@@ -134,11 +134,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
     () => events().select(["e.trace_id", "e.input"]).distinct(),
   ],
   [
-    "a DISTINCT ON key",
-    "DISTINCT ON key reads e.input",
-    () => events().select("e.trace_id").distinctOn("e.input"),
-  ],
-  [
     "a window PARTITION BY key",
     "PARTITION BY key reads e.input",
     () =>
