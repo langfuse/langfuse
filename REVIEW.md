@@ -27,6 +27,7 @@ Use their technical rules, not their implementation or handoff workflows.
 - Return results instead of mutating inputs by default. In Rust, allow mutation of clearly owned state and explicit `&mut` output buffers or accumulators when it keeps the API clear or avoids unnecessary allocations and copies.
 - Inject dependencies through constructors. Call ordinary helpers directly.
 - Reuse and extend existing functionality. Keep solutions simple. When flagging complexity, show a simpler alternative that meets the same requirements.
+- Generally avoid new re-exports. When moving a module, update callers to import directly from its new location. If a temporary compatibility re-export is needed, link to the follow-up issue that tracks its removal.
 
 ### Components and state
 
@@ -58,7 +59,8 @@ Use their technical rules, not their implementation or handoff workflows.
 
 ### Control flow and files
 
-- No nested ternaries, including JSX. Use guards or separate components. Replace conditionals deeper than two levels with early returns.
+- In `fns/` directories, use verb-led names for functions and match each filename to its exported function. For example, `formatNumber`, `parseTimestamp`, or `collectMetadataPaths`.
+- Replace conditionals deeper than two levels with early returns.
 - Handle every switch variant explicitly. Compare `.length` explicitly.
 - Comments must add information beyond the name. Keep them terse, without commentary or speculation.
 - Avoid file paths in Markdown and code comments. Refer to the relevant concept or symbol when possible; use just the filename if a file reference is needed. Include a path only when necessary to disambiguate or make an instruction work.

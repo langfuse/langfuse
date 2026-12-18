@@ -36,6 +36,6 @@ export function useDashboardBlockCapabilities(
     },
     refetchIntervalInBackground: false,
     retry: false,
-    meta: { silentHttpCodes: [404], toastOperation: "dashboard.query" },
+    meta: { silentAllErrors: true, toastOperation: "dashboard.query" },
   });
 }

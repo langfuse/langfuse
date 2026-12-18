@@ -1,4 +1,3 @@
-/* eslint-disable react/no-unstable-nested-components */
 import { clsx } from "clsx";
 // eslint-disable-next-line no-restricted-imports -- Preserve precedence when merging caller-supplied column classes.
 import { twMerge } from "tailwind-merge";
@@ -15,15 +14,19 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreVertical } from "@langfuse/icons";
 import { type ComponentProps, useMemo } from "react";
 
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { useHorizontalOverflowEnd } from "@/src/components/design-system/table/hooks/useHorizontalOverflowEnd";
 // eslint-disable-next-line boundaries/dependencies -- Existing column help popup.
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
 const INTERACTIVE_ROW_CLICK_SELECTOR =
   "a, button, input, select, textarea, summary, [role='button'], [role='link'], [data-row-click-ignore]";
+const ACTIONS_COLUMN_ID = "__actions";
 
 const LOADING_TEXT_LENGTHS = [14, 10, 12, 16] as const;
 
@@ -37,9 +40,18 @@ export type AsyncTableData<T> =
   | { status: "error"; error: string }
   | { status: "success"; data: T };
 
+type TablePrimaryAction = {
+  text: string;
+  onClick: () => void;
+  disabled?: boolean;
+  disabledReason?: string;
+  loading?: boolean;
+};
+
 export interface TableProps<TData> {
   tableName: string;
   columns: ColumnDef<TData>[];
+  primaryAction?: (row: TData) => TablePrimaryAction | null | undefined;
   actions?: (row: TData) => ComponentProps<typeof DropdownMenu>["items"];
   actionsDisabledReason?: string;
   /** `belowMd` for a menu that replaces inline action columns hidden below md. */
@@ -61,6 +73,8 @@ export interface TableProps<TData> {
   enableColumnResizing?: boolean;
   /** `false` for a table that sits directly under a divider, such as page tabs. */
   topBorder?: boolean;
+  /** `muted` paints the header row darker than the body. */
+  headerTone?: "muted";
 }
 
 // A new empty array on every loading render counts as new data, and TanStack
@@ -76,6 +90,7 @@ const rowHeightClasses = {
 export function Table<TData extends object>({
   tableName,
   columns,
+  primaryAction,
   actions,
   actionsDisabledReason,
   actionsVisibility = "always",
@@ -95,79 +110,48 @@ export function Table<TData extends object>({
   rowHeight,
   enableColumnResizing = true,
   topBorder = true,
+  headerTone,
 }: TableProps<TData>) {
+  const hasPrimaryAction = Boolean(primaryAction);
+  const hasActions = Boolean(actions);
   const tableColumns = useMemo<ColumnDef<TData>[]>(() => {
-    if (!actions) return columns;
+    if (!hasActions && !hasPrimaryAction) return columns;
+
+    const actionsColumnSize = (() => {
+      if (hasPrimaryAction && hasActions) return 136;
+      if (hasPrimaryAction) return 112;
+      // The 24px overflow menu plus the cell's 8px padding on both sides.
+      return 40;
+    })();
+    const hideColumnBelowMd =
+      actionsVisibility === "belowMd" && !hasPrimaryAction;
 
     return [
       ...columns,
       {
-        id: "__actions",
+        id: ACTIONS_COLUMN_ID,
         header: "",
-        size: 48,
+        size: actionsColumnSize,
         enableResizing: false,
+        // Sticks to the right edge, with a separator only while columns scroll
+        // beneath it. Cells inherit the row's background to stay opaque.
         headerClassName: clsx(
-          "text-right",
-          actionsVisibility === "belowMd" && "md:hidden",
+          "sticky right-0 z-1 text-right group-data-overflow-end/table:shadow-[inset_1px_0_0_var(--color-border)]",
+          hideColumnBelowMd && "md:hidden",
         ),
         cellClassName: clsx(
-          "text-right",
-          actionsVisibility === "belowMd" && "md:hidden",
+          "sticky right-0 z-1 bg-inherit text-right group-data-overflow-end/table:shadow-[inset_1px_0_0_var(--color-border)]",
+          hideColumnBelowMd && "md:hidden",
         ),
-        cell: ({ row }) => {
-          const items = actions(row.original);
-
-          return (
-            <div
-              className="ml-auto flex size-6 items-center justify-end"
-              onClick={(event) => event.stopPropagation()}
-            >
-              {items.length === 0 && actionsDisabledReason ? (
-                <Tooltip label={actionsDisabledReason}>
-                  {({ getTriggerProps }) => (
-                    <span
-                      {...getTriggerProps()}
-                      className="inline-flex cursor-not-allowed [&>button]:pointer-events-none"
-                    >
-                      <IconButton
-                        icon={MoreVertical}
-                        label="Open actions menu"
-                        size="sm"
-                        variant="subtle"
-                        disabled
-                      />
-                    </span>
-                  )}
-                </Tooltip>
-              ) : (
-                <DropdownMenu items={items} placement="bottom-end">
-                  {({ getTriggerProps }) => (
-                    <IconButton
-                      icon={MoreVertical}
-                      label="Open actions menu"
-                      size="sm"
-                      variant="subtle"
-                      {...getTriggerProps()}
-                      disabled={items.length === 0}
-                    />
-                  )}
-                </DropdownMenu>
-              )}
-            </div>
-          );
-        },
         loadingCell: (
-          <div className="ml-auto flex h-4 w-6 items-center justify-center">
-            <MoreVertical
-              size="base"
-              __rawClassName="text-muted-foreground/30 animate-pulse"
-              aria-hidden="true"
-            />
-          </div>
+          <TableActionsLoadingCell
+            hasPrimaryAction={hasPrimaryAction}
+            hasActions={hasActions}
+          />
         ),
       },
     ];
-  }, [actions, actionsDisabledReason, actionsVisibility, columns]);
+  }, [actionsVisibility, columns, hasActions, hasPrimaryAction]);
   const table = useReactTable({
     enableColumnResizing,
     data: data.status === "success" ? data.data : NO_ROWS,
@@ -182,10 +166,12 @@ export function Table<TData extends object>({
   });
 
   const visibleColumns = table.getVisibleLeafColumns();
+  const overflow = useHorizontalOverflowEnd<HTMLDivElement>();
 
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
+        ref={overflow.register}
         className={clsx(
           "relative min-h-full w-full overflow-auto",
           topBorder && "border-t",
@@ -193,7 +179,8 @@ export function Table<TData extends object>({
       >
         <table
           aria-label={tableName}
-          className="w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm"
+          data-overflow-end={overflow.isOverflowingEnd ? "" : undefined}
+          className="group/table w-full table-fixed border-separate border-spacing-0 space-y-4 overflow-auto text-sm"
         >
           <thead className="sticky top-0 z-20 [&_tr]:border-b">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -223,7 +210,8 @@ export function Table<TData extends object>({
                       aria-sort={ariaSort}
                       className={twMerge(
                         clsx(
-                          "group bg-surface text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
+                          "group text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
+                          headerTone === "muted" ? "bg-muted" : "bg-surface",
                           column.headerClassName,
                           column.hideBelowMd && "hidden md:table-cell",
                         ),
@@ -338,7 +326,10 @@ export function Table<TData extends object>({
               Array.from({ length: loadingRowCount }).map((_, rowIndex) => (
                 <tr
                   key={`loading-row-${rowIndex}`}
-                  className={rowHeightClasses[rowHeight ?? "s"]}
+                  className={clsx(
+                    "bg-surface",
+                    rowHeightClasses[rowHeight ?? "s"],
+                  )}
                   aria-hidden="true"
                 >
                   {visibleColumns.map((column, columnIndex) => {
@@ -403,7 +394,7 @@ export function Table<TData extends object>({
                       handleRowClick ? "cursor-pointer" : "cursor-default",
                       handleRowClick &&
                         "focus-visible:outline-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
-                      selectedRowId === row.id && "bg-muted",
+                      selectedRowId === row.id ? "bg-muted" : "bg-surface",
                     )}
                     tabIndex={handleRowClick ? 0 : undefined}
                     aria-label={getRowLabel?.(row.original)}
@@ -452,7 +443,16 @@ export function Table<TData extends object>({
                               rowHeight === "l" && "h-60",
                             )}
                           >
-                            {flexRender(column.cell, cell.getContext())}
+                            {cell.column.id === ACTIONS_COLUMN_ID ? (
+                              <TableRowActionsCell
+                                row={row.original}
+                                actions={actions}
+                                primaryAction={primaryAction}
+                                actionsDisabledReason={actionsDisabledReason}
+                              />
+                            ) : (
+                              flexRender(column.cell, cell.getContext())
+                            )}
                           </div>
                         </td>
                       );
@@ -474,6 +474,140 @@ export function Table<TData extends object>({
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+function TableRowActionsCell<TData>({
+  row,
+  actions,
+  primaryAction,
+  actionsDisabledReason,
+}: {
+  row: TData;
+  actions?: TableProps<TData>["actions"];
+  primaryAction?: TableProps<TData>["primaryAction"];
+  actionsDisabledReason?: string;
+}) {
+  const primary = primaryAction?.(row) ?? null;
+  const items = actions ? actions(row) : null;
+
+  return (
+    <div
+      className="flex w-full items-center justify-end gap-1"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {primary ? <TablePrimaryActionButton action={primary} /> : null}
+      {items !== null ? (
+        <TableRowOverflowMenu
+          items={items}
+          actionsDisabledReason={actionsDisabledReason}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function TablePrimaryActionButton({ action }: { action: TablePrimaryAction }) {
+  const button = (
+    <Button
+      variant="outline"
+      size="sm"
+      text={action.text}
+      disabled={action.disabled}
+      loading={action.loading}
+      onClick={action.onClick}
+    />
+  );
+
+  if (action.disabled && action.disabledReason) {
+    return (
+      <DisabledActionTooltip label={action.disabledReason}>
+        {button}
+      </DisabledActionTooltip>
+    );
+  }
+
+  return button;
+}
+
+function TableRowOverflowMenu({
+  items,
+  actionsDisabledReason,
+}: {
+  items: ComponentProps<typeof DropdownMenu>["items"];
+  actionsDisabledReason?: string;
+}) {
+  if (items.length === 0 && actionsDisabledReason) {
+    return (
+      <div className="flex size-6 items-center justify-end">
+        <Tooltip label={actionsDisabledReason}>
+          {({ getTriggerProps }) => (
+            <span
+              {...getTriggerProps()}
+              className="inline-flex cursor-not-allowed [&>button]:pointer-events-none"
+            >
+              <IconButton
+                icon={MoreVertical}
+                label="Open actions menu"
+                size="sm"
+                variant="subtle"
+                disabled
+              />
+            </span>
+          )}
+        </Tooltip>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex size-6 items-center justify-end">
+      <DropdownMenu items={items} placement="bottom-end">
+        {({ getTriggerProps }) => (
+          <IconButton
+            icon={MoreVertical}
+            label="Open actions menu"
+            size="sm"
+            variant="subtle"
+            {...getTriggerProps()}
+            disabled={items.length === 0}
+          />
+        )}
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function TableActionsLoadingCell({
+  hasPrimaryAction,
+  hasActions,
+}: {
+  hasPrimaryAction: boolean;
+  hasActions: boolean;
+}) {
+  const overflowSkeleton = (
+    <div className="flex h-4 w-6 items-center justify-center">
+      <MoreVertical
+        size="base"
+        __rawClassName="text-muted-foreground/30 animate-pulse"
+        aria-hidden="true"
+      />
+    </div>
+  );
+
+  if (!hasPrimaryAction) {
+    return (
+      <div className="flex w-full items-center justify-end">
+        {overflowSkeleton}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex w-full items-center justify-end gap-1">
+      <div className="bg-skeleton h-7 w-16 rounded-md" />
+      {hasActions ? overflowSkeleton : null}
     </div>
   );
 }

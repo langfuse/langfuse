@@ -92,9 +92,12 @@ export async function deleteOrgMembership(
     const membership = await tx.organizationMembership.delete({
       where: { orgId_userId: { orgId, userId } },
     });
-    // A user budget caps the member's gateway keys here, which leave with the membership.
+    // User budgets and per-user MCP credentials leave with the membership.
     await tx.gatewaySpendLimit.deleteMany({
       where: { organizationId: orgId, userId, scope: "USER" },
+    });
+    await tx.gatewayMcpUserCredential.deleteMany({
+      where: { organizationId: orgId, userId },
     });
     await revokeRolesForPrincipal(tx, {
       tenantId: OrganizationId(orgId),

@@ -210,7 +210,7 @@ export function useWidgetChart({
       },
       queryId: schedulerId,
       meta: {
-        silentHttpCodes: [412, 422],
+        silentAllErrors: true,
       },
       refreshKey: retryCount,
       useSSE: shouldUseWidgetSSE({
@@ -285,6 +285,7 @@ export function useWidgetChart({
         isTimeSeries,
         dimensionLabelMap: entityIsCategory ? undefined : dimensionLabelMap,
         normalizeHistogram: false,
+        nullMetric: chartType === "NUMBER" ? "gap" : undefined,
       });
       if (entityIsCategory) {
         return { ...dataPoint, dimension: xAxisValue ?? "Unknown" };

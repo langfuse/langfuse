@@ -19,7 +19,7 @@ pub(crate) mod text;
 
 use std::{ops::Range, sync::Arc, time::Duration};
 
-use axum::body::Bytes;
+use axum::{body::Bytes, http::HeaderMap};
 use regex_automata::{Input, PatternSet, util::captures::Captures};
 use secrecy::SecretString;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
@@ -71,6 +71,11 @@ impl Guardrails {
         })
     }
 
+    pub(crate) fn with_hop_token(mut self, hop_token: &str) -> Self {
+        self.external = self.external.with_hop_token(hop_token);
+        self
+    }
+
     pub(crate) fn memory_budget(&self) -> &Arc<Semaphore> {
         &self.memory_budget
     }
@@ -83,6 +88,7 @@ impl Guardrails {
         api_format: ApiFormat,
         context: &ResolvedRequestContext,
         request: &ParsedRequest,
+        incoming_headers: &HeaderMap,
         observation: &RequestObservation,
     ) -> Result<Outcome, ResolutionError> {
         if !context.guardrails().iter().any(Guardrail::is_active) {
@@ -153,6 +159,7 @@ impl Guardrails {
                     &mut eval,
                     &mut turn_text_reservation,
                     &organization_id,
+                    incoming_headers,
                 )
                 .await?
             } else {
@@ -191,6 +198,7 @@ impl Guardrails {
         format: ResponseFormat,
         context: &ResolvedRequestContext,
         body: Vec<Bytes>,
+        incoming_headers: &HeaderMap,
     ) -> Result<Outcome, ResolutionError> {
         if !context
             .response_guardrails()
@@ -255,6 +263,7 @@ impl Guardrails {
                     &mut eval,
                     &mut text_reservation,
                     &organization_id,
+                    incoming_headers,
                 )
                 .await?
             } else {
@@ -289,6 +298,7 @@ impl Guardrails {
         eval: &mut GuardrailEvaluation,
         turn_text_reservation: &mut Option<MemoryReservation>,
         organization_id: &str,
+        incoming_headers: &HeaderMap,
     ) -> Result<Option<Duration>, ResolutionError> {
         let targets = eval.external_targets(guardrails);
         if targets.is_empty() {
@@ -296,6 +306,7 @@ impl Guardrails {
             drop(turn_text_reservation.take());
             return Ok(None);
         }
+        let external = self.external.with_incoming_headers(incoming_headers);
         let (enforcing, observing): (Vec<_>, Vec<_>) = targets
             .into_iter()
             .partition(|(_, guardrail)| guardrail.is_external_enforce());
@@ -310,8 +321,7 @@ impl Guardrails {
             let payloads = eval
                 .blocks
                 .serialize_for_scope(guardrail.scope, &[guardrail], location);
-            let outcome = self
-                .external
+            let outcome = external
                 .evaluate_one(guardrail, &payloads, organization_id)
                 .await;
             drop(payload_reservation);
@@ -362,8 +372,7 @@ impl Guardrails {
             {
                 let batch: Vec<&Guardrail> =
                     group.iter().map(|(_, guardrail)| *guardrail).collect();
-                let results = self
-                    .external
+                let results = external
                     .evaluate_many(&batch, &payloads, organization_id)
                     .await;
                 drop(reservation);

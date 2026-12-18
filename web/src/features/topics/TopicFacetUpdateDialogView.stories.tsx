@@ -37,6 +37,7 @@ export const SingleUpdate = meta.story({
   args: {
     updates: [sentiment],
     maps,
+    processingOn: true,
     costEstimate: {
       estimate: costEstimateFixture({}, 0.0026),
       modelPrice: null,
@@ -65,6 +66,7 @@ export const TwoUpdatesNotEstimated = meta.story({
       },
     ],
     maps,
+    processingOn: true,
     costEstimate: {
       estimate: null,
       modelPrice: null,

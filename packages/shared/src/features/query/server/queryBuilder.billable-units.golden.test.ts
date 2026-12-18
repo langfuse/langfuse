@@ -19,21 +19,13 @@
 // bind it as `DateTime('UTC')`, in the whole seconds that keep the rows of
 // the exact comparison (`ingestedAtCondition`); WITH FILL bounds stay
 // `DateTime64(3, 'UTC')`.
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { env } from "../../../env";
 import { granularities, type QueryType, type ViewVersion } from "../types";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
   resetCaptures,
 } from "../../../server/repositories/__tests__/goldenHarness";
@@ -100,16 +92,6 @@ async function rejection(
     throw error;
   }
   throw new Error("expected the query to be rejected");
-}
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
 }
 
 const ENV_ANY_OF: Filter = {
@@ -220,7 +202,7 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   ]),
 ];
 
-describeWithClickhouse("golden: executeQuery billable-units", () => {
+describeGolden("golden: executeQuery billable-units", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
@@ -233,7 +215,6 @@ describeWithClickhouse("golden: executeQuery billable-units", () => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
     env.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
   });
-  beforeEach(resetCaptures);
 
   describe("shape", () => {
     // One declaration serves both versions, so v1 renders the v2 SQL.

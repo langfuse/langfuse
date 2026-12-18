@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/no-useless-length-check -- baseline before rule enablement */
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import type { MissingBucketValue } from "@/src/features/widgets/chart-library/chart-props";
@@ -13,6 +14,7 @@ export type TimeSeriesChartDataPoint = {
 type UseAllModelsOptions = {
   enabled?: boolean;
   queryId: string;
+  refreshKey?: number;
 };
 
 const extractAllModels = (
@@ -62,6 +64,8 @@ export const useAllModels = (
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: options?.refreshKey,
       enabled: options?.enabled ?? true,
       queryId: `${options?.queryId ?? "dashboard:all-models"}:models`,
     },
@@ -69,7 +73,10 @@ export const useAllModels = (
 
   return {
     data: allModels.data ? extractAllModels(allModels.data) : [],
+    hasData: Boolean(allModels.data),
     isPending: allModels.isPending,
+    isError: allModels.isError,
+    error: allModels.errorCause ?? allModels.error,
   };
 };
 

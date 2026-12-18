@@ -41,7 +41,6 @@ export function CodingAgentSteps({
             ? "Anyone with access to this project can see session messages, reasoning, tool calls and Langdock user IDs."
             : "The plugin traces every session: each prompt, tool call and token."
         }
-        isDone={native || progress.done.install}
       >
         <div className="flex flex-col gap-4">
           <AgentChips
@@ -56,9 +55,9 @@ export function CodingAgentSteps({
           />
           {native ? (
             <p className="text-muted-foreground text-sm">
-              As a Langdock workspace admin, choose Runs on → Manage
-              environments in Code. Open an environment you can edit and select
-              Turn on tracing.{" "}
+              As a Langdock workspace admin, open the repository picker next to
+              Runs on in Code and select Manage environments. Open an
+              environment you can edit and select Turn on tracing.{" "}
               <InlineButton text="Langdock Code guide" href={docsHref} />
             </p>
           ) : (
@@ -85,12 +84,7 @@ export function CodingAgentSteps({
             ? `Install and connect ${name}`
             : `Add your keys to ${name}`
         }
-        description={keysStepDescription(
-          props.keys,
-          props.keyHint,
-          props.manageKeysHref,
-        )}
-        isDone={progress.done.env}
+        description={keysStepDescription(props.keys, props.keyHint)}
       >
         <KeysStep
           keys={props.keys}
@@ -110,7 +104,7 @@ export function CodingAgentSteps({
         number={3}
         title={finish.title}
         description={finish.line}
-        isDone={false}
+        waitingText="Waiting for your first trace"
       />
     </div>
   );

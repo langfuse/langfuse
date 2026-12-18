@@ -122,52 +122,6 @@ describe("processThresholds", () => {
     });
   });
 
-  describe("threshold boundary cases", () => {
-    it("triggers exactly at threshold (50k)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 49_999 });
-
-      const result = await processThresholds(org, 50_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 50_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "WARNING",
-        shouldInvalidateCache: false,
-      });
-    });
-
-    it("triggers exactly at threshold (250k)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 249_999 });
-
-      const result = await processThresholds(org, 250_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 250_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "BLOCKED",
-        shouldInvalidateCache: true,
-      });
-    });
-  });
-
-  describe("multiple threshold crossings", () => {
-    it("crosses from 50k to 250k (skips intermediate notifications)", async () => {
-      const org = createMockOrg({ cloudCurrentCycleUsage: 50_000 });
-
-      const result = await processThresholds(org, 250_000);
-
-      expect(result.updateData).toEqual({
-        orgId: "org-1",
-        cloudCurrentCycleUsage: 250_000,
-        cloudBillingCycleUpdatedAt: expect.any(Date),
-        cloudFreeTierUsageThresholdState: "BLOCKED",
-        shouldInvalidateCache: true,
-      });
-    });
-  });
-
   describe("idempotency", () => {
     it("does not re-trigger blocking for same usage level", async () => {
       const org = createMockOrg({

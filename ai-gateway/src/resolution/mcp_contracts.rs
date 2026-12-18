@@ -1,4 +1,8 @@
+use axum::http::{HeaderName, HeaderValue};
+use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
+
+use crate::mcp::policy::McpToolPolicySet;
 
 use super::{
     ResolutionError,
@@ -29,9 +33,42 @@ impl McpCapability {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum McpAuthType {
     None,
+    ApiKeyShared,
+    ApiKeyUser,
+    OauthUser,
+    OauthClientCredentials,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum McpCredentialStatus {
+    #[default]
+    Ready,
+    MissingUserCredential,
+    MissingUserIdentity,
+    MissingSharedCredential,
+}
+
+#[derive(Clone, Deserialize)]
+pub(crate) struct McpAuthHeader {
+    name: String,
+    value: SecretString,
+}
+
+impl McpAuthHeader {
+    pub(crate) fn to_header_pair(&self) -> Option<(HeaderName, HeaderValue)> {
+        let name = HeaderName::from_bytes(self.name.as_bytes()).ok()?;
+        let secret = self.value.expose_secret();
+        if secret.trim().is_empty() {
+            return None;
+        }
+        let mut value = HeaderValue::from_str(secret).ok()?;
+        value.set_sensitive(true);
+        Some((name, value))
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -41,6 +78,12 @@ pub(crate) struct McpServerTarget {
     url: String,
     #[serde(deserialize_with = "string_enum")]
     auth_type: McpAuthType,
+    #[serde(default)]
+    credential_status: McpCredentialStatus,
+    #[serde(default)]
+    auth_header: Option<McpAuthHeader>,
+    #[serde(default)]
+    setup_url: Option<String>,
     #[serde(default)]
     disabled_capabilities: Vec<McpCapability>,
 }
@@ -62,6 +105,18 @@ impl McpServerTarget {
         self.auth_type
     }
 
+    pub(crate) fn credential_status(&self) -> McpCredentialStatus {
+        self.credential_status
+    }
+
+    pub(crate) fn auth_header(&self) -> Option<&McpAuthHeader> {
+        self.auth_header.as_ref()
+    }
+
+    pub(crate) fn setup_url(&self) -> Option<&str> {
+        self.setup_url.as_deref()
+    }
+
     pub(crate) fn is_disabled(&self, capability: McpCapability) -> bool {
         self.disabled_capabilities.contains(&capability)
     }
@@ -75,6 +130,7 @@ impl McpServerTarget {
 struct WireMcpResolutionResponse {
     version: u8,
     server: McpServerTarget,
+    tool_policies: McpToolPolicySet,
     attribution: GatewayAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
@@ -83,6 +139,7 @@ struct WireMcpResolutionResponse {
 
 pub(crate) struct McpResolvedContext {
     server: McpServerTarget,
+    tool_policy: McpToolPolicySet,
     attribution: GatewayAttribution,
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
@@ -91,6 +148,10 @@ pub(crate) struct McpResolvedContext {
 impl McpResolvedContext {
     pub(crate) fn server(&self) -> &McpServerTarget {
         &self.server
+    }
+
+    pub(crate) fn tool_policy(&self) -> &McpToolPolicySet {
+        &self.tool_policy
     }
 
     pub(crate) fn attribution(&self) -> &GatewayAttribution {
@@ -139,6 +200,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
     }
     Ok(McpResolvedContext {
         server: wire.server,
+        tool_policy: wire.tool_policies,
         attribution: wire.attribution,
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,

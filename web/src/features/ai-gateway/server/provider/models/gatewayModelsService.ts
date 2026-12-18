@@ -11,20 +11,20 @@ import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/const
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
-import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { GATEWAY_PROVIDER_NAMES } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import {
   type GatewayApiFormat,
   gatewayApiFormats,
-  gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { GatewayVirtualModelRepository } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelRepository";
-import { GatewayVirtualModelStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import { GatewayVirtualModelStoredStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import {
   type GatewayModelCatalogEntry,
   GatewayModelCatalogService,
@@ -50,11 +50,12 @@ export class GatewayModelsService {
   async list(params: {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
+    hopChain?: string;
   }) {
     const [connections, virtualModels] = await Promise.all([
       this.repository.getConnections({
         organizationId: params.context.organizationId,
-        providers: gatewayProviders.filter((provider) =>
+        providers: GATEWAY_PROVIDER_NAMES.filter((provider) =>
           providerListsModelsFor(provider, params.apiFormat),
         ) as GatewayProvider[],
       }),
@@ -68,6 +69,7 @@ export class GatewayModelsService {
         catalog: await this.modelCatalogService.getModelCatalog({
           organizationId: params.context.organizationId,
           connectionId: connection.id,
+          hopChain: params.hopChain,
         }),
       })),
     );
@@ -88,6 +90,7 @@ export class GatewayModelsService {
       throw new GatewayControlPlaneError(
         "Gateway model discovery is temporarily unavailable",
         503,
+        "model_discovery_unavailable",
       );
     }
 
@@ -103,9 +106,7 @@ export class GatewayModelsService {
           return [];
         }
         const slug = formatGatewayModelSlug(connection.name, model.id);
-        if (
-          !matchesGatewayModelPatterns(params.context.keyAllowedModels, slug)
-        ) {
+        if (!matchesGatewayPatterns(params.context.keyAllowedModels, slug)) {
           return [];
         }
         const verdict = policy.evaluate(slug);
@@ -207,12 +208,13 @@ function collectCandidateVirtualModels(params: {
       GATEWAY_VIRTUAL_MODEL_NAMESPACE,
       vm.slug,
     );
-    if (!matchesGatewayModelPatterns(params.keyAllowedModels, fullSlug)) {
+    if (!matchesGatewayPatterns(params.keyAllowedModels, fullSlug)) {
       return [];
     }
     const verdict = params.policy.evaluate(fullSlug);
     if (verdict === "denied") return [];
-    const steps = GatewayVirtualModelStepsSchema.safeParse(vm.steps).data ?? [];
+    const steps =
+      GatewayVirtualModelStoredStepsSchema.safeParse(vm.steps).data ?? [];
     const compatibleTargets = steps.flatMap((step) =>
       step.targets.flatMap((target) => {
         const connection = connectionById.get(target.connectionId);
@@ -275,7 +277,7 @@ function toVirtualModelCatalogEntries(params: {
 // Like `modelMatchesApiFormat`: OpenAI listings arrive as `openai.responses`,
 // so a provider serving only Chat Completions must still be listed.
 function providerListsModelsFor(
-  provider: (typeof gatewayProviders)[number],
+  provider: (typeof GATEWAY_PROVIDER_NAMES)[number],
   apiFormat: GatewayApiFormat,
 ) {
   if (apiFormat === "anthropic.messages") {

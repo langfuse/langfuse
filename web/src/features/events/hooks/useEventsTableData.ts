@@ -1,10 +1,11 @@
 import { api, sendAsPostOption } from "@/src/utils/api";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
   type FilterState,
   AnnotationQueueObjectType,
   type TracingSearchType,
   type ScoreAggregate,
+  type AgentScope,
 } from "@langfuse/shared";
 import { type FullEventsObservations } from "@langfuse/shared/src/server";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -28,6 +29,7 @@ type FullEventsObservation = FullEventsObservations[number] & {
 
 type UseEventsTableDataParams = {
   projectId: string;
+  agentScope?: AgentScope;
   filterState: FilterState;
   tableDataScope: TableDataScope;
   paginationState: {
@@ -59,6 +61,7 @@ type UseEventsTableDataParams = {
 
 export function useEventsTableData({
   projectId,
+  agentScope,
   filterState,
   tableDataScope,
   paginationState,
@@ -77,12 +80,13 @@ export function useEventsTableData({
   const getCountPayload = useMemo(
     () => ({
       projectId,
+      ...(agentScope ? { agentScope } : {}),
       filter: filterState,
       searchQuery: searchQuery ?? null,
       searchType: searchType ?? ["id", "content"],
       orderBy: null,
     }),
-    [projectId, filterState, searchQuery, searchType],
+    [projectId, agentScope, filterState, searchQuery, searchType],
   );
 
   const getAllPayload = useMemo(
@@ -100,7 +104,6 @@ export function useEventsTableData({
     ],
   );
 
-  const silentHttpCodes = [422];
   const placeholderOptions = tablePlaceholderOptions(tableDataScope);
 
   const observations = api.events.all.useQuery(getAllPayload, {
@@ -109,7 +112,7 @@ export function useEventsTableData({
     refetchOnWindowFocus: true,
     meta: {
       ...placeholderOptions.meta,
-      silentHttpCodes, // Turns off red bubble
+      silentAllErrors: true,
     },
   });
 
@@ -140,13 +143,12 @@ export function useEventsTableData({
         ...tableDataScope,
         filter: removeAppRootDefaultFilter(tableDataScope.filter),
       },
-      silentHttpCodes,
+      silentAllErrors: true,
     },
   });
-  const activeObservations =
-    shouldRunAppRootFallback && !appRootFallbackQuery.isError
-      ? appRootFallbackQuery
-      : observations;
+  const activeObservations = shouldRunAppRootFallback
+    ? appRootFallbackQuery
+    : observations;
   const usedAppRootFallback =
     shouldRunAppRootFallback &&
     appRootFallbackQuery.isSuccess &&
@@ -206,10 +208,10 @@ export function useEventsTableData({
 
   const errorHttpStatus = activeObservations.error?.data?.httpStatus;
 
-  const isSilencedError =
-    activeObservations.isError &&
-    errorHttpStatus &&
-    silentHttpCodes.includes(errorHttpStatus);
+  const activeRefetch = activeObservations.refetch;
+  const refetch = useCallback(() => {
+    activeRefetch();
+  }, [activeRefetch]);
 
   // Memoize joined data to prevent infinite re-renders
   // Handle loading, error, and success states
@@ -221,10 +223,6 @@ export function useEventsTableData({
     }
 
     if (activeObservations.isError) {
-      if (isSilencedError) {
-        // Treat silenced errors as successful with no data
-        return { status: "success" as const, rows: [] };
-      }
       return { status: "error" as const, rows: undefined };
     }
 
@@ -238,24 +236,23 @@ export function useEventsTableData({
     activeObservations.isError,
     activeObservations.data?.observations,
     ioDataQuery.data,
-    isSilencedError,
   ]);
 
   // Fetch the exact count only after the user selects all matching rows.
   const totalCountQuery = api.events.countAll.useQuery(getCountPayload, {
     ...placeholderOptions,
-    enabled: selectAll,
+    enabled: selectAll || Boolean(agentScope),
     refetchOnWindowFocus: true,
   });
 
-  const totalCount = selectAll
-    ? (totalCountQuery.data?.totalCount ?? null)
-    : null;
+  const totalCount =
+    selectAll || agentScope ? (totalCountQuery.data?.totalCount ?? null) : null;
   // Approximate distinct trace_id count over the same filtered set, computed
   // alongside totalCount; shares its loading/error state below.
-  const uniqueTraceCount = selectAll
-    ? (totalCountQuery.data?.uniqueTraceCount ?? null)
-    : null;
+  const uniqueTraceCount =
+    selectAll || agentScope
+      ? (totalCountQuery.data?.uniqueTraceCount ?? null)
+      : null;
   const isTotalCountLoading =
     selectAll && totalCount === null && totalCountQuery.isFetching;
   const isTotalCountError =
@@ -279,6 +276,7 @@ export function useEventsTableData({
           ...(variables.isBatchAction ? {} : { itemCount: data.createdCount }),
         });
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen annotation queue job with destination link.
       showSuccessToast({
         operation: "observation.add_to_annotation_queue",
         title: "Observations added to queue",
@@ -341,7 +339,7 @@ export function useEventsTableData({
     isIoPending,
     error,
     errorHttpStatus,
-    isSilencedError,
+    refetch,
     usedAppRootFallback,
   };
 }

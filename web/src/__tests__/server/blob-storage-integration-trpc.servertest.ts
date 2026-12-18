@@ -1220,6 +1220,39 @@ describe("Blob Storage Integration tRPC Router", () => {
       expect(JSON.stringify(after)).not.toContain("provider rejected");
     });
 
+    // The customer's storage not answering is a customer-side failure, not a
+    // Langfuse outage, so the readable message must survive (5xx is scrubbed).
+    it("reports a hung test upload as a bad request with the timeout message", async () => {
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadWithSignedUrl: () => new Promise<never>(() => {}),
+      });
+      const { caller, project } = await prepare();
+      await createIntegration({ projectId: project.id });
+
+      const realSetTimeout = globalThis.setTimeout;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let error: unknown;
+      try {
+        caller.blobStorageIntegration
+          .validate({ projectId: project.id })
+          .catch((e: unknown) => {
+            error = e;
+          });
+        // The timeout starts only after real DB I/O, so step the fake clock
+        // while letting that I/O progress.
+        for (let i = 0; i < 100 && error === undefined; i++) {
+          await vi.advanceTimersByTimeAsync(1_000);
+          await new Promise((resolve) => realSetTimeout(resolve, 20));
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(error).toMatchObject({
+        code: "BAD_REQUEST",
+        message: "Validation failed: Test upload timed out after 10 seconds",
+      });
+    });
+
     it("does not fail validation when success audit logging fails", async () => {
       const uploadWithSignedUrl = vi.fn().mockResolvedValue({
         signedUrl: "https://signed.example/upload",

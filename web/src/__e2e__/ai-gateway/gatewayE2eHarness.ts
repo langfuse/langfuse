@@ -49,7 +49,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
-const BASE_URL = (
+export const BASE_URL = (
   process.env.LANGFUSE_AI_GATEWAY_E2E_BASE_URL ?? "http://localhost:3000"
 ).replace(/\/$/, "");
 export const ORGANIZATION_ID =
@@ -230,6 +230,7 @@ const originalAllowlist = [
  */
 export function setUpGatewayE2e(
   connectionSpec?: () => ConnectionSpec,
+  options?: { gatewayEnv?: Record<string, string> },
 ): GatewayE2eSuite {
   beforeAll(async () => {
     assertLocalTestTarget();
@@ -306,7 +307,7 @@ export function setUpGatewayE2e(
     if (spec) {
       suite.connection = await addProviderConnection(spec);
     }
-    const gateway = await startGatewayProcess();
+    const gateway = await startGatewayProcess(options?.gatewayEnv);
     suite.gatewayBaseUrl = gateway.url;
     stopGateway = gateway.stop;
   }, TEST_TIMEOUT_MS);
@@ -1050,7 +1051,7 @@ async function restoreGatewayConfig() {
   }
 }
 
-async function createGatewayAdmin() {
+export async function createGatewayAdmin() {
   const membership = await prisma.organizationMembership.findFirst({
     where: { orgId: ORGANIZATION_ID, role: Role.OWNER },
     select: { userId: true },
@@ -1377,7 +1378,7 @@ function reserveLoopbackPort() {
   });
 }
 
-async function startGatewayProcess() {
+export async function startGatewayProcess(extraEnv?: Record<string, string>) {
   if (!env.LANGFUSE_AI_GATEWAY_SERVICE_KEY) {
     throw new Error(
       "Set LANGFUSE_AI_GATEWAY_SERVICE_KEY before starting the gateway process.",
@@ -1396,6 +1397,7 @@ async function startGatewayProcess() {
   const child = spawn(binary, [], {
     env: {
       ...process.env,
+      ...extraEnv,
       LANGFUSE_AI_GATEWAY_WEB_URL: BASE_URL,
       LANGFUSE_AI_GATEWAY_SERVICE_KEY: env.LANGFUSE_AI_GATEWAY_SERVICE_KEY,
       LANGFUSE_AI_GATEWAY_LISTEN_ADDRESS: `127.0.0.1:${port}`,
@@ -1464,7 +1466,7 @@ async function waitForGatewayReady(
 }
 
 function stopGatewayProcess(child: ChildProcess) {
-  if (child.exitCode != null || child.signalCode != null) {
+  if (child.pid == null || child.exitCode != null || child.signalCode != null) {
     return Promise.resolve();
   }
   return new Promise<void>((resolve) => {

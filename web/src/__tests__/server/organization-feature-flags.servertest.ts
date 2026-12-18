@@ -218,11 +218,7 @@ describe("organization feature preview defaults", () => {
     await expect(
       caller.organizations.getFeatureFlagOrgDefaults({ orgId: org.id }),
     ).resolves.toMatchObject({
-      defaults: [
-        "sessionViewV2",
-        "sessionViewV2Timeline",
-        "unifiedTraceSessionView",
-      ],
+      defaults: ["sessionViewV2", "sessionViewV2Timeline"],
     });
   });
 
@@ -269,7 +265,6 @@ describe("organization feature preview defaults", () => {
       // a second preview; add that half back with the next one.
       sessionViewV2: false,
       sessionViewV2Timeline: false,
-      unifiedTraceSessionView: false,
     });
   });
 
@@ -509,7 +504,6 @@ describe("organization member feature preview overrides", () => {
     expect(row?.featurePreviews).toEqual({
       sessionViewV2: true,
       sessionViewV2Timeline: false,
-      unifiedTraceSessionView: false,
     });
     expect(row?.user).not.toHaveProperty("featureFlags");
     expect(row).not.toHaveProperty("organizationIds");

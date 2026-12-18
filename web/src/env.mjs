@@ -495,6 +495,8 @@ export const env = createEnv({
     LANGFUSE_S3_MEDIA_UPLOAD_SSE: z.enum(["AES256", "aws:kms"]).optional(),
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID: z.string().optional(),
 
+    // Older deployments may set this only on the worker.
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED: z.enum(["true", "false"]).optional(),
     // S3 batch export bucket; must match the worker's config so the exports
     // page can mint fresh short-lived download URLs for stored export files
     LANGFUSE_S3_BATCH_EXPORT_BUCKET: z.string().optional(),
@@ -952,7 +954,7 @@ export const env = createEnv({
 
     // NEXT_PUBLIC_CLIENTVAR: z.string().min(1),
     NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: z
-      .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP"])
+      .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP", "IN"])
       .optional(),
     NEXT_PUBLIC_LANGFUSE_BLOB_EXPORT_CUTOFF: z.iso.datetime().optional(),
     NEXT_PUBLIC_LANGFUSE_BLOB_EXPORTER_CUTOFF: z.iso.datetime().optional(),
@@ -1275,6 +1277,8 @@ export const env = createEnv({
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID:
       process.env.LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID,
     // S3 batch export
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED:
+      process.env.LANGFUSE_S3_BATCH_EXPORT_ENABLED,
     LANGFUSE_S3_BATCH_EXPORT_BUCKET:
       process.env.LANGFUSE_S3_BATCH_EXPORT_BUCKET,
     LANGFUSE_S3_BATCH_EXPORT_REGION:

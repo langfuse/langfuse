@@ -574,7 +574,9 @@ it("keeps settled costs visible while fetching the final cost of a completed run
     .mockReturnValueOnce(finalCosts.promise);
   const view = renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "History" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Snapshot history" }),
+  );
   expect(await screen.findByText("~$0.12")).toBeVisible();
 
   state.executions = [settled, unpriced, { ...active, status: "completed" }];
@@ -621,16 +623,14 @@ it.each([
   },
 );
 
-it("shows Refresh map and Delete live map in the header menu while leaving creation to the map picker", async () => {
+it("leaves creating, refreshing and deleting maps out of the header menu while the map picker offers them", async () => {
   withSummaries();
   renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
   const items = await screen.findAllByRole("menuitem");
   expect(items.map((item) => item.textContent)).toEqual([
-    "History",
+    "Snapshot history",
     "Settings",
-    "Refresh mapTurn on Topics in Settings to refresh this map.",
-    "Delete live map",
   ]);
 });
 
@@ -681,7 +681,7 @@ it("offers creating maps in the menu while onboarding hides the map picker", asy
   expect(items.map((item) => item.textContent)).toEqual([
     "New live mapTurn on Topics in Settings to create live maps.",
     "New snapshotTurn on Topics in Settings to create snapshots.",
-    "History",
+    "Snapshot history",
     "Settings",
   ]);
 });
@@ -699,7 +699,7 @@ it("offers a new live map after the project's last map is deleted", async () => 
   expect(items.map((item) => item.textContent)).toEqual([
     "New live map",
     "New snapshot",
-    "History",
+    "Snapshot history",
     "Settings",
   ]);
 });
@@ -727,7 +727,7 @@ it.each([
         entry.textContent?.includes("You need permission to edit Topics."),
       ).toBe(!canWrite);
     }
-    // The preview card's actions menu at its top right carries Edit map, Refresh and Delete live map.
+    // The map's actions menu carries Edit map, Refresh and Delete live map.
     fireEvent.click(picker.getByRole("button", { name: "Actions for Rule" }));
     const refreshItem = await screen.findByRole("menuitem", {
       name: /^Refresh/,

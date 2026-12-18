@@ -2,8 +2,8 @@ import { type ComponentProps } from "react";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
-import { CopyInput } from "./CopyInput";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
+import { CopyInput } from "./CopyInput.pure";
 
 const meta = preview.meta({
   render: function Render(

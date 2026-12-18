@@ -6,6 +6,7 @@ import { listMonitorsTool, handleListMonitors } from "./tools/listMonitors";
 
 export const monitorsFeature = {
   name: "alerts",
+  toolset: "alerts",
   description: "Inspect alerts in the current Langfuse project",
   tools: [
     { definition: listMonitorsTool, handler: handleListMonitors },

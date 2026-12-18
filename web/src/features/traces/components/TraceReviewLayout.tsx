@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Group, Panel, Separator, useGroupRef } from "react-resizable-panels";
+import { ResizeEdgeBar } from "@/src/components/ui/ResizeEdgeBar";
 import { cn } from "@/src/utils/tailwind";
 
 const NAVIGATION_PREFERENCE_KEY = "trace-review-navigation-collapsed";
@@ -145,13 +146,13 @@ export function TraceReviewLayout({
           disabled={!open}
           aria-label="Resize review panel"
           className={cn(
-            "border-border relative self-stretch",
-            vertical
-              ? "h-px min-h-px w-full border-t"
-              : "h-full w-px min-w-px border-l",
+            "group/resize bg-border relative z-1 flex items-center justify-center self-stretch",
+            vertical ? "h-px min-h-px w-full" : "h-full w-px min-w-px",
             !open && "hidden",
           )}
-        />
+        >
+          <ResizeEdgeBar />
+        </Separator>
         <Panel
           id="review"
           defaultSize="0%"

@@ -105,7 +105,7 @@ export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
     keysTarget: { kind: "form" },
     finish: {
       title: "Start a session in that environment",
-      line: "Look for the Logged badge in Langdock Code. After your first turn, look for a code-turn trace here.",
+      line: "Check for the Logging enabled badge in Langdock Code. After your first turn, look for a code-turn trace here.",
     },
     docsHref: "https://langfuse.com/integrations/developer-tools/langdock-code",
   },

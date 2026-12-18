@@ -1,5 +1,27 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`golden: topics lookups > counts matching traces without returning examples 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+    },
+    "route": "topics-trace-preview",
+    "sql": "SELECT uniqCombined(e.trace_id) AS matched
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.trace_id != '')",
+  },
+]
+`;
+
 exports[`golden: topics lookups > getTopicDefinitions ids=one 1`] = `
 [
   {
@@ -135,6 +157,130 @@ WHERE (s.project_id = {param1:String})
     AND (s.embedding_model = {param2:String})
     AND (s.embedding.size0 = {param3:UInt32})
 LIMIT 1",
+  },
+]
+`;
+
+exports[`golden: topics lookups > samples matching traces and checks pinned summary versions 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "support",
+      ],
+    },
+    "route": "topics-trace-preview",
+    "sql": "SELECT uniqCombined(e.trace_id) AS matched
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.trace_name IN ({param4:Array(String)}))
+    AND (e.trace_id != '')",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "support",
+      ],
+      "param5": 109951163,
+      "param6": "langfuse:evaluation-sampling:v1\\0",
+      "param7": "199999999999A000",
+      "param8": 2,
+    },
+    "route": "topics-trace-preview-examples",
+    "sql": "SELECT
+    e.trace_id,
+    toUnixTimestamp64Milli(min(e.start_time)) AS startMs
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.start_time < {param3:DateTime64(6)})
+    AND (NOT startsWith(e.environment, 'langfuse'))
+    AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+    AND (e.trace_name IN ({param4:Array(String)}))
+    AND (e.trace_id != '')
+    AND (xxHash32(e.trace_id) < {param5:Int64})
+    AND (hex(SHA256(concat({param6:String}, e.trace_id))) < {param7:String})
+GROUP BY e.trace_id
+ORDER BY
+    xxHash32(e.trace_id) ASC,
+    e.trace_id ASC
+LIMIT {param8:Int64}",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param10": "golden-project",
+      "param11": "2026-01-01 00:00:00.000",
+      "param12": "2026-01-02 00:00:00.000",
+      "param13": [
+        "support",
+      ],
+      "param14": "langfuse:evaluation-sampling:v1\\0",
+      "param15": "199999999999A000",
+      "param2": "2025-12-30 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "golden-facet",
+      ],
+      "param5": [
+        2,
+      ],
+      "param6": "test",
+      "param7": 256,
+      "param8": "langfuse",
+      "param9": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+    },
+    "route": "topics-summary-estimate",
+    "sql": "SELECT
+    facet_id AS facetId,
+    facet_version AS facetVersion,
+    uniqExact(unit_hash) AS count
+FROM topic_facet_summaries
+WHERE (project_id = {param1:String})
+    AND (unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (unit_type = 'trace')
+    AND ((facet_id, facet_version) IN arrayZip({param4:Array(String)}, {param5:Array(UInt32)}))
+    AND (processing_state = 'complete')
+    AND (embedding_model = {param6:String})
+    AND (embedding.size0 = {param7:UInt32})
+    AND (NOT startsWith(environment, {param8:String}))
+    AND (environment NOT IN ({param9:Array(String)}))
+    AND (unit_hash IN (
+        SELECT cityHash64(id)
+        FROM
+        (
+            SELECT e.trace_id AS id
+            FROM events_core AS e
+            WHERE (e.project_id = {param10:String})
+                AND (e.start_time >= {param11:DateTime64(6)})
+                AND (e.start_time < {param12:DateTime64(6)})
+                AND (NOT startsWith(e.environment, 'langfuse'))
+                AND (e.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+                AND (e.trace_name IN ({param13:Array(String)}))
+                AND (e.trace_id != '')
+                AND (hex(SHA256(concat({param14:String}, e.trace_id))) < {param15:String})
+        )
+    ))
+GROUP BY
+    facet_id,
+    facet_version",
   },
 ]
 `;

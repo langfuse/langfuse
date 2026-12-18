@@ -31,6 +31,11 @@ import {
 
 type ControlledInAppAgentWindowBaseProps = {
   isExpanded: boolean;
+  showHeader?: boolean;
+  showHeaderTitle?: boolean;
+  showLayoutToggle?: boolean;
+  showConversationHistory?: boolean;
+  showNewConversationButton?: boolean;
   onDeleteConversation: (conversation: InAppAgentWindowConversation) => void;
   onExpandedChange: (isExpanded: boolean) => void;
 };
@@ -54,6 +59,7 @@ export function ControlledInAppAgentWindow(
   const internalFeaturesEnabled = useInternalFeaturesEnabled();
   const {
     activityByConversationId,
+    composerDraft,
     conversations,
     error,
     hasMoreConversations,
@@ -69,7 +75,9 @@ export function ControlledInAppAgentWindow(
     messages,
     pendingToolApprovals,
     approveToolCall,
-    alwaysAllowToolCall,
+    approvalMode,
+    setApprovalMode,
+    approveWithAutoMode,
     answerQuestionnaire,
     rejectToolCall,
     selectConversation,
@@ -196,11 +204,17 @@ export function ControlledInAppAgentWindow(
 
   return (
     <InAppAgentWindow
+      composerDraft={composerDraft}
       error={error}
       isAssistantTurnInProgress={isAssistantTurnInProgress}
       isRunUnsettled={isRunUnsettled}
       isAwaitingApproval={isAwaitingApproval}
       isExpanded={props.isExpanded}
+      showHeader={props.showHeader}
+      showHeaderTitle={props.showHeaderTitle}
+      showLayoutToggle={props.showLayoutToggle}
+      showConversationHistory={props.showConversationHistory}
+      showNewConversationButton={props.showNewConversationButton}
       isConversationInteractionDisabled={isConversationInteractionDisabled}
       isSelectedConversationHydrating={isSelectedConversationHydrating}
       messages={drawerMessages}
@@ -229,7 +243,9 @@ export function ControlledInAppAgentWindow(
       onSubmit={submit}
       executionUi={windowExecutionUi}
       onApproveToolCall={approveToolCall}
-      onAlwaysAllowToolCall={alwaysAllowToolCall}
+      approvalMode={approvalMode}
+      onApprovalModeChange={setApprovalMode}
+      onApproveWithAutoMode={approveWithAutoMode}
       onAnswerQuestionnaire={answerQuestionnaire}
       onRejectToolCall={rejectToolCall}
       onSubmitFeedback={submitFeedback}

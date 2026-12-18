@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
+  IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -1115,6 +1116,104 @@ export const Conversation = meta.story({
   },
 });
 
+export const ReportLink = meta.story({
+  args: {
+    selectedConversationId: "conversation-1",
+    selectedConversationTitle: "Latency spike report",
+    pageContext: getInAppAgentAskPageContext("trace-list"),
+    messages: [
+      {
+        id: "report-user",
+        timestamp: new Date("2026-08-06T15:26:00.000Z").getTime(),
+        role: "user",
+        content: {
+          type: "text",
+          text: "Create a report summarizing this week's latency spikes.",
+        },
+      },
+      {
+        id: "report-reasoning",
+        timestamp: new Date("2026-08-06T15:26:05.000Z").getTime(),
+        role: "assistant",
+        content: {
+          type: "reasoning",
+          text: "Querying p95 latency trends and assembling the report.",
+          isStreaming: false,
+        },
+      },
+      {
+        id: "report-tools",
+        role: "assistant",
+        content: {
+          type: "toolGroup",
+          tools: [
+            {
+              type: "tool",
+              name: "langfuse_queryMetrics",
+              status: "succeeded",
+              args: JSON.stringify({ view: "observations" }),
+              result: JSON.stringify({ data: [{ p95_latency: 4.82 }] }),
+            },
+            {
+              type: "tool",
+              name: IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
+              status: "succeeded",
+              args: JSON.stringify({
+                title: "Weekly latency spike investigation",
+              }),
+              result: JSON.stringify({
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      reportId: "report-1",
+                      revision: 1,
+                      title: "Weekly latency spike investigation",
+                      url: "/project/project-1/reports/report-1",
+                    }),
+                  },
+                ],
+              }),
+            },
+            {
+              type: "tool",
+              name: IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
+              status: "succeeded",
+              args: JSON.stringify({
+                reportId: "report-1",
+                baseRevision: 1,
+              }),
+              result: JSON.stringify({
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      reportId: "report-1",
+                      revision: 2,
+                      title: "Weekly latency spike investigation",
+                      url: "/project/project-1/reports/report-1",
+                    }),
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      },
+      {
+        id: "report-answer",
+        runId: "run-report-1",
+        timestamp: new Date("2026-08-06T15:26:19.000Z").getTime(),
+        role: "assistant",
+        content: {
+          type: "text",
+          text: "I created the report covering this week's latency spikes. Most regressions trace back to the document reranker on EU production traffic.",
+        },
+      },
+    ],
+  },
+});
+
 export const GroupedAssistantTurn = meta.story({
   args: {
     isExpanded: true,
@@ -2054,7 +2153,7 @@ export const BackgroundHint = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "Compare cost against last week",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
     await waitFor(() => {
       expect(
         canvas.getByText(/I keep running in the background/),
@@ -2288,7 +2387,9 @@ export const RateLimited = meta.story({
     await expect(textarea).toBeEnabled();
     await userEvent.type(textarea, "Follow up");
     await expect(textarea).toHaveValue("Follow up");
-    await expect(canvas.getByRole("button", { name: "Ask" })).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: "Ask Halo (↵)" }),
+    ).toBeDisabled();
     await userEvent.keyboard("{Enter}");
     await expect(args.onSubmit).not.toHaveBeenCalled();
     await expect(
@@ -2388,7 +2489,7 @@ export const RefocusAfterSubmit = meta.story({
     ).not.toBeInTheDocument();
     await userEvent.clear(textarea);
     await userEvent.type(textarea, "Check the latest latency regression");
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
 
     await waitFor(() => {
       expect(canvas.getAllByText(answer)).toHaveLength(previousAnswerCount + 1);
@@ -2927,7 +3028,7 @@ export const SendingReattachesAutoFollow = meta.story({
       canvas.getByRole("textbox", { name: "Message Halo" }),
       "And the error rate?",
     );
-    await userEvent.click(canvas.getByRole("button", { name: "Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Ask Halo (↵)" }));
 
     // Saying something is a request to follow along again.
     await waitFor(() =>

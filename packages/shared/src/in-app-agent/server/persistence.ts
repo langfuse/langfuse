@@ -36,8 +36,12 @@ import {
   getSandboxInAppAgentMcpToolResultContent,
   toModelVisibleMcpToolResult,
   toModelVisibleMcpToolResultContent,
+  toSandboxToolCallFileResult,
 } from "./toolResults";
-import { IN_APP_AGENT_SANDBOX_TOOL_NAMES } from "./mcpPolicy";
+import {
+  getInAppAgentRegistryToolName,
+  IN_APP_AGENT_SANDBOX_TOOL_NAMES,
+} from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
 
 export const ACTIVE_RUN_CONFLICT_MESSAGE =
@@ -120,6 +124,8 @@ export async function ensureOwnedConversation(params: {
   projectId: string;
   conversationId: string;
   userId: string;
+  /** Grants a new conversation starts with; ignored for an existing one. */
+  initialAlwaysAllowedTools?: string[];
 }): Promise<InAppAgentConversation> {
   const existing = await params.prisma.inAppAgentConversation.findUnique({
     where: {
@@ -145,6 +151,7 @@ export async function ensureOwnedConversation(params: {
       projectId: params.projectId,
       createdByUserId: params.userId,
       title: getDefaultConversationTitle(new Date()),
+      alwaysAllowedTools: params.initialAlwaysAllowedTools ?? [],
     },
   });
 }
@@ -322,12 +329,12 @@ export async function appendRunEvents(params: {
   return appended;
 }
 
-export async function getConversationEvents(params: {
+export function queryConversationEvents(params: {
   prisma: PrismaClient | Prisma.TransactionClient;
   projectId: string;
   conversationId: string;
-}): Promise<PersistedConversationEvent[]> {
-  const events = await params.prisma.inAppAgentEvent.findMany({
+}) {
+  return params.prisma.inAppAgentEvent.findMany({
     where: {
       projectId: params.projectId,
       conversationId: params.conversationId,
@@ -340,7 +347,17 @@ export async function getConversationEvents(params: {
       sequenceNumber: true,
     },
   });
+}
 
+export async function getConversationEvents(
+  params: Parameters<typeof queryConversationEvents>[0],
+): Promise<PersistedConversationEvent[]> {
+  return deserializeConversationEvents(await queryConversationEvents(params));
+}
+
+export function deserializeConversationEvents(
+  events: Awaited<ReturnType<typeof queryConversationEvents>>,
+): PersistedConversationEvent[] {
   return events.map(({ event, runId, createdAt, sequenceNumber }) => ({
     event: event as unknown as AgUiEvent,
     runId,
@@ -385,25 +402,18 @@ export function createSandboxToolCallFileAccumulator(
       return;
     }
 
-    files.push({
-      path: getInAppAgentSilentMcpOutputFilePath(
-        draft?.toolName ?? toolCall.toolName,
-        toolCall.toolCallId,
-      ),
-      content: JSON.stringify(
-        {
-          request: draft
-            ? parseSandboxToolCallValue(draft.request)
-            : toolCall.request,
-          // The model reads these files, so they hold only what it may see.
-          response: toModelVisibleMcpToolResult(toolCall.response),
-          error: toolCall.error,
-        },
-        null,
-        2,
-      ),
-      mtimeMs: nextMtimeMs(new Date()),
-    });
+    files.push(
+      toSandboxToolCallFile({
+        toolName: draft?.toolName ?? toolCall.toolName,
+        toolCallId: toolCall.toolCallId,
+        createdAt: toolCall.createdAt,
+        mtimeMs: nextMtimeMs(new Date()),
+        request: draft
+          ? parseSandboxToolCallValue(draft.request)
+          : toolCall.request,
+        response: toolCall.response,
+      }),
+    );
   };
 
   const processEvent = ({
@@ -467,19 +477,16 @@ export function createSandboxToolCallFileAccumulator(
       return;
     }
 
-    files.push({
-      path: getInAppAgentSilentMcpOutputFilePath(draft.toolName, toolCallId),
-      content: JSON.stringify(
-        {
-          request: parseSandboxToolCallValue(draft.request),
-          response,
-          error,
-        },
-        null,
-        2,
-      ),
-      mtimeMs: nextMtimeMs(createdAt),
-    });
+    files.push(
+      toSandboxToolCallFile({
+        toolName: draft.toolName,
+        toolCallId,
+        createdAt: draft.createdAt,
+        mtimeMs: nextMtimeMs(createdAt),
+        request: parseSandboxToolCallValue(draft.request),
+        response,
+      }),
+    );
   };
 
   for (const event of events) {
@@ -1424,6 +1431,37 @@ function compactObject<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).filter(([, entry]) => entry !== undefined),
   ) as T;
+}
+
+function toSandboxToolCallFile(params: {
+  toolName: string;
+  toolCallId: string;
+  createdAt: Date;
+  mtimeMs: number;
+  request: unknown;
+  response: unknown;
+}): { path: string; content: string; mtimeMs: number } {
+  return {
+    path: getInAppAgentSilentMcpOutputFilePath(
+      params.toolName,
+      params.toolCallId,
+    ),
+    content: JSON.stringify(
+      {
+        toolName: params.toolName,
+        toolCallId: params.toolCallId,
+        createdAt: params.createdAt,
+        request: params.request,
+        ...toSandboxToolCallFileResult({
+          toolName: getInAppAgentRegistryToolName(params.toolName),
+          response: params.response,
+        }),
+      },
+      null,
+      2,
+    ),
+    mtimeMs: params.mtimeMs,
+  };
 }
 
 function parseSandboxToolCallValue(

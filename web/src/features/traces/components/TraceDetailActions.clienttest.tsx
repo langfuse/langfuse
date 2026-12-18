@@ -44,7 +44,10 @@ vi.mock("@/src/components/useShareMenuItems", () => ({
   useShareMenuItems: () => [],
 }));
 vi.mock("@/src/features/traces/hooks/useDownloadTraceAsJson", () => ({
-  useDownloadTraceAsJson: () => [vi.fn(), false],
+  useDownloadTraceAsJson: () => ({
+    handleDownload: vi.fn(),
+    isDownloading: false,
+  }),
 }));
 vi.mock("./TraceTranscriptDialogController", () => ({
   TraceTranscriptDialogController: ({
