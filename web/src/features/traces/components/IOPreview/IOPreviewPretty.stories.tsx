@@ -757,6 +757,164 @@ export const NoSwitchWhenOneSideEmpty = meta.story({
   },
 });
 
+const deferredToolOptions = { anthropic: { deferLoading: true } };
+const toolSearchTools = [
+  { name: "toolSearch" },
+  { name: "getProject" },
+  { name: "getTrace" },
+  { name: "listTraces" },
+  { name: "deleteDataset" },
+  { name: "getPrompt" },
+  { name: "listDatasets" },
+];
+const deferredToolSearchNames = new Set([
+  "getTrace",
+  "listTraces",
+  "deleteDataset",
+  "getPrompt",
+  "listDatasets",
+]);
+
+export const ToolSearchContext = meta.story({
+  name: "(Test) Deferred tools show whether tool search loaded them",
+  beforeEach: () => {
+    sessionStorage.setItem(TOOLS_COLLAPSED_KEY, "false");
+  },
+  args: {
+    ...toolPreviewArgs(
+      toolSearchTools,
+      new Map([
+        ["toolSearch", 1],
+        ["getTrace", 1],
+      ]),
+      new Map(),
+    ),
+    input: {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "srv_1",
+              toolName: "toolSearch",
+              output: {
+                type: "json",
+                value: [{ type: "tool_reference", toolName: "listTraces" }],
+              },
+            },
+          ],
+        },
+      ],
+      tools: toolSearchTools.map(({ name }) => ({
+        type: "function",
+        name,
+        ...(deferredToolSearchNames.has(name)
+          ? { providerOptions: deferredToolOptions }
+          : {}),
+      })),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("tab", { name: /^Called\s*2$/ }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      canvas.getByRole("button", { name: /getTrace\s*Loaded by tool search$/ }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("tab", { name: /^Not called\s*5$/ }),
+    );
+    await expect(
+      canvas.getByRole("button", {
+        name: /listTraces\s*Loaded by tool search$/,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /deleteDataset\s*Deferred$/ }),
+    ).toBeVisible();
+    // Tools the model could call come before deferred ones it never saw.
+    const rowLabels = canvas
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "");
+    await expect(
+      rowLabels.findIndex((label) => label.includes("getProject")),
+    ).toBeLessThan(
+      rowLabels.findIndex((label) => label.includes("deleteDataset")),
+    );
+  },
+});
+
+export const ToolSearchResultNotRecorded = meta.story({
+  name: "(Test) Deferred tools stay unresolved when a search result is missing",
+  beforeEach: () => {
+    sessionStorage.setItem(TOOLS_COLLAPSED_KEY, "false");
+  },
+  args: {
+    ...toolPreviewArgs(
+      toolSearchTools,
+      new Map([["toolSearch", 1]]),
+      new Map(),
+    ),
+    input: {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "call_0",
+              toolName: "getPrompt",
+              input: { name: "support-reply" },
+            },
+          ],
+        },
+      ],
+      tools: toolSearchTools.map(({ name }) =>
+        name === "toolSearch"
+          ? {
+              type: "provider",
+              id: "anthropic.tool_search_bm25_20251119",
+              name,
+              args: {},
+            }
+          : {
+              type: "function",
+              name,
+              ...(deferredToolSearchNames.has(name)
+                ? { providerOptions: deferredToolOptions }
+                : {}),
+            },
+      ),
+    },
+    output: {
+      tool_calls: [
+        {
+          toolCallId: "srv_2",
+          toolName: "toolSearch",
+          args: { query: "datasets" },
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("tab", { name: /^Not called\s*6$/ }),
+    );
+    await expect(
+      canvas.getByRole("button", {
+        name: /getPrompt\s*Loaded by tool search$/,
+      }),
+    ).toBeVisible();
+    // getTrace, listTraces, deleteDataset and listDatasets may have loaded.
+    await expect(
+      canvas.getAllByTitle(/search result was not recorded/),
+    ).toHaveLength(4);
+  },
+});
+
 export const RowTogglesDetails = meta.story({
   name: "(Test) Row Toggles Details",
   beforeEach: () => {

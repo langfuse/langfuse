@@ -2,6 +2,7 @@ import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import { ChevronDown, ChevronRight, Wrench } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { useState } from "react";
@@ -14,12 +15,40 @@ export interface ToolDefinition {
   parameters?: Record<string, unknown>;
 }
 
+/**
+ * Where a tool deferred to provider tool search stands: loaded into the
+ * model's context, never loaded, or unknown because the search result
+ * was not recorded.
+ */
+export type DeferredToolStatus = "loaded" | "not-loaded" | "unknown";
+
 // ToolCallDefinitionCard props
 export interface ToolCallDefinitionCardProps {
   /** Rendered in order and numbered from 1. */
   tools: ToolDefinition[];
   toolCallsByName?: Map<string, ToolCallInvocation[]>;
+  /** Status of each deferred tool; tools missing here were not deferred. */
+  deferredToolStatus?: ReadonlyMap<string, DeferredToolStatus>;
 }
+
+const DEFERRED_TOOL_BADGES = {
+  loaded: {
+    color: "filled",
+    text: "Loaded by tool search",
+    title: "Deferred tool that tool search loaded into the model's context",
+  },
+  "not-loaded": {
+    color: "outline",
+    text: "Deferred",
+    title: "Deferred to tool search and never loaded into the model's context",
+  },
+  unknown: {
+    color: "outline",
+    text: "Deferred",
+    title:
+      "Deferred to tool search. The search result was not recorded, so it may have been loaded.",
+  },
+} as const;
 
 function parseToolCallArguments(argumentsValue: unknown): unknown {
   if (typeof argumentsValue !== "string") {
@@ -92,10 +121,12 @@ function ToolDefinitionRow({
   onToggle,
   toolCalls,
   rowNumber,
+  deferredStatus,
   currentView,
   setCurrentView,
 }: {
   tool: ToolDefinition;
+  deferredStatus: DeferredToolStatus | undefined;
   isExpanded: boolean;
   onToggle: () => void;
   toolCalls: ToolCallInvocation[];
@@ -120,12 +151,15 @@ function ToolDefinitionRow({
         <Caret size="base" color="default" aria-hidden />
         <Wrench size="base" color="muted" />
         <span
-          className="ph-no-capture text-foreground block truncate text-sm"
+          className="ph-no-capture text-foreground block min-w-0 truncate text-sm"
           title={tool.name}
         >
           <span className="mr-1">{rowNumber}.</span>
           {tool.name}
         </span>
+        {deferredStatus && (
+          <Badge size="sm" {...DEFERRED_TOOL_BADGES[deferredStatus]} />
+        )}
       </button>
 
       {isExpanded && (
@@ -200,6 +234,7 @@ function ToolDefinitionRow({
 export function ToolCallDefinitionCard({
   tools,
   toolCallsByName,
+  deferredToolStatus,
 }: ToolCallDefinitionCardProps) {
   const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
   const [currentView, setCurrentView] = useLocalStorage<"formatted" | "json">(
@@ -224,6 +259,7 @@ export function ToolCallDefinitionCard({
             }
             toolCalls={toolCallsByName?.get(tool.name) ?? []}
             rowNumber={index + 1}
+            deferredStatus={deferredToolStatus?.get(tool.name)}
             currentView={currentView}
             setCurrentView={setCurrentView}
           />

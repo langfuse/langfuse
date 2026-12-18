@@ -50,6 +50,7 @@ import {
 } from "@/src/components/ui/markdown-media.utils";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import {
+  type DeferredToolStatus,
   ToolCallDefinitionCard,
   type ToolDefinition,
 } from "./components/ToolCallDefinitionCard";
@@ -71,8 +72,30 @@ import { type ObservationStatusMessage } from "./components/statusMessagePresent
 import { useStatusMessage } from "./hooks/useStatusMessage";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { getSkillLoadRequests } from "../../fns/getSkillLoadRequests";
+import { extractToolContext } from "../../fns/extractToolContext";
 
 const TOOLS_COLLAPSE_THRESHOLD = 5;
+const TOOL_TABS = [
+  { value: "called", label: "Called" },
+  { value: "not-called", label: "Not called" },
+] as const;
+type ToolTab = (typeof TOOL_TABS)[number]["value"];
+
+function isToolTab(value: string): value is ToolTab {
+  return TOOL_TABS.some((tab) => tab.value === value);
+}
+
+function getDeferredToolStatus(
+  toolName: string,
+  wasCalled: boolean,
+  toolContext: ReturnType<typeof extractToolContext>,
+): DeferredToolStatus | undefined {
+  if (!toolContext?.deferredToolNames.has(toolName)) return undefined;
+  if (wasCalled || toolContext.loadedToolNames.has(toolName)) return "loaded";
+  // Without the search result, a deferred tool may have been loaded.
+  return toolContext.hasUnrecordedSearchResult ? "unknown" : "not-loaded";
+}
+
 // The user's collapse choice lasts the session, across observations.
 const TOOLS_COLLAPSED_KEY = "toolsSectionCollapsed";
 const EXPANDED_TAIL_LENGTH = 3;
@@ -300,9 +323,7 @@ export function IOPreviewPretty({
   const [expandedSkillKey, setExpandedSkillKey] = useState("");
   const [activeSkillTab, setActiveSkillTab] = useState("requested");
   const [othersOpen, setOthersOpen] = useState(false);
-  const [activeToolTab, setActiveToolTab] = useState<"called" | "not-called">(
-    "called",
-  );
+  const [activeToolTab, setActiveToolTab] = useState<ToolTab>("called");
   const [storedToolsCollapsed, setStoredToolsCollapsed] = useSessionStorage<
     boolean | null
   >(TOOLS_COLLAPSED_KEY, null);
@@ -405,27 +426,44 @@ export function IOPreviewPretty({
       : notRequestedSkillGroups;
   })();
 
-  const { calledTools, notCalledTools } = useMemo(
+  const toolContext = useMemo(
     () =>
-      allTools.reduce(
-        (groups, tool) => {
-          if ((toolCallCounts.get(tool.name) ?? 0) > 0) {
-            groups.calledTools.push(tool);
-          } else {
-            groups.notCalledTools.push(tool);
-          }
-          return groups;
-        },
-        {
-          calledTools: [] as ToolDefinition[],
-          notCalledTools: [] as ToolDefinition[],
-        },
-      ),
-    [allTools, toolCallCounts],
+      parsedInput === undefined
+        ? undefined
+        : extractToolContext(parsedInput, parsedOutput),
+    [parsedInput, parsedOutput],
   );
-  const hasToolTabs = calledTools.length > 0 && notCalledTools.length > 0;
-  const tabTools = activeToolTab === "called" ? calledTools : notCalledTools;
-  const visibleTools = hasToolTabs ? tabTools : allTools;
+  const { toolGroups, deferredToolStatus } = useMemo(() => {
+    const called: ToolDefinition[] = [];
+    const inContext: ToolDefinition[] = [];
+    const deferred: ToolDefinition[] = [];
+    const statusByName = new Map<string, DeferredToolStatus>();
+    for (const tool of allTools) {
+      const wasCalled = (toolCallCounts.get(tool.name) ?? 0) > 0;
+      const status = getDeferredToolStatus(tool.name, wasCalled, toolContext);
+      if (status) statusByName.set(tool.name, status);
+      if (wasCalled) called.push(tool);
+      else if (status === undefined || status === "loaded")
+        inContext.push(tool);
+      else deferred.push(tool);
+    }
+    // Tools the model could have called come before deferred ones it never saw.
+    const groups: Record<ToolTab, ToolDefinition[]> = {
+      called,
+      "not-called": [...inContext, ...deferred],
+    };
+    return { toolGroups: groups, deferredToolStatus: statusByName };
+  }, [allTools, toolCallCounts, toolContext]);
+  const toolTabItems = TOOL_TABS.filter(
+    (tab) => toolGroups[tab.value].length > 0,
+  ).map((tab) => ({ ...tab, count: toolGroups[tab.value].length }));
+  const hasToolTabs = toolTabItems.length > 1;
+  const selectedToolTab = toolTabItems.some(
+    (tab) => tab.value === activeToolTab,
+  )
+    ? activeToolTab
+    : (toolTabItems[0]?.value ?? "called");
+  const visibleTools = hasToolTabs ? toolGroups[selectedToolTab] : allTools;
 
   const characterLimit = useMarkdownRenderCharacterLimit();
 
@@ -679,31 +717,20 @@ export function IOPreviewPretty({
           tabs={
             hasToolTabs
               ? {
-                  value: activeToolTab,
+                  value: selectedToolTab,
                   onValueChange: (value) => {
-                    if (value === "called" || value === "not-called")
-                      setActiveToolTab(value);
+                    if (isToolTab(value)) setActiveToolTab(value);
                   },
-                  items: [
-                    {
-                      value: "called",
-                      label: "Called",
-                      count: calledTools.length,
-                    },
-                    {
-                      value: "not-called",
-                      label: "Not called",
-                      count: notCalledTools.length,
-                    },
-                  ],
+                  items: toolTabItems,
                 }
               : undefined
           }
         >
           <ToolCallDefinitionCard
-            key={activeToolTab}
+            key={selectedToolTab}
             tools={visibleTools}
             toolCallsByName={toolCallsByName}
+            deferredToolStatus={deferredToolStatus}
           />
         </IOSection>
       ) : null}
@@ -711,7 +738,6 @@ export function IOPreviewPretty({
       {showData && skills && skills.items.length > 0 ? (
         <IOSection
           title="Skills"
-          count={hasSkillTabs ? undefined : skillGroups.size}
           tabs={
             hasSkillTabs
               ? {
