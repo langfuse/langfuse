@@ -461,10 +461,9 @@ export class GatewayMcpServerService {
           normalizedSources,
           tx,
         );
-        return this.repo.create(
+        return this.repo.createVirtual(
           {
             organizationId: params.organizationId,
-            type: "VIRTUAL",
             name: normalizedName,
             instructions: normalizedInstructions,
             sources: normalizedSources,
@@ -538,7 +537,7 @@ export class GatewayMcpServerService {
     sources?: readonly GatewayMcpVirtualServerSourceInput[];
     session: OrgAuthedContext["session"];
   }): Promise<GatewayMcpServerRow> {
-    const existing = await this.repo.findByIdWithCredentials({
+    const existing = await this.repo.findById({
       organizationId: params.organizationId,
       id: params.id,
     });
@@ -579,7 +578,7 @@ export class GatewayMcpServerService {
           tx,
         );
       }
-      const { record } = await this.repo.update(
+      return this.repo.updateVirtual(
         {
           organizationId: params.organizationId,
           id: params.id,
@@ -589,7 +588,6 @@ export class GatewayMcpServerService {
         },
         tx,
       );
-      return record;
     });
 
     await invalidateGatewayMcpServerCache(params.organizationId, [
@@ -618,6 +616,13 @@ export class GatewayMcpServerService {
       id: params.id,
     });
     if (!existing) throw new LangfuseNotFoundError("MCP server not found");
+    const auditBefore =
+      existing.type === "VIRTUAL"
+        ? ((await this.repo.findById({
+            organizationId: params.organizationId,
+            id: params.id,
+          })) ?? existing)
+        : existing;
 
     const { removedUserCredentials, affectedVirtualServerNames } =
       await this.repo.delete({
@@ -635,7 +640,7 @@ export class GatewayMcpServerService {
       resourceType: "gatewayMcpServer",
       resourceId: existing.id,
       action: "delete",
-      before: toAuditPayload(existing),
+      before: toAuditPayload(auditBefore),
     });
 
     if (

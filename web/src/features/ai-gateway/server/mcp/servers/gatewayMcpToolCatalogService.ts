@@ -21,6 +21,7 @@ import {
 } from "./gatewayMcpClient";
 import { GatewayMcpCredentialService } from "./gatewayMcpCredentialService";
 import {
+  type GatewayMcpServerRecord,
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
 } from "./gatewayMcpServerRepository";
@@ -132,9 +133,17 @@ export class GatewayMcpToolCatalogService {
     params.authorize?.(server);
 
     if (server.type === "VIRTUAL") {
+      const hydrated = await this.repo.findById({
+        organizationId: params.organizationId,
+        id: params.serverId,
+        userId: params.userId,
+      });
+      if (!hydrated) {
+        throw new LangfuseNotFoundError("MCP server not found");
+      }
       return this.listVirtualServerTools({
         organizationId: params.organizationId,
-        server,
+        server: hydrated,
         userId: params.userId,
         forceRefresh: params.forceRefresh,
         canManage: params.canManage,
@@ -320,7 +329,7 @@ export class GatewayMcpToolCatalogService {
 
   private async listVirtualServerTools(params: {
     organizationId: string;
-    server: GatewayMcpServerWithCredentialsRecord;
+    server: GatewayMcpServerRecord;
     userId?: string;
     forceRefresh?: boolean;
     canManage?: boolean;
