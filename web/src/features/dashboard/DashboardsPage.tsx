@@ -35,7 +35,7 @@ export default function DashboardsPage() {
             actionButtonsRight: (
               <ActionButton
                 icon={
-                  <PlusIcon size="base" color="default" aria-hidden="true" />
+                  <PlusIcon size="base" color="inherit" aria-hidden="true" />
                 }
                 hasAccess={hasCUDAccess}
                 onClick={() => openDialog()}

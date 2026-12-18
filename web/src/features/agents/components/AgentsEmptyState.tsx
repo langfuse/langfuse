@@ -4,7 +4,7 @@ import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
-import { OpenInAgentButton } from "@/src/features/open-in-agent/components/OpenInAgentButton/OpenInAgentButton";
+import { OpenInAgentButton } from "@/src/components/design-system/OpenInAgentButton/OpenInAgentButton";
 import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
@@ -103,6 +103,7 @@ export function AgentsEmptyState({
                 prompt={SETUP_PROMPT}
                 rememberedTool={rememberedTool}
                 onOpenIn={openInTool}
+                variant="primary"
               />
               <Button
                 text={isCopied ? "Copied" : "Copy prompt"}

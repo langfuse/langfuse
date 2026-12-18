@@ -1,7 +1,8 @@
-import { Check, Copy, Download, History } from "@langfuse/icons";
+import { Check, Copy, Download, History, Trash2 } from "@langfuse/icons";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
 import { type ComponentProps, useMemo, useRef } from "react";
@@ -13,13 +14,17 @@ import {
   ReportDocument,
   type ReportPeekTarget,
 } from "./components/ReportDocument/ReportDocument";
+import { type ReportCtaConfig } from "./components/ReportDocument/components/ReportCtaBanner/ReportCtaBanner";
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { ReportTableOfContents } from "./components/ReportTableOfContents/ReportTableOfContents";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { extractReportHeadings } from "./fns/extractReportHeadings";
 import { getReportProperties } from "../../../../fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
-import { type ReportLinkContext } from "@langfuse/shared";
+import {
+  buildReportDocumentUrl,
+  type ReportLinkContext,
+} from "@langfuse/shared";
 
 const propertyBadgeColors = {
   danger: "error",
@@ -67,6 +72,11 @@ type ReportExportActions = {
   onCopyMarkdown: () => void;
 };
 
+type ReportDeleteAction = {
+  disabled?: { reason: string };
+  onDelete: () => void;
+};
+
 const NO_VISIBLE_DOCUMENTS_REASON = "No visible documents to export.";
 
 function getDownloadDisabled(state: ReaderState, isExportBusy: boolean) {
@@ -97,9 +107,11 @@ export function ReportReader({
   revision,
   state,
   renderBlock,
+  cta,
   reportsPath,
   search,
   exportActions,
+  deleteAction,
   linkContext,
   resolvedEntities,
   onPeekEntity,
@@ -108,9 +120,11 @@ export function ReportReader({
   revision?: number;
   state: ReaderState;
   renderBlock: ComponentProps<typeof ReportDocument>["renderBlock"];
+  cta: ReportCtaConfig;
   reportsPath?: string;
   search?: string;
   exportActions?: ReportExportActions;
+  deleteAction: ReportDeleteAction;
   linkContext?: ReportLinkContext;
   resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
   onPeekEntity?: (target: ReportPeekTarget) => void;
@@ -133,10 +147,7 @@ export function ReportReader({
     exportActions?.status === "copying";
   const downloadDisabled = getDownloadDisabled(state, isExportBusy);
   const copyDisabled = getCopyDisabled(state, isExportBusy);
-  const hasHeaderActions =
-    state.type === "ready" &&
-    (Boolean(exportActions) || state.history.length > 0);
-  const headerActions = hasHeaderActions && (
+  const headerActions = state.type === "ready" && (
     <div className="flex items-center gap-1">
       {exportActions && (
         <DropdownMenu
@@ -184,6 +195,21 @@ export function ReportReader({
             documentId={state.pendingDocumentId ?? state.document?.id}
           />
         </Sheet>
+      )}
+      {deleteAction.disabled ? (
+        <Tooltip label={deleteAction.disabled.reason}>
+          {({ getTriggerProps }) => (
+            <span {...getTriggerProps()}>
+              <IconButton icon={Trash2} label="Delete report" disabled />
+            </span>
+          )}
+        </Tooltip>
+      ) : (
+        <IconButton
+          icon={Trash2}
+          label="Delete report"
+          onClick={deleteAction.onDelete}
+        />
       )}
     </div>
   );
@@ -306,6 +332,23 @@ export function ReportReader({
                       jsonl={state.document.jsonl}
                       headingIdsByPath={headingIdsByPath}
                       renderBlock={renderBlock}
+                      cta={cta}
+                      promptContext={{
+                        reportId:
+                          linkContext?.reportId ??
+                          reportPath.split("/").filter(Boolean).at(-1) ??
+                          "",
+                        reportTitle: state.report.title,
+                        documentId: state.document.id,
+                        revision: revision ?? state.report.number,
+                        reportUrl: buildReportDocumentUrl({
+                          reportPath,
+                          documentId: state.document.id,
+                          revision,
+                          origin: linkContext?.origin,
+                          basePath: linkContext?.basePath,
+                        }),
+                      }}
                       links={{
                         context: linkContext,
                         reportPath,

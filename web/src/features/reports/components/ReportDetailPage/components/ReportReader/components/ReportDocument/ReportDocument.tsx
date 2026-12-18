@@ -18,6 +18,11 @@ import {
   type ReportBlock as ReportBlockDefinition,
   type ReportTextNode,
 } from "../../../../../../schema";
+import { type ReportCtaPromptContext } from "../../fns/buildReportCtaPrompt";
+import {
+  ReportCtaBanner,
+  type ReportCtaConfig,
+} from "./components/ReportCtaBanner/ReportCtaBanner";
 import { ReportEntityLinkPill } from "./components/ReportEntityLinkPill/ReportEntityLinkPill";
 
 export type DelegatedReportBlock = Extract<
@@ -334,11 +339,15 @@ export function ReportDocument({
   renderBlock,
   links,
   headingIdsByPath,
+  cta,
+  promptContext,
 }: {
   jsonl: string;
   renderBlock: RenderBlock;
   links: ReportDocumentLinksConfig;
   headingIdsByPath: ReadonlyMap<string, string>;
+  cta: ReportCtaConfig;
+  promptContext: ReportCtaPromptContext;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -378,6 +387,8 @@ export function ReportDocument({
             links={links}
             headingIdsByPath={headingIdsByPath}
             blockPath={String(index)}
+            cta={cta}
+            promptContext={promptContext}
           />
         );
       })}
@@ -391,6 +402,8 @@ function DocumentBlock({
   links,
   headingIdsByPath,
   blockPath,
+  cta,
+  promptContext,
   depth = 0,
 }: {
   value: unknown;
@@ -398,6 +411,8 @@ function DocumentBlock({
   links: ReportDocumentLinksConfig;
   headingIdsByPath: ReadonlyMap<string, string>;
   blockPath: string;
+  cta: ReportCtaConfig;
+  promptContext: ReportCtaPromptContext;
   depth?: number;
 }) {
   if (depth > 64) return <p>Unsupported block.</p>;
@@ -441,6 +456,8 @@ function DocumentBlock({
               links={links}
               headingIdsByPath={headingIdsByPath}
               blockPath={`${blockPath}.${index}`}
+              cta={cta}
+              promptContext={promptContext}
               depth={depth + 1}
             />
           </div>
@@ -448,6 +465,8 @@ function DocumentBlock({
       </section>
     );
   const parsed = StoredReportBlockSchema.safeParse(value);
+  const isUnsupportedNestedCta =
+    depth > 0 && parsed.success && parsed.data.schema === "cta@1";
   return (
     <section
       id={id}
@@ -461,13 +480,17 @@ function DocumentBlock({
       }
       className="flex min-w-0 flex-1 scroll-mt-20 flex-col"
     >
-      {parsed.success && parsed.data.schema !== "row@1" ? (
+      {parsed.success &&
+      parsed.data.schema !== "row@1" &&
+      !isUnsupportedNestedCta ? (
         <DocumentBlockContent
           block={parsed.data}
           renderBlock={renderBlock}
           links={links}
           headingIdsByPath={headingIdsByPath}
           blockPath={blockPath}
+          cta={cta}
+          promptContext={promptContext}
         />
       ) : (
         <p>Unsupported block.</p>
@@ -482,14 +505,18 @@ function DocumentBlockContent({
   links,
   headingIdsByPath,
   blockPath,
+  cta,
+  promptContext,
 }: {
   block:
-    | Extract<ReportBlockDefinition, { schema: "text@1" }>
+    | Extract<ReportBlockDefinition, { schema: "text@1" | "cta@1" }>
     | DelegatedReportBlock;
   renderBlock: RenderBlock;
   links: ReportDocumentLinksConfig;
   headingIdsByPath: ReadonlyMap<string, string>;
   blockPath: string;
+  cta: ReportCtaConfig;
+  promptContext: ReportCtaPromptContext;
 }) {
   if (block.schema === "text@1") {
     return (
@@ -500,6 +527,11 @@ function DocumentBlockContent({
           </Fragment>
         ))}
       </div>
+    );
+  }
+  if (block.schema === "cta@1") {
+    return (
+      <ReportCtaBanner block={block} promptContext={promptContext} cta={cta} />
     );
   }
   return (

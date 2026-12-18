@@ -86,7 +86,7 @@ export function MobileFiltersSheet({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 shrink-0 gap-2">
+        <Button variant="outline" size="sm" className="h-7 shrink-0 gap-2">
           <SlidersHorizontal size="base" color="default" />
           <span>Filters</span>
           {activeCount > 0 && (
@@ -121,7 +121,7 @@ export function MobileFiltersSheet({
                 variant="ghost"
                 size="icon"
                 aria-label="Close filters"
-                className="h-8 w-8 shrink-0"
+                className="h-7 w-7 shrink-0"
               >
                 <X size="base" color="default" />
               </Button>

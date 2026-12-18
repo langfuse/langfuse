@@ -335,7 +335,7 @@ export const PromptDetail = ({
           className={cn(
             "shrink-0",
             mobile
-              ? "h-8 w-fit px-3"
+              ? "h-7 w-fit px-2.5"
               : "h-6 w-6 px-1 lg:h-7 lg:w-fit lg:px-2.5",
           )}
         >
