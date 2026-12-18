@@ -11,6 +11,7 @@ use std::{
     ops::ControlFlow,
     panic::{RefUnwindSafe, UnwindSafe},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 use regex_automata::{
@@ -32,9 +33,13 @@ const GATEWAY_REDACT_ONEPASS_SIZE_LIMIT: usize = 1024 * 1024;
 /// dense legitimate matches while strictly bounding total DFA work to `O(N)`.
 const REDACT_DFA_SCAN_FACTOR: usize = 8;
 const MIN_REDACT_DFA_SCAN_BYTES: usize = 64 * 1024;
-/// Linear step ceiling for `PikeVM` fallback when the lazy DFA cache thrashes.
-const REDACT_PIKEVM_STEPS_PER_BYTE: usize = 128;
-const MIN_REDACT_PIKEVM_STEPS: usize = 4_000_000;
+/// Per-call step ceiling and cumulative time ceiling for `PikeVM` fallback
+/// when the lazy DFA cache thrashes. Checking `nfa_states * remaining` before
+/// each call prevents any single uninterruptible multi-second `PikeVM` scan,
+/// while bounding cumulative time (instead of summing worst-case `remaining`
+/// across matches) lets legitimate linear multi-match fallbacks complete.
+const MAX_REDACT_PIKEVM_SINGLE_CALL_STEPS: usize = 64_000_000;
+const MAX_REDACT_PIKEVM_DURATION: Duration = Duration::from_millis(50);
 /// Linear step ceilings for non-one-pass `__lf_match` capture extraction on
 /// matched windows (`BoundedBacktracker` for small windows, `PikeVM` for large).
 const REDACT_BACKTRACK_CAPTURE_STEPS_PER_BYTE: usize = 8192;
@@ -133,10 +138,6 @@ impl RedactorInner {
             .len()
             .saturating_mul(REDACT_DFA_SCAN_FACTOR)
             .max(MIN_REDACT_DFA_SCAN_BYTES);
-        let pikevm_step_budget = bytes
-            .len()
-            .saturating_mul(REDACT_PIKEVM_STEPS_PER_BYTE)
-            .max(MIN_REDACT_PIKEVM_STEPS);
         let backtrack_capture_budget = bytes
             .len()
             .saturating_mul(REDACT_BACKTRACK_CAPTURE_STEPS_PER_BYTE)
@@ -147,7 +148,7 @@ impl RedactorInner {
             .max(MIN_REDACT_PIKEVM_CAPTURE_STEPS);
         let mut pos = 0usize;
         let mut dfa_scanned = 0usize;
-        let mut pikevm_steps = 0usize;
+        let mut pikevm_elapsed = Duration::ZERO;
         let mut backtrack_capture_steps = 0usize;
         let mut pikevm_capture_steps = 0usize;
         let mut use_dfa = true;
@@ -198,8 +199,7 @@ impl RedactorInner {
                                     }
                                     start_hm.offset()
                                 }
-                                Ok(None) => return RedactorScanStatus::BudgetExceeded,
-                                Err(_) => {
+                                Ok(None) | Err(_) => {
                                     use_dfa = false;
                                     continue;
                                 }
@@ -226,16 +226,17 @@ impl RedactorInner {
                     }
                 }
             } else {
-                let next_steps =
-                    pikevm_steps.saturating_add(self.nfa_states.saturating_mul(remaining.max(1)));
-                if next_steps > pikevm_step_budget {
+                if pikevm_elapsed >= MAX_REDACT_PIKEVM_DURATION
+                    || self.nfa_states.saturating_mul(remaining.max(1))
+                        > MAX_REDACT_PIKEVM_SINGLE_CALL_STEPS
+                {
                     return RedactorScanStatus::BudgetExceeded;
                 }
-                pikevm_steps = next_steps;
+                let call_started = Instant::now();
                 let (vm_cache, vm_caps) = cache.pikevm.get_or_insert_with(|| {
                     (self.pikevm.create_cache(), self.pikevm.create_captures())
                 });
-                if let Some(group_idx) = self.match_group {
+                let matched = if let Some(group_idx) = self.match_group {
                     self.pikevm.captures(vm_cache, input, vm_caps);
                     vm_caps.get_match().map(|full| {
                         vm_caps
@@ -246,7 +247,9 @@ impl RedactorInner {
                     self.pikevm
                         .find(vm_cache, input)
                         .map(|m| (m.start(), m.end()))
-                }
+                };
+                pikevm_elapsed = pikevm_elapsed.saturating_add(call_started.elapsed());
+                matched
             };
 
             let Some((raw_start, raw_end)) = found else {
