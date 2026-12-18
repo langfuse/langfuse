@@ -28,9 +28,9 @@ import {
 import { logger } from "../logger";
 import { parseOutboundUrl } from "../outbound-url/validation";
 import { writeInternalTraceViaOtelIngestion } from "../otel/internalTraceOtelWriter";
+import { env } from "../../env";
 import type { TopicsModel } from "./model-config";
 
-const TIMEOUT_MS = 60_000;
 /** Output floors when Topics cannot turn reasoning off. Older OpenAI models such as gpt-4-turbo cap output at 4,096. */
 export const TOPICS_OPENAI_REASONING_OUTPUT_TOKENS = 4_096;
 /** Reasoning models, such as o3 or Mistral's GLM, reason past 4,096 tokens. */
@@ -339,8 +339,8 @@ async function generateWithConnection<T>(
         }
       : {}),
     // The AI SDK retries 429 and 5xx responses with exponential backoff.
-    maxRetries: params.maxRetries ?? 2,
-    timeout: params.timeoutMs ?? TIMEOUT_MS,
+    maxRetries: params.maxRetries ?? env.LANGFUSE_TOPICS_LLM_MAX_RETRIES,
+    timeout: params.timeoutMs ?? env.LANGFUSE_TOPICS_LLM_TIMEOUT_MS,
     // Retain wire refusal markers in memory; diagnostics only expose their classification.
     include: { responseBody: true },
     // onEnd runs before structured-output parsing and the output getter can throw.
@@ -644,7 +644,9 @@ async function invokeWithCache(
     method: "POST",
     headers: await bedrockRequestHeaders(params.model, url, region, body),
     body,
-    signal: AbortSignal.timeout(params.timeoutMs ?? TIMEOUT_MS),
+    signal: AbortSignal.timeout(
+      params.timeoutMs ?? env.LANGFUSE_TOPICS_LLM_TIMEOUT_MS,
+    ),
   });
   // The status lets the Topics error classification tell throttling from auth or input errors.
   if (!response.ok)
