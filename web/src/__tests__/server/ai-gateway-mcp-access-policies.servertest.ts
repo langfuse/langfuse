@@ -124,6 +124,15 @@ const setupOrgWithServers = async (serverNames: readonly string[]) => {
   return { orgId: org.id, admin, adminCaller };
 };
 
+const expectAllRejected = async (
+  requests: Array<() => Promise<unknown>>,
+  error: { code: string; message?: string },
+) => {
+  for (const request of requests) {
+    await expect(request()).rejects.toMatchObject(error);
+  }
+};
+
 describe("AI Gateway MCP access policies", () => {
   beforeEach(() => {
     Object.assign(env, {
@@ -298,5 +307,254 @@ describe("AI Gateway MCP access policies", () => {
       status: 403,
       code: "mcp_server_not_allowed",
     });
+  });
+
+  it("rejects cross-organization access, missing gateway scopes, and foreign policy or assignment IDs", async () => {
+    const { orgId: orgA, adminCaller: orgAOwnerCaller } =
+      await setupOrgWithServers(["github"]);
+    const { orgId: orgB, adminCaller: orgBOwnerCaller } =
+      await setupOrgWithServers(["linear"]);
+    const orgAMember = await createUser("Org A Member");
+    const orgAViewer = await createUser("Org A Viewer");
+    const orgANone = await createUser("Org A None");
+    const orgBMember = await createUser("Org B Member");
+
+    await Promise.all([
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgAMember.id,
+        role: Role.MEMBER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgAViewer.id,
+        role: Role.VIEWER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgANone.id,
+        role: Role.NONE,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgB,
+        userId: orgBMember.id,
+        role: Role.MEMBER,
+      }),
+    ]);
+
+    const [orgAGroup, orgAKey, orgBKey] = await Promise.all([
+      prisma.group.create({
+        data: { orgId: orgA, displayName: "Org A Support", source: "MANUAL" },
+      }),
+      createGatewayKey(orgA, orgAMember.id),
+      createGatewayKey(orgB, orgBMember.id),
+    ]);
+
+    const orgAMemberCaller = createCaller({
+      orgId: orgA,
+      userId: orgAMember.id,
+      role: Role.MEMBER,
+    });
+    const orgAViewerCaller = createCaller({
+      orgId: orgA,
+      userId: orgAViewer.id,
+      role: Role.VIEWER,
+    });
+    const orgANoneCaller = createCaller({
+      orgId: orgA,
+      userId: orgANone.id,
+      role: Role.NONE,
+    });
+
+    const orgAPolicy = await orgAOwnerCaller.aiGateway.mcpAccessPolicies.create(
+      {
+        orgId: orgA,
+        name: "Org A tools",
+        patterns: ["github:*"],
+        assignments: [{ scope: "USER", userId: orgAMember.id }],
+      },
+    );
+    const orgBPolicy = await orgBOwnerCaller.aiGateway.mcpAccessPolicies.create(
+      {
+        orgId: orgB,
+        name: "Org B tools",
+        patterns: ["linear:*"],
+        assignments: [{ scope: "USER", userId: orgBMember.id }],
+      },
+    );
+
+    const orgIds = [orgA, orgB];
+    const readPolicies = () =>
+      prisma.gatewayPolicy.findMany({
+        where: { organizationId: { in: orgIds }, type: "MCP_ACCESS" },
+        orderBy: { id: "asc" },
+        select: {
+          id: true,
+          organizationId: true,
+          name: true,
+          config: true,
+          updatedAt: true,
+          assignments: {
+            select: {
+              policyType: true,
+              scope: true,
+              groupId: true,
+              userId: true,
+              apiKeyId: true,
+            },
+            orderBy: { scope: "asc" },
+          },
+        },
+      });
+    const policiesBefore = await readPolicies();
+    const auditCountBefore = await prisma.auditLog.count({
+      where: { orgId: { in: orgIds } },
+    });
+
+    type Caller = typeof orgAOwnerCaller;
+    const allRequests = (caller: Caller, orgId: string, policyId: string) => [
+      () => caller.aiGateway.mcpAccessPolicies.list({ orgId }),
+      () => caller.aiGateway.mcpAccessPolicies.listCatalog({ orgId }),
+      () =>
+        caller.aiGateway.mcpAccessPolicies.create({
+          orgId,
+          name: "Unauthorized policy",
+          patterns: ["*"],
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.mcpAccessPolicies.update({
+          orgId,
+          id: policyId,
+          name: "Unauthorized edit",
+          patterns: ["*"],
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.mcpAccessPolicies.setAssignments({
+          orgId,
+          target: { type: "ids", ids: [policyId] },
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.mcpAccessPolicies.delete({
+          orgId,
+          target: { type: "ids", ids: [policyId] },
+        }),
+    ];
+
+    // Organization B owner targeting Organization A's orgId is rejected across every procedure.
+    await expectAllRejected(allRequests(orgBOwnerCaller, orgA, orgAPolicy.id), {
+      code: "UNAUTHORIZED",
+      message: "User is not a member of this organization",
+    });
+
+    // Every procedure requires gateway:manage, so members, viewers, and role NONE are all rejected.
+    for (const caller of [orgAMemberCaller, orgAViewerCaller, orgANoneCaller]) {
+      await expectAllRejected(allRequests(caller, orgA, orgAPolicy.id), {
+        code: "FORBIDDEN",
+        message:
+          "Forbidden, user does not have access to this resource or action",
+      });
+    }
+
+    // Organization B reads never surface Organization A's policies or MCP servers.
+    const orgBListed = await orgBOwnerCaller.aiGateway.mcpAccessPolicies.list({
+      orgId: orgB,
+      searchQuery: orgAPolicy.name,
+    });
+    expect(orgBListed.totalCount).toBe(0);
+    expect(orgBListed.policies).toEqual([]);
+
+    const orgBCatalog =
+      await orgBOwnerCaller.aiGateway.mcpAccessPolicies.listCatalog({
+        orgId: orgB,
+      });
+    expect(orgBCatalog.servers.map((server) => server.name)).toEqual([
+      "linear",
+    ]);
+
+    // Foreign policy IDs and search terms under Organization B cannot mutate Organization A's policy.
+    await expect(
+      orgBOwnerCaller.aiGateway.mcpAccessPolicies.update({
+        orgId: orgB,
+        id: orgAPolicy.id,
+        name: "Cross-org edit",
+        patterns: ["*"],
+        assignments: [{ scope: "API_KEY", apiKeyId: orgBKey.id }],
+      }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "MCP access policy not found",
+    });
+
+    for (const target of [
+      { type: "ids" as const, ids: [orgAPolicy.id] },
+      { type: "matching" as const, searchQuery: orgAPolicy.name },
+    ]) {
+      expect(
+        await orgBOwnerCaller.aiGateway.mcpAccessPolicies.setAssignments({
+          orgId: orgB,
+          target,
+          assignments: [{ scope: "API_KEY", apiKeyId: orgBKey.id }],
+        }),
+      ).toEqual({ updatedCount: 0 });
+      expect(
+        await orgBOwnerCaller.aiGateway.mcpAccessPolicies.delete({
+          orgId: orgB,
+          target,
+        }),
+      ).toEqual({ deletedCount: 0 });
+    }
+
+    // Foreign group, user, and API-key assignment targets are rejected under Organization B.
+    const foreignAssignments = [
+      {
+        assignment: { scope: "GROUP" as const, groupId: orgAGroup.id },
+        message: "Selected group not found",
+      },
+      {
+        assignment: { scope: "USER" as const, userId: orgAMember.id },
+        message: "Selected organization member not found",
+      },
+      {
+        assignment: { scope: "API_KEY" as const, apiKeyId: orgAKey.id },
+        message: "Selected gateway key not found",
+      },
+    ];
+
+    for (const { assignment, message } of foreignAssignments) {
+      await expectAllRejected(
+        [
+          () =>
+            orgBOwnerCaller.aiGateway.mcpAccessPolicies.create({
+              orgId: orgB,
+              name: `Foreign ${assignment.scope}`,
+              patterns: ["*"],
+              assignments: [assignment],
+            }),
+          () =>
+            orgBOwnerCaller.aiGateway.mcpAccessPolicies.update({
+              orgId: orgB,
+              id: orgBPolicy.id,
+              name: orgBPolicy.name,
+              patterns: orgBPolicy.patterns,
+              assignments: [assignment],
+            }),
+          () =>
+            orgBOwnerCaller.aiGateway.mcpAccessPolicies.setAssignments({
+              orgId: orgB,
+              target: { type: "ids", ids: [orgBPolicy.id] },
+              assignments: [assignment],
+            }),
+        ],
+        { code: "NOT_FOUND", message },
+      );
+    }
+
+    expect(await readPolicies()).toEqual(policiesBefore);
+    expect(
+      await prisma.auditLog.count({ where: { orgId: { in: orgIds } } }),
+    ).toBe(auditCountBefore);
   });
 });
