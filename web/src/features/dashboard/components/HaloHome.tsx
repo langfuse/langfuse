@@ -42,6 +42,9 @@ export function HaloHome() {
     });
   }, [aiFeaturesEnabled, capture, hasTracingConfigured, projectId]);
 
+  // One hover per banner slide for each project shown.
+  const hoveredSlidesRef = useRef(new Set<string>());
+
   // The Ask field's growth stays out of the centring, so the content keeps its
   // top and only what is under the field moves down.
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -73,6 +76,18 @@ export function HaloHome() {
                 }
                 onBeforeSlideOpen={(slide) => {
                   capture("in_app_agent:home_banner_click", { slide });
+                }}
+                onSlideHover={(slide) => {
+                  const hoverKey = `${projectId}:${slide}`;
+                  if (hoveredSlidesRef.current.has(hoverKey)) {
+                    return;
+                  }
+
+                  hoveredSlidesRef.current.add(hoverKey);
+                  capture("in_app_agent:home_banner_hover", { slide });
+                }}
+                onAfterSlideSwitch={(slide) => {
+                  capture("in_app_agent:home_banner_slide_switch", { slide });
                 }}
               />
             </div>

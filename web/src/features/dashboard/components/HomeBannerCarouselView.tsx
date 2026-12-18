@@ -37,11 +37,13 @@ function BannerLink({
   href,
   opensInNewTab = false,
   onClick,
+  onHover,
   children,
 }: {
   href: string;
   opensInNewTab?: boolean;
   onClick: () => void;
+  onHover: () => void;
   children: ReactNode;
 }) {
   return (
@@ -50,6 +52,12 @@ function BannerLink({
       target={opensInNewTab ? "_blank" : undefined}
       rel={opensInNewTab ? "noopener" : undefined}
       onClick={onClick}
+      // A tap also enters the card; only a mouse hovers.
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") {
+          onHover();
+        }
+      }}
       className="bg-surface-section text-foreground focus-visible:ring-foreground/20 flex h-20 w-full max-w-140 gap-4 overflow-hidden rounded-[14px] pl-5 focus-visible:ring-3 focus-visible:outline-hidden"
     >
       {children}
@@ -57,9 +65,20 @@ function BannerLink({
   );
 }
 
-function CodingAgentsSlide({ onClick }: { onClick: () => void }) {
+function CodingAgentsSlide({
+  onClick,
+  onHover,
+}: {
+  onClick: () => void;
+  onHover: () => void;
+}) {
   return (
-    <BannerLink href={MCP_SERVER_DOCS_HREF} opensInNewTab onClick={onClick}>
+    <BannerLink
+      href={MCP_SERVER_DOCS_HREF}
+      opensInNewTab
+      onClick={onClick}
+      onHover={onHover}
+    >
       <span className={TEXT_COLUMN_CLASS_NAME}>
         <span className="text-sm font-bold">
           Use Langfuse with coding agents
@@ -98,9 +117,17 @@ function CodingAgentsSlide({ onClick }: { onClick: () => void }) {
   );
 }
 
-function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
+function TopicsSlide({
+  href,
+  onClick,
+  onHover,
+}: {
+  href: string;
+  onClick: () => void;
+  onHover: () => void;
+}) {
   return (
-    <BannerLink href={href} onClick={onClick}>
+    <BannerLink href={href} onClick={onClick} onHover={onHover}>
       <span className={TEXT_COLUMN_CLASS_NAME}>
         <span className="text-sm font-bold">Introducing Topics</span>
         <span className="text-muted-foreground text-xs">
@@ -140,9 +167,15 @@ function TopicsSlide({ href, onClick }: { href: string; onClick: () => void }) {
  * Which slide the track shows, and the ways to move it. The track's scroll
  * position owns the answer; the state follows it.
  */
-function useSlideTrack(initialIndex: number, slideCount: number) {
+function useSlideTrack(
+  initialIndex: number,
+  slideCount: number,
+  onAfterSwitch: (index: number) => void,
+) {
   const [scrolledIndex, setScrolledIndex] = useState(initialIndex);
   const activeIndex = Math.min(scrolledIndex, slideCount - 1);
+  // Scroll events can outrun a render; each switch is reported once.
+  const reportedIndexRef = useRef(initialIndex);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const attachTrack = useCallback(
@@ -166,6 +199,10 @@ function useSlideTrack(initialIndex: number, slideCount: number) {
       Math.max(Math.round(track.scrollLeft / track.clientWidth), 0),
       slideCount - 1,
     );
+    if (index !== reportedIndexRef.current) {
+      reportedIndexRef.current = index;
+      onAfterSwitch(index);
+    }
     if (index === activeIndex) return;
     if (!track.contains(document.activeElement)) {
       setScrolledIndex(index);
@@ -207,6 +244,7 @@ function SlideTrack({
   topicsHref,
   onScroll,
   onBeforeSlideOpen,
+  onSlideHover,
 }: {
   ref: Ref<HTMLDivElement>;
   slides: HomeBannerSlide[];
@@ -214,6 +252,7 @@ function SlideTrack({
   topicsHref?: string;
   onScroll: (track: HTMLDivElement) => void;
   onBeforeSlideOpen: (slide: HomeBannerSlide) => void;
+  onSlideHover: (slide: HomeBannerSlide) => void;
 }) {
   return (
     <div
@@ -235,11 +274,17 @@ function SlideTrack({
               onClick={() => {
                 onBeforeSlideOpen("topics");
               }}
+              onHover={() => {
+                onSlideHover("topics");
+              }}
             />
           ) : (
             <CodingAgentsSlide
               onClick={() => {
                 onBeforeSlideOpen("coding_agents");
+              }}
+              onHover={() => {
+                onSlideHover("coding_agents");
               }}
             />
           )}
@@ -318,11 +363,17 @@ export function HomeBannerCarouselView({
   topicsHref,
   initialSlide = "coding_agents",
   onBeforeSlideOpen,
+  onSlideHover,
+  onAfterSlideSwitch,
 }: {
   /** The project's Topics page. Without it the Topics slide is left out. */
   topicsHref?: string;
   initialSlide?: HomeBannerSlide;
   onBeforeSlideOpen: (slide: HomeBannerSlide) => void;
+  /** The mouse pointer entered a slide's card. */
+  onSlideHover: (slide: HomeBannerSlide) => void;
+  /** The track moved to another slide: by pager, arrow, swipe or key. */
+  onAfterSlideSwitch: (slide: HomeBannerSlide) => void;
 }) {
   const slides: HomeBannerSlide[] = topicsHref
     ? ["coding_agents", "topics"]
@@ -330,6 +381,12 @@ export function HomeBannerCarouselView({
   const track = useSlideTrack(
     Math.max(slides.indexOf(initialSlide), 0),
     slides.length,
+    (index) => {
+      const slide = slides[index];
+      if (slide) {
+        onAfterSlideSwitch(slide);
+      }
+    },
   );
   const canSwitch = slides.length > 1;
 
@@ -343,6 +400,7 @@ export function HomeBannerCarouselView({
           topicsHref={topicsHref}
           onScroll={track.followTrack}
           onBeforeSlideOpen={onBeforeSlideOpen}
+          onSlideHover={onSlideHover}
         />
         {canSwitch ? (
           <SlideArrows
