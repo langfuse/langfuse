@@ -804,7 +804,7 @@ pub fn compile_set<S: AsRef<str>>(patterns: &[S]) -> Result<meta::Regex, String>
                 .match_kind(MatchKind::All)
                 .utf8_empty(false)
                 .which_captures(WhichCaptures::None)
-                .nfa_size_limit(None),
+                .nfa_size_limit(Some(GATEWAY_MAX_NFA_BYTES)),
         )
         .build_many_from_hir(&hirs)
         .map_err(|error| describe(&error))
@@ -821,7 +821,7 @@ pub fn compile_captures(pattern: &str) -> Result<meta::Regex, String> {
                 .match_kind(MatchKind::LeftmostFirst)
                 .utf8_empty(false)
                 .which_captures(WhichCaptures::All)
-                .nfa_size_limit(None),
+                .nfa_size_limit(Some(GATEWAY_MAX_NFA_BYTES)),
         )
         .build_from_hir(&hir)
         .map_err(|error| describe(&error))
@@ -843,7 +843,7 @@ pub fn compile_captures_set<S: AsRef<str>>(patterns: &[S]) -> Result<meta::Regex
                 .match_kind(MatchKind::LeftmostFirst)
                 .utf8_empty(false)
                 .which_captures(WhichCaptures::All)
-                .nfa_size_limit(None),
+                .nfa_size_limit(Some(GATEWAY_MAX_NFA_BYTES)),
         )
         .build_many_from_hir(&hirs)
         .map_err(|error| describe(&error))
@@ -870,6 +870,15 @@ mod wasm {
         Ok(super::preview(&pattern, &text, max_bytes).into_ts()?)
     }
 }
+
+#[cfg(feature = "gateway")]
+mod redactor;
+
+#[cfg(feature = "gateway")]
+const GATEWAY_MAX_NFA_BYTES: usize = 4 * 1024 * 1024;
+
+#[cfg(feature = "gateway")]
+pub use redactor::{Redactor, RedactorScanStatus, compile_redactor_set};
 
 #[cfg(test)]
 mod tests {
@@ -1129,5 +1138,32 @@ mod tests {
         assert!(report.ok);
         let large_set = compile_set(&large_patterns).unwrap();
         assert!(large_set.is_match("contains word_0399_token here"));
+    }
+
+    #[test]
+    fn redactor_bounds_quadratic_alternations_and_huge_nfas() {
+        use std::ops::ControlFlow;
+
+        // Dense legitimate linear matches complete within the 8x DFA byte budget.
+        let linear = compile_redactor_set(&[r"\b[a-z]+@[a-z]+\.com\b"]).unwrap();
+        let dense_emails = "user@example.com ".repeat(1000);
+        let mut count = 0usize;
+        let status = linear.for_each_match(&dense_emails, |_, _, _| {
+            count += 1;
+            ControlFlow::Continue(())
+        });
+        assert_eq!(status, RedactorScanStatus::Completed);
+        assert_eq!(count, 1000);
+
+        // Pathological leftmost-first alternation stops once scanned DFA bytes exceed O(N).
+        let quad = compile_redactor_set(&["foo.*bar|foo"]).unwrap();
+        let repeated = "foo ".repeat(4096);
+        let status = quad.for_each_match(&repeated, |_, _, _| ControlFlow::Continue(()));
+        assert_eq!(status, RedactorScanStatus::BudgetExceeded);
+
+        // Gateway NFA ceiling still rejects multi-megabyte NFAs.
+        let huge = r"\w{1,500}".repeat(200);
+        assert!(compile_set(std::slice::from_ref(&huge)).is_err());
+        assert!(compile_redactor_set(std::slice::from_ref(&huge)).is_err());
     }
 }

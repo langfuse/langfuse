@@ -17,10 +17,15 @@ pub(crate) mod response;
 pub(crate) mod spec;
 pub(crate) mod text;
 
-use std::{ops::Range, sync::Arc, time::Duration};
+use std::{
+    ops::{ControlFlow, Range},
+    sync::Arc,
+    time::Duration,
+};
 
+use ai_gateway_guardrail_rules::RedactorScanStatus;
 use axum::{body::Bytes, http::HeaderMap};
-use regex_automata::{Input, PatternSet, util::captures::Captures};
+use regex_automata::{Input, PatternSet};
 use secrecy::SecretString;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use tokio::sync::Semaphore;
@@ -40,7 +45,7 @@ use external::{
     ExternalOutcome, ExternalPayloads, ExternalResolveError,
 };
 use redact::{BodyEdit, RedactionSpan};
-use regex::Compiled;
+use regex::{Compiled, CompiledRedactors};
 use response::{ParsedResponse, RedactionApply, ResponseFormat, ResponseParseError};
 use spec::Members;
 use text::{LastTurn, Speaker, Unreadable};
@@ -1506,19 +1511,14 @@ fn apply_local_response_guardrails(
 }
 
 struct CompiledRedactor {
-    compiled: Arc<Compiled>,
-    caps: Vec<Captures>,
+    compiled: Arc<CompiledRedactors>,
 }
 
 impl CompiledRedactor {
     fn from_slots(slots: &[(usize, &[String])]) -> Self {
-        let compiled = regex::compiled_redactor(slots);
-        let caps = compiled
-            .matchers
-            .iter()
-            .map(|matcher| matcher.regex.create_captures())
-            .collect();
-        Self { compiled, caps }
+        Self {
+            compiled: regex::compiled_redactor(slots),
+        }
     }
 }
 
@@ -1586,6 +1586,8 @@ struct LocalEvalState<'g, 'b> {
     budget: Option<&'b Arc<Semaphore>>,
     budget_exhausted: bool,
     span_scratch: Vec<RedactionSpan<'g>>,
+    span_scratch_reservation: Option<MemoryReservation>,
+    span_scratch_reserved_bytes: usize,
     blocks: TurnBlocks,
     redaction_reservations: Vec<MemoryReservation>,
 }
@@ -1652,6 +1654,8 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             budget,
             budget_exhausted: false,
             span_scratch: Vec::new(),
+            span_scratch_reservation: None,
+            span_scratch_reserved_bytes: 0,
             blocks: TurnBlocks::default(),
             redaction_reservations: Vec::new(),
         }
@@ -1705,6 +1709,9 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             let blocking = self.rules.iter().any(|rule| rule.verdict.is_block());
             if !self.matched_redact_slots.is_empty() && !blocking {
                 self.collect_redact_spans(text, in_last_turn);
+                if self.budget_exhausted {
+                    return false;
+                }
             }
         } else {
             self.span_scratch.clear();
@@ -1810,37 +1817,58 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
         }
         let redactor = redactor_slot.get_or_insert_with(|| CompiledRedactor::from_slots(slots));
         let before = self.span_scratch.len();
-        for (matcher, caps) in redactor.compiled.matchers.iter().zip(&mut redactor.caps) {
-            regex::for_each_match(&matcher.regex, caps, text, |pattern, start, end| {
+        let mut scan_budget_exceeded = false;
+        for matcher in &redactor.compiled.matchers {
+            let status = regex::for_each_match(&matcher.redactor, text, |pattern, start, end| {
                 let Some(&(slot, _)) = matcher
                     .owners
                     .get(pattern.as_usize())
                     .and_then(|&owner| slots.get(owner))
                 else {
-                    return;
+                    return ControlFlow::Continue(());
                 };
                 let Some(rule) = self.rules.get_mut(slot) else {
-                    return;
+                    return ControlFlow::Continue(());
                 };
                 let Some(guardrail) = self.guardrails.get(rule.guardrail_index) else {
-                    return;
+                    return ControlFlow::Continue(());
                 };
                 if start < end {
-                    self.span_scratch.push(RedactionSpan {
-                        start,
-                        end,
-                        priority: slot,
-                        label: guardrail.redaction_label(),
-                    });
+                    let pushed = push_redaction_span(
+                        &mut self.span_scratch,
+                        self.budget,
+                        &mut self.span_scratch_reservation,
+                        &mut self.span_scratch_reserved_bytes,
+                        RedactionSpan {
+                            start,
+                            end,
+                            priority: slot,
+                            label: guardrail.redaction_label(),
+                        },
+                    );
+                    if !pushed {
+                        self.budget_exhausted = true;
+                        return ControlFlow::Break(());
+                    }
                 } else {
                     rule.verdict.escalate(RuleVerdict::from_fail_closed(
                         guardrail.action,
                         BlockReason::Unreadable,
                     ));
                 }
+                ControlFlow::Continue(())
             });
+            match status {
+                RedactorScanStatus::Completed => {}
+                RedactorScanStatus::Stopped => return,
+                RedactorScanStatus::BudgetExceeded => {
+                    scan_budget_exceeded = true;
+                    break;
+                }
+            }
         }
-        if self.span_scratch.len() == before {
+        if scan_budget_exceeded || self.span_scratch.len() == before {
+            self.span_scratch.clear();
             for &slot in &self.matched_redact_slots {
                 if let Some(rule) = self.rules.get_mut(slot)
                     && let Some(guardrail) = self.guardrails.get(rule.guardrail_index)
@@ -1891,6 +1919,50 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             redaction_reservations: self.redaction_reservations,
         })
     }
+}
+
+/// Reserves `span_scratch` capacity growth against `budget` before allocating,
+/// keeping its permits on a short-lived local reservation released when local
+/// evaluation finishes rather than held across upstream LLM latency.
+fn push_redaction_span<'g>(
+    spans: &mut Vec<RedactionSpan<'g>>,
+    budget: Option<&Arc<Semaphore>>,
+    reservation: &mut Option<MemoryReservation>,
+    reserved_bytes: &mut usize,
+    span: RedactionSpan<'g>,
+) -> bool {
+    const INITIAL_SPAN_CAPACITY: usize = 16;
+    if spans.len() == spans.capacity() {
+        let next_cap = if spans.capacity() == 0 {
+            INITIAL_SPAN_CAPACITY
+        } else {
+            spans.capacity().saturating_mul(2)
+        };
+        let next_bytes = next_cap.saturating_mul(size_of::<RedactionSpan<'g>>());
+        let delta = next_bytes.saturating_sub(*reserved_bytes);
+        if delta > 0
+            && let Some(budget) = budget
+        {
+            let reserved = if let Some(existing) = reservation.as_mut() {
+                existing.try_reserve_additional(delta, "guardrails")
+            } else {
+                match MemoryReservation::from_budget(budget, delta, "guardrails") {
+                    Ok(handle) => {
+                        *reservation = Some(handle);
+                        Ok(())
+                    }
+                    Err(err) => Err(err),
+                }
+            };
+            if reserved.is_err() {
+                return false;
+            }
+            *reserved_bytes = next_bytes;
+        }
+        spans.reserve_exact(next_cap.saturating_sub(spans.len()));
+    }
+    spans.push(span);
+    true
 }
 
 /// Reserves `bytes` from `budget`, merging into the existing reservation so
