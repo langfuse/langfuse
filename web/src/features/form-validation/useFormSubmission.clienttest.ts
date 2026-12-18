@@ -93,15 +93,15 @@ describe("useFormSubmission", () => {
           isReset = true;
         },
       });
-      return {
-        submission,
-        timeScopeError: form.formState.errors.timeScope?.message,
-      };
+      return { submission, timeScopeError: form.formState.errors.timeScope };
     });
 
     await act(() => result.current.submission.handleSubmit());
 
-    expect(result.current.timeScopeError).toBe("Please select at least one.");
+    expect(result.current.timeScopeError).toMatchObject({
+      type: "manual",
+      message: "Please select at least one.",
+    });
     expect(result.current.submission.formError).toBeNull();
     expect(result.current.submission.submitFeedback).toBeNull();
     expect(isReset).toBe(false);

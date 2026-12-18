@@ -118,7 +118,7 @@ export function useFormSubmission<
     fieldErrors.forEach(({ name, message }, index) =>
       form.setError(
         name,
-        { type: "server", message },
+        { type: "manual", message },
         { shouldFocus: index === 0 },
       ),
     );
