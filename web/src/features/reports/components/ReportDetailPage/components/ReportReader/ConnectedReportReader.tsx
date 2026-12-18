@@ -157,7 +157,11 @@ export function ConnectedReportReader({
     const result = await unshareMutation.mutateAsync(ref);
     if (result.outcome === "deleted" || !isOwner) {
       await utils.reports.list.invalidate({ projectId });
-      await router.push(reportsHref);
+      await router.replace(reportsHref);
+      await Promise.all([
+        utils.reports.view.reset({ projectId, reportId }),
+        utils.reports.history.reset({ projectId, reportId }),
+      ]);
       return;
     }
     await Promise.all([
