@@ -744,18 +744,15 @@ describe("llmApiKey.all RPC", () => {
     });
   });
 
-  it("accepts an OpenAI-compatible endpoint that lists models but does not serve the default model", async () => {
-    mockGenerateLLMText.mockRejectedValueOnce(
-      new Error("The model `gpt-4.1` does not exist"),
-    );
-    mockEmbedLLMText.mockRejectedValueOnce(
-      new Error("The model `gpt-4.1` does not exist"),
-    );
-    const fetchMock = vi.fn().mockResolvedValue(
+  it("tests the first default model an OpenAI-compatible endpoint lists", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           object: "list",
-          data: [{ id: "anthropic/claude-sonnet-4-5", object: "model" }],
+          data: [
+            { id: "anthropic/claude-sonnet-4-5", object: "model" },
+            { id: "gpt-6.3-astra", object: "model" },
+          ],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       ),
@@ -773,29 +770,32 @@ describe("llmApiKey.all RPC", () => {
       });
 
       expect(result).toEqual({ success: true });
-      expect(fetchMock).toHaveBeenCalledTimes(1);
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toBe("https://example.com/gateway/v1/models");
       expect(new Headers(init.headers).get("authorization")).toBe(
         "Bearer sk-gateway",
       );
+      expect(mockGenerateLLMText.mock.calls[0][0].model).toEqual({
+        adapter: LLMAdapter.OpenAI,
+        id: "gpt-6.3-astra",
+      });
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("accepts an Anthropic-compatible gateway that lists models but does not serve the default model", async () => {
-    mockGenerateLLMText.mockRejectedValueOnce(
-      new Error("model: claude-sonnet-4-5 not found"),
+  it("tests the first default model an Anthropic-compatible gateway lists", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: "openai/gpt-5", type: "model" },
+            { id: "claude-fable-5", type: "model" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
     );
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ data: [{ id: "openai/gpt-5", type: "model" }] }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      );
     vi.stubGlobal("fetch", fetchMock);
 
     try {
@@ -809,13 +809,16 @@ describe("llmApiKey.all RPC", () => {
       });
 
       expect(result).toEqual({ success: true });
-      expect(fetchMock).toHaveBeenCalledTimes(1);
       const [[url, init]] = fetchMock.mock.calls as [string, RequestInit][];
       expect(url).toBe("https://example.com/gateway/v1/models");
       const headers = new Headers(init.headers);
       expect(headers.get("x-api-key")).toBe("sk-gateway");
       expect(headers.get("anthropic-version")).toBe("2023-06-01");
       expect(headers.get("authorization")).toBeNull();
+      expect(mockGenerateLLMText.mock.calls[0][0].model).toEqual({
+        adapter: LLMAdapter.Anthropic,
+        id: "claude-fable-5",
+      });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -827,8 +830,15 @@ describe("llmApiKey.all RPC", () => {
       () => Promise.resolve(new Response("Not Found", { status: 404 })),
     ],
     ["is unreachable", () => Promise.reject(new TypeError("fetch failed"))],
+    [
+      "lists no default model",
+      () =>
+        Promise.resolve(
+          Response.json({ data: [{ id: "anthropic/claude-sonnet-4-5" }] }),
+        ),
+    ],
   ])(
-    "falls back to the default model test when listing models %s",
+    "tests the first default model when the endpoint %s",
     async (_, listModels) => {
       mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
       mockEmbedLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
@@ -846,7 +856,10 @@ describe("llmApiKey.all RPC", () => {
         });
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(mockGenerateLLMText).toHaveBeenCalledTimes(1);
+        expect(mockGenerateLLMText.mock.calls[0][0].model).toEqual({
+          adapter: LLMAdapter.OpenAI,
+          id: "gpt-4.1",
+        });
         expect(result).toMatchObject({ success: false });
       } finally {
         vi.unstubAllGlobals();

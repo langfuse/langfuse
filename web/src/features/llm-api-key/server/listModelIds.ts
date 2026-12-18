@@ -13,19 +13,20 @@ const DEFAULT_BASE_URLS = {
 } as const;
 const ANTHROPIC_API_VERSION = "2023-06-01";
 const MODEL_LIST_TIMEOUT_MS = 10_000;
-const modelListSchema = z.object({ data: z.array(z.unknown()) });
+const modelListSchema = z.object({
+  data: z.array(z.object({ id: z.string() })),
+});
 
 /**
- * Whether the endpoint lists its models for this key, with the same auth the
- * completion calls send. A model list proves the key without depending on the
- * endpoint serving a fixed default model.
+ * The model ids the endpoint lists for this key, requested with the same auth
+ * the completion calls send. `null` when the endpoint gives no model list.
  */
-export async function canListModels(params: {
+export async function listModelIds(params: {
   adapter: ModelListAdapter;
   secretKey: string;
   baseURL?: string | null;
   extraHeaders?: Record<string, string>;
-}) {
+}): Promise<string[] | null> {
   const extraHeaders = params.extraHeaders ?? {};
   const secureFetch = createSecureLlmFetch({
     logContext: "LLM connection test",
@@ -43,12 +44,12 @@ export async function canListModels(params: {
         signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS),
       },
     );
-    if (!response.ok) return false;
-    const body: unknown = await response.json();
-    return modelListSchema.safeParse(body).success;
+    if (!response.ok) return null;
+    const parsed = modelListSchema.safeParse(await response.json());
+    return parsed.success ? parsed.data.data.map((model) => model.id) : null;
   } catch {
     // The completion test reports base URL, network and timeout errors itself.
-    return false;
+    return null;
   }
 }
 

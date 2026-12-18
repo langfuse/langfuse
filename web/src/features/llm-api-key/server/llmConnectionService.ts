@@ -71,7 +71,7 @@ import {
   LlmConnectionRepository,
   type LlmConnectionOwner,
 } from "./llmConnectionRepository";
-import { canListModels } from "./canListModels";
+import { listModelIds } from "./listModelIds";
 
 export type LlmConnectionWriteInput = {
   provider: string;
@@ -423,30 +423,12 @@ async function testLlmConnection(
     }
     // One deadline for all provider calls keeps the request under the load balancer timeout.
     const deadline = Date.now() + getClientInitiatedNonStreamingLlmTimeoutMs();
-    // Without custom models the test below calls a fixed default model, which
-    // gateways and compatible endpoints may not serve. A `{model}` URL needs a
-    // model. Endpoints that don't list models still get the completion test.
-    if (
-      (params.customModels?.length ?? 0) === 0 &&
-      (params.adapter === LLMAdapter.OpenAI ||
-        params.adapter === LLMAdapter.Anthropic) &&
-      !params.baseURL?.includes("{model}") &&
-      (await canListModels({
-        adapter: params.adapter,
-        secretKey: params.secretKey,
-        baseURL: params.baseURL,
-        extraHeaders: params.extraHeaders,
-      }))
-    ) {
-      return { success: true };
-    }
-
     const iamRole = isBedrockIamRole(params.adapter, params.secretKey);
     const roleOwner = iamRole ? params.bedrockIamRole?.owner : undefined;
 
     const model = params.customModels?.length
       ? params.customModels[0]
-      : supportedModels[params.adapter][0];
+      : await getDefaultTestModel(params);
     if (!model) {
       throw new Error("No model found");
     }
@@ -564,6 +546,32 @@ async function testLlmConnection(
       error: error instanceof Error ? error.message : "Unknown error",
     };
   }
+}
+
+/**
+ * Gateways and compatible endpoints may not serve the first default model, so
+ * test the first default model the endpoint lists. A `{model}` URL serves one
+ * model and lists none.
+ */
+async function getDefaultTestModel(params: TestLlmConnectionParams) {
+  const defaultModels = supportedModels[params.adapter];
+  if (
+    (params.adapter !== LLMAdapter.OpenAI &&
+      params.adapter !== LLMAdapter.Anthropic) ||
+    params.baseURL?.includes("{model}")
+  ) {
+    return defaultModels[0];
+  }
+  const listedIds = await listModelIds({
+    adapter: params.adapter,
+    secretKey: params.secretKey,
+    baseURL: params.baseURL,
+    extraHeaders: params.extraHeaders,
+  });
+  return (
+    defaultModels.find((model) => listedIds?.includes(model)) ??
+    defaultModels[0]
+  );
 }
 
 export class LlmConnectionService {
