@@ -770,16 +770,13 @@ impl EphemeralLegacyTarget<'_> {
         else {
             return false;
         };
-        if matches!(status, StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND) {
-            return is_legacy_protocol_rejection(status, &bytes);
-        }
         let is_method_not_found = serde_json::from_slice::<Value>(&bytes).is_ok_and(|val| {
             val.get("error")
                 .and_then(|err| err.get("code"))
                 .and_then(Value::as_i64)
                 == Some(JSONRPC_METHOD_NOT_FOUND)
         });
-        is_method_not_found || is_legacy_protocol_rejection(StatusCode::OK, &bytes)
+        is_method_not_found || is_legacy_protocol_rejection(status, &bytes)
     }
 
     pub(super) async fn send_tool_call_with_fallback(
