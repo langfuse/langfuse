@@ -31,36 +31,6 @@ const editVirtualServerFormSchema = z.object({
   instructions: GatewayMcpVirtualInstructionsSchema,
 });
 
-export type GatewayMcpVirtualServerCreateDraft = {
-  name: string;
-  instructions: string;
-  sources: GatewayMcpVirtualServerSourceRow[];
-};
-
-export type GatewayMcpVirtualServerCreateSubmitValues = {
-  name: string;
-  instructions: string | null;
-  sources: GatewayMcpVirtualServerSourceInput[];
-};
-
-export type GatewayMcpVirtualServerEditSubmitValues = {
-  instructions: string | null;
-};
-
-export type GatewayMcpVirtualServerFormProps = {
-  gatewayBaseUrl: string;
-  initialValues: GatewayMcpVirtualServerCreateDraft;
-  readOnly?: boolean;
-  isSubmitting: boolean;
-  errorMessage: string | null;
-  cancelHref?: string;
-  renderSources: (params: {
-    sources: GatewayMcpVirtualServerSourceRow[];
-    onChangeSources: (next: GatewayMcpVirtualServerSourceRow[]) => void;
-  }) => ReactNode;
-  onSubmit: (values: GatewayMcpVirtualServerCreateSubmitValues) => void;
-};
-
 export function GatewayMcpVirtualServerForm({
   gatewayBaseUrl,
   initialValues,
@@ -70,9 +40,29 @@ export function GatewayMcpVirtualServerForm({
   cancelHref,
   renderSources,
   onSubmit,
-}: GatewayMcpVirtualServerFormProps) {
+}: {
+  gatewayBaseUrl: string;
+  initialValues: {
+    name: string;
+    instructions: string;
+    sources: GatewayMcpVirtualServerSourceRow[];
+  };
+  readOnly?: boolean;
+  isSubmitting: boolean;
+  errorMessage: string | null;
+  cancelHref?: string;
+  renderSources: (params: {
+    sources: GatewayMcpVirtualServerSourceRow[];
+    onChangeSources: (next: GatewayMcpVirtualServerSourceRow[]) => void;
+  }) => ReactNode;
+  onSubmit: (values: {
+    name: string;
+    instructions: string | null;
+    sources: GatewayMcpVirtualServerSourceInput[];
+  }) => void;
+}) {
   const formId = useId();
-  const form = useForm<GatewayMcpVirtualServerCreateDraft>({
+  const form = useForm({
     resolver: zodResolver(createVirtualServerFormSchema) as never,
     defaultValues: initialValues,
     mode: "onChange",
@@ -176,10 +166,10 @@ function GatewayMcpVirtualServerSettingsForm({
   isSubmitting: boolean;
   errorMessage: string | null;
   savedNotice?: boolean;
-  onSubmit: (values: GatewayMcpVirtualServerEditSubmitValues) => void;
+  onSubmit: (values: { instructions: string | null }) => void;
 }) {
   const formId = useId();
-  const form = useForm<{ name: string; instructions: string }>({
+  const form = useForm({
     resolver: zodResolver(editVirtualServerFormSchema),
     defaultValues: initialValues,
     mode: "onChange",

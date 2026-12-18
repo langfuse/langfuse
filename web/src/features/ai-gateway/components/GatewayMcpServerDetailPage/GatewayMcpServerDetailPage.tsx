@@ -11,10 +11,7 @@ import { GatewayMcpConnectPanel } from "@/src/features/ai-gateway/components/Gat
 import { GatewayMcpServerSettingsForm } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerSettingsForm/GatewayMcpServerSettingsForm";
 import { ConnectedGatewayMcpServerToolsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpServerToolsTab/ConnectedGatewayMcpServerToolsTab";
 import { ConnectedGatewayMcpUserCredentialsTab } from "@/src/features/ai-gateway/components/GatewayMcpServerDetailPage/components/GatewayMcpUserCredentialsTab/ConnectedGatewayMcpUserCredentialsTab";
-import {
-  GatewayMcpVirtualServerForm,
-  type GatewayMcpVirtualServerEditSubmitValues,
-} from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
+import { GatewayMcpVirtualServerForm } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
 import { ConnectedGatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/ConnectedGatewayMcpVirtualSourcesTable";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
@@ -331,9 +328,9 @@ export function GatewayMcpServerDetailPage() {
     }
   };
 
-  const handleSaveVirtualSettings = async (
-    values: GatewayMcpVirtualServerEditSubmitValues,
-  ) => {
+  const handleSaveVirtualSettings = async (values: {
+    instructions: string | null;
+  }) => {
     setSavedNotice(false);
     try {
       await updateVirtualMutation.mutateAsync({

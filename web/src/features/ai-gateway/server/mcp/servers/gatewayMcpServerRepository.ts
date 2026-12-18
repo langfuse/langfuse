@@ -213,13 +213,7 @@ export class GatewayMcpServerRepository {
     organizationId: string;
     ids: readonly string[];
     userId?: string;
-  }): Promise<
-    Array<
-      GatewayMcpServerWithCredentialsRecord & {
-        userEncryptedCredential?: string | null;
-      }
-    >
-  > {
+  }) {
     if (params.ids.length === 0) return [];
     const rows = await this.prisma.gatewayMcpServer.findMany({
       where: {
@@ -270,7 +264,7 @@ export class GatewayMcpServerRepository {
     organizationId: string,
     ids: readonly string[],
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
-  ): Promise<number> {
+  ) {
     if (ids.length === 0) return 0;
     return db.gatewayMcpServer.count({
       where: {

@@ -2,11 +2,7 @@ import { useRouter } from "next/router";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import Page from "@/src/components/layouts/Page";
-import {
-  GatewayMcpVirtualServerForm,
-  type GatewayMcpVirtualServerCreateDraft,
-  type GatewayMcpVirtualServerCreateSubmitValues,
-} from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
+import { GatewayMcpVirtualServerForm } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/GatewayMcpVirtualServerForm";
 import { ConnectedGatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/ConnectedGatewayMcpVirtualSourcesTable";
 import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
@@ -23,7 +19,7 @@ import {
   reportTrpcErrorWithoutToast,
 } from "@/src/utils/api";
 
-const EMPTY_DRAFT: GatewayMcpVirtualServerCreateDraft = {
+const EMPTY_DRAFT = {
   name: "",
   instructions: "",
   sources: [],
@@ -98,23 +94,6 @@ export function GatewayMcpVirtualServerCreatePage() {
     );
   }
 
-  const handleSubmit = async (
-    values: GatewayMcpVirtualServerCreateSubmitValues,
-  ) => {
-    try {
-      const created = await createMutation.mutateAsync({
-        orgId: organizationId,
-        name: values.name,
-        instructions: values.instructions,
-        sources: values.sources,
-      });
-      await invalidateMcpServers({ updatedServerId: created.id });
-      await router.push(buildGatewayMcpServerPath(organizationId, created.id));
-    } catch (error) {
-      reportNonTrpcError(error, "ai-gateway-mcp-servers");
-    }
-  };
-
   return (
     <Page
       headerProps={{
@@ -151,7 +130,22 @@ export function GatewayMcpVirtualServerCreatePage() {
             onChangeSources={onChangeSources}
           />
         )}
-        onSubmit={handleSubmit}
+        onSubmit={async (values) => {
+          try {
+            const created = await createMutation.mutateAsync({
+              orgId: organizationId,
+              name: values.name,
+              instructions: values.instructions,
+              sources: values.sources,
+            });
+            await invalidateMcpServers({ updatedServerId: created.id });
+            await router.push(
+              buildGatewayMcpServerPath(organizationId, created.id),
+            );
+          } catch (error) {
+            reportNonTrpcError(error, "ai-gateway-mcp-servers");
+          }
+        }}
       />
     </Page>
   );

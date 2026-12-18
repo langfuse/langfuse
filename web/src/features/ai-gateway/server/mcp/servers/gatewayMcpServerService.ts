@@ -624,7 +624,7 @@ export class GatewayMcpServerService {
     organizationId: string,
     sources: ReadonlyArray<{ serverId: string; tools: string[] }>,
     db?: Prisma.TransactionClient,
-  ): Promise<void> {
+  ) {
     const requestedIds = sources.map(({ serverId }) => serverId);
     const foundCount = await this.repo.countRemoteServersByIds(
       organizationId,
@@ -920,7 +920,7 @@ function isUniqueConstraintError(error: unknown): boolean {
 function normalizeVirtualSources(
   rawSources: readonly GatewayMcpVirtualServerSourceInput[],
   options?: { requireNonEmpty?: boolean },
-): Array<{ serverId: string; tools: string[] }> {
+) {
   const schema = options?.requireNonEmpty
     ? GatewayMcpVirtualServerCreateSourcesInputSchema
     : GatewayMcpVirtualServerSourcesInputSchema;

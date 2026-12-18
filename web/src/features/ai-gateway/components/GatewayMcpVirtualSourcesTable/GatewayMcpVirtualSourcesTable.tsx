@@ -3,10 +3,7 @@ import { ArrowUpRight, Plus, Trash2 } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
-import {
-  DropdownMenu,
-  type DropdownMenuItemDefinition,
-} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Table } from "@/src/components/design-system/table/Table";
@@ -24,7 +21,7 @@ import {
 import { getGatewayMcpServerIcon } from "@/src/features/ai-gateway/fns/getGatewayMcpServerIcon";
 import type { GatewayMcpSelectableSourceRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
-export type GatewayMcpVirtualSourceTableRow = {
+type GatewayMcpVirtualSourceTableRow = {
   serverId: string;
   serverName: string;
   tools: readonly string[];
@@ -152,17 +149,6 @@ export function GatewayMcpVirtualSourcesTable({
   );
   const canAddMore = canEdit && !isUpdating && addDisabledReason === null;
 
-  const menuItems: DropdownMenuItemDefinition[] = isLoadingServers
-    ? [{ id: "loading", type: "loading" }]
-    : availableServers.map((server) => ({
-        type: "item" as const,
-        id: server.id,
-        title: server.name,
-        icon: getGatewayMcpServerIcon(server.name),
-        description: getAuthLabel(getVirtualServerSourceAuthState(server)),
-        onClick: () => onSelectServerToAdd(server),
-      }));
-
   const serverPicker = (
     <DropdownMenu
       ariaLabel="Add server"
@@ -171,7 +157,20 @@ export function GatewayMcpVirtualSourcesTable({
       width="wide"
       maxHeight="18rem"
       disabled={!canAddMore}
-      items={menuItems}
+      items={
+        isLoadingServers
+          ? [{ id: "loading", type: "loading" as const }]
+          : availableServers.map((server) => ({
+              type: "item" as const,
+              id: server.id,
+              title: server.name,
+              icon: getGatewayMcpServerIcon(server.name),
+              description: getAuthLabel(
+                getVirtualServerSourceAuthState(server),
+              ),
+              onClick: () => onSelectServerToAdd(server),
+            }))
+      }
       search={
         totalSelectableCount > GATEWAY_MCP_VIRTUAL_PICKER_SEARCH_THRESHOLD
           ? { placeholder: "Search servers" }

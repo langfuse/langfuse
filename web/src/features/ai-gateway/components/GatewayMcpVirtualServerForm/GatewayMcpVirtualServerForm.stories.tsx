@@ -6,10 +6,7 @@ import type {
   GatewayMcpSelectableSourceRow,
   GatewayMcpVirtualServerSourceRow,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
-import {
-  GatewayMcpVirtualServerForm,
-  type GatewayMcpVirtualServerFormProps,
-} from "./GatewayMcpVirtualServerForm";
+import { GatewayMcpVirtualServerForm } from "./GatewayMcpVirtualServerForm";
 
 const AVAILABLE_SERVERS: GatewayMcpSelectableSourceRow[] = [
   {
@@ -55,13 +52,21 @@ const SAMPLE_SOURCES: GatewayMcpVirtualServerSourceRow[] = [
   },
 ];
 
-const CREATE_BASE_ARGS: GatewayMcpVirtualServerFormProps = {
+const CREATE_BASE_ARGS = {
   gatewayBaseUrl: "https://gateway.cloud.langfuse.com/v1",
-  initialValues: { name: "", instructions: "", sources: [] },
+  initialValues: {
+    name: "",
+    instructions: "",
+    sources: [] as GatewayMcpVirtualServerSourceRow[],
+  },
   isSubmitting: false,
   errorMessage: null,
   cancelHref: "/organization/org-1/ai-gateway/mcp?tab=virtual-servers",
-  renderSources: ({ sources }) => (
+  renderSources: ({
+    sources,
+  }: {
+    sources: GatewayMcpVirtualServerSourceRow[];
+  }) => (
     <GatewayMcpVirtualSourcesTable
       tableName="gateway-mcp-virtual-create-sources-story"
       description="Add the servers to include, then choose which of their tools clients see."

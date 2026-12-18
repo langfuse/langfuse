@@ -4,10 +4,7 @@ import {
   type ToolPickerDialogState,
 } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/components/GatewayMcpVirtualServerToolPickerDialog/ConnectedGatewayMcpVirtualServerToolPickerDialog";
 import { getVirtualServerSourceAuthState } from "@/src/features/ai-gateway/components/GatewayMcpVirtualServerForm/fns/getVirtualServerSourceAuthState";
-import {
-  GatewayMcpVirtualSourcesTable,
-  type GatewayMcpVirtualSourceTableRow,
-} from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/GatewayMcpVirtualSourcesTable";
+import { GatewayMcpVirtualSourcesTable } from "@/src/features/ai-gateway/components/GatewayMcpVirtualSourcesTable/GatewayMcpVirtualSourcesTable";
 import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import type {
   GatewayMcpSelectableSourceRow,
@@ -89,7 +86,7 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
     (server) => !selectedIds.has(server.id),
   );
 
-  const tableRows: GatewayMcpVirtualSourceTableRow[] = sources.map((source) => {
+  const tableRows = sources.map((source) => {
     const live = serverById.get(source.serverId);
     const effective = live ? toVirtualSourceRow(live, source.tools) : source;
     return {

@@ -141,13 +141,6 @@ export type GatewayMcpResolveResponse = z.infer<
   typeof GatewayMcpResolveResponseSchema
 >;
 
-type ResolvedMcpCredential = {
-  auth_type: z.infer<typeof GatewayMcpAuthTypeWireSchema>;
-  credential_status: z.infer<typeof GatewayMcpCredentialStatusWireSchema>;
-  auth_header: z.infer<typeof GatewayMcpAuthHeaderWireSchema> | null;
-  setup_url: string | null;
-};
-
 type ResolvedRemoteSourceEntry = {
   server: CachedRemoteMcpServer;
   tools: string[];
@@ -577,12 +570,12 @@ export class GatewayMcpResolveService {
     server: CachedRemoteMcpServer;
     setupServerId: string;
     loadedUserCredential?: string | null;
-  }): Promise<ResolvedMcpCredential> {
+  }) {
     const { organizationId, userId, server, setupServerId } = params;
     if (server.authType === "NONE") {
       return {
-        auth_type: "none",
-        credential_status: "ready",
+        auth_type: "none" as const,
+        credential_status: "ready" as const,
         auth_header: null,
         setup_url: null,
       };
@@ -598,7 +591,7 @@ export class GatewayMcpResolveService {
     if (meta.scope === "user" && !userId) {
       return {
         auth_type: meta.wireAuthType,
-        credential_status: "missing_user_identity",
+        credential_status: "missing_user_identity" as const,
         auth_header: null,
         setup_url: setupUrl,
       };
@@ -643,7 +636,7 @@ export class GatewayMcpResolveService {
 
     return {
       auth_type: meta.wireAuthType,
-      credential_status: authHeader ? "ready" : meta.missingStatus,
+      credential_status: authHeader ? ("ready" as const) : meta.missingStatus,
       auth_header: authHeader,
       setup_url: setupUrl,
     };

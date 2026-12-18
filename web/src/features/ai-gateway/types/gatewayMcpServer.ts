@@ -347,14 +347,16 @@ export const GatewayMcpVirtualServerCreateSourcesInputSchema =
     "Add at least one MCP server.",
   );
 
-export type GatewayMcpVirtualServerSourceRow = {
+export type GatewayMcpVirtualServerSourceRow = Pick<
+  GatewayMcpServerRow,
+  | "authType"
+  | "hasSharedCredential"
+  | "hasUserCredential"
+  | "userCredentialDisplayKey"
+  | "userCredentialExpiresAt"
+> & {
   serverId: string;
   serverName: string;
-  authType: GatewayMcpAuthType;
-  hasSharedCredential: boolean;
-  hasUserCredential: boolean;
-  userCredentialDisplayKey: string | null;
-  userCredentialExpiresAt: Date | null;
   tools: string[];
 };
 

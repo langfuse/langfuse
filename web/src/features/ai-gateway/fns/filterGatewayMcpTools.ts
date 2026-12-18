@@ -13,11 +13,7 @@ export function filterGatewayMcpTools(
     searchQuery: string;
     typeFilter: GatewayMcpToolTypeFilter;
   },
-): {
-  filteredTools: GatewayMcpTool[];
-  counts: GatewayMcpToolTypeCounts;
-  effectiveTypeFilter: GatewayMcpToolTypeFilter;
-} {
+) {
   const counts: GatewayMcpToolTypeCounts = {
     all: tools.length,
     read_only: 0,
