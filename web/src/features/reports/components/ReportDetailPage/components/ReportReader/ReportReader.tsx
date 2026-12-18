@@ -8,6 +8,7 @@ import {
   Users,
 } from "@langfuse/icons";
 import {
+  buildReportDocumentUrl,
   type ReportLinkContext,
   type ReportVisibility,
 } from "@langfuse/shared";
@@ -27,6 +28,7 @@ import {
   ReportDocument,
   type ReportPeekTarget,
 } from "./components/ReportDocument/ReportDocument";
+import { type ReportCtaConfig } from "./components/ReportDocument/components/ReportCtaBanner/ReportCtaBanner";
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { getReportProperties } from "../../../../fns/getReportProperties";
@@ -127,6 +129,7 @@ export function ReportReader({
   revision,
   state,
   renderBlock,
+  cta,
   reportsPath,
   search,
   share,
@@ -139,6 +142,7 @@ export function ReportReader({
   revision?: number;
   state: ReaderState;
   renderBlock: ComponentProps<typeof ReportDocument>["renderBlock"];
+  cta: ReportCtaConfig;
   reportsPath?: string;
   search?: string;
   share: ReportShareConfig | null;
@@ -355,6 +359,23 @@ export function ReportReader({
                     key={`${state.report.number}:${state.document.id}`}
                     jsonl={state.document.jsonl}
                     renderBlock={renderBlock}
+                    cta={cta}
+                    promptContext={{
+                      reportId:
+                        linkContext?.reportId ??
+                        reportPath.split("/").filter(Boolean).at(-1) ??
+                        "",
+                      reportTitle: state.report.title,
+                      documentId: state.document.id,
+                      revision: revision ?? state.report.number,
+                      reportUrl: buildReportDocumentUrl({
+                        reportPath,
+                        documentId: state.document.id,
+                        revision,
+                        origin: linkContext?.origin,
+                        basePath: linkContext?.basePath,
+                      }),
+                    }}
                     links={{
                       context: linkContext,
                       reportPath,

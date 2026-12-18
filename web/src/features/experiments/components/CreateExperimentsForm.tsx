@@ -98,8 +98,8 @@ export const CreateExperimentsForm = ({
     { id: string; name?: string } | undefined
   >(fixedDatasetId ? { id: fixedDatasetId } : undefined);
   const datasetId = fixedDatasetId ?? remoteExperimentDataset?.id;
-  const remoteExperimentDatasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId },
+  const remoteExperimentDatasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId, recentFirst: false },
     {
       enabled:
         showSDKRunInfoPage && !fixedDatasetId && hasExperimentWriteAccess,

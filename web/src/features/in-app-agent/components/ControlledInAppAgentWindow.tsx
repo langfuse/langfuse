@@ -59,6 +59,7 @@ export function ControlledInAppAgentWindow(
   const internalFeaturesEnabled = useInternalFeaturesEnabled();
   const {
     activityByConversationId,
+    composerDraft,
     conversations,
     error,
     hasMoreConversations,
@@ -203,6 +204,7 @@ export function ControlledInAppAgentWindow(
 
   return (
     <InAppAgentWindow
+      composerDraft={composerDraft}
       error={error}
       isAssistantTurnInProgress={isAssistantTurnInProgress}
       isRunUnsettled={isRunUnsettled}
