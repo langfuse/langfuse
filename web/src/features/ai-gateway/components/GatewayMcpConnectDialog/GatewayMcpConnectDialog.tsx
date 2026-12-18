@@ -1,5 +1,3 @@
-import { Plug } from "@langfuse/icons";
-
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import {
   GatewayMcpConnectPanel,
@@ -12,7 +10,6 @@ export function GatewayMcpConnectDialog(props: GatewayMcpConnectDialogProps) {
   return (
     <Dialog
       title={`Connect to ${props.serverName}`}
-      icon={Plug}
       size="md"
       closeLabel="Done"
       noCapture
