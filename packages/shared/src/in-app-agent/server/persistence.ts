@@ -23,10 +23,6 @@ import { getProductBaseUrl } from "../../server/utils/baseUrl";
 import { truncate } from "../../utils/stringChecks";
 import { assertUnreachable } from "../../utils/typeChecks";
 import { AgUiMessageSchema, type AgUiEvent, type AgUiMessage } from "../schema";
-import {
-  dropEmptyAssistantMessages,
-  dropUnpairedAssistantToolCalls,
-} from "../messages";
 import { compactPersistedEventDeltas } from "./eventCompaction";
 import { safeJsonParse } from "../../utils/json";
 import {
@@ -35,7 +31,6 @@ import {
   getPublicInAppAgentMcpToolResultContent,
   getSandboxInAppAgentMcpToolResultContent,
   toModelVisibleMcpToolResult,
-  toModelVisibleMcpToolResultContent,
   toSandboxToolCallFileResult,
 } from "./toolResults";
 import {
@@ -43,6 +38,7 @@ import {
   IN_APP_AGENT_SANDBOX_TOOL_NAMES,
 } from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
+import { getModelReplayMessages, type ModelReplayOptions } from "./modelReplay";
 
 export const ACTIVE_RUN_CONFLICT_MESSAGE =
   "Halo is already responding in this conversation";
@@ -508,13 +504,16 @@ export async function getConversationMessages(params: {
   return getMessagesFromPersistedEvents(await getConversationEvents(params));
 }
 
+/** The conversation as the model saw it; see {@link getModelReplayMessages}. */
 export async function getConversationMessagesForReplay(params: {
   prisma: PrismaClient;
   projectId: string;
   conversationId: string;
+  replay: ModelReplayOptions;
 }) {
-  return sanitizeConversationMessagesForReplay(
-    await getConversationMessages(params),
+  return getModelReplayMessages(
+    await getConversationEvents(params),
+    params.replay,
   );
 }
 
@@ -678,36 +677,6 @@ function getMessagesFromPersistedEvents(
   }
 
   return redactSilentToolMessages(accumulator.getMessages());
-}
-
-function sanitizeConversationMessagesForReplay(
-  messages: readonly AgUiMessage[],
-): readonly AgUiMessage[] {
-  const messagesWithoutReasoning = messages.filter(
-    (message) => message.role !== "reasoning",
-  );
-  const messagesWithoutOrphanToolCalls = dropUnpairedAssistantToolCalls(
-    messagesWithoutReasoning,
-  );
-  return stripAssistantRunIds(
-    dropEmptyAssistantMessages(
-      stripToolResultMeta(messagesWithoutOrphanToolCalls),
-    ),
-  );
-}
-
-/** UI-only `_meta` of MCP tool results (e.g. widget rows) never reaches the model. */
-function stripToolResultMeta(
-  messages: readonly AgUiMessage[],
-): readonly AgUiMessage[] {
-  return messages.map((message) => {
-    if (message.role !== "tool") {
-      return message;
-    }
-
-    const content = toModelVisibleMcpToolResultContent(message.content);
-    return content === message.content ? message : { ...message, content };
-  });
 }
 
 export function redactSilentToolMessages(messages: readonly AgUiMessage[]) {
@@ -941,6 +910,17 @@ export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
     });
   }
 
+  // The provider's signature for a reasoning message, so the reasoning can
+  // replay to the model in later runs. The browser never receives it.
+  if (event.type === EventType.REASONING_ENCRYPTED_VALUE) {
+    return compactObject({
+      type: event.type,
+      subtype: getString(event, "subtype"),
+      entityId: getString(event, "entityId"),
+      encryptedValue: getString(event, "encryptedValue"),
+    });
+  }
+
   if (event.type === EventType.RUN_FINISHED) {
     return compactObject({
       type: event.type,
@@ -968,7 +948,6 @@ export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
     event.type === EventType.STEP_STARTED ||
     event.type === EventType.STEP_FINISHED ||
     event.type === EventType.TOOL_CALL_CHUNK ||
-    event.type === EventType.REASONING_ENCRYPTED_VALUE ||
     event.type === EventType.SUBAGENT_STARTED ||
     event.type === EventType.SUBAGENT_FINISHED ||
     event.type === EventType.SUBAGENT_ERROR
@@ -1300,23 +1279,6 @@ export function createConversationMessageAccumulator(
     upsertMessage,
     processEvent,
   };
-}
-
-function stripAssistantRunIds(messages: readonly AgUiMessage[]) {
-  let changed = false;
-
-  const sanitizedMessages = messages.map((message): AgUiMessage => {
-    if (message.role !== "assistant" || !message.runId) {
-      return message;
-    }
-
-    changed = true;
-    const sanitizedMessage = { ...message };
-    delete sanitizedMessage.runId;
-    return sanitizedMessage;
-  });
-
-  return changed ? sanitizedMessages : messages;
 }
 
 export type InAppAgentTx = Prisma.TransactionClient;
