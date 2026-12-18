@@ -15,8 +15,8 @@ function InAppAgentDockedFrame({
 }: PropsWithChildren<{ ref?: Ref<HTMLElement> }>) {
   const capture = usePostHogClientCapture();
   const { widthPx, isResizing, resizeHandleProps } = useInAppAgentDockWidth({
-    onResized: (nextWidthPx, trigger) => {
-      capture("in_app_agent:dock_resized", { widthPx: nextWidthPx, trigger });
+    onResized: (nextWidthPx) => {
+      capture("in_app_agent:dock_resized", { widthPx: nextWidthPx });
     },
   });
 
