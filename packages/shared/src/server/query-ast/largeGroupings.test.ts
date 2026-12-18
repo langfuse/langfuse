@@ -158,6 +158,11 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
       ),
   ],
   [
+    "a traces payload column",
+    "GROUP BY key reads t.input",
+    () => db.selectFrom("traces as t").select("t.id").groupBy("t.input"),
+  ],
+  [
     "a topics metadata column",
     "GROUP BY key reads t.metadata",
     () => db.selectFrom("topics as t").select("t.id").groupBy("t.metadata"),
