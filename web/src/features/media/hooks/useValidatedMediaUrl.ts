@@ -17,14 +17,22 @@ export function useValidatedMediaUrl(
     { enabled, retry: false },
   );
 
+  const hasFailed = query.isError || query.data?.isValid === false;
+  // A failure may be transient (timeout, network), so reopening the peek
+  // validates again instead of keeping the error.
+  const refreshIfNeeded = async () => {
+    if (hasFailed) await query.refetch();
+  };
+
   if (query.data?.isValid) {
-    return { status: "ready" as const, url: descriptor.src };
+    return { status: "ready" as const, url: descriptor.src, refreshIfNeeded };
   }
-  if (query.data || query.isError) {
-    return { status: "error" as const, url: undefined };
+  if (hasFailed && !query.isFetching) {
+    return { status: "error" as const, url: undefined, refreshIfNeeded };
   }
   return {
     status: enabled ? ("loading" as const) : ("idle" as const),
     url: undefined,
+    refreshIfNeeded,
   };
 }

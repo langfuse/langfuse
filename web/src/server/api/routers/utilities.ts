@@ -65,12 +65,26 @@ const PREVIEWABLE_MEDIA_TYPES = ["image", "audio", "video"] as const;
 const HEAD_REJECTED_STATUSES = new Set([403, 405]);
 type PreviewableMediaType = (typeof PREVIEWABLE_MEDIA_TYPES)[number];
 
+// Object stores serve files uploaded without a Content-Type as generic binary;
+// browsers sniff those, so they still preview.
+const GENERIC_BINARY_CONTENT_TYPES = [
+  "application/octet-stream",
+  "binary/octet-stream",
+];
+
 const hasMediaContentType = (
   response: Response,
   mediaType: PreviewableMediaType,
 ): boolean => {
-  const contentType = response.headers.get("content-type");
-  return !!contentType && contentType.startsWith(`${mediaType}/`);
+  const contentType = response.headers.get("content-type")?.toLowerCase();
+  if (!contentType) return false;
+  if (GENERIC_BINARY_CONTENT_TYPES.some((t) => contentType.startsWith(t))) {
+    return true;
+  }
+  if (mediaType === "image") return contentType.startsWith("image/");
+  // The media type comes from the URL extension, and containers such as webm,
+  // ogg and mp4 hold either audio or video; both players handle either.
+  return contentType.startsWith("audio/") || contentType.startsWith("video/");
 };
 
 const fetchImageUrlWithSecureRedirects = async (

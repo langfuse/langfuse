@@ -107,23 +107,28 @@ describe("utilities image URL validation", () => {
     );
   });
 
-  it("accepts a URL only when it serves the requested media type", async () => {
-    const audioResponse = () =>
-      new Response(null, {
-        status: 200,
-        headers: { "content-type": "audio/mpeg" },
-      });
-    fetchMock
-      .mockResolvedValueOnce(audioResponse())
-      .mockResolvedValueOnce(audioResponse());
+  it.each([
+    { served: "audio/mpeg", requested: "audio", isValid: true },
+    { served: "audio/webm", requested: "video", isValid: true },
+    { served: "Binary/Octet-Stream", requested: "video", isValid: true },
+    { served: "application/octet-stream", requested: "image", isValid: true },
+    { served: "audio/mpeg", requested: "image", isValid: false },
+    { served: "text/html", requested: "video", isValid: false },
+  ] as const)(
+    "treats $served as valid=$isValid for requested $requested media",
+    async ({ served, requested, isValid }) => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(null, {
+          status: 200,
+          headers: { "content-type": served },
+        }),
+      );
 
-    await expect(
-      isValidMediaUrl("https://media.example.com/song.mp3", "audio"),
-    ).resolves.toBe(true);
-    await expect(
-      isValidMediaUrl("https://media.example.com/song.mp3", "image"),
-    ).resolves.toBe(false);
-  });
+      await expect(
+        isValidMediaUrl("https://media.example.com/file", requested),
+      ).resolves.toBe(isValid);
+    },
+  );
 
   it("validates GET-only URLs with a ranged GET when HEAD is rejected", async () => {
     fetchMock

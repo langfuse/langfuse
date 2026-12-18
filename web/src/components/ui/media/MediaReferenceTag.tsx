@@ -13,9 +13,6 @@ type LangfuseRefDescriptor = Extract<MediaDescriptor, { kind: "langfuseRef" }>;
 type S3Descriptor = Extract<MediaDescriptor, { kind: "s3" }>;
 type UrlDescriptor = Extract<MediaDescriptor, { kind: "url" }>;
 
-// A validated external URL never expires, so reopening the peek has nothing to renew.
-const skipRefresh = async () => undefined;
-
 /**
  * Container that connects a classified media value to the pure `MediaTag`: it
  * arms the lazy fetch the first time the peek opens (hover/focus), serves
@@ -118,11 +115,11 @@ function ValidatedUrlMediaTag({
   size?: MediaTagProps["size"];
 }) {
   const peek = useMediaPeek();
-  const { status, url } = useValidatedMediaUrl(descriptor, {
+  const { status, url, refreshIfNeeded } = useValidatedMediaUrl(descriptor, {
     enabled: peek.armed,
   });
   const handleOpenChange = (open: boolean) =>
-    peek.onOpenChange(open, skipRefresh);
+    peek.onOpenChange(open, refreshIfNeeded);
 
   return (
     <MediaTag
