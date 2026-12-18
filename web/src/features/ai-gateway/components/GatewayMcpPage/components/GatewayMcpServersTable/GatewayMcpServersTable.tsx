@@ -5,8 +5,12 @@ import type { PaginationBarProps } from "@/src/components/design-system/Paginati
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
+import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
+import {
+  resolveSelectionBarState,
+  type CrossPageSelection,
+} from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
 import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
 import type {
@@ -21,7 +25,8 @@ export type GatewayMcpServersTableProps = {
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
   selectColumn: LangfuseColumnDef<GatewayMcpServerRow>;
-  multiSelect: MultiSelect;
+  selection: CrossPageSelection;
+  onClearSelection: () => void;
   onRowClick: (row: GatewayMcpServerRow) => void;
   onConnectServer: (row: GatewayMcpServerRow) => void;
   onEditServer: (row: GatewayMcpServerRow) => void;
@@ -78,7 +83,8 @@ export function GatewayMcpServersTable({
   search,
   pagination,
   selectColumn,
-  multiSelect,
+  selection,
+  onClearSelection,
   onRowClick,
   onConnectServer,
   onEditServer,
@@ -86,56 +92,62 @@ export function GatewayMcpServersTable({
 }: GatewayMcpServersTableProps) {
   const isFiltered = search.value.trim().length > 0;
   const handleRowClick = createGatewayTableRowClickHandler(onRowClick);
+  const resolved = resolveSelectionBarState(selection);
 
   return (
-    <TableCard
-      tableName="gateway-mcp-servers"
-      height="fill"
-      columns={[selectColumn, ...STATIC_COLUMNS]}
-      data={data}
-      onRowClick={handleRowClick}
-      primaryAction={(row) => {
-        const needsUserAuth =
-          (row.authType === "API_KEY_USER" || row.authType === "OAUTH_USER") &&
-          !row.hasUserCredential;
-        return {
-          text: needsUserAuth ? "Authenticate" : "Connect",
-          disabled: !canConnect,
-          disabledReason: canConnect
-            ? undefined
-            : "You need gateway invoke permission to authenticate and connect.",
-          onClick: () => onConnectServer(row),
-        };
-      }}
-      actions={
-        canManage
-          ? (row) => [
-              {
-                id: "editServer",
-                type: "item",
-                title: "Edit server",
-                icon: Pencil,
-                onClick: () => onEditServer(row),
-              },
-              {
-                id: "deleteServer",
-                type: "item",
-                title: "Delete server",
-                icon: Trash2,
-                variant: "destructive",
-                onClick: () => onDeleteServer(row),
-              },
-            ]
-          : undefined
-      }
-      pagination={pagination}
-      multiSelect={multiSelect}
-      search={{ ...search, placeholder: "Search servers" }}
-      noResultsMessage={
-        isFiltered
-          ? "No MCP servers match your search."
-          : "No MCP servers configured yet."
-      }
-    />
+    <>
+      <TableCard
+        tableName="gateway-mcp-servers"
+        height="fill"
+        columns={[selectColumn, ...STATIC_COLUMNS]}
+        data={data}
+        onRowClick={handleRowClick}
+        primaryAction={(row) => {
+          const needsUserAuth =
+            (row.authType === "API_KEY_USER" ||
+              row.authType === "OAUTH_USER") &&
+            !row.hasUserCredential;
+          return {
+            text: needsUserAuth ? "Authenticate" : "Connect",
+            disabled: !canConnect,
+            disabledReason: canConnect
+              ? undefined
+              : "You need gateway invoke permission to authenticate and connect.",
+            onClick: () => onConnectServer(row),
+          };
+        }}
+        actions={
+          canManage
+            ? (row) => [
+                {
+                  id: "editServer",
+                  type: "item",
+                  title: "Edit server",
+                  icon: Pencil,
+                  onClick: () => onEditServer(row),
+                },
+                {
+                  id: "deleteServer",
+                  type: "item",
+                  title: "Delete server",
+                  icon: Trash2,
+                  variant: "destructive",
+                  onClick: () => onDeleteServer(row),
+                },
+              ]
+            : undefined
+        }
+        pagination={pagination}
+        search={{ ...search, placeholder: "Search servers" }}
+        noResultsMessage={
+          isFiltered
+            ? "No MCP servers match your search."
+            : "No MCP servers configured yet."
+        }
+      />
+      {resolved ? (
+        <SelectionBar {...resolved} actions={[]} onClear={onClearSelection} />
+      ) : null}
+    </>
   );
 }

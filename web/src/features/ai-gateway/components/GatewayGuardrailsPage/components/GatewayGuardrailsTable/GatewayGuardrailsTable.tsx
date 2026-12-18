@@ -6,7 +6,6 @@ import { createLinkTableColumn } from "@/src/components/design-system/table/colu
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { TableProps } from "@/src/components/design-system/table/Table";
-import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
   GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS,
@@ -40,7 +39,6 @@ export type GatewayGuardrailsTableProps = Pick<
   pagination: PaginationBarProps;
   search: { value: string; onChange: (value: string) => void };
   selectColumn: LangfuseColumnDef<GatewayGuardrailRow>;
-  multiSelect: MultiSelect;
   onEditGuardrail: (row: GatewayGuardrailRow) => void;
   onDeleteGuardrail: (row: GatewayGuardrailRow) => void;
 };
@@ -117,7 +115,6 @@ export function GatewayGuardrailsTable({
   pagination,
   search,
   selectColumn,
-  multiSelect,
   onEditGuardrail,
   onDeleteGuardrail,
 }: GatewayGuardrailsTableProps) {
@@ -159,7 +156,6 @@ export function GatewayGuardrailsTable({
           : undefined
       }
       pagination={pagination}
-      multiSelect={multiSelect}
       search={{ ...search, placeholder: "Search guardrails" }}
       noResultsMessage={
         isFiltered

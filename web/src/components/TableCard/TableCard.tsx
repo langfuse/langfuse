@@ -20,9 +20,6 @@ import {
   type TableCardHeight,
 } from "@/src/components/layouts/TableCardContainer";
 import { DataTableColumnVisibilityFilter } from "@/src/components/table/DataTableColumnVisibilityFilter";
-import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
-import { isSelectAllBannerVisible } from "@/src/components/table/data-table-multi-select-actions/isSelectAllBannerVisible";
-import { type MultiSelect } from "@/src/components/table/data-table-toolbar";
 import { type RowHeight } from "@/src/components/table/data-table-row-height-switch";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
@@ -92,8 +89,6 @@ export type TableCardProps<TData extends object> = Omit<
     onRowHeightChange: (height: RowHeight) => void;
   };
   pagination?: PaginationBarProps;
-  /** Offers selecting every matching row across pages once the whole first page is selected. */
-  multiSelect?: MultiSelect;
   /** `"capped"` bounds scrollable-page cards to `60dvh` with bottom margin; `"fill"` lets a bounded flex parent size the card. */
   height?: TableCardHeight;
 };
@@ -133,7 +128,6 @@ export function TableCard<TData extends object>({
   toolbarActions,
   rowHeightControl,
   pagination,
-  multiSelect,
   height = "capped",
   ...tableProps
 }: TableCardProps<TData>) {
@@ -288,10 +282,6 @@ export function TableCard<TData extends object>({
             )}
           </div>
         </div>
-      )}
-
-      {multiSelect && isSelectAllBannerVisible(multiSelect) && (
-        <DataTableSelectAllBanner {...multiSelect} />
       )}
 
       {showEmptyState ? (

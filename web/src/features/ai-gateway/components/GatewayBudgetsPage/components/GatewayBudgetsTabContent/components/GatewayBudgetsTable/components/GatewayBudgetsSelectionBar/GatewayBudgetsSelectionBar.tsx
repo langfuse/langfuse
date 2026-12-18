@@ -1,15 +1,18 @@
 import { Pencil, Trash2 } from "@langfuse/icons";
 
-import { OverviewSelectionBar } from "@/src/components/table/OverviewSelectionBar/OverviewSelectionBar";
-import { Button } from "@/src/components/ui/button";
+import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import {
+  resolveSelectionBarState,
+  type CrossPageSelection,
+} from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
 type GatewayBudgetsSelectionBarProps = {
-  selectedCount: number;
+  selection: CrossPageSelection;
   isSaving: boolean;
   /** Set when the selection includes a row the caller can't edit. */
-  editDisabledReason?: string;
+  editDisabledReason: string | null;
   /** Set when the selection includes a budget the caller can't remove. */
-  removeDisabledReason?: string;
+  removeDisabledReason: string | null;
   removeLabel: string;
   onClear: () => void;
   onEdit: () => void;
@@ -17,7 +20,7 @@ type GatewayBudgetsSelectionBarProps = {
 };
 
 export function GatewayBudgetsSelectionBar({
-  selectedCount,
+  selection,
   isSaving,
   editDisabledReason,
   removeDisabledReason,
@@ -26,30 +29,34 @@ export function GatewayBudgetsSelectionBar({
   onEdit,
   onRemove,
 }: GatewayBudgetsSelectionBarProps) {
+  const resolved = resolveSelectionBarState(selection);
+
   return (
-    <OverviewSelectionBar selectedCount={selectedCount} onClear={onClear}>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={isSaving || editDisabledReason !== undefined}
-        title={editDisabledReason}
-        onClick={onEdit}
-      >
-        <Pencil size="base" color="default" __rawClassName="mr-2" />
-        Edit budget
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={isSaving || removeDisabledReason !== undefined}
-        title={removeDisabledReason}
-        onClick={onRemove}
-      >
-        <Trash2 size="base" color="default" __rawClassName="mr-2" />
-        {removeLabel}
-      </Button>
-    </OverviewSelectionBar>
+    <span className="contents">
+      {resolved ? (
+        <SelectionBar
+          {...resolved}
+          onClear={onClear}
+          actions={[
+            {
+              id: "edit",
+              label: "Edit budget",
+              icon: Pencil,
+              isDisabled: isSaving || editDisabledReason !== null,
+              disabledReason: editDisabledReason,
+              onClick: onEdit,
+            },
+            {
+              id: "remove",
+              label: removeLabel,
+              icon: Trash2,
+              isDisabled: isSaving || removeDisabledReason !== null,
+              disabledReason: removeDisabledReason,
+              onClick: onRemove,
+            },
+          ]}
+        />
+      ) : null}
+    </span>
   );
 }

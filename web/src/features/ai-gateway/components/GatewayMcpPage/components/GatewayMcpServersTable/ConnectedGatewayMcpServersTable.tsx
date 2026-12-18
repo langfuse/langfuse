@@ -1,4 +1,5 @@
 import { useRouter } from "next/router";
+import { useStore } from "zustand";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
@@ -47,14 +48,21 @@ export function ConnectedGatewayMcpServersTable({
 
   const rows = table.servers.data?.servers;
   const totalCount = table.servers.data?.totalCount ?? null;
-  const { selectColumn, multiSelect } =
-    useGatewayOrgTableMultiSelect<GatewayMcpServerRow>({
-      tableName: "gateway-mcp-servers",
-      rows,
-      totalCount,
-      pagination: table.pagination.state,
-      selectionStore: table.selectionStore,
-    });
+  const rowSelection = useStore(
+    table.selectionStore,
+    (state) => state.rowSelection,
+  );
+  const selectAll = useStore(table.selectionStore, (state) => state.selectAll);
+  const selectedCount = Object.keys(rowSelection).filter(
+    (id) => rowSelection[id],
+  ).length;
+  const pageSelectedCount = (rows ?? []).filter((row) =>
+    Boolean(rowSelection[row.id]),
+  ).length;
+  const { selectColumn } = useGatewayOrgTableMultiSelect<GatewayMcpServerRow>({
+    tableName: "gateway-mcp-servers",
+    selectionStore: table.selectionStore,
+  });
 
   const resolvedGatewayBaseUrl =
     table.servers.data?.gatewayBaseUrl ??
@@ -137,7 +145,21 @@ export function ConnectedGatewayMcpServersTable({
               data={tableData}
               search={table.search}
               selectColumn={selectColumn}
-              multiSelect={multiSelect}
+              selection={{
+                selectAll,
+                onSelectAll: () =>
+                  table.selectionStore.getState().actions.setSelectAll(true),
+                selectedCount,
+                pageSelectedCount,
+                pageSize: table.pagination.state.pageSize,
+                pageIndex: table.pagination.state.pageIndex,
+                totalCount,
+                hasNextPage: false,
+                isApproximate: false,
+              }}
+              onClearSelection={() =>
+                table.selectionStore.getState().actions.clearSelection()
+              }
               pagination={{
                 mode: "offset",
                 totalCount,

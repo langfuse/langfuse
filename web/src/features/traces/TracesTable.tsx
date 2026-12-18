@@ -1495,8 +1495,6 @@ function TracesTableInternal({
     [selectedRows, traces.data?.traces],
   );
 
-  const selectedTraceCount = selectAll ? totalCount : selectedTraceIds.length;
-
   const refreshConfig = {
     onRefresh: handleRefresh,
     isRefreshing:
@@ -1576,7 +1574,18 @@ function TracesTableInternal({
                             projectId={projectId}
                             actions={tableActions}
                             tableName={BatchExportTableName.Traces}
-                            selectedCount={selectedTraceCount}
+                            selectionScope="crossPage"
+                            selection={{
+                              selectAll,
+                              onSelectAll: () => setSelectAll(true),
+                              selectedCount: selectedTraceIds.length,
+                              pageSelectedCount: selectedTraceIds.length,
+                              pageSize: paginationState.pageSize,
+                              pageIndex: paginationState.pageIndex,
+                              totalCount,
+                              hasNextPage: false,
+                              isApproximate: false,
+                            }}
                             onClearSelection={() => {
                               setSelectedRows({});
                               setSelectAll(false);
@@ -1622,14 +1631,6 @@ function TracesTableInternal({
                   refreshConfig={
                     showControlsInPageHeader ? undefined : refreshConfig
                   }
-                  multiSelect={{
-                    selectAll,
-                    setSelectAll,
-                    selectedRowIds: selectedTraceIds,
-                    setRowSelection: setSelectedRows,
-                    totalCount,
-                    ...paginationState,
-                  }}
                 />
               </div>
             )

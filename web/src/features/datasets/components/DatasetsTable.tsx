@@ -106,18 +106,25 @@ function createRow(
 
 function DatasetsMultiSelectActionMenu({
   currentFolderPath,
+  pageIndex,
+  pageSize,
   projectId,
   searchQuery,
   store,
+  totalCount,
   onBatchDeleteQueued,
 }: {
   currentFolderPath: string | undefined;
+  pageIndex: number;
+  pageSize: number;
   projectId: string;
   searchQuery: string | null;
   store: DatasetsTableStore;
+  totalCount: number | null;
   onBatchDeleteQueued: () => void;
 }) {
   const selectAll = useStore(store, (state) => state.selectAll);
+  const setSelectAll = useStore(store, (state) => state.actions.setSelectAll);
   const selectedCount = useStore(
     store,
     (state) => state.selectedPageRowIds.length,
@@ -170,8 +177,18 @@ function DatasetsMultiSelectActionMenu({
       projectId={projectId}
       actions={tableActions}
       tableName={BatchExportTableName.Datasets}
-      selectedCount={selectedCount}
-      approximateCount={selectAll}
+      selectionScope="crossPage"
+      selection={{
+        selectAll,
+        onSelectAll: () => setSelectAll(true),
+        selectedCount,
+        pageSelectedCount: selectedCount,
+        pageSize,
+        pageIndex,
+        totalCount,
+        hasNextPage: false,
+        isApproximate: true,
+      }}
       onClearSelection={clearSelection}
     />
   );
@@ -216,13 +233,6 @@ function DatasetsTableToolbar({
   viewControllers: DatasetTableViewControllers;
   onBatchDeleteQueued: () => void;
 }) {
-  const selectAll = useStore(store, (state) => state.selectAll);
-  const selectedPageRowIds = useStore(
-    store,
-    (state) => state.selectedPageRowIds,
-  );
-  const selectionActions = useStore(store, (state) => state.actions);
-
   return (
     <DataTableToolbar
       columns={columns}
@@ -252,23 +262,15 @@ function DatasetsTableToolbar({
         <DatasetsMultiSelectActionMenu
           key="datasets-multi-select-delete"
           currentFolderPath={currentFolderPath}
+          pageIndex={paginationState.pageIndex}
+          pageSize={paginationState.pageSize}
           projectId={projectId}
           searchQuery={searchQuery}
           store={store}
+          totalCount={totalCount}
           onBatchDeleteQueued={onBatchDeleteQueued}
         />,
       ]}
-      multiSelect={{
-        selectAll,
-        setSelectAll: selectionActions.setSelectAll,
-        selectedRowIds: selectedPageRowIds,
-        setRowSelection: selectionActions.setRowSelection,
-        totalCount,
-        // A folder row deletes every dataset under it, so the displayed row
-        // count understates the true deletion scope — keep the banner vague.
-        approximateCount: true,
-        ...paginationState,
-      }}
     />
   );
 }

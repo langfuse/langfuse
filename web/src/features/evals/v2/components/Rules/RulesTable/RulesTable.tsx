@@ -594,11 +594,6 @@ function RulesTableContent({
             <RulesTableToolbar
               columns={columns}
               currentQuery={searchQuery ?? ""}
-              pageRowIds={rules.data?.rules.map(({ id }) => id) ?? []}
-              pageSize={pagination.limit}
-              pageIndex={pagination.page - 1}
-              totalCount={rules.data?.totalItems ?? null}
-              selectionStore={selectionStore}
               columnVisibility={columnVisibility}
               setColumnVisibility={handleColumnVisibilityChange}
               columnOrder={columnOrder}
@@ -706,6 +701,9 @@ function RulesTableContent({
           hasWriteAccess={hasWriteAccess}
           searchQuery={searchQuery ?? undefined}
           totalCount={rules.data?.totalItems ?? null}
+          pageRowIds={rules.data?.rules.map(({ id }) => id) ?? []}
+          pageSize={pagination.limit}
+          pageIndex={pagination.page - 1}
           selectionStore={selectionStore}
           filterState={filterState}
         />

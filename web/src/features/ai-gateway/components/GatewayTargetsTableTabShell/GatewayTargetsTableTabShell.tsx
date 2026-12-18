@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { TableSelectionStore } from "@/src/components/table/table-selection-store";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GatewayConnectedTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayConnectedTargetsSelectionBar/GatewayConnectedTargetsSelectionBar";
@@ -55,7 +54,6 @@ export type GatewayTargetsTableTabShellProps<
   }) => void;
   children: (controls: {
     selectColumn: LangfuseColumnDef<TRow>;
-    multiSelect: MultiSelect;
     onDeleteRow: (row: TRow) => void;
   }) => ReactNode;
 };
@@ -83,11 +81,8 @@ export function GatewayTargetsTableTabShell<
   onSetAppliesTo,
   children,
 }: GatewayTargetsTableTabShellProps<TRow>) {
-  const { selectColumn, multiSelect } = useGatewayOrgTableMultiSelect<TRow>({
+  const { selectColumn } = useGatewayOrgTableMultiSelect<TRow>({
     tableName,
-    rows,
-    totalCount,
-    pagination,
     selectionStore,
     selectColumnSize: 40,
   });
@@ -134,11 +129,12 @@ export function GatewayTargetsTableTabShell<
               </Banner>
             ) : null}
             <div className="min-h-0 flex-1">
-              {children({ selectColumn, multiSelect, onDeleteRow })}
+              {children({ selectColumn, onDeleteRow })}
             </div>
             <GatewayConnectedTargetsSelectionBar
               rows={rows}
               totalCount={totalCount}
+              pagination={pagination}
               selectionStore={selectionStore}
               matching={matching}
               isBusy={deleteMutation.isPending}

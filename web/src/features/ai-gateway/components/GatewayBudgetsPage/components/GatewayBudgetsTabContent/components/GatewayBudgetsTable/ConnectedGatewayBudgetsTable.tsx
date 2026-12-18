@@ -159,17 +159,6 @@ export function ConnectedGatewayBudgetsTable({
                         : "cursor-default",
                       enableResizing: false,
                     }}
-                    multiSelect={{
-                      selectAll,
-                      setSelectAll:
-                        selectionStore.getState().actions.setSelectAll,
-                      selectedRowIds: selectedRows.map((row) => row.id),
-                      setRowSelection:
-                        selectionStore.getState().actions.setRowSelection,
-                      pageSize: table.pagination.state.pageSize,
-                      pageIndex: table.pagination.state.pageIndex,
-                      totalCount,
-                    }}
                     onEditBudget={(row, groupScope) => {
                       const isMemberDefault =
                         groupScope === "GROUP_MEMBER_DEFAULT";
@@ -271,10 +260,23 @@ export function ConnectedGatewayBudgetsTable({
                   >
                     {({ openDialog: openRemoveDialog }) => (
                       <GatewayBudgetsSelectionBar
-                        selectedCount={selectedCount}
+                        selection={{
+                          selectAll,
+                          onSelectAll: () =>
+                            selectionStore
+                              .getState()
+                              .actions.setSelectAll(true),
+                          selectedCount: selectedRows.length,
+                          pageSelectedCount: selectedRows.length,
+                          pageSize: table.pagination.state.pageSize,
+                          pageIndex: table.pagination.state.pageIndex,
+                          totalCount,
+                          hasNextPage: false,
+                          isApproximate: false,
+                        }}
                         isSaving={removal.isPending}
-                        editDisabledReason={editDisabledReason}
-                        removeDisabledReason={removeDisabledReason}
+                        editDisabledReason={editDisabledReason ?? null}
+                        removeDisabledReason={removeDisabledReason ?? null}
                         onClear={clearSelection}
                         onEdit={() => {
                           const first = selectedRows[0] ?? pageRows[0];

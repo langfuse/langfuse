@@ -2204,10 +2204,6 @@ export default function ObservationsEventsTable({
     return Object.keys(selectedRows).filter((id) => rowIds.has(id));
   }, [observations.rows, selectedRows]);
 
-  const selectedObservationCount = selectAll
-    ? totalCount
-    : selectedObservationIds.length;
-
   const exampleObservation = useMemo(() => {
     const firstId = selectedObservationIds[0];
     const firstObs = observations.rows?.find((o) => o.id === firstId);
@@ -2596,7 +2592,18 @@ export default function ObservationsEventsTable({
                           projectId={projectId}
                           actions={tableActions}
                           tableName={BatchExportTableName.Observations}
-                          selectedCount={selectedObservationCount}
+                          selectionScope="crossPage"
+                          selection={{
+                            selectAll,
+                            onSelectAll: () => setSelectAll(true),
+                            selectedCount: selectedObservationIds.length,
+                            pageSelectedCount: selectedObservationIds.length,
+                            pageSize: paginationState.limit,
+                            pageIndex: paginationState.page - 1,
+                            totalCount,
+                            hasNextPage: hasMore,
+                            isApproximate: false,
+                          }}
                           onClearSelection={() => {
                             setSelectedRows({});
                             setSelectAll(false);
@@ -2624,27 +2631,9 @@ export default function ObservationsEventsTable({
                     </ConnectedAddTracesToAnnotationQueueDialogController>
                   ) : null,
                 ]}
-                // No row selection in chart mode — the table (and its select-all
-                // banner) is hidden, so a stale selection must not keep the batch
-                // menu (incl. Delete) operable. The selection is preserved and
-                // reappears on switching back to Table.
-                multiSelect={
-                  chartActive || effectiveAgentScope
-                    ? undefined
-                    : {
-                        selectAll,
-                        setSelectAll,
-                        selectedRowIds: selectedObservationIds,
-                        setRowSelection: setSelectedRows,
-                        totalCount,
-                        // totalCount stays null until select-all triggers the lazy
-                        // count query; hasNextPage lets the select-all banner show
-                        // without an eager count over the events table.
-                        hasNextPage: hasMore,
-                        pageSize: paginationState.limit,
-                        pageIndex: paginationState.page - 1,
-                      }
-                }
+                // No row selection in chart mode — the table is hidden, so a stale
+                // selection must not keep the batch menu (incl. Delete) operable.
+                // The selection is preserved and reappears on switching back to Table.
                 // Scoped registries keep AI filtering in the sidebar.
                 filterWithAI={sidebarAiFiltersEnabled}
                 // Category-preset chips + "My Views" pill share the toolbar row,

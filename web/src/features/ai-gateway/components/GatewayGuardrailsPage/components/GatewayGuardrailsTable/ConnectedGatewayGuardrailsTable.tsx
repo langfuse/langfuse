@@ -42,14 +42,10 @@ export function ConnectedGatewayGuardrailsTable({
 
   const rows = guardrails.data?.rows;
   const totalCount = guardrails.data?.totalCount ?? null;
-  const { selectColumn, multiSelect } =
-    useGatewayOrgTableMultiSelect<GatewayGuardrailRow>({
-      tableName: "gateway-guardrails",
-      rows,
-      totalCount,
-      pagination: table.pagination.state,
-      selectionStore,
-    });
+  const { selectColumn } = useGatewayOrgTableMultiSelect<GatewayGuardrailRow>({
+    tableName: "gateway-guardrails",
+    selectionStore,
+  });
 
   return (
     <GatewayGuardrailDialogController organizationId={organizationId}>
@@ -102,7 +98,6 @@ export function ConnectedGatewayGuardrailsTable({
                     "Guardrails could not be loaded.",
                   )}
                   selectColumn={selectColumn}
-                  multiSelect={multiSelect}
                   onEditGuardrail={handleEditGuardrail}
                   onDeleteGuardrail={handleDeleteGuardrail}
                   search={table.search}
@@ -116,6 +111,7 @@ export function ConnectedGatewayGuardrailsTable({
                   <GatewayConnectedTargetsSelectionBar
                     rows={rows}
                     totalCount={totalCount}
+                    pagination={table.pagination.state}
                     selectionStore={selectionStore}
                     matching={table.matching}
                     isBusy={deletion.isPending}

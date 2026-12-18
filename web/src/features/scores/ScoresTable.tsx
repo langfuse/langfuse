@@ -1204,10 +1204,6 @@ export default function ScoresTable({
     [selectedRows, scores.data?.scores],
   );
 
-  const selectedScoreCount = selectAll
-    ? totalCount
-    : visibleSelectedScoreIds.length;
-
   if (
     insetToolbar &&
     !scores.isPending &&
@@ -1297,7 +1293,18 @@ export default function ScoresTable({
                     projectId={projectId}
                     actions={tableActions}
                     tableName={BatchExportTableName.Scores}
-                    selectedCount={selectedScoreCount}
+                    selectionScope="crossPage"
+                    selection={{
+                      selectAll,
+                      onSelectAll: () => setSelectAll(true),
+                      selectedCount: visibleSelectedScoreIds.length,
+                      pageSelectedCount: visibleSelectedScoreIds.length,
+                      pageSize: paginationState.pageSize,
+                      pageIndex: paginationState.pageIndex,
+                      totalCount,
+                      hasNextPage: false,
+                      isApproximate: false,
+                    }}
                     onClearSelection={() => {
                       setSelectedRows({});
                       setSelectAll(false);
@@ -1337,14 +1344,6 @@ export default function ScoresTable({
                   />
                 ) : undefined
               }
-              multiSelect={{
-                selectAll,
-                setSelectAll,
-                selectedRowIds: visibleSelectedScoreIds,
-                setRowSelection: setSelectedRows,
-                totalCount,
-                ...paginationState,
-              }}
               hideMobileFilterControls
             />
           }

@@ -99,7 +99,7 @@ table/ColumnVisibilityHeader ColumnVisibilityHeader
 table/data-table DataTable
 table/FacetHeader FacetHeader
 table/KeyValueFilterBuilder KeyValueFilterBuilder
-table/OverviewSelectionBar/OverviewSelectionBar OverviewSelectionBar
+design-system/SelectionBar/SelectionBar SelectionBar
 table/table-view-presets/components/TableViewPresetsButton TableViewPresetsButton
 ui/MarkdownView MarkdownView
 ui/StatusBadge/StatusBadge StatusBadge

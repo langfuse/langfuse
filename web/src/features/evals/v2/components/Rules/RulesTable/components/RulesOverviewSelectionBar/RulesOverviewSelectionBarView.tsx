@@ -1,10 +1,14 @@
 import { Pause, Play, Trash2 } from "@langfuse/icons";
-import { OverviewSelectionBar } from "@/src/components/table/OverviewSelectionBar/OverviewSelectionBar";
-import { Button } from "@/src/components/ui/button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import {
+  resolveSelectionBarState,
+  type CrossPageSelection,
+} from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
 export function RulesOverviewSelectionBarView({
   selectedCount,
+  selection,
   hasWriteAccess,
   statusChangePending,
   deletePending,
@@ -14,6 +18,7 @@ export function RulesOverviewSelectionBarView({
   onConfirmDelete,
 }: {
   selectedCount: number;
+  selection: CrossPageSelection;
   hasWriteAccess: boolean;
   statusChangePending: boolean;
   deletePending: boolean;
@@ -22,50 +27,57 @@ export function RulesOverviewSelectionBarView({
   onDisable: () => void;
   onConfirmDelete: () => Promise<unknown>;
 }) {
+  const resolved = resolveSelectionBarState(selection);
+
   return (
-    <ConfirmationDialogController<number>
-      title="Delete evaluation rules?"
-      text={(count) =>
-        `This permanently deletes ${count} rule${count === 1 ? "" : "s"} and its evaluator assignments.`
-      }
-      confirmLabel="Delete"
-      variant="destructive"
-      loading={deletePending}
-      onConfirm={async () => {
-        await onConfirmDelete();
-      }}
-    >
-      {({ openDialog }) => (
-        <OverviewSelectionBar selectedCount={selectedCount} onClear={onClear}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess || statusChangePending}
-            onClick={onEnable}
-          >
-            <Play size="base" color="default" __rawClassName="mr-2" /> Enable
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess || statusChangePending}
-            onClick={onDisable}
-          >
-            <Pause size="base" color="default" __rawClassName="mr-2" /> Disable
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!hasWriteAccess}
-            onClick={() => openDialog(selectedCount)}
-          >
-            <Trash2 size="base" color="default" __rawClassName="mr-2" /> Delete
-          </Button>
-        </OverviewSelectionBar>
-      )}
-    </ConfirmationDialogController>
+    <span className="contents">
+      {resolved ? (
+        <ConfirmationDialogController<number>
+          title="Delete evaluation rules?"
+          text={(count) =>
+            `This permanently deletes ${count} rule${count === 1 ? "" : "s"} and its evaluator assignments.`
+          }
+          confirmLabel="Delete"
+          variant="destructive"
+          loading={deletePending}
+          onConfirm={async () => {
+            await onConfirmDelete();
+          }}
+        >
+          {({ openDialog }) => (
+            <SelectionBar
+              {...resolved}
+              onClear={onClear}
+              actions={[
+                {
+                  id: "enable",
+                  label: "Enable",
+                  icon: Play,
+                  isDisabled: !hasWriteAccess || statusChangePending,
+                  disabledReason: null,
+                  onClick: onEnable,
+                },
+                {
+                  id: "disable",
+                  label: "Disable",
+                  icon: Pause,
+                  isDisabled: !hasWriteAccess || statusChangePending,
+                  disabledReason: null,
+                  onClick: onDisable,
+                },
+                {
+                  id: "delete",
+                  label: "Delete",
+                  icon: Trash2,
+                  isDisabled: !hasWriteAccess,
+                  disabledReason: null,
+                  onClick: () => openDialog(selectedCount),
+                },
+              ]}
+            />
+          )}
+        </ConfirmationDialogController>
+      ) : null}
+    </span>
   );
 }

@@ -1,7 +1,6 @@
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
-import type { TableCardProps } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GatewayAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayAccessPoliciesTable/GatewayAccessPoliciesTable";
 import { GATEWAY_REASONING_LEVEL_LABELS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
@@ -10,7 +9,6 @@ import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/type
 export type GatewayModelAccessPoliciesTableProps = {
   data: AsyncTableData<GatewayModelAccessPolicyRow[]>;
   selectColumn: LangfuseColumnDef<GatewayModelAccessPolicyRow>;
-  multiSelect?: TableCardProps<GatewayModelAccessPolicyRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
   onEditPolicy: (policy: GatewayModelAccessPolicyRow) => void;

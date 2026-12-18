@@ -906,10 +906,6 @@ export default function SessionsTable({
     [selectedRows, sessions.data?.sessions],
   );
 
-  const selectedSessionCount = selectAll
-    ? totalCount
-    : selectedSessionIds.length;
-
   const { isLoading: isViewLoading, ...viewControllers } = useTableViewManager({
     tableName: TableViewPresetTableName.Sessions,
     projectId,
@@ -998,7 +994,18 @@ export default function SessionsTable({
                     projectId={projectId}
                     actions={tableActions}
                     tableName={BatchExportTableName.Sessions}
-                    selectedCount={selectedSessionCount}
+                    selectionScope="crossPage"
+                    selection={{
+                      selectAll,
+                      onSelectAll: () => setSelectAll(true),
+                      selectedCount: selectedSessionIds.length,
+                      pageSelectedCount: selectedSessionIds.length,
+                      pageSize: paginationState.pageSize,
+                      pageIndex: paginationState.pageIndex,
+                      totalCount,
+                      hasNextPage: false,
+                      isApproximate: false,
+                    }}
                     onClearSelection={() => {
                       setSelectedRows({});
                       setSelectAll(false);
@@ -1033,14 +1040,6 @@ export default function SessionsTable({
               rowHeight={rowHeight}
               setRowHeight={setRowHeight}
               customRowHeight={customRowHeightMenu(rowHeights)}
-              multiSelect={{
-                selectAll,
-                setSelectAll,
-                selectedRowIds: selectedSessionIds,
-                setRowSelection: setSelectedRows,
-                totalCount,
-                ...paginationState,
-              }}
             />
           }
         >

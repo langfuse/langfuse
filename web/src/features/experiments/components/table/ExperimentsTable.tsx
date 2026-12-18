@@ -275,6 +275,7 @@ function ExperimentsMultiSelectActionMenu({
           projectId={projectId}
           actions={tableActions}
           tableName={BatchExportTableName.Sessions}
+          selectionScope="page"
           selectedCount={selectedExperimentIds.length}
           onClearSelection={clearSelection}
           onCustomAction={(actionId) => {

@@ -1611,7 +1611,7 @@ export default function ObservationsTable({
 
 type ObservationsDataTableToolbarProps = Omit<
   Parameters<typeof DataTableToolbar<ObservationsTableRow, unknown>>[0],
-  "actionButtons" | "multiSelect"
+  "actionButtons"
 > & {
   backendFilterState: FilterState;
   orderByState: OrderByState;
@@ -1646,10 +1646,6 @@ function ObservationsDataTableToolbar({
   );
   const selectAll = useObservationsTableStore((state) => state.selectAll);
   const actions = useObservationsTableStore((state) => state.actions);
-  const selectedObservationCount = selectAll
-    ? totalCount
-    : selectedObservationIds.length;
-
   return (
     <DataTableToolbar
       tableName="observations"
@@ -1675,7 +1671,18 @@ function ObservationsDataTableToolbar({
             projectId={projectId}
             actions={tableActions}
             tableName={BatchExportTableName.Observations}
-            selectedCount={selectedObservationCount}
+            selectionScope="crossPage"
+            selection={{
+              selectAll,
+              onSelectAll: () => actions.setSelectAll(true),
+              selectedCount: selectedObservationIds.length,
+              pageSelectedCount: selectedObservationIds.length,
+              pageSize: paginationState.pageSize,
+              pageIndex: paginationState.pageIndex,
+              totalCount,
+              hasNextPage: false,
+              isApproximate: false,
+            }}
             onClearSelection={actions.clearSelection}
             onCustomAction={(actionType) => {
               if (actionType === ActionId.ObservationAddToDataset) {
@@ -1685,14 +1692,6 @@ function ObservationsDataTableToolbar({
           />
         ) : null,
       ]}
-      multiSelect={{
-        selectAll,
-        setSelectAll: actions.setSelectAll,
-        selectedRowIds: selectedObservationIds,
-        setRowSelection: actions.setRowSelection,
-        totalCount,
-        ...paginationState,
-      }}
     />
   );
 }

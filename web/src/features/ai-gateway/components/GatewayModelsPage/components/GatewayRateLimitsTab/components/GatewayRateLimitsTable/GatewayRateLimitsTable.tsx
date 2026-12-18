@@ -5,10 +5,7 @@ import type { AsyncTableData } from "@/src/components/design-system/table/Table"
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import {
-  TableCard,
-  type TableCardProps,
-} from "@/src/components/TableCard/TableCard";
+import { TableCard } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
   GATEWAY_RATE_LIMIT_CALLER_SCOPE_LABELS,
@@ -21,7 +18,6 @@ import type { GatewayRateLimitRow } from "@/src/features/ai-gateway/types/gatewa
 export type GatewayRateLimitsTableProps = {
   data: AsyncTableData<GatewayRateLimitRow[]>;
   selectColumn: LangfuseColumnDef<GatewayRateLimitRow>;
-  multiSelect?: TableCardProps<GatewayRateLimitRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
   onEditRateLimit: (rateLimit: GatewayRateLimitRow) => void;
@@ -105,7 +101,6 @@ const appliesToColumn = createGatewayAppliesToColumn<GatewayRateLimitRow>({
 export function GatewayRateLimitsTable({
   data,
   selectColumn,
-  multiSelect,
   search,
   pagination,
   onEditRateLimit,
@@ -152,7 +147,6 @@ export function GatewayRateLimitsTable({
         placeholder: "Search rate limits",
       }}
       pagination={pagination}
-      multiSelect={multiSelect}
       noResultsMessage={
         isFiltered
           ? "No rate limits match your search."

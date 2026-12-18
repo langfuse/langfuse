@@ -1976,20 +1976,6 @@ export default function ExperimentItemsTable({
                 setRowHeight={setRowHeight}
                 customRowHeight={customRowHeightMenu(adjustableRowHeight)}
                 toolbarSettings={toolbarSettings}
-                multiSelect={{
-                  selectAll,
-                  setSelectAll,
-                  selectedRowIds:
-                    Object.keys(selectedRows).filter((itemId) =>
-                      items.rows
-                        ?.map((item: ExperimentItemsTableRow) => item.itemId)
-                        .includes(itemId),
-                    ) ?? [],
-                  setRowSelection: setSelectedRows,
-                  totalCount,
-                  pageSize: paginationState.pageSize,
-                  pageIndex: paginationState.pageIndex,
-                }}
                 actionButtons={
                   queuedEvaluation.status.kind === "started" ||
                   ((selectAll || selectedItemCount > 0) &&
@@ -2013,9 +1999,18 @@ export default function ExperimentItemsTable({
                             projectId={projectId}
                             actions={tableActions}
                             tableName={BatchExportTableName.Sessions}
-                            selectedCount={
-                              selectAll ? totalCount : selectedItemCount
-                            }
+                            selectionScope="crossPage"
+                            selection={{
+                              selectAll,
+                              onSelectAll: () => setSelectAll(true),
+                              selectedCount: selectedItemCount,
+                              pageSelectedCount: selectedItemCount,
+                              pageSize: paginationState.pageSize,
+                              pageIndex: paginationState.pageIndex,
+                              totalCount: totalCount ?? null,
+                              hasNextPage: false,
+                              isApproximate: false,
+                            }}
                             onClearSelection={() => {
                               setSelectedRows({});
                               setSelectAll(false);

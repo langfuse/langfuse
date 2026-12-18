@@ -11,7 +11,6 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { TableProps } from "@/src/components/design-system/table/Table";
-import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { RouterOutputs } from "@/src/utils/api";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
@@ -60,7 +59,6 @@ type GatewayBudgetsTableProps = Pick<TableProps<GatewayBudgetRow>, "data"> & {
   groupFilter?: GatewaySubjectFilterDropdownProps;
   /** Selects rows for the spend chart and bulk changes. */
   selectColumn: LangfuseColumnDef<GatewayBudgetRow>;
-  multiSelect: MultiSelect;
   onEditBudget: (
     row: GatewayBudgetRow,
     groupScope?: "GROUP" | "GROUP_MEMBER_DEFAULT",
@@ -336,7 +334,6 @@ export function GatewayBudgetsTable({
   userFilter,
   groupFilter,
   selectColumn,
-  multiSelect,
   onEditBudget,
   onResetBudget,
   ingestionProjectId,
@@ -471,7 +468,6 @@ export function GatewayBudgetsTable({
       isRowClickable={isRowClickable}
       actions={getRowActions}
       pagination={pagination}
-      multiSelect={multiSelect}
       search={{ ...search, placeholder: copy.searchPlaceholder }}
       filters={[
         {

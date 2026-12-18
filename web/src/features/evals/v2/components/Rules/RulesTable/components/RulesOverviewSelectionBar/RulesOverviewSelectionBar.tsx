@@ -5,12 +5,16 @@ import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import type { FilterState } from "@langfuse/shared";
+import type { CrossPageSelection } from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
 export function RulesOverviewSelectionBar({
   projectId,
   hasWriteAccess,
   searchQuery,
   totalCount,
+  pageRowIds,
+  pageSize,
+  pageIndex,
   selectionStore,
   filterState,
 }: {
@@ -18,6 +22,9 @@ export function RulesOverviewSelectionBar({
   hasWriteAccess: boolean;
   searchQuery: string | undefined;
   totalCount: number | null;
+  pageRowIds: string[];
+  pageSize: number;
+  pageIndex: number;
   selectionStore: RulesTableStore;
   filterState: FilterState;
 }) {
@@ -31,7 +38,19 @@ export function RulesOverviewSelectionBar({
   const selectedCount = selectAll
     ? (totalCount ?? selectedIds.length)
     : selectedIds.length;
+  const pageSelectedCount = pageRowIds.filter((id) => rowSelection[id]).length;
   const selectionActions = selectionStore.getState().actions;
+  const selectionBar: CrossPageSelection = {
+    selectAll,
+    onSelectAll: () => selectionActions.setSelectAll(true),
+    selectedCount: selectedIds.length,
+    pageSelectedCount,
+    pageSize,
+    pageIndex,
+    totalCount,
+    hasNextPage: false,
+    isApproximate: false,
+  };
   const setEnabled = api.evalsV2.rules.setManyEnabled.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.status_update"),
     onSuccess: async (result, variables) => {
@@ -68,6 +87,7 @@ export function RulesOverviewSelectionBar({
   return (
     <RulesOverviewSelectionBarView
       selectedCount={selectedCount}
+      selection={selectionBar}
       hasWriteAccess={hasWriteAccess}
       statusChangePending={setEnabled.isPending}
       deletePending={deleteMany.isPending}
