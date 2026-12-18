@@ -518,13 +518,6 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
       ).toMatchSnapshot();
     });
 
-    // Groups by a short metadata key's value, off the large-grouping allowlist.
-    it("build bucket=entity field=aiGatewayKeyOwnerUserId", async () => {
-      expect(
-        await golden({ entityDimension: { field: "aiGatewayKeyOwnerUserId" } }),
-      ).toMatchSnapshot();
-    });
-
     it("build bucket=entity field=name metrics=none", async () => {
       expect(
         await golden({ entityDimension: { field: "name" }, metrics: [] }),

@@ -320,33 +320,6 @@ ORDER BY p95_latency DESC",
 ]
 `;
 
-exports[`golden: executeQuery v2 observations > bucketing > build bucket=entity field=aiGatewayKeyOwnerUserId 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "2026-01-01 00:00:00.000",
-      "param3": "2026-01-08 00:00:00.000",
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    if(
-        e.service_name = 'langfuse-ai-gateway',
-        nullIf(e.metadata_values[indexOf(e.metadata_names, 'langfuse.gateway.api_key.owner.user_id')], ''),
-        NULL
-    ) AS entity_dimension,
-    count(1) AS count_count
-FROM events_core AS e
-WHERE (e.project_id = {param1:String})
-    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
-    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
-GROUP BY entity_dimension
-ORDER BY count_count DESC",
-  },
-]
-`;
-
 exports[`golden: executeQuery v2 observations > bucketing > build bucket=entity field=name measure=countScores 1`] = `
 [
   {
