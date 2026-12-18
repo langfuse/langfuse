@@ -1,7 +1,6 @@
 import type { InternalTraceEventInput } from "../llm/internalTraceEvents";
 import { type ResourceSpan } from "./OtelIngestionProcessor";
 import {
-  AI_FEATURE_OTEL_SCOPE,
   AI_FEATURE_OTEL_SDK_NAME,
   LangfuseOtelSpanAttributes,
 } from "./attributes";
@@ -10,6 +9,7 @@ import {
   publishOtelResourceSpans,
 } from "./internalTraceOtelWriter";
 
+const AI_FEATURE_OTEL_SCOPE = "langfuse-ai-features-writer";
 const AI_FEATURE_SERVICE_NAME = "langfuse-ai-features";
 
 export type AiFeatureTraceEventInput = InternalTraceEventInput & {
