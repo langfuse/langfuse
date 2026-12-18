@@ -1,4 +1,5 @@
 import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { AGENT_CALL_SAMPLE as limits } from "../lib/nativeAgentReads";
@@ -55,14 +56,10 @@ function Guidance({ sample }: { sample: Sample }) {
         To see a handoff, trace one agent calling another in the same trace.
         Nest the child run under the caller and give each agent a distinct name.
       </p>
-      <a
-        className="text-foreground underline underline-offset-2"
+      <InlineButton
+        text="How to nest observations"
         href="https://langfuse.com/docs/observability/sdk/instrumentation#nesting-observations"
-        target="_blank"
-        rel="noreferrer"
-      >
-        How to nest observations
-      </a>
+      />
     </div>
   );
 }

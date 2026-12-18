@@ -41,10 +41,15 @@ vi.mock("posthog-js/react", () => ({
 
 vi.mock("@/src/features/agents/hooks/useAgentRecentCalls", () => ({
   useAgentRecentCalls: () => ({
-    isPending: false,
-    isError: false,
+    loading: false,
+    failed: false,
     data: {
       inspectedTraceCount: 1,
+      observationCount: 2,
+      calls: [
+        { from: agentSentinel, to: "recorded-planner", count: 1, examples: [] },
+      ],
+      skipped: { large: 0, incomplete: 0, bytes: 0, timeout: 0, request: 0 },
       skippedTraceCount: 0,
       traces: [
         {
