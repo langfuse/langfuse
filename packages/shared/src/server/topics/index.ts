@@ -1,4 +1,5 @@
 export * from "./execution-store";
+export { STALE_OPEN_RUN_MS } from "./open-runs";
 export * from "./postgres";
 export * from "./clickhouse";
 export * from "./read-after-write";

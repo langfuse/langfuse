@@ -207,7 +207,7 @@ export function Banner({
         <button
           type="button"
           aria-label="Dismiss"
-          className="focus-visible:ring-ring hover:bg-foreground/10 text-icon-foreground inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-transparent transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+          className="focus-visible:ring-ring hover:bg-foreground/10 text-icon-foreground inline-flex size-5 shrink-0 items-center justify-center rounded-sm bg-transparent transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
           onClick={onDismiss}
         >
           <X size="base" aria-hidden="true" />

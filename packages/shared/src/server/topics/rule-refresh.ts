@@ -28,6 +28,14 @@ export type TopicRuleRefreshStatus = {
   running: boolean;
 };
 
+export class TopicRuleRefreshCooldownError extends TooManyRequestsError {
+  constructor(readonly availableAt: string) {
+    super(
+      `This map was refreshed less than ${TOPIC_RULE_REFRESH_COOLDOWN_MS / 60_000} minutes ago.`,
+    );
+  }
+}
+
 // Holds no data: it exists for the cooldown after a manual refresh started, then expires.
 const cooldownKey = (projectId: string, ruleId: string) =>
   `topics:rule-refresh:{${projectId}}:${ruleId}`;
@@ -92,7 +100,7 @@ export async function startTopicRuleRefresh({
   projectId: string;
   ruleId: string;
   now?: Date;
-}): Promise<TopicRuleRefreshStatus> {
+}) {
   if (!redis) throw new Error("Refreshing a map requires Redis.");
   const rule = await getTopicRule(projectId, ruleId);
   if (!rule) throw new LangfuseNotFoundError("Topic rule not found.");
@@ -148,6 +156,10 @@ export async function startTopicRuleRefresh({
   });
   if (facets.length === 0)
     throw new InvalidRequestError("This map has no questions to refresh.");
+  if (facets.length !== rule.facetIds.length)
+    throw new LangfuseConflictError(
+      "A question on this map has no saved version.",
+    );
   const runs = facets.map((facet) => ({
     ...facet,
     id: createHash("sha256")
@@ -165,10 +177,12 @@ export async function startTopicRuleRefresh({
     TOPIC_RULE_REFRESH_COOLDOWN_MS,
     "NX",
   );
-  if (claimed !== "OK")
-    throw new TooManyRequestsError(
-      `This map was refreshed less than ${TOPIC_RULE_REFRESH_COOLDOWN_MS / 60_000} minutes ago.`,
+  if (claimed !== "OK") {
+    const ttl = await redis.pttl(cooldownKey(projectId, ruleId));
+    throw new TopicRuleRefreshCooldownError(
+      new Date(Date.now() + Math.max(0, ttl)).toISOString(),
     );
+  }
   try {
     for (const run of runs) {
       const current = await getTopicRuleMapRow(projectId, ruleId, run.facetId);
@@ -217,5 +231,6 @@ export async function startTopicRuleRefresh({
       now.getTime() + TOPIC_RULE_REFRESH_COOLDOWN_MS,
     ).toISOString(),
     running: true,
+    runs: runs.map(({ id, facetId }) => ({ facetId, runId: id })),
   };
 }

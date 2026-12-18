@@ -240,7 +240,7 @@ function EventsSearchBarRowContent({
               <div
                 className={cn(
                   "flex shrink-0 items-center",
-                  size === "large" ? "h-9" : "h-8",
+                  size === "large" ? "h-9" : "h-7",
                 )}
               >
                 <HiddenFiltersHint filters={hiddenFilters} />

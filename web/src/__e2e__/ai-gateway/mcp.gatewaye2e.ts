@@ -1,5 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { createServer, type Server, type ServerResponse } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
 
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { createOrgMembership } from "@langfuse/shared/memberships";
@@ -39,16 +45,21 @@ const MCP_2026_META = {
   },
 };
 
-describe("AI gateway MCP 2026-07-28 end-to-end", () => {
+const STATEFUL_MCP_LOCAL_HOST = "127.0.0.1";
+
+describe("AI gateway MCP end-to-end", () => {
   const suite = setUpGatewayE2e(undefined, {
     gatewayEnv: {
       // Unset cloud region on the spawned gateway so the host whitelist applies to Langfuse's own /api/public/mcp.
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "",
       LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST: [
-        ...(process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST
-          ? [process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST]
-          : []),
-        LANGFUSE_MCP_HOST,
+        ...new Set([
+          ...(process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST
+            ? [process.env.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST]
+            : []),
+          LANGFUSE_MCP_HOST,
+          STATEFUL_MCP_LOCAL_HOST,
+        ]),
       ].join(","),
     },
   });
@@ -60,14 +71,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
 
   beforeAll(() => {
     sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
-    if (
-      !sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.includes(
-        LANGFUSE_MCP_HOST,
-      )
-    ) {
-      sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.push(
-        LANGFUSE_MCP_HOST,
-      );
+    for (const host of [LANGFUSE_MCP_HOST, STATEFUL_MCP_LOCAL_HOST]) {
+      if (!sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.includes(host)) {
+        sharedEnv.LANGFUSE_LLM_CONNECTION_WHITELISTED_HOST.push(host);
+      }
     }
   });
 
@@ -98,37 +105,37 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
             body: Record<string, unknown>,
             extraHeaders?: Record<string, string>,
           ) =>
-            fetch(endpoint, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${key.secretKey}`,
-                "Content-Type": "application/json",
-                Accept: "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2026-07-28",
-                ...extraHeaders,
-              },
-              body: JSON.stringify(body),
+            postMcpJson(endpoint, key.secretKey, body, {
+              "MCP-Protocol-Version": "2026-07-28",
+              ...extraHeaders,
             });
 
-          // 1. Non-POST methods are rejected per stateless 2026-07-28 transport.
+          // 1. Standalone GET SSE streams are rejected with 405 and Allow: POST, DELETE.
           const getResponse = await fetch(endpoint, {
             method: "GET",
             headers: { Authorization: `Bearer ${key.secretKey}` },
           });
           expect(getResponse.status).toBe(405);
-          expect(getResponse.headers.get("allow")).toBe("POST");
+          expect(getResponse.headers.get("allow")).toBe("POST, DELETE");
 
-          // 2. Non-2026-07-28 protocol versions are rejected with -32022.
-          const legacyResponse = await postMcp(
+          // 2. Unsupported protocol versions are rejected with -32022 listing supported versions.
+          const unsupportedResponse = await postMcp(
             { jsonrpc: "2.0", id: 1, method: "tools/list" },
-            { "MCP-Protocol-Version": "2025-11-25" },
+            { "MCP-Protocol-Version": "1900-01-01" },
           );
-          expect(legacyResponse.status).toBe(400);
-          const legacyBody = (await legacyResponse.json()) as {
-            error?: { code?: number; data?: { supported?: string[] } };
+          expect(unsupportedResponse.status).toBe(400);
+          const unsupportedBody = (await unsupportedResponse.json()) as {
+            error?: {
+              code?: number;
+              data?: { supported?: string[]; requested?: string };
+            };
           };
-          expect(legacyBody.error?.code).toBe(-32022);
-          expect(legacyBody.error?.data?.supported).toEqual(["2026-07-28"]);
+          expect(unsupportedBody.error?.code).toBe(-32022);
+          expect(unsupportedBody.error?.data?.supported).toEqual([
+            "2026-07-28",
+            "2025-11-25",
+          ]);
+          expect(unsupportedBody.error?.data?.requested).toBe("1900-01-01");
 
           // 3. server/discover forwards the live Langfuse Docs MCP response with tools enabled.
           const discoverResponse = await postMcp(
@@ -219,29 +226,13 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
           };
           expect(toolCallBody.result?.content?.[0]?.text).toContain("Langfuse");
 
-          await waitForExpect(
-            async () => {
-              const observation = await getObservationByIdFromEventsTable({
-                id: observationId!,
-                projectId: suite.projectId,
-                traceId,
-                fetchWithInputOutput: true,
-              });
-              expect(observation).toBeTruthy();
-              expect(observation?.traceId).toBe(traceId);
-              expect(observation?.type).toBe("TOOL");
-              expect(observation?.name).toBe("getLangfuseOverview");
-              expect(
-                observation?.metadata?.["langfuse.gateway.api_key.id"],
-              ).toBe(key.id);
-              expect(
-                observation?.metadata?.["langfuse.gateway.mcp.server.name"],
-              ).toBe(serverName);
-              expect(JSON.stringify(observation?.output)).toContain("Langfuse");
-            },
-            90_000,
-            POLL_INTERVAL_MS,
-          );
+          await expectIngestedToolObservation({
+            observationId: observationId!,
+            projectId: suite.projectId,
+            traceId,
+            apiKeyId: key.id,
+            serverName,
+          });
 
           // 7. Disabling TOOLS invalidates the resolve cache, strips tools from server/discover, and blocks tools/call.
           await suite.admin.caller.aiGateway.mcp.update({
@@ -284,6 +275,91 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
               error?: { code?: number };
             };
           expect(disabledToolCallBody.error?.code).toBe(-32601);
+        });
+      } finally {
+        await suite.admin.caller.aiGateway.mcp.delete({
+          orgId: ORGANIZATION_ID,
+          id: created.id,
+        });
+      }
+    },
+    COMPLETION_TIMEOUT_MS,
+  );
+
+  it(
+    "proxies a 2025-11-25 client handshake (initialize -> initialized -> tools/list -> tools/call), enforces disabled capabilities, and ingests a TOOL observation",
+    async () => {
+      const serverName = `e2e-lf-docs-2025-${randomBytes(3).toString("hex")}`;
+      const created = await suite.admin.caller.aiGateway.mcp.create({
+        orgId: ORGANIZATION_ID,
+        name: serverName,
+        url: LANGFUSE_DOCS_MCP_URL,
+        disabledCapabilities: ["PROMPTS"],
+      });
+
+      try {
+        await withGatewayApiKey("openai.responses", async (key) => {
+          const endpoint = `${suite.gatewayBaseUrl}/mcp/${serverName}`;
+          const post = (
+            body: Record<string, unknown>,
+            extraHeaders?: Record<string, string>,
+          ) => postMcpJson(endpoint, key.secretKey, body, extraHeaders);
+          const { headers: legacyHeaders } = await initializeLegacySession(
+            post,
+            "langfuse-gateway-e2e-2025",
+          );
+
+          const promptsBody = await parseMcpJsonRpcPayload(
+            await post(
+              { jsonrpc: "2.0", id: 2, method: "prompts/list", params: {} },
+              legacyHeaders,
+            ),
+          );
+          expect(promptsBody.result?.prompts).toEqual([]);
+
+          const toolsBody = await parseMcpJsonRpcPayload(
+            await post(
+              { jsonrpc: "2.0", id: 3, method: "tools/list", params: {} },
+              legacyHeaders,
+            ),
+          );
+          expect(
+            toolsBody.result?.tools?.some(
+              (tool) => tool.name === "getLangfuseOverview",
+            ),
+          ).toBe(true);
+
+          const traceId = randomBytes(16).toString("hex");
+          const toolCallRes = await post(
+            {
+              jsonrpc: "2.0",
+              id: 4,
+              method: "tools/call",
+              params: { name: "getLangfuseOverview", arguments: {} },
+            },
+            {
+              ...legacyHeaders,
+              traceparent: `00-${traceId}-${randomBytes(8).toString("hex")}-01`,
+            },
+          );
+          expect(toolCallRes.status).toBe(200);
+          expect(toolCallRes.headers.get("langfuse-trace-id")).toBe(traceId);
+          const observationId = toolCallRes.headers.get(
+            "langfuse-observation-id",
+          );
+          expect(observationId).toBeTruthy();
+          expect(
+            (await parseMcpJsonRpcPayload(toolCallRes)).result?.content?.[0]
+              ?.text,
+          ).toContain("Langfuse");
+
+          await expectIngestedToolObservation({
+            observationId: observationId!,
+            projectId: suite.projectId,
+            traceId,
+            apiKeyId: key.id,
+            serverName,
+          });
         });
       } finally {
         await suite.admin.caller.aiGateway.mcp.delete({
@@ -422,19 +498,10 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
               | "tools/list"
               | "tools/call" = "tools/call",
           ) =>
-            fetch(`${suite.gatewayBaseUrl}/mcp/${serverName}`, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${gatewaySecret}`,
-                "Content-Type": "application/json",
-                Accept: "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2026-07-28",
-                "Mcp-Method": method,
-                ...(method === "tools/call"
-                  ? { "Mcp-Name": "listPrompts" }
-                  : {}),
-              },
-              body: JSON.stringify({
+            postMcpJson(
+              `${suite.gatewayBaseUrl}/mcp/${serverName}`,
+              gatewaySecret,
+              {
                 jsonrpc: "2.0",
                 id,
                 method,
@@ -446,8 +513,15 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
                         _meta: MCP_2026_META,
                       }
                     : { _meta: MCP_2026_META },
-              }),
-            });
+              },
+              {
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": method,
+                ...(method === "tools/call"
+                  ? { "Mcp-Name": "listPrompts" }
+                  : {}),
+              },
+            );
 
           // 1. Admin/shared mode (Bearer) proxies real server/discover, tools/list, and tools/call for any org member.
           const discoverRes = await postMcp(
@@ -767,6 +841,151 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   );
 
   it(
+    "supports a stateful 2025-11-25 upstream across web credential verification, Tools tab fallback, and gateway Mcp-Session-Id/DELETE passthrough",
+    async () => {
+      const apiKey = `stateful-key-${randomBytes(6).toString("hex")}`;
+      const upstream = await startStateful2025McpServer(apiKey);
+      const serverName = `e2e-stateful-2025-${randomBytes(3).toString("hex")}`;
+      let createdServerId: string | null = null;
+
+      try {
+        // 1. Invalid API key fails on the initial 2026-07-28 probe without falling back or minting a session.
+        const badCreateErr = await suite.admin.caller.aiGateway.mcp
+          .create({
+            orgId: ORGANIZATION_ID,
+            name: serverName,
+            url: upstream.url,
+            auth: {
+              type: "API_KEY_SHARED",
+              headerName: "X-API-Key",
+              value: "wrong-key",
+            },
+          })
+          .catch((error: unknown) => error);
+        expect(badCreateErr).toBeInstanceOf(TRPCError);
+        expect(getHTTPStatusCodeFromError(badCreateErr as TRPCError)).toBe(400);
+        expect((badCreateErr as TRPCError).message).toMatch(
+          /rejected this API key \(HTTP 401\)/i,
+        );
+        expect(upstream.activeSessions.size).toBe(0);
+        expect(upstream.deletedSessionIds).toEqual([]);
+
+        // 2. Valid API key verifies via 400 -> initialize -> notifications/initialized -> tools/list -> DELETE.
+        const created = await suite.admin.caller.aiGateway.mcp.create({
+          orgId: ORGANIZATION_ID,
+          name: serverName,
+          url: upstream.url,
+          auth: {
+            type: "API_KEY_SHARED",
+            headerName: "X-API-Key",
+            value: apiKey,
+          },
+          disabledCapabilities: ["PROMPTS"],
+        });
+        createdServerId = created.id;
+        expect(upstream.activeSessions.size).toBe(0);
+        expect(upstream.deletedSessionIds).toHaveLength(1);
+
+        // 3. Tools tab lists tools from the stateful 2025-11-25 upstream and closes its temporary session.
+        const catalog = await suite.admin.caller.aiGateway.mcp.listTools({
+          orgId: ORGANIZATION_ID,
+          id: created.id,
+        });
+        expect(catalog.error).toBeNull();
+        expect(catalog.tools.map((tool) => tool.name)).toEqual([
+          "echo_stateful",
+        ]);
+        expect(upstream.activeSessions.size).toBe(0);
+        expect(upstream.deletedSessionIds).toHaveLength(2);
+
+        // 4. Live Rust gateway wraps/unwraps Mcp-Session-Id and forwards DELETE for 2025-11-25.
+        await withGatewayApiKey("openai.responses", async (key) => {
+          const endpoint = `${suite.gatewayBaseUrl}/mcp/${serverName}`;
+          const post = (
+            body: Record<string, unknown>,
+            extraHeaders?: Record<string, string>,
+          ) => postMcpJson(endpoint, key.secretKey, body, extraHeaders);
+
+          const { sessionId, headers: sessionHeaders } =
+            await initializeLegacySession(
+              post,
+              "langfuse-gateway-e2e-stateful-2025",
+            );
+          expect(sessionId).toMatch(/^lf1\.[0-9a-f]{32}\.sess-/);
+          const [upstreamSessionId] = [...upstream.activeSessions.keys()];
+          expect(upstreamSessionId).toBeTruthy();
+
+          const toolsRes = await post(
+            { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+            sessionHeaders,
+          );
+          expect(toolsRes.status).toBe(200);
+          expect(
+            (await parseMcpJsonRpcPayload(toolsRes)).result?.tools?.map(
+              (tool) => tool.name,
+            ),
+          ).toEqual(["echo_stateful"]);
+
+          const callRes = await post(
+            {
+              jsonrpc: "2.0",
+              id: 3,
+              method: "tools/call",
+              params: { name: "echo_stateful", arguments: { msg: "hello" } },
+            },
+            sessionHeaders,
+          );
+          expect(callRes.status).toBe(200);
+          expect(
+            (await parseMcpJsonRpcPayload(callRes)).result?.content?.[0]?.text,
+          ).toBe(`session=${upstreamSessionId} msg=hello`);
+
+          // Raw/unwrapped session ID is rejected with 404 before reaching upstream.
+          expect(
+            (
+              await post(
+                { jsonrpc: "2.0", id: 31, method: "tools/list", params: {} },
+                {
+                  "MCP-Protocol-Version": "2025-11-25",
+                  "Mcp-Session-Id": upstreamSessionId,
+                },
+              )
+            ).status,
+          ).toBe(404);
+
+          // DELETE terminates the upstream session; follow-up calls return 404.
+          const delRes = await fetch(endpoint, {
+            method: "DELETE",
+            headers: {
+              Authorization: `Bearer ${key.secretKey}`,
+              ...sessionHeaders,
+            },
+          });
+          expect(delRes.status).toBe(204);
+          expect(upstream.activeSessions.has(upstreamSessionId)).toBe(false);
+          expect(upstream.deletedSessionIds).toContain(upstreamSessionId);
+          expect(
+            (
+              await post(
+                { jsonrpc: "2.0", id: 4, method: "tools/list", params: {} },
+                sessionHeaders,
+              )
+            ).status,
+          ).toBe(404);
+        });
+      } finally {
+        if (createdServerId) {
+          await suite.admin.caller.aiGateway.mcp
+            .delete({ orgId: ORGANIZATION_ID, id: createdServerId })
+            .catch(() => {});
+        }
+        await upstream.close();
+      }
+    },
+    COMPLETION_TIMEOUT_MS,
+  );
+
+  it(
     "brokers upstream OAuth 2.1 (DCR + PKCE + RFC 8707 + RFC 9207) for per-user MCP servers, including refresh and revoke",
     async () => {
       const mockOAuth = await startMockOAuthMcpServer(LANGFUSE_MCP_HOST);
@@ -815,22 +1034,20 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
         orgGatewayKeyId = orgGatewayKey.id;
 
         const callGateway = (serverName: string, gatewaySecretKey: string) =>
-          fetch(`${suite.gatewayBaseUrl}/mcp/${serverName}`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${gatewaySecretKey}`,
-              "Content-Type": "application/json",
-              Accept: "application/json, text/event-stream",
-              "MCP-Protocol-Version": "2026-07-28",
-              "Mcp-Method": "tools/list",
-            },
-            body: JSON.stringify({
+          postMcpJson(
+            `${suite.gatewayBaseUrl}/mcp/${serverName}`,
+            gatewaySecretKey,
+            {
               jsonrpc: "2.0",
               id: 1,
               method: "tools/list",
               params: { _meta: MCP_2026_META },
-            }),
-          });
+            },
+            {
+              "MCP-Protocol-Version": "2026-07-28",
+              "Mcp-Method": "tools/list",
+            },
+          );
 
         // 1) Per-user OAuth: org key -> HTTP 200 -32603 mcp_user_gateway_key_required; unconnected member -> HTTP 200 -32603 + tab=connect.
         const orgKeyRes = await callGateway(userName, orgGatewayKey.secretKey);
@@ -1024,6 +1241,324 @@ describe("AI gateway MCP 2026-07-28 end-to-end", () => {
   );
 });
 
+function sendJsonResponse(
+  res: ServerResponse,
+  status: number,
+  payload: unknown,
+  extraHeaders?: Record<string, string>,
+) {
+  res.writeHead(status, {
+    "content-type": "application/json",
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify(payload));
+}
+
+async function readIncomingBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function initializeLegacySession(
+  post: (
+    body: Record<string, unknown>,
+    extraHeaders?: Record<string, string>,
+  ) => Promise<Response>,
+  clientName: string,
+): Promise<{
+  sessionId: string | null;
+  headers: Record<string, string>;
+}> {
+  const initRes = await post({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: clientName, version: "1.0.0" },
+    },
+  });
+  expect(initRes.status).toBe(200);
+  const sessionId = initRes.headers.get("mcp-session-id");
+  const initBody = await parseMcpJsonRpcPayload(initRes);
+  expect(initBody.result?.protocolVersion).toBe("2025-11-25");
+  expect(initBody.result?.capabilities?.tools).toBeDefined();
+  expect(initBody.result?.capabilities?.prompts).toBeUndefined();
+
+  const headers: Record<string, string> = {
+    "MCP-Protocol-Version": "2025-11-25",
+    ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
+  };
+  const initNotif = await post(
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    headers,
+  );
+  expect(initNotif.status).toBe(202);
+  if (sessionId) {
+    expect(initNotif.headers.get("mcp-session-id")).toBe(sessionId);
+  }
+  return { sessionId, headers };
+}
+
+async function startStateful2025McpServer(expectedApiKey: string) {
+  const activeSessions = new Map<string, { initialized: boolean }>();
+  const deletedSessionIds: string[] = [];
+
+  const sendJson = (
+    res: ServerResponse,
+    status: number,
+    payload: Record<string, unknown>,
+    sid?: string,
+  ) =>
+    sendJsonResponse(
+      res,
+      status,
+      payload,
+      sid ? { "Mcp-Session-Id": sid } : undefined,
+    );
+  const rpcError = (
+    res: ServerResponse,
+    status: number,
+    id: unknown,
+    code: number,
+    message: string,
+  ) => sendJson(res, status, { jsonrpc: "2.0", id, error: { code, message } });
+  const rpcOk = (
+    res: ServerResponse,
+    id: unknown,
+    result: Record<string, unknown>,
+    sid: string,
+  ) => sendJson(res, 200, { jsonrpc: "2.0", id, result }, sid);
+
+  const readJsonBody = async (
+    req: IncomingMessage,
+  ): Promise<Record<string, unknown>> => {
+    const raw = await readIncomingBody(req);
+    return raw.length > 0 ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  };
+
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.headers["x-api-key"] !== expectedApiKey) {
+      return sendJson(res, 401, { error: "unauthorized" });
+    }
+    const protocolVersion = req.headers["mcp-protocol-version"];
+    const sessionId =
+      typeof req.headers["mcp-session-id"] === "string"
+        ? req.headers["mcp-session-id"]
+        : undefined;
+
+    if (req.method === "DELETE") {
+      if (protocolVersion && protocolVersion !== "2025-11-25") {
+        return sendJson(res, 400, { error: "unsupported protocol version" });
+      }
+      if (!sessionId)
+        return sendJson(res, 400, { error: "missing Mcp-Session-Id" });
+      if (!activeSessions.delete(sessionId)) {
+        return sendJson(res, 404, { error: "session not found" });
+      }
+      deletedSessionIds.push(sessionId);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (req.method !== "POST") {
+      res.writeHead(405, { Allow: "POST, DELETE" });
+      res.end();
+      return;
+    }
+
+    const body = await readJsonBody(req);
+    const id = body.id ?? null;
+
+    if (protocolVersion === "2026-07-28") {
+      return rpcError(
+        res,
+        400,
+        id,
+        -32600,
+        "Bad Request: Server not initialized",
+      );
+    }
+    if (body.method === "initialize") {
+      const newSid = `sess-${randomBytes(4).toString("hex")}`;
+      activeSessions.set(newSid, { initialized: false });
+      return rpcOk(
+        res,
+        id,
+        {
+          protocolVersion: "2025-11-25",
+          capabilities: { tools: {}, prompts: {} },
+          serverInfo: { name: "stateful-2025-e2e", version: "1.0.0" },
+        },
+        newSid,
+      );
+    }
+    if (protocolVersion !== "2025-11-25") {
+      return rpcError(res, 400, id, -32600, "Unsupported MCP-Protocol-Version");
+    }
+    if (!sessionId)
+      return rpcError(res, 400, id, -32600, "Missing Mcp-Session-Id");
+
+    const session = activeSessions.get(sessionId);
+    if (!session) return rpcError(res, 404, id, -32000, "Session not found");
+
+    if (body.method === "notifications/initialized") {
+      session.initialized = true;
+      res.writeHead(202, { "Mcp-Session-Id": sessionId });
+      res.end();
+      return;
+    }
+    if (!session.initialized) {
+      return rpcError(res, 400, id, -32600, "Session not initialized");
+    }
+    if (body.method === "tools/list") {
+      return rpcOk(
+        res,
+        id,
+        {
+          tools: [
+            {
+              name: "echo_stateful",
+              description: "Echo over a stateful 2025-11-25 MCP session",
+              inputSchema: { type: "object" },
+            },
+          ],
+        },
+        sessionId,
+      );
+    }
+    if (body.method === "tools/call") {
+      const params =
+        typeof body.params === "object" && body.params !== null
+          ? (body.params as { arguments?: { msg?: unknown } })
+          : {};
+      const msg =
+        typeof params.arguments?.msg === "string" ? params.arguments.msg : "";
+      return rpcOk(
+        res,
+        id,
+        {
+          content: [{ type: "text", text: `session=${sessionId} msg=${msg}` }],
+        },
+        sessionId,
+      );
+    }
+    return rpcError(res, 200, id, -32601, "Method not found");
+  };
+
+  const server = createServer((req, res) => {
+    handleRequest(req, res).catch(() => {
+      if (!res.headersSent) {
+        sendJson(res, 500, { error: "internal test server error" });
+      }
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, STATEFUL_MCP_LOCAL_HOST, () => resolve());
+  });
+  const address = server.address() as AddressInfo;
+
+  return {
+    url: `http://${STATEFUL_MCP_LOCAL_HOST}:${address.port}/mcp`,
+    activeSessions,
+    deletedSessionIds,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
+}
+
+type McpRpcBody = {
+  result?: {
+    protocolVersion?: string;
+    capabilities?: Record<string, unknown>;
+    prompts?: unknown[];
+    tools?: Array<{ name?: string }>;
+    content?: Array<{ type?: string; text?: string }>;
+  };
+  error?: { code?: number; message?: string };
+};
+
+function postMcpJson(
+  endpoint: string,
+  secretKey: string,
+  body: Record<string, unknown>,
+  extraHeaders?: Record<string, string>,
+) {
+  return fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...extraHeaders,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+async function expectIngestedToolObservation(params: {
+  observationId: string;
+  projectId: string;
+  traceId: string;
+  apiKeyId: string;
+  serverName: string;
+}) {
+  await waitForExpect(
+    async () => {
+      const observation = await getObservationByIdFromEventsTable({
+        id: params.observationId,
+        projectId: params.projectId,
+        traceId: params.traceId,
+        fetchWithInputOutput: true,
+      });
+      expect(observation).toBeTruthy();
+      expect(observation?.traceId).toBe(params.traceId);
+      expect(observation?.type).toBe("TOOL");
+      expect(observation?.name).toBe("getLangfuseOverview");
+      expect(observation?.metadata?.["langfuse.gateway.api_key.id"]).toBe(
+        params.apiKeyId,
+      );
+      expect(observation?.metadata?.["langfuse.gateway.mcp.server.name"]).toBe(
+        params.serverName,
+      );
+      expect(JSON.stringify(observation?.output)).toContain("Langfuse");
+    },
+    90_000,
+    POLL_INTERVAL_MS,
+  );
+}
+
+async function parseMcpJsonRpcPayload(response: Response): Promise<McpRpcBody> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("text/event-stream")) {
+    return (await response.json()) as McpRpcBody;
+  }
+  const raw = await response.text();
+  for (const event of raw.replace(/\r\n/g, "\n").split("\n\n")) {
+    const dataLines = event
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => {
+        const value = line.slice(5);
+        return value.startsWith(" ") ? value.slice(1) : value;
+      });
+    if (dataLines.length === 0) continue;
+    const parsed = JSON.parse(dataLines.join("\n")) as McpRpcBody;
+    if (parsed.result !== undefined || parsed.error !== undefined) {
+      return parsed;
+    }
+  }
+  throw new Error(`No JSON-RPC payload found in SSE response: ${raw}`);
+}
+
 async function startMockOAuthMcpServer(hostname: string) {
   const registeredClients = new Set<string>();
   const authCodes = new Map<
@@ -1045,142 +1580,143 @@ async function startMockOAuthMcpServer(hostname: string) {
   let refreshCount = 0;
   let origin = "";
 
-  const sendJson = (res: ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { "content-type": "application/json" });
-    res.end(JSON.stringify(body));
-  };
+  const sendJson = (res: ServerResponse, status: number, body: unknown) =>
+    sendJsonResponse(res, status, body);
 
   const server: Server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => {
-      const rawBody = Buffer.concat(chunks).toString("utf8");
-      const url = new URL(req.url ?? "/", origin);
+    readIncomingBody(req)
+      .then((rawBody) => {
+        const url = new URL(req.url ?? "/", origin);
 
-      if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
-        return sendJson(res, 200, {
-          resource: `${origin}/mcp`,
-          authorization_servers: [origin],
-          scopes_supported: ["mcp:read"],
-        });
-      }
-      if (url.pathname === "/.well-known/oauth-authorization-server") {
-        return sendJson(res, 200, {
-          issuer: origin,
-          authorization_endpoint: `${origin}/authorize`,
-          token_endpoint: `${origin}/token`,
-          registration_endpoint: `${origin}/register`,
-          revocation_endpoint: `${origin}/revoke`,
-          response_types_supported: ["code"],
-          code_challenge_methods_supported: ["S256"],
-          authorization_response_iss_parameter_supported: true,
-          scopes_supported: ["mcp:read", "offline_access"],
-          token_endpoint_auth_methods_supported: ["none"],
-        });
-      }
-      if (url.pathname === "/register" && req.method === "POST") {
-        const clientId = `dcr-${randomBytes(6).toString("hex")}`;
-        const submitted = JSON.parse(rawBody || "{}") as {
-          redirect_uris?: string[];
-        };
-        registeredClients.add(clientId);
-        return sendJson(res, 201, {
-          client_id: clientId,
-          redirect_uris: submitted.redirect_uris ?? [],
-          token_endpoint_auth_method: "none",
-        });
-      }
-      if (url.pathname === "/token" && req.method === "POST") {
-        const form = new URLSearchParams(rawBody);
-        const grantType = form.get("grant_type");
-        if (grantType === "authorization_code") {
-          const entry = authCodes.get(form.get("code") ?? "");
-          authCodes.delete(form.get("code") ?? "");
-          const challenge = createHash("sha256")
-            .update(form.get("code_verifier") ?? "", "utf8")
-            .digest("base64url");
-          if (
-            !entry ||
-            challenge !== entry.codeChallenge ||
-            form.get("resource") !== entry.resource ||
-            form.get("client_id") !== entry.clientId
-          ) {
-            return sendJson(res, 400, { error: "invalid_grant" });
+        if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
+          return sendJson(res, 200, {
+            resource: `${origin}/mcp`,
+            authorization_servers: [origin],
+            scopes_supported: ["mcp:read"],
+          });
+        }
+        if (url.pathname === "/.well-known/oauth-authorization-server") {
+          return sendJson(res, 200, {
+            issuer: origin,
+            authorization_endpoint: `${origin}/authorize`,
+            token_endpoint: `${origin}/token`,
+            registration_endpoint: `${origin}/register`,
+            revocation_endpoint: `${origin}/revoke`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            authorization_response_iss_parameter_supported: true,
+            scopes_supported: ["mcp:read", "offline_access"],
+            token_endpoint_auth_methods_supported: ["none"],
+          });
+        }
+        if (url.pathname === "/register" && req.method === "POST") {
+          const clientId = `dcr-${randomBytes(6).toString("hex")}`;
+          const submitted = JSON.parse(rawBody || "{}") as {
+            redirect_uris?: string[];
+          };
+          registeredClients.add(clientId);
+          return sendJson(res, 201, {
+            client_id: clientId,
+            redirect_uris: submitted.redirect_uris ?? [],
+            token_endpoint_auth_method: "none",
+          });
+        }
+        if (url.pathname === "/token" && req.method === "POST") {
+          const form = new URLSearchParams(rawBody);
+          const grantType = form.get("grant_type");
+          if (grantType === "authorization_code") {
+            const entry = authCodes.get(form.get("code") ?? "");
+            authCodes.delete(form.get("code") ?? "");
+            const challenge = createHash("sha256")
+              .update(form.get("code_verifier") ?? "", "utf8")
+              .digest("base64url");
+            if (
+              !entry ||
+              challenge !== entry.codeChallenge ||
+              form.get("resource") !== entry.resource ||
+              form.get("client_id") !== entry.clientId
+            ) {
+              return sendJson(res, 400, { error: "invalid_grant" });
+            }
+            const accessToken = `at_${entry.subject}_${randomBytes(6).toString("hex")}`;
+            const refreshToken = `rt_${entry.subject}_${randomBytes(6).toString("hex")}`;
+            accessTokens.set(accessToken, entry.subject);
+            refreshTokens.set(refreshToken, {
+              subject: entry.subject,
+              resource: entry.resource,
+            });
+            return sendJson(res, 200, {
+              access_token: accessToken,
+              refresh_token: refreshToken,
+              token_type: "Bearer",
+              expires_in: 3600,
+              scope: "mcp:read offline_access",
+            });
           }
-          const accessToken = `at_${entry.subject}_${randomBytes(6).toString("hex")}`;
-          const refreshToken = `rt_${entry.subject}_${randomBytes(6).toString("hex")}`;
-          accessTokens.set(accessToken, entry.subject);
-          refreshTokens.set(refreshToken, {
-            subject: entry.subject,
-            resource: entry.resource,
-          });
-          return sendJson(res, 200, {
-            access_token: accessToken,
-            refresh_token: refreshToken,
-            token_type: "Bearer",
-            expires_in: 3600,
-            scope: "mcp:read offline_access",
-          });
+          if (grantType === "refresh_token") {
+            const rt = form.get("refresh_token") ?? "";
+            const entry = refreshTokens.get(rt);
+            if (!entry) return sendJson(res, 400, { error: "invalid_grant" });
+            refreshTokens.delete(rt);
+            refreshCount += 1;
+            const nextAccess = `at_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
+            const nextRefresh = `rt_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
+            accessTokens.set(nextAccess, entry.subject);
+            refreshTokens.set(nextRefresh, entry);
+            return sendJson(res, 200, {
+              access_token: nextAccess,
+              refresh_token: nextRefresh,
+              token_type: "Bearer",
+              expires_in: 3600,
+              scope: "mcp:read offline_access",
+            });
+          }
+          return sendJson(res, 400, { error: "unsupported_grant_type" });
         }
-        if (grantType === "refresh_token") {
-          const rt = form.get("refresh_token") ?? "";
-          const entry = refreshTokens.get(rt);
-          if (!entry) return sendJson(res, 400, { error: "invalid_grant" });
-          refreshTokens.delete(rt);
-          refreshCount += 1;
-          const nextAccess = `at_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
-          const nextRefresh = `rt_${entry.subject}_refreshed_${randomBytes(4).toString("hex")}`;
-          accessTokens.set(nextAccess, entry.subject);
-          refreshTokens.set(nextRefresh, entry);
-          return sendJson(res, 200, {
-            access_token: nextAccess,
-            refresh_token: nextRefresh,
-            token_type: "Bearer",
-            expires_in: 3600,
-            scope: "mcp:read offline_access",
-          });
-        }
-        return sendJson(res, 400, { error: "unsupported_grant_type" });
-      }
-      if (url.pathname === "/revoke" && req.method === "POST") {
-        const token = new URLSearchParams(rawBody).get("token");
-        if (token) {
-          revokedTokens.push(token);
-          accessTokens.delete(token);
-          refreshTokens.delete(token);
-        }
-        res.writeHead(200).end();
-        return;
-      }
-      if (url.pathname === "/mcp" && req.method === "POST") {
-        const auth = req.headers.authorization ?? "";
-        const subject = accessTokens.get(
-          auth.startsWith("Bearer ") ? auth.slice(7) : "",
-        );
-        if (!subject) {
-          res
-            .writeHead(401, {
-              "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read"`,
-            })
-            .end();
+        if (url.pathname === "/revoke" && req.method === "POST") {
+          const token = new URLSearchParams(rawBody).get("token");
+          if (token) {
+            revokedTokens.push(token);
+            accessTokens.delete(token);
+            refreshTokens.delete(token);
+          }
+          res.writeHead(200).end();
           return;
         }
-        return sendJson(res, 200, {
-          jsonrpc: "2.0",
-          id: 1,
-          result: {
-            tools: [
-              {
-                name: `tool-for-${subject}`,
-                description: `Tool scoped to ${subject}`,
-                inputSchema: { type: "object", properties: {} },
-              },
-            ],
-          },
-        });
-      }
-      res.writeHead(404).end();
-    });
+        if (url.pathname === "/mcp" && req.method === "POST") {
+          const auth = req.headers.authorization ?? "";
+          const subject = accessTokens.get(
+            auth.startsWith("Bearer ") ? auth.slice(7) : "",
+          );
+          if (!subject) {
+            res
+              .writeHead(401, {
+                "www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read"`,
+              })
+              .end();
+            return;
+          }
+          return sendJson(res, 200, {
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              tools: [
+                {
+                  name: `tool-for-${subject}`,
+                  description: `Tool scoped to ${subject}`,
+                  inputSchema: { type: "object", properties: {} },
+                },
+              ],
+            },
+          });
+        }
+        res.writeHead(404).end();
+      })
+      .catch(() => {
+        if (!res.headersSent) {
+          sendJson(res, 500, { error: "internal test server error" });
+        }
+      });
   });
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

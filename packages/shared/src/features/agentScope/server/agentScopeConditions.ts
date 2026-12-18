@@ -55,20 +55,6 @@ const AGENT_RUN_MARKERS = {
 } as const;
 
 /**
- * The `scope_name` of the gen_ai producers whose `invoke_agent` span is a run
- * boundary. A producer missing here loses its runs silently; whoever ships
- * agent support for a framework adds it. A producer version that names its
- * run span without `invoke_agent` (pydantic-ai 1.26) has no verified runs.
- */
-const GEN_AI_RUN_PRODUCERS = [
-  "pydantic-ai",
-  "gcp.vertex.agent",
-  "strands.telemetry.tracer",
-  "eve.agent",
-  "agent_framework",
-] as const;
-
-/**
  * Either run marker, as a predicate: the generic metadata lowering keeps
  * its metadata skip-index prefilter, which the run condition lacks.
  */
@@ -86,13 +72,13 @@ const agentRunMarkerPredicate: PredicateOr = {
 /**
  * A verified agent run: exactly one distinct non-empty name across
  * {@link AGENT_SCOPE_METADATA_KEYS}, and either a gen_ai `invoke_agent`
- * span from a known producer or an openinference `AGENT` span named under
+ * span from any producer or an openinference `AGENT` span named under
  * `attributes.agent.name`. Every key is a code constant, so it renders
  * inline:
  *
  *   length(arrayDistinct(arrayFilter(x -> x != '',
  *     arrayMap(v -> <first value of v>, array('attributes.agent.name', …))))) = 1
- *   and ((<gen_ai marker> and e.scope_name in ('pydantic-ai', …))
+ *   and (<gen_ai marker>
  *     or (<openinference marker> and <first value of 'attributes.agent.name'> != ''))
  */
 const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
@@ -117,14 +103,7 @@ const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
   return eb.and([
     eb(arrayLength(arrayDistinct(names)), "=", literal(1)),
     eb.or([
-      eb.and([
-        marked(AGENT_RUN_MARKERS.genAi),
-        eb(
-          eb.ref("e.scope_name"),
-          "in",
-          GEN_AI_RUN_PRODUCERS.map((scope) => literal(scope)),
-        ),
-      ]),
+      marked(AGENT_RUN_MARKERS.genAi),
       eb.and([
         marked(AGENT_RUN_MARKERS.openInference),
         eb(valueOf(literal("attributes.agent.name")), "!=", empty),

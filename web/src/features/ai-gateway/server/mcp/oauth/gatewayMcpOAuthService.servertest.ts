@@ -45,7 +45,7 @@ vi.mock("@/src/features/ai-gateway/server/resolve/gatewayResolveCache", () => ({
   invalidateGatewayMcpUserCredentialCache: vi.fn(async () => {}),
 }));
 vi.mock(
-  "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService",
+  "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolsCache",
   () => ({ invalidateGatewayMcpToolsCache: vi.fn(async () => {}) }),
 );
 vi.mock("@/src/utils/base-url", () => ({

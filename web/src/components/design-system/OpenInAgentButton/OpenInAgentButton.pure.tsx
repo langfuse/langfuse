@@ -42,7 +42,7 @@ const NOTES: Partial<Record<AgentTool, string>> = {
 };
 
 const containerVariants = cva(
-  "inline-flex items-stretch overflow-hidden rounded-md",
+  "inline-flex items-stretch overflow-hidden rounded-sm",
   {
     variants: {
       variant: {
@@ -138,7 +138,7 @@ export function OpenInAgentButton({
       {main && MainMark ? (
         <button
           type="button"
-          className={`${halfVariants({ variant })} rounded-l-md pr-2 pl-2`}
+          className={`${halfVariants({ variant })} rounded-l-sm pr-2 pl-2`}
           onClick={() => onOpenIn(main.tool, main.href)}
         >
           <MainMark size="base" color={iconColor} aria-hidden="true" />
@@ -155,7 +155,7 @@ export function OpenInAgentButton({
           <button
             type="button"
             aria-label="Choose where to open the prompt"
-            className={`${halfVariants({ variant })} rounded-r-md px-1.5`}
+            className={`${halfVariants({ variant })} rounded-r-sm px-1.5`}
             {...getTriggerProps()}
           >
             <ChevronDown size="base" color={iconColor} aria-hidden="true" />

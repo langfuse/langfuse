@@ -11,7 +11,7 @@ const EMOJI_SIZE = 32;
 const LIST_HEIGHT = 256;
 
 const INPUT_CLASS_NAME =
-  "border-input bg-background text-foreground placeholder:text-muted-foreground h-8 rounded-md border text-sm shadow-none focus:border-transparent focus:ring-2 focus:ring-ring";
+  "border-input bg-background text-foreground placeholder:text-muted-foreground h-7 rounded-sm border text-sm shadow-none focus:border-transparent focus:ring-2 focus:ring-ring";
 
 type EmojiPickerProps = {
   onSelect: (emoji: string) => void;

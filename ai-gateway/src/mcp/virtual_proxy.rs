@@ -5,7 +5,7 @@ use std::{
 
 use axum::{
     body::Bytes,
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     response::Response,
 };
 use futures_util::future::join_all;
@@ -30,12 +30,13 @@ use super::{
     },
     policy::McpToolPolicySet,
     protocol::{
-        JSONRPC_METHOD_NOT_FOUND, MCP_PROTOCOL_VERSION, ParsedMcpRequest, jsonrpc_error,
-        jsonrpc_result, rewrite_tools_call_name,
+        JSONRPC_METHOD_NOT_FOUND, MCP_LEGACY_PROTOCOL_VERSION, MCP_METHOD_HEADER,
+        MCP_PROTOCOL_VERSION, McpProtocolEra, ParsedMcpRequest, SUPPORTED_MCP_PROTOCOL_VERSIONS,
+        jsonrpc_error, jsonrpc_result, rewrite_tools_call_name,
     },
     proxy::{
-        build_upstream_headers, forward_mcp_request, is_sse_content_type,
-        missing_credential_response, read_buffered_payload, send_upstream_request,
+        apply_common_upstream_headers, forward_mcp_request, is_sse_content_type,
+        missing_credential_response, read_buffered_payload, send_upstream,
         tool_not_allowed_response, validate_upstream_url,
     },
     telemetry::McpTelemetrySession,
@@ -72,32 +73,37 @@ pub(super) async fn handle_virtual_mcp_post(
     };
 
     if parsed.is_notification() {
-        return accepted_response();
+        return accepted_response(parsed.protocol_version, None);
     }
 
     let request_id = parsed.id.clone().unwrap_or(Value::Null);
+    let era = parsed.era;
+    let protocol_version = parsed.protocol_version;
 
     match parsed.method.as_str() {
         "server/discover" => json_mcp_response(
             StatusCode::OK,
             build_virtual_discover_response(&virtual_server, &request_id),
+            protocol_version,
         ),
-        "ping" => json_mcp_response(StatusCode::OK, jsonrpc_result(&request_id, &json!({}))),
-        "prompts/list" => json_mcp_response(
+        "initialize" => json_mcp_response(
             StatusCode::OK,
-            jsonrpc_result(&request_id, &json!({ "prompts": [] })),
+            build_virtual_initialize_response(&virtual_server, &request_id),
+            protocol_version,
         ),
-        "resources/list" => json_mcp_response(
+        "ping" => json_mcp_response(
             StatusCode::OK,
-            jsonrpc_result(&request_id, &json!({ "resources": [] })),
+            jsonrpc_result(&request_id, &json!({})),
+            protocol_version,
         ),
-        "resources/templates/list" => json_mcp_response(
-            StatusCode::OK,
-            jsonrpc_result(&request_id, &json!({ "resourceTemplates": [] })),
-        ),
-        "prompts/get" => unsupported_capability_response(&request_id, "prompts"),
+        "prompts/list" => empty_list_response(&request_id, "prompts", era, protocol_version),
+        "resources/list" => empty_list_response(&request_id, "resources", era, protocol_version),
+        "resources/templates/list" => {
+            empty_list_response(&request_id, "resourceTemplates", era, protocol_version)
+        }
+        "prompts/get" => unsupported_capability_response(&request_id, "prompts", protocol_version),
         "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
-            unsupported_capability_response(&request_id, "resources")
+            unsupported_capability_response(&request_id, "resources", protocol_version)
         }
         "tools/list" => {
             handle_virtual_tools_list(
@@ -106,6 +112,8 @@ pub(super) async fn handle_virtual_mcp_post(
                 &resolved,
                 &virtual_server,
                 &request_id,
+                era,
+                protocol_version,
                 correlation,
             )
             .await
@@ -131,11 +139,38 @@ pub(super) async fn handle_virtual_mcp_post(
                 &format!("Method not found: '{method}' is not supported on virtual MCP servers"),
                 None,
             ),
+            protocol_version,
         ),
     }
 }
 
-fn unsupported_capability_response(request_id: &Value, capability: &str) -> Response {
+fn empty_list_response(
+    request_id: &Value,
+    field: &'static str,
+    era: McpProtocolEra,
+    protocol_version: Option<&'static str>,
+) -> Response {
+    let result = match era {
+        McpProtocolEra::Modern => json!({
+            "resultType": "complete",
+            "ttlMs": 0,
+            "cacheScope": "private",
+            field: [],
+        }),
+        McpProtocolEra::Legacy => json!({ field: [] }),
+    };
+    json_mcp_response(
+        StatusCode::OK,
+        jsonrpc_result(request_id, &result),
+        protocol_version,
+    )
+}
+
+fn unsupported_capability_response(
+    request_id: &Value,
+    capability: &str,
+    protocol_version: Option<&'static str>,
+) -> Response {
     json_mcp_response(
         StatusCode::OK,
         jsonrpc_error(
@@ -146,10 +181,11 @@ fn unsupported_capability_response(request_id: &Value, capability: &str) -> Resp
             ),
             None,
         ),
+        protocol_version,
     )
 }
 
-fn build_virtual_discover_response(server: &McpVirtualServerTarget, request_id: &Value) -> Value {
+fn build_combined_virtual_instructions(server: &McpVirtualServerTarget) -> (Option<String>, bool) {
     let missing_auth_hints: Vec<String> = server
         .sources()
         .iter()
@@ -161,19 +197,28 @@ fn build_virtual_discover_response(server: &McpVirtualServerTarget, request_id: 
         .map(|source| missing_credential_instruction_hint(source.server()))
         .collect();
 
-    let combined_instructions = match (server.instructions(), missing_auth_hints.is_empty()) {
-        (Some(instructions), true) => Some(instructions.to_owned()),
-        (None, true) => None,
-        (Some(instructions), false) => Some(format!(
+    let has_missing_auth = !missing_auth_hints.is_empty();
+    let instructions = match (server.instructions(), has_missing_auth) {
+        (Some(instructions), false) => Some(instructions.to_owned()),
+        (None, false) => None,
+        (Some(instructions), true) => Some(format!(
             "{instructions}\n\n{}",
             missing_auth_hints.join("\n")
         )),
-        (None, false) => Some(missing_auth_hints.join("\n")),
+        (None, true) => Some(missing_auth_hints.join("\n")),
     };
+    (instructions, has_missing_auth)
+}
+
+fn build_virtual_discover_response(server: &McpVirtualServerTarget, request_id: &Value) -> Value {
+    let (combined_instructions, has_missing_auth) = build_combined_virtual_instructions(server);
 
     let mut result = Map::new();
     result.insert("resultType".into(), json!("complete"));
-    result.insert("supportedVersions".into(), json!([MCP_PROTOCOL_VERSION]));
+    result.insert(
+        "supportedVersions".into(),
+        json!(SUPPORTED_MCP_PROTOCOL_VERSIONS),
+    );
     result.insert("capabilities".into(), json!({ "tools": {} }));
     result.insert(
         "_meta".into(),
@@ -187,7 +232,7 @@ fn build_virtual_discover_response(server: &McpVirtualServerTarget, request_id: 
     if let Some(instructions) = combined_instructions {
         result.insert("instructions".into(), Value::String(instructions));
     }
-    if !missing_auth_hints.is_empty() {
+    if has_missing_auth {
         result.insert("ttlMs".into(), json!(0));
         result.insert("cacheScope".into(), json!("private"));
     }
@@ -195,12 +240,38 @@ fn build_virtual_discover_response(server: &McpVirtualServerTarget, request_id: 
     jsonrpc_result(request_id, &Value::Object(result))
 }
 
+fn build_virtual_initialize_response(server: &McpVirtualServerTarget, request_id: &Value) -> Value {
+    let (combined_instructions, _) = build_combined_virtual_instructions(server);
+
+    let mut result = Map::new();
+    result.insert("protocolVersion".into(), json!(MCP_LEGACY_PROTOCOL_VERSION));
+    result.insert("capabilities".into(), json!({ "tools": {} }));
+    result.insert(
+        "serverInfo".into(),
+        json!({
+            "name": server.name(),
+            "version": "1.0.0",
+        }),
+    );
+    if let Some(instructions) = combined_instructions {
+        result.insert("instructions".into(), Value::String(instructions));
+    }
+
+    jsonrpc_result(request_id, &Value::Object(result))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "fans out virtual tools/list across eligible upstreams preserving protocol era and headers"
+)]
 async fn handle_virtual_tools_list(
     inference: &InferenceService,
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     virtual_server: &McpVirtualServerTarget,
     request_id: &Value,
+    era: McpProtocolEra,
+    protocol_version: Option<&'static str>,
     correlation: &mut RequestCorrelation,
 ) -> Response {
     let lower_virtual_name = virtual_server.name().to_lowercase();
@@ -223,6 +294,7 @@ async fn handle_virtual_tools_list(
         return json_mcp_response(
             StatusCode::OK,
             jsonrpc_result(request_id, &json!({ "tools": [] })),
+            protocol_version,
         );
     }
 
@@ -238,6 +310,8 @@ async fn handle_virtual_tools_list(
                 server: first_unauthenticated.server(),
                 request_id,
                 method: "tools/list",
+                era,
+                protocol_version,
                 reason: CredentialErrorReason::Missing,
             },
             correlation,
@@ -259,7 +333,24 @@ async fn handle_virtual_tools_list(
         )
     });
     let outcomes = join_all(fetches).await;
+    finalize_virtual_tools_list(
+        &ready_sources,
+        outcomes,
+        request_id,
+        era,
+        protocol_version,
+        correlation,
+    )
+}
 
+fn finalize_virtual_tools_list(
+    ready_sources: &[&McpVirtualSourceTarget],
+    outcomes: Vec<Result<Vec<Value>, SourceToolsError>>,
+    request_id: &Value,
+    era: McpProtocolEra,
+    protocol_version: Option<&'static str>,
+    correlation: &mut RequestCorrelation,
+) -> Response {
     let mut merged_tools = Vec::new();
     let mut succeeded = 0usize;
     let mut first_auth_failure: Option<(&McpRemoteServerTarget, StatusCode)> = None;
@@ -291,6 +382,8 @@ async fn handle_virtual_tools_list(
                     server: failed_server,
                     request_id,
                     method: "tools/list",
+                    era,
+                    protocol_version,
                     reason: CredentialErrorReason::UpstreamRejected(status),
                 },
                 correlation,
@@ -305,6 +398,7 @@ async fn handle_virtual_tools_list(
     json_mcp_response(
         StatusCode::OK,
         jsonrpc_result(request_id, &json!({ "tools": merged_tools })),
+        protocol_version,
     )
 }
 
@@ -410,16 +504,18 @@ async fn fetch_source_tools_page(
     }
 
     let body = build_tools_list_request_body(page, cursor);
-    let headers = build_upstream_headers(
-        incoming_headers,
-        "tools/list",
-        None,
-        source.server(),
-        inference.hop_token(),
-    );
-    let response = send_upstream_request(inference, upstream_url.clone(), headers, body, remaining)
-        .await
-        .map_err(|(status, code, message)| SourceToolsError::Http(status, code, message))?;
+    let headers =
+        build_virtual_tools_list_headers(incoming_headers, source.server(), inference.hop_token());
+    let response = send_upstream(
+        inference,
+        reqwest::Method::POST,
+        upstream_url.clone(),
+        headers,
+        Some(body),
+        remaining,
+    )
+    .await
+    .map_err(|(status, code, message)| SourceToolsError::Http(status, code, message))?;
 
     let status = response.status();
     if status.is_redirection() {
@@ -443,10 +539,18 @@ async fn fetch_source_tools_page(
     }
 
     let is_sse = is_sse_content_type(response.headers());
+    let expected_id = Value::from(page);
     let read_budget = max_execution_time.saturating_sub(started.elapsed());
-    let bytes = read_buffered_payload(inference, response, is_sse, read_budget, reservation)
-        .await
-        .map_err(|(status, code, message)| SourceToolsError::Http(status, code, message))?;
+    let bytes = read_buffered_payload(
+        inference,
+        response,
+        is_sse,
+        Some(&expected_id),
+        read_budget,
+        reservation,
+    )
+    .await
+    .map_err(|(status, code, message)| SourceToolsError::Http(status, code, message))?;
 
     let page_len = bytes.len();
     let source_name = source.server().name().to_owned();
@@ -471,6 +575,36 @@ async fn fetch_source_tools_page(
             "invalid_upstream_response",
             "Upstream MCP server returned an invalid tools/list response",
         ))
+}
+
+fn build_virtual_tools_list_headers(
+    incoming: &HeaderMap,
+    server: &McpRemoteServerTarget,
+    own_hop_token: &str,
+) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    headers.insert(
+        header::ACCEPT,
+        HeaderValue::from_static("application/json, text/event-stream"),
+    );
+    headers.insert(
+        HeaderName::from_static(MCP_METHOD_HEADER),
+        HeaderValue::from_static("tools/list"),
+    );
+    apply_common_upstream_headers(
+        &mut headers,
+        incoming,
+        Some(MCP_PROTOCOL_VERSION),
+        None,
+        false,
+        server,
+        own_hop_token,
+    );
+    headers
 }
 
 fn build_tools_list_request_body(request_id: usize, cursor: Option<&str>) -> Bytes {
@@ -604,6 +738,7 @@ async fn handle_virtual_tools_call(
         rewritten_body,
         Some(&upstream_tool_name),
         false,
+        false,
         reservation,
         correlation,
     )
@@ -622,6 +757,7 @@ fn tool_not_found_response(
         resolved.server().name(),
         parsed.id.as_ref().unwrap_or(&Value::Null),
         parsed.target_name.as_deref().unwrap_or(""),
+        parsed.protocol_version,
         correlation,
     );
     telemetry_session.finish(

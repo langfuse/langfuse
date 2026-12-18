@@ -77,7 +77,7 @@ export function RegionSelect({
             aria-describedby={ariaDescribedBy}
             aria-invalid={ariaInvalid}
             className={cn(
-              "border-input bg-background focus-visible:border-foreground/40 focus-visible:ring-foreground/10 flex h-8 w-full items-center gap-2 rounded-md border px-3 text-left text-sm focus-visible:ring-3 focus-visible:outline-hidden",
+              "border-input bg-background focus-visible:border-foreground/40 focus-visible:ring-foreground/10 flex h-7 w-full items-center gap-2 rounded-sm border px-3 text-left text-sm focus-visible:ring-3 focus-visible:outline-hidden",
               error &&
                 "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/40",
             )}

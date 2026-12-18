@@ -32,7 +32,7 @@ import {
   GatewayMcpServerRepository,
   type RemovedOAuthCredentialsSnapshot,
 } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
-import { invalidateGatewayMcpToolsCache } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
+import { invalidateGatewayMcpToolsCache } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolsCache";
 import {
   invalidateGatewayMcpServerCache,
   invalidateGatewayMcpUserCredentialCache,

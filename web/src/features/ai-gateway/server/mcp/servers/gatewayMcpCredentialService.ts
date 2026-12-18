@@ -1,15 +1,18 @@
 import {
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+} from "@modelcontextprotocol/client";
+import {
   InvalidRequestError,
   LangfuseNotFoundError,
   ServiceUnavailableError,
 } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
-import { LLMValidationError, logger } from "@langfuse/shared/src/server";
+import { logger } from "@langfuse/shared/src/server";
 import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 
-import { GATEWAY_MCP_PROTOCOL_VERSION } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
-import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import { invalidateGatewayMcpUserCredentialCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   GatewayMcpAuthHeaderValueSchema,
@@ -18,67 +21,16 @@ import {
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
+import {
+  classifyMcpClientError,
+  type DecryptedMcpAuthHeader,
+  withGatewayMcpClient,
+} from "./gatewayMcpClient";
 import { GatewayMcpServerRepository } from "./gatewayMcpServerRepository";
-import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolCatalogService";
+import { invalidateGatewayMcpToolsCache } from "./gatewayMcpToolsCache";
 
 const MIN_KEY_LENGTH_FOR_SUFFIX = 9;
-const VERIFY_TIMEOUT_MS = 10_000;
-
-export type DecryptedMcpAuthHeader = {
-  name: string;
-  value: string;
-};
-
-export async function postGatewayMcpToolsListRequest(params: {
-  url: string;
-  authHeader: DecryptedMcpAuthHeader | null;
-  logContext: string;
-  requestId?: number;
-  cursor?: string;
-  timeoutMs?: number;
-  customFetchFn?: typeof fetch;
-}): Promise<Response> {
-  const fetchFn =
-    params.customFetchFn ??
-    getGatewayFetch({
-      baseURL: params.url,
-      extraHeaders: params.authHeader
-        ? { [params.authHeader.name]: params.authHeader.value }
-        : {},
-      logContext: params.logContext,
-    });
-
-  return fetchFn(params.url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": GATEWAY_MCP_PROTOCOL_VERSION,
-      "mcp-method": "tools/list",
-      ...(params.authHeader
-        ? { [params.authHeader.name]: params.authHeader.value }
-        : {}),
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: params.requestId ?? 1,
-      method: "tools/list",
-      params: {
-        ...(params.cursor ? { cursor: params.cursor } : {}),
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion":
-            GATEWAY_MCP_PROTOCOL_VERSION,
-          "io.modelcontextprotocol/clientInfo": {
-            name: "langfuse-ai-gateway",
-            version: "1.0.0",
-          },
-          "io.modelcontextprotocol/clientCapabilities": {},
-        },
-      },
-    }),
-    signal: AbortSignal.timeout(params.timeoutMs ?? VERIFY_TIMEOUT_MS),
-  });
-}
+const JSONRPC_METHOD_NOT_FOUND = -32601;
 
 export class GatewayMcpCredentialService {
   private readonly repo: GatewayMcpServerRepository;
@@ -111,48 +63,37 @@ export class GatewayMcpCredentialService {
     url: string;
     header: DecryptedMcpAuthHeader;
   }): Promise<void> {
-    let response: Response;
     try {
-      response = await postGatewayMcpToolsListRequest({
-        url: params.url,
-        authHeader: params.header,
-        logContext: "GatewayMcpCredentialService",
-      });
+      await withGatewayMcpClient(
+        {
+          url: params.url,
+          authHeader: params.header,
+          logContext: "GatewayMcpCredentialService",
+        },
+        async (client, requestOptions) => {
+          const capabilities = client.getServerCapabilities();
+          const probeMethod = selectVerificationProbeMethod(capabilities);
+          try {
+            await client.request({ method: probeMethod }, requestOptions);
+          } catch (error) {
+            // Non-2xx HTTP responses after connect() already throw McpClientHttpError
+            // at the fetch boundary. On HTTP 2xx, only tolerate -32601 (method not
+            // found) or strict SDK result-shape mismatches; reject real RPC errors.
+            if (
+              (ProtocolError.isInstance(error) &&
+                error.code === JSONRPC_METHOD_NOT_FOUND) ||
+              (SdkError.isInstance(error) &&
+                (error.code === SdkErrorCode.InvalidResult ||
+                  error.code === SdkErrorCode.UnsupportedResultType))
+            ) {
+              return;
+            }
+            throw error;
+          }
+        },
+      );
     } catch (error) {
-      if (error instanceof LLMValidationError) {
-        throw new InvalidRequestError(
-          "Configured MCP server URL is blocked or unreachable.",
-        );
-      }
-      if (
-        error instanceof Error &&
-        (error.name === "TimeoutError" || error.name === "AbortError")
-      ) {
-        throw new ServiceUnavailableError(
-          "Timed out reaching the upstream MCP server to verify this API key. Try again.",
-        );
-      }
-      throw new ServiceUnavailableError(
-        "Could not reach the upstream MCP server to verify this API key. Try again.",
-      );
-    }
-
-    await response.body?.cancel().catch(() => {});
-
-    if (response.status === 401 || response.status === 403) {
-      throw new InvalidRequestError(
-        `Upstream MCP server rejected this API key (HTTP ${response.status}). Check your key and try again.`,
-      );
-    }
-    if (response.status >= 500) {
-      throw new ServiceUnavailableError(
-        `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Try again.`,
-      );
-    }
-    if (!response.ok) {
-      throw new InvalidRequestError(
-        `Upstream MCP server returned HTTP ${response.status} while verifying this API key. Check the server URL and key, then try again.`,
-      );
+      throw mapVerificationError(error);
     }
   }
 
@@ -406,6 +347,57 @@ export class GatewayMcpCredentialService {
       headerName: params.headerName,
       headerPrefix: params.headerPrefix,
     });
+  }
+}
+
+function selectVerificationProbeMethod(
+  capabilities:
+    | { tools?: unknown; prompts?: unknown; resources?: unknown }
+    | undefined,
+): "tools/list" | "prompts/list" | "resources/list" | "ping" {
+  if (capabilities?.tools !== undefined) return "tools/list";
+  if (capabilities?.prompts !== undefined) return "prompts/list";
+  if (capabilities?.resources !== undefined) return "resources/list";
+  return "ping";
+}
+
+function mapVerificationError(error: unknown): Error {
+  const failure = classifyMcpClientError(error);
+  switch (failure.kind) {
+    case "blocked":
+      return new InvalidRequestError(
+        "Configured MCP server URL is blocked or unreachable.",
+      );
+    case "redirect":
+      return new InvalidRequestError(failure.message);
+    case "timeout":
+      return new ServiceUnavailableError(
+        "Timed out reaching the upstream MCP server to verify this API key. Try again.",
+      );
+    case "http":
+      if (failure.status === 401 || failure.status === 403) {
+        return new InvalidRequestError(
+          `Upstream MCP server rejected this API key (HTTP ${failure.status}). Check your key and try again.`,
+        );
+      }
+      if (failure.status >= 500) {
+        return new ServiceUnavailableError(
+          `Upstream MCP server returned HTTP ${failure.status} while verifying this API key. Try again.`,
+        );
+      }
+      return new InvalidRequestError(
+        `Upstream MCP server returned HTTP ${failure.status} while verifying this API key. Check the server URL and key, then try again.`,
+      );
+    case "rpc":
+    case "too_large":
+    case "invalid_response":
+      return new InvalidRequestError(
+        "Upstream MCP server returned an invalid response while verifying this API key. Check the server URL and key, then try again.",
+      );
+    case "unreachable":
+      return new ServiceUnavailableError(
+        "Could not reach the upstream MCP server to verify this API key. Try again.",
+      );
   }
 }
 
