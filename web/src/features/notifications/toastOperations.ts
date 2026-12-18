@@ -8,6 +8,8 @@ export const applicationToastOperations = [
   "annotation_queue.save",
   "annotation_queue_assignment.remove",
   "audit_log.export",
+  "audit_log_export.save",
+  "audit_log_export.validate",
   "automation.create",
   "background_migration.retry",
   "billing_checkout.complete",

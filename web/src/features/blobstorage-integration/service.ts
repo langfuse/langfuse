@@ -16,6 +16,8 @@ import {
   type AnalyticsIntegrationExportSource,
   BlobStorageIntegrationFileType,
   type ExportFieldGroup,
+  type AuditLogExportFieldGroup,
+  AUDIT_LOG_EXPORT_FIELD_GROUPS,
   BLOB_STORAGE_REGION_INVALID_MESSAGE,
   normalizeBlobStorageRegion,
   GCPServiceAccountKeySchema,
@@ -69,9 +71,34 @@ type UpsertBlobStorageIntegrationInput = {
   exportMode: BlobStorageExportMode;
   exportStartDate: Date | null;
   exportSource?: AnalyticsIntegrationExportSource;
-  exportFieldGroups?: ExportFieldGroup[];
+  // Project rows store the project export's groups; organization rows store
+  // the audit log groups.
+  exportFieldGroups?: ExportFieldGroup[] | AuditLogExportFieldGroup[];
   compressed?: boolean;
 };
+
+/**
+ * Whose export a save writes: a project's tables, or an organization's audit
+ * logs.
+ */
+type BlobStorageIntegrationOwner =
+  | {
+      scope: "PROJECT";
+      projectId: string;
+      // The source a CREATE stores, resolved by resolveExportSource; an UPDATE
+      // uses data.exportSource, where undefined keeps the stored value.
+      createExportSource: AnalyticsIntegrationExportSource;
+    }
+  | { scope: "ORGANIZATION"; orgId: string };
+
+type BlobStorageIntegrationOwnerKey =
+  | { scope: "PROJECT"; projectId: string }
+  | { scope: "ORGANIZATION"; orgId: string };
+
+const toOwnerWhere = (owner: BlobStorageIntegrationOwnerKey) =>
+  owner.scope === "PROJECT"
+    ? { projectId: owner.projectId }
+    : { orgId: owner.orgId };
 
 // Same shape check the Vertex AI LLM connection applies to its JSON key.
 function assertValidGcsServiceAccountKey(secret: string): void {
@@ -177,20 +204,16 @@ export function withProjectExportSource<
 
 export async function upsertBlobStorageIntegration(params: {
   prisma: PrismaClient;
-  projectId: string;
+  owner: BlobStorageIntegrationOwner;
   data: UpsertBlobStorageIntegrationInput;
-  // The source a CREATE lands, already validated and resolved by the caller via
-  // resolveExportSource. Always concrete, so the CREATE branch never falls
-  // through to the Prisma column default (TRACES_OBSERVATIONS). An UPDATE keeps
-  // using data.exportSource, where undefined preserves the persisted value.
-  createExportSource: AnalyticsIntegrationExportSource;
   // Whether the organization's plan includes IAM role auth.
   canUseRoleAuth: boolean;
   // Who saves, and from which client. The audit log row is written in the
   // save's transaction, so it exists only for a save that landed.
   audit: { actor: AuditLogActor; request?: AuditRequestContext };
 }) {
-  const { prisma, projectId, data } = params;
+  const { prisma, owner, data } = params;
+  const ownerWhere = toOwnerWhere(owner);
 
   const isGcs = data.type === BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE;
   const usesRole = data.authType === StorageIntegrationAuthType.ROLE_ARN;
@@ -224,7 +247,7 @@ export async function upsertBlobStorageIntegration(params: {
   }
   const storedRole = usesRole
     ? await prisma.blobStorageIntegration.findUnique({
-        where: { projectId },
+        where: ownerWhere,
         select: { authType: true, roleArn: true },
       })
     : null;
@@ -296,7 +319,7 @@ export async function upsertBlobStorageIntegration(params: {
 
   return prisma.$transaction(async (tx) => {
     const existing = await tx.blobStorageIntegration.findUnique({
-      where: { projectId },
+      where: ownerWhere,
       // createdAt/exportSource feed the post-upsert backstop below; the
       // destination fields and secretAccessKey decide whether an update keeps
       // a stored secret. The audit fields are the audit log row's `before`.
@@ -405,16 +428,28 @@ export async function upsertBlobStorageIntegration(params: {
     // omits the column → preserves the existing value), so caller intent is
     // honored on both paths.
     const result = await tx.blobStorageIntegration.upsert({
-      where: { projectId },
+      where: ownerWhere,
       create: {
         ...writeData,
         enabled,
-        exportSource: params.createExportSource,
+        ...(owner.scope === "PROJECT"
+          ? {
+              scope: owner.scope,
+              projectId: owner.projectId,
+              exportSource: owner.createExportSource,
+            }
+          : {
+              scope: owner.scope,
+              orgId: owner.orgId,
+              // A new export without groups exports all of them.
+              exportFieldGroups: data.exportFieldGroups ?? [
+                ...AUDIT_LOG_EXPORT_FIELD_GROUPS,
+              ],
+            }),
         // Parquet is the default export format; apply it when the caller omits
         // fileType on CREATE. This app-level fallback (not the Prisma column
         // default) is the source of truth for the default across every write path.
         fileType: data.fileType ?? BlobStorageIntegrationFileType.PARQUET,
-        projectId,
         secretAccessKey: encryptedSecret,
         externalId,
       },
@@ -432,6 +467,13 @@ export async function upsertBlobStorageIntegration(params: {
         // start-date logic takes effect instead of continuing from the
         // previous mode's lastSyncAt.
         ...(modeChanged ? { lastSyncAt: null, nextSyncAt: new Date() } : {}),
+        // An organization's FROM_TODAY date bounds the event time of every
+        // run, so a save that keeps the mode keeps the date.
+        ...(owner.scope === "ORGANIZATION" &&
+        existing?.exportMode === BlobStorageExportMode.FROM_TODAY &&
+        !modeChanged
+          ? { exportStartDate: existing.exportStartDate }
+          : {}),
         // Both restart the export from history; the worker clears the flag
         // once it reaches the live tail. CREATE gets it from the column default.
         ...(modeChanged || justEnabled ? { backfill: true } : {}),
@@ -447,17 +489,22 @@ export async function upsertBlobStorageIntegration(params: {
     // router's pre-flight gate) are racy under READ COMMITTED: a concurrent
     // DELETE can flip this upsert to a CREATE after those reads. Throwing here
     // rolls the transaction back. See export-source-policy.ts.
-    assertPersistedExportSourceAllowed({
-      existingIntegration: existing && withProjectExportSource(existing),
-      result: withProjectExportSource(result),
-    });
+    // Organization rows have no export source.
+    if (owner.scope === "PROJECT") {
+      assertPersistedExportSourceAllowed({
+        existingIntegration: existing && withProjectExportSource(existing),
+        result: withProjectExportSource(result),
+      });
+    }
 
     await auditLog(
       {
         ...params.audit.actor,
         action: "update",
         resourceType: "blobStorageIntegration",
-        resourceId: projectId,
+        // Project integrations are identified by their project, as in the
+        // public API.
+        resourceId: owner.scope === "PROJECT" ? owner.projectId : result.id,
         before: existing
           ? toBlobStorageIntegrationAuditSnapshot(existing)
           : undefined,
@@ -476,5 +523,39 @@ export async function upsertBlobStorageIntegration(params: {
     );
 
     return result;
+  });
+}
+
+/**
+ * Deletes the owner's export and writes its audit row in one transaction.
+ * Returns null when the owner has none, also when a concurrent delete won.
+ */
+export async function deleteBlobStorageIntegration(params: {
+  prisma: PrismaClient;
+  owner: BlobStorageIntegrationOwnerKey;
+  audit: { actor: AuditLogActor; request?: AuditRequestContext };
+}) {
+  const { owner } = params;
+  return params.prisma.$transaction(async (tx) => {
+    const existing = await tx.blobStorageIntegration.findUnique({
+      where: toOwnerWhere(owner),
+    });
+    if (!existing) return null;
+    const { count } = await tx.blobStorageIntegration.deleteMany({
+      where: { id: existing.id },
+    });
+    if (count === 0) return null;
+    await auditLog(
+      {
+        ...params.audit.actor,
+        action: "delete",
+        resourceType: "blobStorageIntegration",
+        resourceId: owner.scope === "PROJECT" ? owner.projectId : existing.id,
+        before: toBlobStorageIntegrationAuditSnapshot(existing),
+        request: params.audit.request,
+      },
+      tx,
+    );
+    return existing;
   });
 }

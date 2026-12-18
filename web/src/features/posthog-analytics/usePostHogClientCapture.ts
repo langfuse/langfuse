@@ -291,6 +291,7 @@ const events = {
   integrations: [
     "posthog_form_submitted",
     "blob_storage_form_submitted",
+    "audit_log_export_form_submitted",
     "mixpanel_form_submitted",
   ],
   sign_in: ["cloud_region_switch", "button_click"],

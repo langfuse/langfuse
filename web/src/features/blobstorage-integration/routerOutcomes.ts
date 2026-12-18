@@ -77,8 +77,7 @@ type BlobStorageActionAudit = {
   session: Extract<AuditLogActor, { session: unknown }>["session"];
   resourceId: string;
   request: AuditRequestContext;
-  // Names the export in log lines and error messages, e.g. "blob storage
-  // integration".
+  // Names the export in log lines and error messages, e.g. "audit log export".
   label: string;
 };
 
