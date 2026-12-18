@@ -105,6 +105,12 @@ Sentry instrumentation skill first and decide whether it should capture at all
   cross-view extension playbook — the bar is intended to become the primary
   filter interface for every filterable view, so new filtering work extends it
   through that contract rather than forking it.
+- A draggable panel edge has one look, defined once by `ResizeEdgeBar` in
+  `src/components/ui/resizable.tsx`: nothing at rest, a soft bar on hover or
+  keyboard focus, darker while dragged. Split panels use `ResizableHandle`,
+  which renders it. An edge with its own pointer code renders `ResizeEdgeBar`
+  inside a `group/resize` handle that sets `aria-orientation`. Do not add
+  grips, colours, or a hand-written hover style to a resize edge.
 - When fixing an isolated styling issue in an individual component, create or
   update a component story first, following
   `../.agents/skills/storybook/SKILL.md`.

@@ -9,6 +9,7 @@ import { type LangfuseItemType } from "@/src/components/ItemBadge";
 import type { ListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { cn } from "@/src/utils/tailwind";
 import { memo, useCallback, useEffect, useState } from "react";
+import { ResizeEdgeBar } from "@/src/components/ui/resizable";
 import { useRouter } from "next/router";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { getPathnameWithoutBasePath } from "@/src/utils/api";
@@ -426,25 +427,14 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
               {header}
               {content}
               {/* Rendered last so it is not the dialog's initial focus target.
-                  It STRADDLES the left edge (−4px onto the table … +8px inside)
+                  It STRADDLES the left edge (6px onto the table, 6px inside)
                   so it's an easy, grabbable target from either side; absolutely
                   positioned, so DOM order doesn't affect its placement. */}
               <div
                 {...panel.resizeHandleProps}
-                className="group/resize absolute inset-y-0 -left-1 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
+                className="group/resize absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
               >
-                <div
-                  aria-hidden="true"
-                  className={cn(
-                    // Sits on the panel's left edge; subtle at rest, clearer on
-                    // hover/drag (neutral, no brand accent — cursor signals it).
-                    "h-full w-1 rounded-full transition-colors",
-                    "group-hover/resize:bg-muted-foreground/40 group-focus-visible/resize:bg-muted-foreground/50",
-                    panel.isResizing
-                      ? "bg-muted-foreground/60"
-                      : "bg-transparent",
-                  )}
-                />
+                <ResizeEdgeBar isResizing={panel.isResizing} />
               </div>
             </SheetPrimitive.Content>
           </SheetPortal>
