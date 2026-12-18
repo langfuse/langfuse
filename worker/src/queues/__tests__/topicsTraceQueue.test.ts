@@ -46,6 +46,7 @@ describe("topics trace queue", () => {
       1,
       expect.objectContaining({
         outcome: "failed",
+        attempt: "retry",
         reason: "job_failed",
         owner: "platform",
       }),

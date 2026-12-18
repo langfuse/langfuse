@@ -224,6 +224,11 @@ describe("summarizeAssembledTrace", () => {
     };
     expect(submitted[4]).toEqual(snapshotMetadata);
     expect(state.embed.mock.calls[0][4]).toEqual(snapshotMetadata);
+    expect(recordDistribution).toHaveBeenCalledWith(
+      "langfuse.topics.summary_map_count",
+      1,
+      { attempt: "first", facet_bucket: "le_6" },
+    );
     const written = summaries[0];
     expect(written).toMatchObject({
       projectId: "project-a",
@@ -367,6 +372,69 @@ describe("summarizeAssembledTrace", () => {
     );
   });
 
+  it.each([
+    [6, "le_6"],
+    [7, "7_8"],
+    [8, "7_8"],
+    [9, "gt_8"],
+  ] as const)(
+    "measures only the %i pending facets and their contributing maps on retry",
+    async (size, bucket) => {
+      const pending = Array.from({ length: size }, (_, i) => ({
+        ...facet,
+        id: `facet-${i}`,
+        isBuiltIn: i === 0,
+        versions: [{ ...facet.versions[0], facetId: `facet-${i}` }],
+      }));
+      state.summarize.mockResolvedValue({ output: {}, ...usage });
+      const result = await summarizeAssembledTrace({
+        projectId: facet.projectId,
+        traceId: "trace-1",
+        traceTimestamp: "2026-09-22T12:00:00.000Z",
+        sessionId: null,
+        environment: "default",
+        traceName: "agent-turn",
+        revision: "revision",
+        executionIssues: [],
+        transcript,
+        models,
+        attempt: "retry",
+        facets: pending,
+        rules: [
+          { id: "all", facetIds: pending.map(({ id }) => id) },
+          { id: "overlap", facetIds: ["facet-0", "facet-1"] },
+          { id: "already-done", facetIds: ["done"] },
+        ],
+      });
+      expect(result.failedStage).toBe("summary");
+      const tags = { attempt: "retry", facet_bucket: bucket };
+      expect(
+        vi
+          .mocked(recordDistribution)
+          .mock.calls.filter(
+            ([name]) =>
+              name.startsWith("langfuse.topics.summary_") &&
+              name.endsWith("_count"),
+          ),
+      ).toEqual([
+        ["langfuse.topics.summary_facet_count", size, tags],
+        ["langfuse.topics.summary_custom_facet_count", size - 1, tags],
+        ["langfuse.topics.summary_map_count", 2, tags],
+      ]);
+      expect(recordDistribution).toHaveBeenCalledWith(
+        "langfuse.topics.stage_duration_ms",
+        expect.any(Number),
+        {
+          ...tags,
+          stage: "summary",
+          outcome: "failed",
+          invalid_output: "true",
+          unit: "milliseconds",
+        },
+      );
+    },
+  );
+
   it("stores a not-applicable result that carries stray text instead of failing the trace", async () => {
     state.summarize.mockResolvedValue({
       output: {
@@ -471,7 +539,11 @@ describe("summarizeAssembledTrace", () => {
     expect(recordDistribution).toHaveBeenCalledWith(
       "langfuse.topics.stage_duration_ms",
       expect.any(Number),
-      { stage: "summary", outcome: "failed", unit: "milliseconds" },
+      expect.objectContaining({
+        stage: "summary",
+        outcome: "failed",
+        invalid_output: "true",
+      }),
     );
     expect(
       vi
@@ -783,7 +855,11 @@ describe("summarizeAssembledTrace", () => {
     expect(recordDistribution).toHaveBeenCalledWith(
       "langfuse.topics.stage_duration_ms",
       expect.any(Number),
-      { stage: "summary", outcome: "failed", unit: "milliseconds" },
+      expect.objectContaining({
+        stage: "summary",
+        outcome: "failed",
+        invalid_output: "true",
+      }),
     );
     expect(
       vi

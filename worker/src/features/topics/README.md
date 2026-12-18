@@ -99,6 +99,8 @@ Summary and embedding call spans carry the source trace ID and either the snapsh
 
 [metrics.ts](metrics.ts) owns bounded Topics metric tags; tenant identifiers and request detail belong on spans/logs. Attempt counters can repeat on retry and are not a billing ledger. Model-call diagnostics must not include provider bodies or raw errors that can echo trace content. `langfuse.export.serialized_bytes` with `integration:topics` measures successful serialized request payloads, excluding responses and failed/retried traffic.
 
+`langfuse.topics.summary_facet_count`, `summary_custom_facet_count` and `summary_map_count` measure each nonempty, in-budget summary request after merging overlapping maps and filtering out finished facets on retry. A snapshot counts as one map. Compare `stage_duration_ms` (including `invalid_output`) and reported `tokens` for `stage:summary` by `facet_bucket` (`le_6`, `7_8`, `gt_8`) and `attempt` (`first`, `retry`). `llm_calls` additionally splits out `provider_attempt` retries within a request.
+
 Queue metrics expose backlog. Global snapshots can be emitted by several workers: use max for counts and age, not sums across reporters.
 
 Trace deletion removes summaries and assignments, including map coordinates; project deletion also removes topic definitions. Project retention expires summaries and assignments by `unit_start_time`; topic definitions and runs do not expire by age, because runs reuse older definition versions. Deletion does not cancel in-flight jobs, which can write afterward. Stored transcripts have their own bucket-expiry contract; see the trace dispatch README.
