@@ -6,6 +6,7 @@ import {
   logger,
   recordIncrement,
   dispatchProjectNotification,
+  buildIntegrationSettingsUrl,
 } from "@langfuse/shared/src/server";
 import {
   BLOB_INTEGRATION_DISABLED_METRIC,
@@ -149,7 +150,6 @@ export async function notifyBlobStorageExportFailed(
       }),
     ]);
     const projectName = project?.name ?? projectId;
-    const settingsPath = `/project/${projectId}/settings/integrations/blobstorage`;
 
     // Route to configured notification channels and admin emails. The
     // cooldown claim above already deduped, so no extra throttle is needed.
@@ -170,7 +170,10 @@ export async function notifyBlobStorageExportFailed(
           ? disabledMessage(projectName)
           : `Blob storage export failed for project "${projectName}".`,
         url: env.NEXTAUTH_URL
-          ? `${env.NEXTAUTH_URL}${settingsPath}`
+          ? buildIntegrationSettingsUrl({
+              projectId,
+              integration: "blobstorage",
+            })
           : undefined,
         disabled,
       },
