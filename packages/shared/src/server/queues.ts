@@ -665,7 +665,7 @@ export type TQueueJobTypes = {
     timestamp: Date;
     id: string;
     name: QueueJobs.TopicsWindowAssignment;
-    // Progress is stored on the job: the stable cut and the time assigned through.
+    // Progress is stored on the job: the stable cut and how far back from the window's end it is assigned.
     payload: {
       projectId: string;
       runId: string;
