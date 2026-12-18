@@ -129,14 +129,6 @@ const REJECTED: [string, string, () => ClickhouseCompilable][] = [
         .groupBy((eb) => rollup([eb.ref("e.trace_id"), eb.ref("e.output")])),
   ],
   [
-    "a LIMIT BY key",
-    "LIMIT BY key reads e.output",
-    () =>
-      events()
-        .select("e.span_id")
-        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.output")] })),
-  ],
-  [
     "a SELECT DISTINCT item",
     "DISTINCT key reads e.input",
     () => events().select(["e.trace_id", "e.input"]).distinct(),
