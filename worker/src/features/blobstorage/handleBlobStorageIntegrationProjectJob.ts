@@ -82,6 +82,18 @@ type BlobStorageConnectionConfig = {
   type: BlobStorageIntegrationType;
 };
 
+// Without keys the S3 client signs as the deployment's own AWS identity, so
+// it must not send that to a stored endpoint; it talks to AWS itself.
+const connectionEndpoint = (
+  config: BlobStorageConnectionConfig,
+): string | undefined => {
+  const usesHostCredentials =
+    config.type !== BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE &&
+    !config.credentials &&
+    !storageKeys(config.accessKeyId, config.secretAccessKey);
+  return usesHostCredentials ? undefined : (config.endpoint ?? undefined);
+};
+
 const createBlobStorageService = (
   config: BlobStorageConnectionConfig,
 ): StorageService => {
@@ -109,16 +121,12 @@ const createBlobStorageService = (
   const keys = useGoogleCloudStorage
     ? undefined
     : storageKeys(config.accessKeyId, config.secretAccessKey);
-  // Without keys the S3 client signs as the deployment's own AWS identity, so
-  // it must not send that to a stored endpoint; it talks to AWS itself.
-  const usesHostCredentials =
-    !useGoogleCloudStorage && !config.credentials && !keys;
   return StorageServiceFactory.getInstance({
     credentials: config.credentials
       ? { type: "role", provider: config.credentials }
       : keys,
     bucketName: config.bucketName,
-    endpoint: usesHostCredentials ? undefined : (config.endpoint ?? undefined),
+    endpoint: connectionEndpoint(config),
     region: config.region,
     forcePathStyle: config.forcePathStyle ?? false,
     awsSse: undefined,
@@ -370,12 +378,39 @@ export const handleBlobStorageIntegrationProjectJob = async (
       "Select the enriched export source (OBSERVATIONS_V2) in the blob storage integration settings.",
     );
 
-    // Preflight the persisted integration endpoint once per job inside the
-    // export error path. StorageService connection-time validation remains the
-    // DNS-rebinding defense for each SDK connection.
-    if (blobStorageIntegration.endpoint) {
-      await validateBlobStorageEndpoint(blobStorageIntegration.endpoint);
-      await validateBlobStorageBucketHost(blobStorageIntegration);
+    const usesRole =
+      blobStorageIntegration.authType === StorageIntegrationAuthType.ROLE_ARN;
+    const connectionConfig: BlobStorageConnectionConfig = {
+      bucketName: blobStorageIntegration.bucketName,
+      endpoint: blobStorageIntegration.endpoint,
+      region: blobStorageIntegration.region || "auto",
+      accessKeyId: usesRole
+        ? undefined
+        : blobStorageIntegration.accessKeyId || undefined,
+      secretAccessKey:
+        !usesRole && blobStorageIntegration.secretAccessKey
+          ? decrypt(blobStorageIntegration.secretAccessKey)
+          : undefined,
+      credentials: usesRole
+        ? createBlobStorageRoleCredentials({
+            ...blobStorageIntegration,
+            orgId: blobStorageIntegration.project.orgId,
+          })
+        : undefined,
+      forcePathStyle: blobStorageIntegration.forcePathStyle || undefined,
+      type: blobStorageIntegration.type,
+    };
+
+    // Preflight the endpoint the client will connect to once per job inside
+    // the export error path. StorageService connection-time validation remains
+    // the DNS-rebinding defense for each SDK connection.
+    const endpoint = connectionEndpoint(connectionConfig);
+    if (endpoint) {
+      await validateBlobStorageEndpoint(endpoint);
+      await validateBlobStorageBucketHost({
+        ...blobStorageIntegration,
+        endpoint,
+      });
     }
 
     // Process the export based on the integration configuration
@@ -398,30 +433,8 @@ export const handleBlobStorageIntegrationProjectJob = async (
       );
     }
 
-    const usesRole =
-      blobStorageIntegration.authType === StorageIntegrationAuthType.ROLE_ARN;
-
     // One client per run, shared by all table uploads and the manifest write.
-    const storageService = createBlobStorageService({
-      bucketName: blobStorageIntegration.bucketName,
-      endpoint: blobStorageIntegration.endpoint,
-      region: blobStorageIntegration.region || "auto",
-      accessKeyId: usesRole
-        ? undefined
-        : blobStorageIntegration.accessKeyId || undefined,
-      secretAccessKey:
-        !usesRole && blobStorageIntegration.secretAccessKey
-          ? decrypt(blobStorageIntegration.secretAccessKey)
-          : undefined,
-      credentials: usesRole
-        ? createBlobStorageRoleCredentials({
-            ...blobStorageIntegration,
-            orgId: blobStorageIntegration.project.orgId,
-          })
-        : undefined,
-      forcePathStyle: blobStorageIntegration.forcePathStyle || undefined,
-      type: blobStorageIntegration.type,
-    });
+    const storageService = createBlobStorageService(connectionConfig);
 
     const executionConfig = {
       projectId,

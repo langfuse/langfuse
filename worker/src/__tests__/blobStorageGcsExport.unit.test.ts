@@ -58,6 +58,7 @@ import type { Job } from "bullmq";
 const sharedEnv = createRequire(import.meta.url)("@langfuse/shared/src/env")
   .env as {
   LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS: string[];
+  LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST: string[] | undefined;
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: string | undefined;
 };
 
@@ -195,13 +196,26 @@ describe("handleBlobStorageIntegrationProjectJob — GOOGLE_CLOUD_STORAGE", () =
 });
 
 describe("handleBlobStorageIntegrationProjectJob — S3 host credentials", () => {
+  const originalWhitelistedHosts =
+    sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST;
+
   beforeEach(() => {
     factoryCalls.length = 0;
     uploadCalls.length = 0;
     vi.clearAllMocks();
+    // Turns on self-hosted endpoint validation, which rejects the stored
+    // loopback endpoint below if anything still checks it.
+    sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST = [
+      "minio.internal",
+    ];
   });
 
-  it("never sends the deployment's credentials to a stored endpoint", async () => {
+  afterEach(() => {
+    sharedEnv.LANGFUSE_BLOB_STORAGE_ENDPOINT_WHITELISTED_HOST =
+      originalWhitelistedHosts;
+  });
+
+  it("ignores a stored endpoint and exports to AWS", async () => {
     (prisma.blobStorageIntegration.findUnique as any).mockResolvedValue({
       ...gcsRow("test-bucket"),
       type: "S3",
