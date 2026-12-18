@@ -220,7 +220,8 @@ function makeRichSnapshot(
             timeRange: TIME_RANGE,
             result: {
               status: "complete",
-              errors: [],
+              failures: [],
+              pending: false,
               bucketTimes: [
                 "2026-12-09T00:00:00.000Z",
                 "2026-12-09T12:00:00.000Z",
@@ -230,6 +231,7 @@ function makeRichSnapshot(
                 {
                   id: "q1:m1",
                   label: "p95 latency",
+                  aggregation: "p95",
                   color: "hsl(var(--chart-1))",
                   fillColor: "hsl(var(--chart-fill-1))",
                   unit: "milliseconds",
@@ -240,6 +242,7 @@ function makeRichSnapshot(
                   seriesId: "q1:m1",
                   queryId: "q1",
                   queryLabel: "p95 latency",
+                  metricId: "m1",
                   metricLabel: "p95 latency",
                   dimensions: {},
                   time: "2026-12-09T00:00:00.000Z",
@@ -250,6 +253,7 @@ function makeRichSnapshot(
                   seriesId: "q1:m1",
                   queryId: "q1",
                   queryLabel: "p95 latency",
+                  metricId: "m1",
                   metricLabel: "p95 latency",
                   dimensions: {},
                   time: "2026-12-09T12:00:00.000Z",
@@ -260,6 +264,7 @@ function makeRichSnapshot(
                   seriesId: "q1:m1",
                   queryId: "q1",
                   queryLabel: "p95 latency",
+                  metricId: "m1",
                   metricLabel: "p95 latency",
                   dimensions: {},
                   time: "2026-12-10T00:00:00.000Z",
@@ -313,7 +318,7 @@ describe("buildReportPdfExport", () => {
           {
             key: "severity",
             label: "Severity",
-            tones: [
+            options: [
               { value: "P1", tone: "danger" },
               { value: "P2", tone: "warning" },
             ],

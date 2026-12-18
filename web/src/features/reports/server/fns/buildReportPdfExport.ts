@@ -104,6 +104,15 @@ const HEADING_STYLES = {
   6: { fontSize: 9.5, spaceBefore: 6, spaceAfter: 2 },
 } as const;
 
+function getHeadingStyle(level: number) {
+  if (level <= 1) return HEADING_STYLES[1];
+  if (level === 2) return HEADING_STYLES[2];
+  if (level === 3) return HEADING_STYLES[3];
+  if (level === 4) return HEADING_STYLES[4];
+  if (level === 5) return HEADING_STYLES[5];
+  return HEADING_STYLES[6];
+}
+
 // Windows-1252 (WinAnsi) codepoints above 0xFF that PDFKit's built-in Type1
 // Helvetica and Courier fonts encode natively.
 const WIN_ANSI_EXTENDED = new Set([
@@ -436,8 +445,8 @@ function renderMutedNotice(
 
 function renderHorizontalRule(
   doc: PDFKit.PDFDocument,
-  x = PAGE_MARGINS.left,
-  width = CONTENT_WIDTH,
+  x: number = PAGE_MARGINS.left,
+  width: number = CONTENT_WIDTH,
 ): void {
   ensureSpace(doc, 14);
   const y = doc.y + 4;
@@ -566,7 +575,7 @@ function renderTextBlockNode(
   }
 
   if (node.type === "heading") {
-    const style = HEADING_STYLES[node.attrs.level];
+    const style = getHeadingStyle(node.attrs.level);
     const runs = collectInlineRuns(
       node.content,
       snapshot,
@@ -915,6 +924,39 @@ function renderPdfTable({
   doc.y = cursorY + 10;
 }
 
+function hslToHex(h: number, sPercent: number, lPercent: number): string {
+  const s = Math.max(0, Math.min(100, sPercent)) / 100;
+  const l = Math.max(0, Math.min(100, lPercent)) / 100;
+  const hue = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = l - c / 2;
+
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+
+  const toHex = (channel: number) =>
+    Math.round((channel + m) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+// svg-to-pdfkit does not parse CSS Color 4 space-separated `hsl(H S% L%)`.
+function normalizeSvgColorsForPdf(svg: string): string {
+  return svg.replace(
+    /hsl\(\s*([0-9.]+)(?:\s*,\s*|\s+)([0-9.]+)%(?:\s*,\s*|\s+)([0-9.]+)%\s*\)/gi,
+    (_match, h, s, l) => hslToHex(Number(h), Number(s), Number(l)),
+  );
+}
+
 function parseSvgDimensions(svg: string): { width: number; height: number } {
   const widthMatch = /\bwidth="(\d+(?:\.\d+)?)"/.exec(svg);
   const heightMatch = /\bheight="(\d+(?:\.\d+)?)"/.exec(svg);
@@ -1201,16 +1243,18 @@ function renderChartBlock(
       const scaleByWidth = CONTENT_WIDTH / svgWidth;
       const maxDrawHeight = MAX_CONTENT_HEIGHT - 16;
       const scale = Math.min(scaleByWidth, maxDrawHeight / svgHeight);
-      const drawWidth = svgWidth * scale;
       const drawHeight = svgHeight * scale;
 
       ensureSpace(doc, drawHeight + 8);
       const startY = doc.y;
+      const normalizedSvg = normalizeSvgColorsForPdf(sanitizePdfText(svg));
 
       doc.save();
-      SVGtoPDF(doc, sanitizePdfText(svg), PAGE_MARGINS.left, startY, {
-        width: drawWidth,
-        height: drawHeight,
+      doc.translate(PAGE_MARGINS.left, startY);
+      doc.scale(scale);
+      SVGtoPDF(doc, normalizedSvg, 0, 0, {
+        width: svgWidth,
+        height: svgHeight,
         assumePt: true,
         fontCallback: (_family, bold, italic) => {
           if (bold && italic) return "Helvetica-BoldOblique";
