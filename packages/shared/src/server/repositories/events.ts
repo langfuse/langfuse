@@ -635,14 +635,19 @@ export const MAX_OBSERVATIONS_PER_TRACE =
 export const MAX_OBSERVATIONS_PER_SESSION =
   env.LANGFUSE_MAX_OBSERVATIONS_PER_TRACE;
 
-/** Event bytes above which a session's observations are not read with I/O. */
-export const MAX_SESSION_EVENT_BYTES = 50 * 1024 * 1024;
+/**
+ * Event bytes above which a session's observations are not read with I/O.
+ * Below MAX_SESSION_RESULT_BYTES: the result also carries columns
+ * `event_bytes` leaves out, so a session near this cap would otherwise pass
+ * the size check and still fail the read.
+ */
+export const MAX_SESSION_EVENT_BYTES = 8 * 1024 * 1024;
 
 /**
  * Bounds what the size check cannot see: rows whose `event_bytes` is 0,
  * columns `event_bytes` leaves out, and rows written after the check.
  */
-const MAX_SESSION_RESULT_BYTES = 64 * 1024 * 1024;
+const MAX_SESSION_RESULT_BYTES = 10 * 1024 * 1024;
 
 /** How far before its timestamp a session's observations are read. */
 const SESSION_OBSERVATIONS_LOOKBACK_MS = 24 * 60 * 60 * 1000;
