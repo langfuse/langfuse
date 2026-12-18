@@ -358,9 +358,8 @@ export function SampleObservationSelectorBase(
   // listCursor always reads in the events table's stable start_time DESC tuple
   // order, so it takes no orderBy. Session samples list through their own query.
   const listMatches =
-    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-      ? showTraceDetail
-      : !isTranscriptTarget;
+    targetObject !== EvalTargetObject.SESSION_TRANSCRIPT &&
+    (!isTranscriptTarget || showTraceDetail);
   const observationQuery = api.events.listCursor.useInfiniteQuery(
     {
       projectId,
