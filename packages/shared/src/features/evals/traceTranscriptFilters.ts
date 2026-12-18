@@ -67,3 +67,6 @@ export const sessionTranscriptFilterDefinition: EvalFilterDefinition = {
   columns: sessionTranscriptFilterColumns,
   operators: transcriptFilterOperators,
 };
+
+/** The longest time window one lookup of sessions matching a filter scans. */
+export const MATCHING_SESSIONS_MAX_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;

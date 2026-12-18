@@ -1,6 +1,6 @@
 import {
   EvalTargetObject,
-  isTraceTranscriptEvalType,
+  isTranscriptEvalType,
   type EvalTemplateType,
 } from "@langfuse/shared";
 
@@ -37,7 +37,7 @@ export function useEvaluatorInitialTargetObject({
 
   const linkedOnlyToTraceRules =
     evaluatorType !== undefined &&
-    isTraceTranscriptEvalType(evaluatorType) &&
+    isTranscriptEvalType(evaluatorType) &&
     assignments.data !== undefined &&
     assignments.data.length > 0 &&
     assignments.data.every(

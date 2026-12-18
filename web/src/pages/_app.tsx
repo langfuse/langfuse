@@ -56,6 +56,7 @@ import "streamdown/styles.css";
 // See also: https://issues.chromium.org/issues/41407169
 if (typeof window !== "undefined") {
   installStaleChunkReloadListener();
+  installFriendlyZodErrorMap();
 
   const originalRemoveChild = Element.prototype.removeChild;
   const originalInsertBefore = Element.prototype.insertBefore;
@@ -97,6 +98,7 @@ import { MarkdownRenderCharacterLimitProvider } from "@/src/components/MarkdownR
 import { SupportDrawerProvider } from "@/src/features/support-chat/SupportDrawerProvider";
 import { V4MigrationPanelProvider } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 import { installStaleChunkReloadListener } from "@/src/features/version-update/reloadOnStaleChunk";
+import { installFriendlyZodErrorMap } from "@/src/features/form-validation/friendlyZodErrorMap";
 import { InAppAiAgentProvider } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { ScoreCacheProvider } from "@/src/features/scores/contexts/ScoreCacheProvider";

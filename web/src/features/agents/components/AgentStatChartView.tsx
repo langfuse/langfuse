@@ -99,14 +99,18 @@ export function AgentStatChartView({
           selected={selected}
           onSelect={onSelect}
         />
-        <div className="h-64 px-4 pt-8 pb-4">
-          <div className="relative size-full">
+        <div className="flex h-64 flex-col px-4 pt-2 pb-4">
+          <div className="text-muted-foreground min-h-6 text-xs">
+            {selected === "Runs" &&
+              (showTraceActivity
+                ? "No matching runs. Showing traces with this agent."
+                : "Each trace without a recorded start for this agent counts as one run.")}
+            {(selected === "Latency p95" || selected === "Error rate") &&
+              "Recorded runs only"}
+            {selected === "Cost" && "Recorded generation costs only"}
+          </div>
+          <div className="relative min-h-0 flex-1">
             <div className="absolute inset-0">
-              {selected === "Runs" && showTraceActivity && (
-                <p className="text-muted-foreground absolute -top-6 text-xs">
-                  No matching runs. Showing traces with this agent.
-                </p>
-              )}
               <AgentChart key={selected} {...chart} />
             </div>
           </div>

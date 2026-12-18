@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import {
   EvalTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   toEvalVariables,
 } from "@langfuse/shared";
 
@@ -49,7 +49,7 @@ export function useTraceSampleTranscript({
     () =>
       query.data?.transcript && !unavailableReason
         ? {
-            [TRACE_TRANSCRIPT_EVAL_COLUMN]: toEvalVariables(
+            [TRANSCRIPT_EVAL_COLUMN]: toEvalVariables(
               query.data.transcript.threads,
             ),
           }
