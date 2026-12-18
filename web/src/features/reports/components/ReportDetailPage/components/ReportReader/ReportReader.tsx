@@ -1,4 +1,11 @@
-import { Check, Copy, Download, History, Trash2 } from "@langfuse/icons";
+import {
+  Check,
+  Copy,
+  Download,
+  FileText,
+  History,
+  Trash2,
+} from "@langfuse/icons";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -48,24 +55,40 @@ type ReaderState =
       document?: { id: string; title: string; jsonl: string };
     };
 
-type ReportExportStatus = "idle" | "downloading" | "copying" | "copied";
+type ReportExportStatus =
+  | "idle"
+  | "downloading-markdown"
+  | "downloading-pdf"
+  | "copying"
+  | "copied";
+
+const DOWNLOAD_PDF_TITLES = {
+  idle: "Download PDF",
+  "downloading-markdown": "Download PDF",
+  "downloading-pdf": "Downloading PDF…",
+  copying: "Download PDF",
+  copied: "Download PDF",
+} satisfies Record<ReportExportStatus, string>;
 
 const DOWNLOAD_MARKDOWN_TITLES = {
   idle: "Download Markdown",
-  downloading: "Downloading Markdown…",
+  "downloading-markdown": "Downloading Markdown…",
+  "downloading-pdf": "Download Markdown",
   copying: "Download Markdown",
   copied: "Download Markdown",
 } satisfies Record<ReportExportStatus, string>;
 
 const COPY_MARKDOWN_TITLES = {
   idle: "Copy as Markdown",
-  downloading: "Copy as Markdown",
+  "downloading-markdown": "Copy as Markdown",
+  "downloading-pdf": "Copy as Markdown",
   copying: "Copying Markdown…",
   copied: "Copied as Markdown",
 } satisfies Record<ReportExportStatus, string>;
 
 type ReportExportActions = {
   status: ReportExportStatus;
+  onDownloadPdf: () => void;
   onDownloadMarkdown: () => void;
   onCopyMarkdown: () => void;
 };
@@ -82,7 +105,7 @@ function getDownloadDisabled(state: ReaderState, isExportBusy: boolean) {
     return { reason: NO_VISIBLE_DOCUMENTS_REASON };
   }
   if (isExportBusy) {
-    return { reason: "Preparing Markdown export." };
+    return { reason: "Preparing export." };
   }
   return undefined;
 }
@@ -95,7 +118,7 @@ function getCopyDisabled(state: ReaderState, isExportBusy: boolean) {
     return { reason: "No document selected." };
   }
   if (isExportBusy) {
-    return { reason: "Preparing Markdown." };
+    return { reason: "Preparing export." };
   }
   return undefined;
 }
@@ -128,7 +151,8 @@ export function ReportReader({
   onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
   const isExportBusy =
-    exportActions?.status === "downloading" ||
+    exportActions?.status === "downloading-markdown" ||
+    exportActions?.status === "downloading-pdf" ||
     exportActions?.status === "copying";
   const downloadDisabled = getDownloadDisabled(state, isExportBusy);
   const copyDisabled = getCopyDisabled(state, isExportBusy);
@@ -140,6 +164,14 @@ export function ReportReader({
           placement="bottom-end"
           noCapture
           items={[
+            {
+              type: "item",
+              id: "download-pdf",
+              title: DOWNLOAD_PDF_TITLES[exportActions.status],
+              icon: FileText,
+              disabled: downloadDisabled,
+              onClick: exportActions.onDownloadPdf,
+            },
             {
               type: "item",
               id: "download-markdown",

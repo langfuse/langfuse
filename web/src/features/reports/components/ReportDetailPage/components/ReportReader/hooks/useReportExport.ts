@@ -57,17 +57,19 @@ function buildReportExportUrl({
   reportId,
   revision,
   documentId,
+  format,
   mode,
 }: {
   projectId: string;
   reportId: string;
   revision: number | undefined;
   documentId: string | undefined;
+  format: "markdown" | "pdf";
   mode: "download" | "copy";
 }) {
   const params = new URLSearchParams({
     projectId,
-    format: "markdown",
+    format,
     mode,
   });
   if (revision !== undefined) params.set("revision", String(revision));
@@ -80,6 +82,7 @@ async function fetchReportExport({
   reportId,
   revision,
   documentId,
+  format,
   mode,
   fallbackError,
 }: {
@@ -87,6 +90,7 @@ async function fetchReportExport({
   reportId: string;
   revision: number | undefined;
   documentId: string | undefined;
+  format: "markdown" | "pdf";
   mode: "download" | "copy";
   fallbackError: string;
 }): Promise<Response> {
@@ -96,6 +100,7 @@ async function fetchReportExport({
       reportId,
       revision,
       documentId,
+      format,
       mode,
     }),
     { method: "GET", credentials: "same-origin" },
@@ -170,16 +175,66 @@ export function useReportExport({
     }
   };
 
-  const handleDownloadMarkdown = async () => {
-    if (status === "downloading" || status === "copying") return;
+  const isBusy =
+    status === "downloading-markdown" ||
+    status === "downloading-pdf" ||
+    status === "copying";
+
+  const handleDownloadPdf = async () => {
+    if (isBusy) return;
     clearCopiedTimer();
-    setStatus("downloading");
+    setStatus("downloading-pdf");
     try {
       const response = await fetchReportExport({
         projectId,
         reportId,
         revision,
         documentId: undefined,
+        format: "pdf",
+        mode: "download",
+        fallbackError: "Failed to export report as PDF.",
+      });
+      const blob = await response.blob();
+      const filename = parseContentDispositionFilename(
+        response.headers.get("Content-Disposition"),
+        "report.pdf",
+      );
+      triggerBlobDownload(blob, filename);
+      capture("reports:export_pdf", {
+        layout: layoutKind ?? "default",
+        isV4: readPath === "v4",
+      });
+    } catch (error) {
+      const httpStatus =
+        error instanceof ReportExportHttpError ? error.httpStatus : undefined;
+      showErrorToast(
+        "Failed to export report",
+        httpStatus !== undefined && error instanceof Error
+          ? error.message
+          : "Could not download the PDF export.",
+        {
+          errorOrigin: httpStatus !== undefined ? "backend" : "network",
+          errorCategory: httpStatus === 403 ? "permission" : "transient",
+          operation: "report.export",
+          httpStatus,
+        },
+      );
+    } finally {
+      setStatus("idle");
+    }
+  };
+
+  const handleDownloadMarkdown = async () => {
+    if (isBusy) return;
+    clearCopiedTimer();
+    setStatus("downloading-markdown");
+    try {
+      const response = await fetchReportExport({
+        projectId,
+        reportId,
+        revision,
+        documentId: undefined,
+        format: "markdown",
         mode: "download",
         fallbackError: "Failed to export report as Markdown.",
       });
@@ -219,7 +274,7 @@ export function useReportExport({
   };
 
   const handleCopyMarkdown = async () => {
-    if (status === "downloading" || status === "copying") return;
+    if (isBusy) return;
     clearCopiedTimer();
     setStatus("copying");
     try {
@@ -228,6 +283,7 @@ export function useReportExport({
         reportId,
         revision,
         documentId,
+        format: "markdown",
         mode: "copy",
         fallbackError: "Failed to copy report as Markdown.",
       }).then((response) => response.text());
@@ -270,6 +326,9 @@ export function useReportExport({
 
   return {
     status,
+    onDownloadPdf: () => {
+      handleDownloadPdf();
+    },
     onDownloadMarkdown: () => {
       handleDownloadMarkdown();
     },

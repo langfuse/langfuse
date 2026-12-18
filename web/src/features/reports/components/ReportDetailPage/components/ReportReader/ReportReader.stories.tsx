@@ -235,6 +235,7 @@ export const IssueTracker = meta.story({
         }}
         exportActions={{
           status: "idle",
+          onDownloadPdf: () => {},
           onDownloadMarkdown: () => {},
           onCopyMarkdown: () => {},
         }}
@@ -389,6 +390,7 @@ export const ToolLoopRootCause = meta.story({
       }}
       exportActions={{
         status: "idle",
+        onDownloadPdf: () => {},
         onDownloadMarkdown: () => {},
         onCopyMarkdown: () => {},
       }}
