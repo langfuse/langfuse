@@ -1,7 +1,5 @@
 import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
-import { Button } from "@/src/components/design-system/Button/Button";
-import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewObservationDetail } from "@/src/components/table/peek/TablePeekViewObservationDetail";
 import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
@@ -57,33 +55,6 @@ export function AgentCalls({
     typeof router.query.data === "string"
       ? (samples[Number(router.query.data) - 1] ?? null)
       : null;
-  if (!sample && query.isPending) {
-    return (
-      <SkeletonGroup>
-        <div className="bg-skeleton h-181 rounded-lg" />
-      </SkeletonGroup>
-    );
-  }
-  if (
-    !sample &&
-    (query.isError ||
-      (query.data?.inspectedTraceCount === 0 &&
-        query.data.skippedTraceCount > 0))
-  ) {
-    return (
-      <div role="status" className="flex items-center gap-3 text-sm">
-        Recent trace inspection failed.
-        <Button
-          text="Retry"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            query.refetch();
-          }}
-        />
-      </div>
-    );
-  }
   return (
     <section
       aria-label="Agent calls"
@@ -93,8 +64,7 @@ export function AgentCalls({
         fill={fill}
         projectId={projectId}
         range={range}
-        skipped={query.data?.skippedTraceCount ?? 0}
-        traces={query.data?.traces ?? []}
+        inspection={query}
         sample={sample}
         hrefOf={hrefOf}
         openTraceOf={openTraceOf}

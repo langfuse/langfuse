@@ -73,7 +73,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
     startTime,
   });
   const complete = [
-    node("root", null),
+    { ...node("root", "external-request"), isRootObservation: true },
     node("planner", "root", "AGENT"),
     node("bridge", "planner", "EVENT"),
     node("researcher", "bridge", "AGENT"),
@@ -143,6 +143,7 @@ it("links only a child execution through complete unlabeled parent chains and sk
   ]);
   expect(result).toMatchObject({
     inspectedTraceCount: 1,
+    observationCount: 6,
     skippedTraceCount: 2,
     calls: [
       {
@@ -228,4 +229,61 @@ it("reports each inspected trace's entry agents and caller and callee pairs, wit
       pairs: [{ from: "Router", to: "Writer", runs: 2 }],
     },
   ]);
+});
+
+it("continues after skipped traces and counts each trace once across candidate pages", async () => {
+  const startTime = new Date("2026-01-01");
+  const range = { from: startTime, to: startTime };
+  const signal = new AbortController().signal;
+  const node = (traceId: string) => ({
+    id: "agent",
+    traceId,
+    startTime,
+    parentObservationId: null,
+    type: "AGENT",
+  });
+  const reader: NativeAgentReader = {
+    list: async (_, filters, _limit, _signal, _scope, page = 1) => {
+      const trace = filters.find((f) => f.column === "traceId");
+      if (trace && typeof trace.value === "string")
+        return { observations: [node(trace.value)], hasMore: false };
+      return {
+        observations: (page === 1 ? ["a", "failed"] : ["a", "b"]).map(node),
+        hasMore: page === 1,
+      };
+    },
+    trace: async (_, id) => {
+      if (id === "failed") throw new Error("offline");
+      return {
+        observations: [node(id)],
+        cutoffObservationsAfterMaxCount: false,
+      };
+    },
+    metadata: async (_, rows) =>
+      rows.map((row) => ({
+        traceId: row.traceId!,
+        id: row.id,
+        metadata: { [AGENT_NAME_KEYS[0]]: "Planner" },
+      })),
+  };
+  const progress: number[] = [];
+  const first = await readRecentAgentCalls(
+    reader,
+    "project",
+    range,
+    signal,
+    undefined,
+    (p) => progress.push(p.checked),
+  );
+  expect(first).toMatchObject({ observationCount: 1, skipped: { request: 1 } });
+  expect(progress).toEqual([0, 1, 2]);
+  const second = await readRecentAgentCalls(
+    reader,
+    "project",
+    range,
+    signal,
+    first.next,
+  );
+  expect(second.traces.map((t) => t.traceId)).toEqual(["b"]);
+  expect(second.next).toBeUndefined();
 });

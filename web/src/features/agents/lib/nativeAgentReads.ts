@@ -9,13 +9,15 @@ import { AGENT_NAME_KEYS, type AgentNameKey } from "./discovery";
 export const AGENT_METADATA_VALUE_LIMIT = 2000;
 export const AGENT_CALL_SAMPLE = {
   candidates: 100,
+  maxPages: 5,
+  maxTraces: 100,
   traces: 20,
   spans: 100,
   milliseconds: 8000,
 };
 const MAX_SAMPLE_BYTES = 2_000_000;
 const PREFIX_ROWS = 12;
-const denied = (error: unknown) =>
+export const agentReadDenied = (error: unknown) =>
   error instanceof TRPCClientError &&
   ["FORBIDDEN", "UNAUTHORIZED"].includes(error.data?.code ?? "");
 const responseBytes = (value: unknown) =>
@@ -24,6 +26,7 @@ const responseBytes = (value: unknown) =>
 type NativeAgentObservation = {
   id: string;
   traceId: string | null;
+  isRootObservation?: boolean;
   parentObservationId?: string | null;
   startTime: Date;
   type?: string;
@@ -35,6 +38,7 @@ export type NativeAgentReader = {
     limit: number,
     signal: AbortSignal,
     agentScope?: AgentScope,
+    page?: number,
   ) => Promise<{ observations: NativeAgentObservation[]; hasMore: boolean }>;
   trace: (
     projectId: string,
@@ -208,7 +212,7 @@ async function readAgentPrefix(
         }
       }
     } catch (error) {
-      if (externalSignal.aborted || denied(error)) throw error;
+      if (externalSignal.aborted || agentReadDenied(error)) throw error;
       partial = true;
       if (signal.aborted) break;
     }
@@ -348,15 +352,32 @@ function pathsFromTrace(nodes: AgentCallNode[], range: AbsoluteTimeRange) {
   return paths.filter((path) => !parents.has(path.observationId));
 }
 
-/** Browser inspection through existing native reads, with no inferred-run edges. */
+export type SampleProgress = {
+  checked: number;
+  total: number;
+  observations: number;
+};
+export type SampleCursor = { pending: string[]; page: number; seen: string[] };
+
+/** Read at most one candidate page per user action. Keep only IDs for the next batch. */
 export async function readRecentAgentCalls(
   reader: NativeAgentReader,
   projectId: string,
   range: AbsoluteTimeRange,
   signal: AbortSignal,
+  previous: SampleCursor = { pending: [], page: 1, seen: [] },
+  onProgress?: (progress: SampleProgress) => void,
 ) {
   return boundedRead(signal, AGENT_CALL_SAMPLE.milliseconds, (readSignal) =>
-    readCallSample(reader, projectId, range, readSignal, signal),
+    readCallSample(
+      reader,
+      projectId,
+      range,
+      readSignal,
+      signal,
+      previous,
+      onProgress,
+    ),
   );
 }
 
@@ -366,25 +387,39 @@ async function readCallSample(
   range: AbsoluteTimeRange,
   signal: AbortSignal,
   externalSignal: AbortSignal,
+  previous: SampleCursor,
+  onProgress?: (progress: SampleProgress) => void,
 ) {
-  const started = Date.now();
-  const candidates = await reader.list(
-    projectId,
-    agentReadTimeFilters(range),
-    AGENT_CALL_SAMPLE.candidates,
-    signal,
-    { requireRun: true },
+  let { pending: traceIds, page } = previous;
+  const batchSize = Math.min(
+    AGENT_CALL_SAMPLE.traces,
+    AGENT_CALL_SAMPLE.maxTraces - previous.seen.length,
   );
-  const traceIds = [
-    ...new Set(
-      candidates.observations.flatMap((row) =>
-        row.traceId ? [row.traceId] : [],
-      ),
-    ),
-  ];
-  const selected = traceIds.slice(0, AGENT_CALL_SAMPLE.traces);
-  let inspectedTraceCount = 0;
-  let skippedTraceCount = 0;
+  if (
+    traceIds.length < batchSize &&
+    page > 0 &&
+    page <= AGENT_CALL_SAMPLE.maxPages
+  ) {
+    const candidates = await reader.list(
+      projectId,
+      agentReadTimeFilters(range),
+      AGENT_CALL_SAMPLE.candidates,
+      signal,
+      { requireRun: true },
+      page,
+    );
+    const seen = new Set(previous.seen);
+    const pending = new Set(traceIds);
+    for (const { traceId } of candidates.observations) {
+      if (traceId && !seen.has(traceId)) pending.add(traceId);
+    }
+    traceIds = [...pending];
+    page = candidates.hasMore ? page + 1 : 0;
+  }
+  const selected = traceIds.slice(0, batchSize);
+  const checked: string[] = [];
+  const skipped = { large: 0, incomplete: 0, bytes: 0, timeout: 0, request: 0 };
+  let observationCount = 0;
   let bytes = 0;
   const calls = new Map<string, AgentCall>();
   const traces: Array<{
@@ -393,26 +428,32 @@ async function readCallSample(
     entries: Array<{ name: string; runs: number }>;
     pairs: Array<{ from: string; to: string; runs: number }>;
   }> = [];
+  const report = () =>
+    onProgress?.({
+      checked: checked.length,
+      total: selected.length,
+      observations: observationCount,
+    });
+  report();
   for (const traceId of selected) {
     if (externalSignal.aborted)
       throw new DOMException("Canceled", "AbortError");
-    if (
-      signal.aborted ||
-      Date.now() - started >= AGENT_CALL_SAMPLE.milliseconds ||
-      bytes >= MAX_SAMPLE_BYTES
-    ) {
-      skippedTraceCount++;
-      continue;
-    }
+    if (signal.aborted || bytes >= MAX_SAMPLE_BYTES) break;
     try {
       const trace = await reader.trace(projectId, traceId, signal);
       const nodes = trace.observations;
       if (
         trace.cutoffObservationsAfterMaxCount ||
-        nodes.length === 0 ||
         nodes.length > AGENT_CALL_SAMPLE.spans
       ) {
-        skippedTraceCount++;
+        skipped.large++;
+        continue;
+      }
+      if (
+        nodes.length === 0 ||
+        nodes.some((node) => node.traceId !== traceId)
+      ) {
+        skipped.incomplete++;
         continue;
       }
       const times = nodes.map((node) => node.startTime.getTime());
@@ -437,18 +478,25 @@ async function readCallSample(
         signal,
         { requireRun: true },
       );
-      if (recorded.hasMore) {
-        skippedTraceCount++;
+      if (
+        recorded.hasMore ||
+        recorded.observations.length === 0 ||
+        recorded.observations.some((row) => row.traceId !== traceId)
+      ) {
+        skipped.incomplete++;
         continue;
       }
       const metadataRows = await reader.metadata(projectId, nodes, signal);
       bytes += responseBytes(metadataRows);
+      if (bytes > MAX_SAMPLE_BYTES) {
+        skipped.bytes++;
+        continue;
+      }
       if (
-        bytes > MAX_SAMPLE_BYTES ||
         metadataRows.length !== nodes.length ||
         metadataRows.some((row) => row.traceId !== traceId)
       ) {
-        skippedTraceCount++;
+        skipped.incomplete++;
         continue;
       }
       const metadata = new Map(
@@ -456,12 +504,13 @@ async function readCallSample(
       );
       if (
         metadata.size !== nodes.length ||
-        [...metadata.values()].some((value) => value === null)
+        nodes.some((node) => !metadata.get(node.id))
       ) {
-        skippedTraceCount++;
+        skipped.incomplete++;
         continue;
       }
       const recordedIds = new Set(recorded.observations.map((row) => row.id));
+      const ids = new Set(nodes.map((node) => node.id));
       const evidence = nodes.map((node): AgentCallNode => {
         const values = metadata.get(node.id)!;
         const names = new Set(
@@ -478,6 +527,13 @@ async function readCallSample(
           values!["attributes.openinference.span.kind"] === "AGENT";
         return {
           ...node,
+          // An exported app root may retain a framework parent outside the trace.
+          parentObservationId:
+            node.isRootObservation &&
+            node.parentObservationId &&
+            !ids.has(node.parentObservationId)
+              ? null
+              : node.parentObservationId,
           agentName: names.size === 1 && !incompleteName ? [...names][0] : null,
           recognized:
             recordedIds.has(node.id) && names.size === 1 && !incompleteName,
@@ -491,7 +547,7 @@ async function readCallSample(
           (id) => !evidence.some((node) => node.id === id && node.recognized),
         )
       ) {
-        skippedTraceCount++;
+        skipped.incomplete++;
         continue;
       }
       const traceCalls = callsFromNativeTrace(evidence).filter((call) => {
@@ -502,7 +558,7 @@ async function readCallSample(
         call.count = call.examples.length;
         return call.count > 0;
       });
-      inspectedTraceCount++;
+      observationCount += nodes.length;
       const entryRuns = new Map<string, number>();
       for (const node of entriesFromNativeTrace(evidence)) {
         const time = node.startTime.getTime();
@@ -538,16 +594,29 @@ async function readCallSample(
         calls.set(key, existing);
       }
     } catch (error) {
-      if (externalSignal.aborted || denied(error)) throw error;
-      skippedTraceCount++;
+      if (externalSignal.aborted || agentReadDenied(error)) throw error;
+      if (signal.aborted) skipped.timeout++;
+      else skipped.request++;
+    } finally {
+      checked.push(traceId);
+      report();
     }
   }
+  const seen = [...previous.seen, ...checked];
+  const pending = traceIds.slice(checked.length);
+  const capped =
+    seen.length >= AGENT_CALL_SAMPLE.maxTraces ||
+    (pending.length === 0 && page > AGENT_CALL_SAMPLE.maxPages);
+  const hasMore = pending.length > 0 || page > 0;
+  const next = !capped && hasMore ? { pending, page, seen } : undefined;
   return {
     calls: [...calls.values()],
     traces,
-    inspectedTraceCount,
-    skippedTraceCount,
-    capped: candidates.hasMore || traceIds.length > selected.length,
-    budget: AGENT_CALL_SAMPLE,
+    inspectedTraceCount: traces.length,
+    observationCount,
+    skippedTraceCount: checked.length - traces.length,
+    skipped,
+    next,
+    capped: capped && hasMore,
   };
 }
