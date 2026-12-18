@@ -122,12 +122,6 @@ export function SelectionProvider({
     },
     [],
   );
-  const notifyCommentsSelection = useCallback(
-    (id: string | null) => {
-      onCommentsSelection.current(id ?? defaultObservationId);
-    },
-    [defaultObservationId],
-  );
   const [tabParam, setTabParam] = useQueryParam("traceTab", StringParam);
   const [prefParam, setPrefParam] = useQueryParam("pref", StringParam);
   const [mobileTabParam, setMobileTabParam] = useQueryParam(
@@ -180,15 +174,9 @@ export function SelectionProvider({
       if (selectionLocked) return;
       pendingObservationId.current = id;
       setCurrentObservationId(id);
-      notifyCommentsSelection(id);
       openDetails();
     },
-    [
-      selectionLocked,
-      setCurrentObservationId,
-      notifyCommentsSelection,
-      openDetails,
-    ],
+    [selectionLocked, setCurrentObservationId, openDetails],
   );
   const setSelectedNodeId = useCallback(
     (id: string | null) => {
@@ -196,9 +184,8 @@ export function SelectionProvider({
       // Synthetic graph nodes intentionally change selection without opening details.
       pendingObservationId.current = id;
       setCurrentObservationId(id);
-      notifyCommentsSelection(id);
     },
-    [selectionLocked, setCurrentObservationId, notifyCommentsSelection],
+    [selectionLocked, setCurrentObservationId],
   );
 
   // History navigation bypasses selectNode. Watch only the explicit URL
@@ -210,7 +197,7 @@ export function SelectionProvider({
 
     if (!changed) return;
 
-    // Back/forward updates the URL without going through selectNode.
+    // A header pin follows the URL selection the panel reads.
     onCommentsSelection.current(observationId ?? defaultObservationId);
 
     // Query writes are batched; unrelated renders can happen before they land.
