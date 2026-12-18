@@ -426,22 +426,22 @@ function TablePeekViewComponent(props: TablePeekViewProps) {
               {header}
               {content}
               {/* Rendered last so it is not the dialog's initial focus target.
-                  It STRADDLES the left edge (−4px onto the table … +8px inside)
+                  It STRADDLES the left edge (6px onto the table, 6px inside)
                   so it's an easy, grabbable target from either side; absolutely
                   positioned, so DOM order doesn't affect its placement. */}
               <div
                 {...panel.resizeHandleProps}
-                className="group/resize absolute inset-y-0 -left-1 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
+                className="group/resize absolute inset-y-0 -left-1.5 z-20 flex w-3 cursor-ew-resize touch-none justify-center focus-visible:outline-hidden"
               >
                 <div
                   aria-hidden="true"
                   className={cn(
-                    // Sits on the panel's left edge; subtle at rest, clearer on
-                    // hover/drag (neutral, no brand accent — cursor signals it).
-                    "h-full w-1 rounded-full transition-colors",
-                    "group-hover/resize:bg-muted-foreground/40 group-focus-visible/resize:bg-muted-foreground/50",
+                    // A bar on the panel's left edge; hidden at rest,
+                    // neutral on hover/drag (the cursor signals the gesture).
+                    "h-full w-1 transition-colors",
+                    "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
                     panel.isResizing
-                      ? "bg-muted-foreground/60"
+                      ? "bg-muted-foreground/50"
                       : "bg-transparent",
                   )}
                 />

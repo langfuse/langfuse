@@ -40,9 +40,9 @@ function InAppAgentDockedFrame({
         <div
           aria-hidden="true"
           className={cn(
-            "h-full w-0.5 transition-colors",
-            "group-hover/resize:bg-muted-foreground/70 group-focus-visible/resize:bg-muted-foreground/70",
-            isResizing ? "bg-muted-foreground" : "bg-transparent",
+            "h-full w-1 transition-colors",
+            "group-hover/resize:bg-muted-foreground/30 group-focus-visible/resize:bg-muted-foreground/30",
+            isResizing ? "bg-muted-foreground/50" : "bg-transparent",
           )}
         />
       </div>
