@@ -3,21 +3,24 @@
 //! Isolated from `proxy.rs` so the 2025-11-25 session machinery can be removed
 //! cleanly once legacy MCP support is retired.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::{
+    body::Bytes,
     extract::Request,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::Response,
 };
-use serde_json::Value;
+use reqwest_tracing::DisableOtelPropagation;
+use serde_json::{Value, json};
 
 use crate::{
     correlation::RequestCorrelation,
     http::InferenceHttpError,
     inference::{InferenceService, MemoryReservation},
     resolution::{
-        McpCredentialStatus, McpRemoteServerTarget, McpResolvedContext, McpServerTarget,
+        McpAuthType, McpCredentialStatus, McpRemoteServerTarget, McpResolvedContext,
+        McpServerTarget,
         signing::{McpSessionScope, unwrap_mcp_session_id, wrap_mcp_session_id},
     },
 };
@@ -29,17 +32,20 @@ use super::{
         method_not_allowed_response, resolution_error_response, upstream_credential_error_response,
     },
     protocol::{
-        DeleteHeaderRejection, McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest,
-        extract_response_session_id, jsonrpc_error, validate_delete_headers,
+        DeleteHeaderRejection, MCP_LEGACY_PROTOCOL_VERSION, McpProtocolEra, ParsedDeleteRequest,
+        ParsedMcpRequest, extract_response_session_id, jsonrpc_error, jsonrpc_has_error,
+        validate_delete_headers,
     },
     proxy::{
-        UpstreamRejectCheck, apply_common_upstream_headers, check_redirect_or_auth_rejection,
-        delivery_deadline, read_bounded_upstream_body, remaining_budget, resolve_mcp_context,
+        McpPostHeaders, UpstreamRejectCheck, apply_common_upstream_headers, build_mcp_post_headers,
+        check_redirect_or_auth_rejection, delivery_deadline, is_sse_content_type,
+        read_bounded_upstream_body, read_buffered_payload, remaining_budget, resolve_mcp_context,
         send_upstream, validate_upstream_url,
     },
 };
 
 const JSONRPC_SESSION_NOT_FOUND: i64 = -32000;
+const LEGACY_SESSION_CLEANUP_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(super) struct McpSessionBinding<'a> {
     key: &'a [u8; 32],
@@ -337,4 +343,277 @@ fn build_upstream_delete_headers(
         own_hop_token,
     );
     headers
+}
+
+pub(super) enum LegacyInitError {
+    AuthRejected(StatusCode),
+    Http(StatusCode, &'static str, &'static str),
+}
+
+/// On-demand 2025-11-25 upstream session for composite virtual servers:
+/// `initialize` → `notifications/initialized` → request(s) → `DELETE`.
+pub(super) struct EphemeralLegacyTarget<'a> {
+    pub(super) inference: &'a InferenceService,
+    pub(super) incoming_headers: &'a HeaderMap,
+    pub(super) server: &'a McpRemoteServerTarget,
+    pub(super) url: &'a reqwest::Url,
+    pub(super) started: Instant,
+    pub(super) max_execution_time: Duration,
+}
+
+impl EphemeralLegacyTarget<'_> {
+    fn remaining(&self) -> Duration {
+        self.max_execution_time
+            .saturating_sub(self.started.elapsed())
+    }
+
+    fn legacy_headers(&self, session_id: Option<&str>) -> HeaderMap {
+        build_mcp_post_headers(
+            self.incoming_headers,
+            &McpPostHeaders {
+                era: McpProtocolEra::Legacy,
+                protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
+                method: None,
+                target_name: None,
+                session_id,
+                forward_mcp_params: false,
+                inherit_accept: false,
+            },
+            self.server,
+            self.inference.hop_token(),
+        )
+    }
+
+    pub(super) fn check_status(
+        &self,
+        status: StatusCode,
+        error_message: &'static str,
+    ) -> Result<(), LegacyInitError> {
+        if status.is_redirection() {
+            return Err(LegacyInitError::Http(
+                StatusCode::BAD_GATEWAY,
+                "upstream_redirect",
+                "Configured MCP server URL returned a redirect; configure the final URL",
+            ));
+        }
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+            && self.server.auth_type() != McpAuthType::None
+        {
+            return Err(LegacyInitError::AuthRejected(status));
+        }
+        if !status.is_success() {
+            return Err(LegacyInitError::Http(
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+                error_message,
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn init_session(
+        &self,
+        reservation: &mut MemoryReservation,
+    ) -> Result<Option<String>, LegacyInitError> {
+        let remaining = self.remaining();
+        if remaining.is_zero() {
+            return Err(LegacyInitError::Http(
+                StatusCode::GATEWAY_TIMEOUT,
+                "upstream_timeout",
+                "Upstream MCP server timed out",
+            ));
+        }
+
+        let init_id = Value::from("lf-init");
+        let init_body = Bytes::from(
+            json!({
+                "jsonrpc": "2.0",
+                "id": init_id,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": MCP_LEGACY_PROTOCOL_VERSION,
+                    "capabilities": {},
+                    "clientInfo": { "name": "langfuse-ai-gateway", "version": "1.0.0" },
+                },
+            })
+            .to_string(),
+        );
+        let resp = send_upstream(
+            self.inference,
+            reqwest::Method::POST,
+            self.url.clone(),
+            self.legacy_headers(None),
+            Some(init_body),
+            remaining,
+        )
+        .await
+        .map_err(|(s, c, m)| LegacyInitError::Http(s, c, m))?;
+
+        self.check_status(
+            resp.status(),
+            "Upstream MCP server failed to initialize legacy session",
+        )?;
+
+        let session_id = extract_response_session_id(resp.headers(), McpProtocolEra::Legacy, true)
+            .map(str::to_owned);
+        let is_sse = is_sse_content_type(resp.headers());
+        let valid = read_buffered_payload(
+            self.inference,
+            resp,
+            is_sse,
+            Some(&init_id),
+            self.remaining(),
+            reservation,
+        )
+        .await
+        .map_err(|(s, c, m)| LegacyInitError::Http(s, c, m))
+        .and_then(|bytes| {
+            let val: Value = serde_json::from_slice(&bytes).map_err(|_| {
+                LegacyInitError::Http(
+                    StatusCode::BAD_GATEWAY,
+                    "invalid_upstream_response",
+                    "Upstream MCP server returned an invalid initialize response",
+                )
+            })?;
+            if jsonrpc_has_error(&val) {
+                return Err(LegacyInitError::Http(
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_error",
+                    "Upstream MCP server rejected initialize handshake",
+                ));
+            }
+            Ok(())
+        });
+
+        if let Err(err) = valid {
+            self.close_session(session_id.as_deref()).await;
+            return Err(err);
+        }
+
+        if !self.remaining().is_zero() {
+            let _ = send_upstream(
+                self.inference,
+                reqwest::Method::POST,
+                self.url.clone(),
+                self.legacy_headers(session_id.as_deref()),
+                Some(Bytes::from_static(
+                    br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                )),
+                self.remaining().min(LEGACY_SESSION_CLEANUP_TIMEOUT),
+            )
+            .await;
+        }
+        Ok(session_id)
+    }
+
+    pub(super) async fn send_tool_call_with_fallback(
+        &self,
+        era: McpProtocolEra,
+        tool_name: &str,
+        body: Bytes,
+        reservation: &mut MemoryReservation,
+    ) -> Result<(reqwest::Response, Option<String>), (StatusCode, &'static str, &'static str)> {
+        let protocol_version = match era {
+            McpProtocolEra::Modern => super::protocol::MCP_PROTOCOL_VERSION,
+            McpProtocolEra::Legacy => MCP_LEGACY_PROTOCOL_VERSION,
+        };
+        let headers = build_mcp_post_headers(
+            self.incoming_headers,
+            &McpPostHeaders {
+                era,
+                protocol_version: Some(protocol_version),
+                method: Some("tools/call"),
+                target_name: Some(tool_name),
+                session_id: None,
+                forward_mcp_params: false,
+                inherit_accept: false,
+            },
+            self.server,
+            self.inference.hop_token(),
+        );
+        let resp = send_upstream(
+            self.inference,
+            reqwest::Method::POST,
+            self.url.clone(),
+            headers,
+            Some(body.clone()),
+            self.remaining(),
+        )
+        .await?;
+        if !matches!(
+            resp.status(),
+            StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND
+        ) {
+            return Ok((resp, None));
+        }
+        let Ok(session_id) = self.init_session(reservation).await else {
+            return Ok((resp, None));
+        };
+        let retry_headers = build_mcp_post_headers(
+            self.incoming_headers,
+            &McpPostHeaders {
+                era: McpProtocolEra::Legacy,
+                protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
+                method: Some("tools/call"),
+                target_name: Some(tool_name),
+                session_id: session_id.as_deref(),
+                forward_mcp_params: false,
+                inherit_accept: false,
+            },
+            self.server,
+            self.inference.hop_token(),
+        );
+        match send_upstream(
+            self.inference,
+            reqwest::Method::POST,
+            self.url.clone(),
+            retry_headers,
+            Some(body),
+            self.remaining(),
+        )
+        .await
+        {
+            Ok(retry) => Ok((retry, session_id)),
+            Err(err) => {
+                self.close_session(session_id.as_deref()).await;
+                Err(err)
+            }
+        }
+    }
+
+    pub(super) async fn close_session(&self, session_id: Option<&str>) {
+        let Some(sid) = session_id else { return };
+        let _ = send_upstream(
+            self.inference,
+            reqwest::Method::DELETE,
+            self.url.clone(),
+            self.legacy_headers(Some(sid)),
+            None,
+            LEGACY_SESSION_CLEANUP_TIMEOUT,
+        )
+        .await;
+    }
+
+    pub(super) fn spawned_cleanup(
+        &self,
+        session_id: Option<&str>,
+    ) -> Option<Box<dyn FnOnce() + Send>> {
+        let sid = session_id?;
+        let client = self.inference.mcp_client().clone();
+        let url = self.url.clone();
+        let headers = self.legacy_headers(Some(sid));
+        Some(Box::new(move || {
+            tokio::spawn(async move {
+                let _ = tokio::time::timeout(
+                    LEGACY_SESSION_CLEANUP_TIMEOUT,
+                    client
+                        .delete(url)
+                        .with_extension(DisableOtelPropagation)
+                        .headers(headers)
+                        .send(),
+                )
+                .await;
+            });
+        }))
+    }
 }

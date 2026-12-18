@@ -32,7 +32,7 @@ use super::{
         tool_rejection_error_response, upstream_credential_error_response,
         upstream_rejected_reason,
     },
-    legacy_session::{McpSessionBinding, invalid_session_response},
+    legacy_session::{EphemeralLegacyTarget, McpSessionBinding, invalid_session_response},
     policy::{McpToolPolicySet, filter_tools_list_in_place},
     protocol::{
         CapabilityDecision, FilterOutcome, MCP_METHOD_HEADER, MCP_NAME_HEADER,
@@ -267,6 +267,7 @@ async fn handle_remote_mcp_post(
         remote,
         parsed,
         forward_body,
+        ForwardMode::Remote,
         reservation,
         correlation,
     )
@@ -421,30 +422,56 @@ fn needs_response_filtering(
         || (method == "tools/list" && !tool_policy.is_unrestricted(server.name()))
 }
 
+pub(super) enum ForwardMode<'a> {
+    Remote,
+    VirtualToolCall { upstream_tool_name: &'a str },
+}
+
+fn prepare_forward_session(
+    session_binding: &McpSessionBinding<'_>,
+    parsed: &mut ParsedMcpRequest,
+    is_remote: bool,
+) -> Option<Response> {
+    if !is_remote {
+        parsed.session_id = None;
+        return None;
+    }
+    if parsed.era == McpProtocolEra::Legacy
+        && parsed.method == "notifications/initialized"
+        && parsed.session_id.as_deref() == Some(PENDING_AUTH_SESSION_ID)
+    {
+        return Some(accepted_response(parsed.protocol_version, None));
+    }
+    if !session_binding.unwrap_request_session(parsed) {
+        return Some(invalid_session_response(
+            parsed.id.as_ref(),
+            parsed.protocol_version,
+        ));
+    }
+    None
+}
+
 #[expect(
     clippy::too_many_arguments,
-    reason = "forwards a validated MCP request to an upstream target with telemetry and reservation"
+    reason = "forwards a validated MCP request (remote or virtual tool call) with telemetry and reservation"
 )]
-async fn forward_mcp_request(
+pub(super) async fn forward_mcp_request(
     inference: &InferenceService,
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     upstream_server: &McpRemoteServerTarget,
     mut parsed: ParsedMcpRequest,
     forward_body: Bytes,
-    reservation: MemoryReservation,
+    mode: ForwardMode<'_>,
+    mut reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
     let session_binding = McpSessionBinding::new(inference.mcp_session_key(), resolved);
-    if parsed.era == McpProtocolEra::Legacy
-        && parsed.method == "notifications/initialized"
-        && parsed.session_id.as_deref() == Some(PENDING_AUTH_SESSION_ID)
-    {
-        return accepted_response(parsed.protocol_version, None);
+    let is_remote = matches!(mode, ForwardMode::Remote);
+    if let Some(early) = prepare_forward_session(&session_binding, &mut parsed, is_remote) {
+        return early;
     }
-    if !session_binding.unwrap_request_session(&mut parsed) {
-        return invalid_session_response(parsed.id.as_ref(), parsed.protocol_version);
-    }
+
     let upstream_url = match validate_upstream_url(inference, upstream_server.url()) {
         Ok(url) => url,
         Err((code, message)) => {
@@ -454,26 +481,52 @@ async fn forward_mcp_request(
 
     let telemetry_session =
         McpTelemetrySession::start(inference.telemetry(), resolved, &mut parsed, correlation);
-    let upstream_headers = build_upstream_headers(
-        incoming_headers,
-        &parsed,
-        upstream_server,
-        inference.hop_token(),
-    );
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let upstream_response = match send_upstream(
-        inference,
-        reqwest::Method::POST,
-        upstream_url,
-        upstream_headers,
-        Some(forward_body),
-        execution_limits.max_execution_time,
-    )
-    .await
-    {
-        Ok(response) => response,
+    let (legacy_target, send_result) = match mode {
+        ForwardMode::Remote => {
+            let headers = build_upstream_headers(
+                incoming_headers,
+                &parsed,
+                upstream_server,
+                inference.hop_token(),
+            );
+            let res = send_upstream(
+                inference,
+                reqwest::Method::POST,
+                upstream_url.clone(),
+                headers,
+                Some(forward_body),
+                execution_limits.max_execution_time,
+            )
+            .await
+            .map(|resp| (resp, None));
+            (None, res)
+        }
+        ForwardMode::VirtualToolCall { upstream_tool_name } => {
+            let target = EphemeralLegacyTarget {
+                inference,
+                incoming_headers,
+                server: upstream_server,
+                url: &upstream_url,
+                started: telemetry_session.started(),
+                max_execution_time: execution_limits.max_execution_time,
+            };
+            let res = target
+                .send_tool_call_with_fallback(
+                    parsed.era,
+                    upstream_tool_name,
+                    forward_body,
+                    &mut reservation,
+                )
+                .await;
+            (Some(target), res)
+        }
+    };
+
+    let (upstream_response, legacy_sid) = match send_result {
+        Ok(result) => result,
         Err((status, code, message)) => {
             telemetry_session.finish(
                 Some(status.as_u16()),
@@ -485,7 +538,16 @@ async fn forward_mcp_request(
         }
     };
 
-    finish_upstream_mcp_response(
+    let is_sse = is_sse_content_type(upstream_response.headers());
+    let sse_cleanup = is_sse
+        .then(|| {
+            legacy_target
+                .as_ref()
+                .and_then(|target| target.spawned_cleanup(legacy_sid.as_deref()))
+        })
+        .flatten();
+
+    let response = finish_upstream_mcp_response(
         inference,
         upstream_response,
         resolved,
@@ -493,13 +555,19 @@ async fn forward_mcp_request(
         &parsed,
         &session_binding,
         execution_limits,
-        true,
-        None,
+        is_remote,
+        sse_cleanup,
         reservation,
         telemetry_session,
         correlation,
     )
-    .await
+    .await;
+
+    if !is_sse && let Some(target) = &legacy_target {
+        target.close_session(legacy_sid.as_deref()).await;
+    }
+
+    response
 }
 
 #[expect(
