@@ -394,10 +394,10 @@ const EnvSchema = z.object({
   QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
-  // Window assignment: off unless a worker opts in; a refit only queues it where this is on.
+  // Window assignment; a refit only queues it where this is on.
   QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
-    .default("false"),
+    .default("true"),
   QUEUE_CONSUMER_EVAL_EXECUTION_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),

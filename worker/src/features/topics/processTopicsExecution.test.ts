@@ -18,7 +18,6 @@ import {
 import { recordIncrement } from "@langfuse/shared/src/server";
 import { topicExecutionInputSchema } from "@langfuse/shared/topics";
 import { TOPICS_NUMERIC_VERSION } from "./numeric";
-import { env as workerEnv } from "../../env";
 import { TopicsProviderUnavailable } from "./provider-error";
 const { topicSourceKey } = vi.hoisted(() => ({
   topicSourceKey: (
@@ -1405,50 +1404,45 @@ describe("Topics execution", () => {
   });
 
   it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {
-    workerEnv.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED = "true";
-    try {
-      seedSummaries(100);
-      await updateSelection("first");
-      const first = structuredClone([...state.runs.values()].at(-1)!);
-      expect(first.topics).toHaveLength(2);
+    seedSummaries(100);
+    await updateSelection("first");
+    const first = structuredClone([...state.runs.values()].at(-1)!);
+    expect(first.topics).toHaveLength(2);
 
-      // The refit splits the first group in two and finds a new, separate group.
-      seedSummaries(
-        20,
-        Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
-      );
-      for (const [i, summary] of [...state.summaries.values()].entries())
-        if (i >= 100) {
-          summary.embedding.fill(0);
-          summary.embedding[2] = 1;
-          summary.embedding[3] = Math.sin(i) * 0.03;
-        }
-      state.numeric.mockImplementation(async (vectors: number[][]) => ({
-        status: "complete",
-        labels: vectors.map((vector) =>
-          vector[2] > 0.5 ? 2 : vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 3) : 1,
-        ),
-        coordinates: vectors.map((vector) => vector.slice(0, 2)),
-      }));
-      await refitContinuing("second");
+    // The refit splits the first group in two and finds a new, separate group.
+    seedSummaries(
+      20,
+      Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+    );
+    for (const [i, summary] of [...state.summaries.values()].entries())
+      if (i >= 100) {
+        summary.embedding.fill(0);
+        summary.embedding[2] = 1;
+        summary.embedding[3] = Math.sin(i) * 0.03;
+      }
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) =>
+        vector[2] > 0.5 ? 2 : vector[0] > 0.5 ? (vector[3] > 0 ? 0 : 3) : 1,
+      ),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    await refitContinuing("second");
 
-      const second = [...state.runs.values()].at(-1)!;
-      expect(second.status).toBe("completed");
-      expect(second.topics).toHaveLength(3);
-      for (const topic of first.topics)
-        expect(second.topics).toContainEqual(topic);
-      expect(state.windowAssignment).toHaveBeenLastCalledWith(
-        "project",
-        second.id,
-      );
-      const added = second.topics.find(
-        (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
-      )!;
-      expect(added.centroid[2]).toBeGreaterThan(0.9);
-      expect(state.name).toHaveBeenCalledTimes(3);
-    } finally {
-      workerEnv.QUEUE_CONSUMER_TOPIC_ASSIGNMENT_QUEUE_IS_ENABLED = "false";
-    }
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.status).toBe("completed");
+    expect(second.topics).toHaveLength(3);
+    for (const topic of first.topics)
+      expect(second.topics).toContainEqual(topic);
+    expect(state.windowAssignment).toHaveBeenLastCalledWith(
+      "project",
+      second.id,
+    );
+    const added = second.topics.find(
+      (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+    )!;
+    expect(added.centroid[2]).toBeGreaterThan(0.9);
+    expect(state.name).toHaveBeenCalledTimes(3);
   });
 
   it("with the claim rule, publishes a drifted topic as a new version that keeps its traces", async () => {
