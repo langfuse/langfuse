@@ -5,13 +5,13 @@ import { WORD_JOINER, QUERY_LABEL_COLORS } from "./QueryTokens.constants";
 
 const tokenStyles = {
   filter:
-    "inline rounded-sm border bg-secondary px-1.5 py-0.5 text-secondary-foreground transition-colors hover:border-border-contrast",
+    "inline rounded-xs border bg-secondary px-1.5 py-px text-secondary-foreground transition-colors hover:border-border-contrast",
   freeText:
-    "mr-1 inline rounded-sm border bg-muted/70 px-1.5 py-0.5 text-foreground/90 transition-colors hover:border-border-contrast",
+    "mr-1 inline rounded-xs border bg-muted/70 px-1.5 py-px text-foreground/90 transition-colors hover:border-border-contrast",
   operator: "font-bold uppercase text-qlang-keyword",
   paren: "text-muted-foreground",
   invalid:
-    "mr-1 inline rounded border border-dashed bg-destructive/10 px-1.5 py-0.5 text-destructive transition-colors hover:border-destructive",
+    "mr-1 inline rounded-xs border border-dashed bg-destructive/10 px-1.5 py-px text-destructive transition-colors hover:border-destructive",
 };
 const tokenBorderColors = {
   filter: "border-transparent",
@@ -183,7 +183,7 @@ export function QueryTokens({
               className={clsx(
                 "focus-visible:ring-ring max-w-full cursor-pointer text-left transition-colors focus-visible:ring-2 focus-visible:outline-none",
                 collection.compact
-                  ? "bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5.5 min-w-0 items-center gap-1 rounded-sm border border-transparent px-1.5"
+                  ? "bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5 min-w-0 items-center gap-1 rounded-xs border border-transparent px-1.5"
                   : "text-qlang-value hover:bg-accent aria-expanded:bg-accent inline rounded-sm align-baseline wrap-anywhere whitespace-pre-wrap",
               )}
             >
@@ -224,7 +224,7 @@ export function QueryTokens({
           "ph-no-capture max-w-full data-warning:bg-light-yellow data-warning:border-dark-yellow/50",
           collection === undefined
             ? tokenStyles[token.kind]
-            : "inline rounded-sm border px-1.5 py-0.5",
+            : "inline rounded-xs border px-1.5 py-px",
           collection !== undefined &&
             token.kind === "invalid" &&
             "bg-destructive/10 text-destructive border-dashed",

@@ -567,7 +567,11 @@ function QueryInputLocked({
   return (
     <div
       ref={blockRef}
-      className="relative min-w-0 self-stretch pr-2"
+      // The divider takes the last pixel, so the chip sits as far from it as from the surface's edge.
+      className={clsx(
+        "relative min-w-0 self-stretch",
+        size === "large" ? "pr-2" : "pr-1",
+      )}
       onMouseDown={onMouseDown}
     >
       <QueryInputText>
