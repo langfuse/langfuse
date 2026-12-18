@@ -163,4 +163,17 @@ describe("groupDataByTimeDimension with bucket markers", () => {
       { time_dimension: "2026-07-02" },
     ]);
   });
+
+  it("preserves the input order of numeric category labels", () => {
+    const grouped = rows([
+      point("20", "baseline", 5),
+      point("3", "baseline", 4),
+      point("20", "candidate", 6),
+    ]);
+
+    expect(grouped).toEqual([
+      { time_dimension: "20", baseline: 5, candidate: 6 },
+      { time_dimension: "3", baseline: 4 },
+    ]);
+  });
 });
