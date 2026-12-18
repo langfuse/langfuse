@@ -432,11 +432,11 @@ describe("AI Gateway MCP access policies", () => {
     const adminKey = await createGatewayKey(orgId, admin.id);
     const resolveService = new GatewayMcpResolveService(prisma);
 
-    // Source-server excludes in an access policy translate onto the virtual server's tool policies.
+    // Source-server excludes (including colon-free globs) carry over onto matching virtual server tools.
     await adminCaller.aiGateway.mcpAccessPolicies.create({
       orgId,
-      name: "No Linear deletes",
-      patterns: ["*", "-linear:delete_*"],
+      name: "No Linear get",
+      patterns: ["*", "-linear*get*"],
       assignments: [{ scope: "API_KEY", apiKeyId: adminKey.id }],
     });
 
@@ -446,7 +446,7 @@ describe("AI Gateway MCP access policies", () => {
       requestBytes: 64,
     });
     expect(resolved.tool_policies).toEqual([
-      { includes: ["*"], excludes: ["support-tools:linear__delete_*"] },
+      { includes: ["*"], excludes: ["support-tools:linear__get_issue"] },
     ]);
     expect(resolved.server.type).toBe("virtual");
     if (resolved.server.type === "virtual") {
