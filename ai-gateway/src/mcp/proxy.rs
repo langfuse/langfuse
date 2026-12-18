@@ -1043,9 +1043,19 @@ pub(super) fn apply_common_upstream_headers(
     }
 }
 
-fn build_upstream_headers(
+pub(super) struct McpPostHeaders<'a> {
+    pub(super) era: McpProtocolEra,
+    pub(super) protocol_version: Option<&'static str>,
+    pub(super) method: Option<&'a str>,
+    pub(super) target_name: Option<&'a str>,
+    pub(super) session_id: Option<&'a str>,
+    pub(super) forward_mcp_params: bool,
+    pub(super) inherit_accept: bool,
+}
+
+pub(super) fn build_mcp_post_headers(
     incoming: &HeaderMap,
-    parsed: &ParsedMcpRequest,
+    opts: &McpPostHeaders<'_>,
     server: &McpRemoteServerTarget,
     own_hop_token: &str,
 ) -> HeaderMap {
@@ -1054,17 +1064,20 @@ fn build_upstream_headers(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );
-    let accept = incoming
-        .get(header::ACCEPT)
-        .cloned()
+    let accept = opts
+        .inherit_accept
+        .then(|| incoming.get(header::ACCEPT).cloned())
+        .flatten()
         .unwrap_or_else(|| HeaderValue::from_static("application/json, text/event-stream"));
     headers.insert(header::ACCEPT, accept);
-    let is_modern = parsed.era == McpProtocolEra::Modern;
+    let is_modern = opts.era == McpProtocolEra::Modern;
     if is_modern {
-        if let Ok(method_value) = HeaderValue::from_str(&parsed.method) {
+        if let Some(method) = opts.method
+            && let Ok(method_value) = HeaderValue::from_str(method)
+        {
             headers.insert(HeaderName::from_static(MCP_METHOD_HEADER), method_value);
         }
-        if let Some(target_name) = &parsed.target_name
+        if let Some(target_name) = opts.target_name
             && let Ok(name_value) = HeaderValue::from_str(target_name)
         {
             headers.insert(HeaderName::from_static(MCP_NAME_HEADER), name_value);
@@ -1073,15 +1086,35 @@ fn build_upstream_headers(
     apply_common_upstream_headers(
         &mut headers,
         incoming,
-        parsed.protocol_version,
-        (!is_modern)
-            .then_some(parsed.session_id.as_deref())
-            .flatten(),
-        is_modern,
+        opts.protocol_version,
+        (!is_modern).then_some(opts.session_id).flatten(),
+        opts.forward_mcp_params,
         server,
         own_hop_token,
     );
     headers
+}
+
+fn build_upstream_headers(
+    incoming: &HeaderMap,
+    parsed: &ParsedMcpRequest,
+    server: &McpRemoteServerTarget,
+    own_hop_token: &str,
+) -> HeaderMap {
+    build_mcp_post_headers(
+        incoming,
+        &McpPostHeaders {
+            era: parsed.era,
+            protocol_version: parsed.protocol_version,
+            method: Some(&parsed.method),
+            target_name: parsed.target_name.as_deref(),
+            session_id: parsed.session_id.as_deref(),
+            forward_mcp_params: parsed.era == McpProtocolEra::Modern,
+            inherit_accept: true,
+        },
+        server,
+        own_hop_token,
+    )
 }
 
 fn reserve_buffer_capacity(
