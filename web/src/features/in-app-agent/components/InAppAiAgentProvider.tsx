@@ -46,7 +46,10 @@ import {
   type InAppAgentActivityByConversationId,
 } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import { InAppAgentActivityNotifications } from "@/src/features/in-app-agent/components/InAppAgentActivityNotifications";
-import { InAppAgentBackgroundClient } from "@/src/features/in-app-agent/lib/backgroundAgentClient";
+import {
+  IN_APP_AGENT_TOOL_ERROR_METADATA_KEY,
+  InAppAgentBackgroundClient,
+} from "@/src/features/in-app-agent/lib/backgroundAgentClient";
 import {
   BackgroundExecutionSessionController,
   isCancellableBackgroundRun,
@@ -76,7 +79,7 @@ import {
 } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { evaluateSetStateAction } from "@/src/utils/evaluate-set-state-action";
-import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
+import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   getCompletedToolCalls,
@@ -109,7 +112,13 @@ export type InAppAgentEntryPoint =
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor"
-  | "home_composer";
+  | "home_composer"
+  | "report_cta";
+
+export type InAppAgentComposerDraft = {
+  id: number;
+  text: string;
+};
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -133,6 +142,8 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
+  prefillAssistant: () => false,
+  composerDraft: null,
   isAiFeaturesOff: false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
@@ -200,6 +211,9 @@ type InAppAiAgentContextType = {
   setOpen: Dispatch<SetStateAction<boolean>>;
   /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
+  /** Opens a fresh conversation and prefills the composer without sending. */
+  prefillAssistant: (prompt: string, source: InAppAgentEntryPoint) => boolean;
+  composerDraft: InAppAgentComposerDraft | null;
   /** The organization has AI features off, so no run can start. */
   isAiFeaturesOff: boolean;
   /** Desktop only; a phone always shows the drawer. */
@@ -375,6 +389,9 @@ function InAppAiAgentProviderInner({
     () => new Set(),
   );
   const [error, setError] = useState<InAppAgentError | null>(null);
+  const [composerDraft, setComposerDraft] =
+    useState<InAppAgentComposerDraft | null>(null);
+  const composerDraftIdRef = useRef(0);
   const backgroundSessionRef = useRef<BackgroundExecutionSession | null>(null);
   const [backgroundSession, setBackgroundSession] =
     useState<BackgroundExecutionSession | null>(null);
@@ -800,7 +817,8 @@ function InAppAiAgentProviderInner({
                 {
                   toolCallId,
                   toolName,
-                  toolError: event.metadata?.["langfuse.toolError"],
+                  toolError:
+                    event.metadata?.[IN_APP_AGENT_TOOL_ERROR_METADATA_KEY],
                   toolResult: event.content,
                 },
               ],
@@ -1012,6 +1030,7 @@ function InAppAiAgentProviderInner({
 
   const selectConversation = useCallback(
     (conversationId: string | null) => {
+      setComposerDraft(null);
       if (conversationId === _selectedConversationId) {
         return;
       }
@@ -1172,6 +1191,7 @@ function InAppAiAgentProviderInner({
         }
         capture("in_app_agent:new_chat_turn", { entryPoint });
         startedRun = true;
+        setComposerDraft(null);
         clearLoadingEvents();
         execution.catch((error: unknown) => {
           if (backgroundSession.getSnapshot().attachment.status !== "error") {
@@ -1315,6 +1335,7 @@ function InAppAiAgentProviderInner({
           reopenInFullPageRef.current = layoutMode === "full";
         }
         leaveFullPage();
+        setComposerDraft(null);
 
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
@@ -1362,6 +1383,23 @@ function InAppAiAgentProviderInner({
       return true;
     },
     [capture, isAiFeaturesOff, setAgentOpen],
+  );
+
+  const prefillAssistant = useCallback(
+    (prompt: string, source: InAppAgentEntryPoint) => {
+      if (!openAssistant(source)) {
+        return false;
+      }
+
+      selectConversation(null);
+      composerDraftIdRef.current += 1;
+      setComposerDraft({
+        id: composerDraftIdRef.current,
+        text: prompt,
+      });
+      return true;
+    },
+    [openAssistant, selectConversation],
   );
 
   const isCancellingRun = Boolean(
@@ -1602,6 +1640,8 @@ function InAppAiAgentProviderInner({
       open,
       setOpen: setAgentOpen,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       layoutMode,
       setLayoutMode: setAgentLayoutMode,
@@ -1665,6 +1705,8 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       open,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       execution,
       effectivePendingToolApprovals,
@@ -1690,7 +1732,7 @@ function InAppAiAgentProviderInner({
           onDelivered={markDelivered}
           onOpenConversation={openConversationFromActivity}
         />
-        <InAppAgentDisabledDialogController
+        <EnableAiFeaturesDialogController
           organizationId={organization?.id}
           onEnabled={() => {
             setAgentOpen(true);
@@ -1700,7 +1742,7 @@ function InAppAiAgentProviderInner({
             openEnableDialogRef.current = openDialog;
             return null;
           }}
-        </InAppAgentDisabledDialogController>
+        </EnableAiFeaturesDialogController>
       </InAppAiAgentContext.Provider>
     </InAppAiAgentAvailabilityContext.Provider>
   );

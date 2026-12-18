@@ -706,7 +706,6 @@ export async function createAgUiStream(params: {
               ? runInput.toolCallApproval.toolCallId
               : undefined;
           const pendingSyntheticEvents = [...runInput.syntheticEvents];
-          currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
 
           // Drop a one-off override after its call; standing grants remain in the policy.
           const oneOffApprovedToolNames =
@@ -776,7 +775,6 @@ export async function createAgUiStream(params: {
 
             cleanupAdapter = currentAdapter.cleanup;
             interruptAdapter = currentAdapter.interrupt;
-            currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
           }
 
           const handleAdapterError = (error: unknown) => {
@@ -1034,7 +1032,7 @@ export async function createAgUiStream(params: {
 // and `cache_control`, so these tools must never carry a cache marker.
 function withDeferredLoading<TTool extends object>(
   tools: Record<string, TTool>,
-  shouldDefer: (toolName: string) => boolean = () => true,
+  shouldDefer: (toolName: string) => boolean,
 ): Record<string, TTool> {
   return Object.fromEntries(
     Object.entries(tools).map(([toolName, tool]) => {
@@ -1280,7 +1278,7 @@ async function createMastraAdapter(params: {
     const toolSearchTool = getInAppAgentToolSearchTool(params.options.model);
     const deferMcpTools = <TTool extends object>(
       mcpTools: Record<string, TTool>,
-      shouldDefer?: (toolName: string) => boolean,
+      shouldDefer: (toolName: string) => boolean,
     ) =>
       toolSearchTool ? withDeferredLoading(mcpTools, shouldDefer) : mcpTools;
     const langfuseTools = withModelHiddenMcpResultMeta(
@@ -1329,16 +1327,13 @@ async function createMastraAdapter(params: {
               }),
               isDeferredLangfuseMcpTool,
             ),
-            ...deferMcpTools(
-              withOptionalSilentMcpOutput({
-                tools: prefixToolsetTools(
-                  "langfuseDocs",
-                  toolsets.langfuseDocs,
-                ),
-                sandbox: params.options.sandbox,
-                onToolCallCompleted: params.options.onMcpToolCallCompleted,
-              }),
-            ),
+            // The docs tools stay loaded: tool search matches keywords, so
+            // a general Langfuse question could otherwise miss them.
+            ...withOptionalSilentMcpOutput({
+              tools: prefixToolsetTools("langfuseDocs", toolsets.langfuseDocs),
+              sandbox: params.options.sandbox,
+              onToolCallCompleted: params.options.onMcpToolCallCompleted,
+            }),
             [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
               projectId: params.options.productUrl.projectId,
               isV4Enabled: params.options.productUrl.isV4Enabled,
@@ -1397,12 +1392,6 @@ async function createMastraAdapter(params: {
       params.options.model,
     );
 
-    // @ag-ui/mastra currently forwards only assistant, user, and tool
-    // messages. Keep approval outcomes as developer messages in the AG-UI
-    // transcript, while mirroring them through Mastra's model-facing
-    // instruction channel so the model receives the same higher-priority
-    // guidance on resumed runs.
-    let developerGuidance: string | undefined;
     const toolInputRetry = createToolInputRetry();
     const model = withModelTracing(languageModel, {
       onStart: params.onModelCallStart,
@@ -1419,10 +1408,9 @@ async function createMastraAdapter(params: {
     const agent = new Agent({
       id: "langfuse-in-app-assistant",
       name: ASSISTANT_TITLE,
-      instructions: () =>
-        [params.instructions, CONTEXT_TOOL_INSTRUCTION, developerGuidance]
-          .filter(Boolean)
-          .join("\n\n"),
+      instructions: [params.instructions, CONTEXT_TOOL_INSTRUCTION]
+        .filter(Boolean)
+        .join("\n\n"),
       model,
       tools,
       workspace,
@@ -1479,9 +1467,6 @@ async function createMastraAdapter(params: {
 
     return {
       adapter,
-      setDeveloperGuidance: (guidance: string | undefined) => {
-        developerGuidance = guidance;
-      },
       executeToolCall: async (
         approvalRequest: InAppAgentToolApprovalRequest,
         resumeData: ManualToolApprovalResumeData,

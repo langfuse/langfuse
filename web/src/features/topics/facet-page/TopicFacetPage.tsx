@@ -134,10 +134,14 @@ function TopicFacetPageContent({
   const builtIn = facet?.isBuiltIn === true;
   const version = Math.max(0, ...(facet?.versions ?? []).map((v) => v.version));
   const change = facetDraftChange(initialDraft, draft);
+  // A facet just saved stays on this page behind the saved dialog.
+  const savedId =
+    saveFacet.data && "versions" in saveFacet.data ? saveFacet.data.id : null;
   const nameTaken =
     isNew &&
     facets.some(
       (item) =>
+        item.id !== savedId &&
         item.name.trim().toLowerCase() === draft.name.trim().toLowerCase(),
     );
   // The server repeats the check, for a facet created since the list loaded.

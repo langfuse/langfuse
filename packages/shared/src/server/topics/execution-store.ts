@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma, type Prisma } from "../../db";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseConflictError } from "../../errors/ConflictError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { BatchActionStatus } from "../../features/batchAction/types";
 import {
@@ -85,7 +86,7 @@ function checkRequest(
   requestHash: string,
 ) {
   if (state.inputHash !== hash(input) || state.requestHash !== requestHash)
-    throw new InvalidRequestError(
+    throw new LangfuseConflictError(
       "This request ID already belongs to a different Topics request.",
     );
 }
@@ -127,15 +128,20 @@ function summaryResult(row: BatchRow): TopicExecution {
   };
 }
 
+/** Only interactive Halo supplies a verified user in addition to its temporary key. */
+export type TopicRequestActor = { apiKeyId: string; haloUserId?: string };
+
 /** Postgres owns compact execution settings and progress, never per-trace payloads. */
 export async function createTopicExecution(
   rawInput: TopicExecutionInput,
   originalRequestHash?: string,
-  userId?: string,
+  actor?: string | TopicRequestActor,
 ): Promise<TopicExecution> {
   const input = topicExecutionInputSchema.parse(rawInput);
-  if (!userId)
-    throw new InvalidRequestError("A user is required to start a Topics run.");
+  if (!actor || (typeof actor !== "string" && !actor.apiKeyId))
+    throw new InvalidRequestError(
+      "A user or project key is required to start a Topics run.",
+    );
   input.facets = [
     ...new Map(
       input.facets.map((facet) => [
@@ -144,7 +150,16 @@ export async function createTopicExecution(
       ]),
     ).values(),
   ];
-  const id = executionIdForRequest(input.projectId, input.requestId);
+  // UI request IDs are server-generated. Caller-supplied IDs are scoped to their owner.
+  const id =
+    typeof actor === "string"
+      ? executionIdForRequest(input.projectId, input.requestId)
+      : hash([
+          input.projectId,
+          actor.haloUserId ? "halo" : "api-key",
+          actor.haloUserId ?? actor.apiKeyId,
+          input.requestId,
+        ]).slice(0, 32);
   const requestHash = originalRequestHash ?? hash(input);
   const existing = await storedExecution(input.projectId, id);
   if (existing) {
@@ -211,7 +226,11 @@ export async function createTopicExecution(
       data: {
         id,
         projectId,
-        userId,
+        // An ordinary project key acts on its own behalf, not as its creator.
+        userId:
+          typeof actor === "string"
+            ? actor
+            : (actor.haloUserId ?? `api-key:${actor.apiKeyId}`),
         actionType: TOPICS_ACTION,
         tableName: "traces",
         status: BatchActionStatus.Queued,
@@ -384,6 +403,7 @@ export async function writeTopicSnapshotSummarizing(
 export async function deleteTopicAnalysis(
   projectId: string,
   executionId: string,
+  ifRevision?: string,
 ): Promise<{ id: string; label: string }> {
   topicIdSchema.parse(projectId);
   topicIdSchema.parse(executionId);
@@ -394,6 +414,11 @@ export async function deleteTopicAnalysis(
     if (!row || !input)
       throw new LangfuseNotFoundError(
         "Topics snapshot not found in this project.",
+      );
+    // Recheck the revision under lock after the caller's queue probe.
+    if (ifRevision !== undefined && ifRevision !== row.updatedAt.toISOString())
+      throw new LangfuseConflictError(
+        "The snapshot changed. Read it again before deleting.",
       );
     await tx.batchAction.delete({ where: { projectId, id: executionId } });
     // TopicClusteringRun has no FK on batchActionId, so delete its rows explicitly.

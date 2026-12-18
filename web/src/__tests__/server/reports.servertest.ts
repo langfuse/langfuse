@@ -178,6 +178,9 @@ it("denies an owner access to existing reports without the Reports opt-in", asyn
   await expect(disabled.view({ projectId, reportId })).rejects.toMatchObject({
     code: "FORBIDDEN",
   });
+  await expect(disabled.delete({ projectId, reportId })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
 });
 
 it("keeps reports private from other users with the same project permissions", async () => {
@@ -206,10 +209,46 @@ it("keeps reports private from other users with the same project permissions", a
   await expect(other.validate(ref)).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
+  await expect(other.delete(ref)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(caller.list({ projectId })).resolves.toEqual([
+    expect.objectContaining({ id: reportId }),
+  ]);
+});
+
+it("deletes a report, cascades its revisions and documents, and writes an audit log", async () => {
+  const { caller, projectId, save } = await prepare();
+  const { reportId } = await save({
+    projectId,
+    title: "Quarterly review",
+    draft,
+  });
+  const ref = { projectId, reportId };
+
+  await expect(caller.delete(ref)).resolves.toEqual({ reportId });
+  await expect(caller.list({ projectId })).resolves.toEqual([]);
+  await expect(caller.view(ref)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(caller.delete(ref)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+  const [versions, documents, audit] = await Promise.all([
+    prisma.reportVersion.findMany({ where: { reportId } }),
+    prisma.reportVersionDocument.findMany({ where: { reportId } }),
+    prisma.auditLog.findFirst({
+      where: {
+        projectId,
+        resourceType: "report",
+        resourceId: reportId,
+        action: "delete",
+      },
+    }),
+  ]);
+  expect(versions).toEqual([]);
+  expect(documents).toEqual([]);
+  expect(audit).not.toBeNull();
 });
 
 it.each([
   ["view", "reports:read"],
+  ["delete", "reports:CUD"],
   ["liveTable", "traces:read"],
   ["chart", "metrics:read"],
 ] as const)("denies %s without %s", async (procedure, scope) => {
@@ -638,4 +677,75 @@ it("withholds resolved trace and skill names in view without traces:read and ski
   expect(restrictedView.resolvedEntities).toEqual(
     EMPTY_RESOLVED_REPORT_ENTITY_LINKS,
   );
+});
+
+it("stores top-level cta@1 blocks and rejects cta@1 nested inside row@1", async () => {
+  const { projectId, save, caller } = await prepare();
+  const haloBlock = {
+    id: "cta-halo",
+    schema: "cta@1",
+    props: {
+      title: "Update the refund prompt",
+      description: "Handle missing order IDs without retrying.",
+      action: {
+        kind: "halo",
+        label: "Edit with Halo",
+        prompt: "Update support/refund-v2 to ask for order ID confirmation.",
+      },
+    },
+  };
+  const codingAgentBlock = {
+    id: "cta-coding-agent",
+    schema: "cta@1",
+    props: {
+      title: "Fix lookup_order retry mapping",
+      action: {
+        kind: "coding_agent",
+        prompt:
+          "Return not_found as a terminal result in the lookup_order adapter.",
+      },
+    },
+  };
+
+  const { reportId } = await save({
+    projectId,
+    title: "CTA banner report",
+    draft: {
+      layout: { kind: "default" },
+      documents: [
+        {
+          ...document,
+          jsonl: [haloBlock, codingAgentBlock]
+            .map((block) => JSON.stringify(block))
+            .join("\n"),
+        },
+      ],
+    },
+  });
+
+  const view = await caller.view({ projectId, reportId });
+  expect(
+    view.document?.jsonl.split("\n").map((line) => JSON.parse(line)),
+  ).toEqual([haloBlock, codingAgentBlock]);
+
+  await expect(
+    save({
+      projectId,
+      reportId,
+      baseRevision: 1,
+      draft: {
+        layout: { kind: "default" },
+        documents: [
+          {
+            ...document,
+            jsonl: JSON.stringify({
+              id: "row-with-cta",
+              schema: "row@1",
+              props: { children: [haloBlock] },
+            }),
+          },
+        ],
+      },
+    }),
+  ).rejects.toThrow(InvalidRequestError);
 });

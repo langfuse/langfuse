@@ -239,6 +239,7 @@ export function useReportExport({
         isV4: readPath === "v4",
       });
       setStatus("copied");
+      // oxlint-disable-next-line typescript/no-deprecated -- Async Markdown fetch-and-copy from a closing dropdown menu.
       showSuccessToast({
         operation: "report.copy",
         title: "Copied as Markdown",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentCostText,
   agentDashboardFilters,
   activityValues,
   agentDrilldownFilters,
@@ -58,4 +59,17 @@ it("keeps drilldowns on the source observation type without dropping ordinary fi
     { column: "type", value: ["GENERATION"] },
     { column: "providedModelName", value: ["model-a"] },
   ]);
+});
+
+describe("agent card cost text", () => {
+  it("says No cost only once the rows arrived without a priced one", () => {
+    expect(agentCostText(undefined)).toBeNull();
+    expect(agentCostText([])).toBe("No cost");
+    expect(agentCostText([{ costType: "input", sum_costByType: 2 }])).toBe(
+      "No cost",
+    );
+    expect(agentCostText([{ costType: "total", sum_costByType: 0 }])).toBe(
+      "$0.00",
+    );
+  });
 });

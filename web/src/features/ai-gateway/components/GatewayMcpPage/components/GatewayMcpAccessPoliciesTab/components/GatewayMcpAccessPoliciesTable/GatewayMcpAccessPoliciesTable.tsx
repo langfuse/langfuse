@@ -16,7 +16,6 @@ export type GatewayMcpAccessPoliciesTableProps = {
   multiSelect?: TableCardProps<GatewayMcpAccessPolicyRow>["multiSelect"];
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
-  onRowClick?: (row: GatewayMcpAccessPolicyRow) => void;
   onEditPolicy: (policy: GatewayMcpAccessPolicyRow) => void;
   onDeletePolicy: (policy: GatewayMcpAccessPolicyRow) => void;
 };

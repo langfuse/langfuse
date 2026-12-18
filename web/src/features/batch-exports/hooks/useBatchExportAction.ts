@@ -181,6 +181,7 @@ export function useBatchExportAction(params: UseBatchExportActionParams) {
       const exportsHref = getExportsHref(variables.projectId);
 
       if (!isMountedRef.current) {
+        // oxlint-disable-next-line typescript/no-deprecated -- Unmounted fallback for queued export with destination link.
         showSuccessToast({
           operation: "export.queue",
           title: "Export queued",

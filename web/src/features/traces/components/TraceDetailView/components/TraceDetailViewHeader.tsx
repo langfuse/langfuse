@@ -94,7 +94,7 @@ function TraceDetailViewHeaderLoading() {
         }
         options={null}
         foldedActions={
-          <div className="bg-skeleton ml-auto size-8 rounded-md" />
+          <div className="bg-skeleton ml-auto size-7 rounded-md" />
         }
         actionsKey="loading"
         actions={

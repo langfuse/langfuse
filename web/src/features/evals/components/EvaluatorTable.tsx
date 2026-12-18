@@ -36,7 +36,6 @@ import {
 } from "@/src/server/api/definitions/evalConfigsTable";
 import { Button } from "@/src/components/ui/button";
 import { IconOnlyButton } from "@/src/components/IconOnlyButton";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
   Dialog,
   DialogContent,
@@ -142,7 +141,10 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
   // allowed (cloud); self-hosted deployments keep editing them.
   const { allowLegacy } = useEvalCapabilities(projectId);
 
-  const datasets = api.datasets.allDatasetMeta.useQuery({ projectId });
+  const datasets = api.datasets.allNamesAndIds.useQuery({
+    projectId,
+    recentFirst: false,
+  });
 
   const openEvaluatorUpgrade = useCallback(
     (evaluatorId: string) => {
@@ -548,12 +550,6 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
               onFormSuccess={() => {
                 setEditConfigId(null);
                 utils.evals.allConfigs.invalidate();
-                showSuccessToast({
-                  operation: "evaluator.update",
-                  title: "Evaluator updated successfully",
-                  description:
-                    "Changes will automatically be reflected future evaluator runs",
-                });
               }}
             />
           ) : null}
