@@ -27,7 +27,10 @@ const lookupCall: StreamPart = {
   input: JSON.stringify({ q: "q" }),
 };
 
-async function runTurn(script: (callIndex: number) => StreamPart[]) {
+async function runTurn(
+  script: (callIndex: number) => StreamPart[],
+  { disableTools = true } = {},
+) {
   const calls: ModelCall[] = [];
   const model = {
     specificationVersion: "v3",
@@ -53,7 +56,7 @@ async function runTurn(script: (callIndex: number) => StreamPart[]) {
       };
     },
   };
-  const reprompt = createFinalAnswerReprompt({});
+  const reprompt = createFinalAnswerReprompt({ disableTools });
   const agent = new Agent({
     id: "final-answer-reprompt-test",
     name: "test",
@@ -97,6 +100,23 @@ describe("createFinalAnswerReprompt", () => {
     expect(calls).toHaveLength(3);
     expect(calls[1].toolChoice).toEqual({ type: "auto" });
     expect(calls[2].toolChoice).toEqual({ type: "none" });
+    expect(JSON.stringify(calls[2].prompt.at(-1))).toContain(
+      "Write your final reply to the user now.",
+    );
+  });
+
+  it("keeps tools on the re-prompt when the provider cannot honour toolChoice none", async () => {
+    const { calls } = await runTurn(
+      (callIndex) =>
+        callIndex === 0
+          ? [lookupCall, finish("tool-calls", "tool_use")]
+          : [finish("stop", "end_turn")],
+      { disableTools: false },
+    );
+
+    expect(calls).toHaveLength(3);
+    expect(calls[2].toolChoice).toEqual({ type: "auto" });
+    expect(calls[2].tools?.map((tool) => tool.name)).toContain("lookup");
     expect(JSON.stringify(calls[2].prompt.at(-1))).toContain(
       "Write your final reply to the user now.",
     );
