@@ -8,6 +8,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
+import { parseStoredVirtualSources } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
   type GatewayPolicyBulkTarget,
@@ -104,23 +105,26 @@ export class GatewayMcpAccessPolicyService {
         name: true,
         authType: true,
         updatedAt: true,
-        virtualSources: {
-          orderBy: { position: "asc" },
-          select: {
-            tools: true,
-            sourceServer: { select: { name: true } },
-          },
-        },
+        virtualSources: true,
       },
     });
+    const remoteNameById = new Map(
+      servers
+        .filter((server) => server.type === "REMOTE")
+        .map((server) => [server.id, server.name]),
+    );
     const cachedByServer = await Promise.all(
       servers.map((server) =>
         server.type === "VIRTUAL"
           ? Promise.resolve(
-              server.virtualSources.flatMap((source) =>
-                source.tools.map((toolName) =>
-                  formatVirtualMcpToolName(source.sourceServer.name, toolName),
-                ),
+              parseStoredVirtualSources(server.virtualSources).flatMap(
+                (source) => {
+                  const sourceName = remoteNameById.get(source.serverId);
+                  if (!sourceName) return [];
+                  return source.tools.map((toolName) =>
+                    formatVirtualMcpToolName(sourceName, toolName),
+                  );
+                },
               ),
             )
           : this.toolCatalog.readCachedToolNames({
