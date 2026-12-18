@@ -172,6 +172,15 @@ impl MemoryReservation {
         })
     }
 
+    /// Transfers all already-held memory permits from `other` into `self`
+    /// without acquiring additional budget or double-counting.
+    pub(crate) fn absorb(&mut self, mut other: Self) {
+        let permits = other.bytes.num_permits();
+        if let Some(transferred) = other.bytes.split(permits) {
+            self.bytes.merge(transferred);
+        }
+    }
+
     fn try_acquire(&mut self, bytes: usize, phase: &'static str) -> Result<(), ResolutionError> {
         let reserved = u32::try_from(bytes)
             .ok()

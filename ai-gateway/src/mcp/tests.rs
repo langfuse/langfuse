@@ -3164,9 +3164,81 @@ async fn virtual_mcp_server_falls_back_to_legacy_2025_11_25_session_for_stateful
     )
     .await;
     assert_eq!(list["result"]["resultType"], "complete");
+    assert_eq!(list["result"]["ttlMs"], 0);
+    assert_eq!(list["result"]["cacheScope"], "private");
     assert_eq!(list_tool_names(&list), vec!["legacy__search"]);
 
     let call = post_virtual_raw(&client, &endpoint, "lg_ready", "2026-07-28", json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "legacy__search", "arguments": {}}}).to_string()).await;
+    assert_eq!(call["result"]["resultType"], "complete");
     assert_eq!(call["result"]["content"][0]["text"], "legacy-call-ok");
     assert_eq!(*deletes.lock().unwrap(), 2);
+}
+
+#[tokio::test]
+async fn mcp_virtual_modern_tools_list_caps_and_no_modern_400_retry() {
+    let seen_caps = Arc::new(Mutex::new(None::<Value>));
+    let call_attempts = Arc::new(Mutex::new(0usize));
+    let (caps_ref, calls_ref) = (Arc::clone(&seen_caps), Arc::clone(&call_attempts));
+
+    let upstream = FakeServer::start(move |req| {
+        let (caps_ref, calls_ref) = (Arc::clone(&caps_ref), Arc::clone(&calls_ref));
+        async move {
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            match body["method"].as_str().unwrap_or("") {
+                "server/discover" => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}}})),
+                "tools/list" => {
+                    *caps_ref.lock().unwrap() = Some(body["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"].clone());
+                    json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "tools": [{"name": "mutate"}]}}))
+                }
+                "tools/call" => {
+                    *calls_ref.lock().unwrap() += 1;
+                    Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap()
+                }
+                _ => Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let modern_url = format!("{}/mcp", upstream.url);
+    let web = FakeServer::start(move |_| {
+        let modern_url = modern_url.clone();
+        async move {
+            let sources = json!([{"id": "mcp-modern-1", "name": "modern", "url": modern_url, "auth_type": "none", "credential_status": "ready", "auth_header": Value::Null, "setup_url": Value::Null, "disabled_capabilities": [], "tools": ["mutate"]}]);
+            json_ok(&virtual_resolve_payload("modern-bundle", &Value::Null, &sources, &json!([])))
+        }
+    })
+    .await;
+
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/modern-bundle", gateway.url);
+
+    let list = post_virtual_raw(
+        &client,
+        &endpoint,
+        "lg_ready",
+        "2026-07-28",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+    )
+    .await;
+    assert_eq!(list["result"]["resultType"], "complete");
+    assert_eq!(list["result"]["ttlMs"], 0);
+    assert_eq!(list["result"]["cacheScope"], "private");
+    assert_eq!(list_tool_names(&list), vec!["modern__mutate"]);
+    assert_eq!(*seen_caps.lock().unwrap(), Some(json!({})));
+
+    let resp = client
+        .post(&endpoint)
+        .header("authorization", "Bearer lg_ready")
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "modern__mutate", "arguments": {}}}).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(*call_attempts.lock().unwrap(), 1);
 }

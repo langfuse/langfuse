@@ -909,22 +909,62 @@ export class GatewayMcpOAuthService {
         token.refreshToken,
       );
       const nextEncryptedCredential = encrypt(JSON.stringify(nextToken));
-      const persisted = await this.repo.updateUserCredentialIfUnchanged({
-        organizationId,
-        serverId,
-        userId,
-        expectedEncryptedCredential: previousEncrypted,
-        expectedServerUpdatedAt: latest.server.updatedAt,
-        encryptedCredential: nextEncryptedCredential,
-        displaySecretKey: null,
-        expiresAt: nextToken.expiresAt ? new Date(nextToken.expiresAt) : null,
-      });
-      if (!persisted) {
-        this.scheduleRemovedOAuthRevocation({
-          oauthConfig,
-          encryptedCredential: latest.server.encryptedCredential,
-          userEncryptedCredentials: [nextEncryptedCredential],
+      const { updated, serverUpdatedAt } =
+        await this.repo.updateUserCredentialIfUnchanged({
+          organizationId,
+          serverId,
+          userId,
+          expectedEncryptedCredential: previousEncrypted,
+          encryptedCredential: nextEncryptedCredential,
+          displaySecretKey: null,
+          expiresAt: nextToken.expiresAt ? new Date(nextToken.expiresAt) : null,
         });
+      if (!updated) {
+        const reloaded = await this.loadUserTokenContext({
+          organizationId,
+          serverId,
+          userId,
+        });
+        const hasLiveCredential = Boolean(reloaded?.encryptedCredential);
+        const accessTokenToRevoke =
+          nextToken.accessToken !== token.accessToken &&
+          nextToken.accessToken !== reloaded?.token?.accessToken
+            ? nextToken.accessToken
+            : null;
+        const refreshTokenToRevoke =
+          nextToken.refreshToken &&
+          (!hasLiveCredential ||
+            (nextToken.refreshToken !== token.refreshToken &&
+              nextToken.refreshToken !== reloaded?.token?.refreshToken))
+            ? nextToken.refreshToken
+            : null;
+        if (accessTokenToRevoke || refreshTokenToRevoke) {
+          revokeTokensBestEffort(oauthConfig, latest.clientSecret, [
+            {
+              ...nextToken,
+              accessToken: accessTokenToRevoke ?? "",
+              expiresAt: accessTokenToRevoke ? nextToken.expiresAt : 0,
+              refreshToken: refreshTokenToRevoke,
+            },
+          ]).catch((revokeError) => {
+            logger.warn("Background MCP OAuth token revocation failed", {
+              error:
+                revokeError instanceof Error
+                  ? revokeError.message
+                  : String(revokeError),
+            });
+          });
+        }
+        if (
+          reloaded?.token &&
+          isValidUserTokenForServer(
+            reloaded.token,
+            reloaded.oauthConfig,
+            reloaded.server.url,
+          )
+        ) {
+          return toTokenResult(reloaded.token);
+        }
         return { status: "missing" };
       }
       await invalidateGatewayMcpUserCredentialCache(
@@ -933,6 +973,15 @@ export class GatewayMcpOAuthService {
         updatedAt,
         [userId],
       );
+      const latestUpdatedAt = serverUpdatedAt?.getTime();
+      if (latestUpdatedAt && latestUpdatedAt !== updatedAt) {
+        await invalidateGatewayMcpUserCredentialCache(
+          organizationId,
+          serverId,
+          latestUpdatedAt,
+          [userId],
+        );
+      }
       return toTokenResult(nextToken);
     } catch (error) {
       if (error instanceof OAuthError && error.code === "invalid_grant") {
@@ -941,11 +990,30 @@ export class GatewayMcpOAuthService {
           serverId,
           errorCode: error.code,
         });
-        await this.repo.deleteUserCredentials({
+        const deleted = await this.repo.deleteUserCredentialIfUnchanged({
           organizationId,
           serverId,
-          userIds: [userId],
+          userId,
+          expectedEncryptedCredential: previousEncrypted,
         });
+        if (!deleted) {
+          const reloaded = await this.loadUserTokenContext({
+            organizationId,
+            serverId,
+            userId,
+          });
+          if (
+            reloaded?.token &&
+            isValidUserTokenForServer(
+              reloaded.token,
+              reloaded.oauthConfig,
+              reloaded.server.url,
+            )
+          ) {
+            return toTokenResult(reloaded.token);
+          }
+          return { status: "missing" };
+        }
         await invalidateUserOAuthCaches(
           organizationId,
           serverId,

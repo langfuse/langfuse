@@ -102,6 +102,7 @@ struct BufferedResponseContext<'a> {
     session_binding: &'a McpSessionBinding<'a>,
     execution_limits: crate::config::ExecutionLimits,
     is_sse: bool,
+    translate_legacy_result_to_modern: bool,
 }
 
 struct UpstreamResponseContext<'a> {
@@ -114,10 +115,17 @@ struct UpstreamResponseContext<'a> {
 }
 
 #[derive(Clone, Copy)]
+enum TelemetryCapture {
+    Disabled,
+    MetadataOnly,
+    FullContent,
+}
+
+#[derive(Clone, Copy)]
 struct BufferedResponseOptions {
     is_success_status: bool,
-    needs_telemetry: bool,
-    include_content: bool,
+    telemetry: TelemetryCapture,
+    translate_legacy_result_to_modern: bool,
 }
 pub(crate) async fn handle_mcp_post(
     inference: &InferenceService,
@@ -521,7 +529,7 @@ pub(super) async fn forward_mcp_request(
                 execution_limits.max_execution_time,
             )
             .await
-            .map(|resp| (resp, None))
+            .map(|resp| (resp, None, parsed.era))
         }
         ForwardMode::VirtualToolCall { upstream_tool_name } => {
             let target = EphemeralLegacyTarget {
@@ -543,7 +551,7 @@ pub(super) async fn forward_mcp_request(
         }
     };
 
-    let (upstream_response, legacy_session) = match send_result {
+    let (upstream_response, legacy_session, upstream_era) = match send_result {
         Ok(result) => result,
         Err((status, code, message)) => {
             telemetry_session.finish(
@@ -568,6 +576,7 @@ pub(super) async fn forward_mcp_request(
         &ctx,
         upstream_response,
         legacy_session,
+        upstream_era,
         reservation,
         telemetry_session,
         correlation,
@@ -579,6 +588,7 @@ async fn finish_upstream_mcp_response(
     ctx: &UpstreamResponseContext<'_>,
     upstream_response: reqwest::Response,
     legacy_session: Option<super::legacy_session::LegacySessionGuard>,
+    upstream_era: McpProtocolEra,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     correlation: &mut RequestCorrelation,
@@ -598,14 +608,17 @@ async fn finish_upstream_mcp_response(
         return early.response;
     }
 
+    let translate_legacy_result_to_modern =
+        ctx.parsed.era == McpProtocolEra::Modern && upstream_era == McpProtocolEra::Legacy;
     let is_sse = is_sse_content_type(upstream_response.headers());
     if is_sse
         && (!upstream_response.status().is_success()
-            || !needs_response_filtering(
-                &ctx.parsed.method,
-                ctx.upstream_server,
-                ctx.resolved.tool_policy(),
-            ))
+            || (!translate_legacy_result_to_modern
+                && !needs_response_filtering(
+                    &ctx.parsed.method,
+                    ctx.upstream_server,
+                    ctx.resolved.tool_policy(),
+                )))
     {
         let on_finish =
             legacy_session.map(super::legacy_session::LegacySessionGuard::into_callback);
@@ -626,6 +639,7 @@ async fn finish_upstream_mcp_response(
         session_binding: ctx.session_binding,
         execution_limits: ctx.execution_limits,
         is_sse,
+        translate_legacy_result_to_modern,
     };
     let response = handle_buffered_upstream_response(
         ctx.inference,
@@ -859,10 +873,17 @@ async fn handle_buffered_upstream_response(
         }
     };
 
+    let telemetry = if !telemetry_session.is_active() {
+        TelemetryCapture::Disabled
+    } else if telemetry_session.is_full_ingestion() {
+        TelemetryCapture::FullContent
+    } else {
+        TelemetryCapture::MetadataOnly
+    };
     let options = BufferedResponseOptions {
         is_success_status: is_success,
-        needs_telemetry: telemetry_session.is_active(),
-        include_content: telemetry_session.is_full_ingestion(),
+        telemetry,
+        translate_legacy_result_to_modern: ctx.translate_legacy_result_to_modern,
     };
     let body_len = body_bytes.len();
     let method_owned = ctx.req_info.method.clone();
@@ -1008,6 +1029,7 @@ fn process_buffered_response(
 ) -> ProcessedUpstreamBody {
     let filter_required =
         options.is_success_status && needs_response_filtering(method, server, tool_policy);
+    let translate_modern = options.is_success_status && options.translate_legacy_result_to_modern;
     if body_bytes.is_empty() {
         return if filter_required {
             ProcessedUpstreamBody::UnparseableFiltered
@@ -1017,7 +1039,8 @@ fn process_buffered_response(
     }
     // Avoid allocating a serde_json::Value DOM altogether when nothing inspects
     // or mutates the body (e.g. unrestricted tools/list or IngestionMode::None).
-    if !filter_required && !options.needs_telemetry {
+    let needs_telemetry = !matches!(options.telemetry, TelemetryCapture::Disabled);
+    if !filter_required && !needs_telemetry && !translate_modern {
         return ProcessedUpstreamBody::Raw(body_bytes);
     }
     let Ok(mut json_value) = serde_json::from_slice::<Value>(&body_bytes) else {
@@ -1027,28 +1050,31 @@ fn process_buffered_response(
             ProcessedUpstreamBody::Raw(body_bytes)
         };
     };
-    let output_bytes = if filter_required {
+    let mut modified = false;
+    if filter_required {
         if method == "tools/list" {
-            if filter_tools_list_in_place(&mut json_value, server.name(), tool_policy) {
-                let Ok(bytes) = serde_json::to_vec(&json_value) else {
-                    return ProcessedUpstreamBody::UnparseableFiltered;
-                };
-                bytes
-            } else {
-                body_bytes
-            }
+            modified = filter_tools_list_in_place(&mut json_value, server.name(), tool_policy);
         } else {
             match filter_upstream_json_response(&mut json_value, method, server) {
                 FilterOutcome::Invalid => return ProcessedUpstreamBody::UnparseableFiltered,
-                FilterOutcome::Modified => {
-                    let Ok(bytes) = serde_json::to_vec(&json_value) else {
-                        return ProcessedUpstreamBody::UnparseableFiltered;
-                    };
-                    bytes
-                }
-                FilterOutcome::Unchanged => body_bytes,
+                FilterOutcome::Modified => modified = true,
+                FilterOutcome::Unchanged => {}
             }
         }
+    }
+    if translate_modern
+        && !jsonrpc_has_error(&json_value)
+        && let Some(result) = json_value.get_mut("result").and_then(Value::as_object_mut)
+        && !result.contains_key("resultType")
+    {
+        result.insert("resultType".into(), Value::String("complete".to_owned()));
+        modified = true;
+    }
+    let output_bytes = if modified {
+        let Ok(bytes) = serde_json::to_vec(&json_value) else {
+            return ProcessedUpstreamBody::UnparseableFiltered;
+        };
+        bytes
     } else {
         body_bytes
     };
@@ -1056,9 +1082,10 @@ fn process_buffered_response(
         && jsonrpc_has_result(&json_value)
         && !jsonrpc_has_error(&json_value)
         && expected_id.is_none_or(|id| json_value.get("id") == Some(id));
-    let (rpc_is_error, rpc_error_message, output) = if options.needs_telemetry {
+    let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
+        let include_content = matches!(options.telemetry, TelemetryCapture::FullContent);
         let (is_error, error_message, output) =
-            extract_response_outcome(&mut json_value, options.include_content);
+            extract_response_outcome(&mut json_value, include_content);
         let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
             .then_some(output)
             .flatten();
@@ -1263,6 +1290,49 @@ pub(super) async fn read_buffered_payload(
     timeout: Duration,
     reservation: &mut MemoryReservation,
 ) -> Result<Vec<u8>, (StatusCode, &'static str, &'static str)> {
+    read_buffered_payload_inner(
+        inference,
+        upstream_response,
+        is_sse,
+        expected_id,
+        timeout,
+        reservation,
+        false,
+    )
+    .await
+}
+
+/// Like [`read_buffered_payload`], but treats a completed SSE error response
+/// containing no JSON-RPC event as an empty body rather than an invalid response,
+/// while still propagating real transport, timeout, and capacity failures.
+pub(super) async fn read_buffered_error_payload(
+    inference: &InferenceService,
+    upstream_response: reqwest::Response,
+    is_sse: bool,
+    timeout: Duration,
+    reservation: &mut MemoryReservation,
+) -> Result<Vec<u8>, (StatusCode, &'static str, &'static str)> {
+    read_buffered_payload_inner(
+        inference,
+        upstream_response,
+        is_sse,
+        None,
+        timeout,
+        reservation,
+        true,
+    )
+    .await
+}
+
+async fn read_buffered_payload_inner(
+    inference: &InferenceService,
+    upstream_response: reqwest::Response,
+    is_sse: bool,
+    expected_id: Option<&Value>,
+    timeout: Duration,
+    reservation: &mut MemoryReservation,
+    allow_empty_sse: bool,
+) -> Result<Vec<u8>, (StatusCode, &'static str, &'static str)> {
     if !is_sse {
         return read_bounded_upstream_body(upstream_response, timeout, reservation)
             .await
@@ -1278,6 +1348,7 @@ pub(super) async fn read_buffered_payload(
     .await
     {
         Ok(Some(bytes)) => Ok(bytes),
+        Ok(None) if allow_empty_sse => Ok(Vec::new()),
         Ok(None) => Err((
             StatusCode::BAD_GATEWAY,
             "invalid_upstream_response",

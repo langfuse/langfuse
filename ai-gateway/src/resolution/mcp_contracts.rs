@@ -58,23 +58,29 @@ pub(crate) struct McpAuthHeader {
     value: SecretString,
 }
 
-/// Reserved HTTP, MCP, and gateway headers that an upstream auth header must
-/// never overwrite (note: `authorization` and `x-api-key` are intentionally
+/// Reserved HTTP, MCP, trace, and gateway headers that an upstream auth header
+/// must never overwrite (note: `authorization` and `x-api-key` are intentionally
 /// allowed because MCP servers commonly authenticate via them).
 const RESERVED_MCP_AUTH_HEADERS: &[&str] = &[
     "accept",
     "accept-encoding",
+    "baggage",
     "connection",
     "content-length",
     "content-type",
     "host",
     "keep-alive",
     "langfuse-gateway-hop",
+    "mcp-method",
+    "mcp-name",
     "mcp-protocol-version",
     "mcp-session-id",
+    "proxy-authenticate",
     "proxy-authorization",
     "proxy-connection",
     "te", // codespell:ignore
+    "traceparent",
+    "tracestate",
     "trailer",
     "transfer-encoding",
     "upgrade",
@@ -94,6 +100,10 @@ fn valid_mcp_auth_header_name(raw_name: &str) -> Option<HeaderName> {
 }
 
 impl McpAuthHeader {
+    pub(crate) fn has_valid_name(&self) -> bool {
+        valid_mcp_auth_header_name(&self.name).is_some()
+    }
+
     pub(crate) fn to_header_pair(&self) -> Option<(HeaderName, HeaderValue)> {
         let name = valid_mcp_auth_header_name(&self.name)?;
         let secret = self.value.expose_secret();
@@ -311,7 +321,7 @@ fn valid_remote_target(server: &McpRemoteServerTarget) -> bool {
         && server
             .auth_header
             .as_ref()
-            .is_none_or(|header| header.to_header_pair().is_some())
+            .is_none_or(McpAuthHeader::has_valid_name)
 }
 
 fn valid_server_target(server: &McpServerTarget) -> bool {
@@ -426,14 +436,31 @@ mod tests {
             "Host",
             "Content-Length",
             "Langfuse-Gateway-Hop",
+            "Mcp-Method",
+            "Mcp-Name",
             "Mcp-Session-Id",
             "Mcp-Param-Foo",
+            "Proxy-Authenticate",
             "Proxy-Authorization",
+            "Traceparent",
+            "Tracestate",
+            "Baggage",
         ] {
             assert!(
                 decode_mcp(make_payload(forbidden).to_string().as_bytes(), 0).is_err(),
                 "expected {forbidden} to be rejected",
             );
         }
+
+        // Blank values with valid header names still decode cleanly so a single
+        // misconfigured virtual source does not fail the entire virtual server;
+        // `to_header_pair()` skips them at header-injection time.
+        let mut blank_value_payload = make_payload("Authorization");
+        blank_value_payload["server"]["auth_header"]["value"] = json!("   ");
+        let decoded = decode_mcp(blank_value_payload.to_string().as_bytes(), 0).unwrap();
+        let McpServerTarget::Remote(remote) = decoded.server() else {
+            panic!("expected remote server");
+        };
+        assert!(remote.auth_header().unwrap().to_header_pair().is_none());
     }
 }

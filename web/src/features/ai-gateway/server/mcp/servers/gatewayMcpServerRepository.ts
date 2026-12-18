@@ -260,18 +260,19 @@ export class GatewayMcpServerRepository {
     return row ? toRecordWithCredentials(row) : null;
   }
 
-  async countRemoteServersByIds(
+  async findRemoteServerNamesByIds(
     organizationId: string,
     ids: readonly string[],
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
-  ) {
-    if (ids.length === 0) return 0;
-    return db.gatewayMcpServer.count({
+  ): Promise<Array<{ id: string; name: string }>> {
+    if (ids.length === 0) return [];
+    return db.gatewayMcpServer.findMany({
       where: {
         organizationId,
         id: { in: [...ids] },
         type: "REMOTE",
       },
+      select: { id: true, name: true },
     });
   }
 
@@ -519,23 +520,48 @@ export class GatewayMcpServerRepository {
     serverId: string;
     userId: string;
     expectedEncryptedCredential: string;
-    expectedServerUpdatedAt: Date;
     encryptedCredential: string;
     displaySecretKey: string | null;
     expiresAt?: Date | null;
-  }): Promise<boolean> {
+  }): Promise<{ updated: boolean; serverUpdatedAt: Date | null }> {
     const result = await this.prisma.gatewayMcpUserCredential.updateMany({
       where: {
         organizationId: params.organizationId,
         serverId: params.serverId,
         userId: params.userId,
         encryptedCredential: params.expectedEncryptedCredential,
-        server: { updatedAt: params.expectedServerUpdatedAt },
       },
       data: {
         encryptedCredential: params.encryptedCredential,
         displaySecretKey: params.displaySecretKey,
         expiresAt: params.expiresAt ?? null,
+      },
+    });
+    if (result.count === 0) {
+      return { updated: false, serverUpdatedAt: null };
+    }
+    const server = await this.prisma.gatewayMcpServer.findFirst({
+      where: {
+        id: params.serverId,
+        organizationId: params.organizationId,
+      },
+      select: { updatedAt: true },
+    });
+    return { updated: true, serverUpdatedAt: server?.updatedAt ?? null };
+  }
+
+  async deleteUserCredentialIfUnchanged(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+    expectedEncryptedCredential: string;
+  }): Promise<boolean> {
+    const result = await this.prisma.gatewayMcpUserCredential.deleteMany({
+      where: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+        userId: params.userId,
+        encryptedCredential: params.expectedEncryptedCredential,
       },
     });
     return result.count > 0;
