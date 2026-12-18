@@ -103,6 +103,7 @@ export function AgentsEmptyState({
                 prompt={SETUP_PROMPT}
                 rememberedTool={rememberedTool}
                 onOpenIn={openInTool}
+                variant="primary"
               />
               <Button
                 text={isCopied ? "Copied" : "Copy prompt"}

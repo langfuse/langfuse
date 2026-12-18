@@ -181,6 +181,14 @@ export const CreateOrAttachFromEvaluatorFiltersSchema = z.object({
   targetObject: RuleFilterTargetSchema,
 });
 
+export const ListMatchingSessionsSchema = z.object({
+  projectId: z.string(),
+  filter: RuleMetadataSchema.shape.filter,
+  fromTimestamp: z.date(),
+  toTimestamp: z.date(),
+  limit: z.number().int().min(1).max(100),
+});
+
 export type RuleAssignmentInput = z.infer<typeof RuleAssignmentInputSchema>;
 export type CreateRuleInput = z.infer<typeof CreateRuleSchema>;
 export type CreateTranscriptRuleInput =

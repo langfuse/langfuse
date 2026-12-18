@@ -104,6 +104,7 @@ export const BlobStorageIntegrationContainer = ({
   });
   const mutValidate = api.blobStorageIntegration.validate.useMutation({
     onSuccess: (data) => {
+      // oxlint-disable-next-line typescript/no-deprecated -- External storage validation reports generated test filename.
       showSuccessToast({
         operation: "blob_storage.validate",
         title: data.message,

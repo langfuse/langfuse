@@ -124,6 +124,7 @@ function RedeemEnterpriseTrialForm({ orgId }: { orgId: string }) {
     },
     onSuccess: async (trial) => {
       capture("organization_settings:enterprise_trial_redeemed");
+      // oxlint-disable-next-line typescript/no-deprecated -- Trial activation surfaces end date while refreshing session.
       showSuccessToast({
         operation: "cloudBilling.redeemEnterpriseTrial",
         title: "Enterprise trial started",
