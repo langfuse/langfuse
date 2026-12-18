@@ -2,11 +2,13 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { TabBar } from "@/src/components/design-system/TabBar/TabBar";
 import { Copy, Pin, PinOff, Pencil, Save, Trash2 } from "@langfuse/icons";
 import { type RouterOutputs } from "@/src/utils/api";
+import { shouldOfferManageSessionViews } from "@/src/features/sessions/fns/shouldOfferManageSessionViews";
 
 export function SessionViewTabs({
   value,
   hasUnsavedView,
   isMessagesPinned,
+  customViewCount,
   savedViews,
   onManageViews,
   onUnpin,
@@ -24,6 +26,8 @@ export function SessionViewTabs({
   value: string;
   hasUnsavedView: boolean;
   isMessagesPinned: boolean;
+  /** Saved custom views in the project, including unpinned ones. Undefined while that list is loading. */
+  customViewCount: number | undefined;
   savedViews: (Pick<
     RouterOutputs["sessionViews"]["list"][number],
     "id" | "name" | "canEdit"
@@ -197,7 +201,11 @@ export function SessionViewTabs({
             : []),
         ]}
         createAction={{ label: "Create custom view", onClick: onCreate }}
-        manageAction={{ label: "Manage views", onClick: onManageViews }}
+        manageAction={
+          shouldOfferManageSessionViews({ customViewCount, isMessagesPinned })
+            ? { label: "Manage views", onClick: onManageViews }
+            : undefined
+        }
       />
     </Tabs>
   );

@@ -8,6 +8,7 @@ const meta = preview.meta({
     value: "messages",
     hasUnsavedView: false,
     isMessagesPinned: true,
+    customViewCount: 1,
     savedViews: [{ id: "saved", name: "Generations", canEdit: true }],
     canManageViews: true,
     onManageViews: fn(),
@@ -94,7 +95,7 @@ export const SavedActions = meta.story({
 
 export const MessagesAndToolbar = meta.story({
   name: "(Test) Messages and toolbar",
-  args: { savedViews: [] },
+  args: { savedViews: [], customViewCount: 0 },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -123,6 +124,26 @@ export const MessagesAndToolbar = meta.story({
       canvas.getByRole("button", { name: "Create custom view" }),
     );
     await expect(args.onCreate).toHaveBeenCalledOnce();
+    await expect(
+      canvas.queryByRole("button", { name: "Manage views" }),
+    ).not.toBeInTheDocument();
+    await expect(args.onManageViews).not.toHaveBeenCalled();
+  },
+});
+
+export const MessagesUnpinned = meta.story({
+  name: "(Test) Manage views when Messages is unpinned",
+  args: {
+    savedViews: [],
+    customViewCount: 0,
+    isMessagesPinned: false,
+    value: "unsaved",
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByRole("tab", { name: "Messages" }),
+    ).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: "Manage views" }));
     await expect(args.onManageViews).toHaveBeenCalledOnce();
   },

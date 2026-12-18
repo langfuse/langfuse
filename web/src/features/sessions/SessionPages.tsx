@@ -1875,6 +1875,14 @@ const SessionEventsPageContent: React.FC<{
                     if (view?.canEdit)
                       openViewAction({ view, action: "delete" });
                   }}
+                  onCreate={
+                    canSaveSessionView
+                      ? () => {
+                          closeDialog();
+                          openViewAction({ action: "customize" });
+                        }
+                      : undefined
+                  }
                 />
               ) : (
                 <ModernSessionSaveViewDialogContent
@@ -2223,6 +2231,9 @@ const SessionEventsPageContent: React.FC<{
                               openViewAction({ action, view });
                             },
                             isMessagesPinned,
+                            customViewCount: viewSelection.savedViews.isSuccess
+                              ? customSessionViews.length
+                              : undefined,
                             value: sessionViewId,
                             onSaveUnsaved: canSaveSessionView
                               ? () => {
