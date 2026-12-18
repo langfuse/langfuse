@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   setQueryParams: vi.fn(),
   currentTopics: vi.fn(),
   hasStoredSummaries: true,
+  hasTracingConfigured: true as boolean | undefined,
   resultsDataAvailable: true,
   mobileHeader: false,
   resultFacets: [] as Array<{ facetId: string; name: string; groups: [] }>,
@@ -321,6 +322,16 @@ vi.mock("@/src/utils/api", () => ({
         }),
       },
     },
+    traces: {
+      hasTracingConfigured: {
+        useQuery: () => ({
+          data: state.hasTracingConfigured,
+          isError: false,
+          isPlaceholderData: false,
+          refetch: vi.fn(),
+        }),
+      },
+    },
     llmApiKey: {
       effective: {
         useQuery: () => ({
@@ -382,6 +393,7 @@ beforeEach(() => {
   state.mobileHeader = false;
   state.resultFacets = [];
   state.hasStoredSummaries = true;
+  state.hasTracingConfigured = true;
   state.status = "failed";
   state.executionUpdatedAt = 110;
   state.updatedAt = "2026-09-23T12:00:00Z";
@@ -761,4 +773,22 @@ it("shows the setup landing until the project's first stored summary exists", ()
     "topics:page_viewed",
     expect.objectContaining({ ...context, pageState: "landing" }),
   );
+});
+
+it("prompts to set up tracing on the Topics landing when the project has no traces yet", () => {
+  state.hasStoredSummaries = false;
+  state.hasTracingConfigured = false;
+  const view = renderTopicsPage();
+  expect(
+    screen.getByText("Set up tracing to start identifying topics."),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "Set up tracing" })).toHaveAttribute(
+    "href",
+    "/project/project/traces",
+  );
+  expect(screen.queryByRole("button", { name: "Set up topics" })).toBeNull();
+  state.hasTracingConfigured = true;
+  view.rerender(<TopicsPage />);
+  expect(screen.getByRole("button", { name: "Set up topics" })).toBeEnabled();
+  expect(screen.queryByRole("link", { name: "Set up tracing" })).toBeNull();
 });

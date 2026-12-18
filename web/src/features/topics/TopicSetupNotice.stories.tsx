@@ -15,3 +15,16 @@ export const Landing = meta.story({
     onTurnBackOn: fn(),
   },
 });
+
+export const NoTraces = meta.story({
+  args: {
+    notice: { status: null },
+    canWrite: true,
+    canConfigure: true,
+    showOnboarding: true,
+    tracingSetupHref: "/project/demo/traces",
+    onStart: fn(),
+    onKeepOff: fn(),
+    onTurnBackOn: fn(),
+  },
+});
