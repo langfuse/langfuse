@@ -9386,7 +9386,7 @@ paths:
         Unstable: Topics is in public beta. The shape may change without notice.
 
 
-        Save a custom facet without attaching it to a live map or processing
+        Create a custom facet without attaching it to a live map or processing
         traces.
 
         To find unattached facets in the list, pass `active=false`.

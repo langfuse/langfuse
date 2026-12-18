@@ -9,6 +9,7 @@ import {
   type DatabaseRow,
 } from "@/src/server/api/services/sqlInterface";
 import { createHistogramData } from "@/src/features/dashboard/lib/score-analytics-utils";
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
 import {
@@ -341,6 +342,11 @@ export const dashboardRouter = createTRPCRouter({
   executeQuery: protectedProjectProcedure
     .input(executeQueryInput)
     .query(async ({ input, ctx }) => {
+      if (
+        input.agentScope?.selection &&
+        !canViewAgents(ctx.session, input.projectId)
+      )
+        throw new TRPCError({ code: "FORBIDDEN" });
       // Deployment-level guard, not a per-user one: v2 reads the events
       // views, which exist whenever the deployment writes them. Monitors
       // previews and shared v2-widgets legitimately query v2 for users whose
@@ -365,14 +371,20 @@ export const dashboardRouter = createTRPCRouter({
           ctx.session.user.organizations,
           input.projectId,
         );
+        const query = input.planHistory
+          ? clampQueryToDataAccess(input.query, plan)
+          : input.query;
         return executeQuery(
           input.projectId,
-          input.planHistory
-            ? clampQueryToDataAccess(input.query, plan)
-            : input.query,
+          query,
           input.version,
           input.version === "v2",
-          { extraEventsConditions: agentScopeConditions(input.agentScope) },
+          {
+            extraEventsConditions: agentScopeConditions(
+              input.agentScope,
+              query,
+            ),
+          },
         );
       } catch (error) {
         if (error instanceof InvalidRequestError) {
