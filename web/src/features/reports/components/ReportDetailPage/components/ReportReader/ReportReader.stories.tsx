@@ -168,7 +168,14 @@ export const IssueTracker = meta.story({
     return (
       <ReportReader
         reportPath="/project/project-1/reports/support-issues"
-        share={null}
+        share={{
+          mode: "owner",
+          visibility: "PROJECT",
+          canShare: true,
+          isPending: false,
+          onShare: async () => {},
+          onUnshare: async () => {},
+        }}
         cta={defaultStoryCta}
         linkContext={{
           projectId: "project-1",
@@ -613,9 +620,11 @@ export const ShareConfirmation = meta.story({
     const body = within(document.body);
     await expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.click(body.getByRole("radio", { name: /Project/ }));
-    await expect(
-      body.getByText(/visible to project members with report access/i),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        body.getByText(/visible to project members with report access/i),
+      ).toBeVisible(),
+    );
     await userEvent.click(
       body.getByRole("button", { name: "Share with project" }),
     );
