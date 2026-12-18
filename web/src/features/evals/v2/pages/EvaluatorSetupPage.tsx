@@ -487,6 +487,7 @@ export function EvaluatorSetupPage(
         evaluatorCount: 1,
         isAllMatching: false,
       });
+      // oxlint-disable-next-line typescript/no-deprecated -- Destructive exit navigates back to the evaluators list.
       showSuccessToast({
         operation: "evaluator.delete",
         title: "Evaluator deleted",
