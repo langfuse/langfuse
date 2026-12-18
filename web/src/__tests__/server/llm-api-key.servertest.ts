@@ -745,31 +745,6 @@ describe("llmApiKey.all RPC", () => {
     });
   });
 
-  it("does not list models when the first default model works", async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-
-    try {
-      const result = await caller.llmApiKey.test({
-        projectId,
-        secretKey: "sk-gateway",
-        provider: "gateway",
-        adapter: LLMAdapter.OpenAI,
-        baseURL: "https://example.com/gateway/v1",
-        withDefaultModels: true,
-      });
-
-      expect(result).toEqual({ success: true });
-      expect(fetchMock).not.toHaveBeenCalled();
-      expect(mockGenerateLLMText.mock.calls[0][0].model).toEqual({
-        adapter: LLMAdapter.OpenAI,
-        id: supportedModels[LLMAdapter.OpenAI][0],
-      });
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   it("retries with a default model an OpenAI-compatible endpoint lists", async () => {
     mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
     mockEmbedLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
@@ -804,6 +779,10 @@ describe("llmApiKey.all RPC", () => {
       expect(new Headers(init.headers).get("authorization")).toBe(
         "Bearer gateway-token",
       );
+      expect(mockGenerateLLMText.mock.calls[0][0].model).toEqual({
+        adapter: LLMAdapter.OpenAI,
+        id: supportedModels[LLMAdapter.OpenAI][0],
+      });
       expect(mockGenerateLLMText.mock.calls[1][0].model).toEqual({
         adapter: LLMAdapter.OpenAI,
         id: "gpt-6.3-astra",

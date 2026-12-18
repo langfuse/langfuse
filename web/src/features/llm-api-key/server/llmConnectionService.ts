@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import {
   auditLog,
   type AuditLogActor,
@@ -426,8 +425,9 @@ async function testLlmConnection(
     const iamRole = isBedrockIamRole(params.adapter, params.secretKey);
     const roleOwner = iamRole ? params.bedrockIamRole?.owner : undefined;
 
-    const model = params.customModels?.length
-      ? params.customModels[0]
+    const usesCustomModels = (params.customModels?.length ?? 0) > 0;
+    const model = usesCustomModels
+      ? params.customModels?.[0]
       : supportedModels[params.adapter][0];
     if (!model) {
       throw new Error("No model found");
@@ -543,7 +543,7 @@ async function testLlmConnection(
     try {
       await testCompletion(model);
     } catch (error) {
-      const listedModel = params.customModels?.length
+      const listedModel = usesCustomModels
         ? undefined
         : await getListedDefaultModel(params, { except: model, deadline });
       if (!listedModel || deadline - Date.now() <= 0) throw error;
