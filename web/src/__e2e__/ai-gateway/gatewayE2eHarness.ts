@@ -805,12 +805,20 @@ export async function gatewayControlPlaneRequest(input: {
   model: string;
 }): Promise<unknown> {
   const timestamp = Math.floor(Date.now() / 1000);
+  const body = JSON.stringify({
+    apiFormat: input.apiFormat,
+    model: input.model,
+    requestBytes: 0,
+  });
   const canonicalMessage = [
-    "gateway-web-v1",
+    "gateway-web-v2",
     timestamp.toString(),
+    "POST",
+    RESOLVE_PATH,
     sha256Hex(input.virtualSecretKey),
+    sha256Hex(body),
   ].join("\n");
-  const gatewayAuthorization = `HMAC timestamp=${timestamp},signature=${signHmacSha256(
+  const gatewayAuthorization = `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,
     env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
   )}`;
@@ -822,11 +830,7 @@ export async function gatewayControlPlaneRequest(input: {
       "Content-Type": "application/json",
       "Langfuse-Gateway-Authorization": gatewayAuthorization,
     },
-    body: JSON.stringify({
-      apiFormat: input.apiFormat,
-      model: input.model,
-      requestBytes: 0,
-    }),
+    body,
   });
   return readJsonResponse(response, 200, RESOLVE_PATH);
 }
@@ -1142,11 +1146,14 @@ async function expectStoredInOneProject(input: {
 function gatewayIngestionAuthorization(token: string) {
   const timestamp = Math.floor(Date.now() / 1000);
   const canonicalMessage = [
-    "gateway-web-v1",
+    "gateway-web-v2",
     timestamp.toString(),
+    "POST",
+    "/api/public/otel/v1/traces",
     sha256Hex(token),
+    sha256Hex(""),
   ].join("\n");
-  return `HMAC timestamp=${timestamp},signature=${signHmacSha256(
+  return `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,
     env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
   )}`;

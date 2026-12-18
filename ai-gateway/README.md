@@ -947,7 +947,7 @@ async fn example(web_base_url: &str, service_key: &str, gateway_key: &str)
 
 After extracting the model, inference sends
 `POST <base path>/api/internal/ai-gateway/v1/resolve` with
-`Authorization: Bearer <gateway key>`, the Web v1 HMAC header, and exactly
+`Authorization: Bearer <gateway key>`, the Web v2 HMAC header (binding timestamp, method, app-relative path/query, credential hash, and body hash), and exactly
 `{"apiFormat":"<format>","model":"<model>"}`, where the format is the one the public route serves
 (`openai.chat-completions` for `/openai/v1/chat/completions`, `openai.decisions` for `/openai/v1/decisions`, `openai.embeddings` for `/openai/v1/embeddings`, `openai.responses` for the other `/openai/v1` routes). The client neither receives nor
 parses an inference request body. Reuse the resolver across requests: its connection
@@ -1026,7 +1026,7 @@ cargo test --locked
 - `transport/mod.rs`: per-format header policies, bounded byte relay and response lifetime.
 - `resolution/mod.rs`: trusted base URL configuration and bounded Web HTTP client.
 - `resolution/contracts.rs`: strict Web response validation and immutable execution context.
-- `resolution/signing.rs`: Web v1 HMAC; a literal shared fixture pins byte compatibility.
+- `resolution/signing.rs`: Web v2 HMAC; a literal shared fixture pins byte compatibility.
 - `tests/support`: local ephemeral-port HTTP servers with injected Axum routers.
   `fake_dependency_records_requests_and_returns_scripted_response` demonstrates
   configurable status/body/headers and request recording. Specialized provider

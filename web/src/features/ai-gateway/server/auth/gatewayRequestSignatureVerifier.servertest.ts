@@ -12,8 +12,10 @@ import { MAX_GATEWAY_RESOLVE_VERSION } from "@/src/features/ai-gateway/server/pr
 
 import {
   contextWithGatewayRequestId,
+  verifyGatewayRequestSignature,
   withGatewayModelsSignatureVerification,
   withGatewayResolveSignatureVerification,
+  withGatewaySpendLimitAlertSignatureVerification,
 } from "./gatewayRequestSignatureVerifier";
 
 vi.mock("@/src/env.mjs", () => ({
@@ -45,16 +47,21 @@ function response() {
   return res as unknown as NextApiResponse;
 }
 
+const RESOLVE_PATH = "/api/internal/ai-gateway/v1/resolve";
+const MODELS_PATH = "/api/internal/ai-gateway/v1/models";
+
 function request(input: {
   authorization?: string;
   gatewayAuthorization?: string;
   resolveVersion?: string | string[];
   body?: string;
   method?: string;
+  url?: string;
   query?: NextApiRequest["query"];
 }) {
   return Object.assign(Readable.from([input.body ?? ""]), {
     method: input.method ?? "POST",
+    url: input.url,
     headers: {
       authorization: input.authorization,
       "langfuse-gateway-authorization": input.gatewayAuthorization,
@@ -71,16 +78,34 @@ function gatewayAuthorization(input: {
   secret: string;
   timestamp?: number;
   key?: string;
+  method?: string;
+  pathAndQuery?: string;
+  body?: string;
+  version?: 1 | 2;
 }) {
   const timestamp = input.timestamp ?? Math.floor(now.getTime() / 1000);
   const sha256 = (value: string) =>
     createHash("sha256").update(value, "utf8").digest("hex");
+  if (input.version === 1) {
+    const canonicalMessage = [
+      "gateway-web-v1",
+      timestamp.toString(),
+      sha256(input.key ?? "sk-gateway"),
+    ].join("\n");
+    return `HMAC timestamp=${timestamp},signature=${signHmacSha256(
+      canonicalMessage,
+      input.secret,
+    )}`;
+  }
   const canonicalMessage = [
-    "gateway-web-v1",
+    "gateway-web-v2",
     timestamp.toString(),
+    (input.method ?? "POST").toUpperCase(),
+    input.pathAndQuery ?? RESOLVE_PATH,
     sha256(input.key ?? "sk-gateway"),
+    sha256(input.body ?? ""),
   ].join("\n");
-  return `HMAC timestamp=${timestamp},signature=${signHmacSha256(
+  return `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,
     input.secret,
   )}`;
@@ -111,6 +136,45 @@ describe("withGatewayResolveSignatureVerification", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it("matches the Rust gateway-web-v2 shared fixtures", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(1_800_000_000 * 1000));
+    const secret = "gateway-web-test-secret-not-for-production";
+
+    expect(
+      verifyGatewayRequestSignature(
+        {
+          credential: "gw_test_alice",
+          gatewayAuthorization:
+            "HMAC v=2,timestamp=1800000000,signature=50e825d69f7ab5689f7f34094ab3a111a6bf673a586034e0631450a58713eaa3",
+          method: "POST",
+          routePath: RESOLVE_PATH,
+          requestUrl: RESOLVE_PATH,
+          rawBody: Buffer.from(
+            '{"apiFormat":"openai.responses","model":"primary:gpt-4.1","requestBytes":0}',
+            "utf8",
+          ),
+        },
+        [secret],
+      ),
+    ).toBe(true);
+
+    expect(
+      verifyGatewayRequestSignature(
+        {
+          credential: "gw_test_alice",
+          gatewayAuthorization:
+            "HMAC v=2,timestamp=1800000000,signature=3eb7a6dfa33e9b98583206d4c81029ed9f1bd2e93f6a416537b9a9ffd57f829f",
+          method: "GET",
+          routePath: MODELS_PATH,
+          requestUrl: `${MODELS_PATH}?api_format=openai.responses`,
+          rawBody: Buffer.alloc(0),
+        },
+        [secret],
+      ),
+    ).toBe(true);
+  });
+
   it.each(["current-service-secret", "previous-service-secret"])(
     "verifies the RFC payload with configured secret %s",
     async (secret) => {
@@ -120,7 +184,8 @@ describe("withGatewayResolveSignatureVerification", () => {
         '{ "apiFormat": "openai.responses", "model": "gpt-5", "requestBytes": 512 }\n';
       const req = request({
         authorization: "  Bearer   sk-gateway  ",
-        gatewayAuthorization: gatewayAuthorization({ secret }),
+        gatewayAuthorization: gatewayAuthorization({ secret, body }),
+        url: RESOLVE_PATH,
         body,
       });
       const res = response();
@@ -155,13 +220,17 @@ describe("withGatewayResolveSignatureVerification", () => {
       vi.useFakeTimers();
       vi.setSystemTime(now);
       const handler = vi.fn().mockResolvedValue(undefined);
+      const body =
+        '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
       const req = request({
         authorization: "Bearer sk-gateway",
         gatewayAuthorization: gatewayAuthorization({
           secret: "current-service-secret",
+          body,
         }),
         resolveVersion: resolveVersionHeader,
-        body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
+        url: RESOLVE_PATH,
+        body,
       });
       const res = response();
 
@@ -211,15 +280,18 @@ describe("withGatewayResolveSignatureVerification", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it("accepts the same signature on the models endpoint", async () => {
+  it("accepts a v2 signature bound to the models endpoint and query", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
     const handler = vi.fn().mockResolvedValue(undefined);
     const req = request({
       method: "GET",
+      url: `${MODELS_PATH}?api_format=anthropic.messages`,
       authorization: "Bearer sk-gateway",
       gatewayAuthorization: gatewayAuthorization({
         secret: "current-service-secret",
+        method: "GET",
+        pathAndQuery: `${MODELS_PATH}?api_format=anthropic.messages`,
       }),
       query: { api_format: "anthropic.messages" },
     });
@@ -235,11 +307,119 @@ describe("withGatewayResolveSignatureVerification", () => {
     });
   });
 
+  it("rejects replaying a /resolve signature on another endpoint, tampered body/query, or stripped v=2", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const body =
+      '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
+    const resolveHeader = gatewayAuthorization({
+      secret: "current-service-secret",
+      body,
+    });
+
+    const attempts: Array<() => Promise<unknown>> = [
+      () => {
+        const res = response();
+        const handler = vi.fn();
+        return withGatewaySpendLimitAlertSignatureVerification(handler)(
+          request({
+            authorization: "Bearer sk-gateway",
+            gatewayAuthorization: resolveHeader,
+            url: "/api/internal/ai-gateway/v1/spend-limit-alerts",
+            body: JSON.stringify({
+              limits: [
+                { limitId: "lim-1", countingStartedAt: 1, windowStart: 1 },
+              ],
+            }),
+          }),
+          res,
+        ).then(() => {
+          expect(res.status).toHaveBeenCalledWith(401);
+          expect(handler).not.toHaveBeenCalled();
+        });
+      },
+      () => {
+        const res = response();
+        const handler = vi.fn();
+        return withGatewayModelsSignatureVerification(handler)(
+          request({
+            method: "GET",
+            authorization: "Bearer sk-gateway",
+            gatewayAuthorization: gatewayAuthorization({
+              secret: "current-service-secret",
+              method: "GET",
+              pathAndQuery: `${MODELS_PATH}?api_format=openai.responses`,
+            }),
+            url: `${MODELS_PATH}?api_format=anthropic.messages`,
+            query: { api_format: "anthropic.messages" },
+          }),
+          res,
+        ).then(() => {
+          expect(res.status).toHaveBeenCalledWith(401);
+          expect(handler).not.toHaveBeenCalled();
+        });
+      },
+      ...[
+        {
+          url: RESOLVE_PATH,
+          body: '{"apiFormat":"openai.responses","model":"gpt-4.1","requestBytes":0}',
+          header: resolveHeader,
+        },
+        { url: `${RESOLVE_PATH}?extra=1`, body, header: resolveHeader },
+        {
+          url: RESOLVE_PATH,
+          body,
+          header: resolveHeader.replace("HMAC v=2,", "HMAC "),
+        },
+      ].map((t) => () => {
+        const res = response();
+        const handler = vi.fn();
+        return withGatewayResolveSignatureVerification(handler)(
+          request({
+            authorization: "Bearer sk-gateway",
+            gatewayAuthorization: t.header,
+            url: t.url,
+            body: t.body,
+          }),
+          res,
+        ).then(() => {
+          expect(res.status).toHaveBeenCalledWith(401);
+          expect(handler).not.toHaveBeenCalled();
+        });
+      }),
+    ];
+
+    for (const run of attempts) await run();
+  });
+
+  it("accepts legacy gateway-web-v1 signatures during rolling deploys", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const handler = vi.fn().mockResolvedValue(undefined);
+
+    await withGatewayResolveSignatureVerification(handler)(
+      request({
+        authorization: "Bearer sk-gateway",
+        gatewayAuthorization: gatewayAuthorization({
+          secret: "current-service-secret",
+          version: 1,
+        }),
+        url: RESOLVE_PATH,
+        body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
+      }),
+      response(),
+    );
+
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects a signature made for a different gateway key", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
     const handler = vi.fn();
     const res = response();
+    const body =
+      '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}';
 
     await withGatewayResolveSignatureVerification(handler)(
       request({
@@ -247,8 +427,10 @@ describe("withGatewayResolveSignatureVerification", () => {
         gatewayAuthorization: gatewayAuthorization({
           secret: "current-service-secret",
           key: "sk-other-gateway",
+          body,
         }),
-        body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
+        url: RESOLVE_PATH,
+        body,
       }),
       res,
     );
@@ -269,6 +451,7 @@ describe("withGatewayResolveSignatureVerification", () => {
     const staleHeader = gatewayAuthorization({
       secret: "current-service-secret",
       timestamp: Math.floor(now.getTime() / 1000) - 301,
+      body,
     });
 
     for (const header of [staleHeader, `${staleHeader},keyid=current`]) {
@@ -278,6 +461,7 @@ describe("withGatewayResolveSignatureVerification", () => {
         request({
           authorization: "Bearer sk-gateway",
           gatewayAuthorization: header,
+          url: RESOLVE_PATH,
           body,
         }),
         res,

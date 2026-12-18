@@ -20,8 +20,18 @@ import { GatewayModelRoutingService } from "@/src/features/ai-gateway/server/rou
 
 const RESOLVE_METHOD = "POST";
 const MODELS_METHOD = "GET";
-const SIGNATURE_DOMAIN = "gateway-web-v1";
+const RESOLVE_PATH = "/api/internal/ai-gateway/v1/resolve";
+const MCP_RESOLVE_PATH = "/api/internal/ai-gateway/v1/mcp/resolve";
+const MODELS_PATH = "/api/internal/ai-gateway/v1/models";
+const SPEND_LIMIT_ALERTS_PATH =
+  "/api/internal/ai-gateway/v1/spend-limit-alerts";
+const SPEND_LIMIT_USAGE_PATH = "/api/internal/ai-gateway/v1/spend-limit-usage";
+const SIGNATURE_DOMAIN_V1 = "gateway-web-v1";
+const SIGNATURE_DOMAIN_V2 = "gateway-web-v2";
 const SIGNATURE_MAX_AGE_SECONDS = 5 * 60;
+const EMPTY_BODY = Buffer.alloc(0);
+const EMPTY_SHA256_HEX =
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const modelRoutingService = new GatewayModelRoutingService();
 const resolveBodySchema = z
   .object({
@@ -86,7 +96,7 @@ const GATEWAY_REQUEST_ID_HEADER = "langfuse-gateway-request-id";
 const GATEWAY_REQUEST_ID_KEY = "langfuse.gateway.request.id";
 const GATEWAY_RESOLVE_VERSION_HEADER = "langfuse-gateway-resolve-version";
 const gatewayAuthorizationSchema =
-  /^HMAC timestamp=(\d+),signature=([0-9a-f]{64})$/;
+  /^HMAC (v=2,)?timestamp=(\d+),signature=([0-9a-f]{64})$/;
 
 type GatewayControlPlaneHandlerParams = {
   req: NextApiRequest;
@@ -126,7 +136,11 @@ type GatewayMcpResolveHandler = (
 
 function verifyGatewayRequestSignatureAndHashApiKey(input: {
   virtualSecretKey: string;
-  gatewayAuthorization: string | undefined;
+  gatewayAuthorization: string | string[] | undefined;
+  method: string;
+  routePath: string;
+  requestUrl: string | undefined;
+  rawBody: Buffer;
 }): string {
   if (!env.LANGFUSE_AI_GATEWAY_SERVICE_KEY) {
     throw new GatewayControlPlaneError(
@@ -146,6 +160,10 @@ function verifyGatewayRequestSignatureAndHashApiKey(input: {
       {
         credential: input.virtualSecretKey,
         gatewayAuthorization: input.gatewayAuthorization,
+        method: input.method,
+        routePath: input.routePath,
+        requestUrl: input.requestUrl,
+        rawBody: input.rawBody,
       },
       serviceKeys,
     )
@@ -198,6 +216,7 @@ export function withGatewayResolveSignatureVerification(
         ),
       }),
     resolveBodySchema,
+    RESOLVE_PATH,
   );
 }
 
@@ -207,6 +226,7 @@ export function withGatewaySpendLimitAlertSignatureVerification(
   return withGatewayControlPlaneAuth(
     ({ body, ...params }) => handler({ ...params, ...body }),
     spendLimitAlertBodySchema,
+    SPEND_LIMIT_ALERTS_PATH,
   );
 }
 
@@ -216,6 +236,7 @@ export function withGatewaySpendLimitUsageSignatureVerification(
   return withGatewayControlPlaneAuth(
     ({ body, ...params }) => handler({ ...params, ...body }),
     spendLimitUsageBodySchema,
+    SPEND_LIMIT_USAGE_PATH,
   );
 }
 
@@ -225,6 +246,7 @@ export function withGatewayMcpResolveSignatureVerification(
   return withGatewayControlPlaneAuth(
     ({ body, ...params }) => handler({ ...params, ...body }),
     mcpResolveBodySchema,
+    MCP_RESOLVE_PATH,
   );
 }
 
@@ -252,9 +274,11 @@ export function withGatewayModelsSignatureVerification(
     try {
       const fastHashedSecretKey = verifyGatewayRequestSignatureAndHashApiKey({
         virtualSecretKey: token,
-        gatewayAuthorization: singleHeader(
-          req.headers["langfuse-gateway-authorization"],
-        ),
+        gatewayAuthorization: req.headers["langfuse-gateway-authorization"],
+        method: req.method,
+        routePath: MODELS_PATH,
+        requestUrl: req.url,
+        rawBody: EMPTY_BODY,
       });
 
       return await handler({
@@ -280,6 +304,7 @@ function withGatewayControlPlaneAuth<Body>(
     params: GatewayControlPlaneHandlerParams & { body: Body },
   ) => Promise<unknown>,
   schema: z.ZodType<Body>,
+  routePath: string,
 ) {
   return async (req: NextApiRequest, res: NextApiResponse) => {
     setNoStoreHeaders(res);
@@ -294,14 +319,14 @@ function withGatewayControlPlaneAuth<Body>(
       return res.status(401).json({ error: "Invalid Bearer token" });
     }
 
-    let requestBody: string;
+    let rawBody: Buffer;
     try {
-      requestBody = await readRequestBody(req);
+      rawBody = await readRequestBody(req);
     } catch {
       return res.status(400).json({ error: "Invalid request" });
     }
 
-    const body = schema.safeParse(parseJson(requestBody));
+    const body = schema.safeParse(parseJson(rawBody.toString("utf8")));
     if (!body.success) {
       return res.status(400).json({ error: "Invalid request" });
     }
@@ -309,9 +334,11 @@ function withGatewayControlPlaneAuth<Body>(
     try {
       const fastHashedSecretKey = verifyGatewayRequestSignatureAndHashApiKey({
         virtualSecretKey: token,
-        gatewayAuthorization: singleHeader(
-          req.headers["langfuse-gateway-authorization"],
-        ),
+        gatewayAuthorization: req.headers["langfuse-gateway-authorization"],
+        method: req.method,
+        routePath,
+        requestUrl: req.url,
+        rawBody,
       });
 
       return await context.with(contextWithGatewayRequestId(req), () =>
@@ -351,16 +378,19 @@ function getBearerToken(req: NextApiRequest): string | undefined {
 export function verifyGatewayRequestSignature(
   input: {
     credential: string;
-    gatewayAuthorization: string | undefined;
+    gatewayAuthorization: string | string[] | undefined;
+    method: string;
+    routePath: string;
+    requestUrl: string | undefined;
+    rawBody?: Buffer;
   },
   serviceKeys: string[],
 ): boolean {
-  const match = gatewayAuthorizationSchema.exec(
-    input.gatewayAuthorization ?? "",
-  );
+  const header = singleHeader(input.gatewayAuthorization);
+  const match = header ? gatewayAuthorizationSchema.exec(header) : null;
   if (!match) return false;
 
-  const [, timestampValue, signature] = match;
+  const [, versionPrefix, timestampValue, signature] = match;
   const timestamp = Number(timestampValue);
   const now = Math.floor(Date.now() / 1000);
   if (
@@ -370,15 +400,42 @@ export function verifyGatewayRequestSignature(
     return false;
   }
 
+  if (versionPrefix) {
+    return verifyHmacSha256({
+      message: [
+        SIGNATURE_DOMAIN_V2,
+        timestamp.toString(),
+        input.method.toUpperCase(),
+        canonicalPathAndQuery(input.routePath, input.requestUrl),
+        sha256(input.credential),
+        sha256(input.rawBody ?? EMPTY_BODY),
+      ].join("\n"),
+      signature,
+      secrets: serviceKeys,
+    });
+  }
+
+  // Rolling-deploy compatibility for older gateway pods; remove once all gateways send v=2.
   return verifyHmacSha256({
     message: [
-      SIGNATURE_DOMAIN,
+      SIGNATURE_DOMAIN_V1,
       timestamp.toString(),
       sha256(input.credential),
     ].join("\n"),
     signature,
     secrets: serviceKeys,
   });
+}
+
+function canonicalPathAndQuery(
+  routePath: string,
+  requestUrl: string | undefined,
+): string {
+  const path = routePath.replace(/\/+$/, "") || "/";
+  const queryStart = requestUrl?.indexOf("?") ?? -1;
+  if (queryStart === -1 || !requestUrl) return path;
+  const raw = requestUrl.slice(queryStart + 1).split("#", 1)[0];
+  return raw ? `${path}?${raw}` : path;
 }
 
 function parseJson(value: string): unknown {
@@ -389,9 +446,9 @@ function parseJson(value: string): unknown {
   }
 }
 
-async function readRequestBody(req: NextApiRequest): Promise<string> {
-  if (typeof req.body === "string") return req.body;
-  if (Buffer.isBuffer(req.body)) return req.body.toString("utf8");
+async function readRequestBody(req: NextApiRequest): Promise<Buffer> {
+  if (typeof req.body === "string") return Buffer.from(req.body, "utf8");
+  if (Buffer.isBuffer(req.body)) return req.body;
   if (req.body !== undefined) throw new Error("Expected an unparsed body");
 
   const chunks: Buffer[] = [];
@@ -402,7 +459,7 @@ async function readRequestBody(req: NextApiRequest): Promise<string> {
     if (size > 1024) throw new Error("Gateway request body is too large");
     chunks.push(buffer);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
 }
 
 function parseGatewayResolveVersion(
@@ -424,6 +481,13 @@ function singleHeader(
   return Array.isArray(value) ? undefined : value;
 }
 
-function sha256(value: string): string {
-  return createHash("sha256").update(value, "utf8").digest("hex");
+function sha256(value: string | Buffer): string {
+  if (value.length === 0) return EMPTY_SHA256_HEX;
+  const hash = createHash("sha256");
+  if (typeof value === "string") {
+    hash.update(value, "utf8");
+  } else {
+    hash.update(value);
+  }
+  return hash.digest("hex");
 }
