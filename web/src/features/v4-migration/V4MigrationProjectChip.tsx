@@ -29,7 +29,7 @@ export function V4MigrationProjectChip({
           // Card is wrapped in a full-bleed <Link>; keep the docs link isolated.
           event.stopPropagation();
         }}
-        className="text-muted-foreground ring-border hover:bg-muted/50 relative inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs whitespace-nowrap ring"
+        className="text-muted-foreground ring-border hover:bg-muted/50 relative inline-block max-w-full min-w-0 truncate rounded-full px-2 py-0.5 text-xs ring"
         title="Upgrade is handled by your integration partner. Click on badge to learn more."
       >
         Update to v4 managed by integration partner

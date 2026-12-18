@@ -1,19 +1,12 @@
 import {
   ArrowDownAz,
+  House,
   LockIcon,
-  Settings,
   Users,
   PlusIcon,
   Waypoints,
 } from "@langfuse/icons";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/src/components/ui/card";
+import { Card } from "@/src/components/design-system/Card/Card";
 import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Button } from "@/src/components/ui/button";
@@ -119,12 +112,30 @@ const lastTraceLabel = (lastTraceAt: Date | string | null | undefined) =>
     ? `Last trace ${formatCompactRelativeTime(new Date(lastTraceAt))}`
     : "No traces in the last 30d";
 
-/** Marks the project that receives the org's AI Gateway traces. */
-const GatewayProjectMark = () => (
-  <span className="flex shrink-0" title="Receives AI Gateway traces">
+/**
+ * Marks the project that receives the org's AI Gateway traces. With `href` it
+ * sits above the card link, so its tooltip shows, and opens the same project.
+ */
+const GatewayProjectMark = ({ href }: { href?: string }) => {
+  const title = "Receives AI Gateway traces";
+  const icon = (
     <Waypoints size="base" color="default" aria-label="AI Gateway project" />
-  </span>
-);
+  );
+  return href ? (
+    <Link
+      href={href}
+      tabIndex={-1}
+      className="relative flex shrink-0"
+      title={title}
+    >
+      {icon}
+    </Link>
+  ) : (
+    <span className="flex shrink-0" title={title}>
+      {icon}
+    </span>
+  );
+};
 
 const OrganizationProjectTiles = ({
   org,
@@ -149,7 +160,8 @@ const OrganizationProjectTiles = ({
     gatewayConfigQuery.data?.config?.defaultIngestionProjectId;
   const lastTraceQuery = api.organizations.lastTraceByProject.useQuery(
     { orgId: org.id },
-    { enabled: v4UpgradeUiEnabled },
+    // A failed lookup only hides the label.
+    { enabled: v4UpgradeUiEnabled, meta: { silentAllErrors: true } },
   );
   const migrationStatusByProjectId = useAccountV4MigrationData({
     organizations: [
@@ -164,7 +176,7 @@ const OrganizationProjectTiles = ({
     enabled: v4UpgradeUiEnabled,
   });
   return (
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
       {getSortedOrganizationProjects(org.projects, { search, sort }).map(
         (project) => {
           const migrationStatus = migrationStatusByProjectId.get(project.id);
@@ -172,31 +184,23 @@ const OrganizationProjectTiles = ({
             ? getProjectMigrationReadiness(migrationStatus)
             : "checking";
 
-          return v4UpgradeUiEnabled ? (
+          return (
             <Card
               key={project.id}
-              className="group hover:bg-muted/50 relative transition-colors"
+              variant="tile"
+              interactive={!project.deletedAt}
             >
               {!project.deletedAt && (
                 <Link
                   href={`/project/${project.id}`}
-                  className="absolute inset-0"
+                  className="focus-visible:inset-ring-foreground/40 absolute inset-0 rounded-[inherit] outline-none focus-visible:inset-ring"
                   aria-label={`Go to project ${project.name}`}
+                  title={project.name}
                 />
               )}
-              <CardHeader>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    {markGatewayProject && project.id === gatewayProjectId && (
-                      <GatewayProjectMark />
-                    )}
-                    <CardTitle
-                      className="truncate text-base"
-                      title={project.name}
-                    >
-                      {project.name}
-                    </CardTitle>
-                  </div>
+              <div className="flex min-h-28 flex-col justify-between gap-5 p-4">
+                <div className="flex min-h-5 items-start justify-between gap-2">
+                  <House size="base" color="muted" aria-hidden="true" />
                   {!project.deletedAt &&
                     (migrationReadiness === "action-needed" ||
                       migrationReadiness === "partner-managed") && (
@@ -206,57 +210,43 @@ const OrganizationProjectTiles = ({
                       />
                     )}
                 </div>
-              </CardHeader>
-              {!project.deletedAt && (
-                <CardContent className="min-h-7 pb-3">
-                  <p className="text-muted-foreground text-xs">
-                    {lastTraceQuery.isSuccess
-                      ? lastTraceLabel(
-                          lastTraceQuery.data?.find(
-                            (t) => t.projectId === project.id,
-                          )?.lastTraceAt,
-                        )
-                      : null}
-                  </p>
-                </CardContent>
-              )}
-              {project.deletedAt && (
-                <CardContent>
-                  <CardDescription>Project is being deleted</CardDescription>
-                </CardContent>
-              )}
-            </Card>
-          ) : (
-            <Card key={project.id}>
-              <CardHeader>
-                <div className="flex min-w-0 items-center gap-2">
-                  {markGatewayProject && project.id === gatewayProjectId && (
-                    <GatewayProjectMark />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {markGatewayProject && project.id === gatewayProjectId && (
+                      <GatewayProjectMark
+                        href={
+                          project.deletedAt
+                            ? undefined
+                            : `/project/${project.id}`
+                        }
+                      />
+                    )}
+                    <h3
+                      className="line-clamp-2 text-sm leading-snug font-bold tracking-tight wrap-break-word"
+                      title={project.name}
+                    >
+                      {project.name}
+                    </h3>
+                  </div>
+                  {project.deletedAt ? (
+                    <p className="text-muted-foreground text-sm">
+                      Project is being deleted
+                    </p>
+                  ) : (
+                    v4UpgradeUiEnabled && (
+                      <p className="text-muted-foreground min-h-4.5 text-xs">
+                        {lastTraceQuery.isSuccess
+                          ? lastTraceLabel(
+                              lastTraceQuery.data?.find(
+                                (t) => t.projectId === project.id,
+                              )?.lastTraceAt,
+                            )
+                          : null}
+                      </p>
+                    )
                   )}
-                  <CardTitle
-                    className="truncate text-base"
-                    title={project.name}
-                  >
-                    {project.name}
-                  </CardTitle>
                 </div>
-              </CardHeader>
-              {!project.deletedAt ? (
-                <CardFooter className="gap-2">
-                  <Button asChild variant="secondary">
-                    <Link href={`/project/${project.id}`}>Go to project</Link>
-                  </Button>
-                  <Button asChild variant="ghost">
-                    <Link href={`/project/${project.id}/settings`}>
-                      <Settings size="base" color="default" />
-                    </Link>
-                  </Button>
-                </CardFooter>
-              ) : (
-                <CardContent>
-                  <CardDescription>Project is being deleted</CardDescription>
-                </CardContent>
-              )}
+              </div>
             </Card>
           );
         },
@@ -409,8 +399,10 @@ const SingleOrganizationPage = ({
         ) : undefined,
       }}
     >
-      {banner}
-      <OrganizationProjects org={org} search={search} sort={sort} />
+      <div className="flex min-h-0 flex-1 flex-col pt-5">
+        {banner}
+        <OrganizationProjects org={org} search={search} sort={sort} />
+      </div>
     </ContainerPage>
   );
 };
