@@ -16,7 +16,6 @@ function makeSource(
     hasUserCredential: false,
     userCredentialDisplayKey: null,
     userCredentialExpiresAt: null,
-    cachedToolCount: null,
     ...overrides,
   };
 }
@@ -26,7 +25,6 @@ const GITHUB_SERVER = makeSource({
   name: "github",
   authType: "API_KEY_SHARED",
   hasSharedCredential: true,
-  cachedToolCount: 40,
 });
 
 const NOTION_SERVER = makeSource({

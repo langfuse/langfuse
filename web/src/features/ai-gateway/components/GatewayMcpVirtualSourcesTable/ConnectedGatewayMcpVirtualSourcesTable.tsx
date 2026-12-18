@@ -60,7 +60,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
   limitAccessHref?: string;
   onChangeSources: (next: SourceOutput[]) => Promise<void> | void;
 }) {
-  const [toolCounts, setToolCounts] = useState<Record<string, number>>({});
   const [pickedServersById, setPickedServersById] = useState<
     Record<string, GatewayMcpSelectableSourceRow>
   >({});
@@ -100,7 +99,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
       hasUserCredential: existing.hasUserCredential ?? false,
       userCredentialDisplayKey: existing.userCredentialDisplayKey ?? null,
       userCredentialExpiresAt: null,
-      cachedToolCount: null,
     };
   };
 
@@ -111,8 +109,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
       serverId: source.serverId,
       serverName: known?.name ?? source.serverName,
       tools: source.tools,
-      totalToolCount:
-        toolCounts[source.serverId] ?? known?.cachedToolCount ?? null,
       authState: getVirtualServerSourceAuthState({
         authType: source.authType ?? known?.authType ?? "NONE",
         hasSharedCredential:
@@ -165,11 +161,6 @@ export function ConnectedGatewayMcpVirtualSourcesTable({
                 .then(closeDialog)
                 .catch(() => {});
             }}
-            onToolsCountLoaded={(id, count) =>
-              setToolCounts((prev) =>
-                prev[id] === count ? prev : { ...prev, [id]: count },
-              )
-            }
           />
         );
       }}

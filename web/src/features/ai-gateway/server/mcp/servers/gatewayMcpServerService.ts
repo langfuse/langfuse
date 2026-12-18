@@ -62,7 +62,6 @@ import {
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
 } from "./gatewayMcpServerRepository";
-import { GatewayMcpToolCatalogService } from "./gatewayMcpToolCatalogService";
 
 const DUPLICATE_NAME_MESSAGE = GATEWAY_MCP_SERVER_NAME_ERRORS.duplicate;
 
@@ -86,7 +85,6 @@ export class GatewayMcpServerService {
   private readonly credentialService: GatewayMcpCredentialService;
   private readonly oauthService: GatewayMcpOAuthService;
   private readonly mcpAccessPolicies: GatewayMcpAccessPolicyService;
-  private readonly toolCatalog: GatewayMcpToolCatalogService;
 
   constructor(private readonly prisma: PrismaClient) {
     this.repo = new GatewayMcpServerRepository(prisma);
@@ -94,7 +92,6 @@ export class GatewayMcpServerService {
     this.credentialService = new GatewayMcpCredentialService(prisma);
     this.oauthService = new GatewayMcpOAuthService(prisma);
     this.mcpAccessPolicies = new GatewayMcpAccessPolicyService(prisma);
-    this.toolCatalog = new GatewayMcpToolCatalogService(prisma);
   }
 
   private getGatewayBaseUrl(): string {
@@ -169,17 +166,8 @@ export class GatewayMcpServerService {
         excludeIds: params.excludeIds,
         limit,
       });
-    const cachedToolNames = await Promise.all(
-      remoteServers.map((server) =>
-        this.toolCatalog.readCachedToolNames({
-          organizationId: params.organizationId,
-          userId: params.userId,
-          server,
-        }),
-      ),
-    );
     return {
-      servers: remoteServers.map((server, index) => ({
+      servers: remoteServers.map((server) => ({
         id: server.id,
         name: server.name,
         authType: server.authType,
@@ -187,7 +175,6 @@ export class GatewayMcpServerService {
         hasUserCredential: server.hasUserCredential,
         userCredentialDisplayKey: server.userCredentialDisplayKey,
         userCredentialExpiresAt: server.userCredentialExpiresAt,
-        cachedToolCount: cachedToolNames[index]?.length ?? null,
       })),
       totalCount,
       gatewayBaseUrl: this.getGatewayBaseUrl(),

@@ -94,21 +94,6 @@ const virtualSourcesColumn = createBadgeListTableColumn<GatewayMcpServerRow>({
   }),
 });
 
-const virtualToolsColumn = createTextTableColumn<GatewayMcpServerRow, string>({
-  accessorFn: (row) => {
-    const count = row.virtualSources.reduce(
-      (sum, source) => sum + source.tools.length,
-      0,
-    );
-    return count === 1 ? "1 tool" : `${count} tools`;
-  },
-  id: "tools",
-  header: "Tools",
-  size: 120,
-  minSize: 90,
-  enableResizing: false,
-});
-
 const REMOTE_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
   remoteServerColumn,
   authColumn,
@@ -117,7 +102,6 @@ const REMOTE_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
 const VIRTUAL_COLUMNS: LangfuseColumnDef<GatewayMcpServerRow>[] = [
   virtualServerColumn,
   virtualSourcesColumn,
-  virtualToolsColumn,
 ];
 
 export function GatewayMcpServersTable({

@@ -14,7 +14,6 @@ function makeServer(
     hasUserCredential: false,
     userCredentialDisplayKey: null,
     userCredentialExpiresAt: null,
-    cachedToolCount: null,
     ...overrides,
   };
 }
@@ -22,10 +21,10 @@ function makeServer(
 const AVAILABLE_SERVERS: GatewayMcpSelectableSourceRow[] = [
   makeServer({ id: "srv-linear", name: "linear", authType: "OAUTH_USER" }),
   makeServer({ id: "srv-notion", name: "notion", authType: "OAUTH_USER" }),
-  makeServer({ id: "srv-context7", name: "context7", cachedToolCount: 2 }),
-  makeServer({ id: "srv-sentry", name: "sentry", cachedToolCount: 7 }),
-  makeServer({ id: "srv-stripe", name: "stripe", cachedToolCount: 15 }),
-  makeServer({ id: "srv-posthog", name: "posthog", cachedToolCount: 12 }),
+  makeServer({ id: "srv-context7", name: "context7" }),
+  makeServer({ id: "srv-sentry", name: "sentry" }),
+  makeServer({ id: "srv-stripe", name: "stripe" }),
+  makeServer({ id: "srv-posthog", name: "posthog" }),
 ];
 
 const BASE_ARGS = {
@@ -62,14 +61,12 @@ export const WithSelectedTools = meta.story({
           "get_pull_request_diff",
           "list_commits",
         ],
-        totalToolCount: 40,
         authState: "ready",
       },
       {
         serverId: "srv-linear",
         serverName: "linear",
         tools: ["list_issues", "get_issue"],
-        totalToolCount: 12,
         authState: "ready",
       },
     ],

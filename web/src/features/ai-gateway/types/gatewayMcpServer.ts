@@ -361,7 +361,6 @@ export type GatewayMcpSelectableSourceRow = {
   hasUserCredential: boolean;
   userCredentialDisplayKey: string | null;
   userCredentialExpiresAt: Date | null;
-  cachedToolCount: number | null;
 };
 
 export type GatewayMcpServerRow = {

@@ -18,7 +18,6 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
   initialSelectedTools,
   isSubmitting = false,
   onConfirm,
-  onToolsCountLoaded,
 }: {
   organizationId: string;
   mode: "add" | "edit";
@@ -26,7 +25,6 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
   initialSelectedTools: readonly string[];
   isSubmitting?: boolean;
   onConfirm: (server: GatewayMcpSelectableSourceRow, tools: string[]) => void;
-  onToolsCountLoaded?: (serverId: string, count: number) => void;
 }) {
   const liveServerQuery = api.aiGateway.mcp.getById.useQuery(
     { orgId: organizationId, id: server.id },
@@ -36,10 +34,8 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
       meta: { silentHttpCodes: [404] },
     },
   );
-  const live = liveServerQuery.data?.server;
-  const effectiveServer: GatewayMcpSelectableSourceRow = live
-    ? { ...live, cachedToolCount: server.cachedToolCount }
-    : server;
+  const effectiveServer: GatewayMcpSelectableSourceRow =
+    liveServerQuery.data?.server ?? server;
 
   const authState = getVirtualServerSourceAuthState(effectiveServer);
   const toolsQuery = api.aiGateway.mcp.listTools.useQuery(
@@ -80,15 +76,7 @@ export function ConnectedGatewayMcpVirtualServerToolPickerDialog({
         { tab: GATEWAY_MCP_DETAIL_TABS.settings },
       )}
       userCredential={userCredential}
-      onConfirm={(tools) => {
-        if (toolsQuery.data && !toolsQuery.data.error) {
-          onToolsCountLoaded?.(
-            effectiveServer.id,
-            toolsQuery.data.tools.length,
-          );
-        }
-        onConfirm(effectiveServer, tools);
-      }}
+      onConfirm={(tools) => onConfirm(effectiveServer, tools)}
     />
   );
 }

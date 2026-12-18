@@ -24,7 +24,6 @@ export type GatewayMcpVirtualSourceTableRow = {
   serverId: string;
   serverName: string;
   tools: readonly string[];
-  totalToolCount: number | null;
   authState: VirtualServerSourceAuthState;
 };
 
@@ -58,7 +57,6 @@ function formatSelectedCell(row: GatewayMcpVirtualSourceTableRow): string {
   if (row.authState === "needs_shared_credential") {
     return count > 0 ? `${count} (needs credentials)` : "Needs credentials";
   }
-  if (row.totalToolCount !== null) return `${count} of ${row.totalToolCount}`;
   return `${count} ${count === 1 ? "tool" : "tools"}`;
 }
 
