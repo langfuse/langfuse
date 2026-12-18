@@ -672,4 +672,96 @@ describe("GET /api/reports/[reportId]/export", () => {
       accessSpy.mockRestore();
     }
   });
+
+  it("exports an inbox report as a combined PDF excluding hidden documents and rejects copy mode", async () => {
+    const owner = await createTestUser();
+    const ownerSession = sessionFor({ userId: owner.id, orgId, projectId });
+
+    const { reportId } = await saveDraft({
+      projectId,
+      ownerId: owner.id,
+      title: "Incident Digest",
+      actor: { session: { ...ownerSession, orgId, projectId } },
+      draft: {
+        layout: {
+          kind: "inbox",
+          documents: ["doc-visible"],
+          propertyDisplay: [{ key: "status", label: "Status" }],
+        },
+        documents: [
+          {
+            documentId: "doc-visible",
+            title: "API timeout spike",
+            properties: { status: "Open" },
+            jsonl: toJsonl([
+              {
+                id: "b1",
+                schema: "text@1",
+                props: {},
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "Visible PDF body." }],
+                  },
+                ],
+              },
+            ]),
+          },
+          {
+            documentId: "doc-hidden",
+            title: "Hidden draft",
+            properties: { status: "Closed" },
+            jsonl: toJsonl([
+              {
+                id: "b2",
+                schema: "text@1",
+                props: {},
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "Secret hidden body." }],
+                  },
+                ],
+              },
+            ]),
+          },
+        ],
+      },
+    });
+
+    mockGetServerAuthSession.mockResolvedValueOnce(
+      sessionFor({ userId: owner.id, orgId, projectId }),
+    );
+    const pdfRes = await requestExport(reportId, {
+      projectId,
+      format: "pdf",
+      mode: "download",
+    });
+
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers.get("content-type")).toBe("application/pdf");
+    expect(pdfRes.headers.get("content-disposition")).toContain(
+      'filename="incident-digest.pdf"',
+    );
+    expect(pdfRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(pdfRes.headers.get("x-content-type-options")).toBe("nosniff");
+
+    const pdfBytes = Buffer.from(await pdfRes.arrayBuffer());
+    expect(pdfBytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    // Page 1 = index/summary, Page 2 = doc-visible (doc-hidden excluded)
+    const pageMatches = pdfBytes
+      .toString("latin1")
+      .match(/\/Type\s+\/Page\b(?!s)/g);
+    expect(pageMatches?.length).toBe(2);
+
+    mockGetServerAuthSession.mockResolvedValueOnce(
+      sessionFor({ userId: owner.id, orgId, projectId }),
+    );
+    const copyPdfRes = await requestExport(reportId, {
+      projectId,
+      format: "pdf",
+      mode: "copy",
+    });
+    expect(copyPdfRes.status).toBe(400);
+  });
 });
