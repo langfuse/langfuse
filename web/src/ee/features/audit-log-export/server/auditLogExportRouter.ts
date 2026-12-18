@@ -4,6 +4,7 @@ import { TRPCError } from "@trpc/server";
 import {
   AUDIT_LOG_EXPORT_ENTITLEMENTS,
   BlobStorageIntegrationFileType,
+  LangfuseNotFoundError,
 } from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
@@ -175,10 +176,9 @@ export const auditLogExportRouter = createTRPCRouter({
         },
       });
       if (!deleted) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Audit log export not found for this organization",
-        });
+        throw new LangfuseNotFoundError(
+          "Audit log export not found for this organization",
+        );
       }
     }),
 
