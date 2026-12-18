@@ -46,6 +46,7 @@ export function getHaloSectionAccess(params: {
 
   const canViewReports =
     projectId !== undefined &&
+    inAppAgentEnabled &&
     internalFeaturesEnabled &&
     session?.user?.featureFlags?.reports === true &&
     hasProjectAccess({
@@ -56,20 +57,23 @@ export function getHaloSectionAccess(params: {
 
   const canViewAutomations =
     projectId !== undefined &&
+    inAppAgentEnabled &&
     internalFeaturesEnabled &&
     session?.user?.featureFlags?.haloAutomations === true &&
-    inAppAgentEnabled &&
     hasProjectAccess({
       session,
       projectId,
       scope: "haloAutomations:read",
     });
 
+  const canViewHaloSection =
+    inAppAgentEnabled && (canViewReports || canViewAutomations);
+
   return {
     canViewChat,
     canViewReports,
     canViewAutomations,
-    canViewHaloSection: canViewReports || canViewAutomations,
+    canViewHaloSection,
     defaultPathname: getDefaultHaloPathname({
       canViewChat,
       canViewReports,
