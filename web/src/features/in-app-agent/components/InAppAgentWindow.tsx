@@ -80,6 +80,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
+import type { InAppAgentComposerDraft } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 
 const AUTO_SCROLL_THRESHOLD_PX = 50;
 // A starter previews its prompt from the pointer or from keyboard focus.
@@ -424,6 +425,7 @@ export type InAppAgentWindowExecutionUi = {
 };
 
 export type InAppAgentWindowProps = {
+  composerDraft?: InAppAgentComposerDraft | null;
   conversations: InAppAgentWindowConversation[];
   /** Per-conversation attention state, for the recent-conversation indicators. */
   activityByConversationId: InAppAgentActivityByConversationId;
@@ -544,6 +546,7 @@ function InAppAgentIssueNotice({ isExpanded }: { isExpanded: boolean }) {
 export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const {
     activityByConversationId,
+    composerDraft = null,
     conversations,
     error,
     executionUi,
@@ -602,11 +605,34 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const canStopRun = executionStop !== null && isAssistantTurnInProgress;
   const isCancellingRun = executionStop?.status === "stopping";
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lastFocusedDraftIdRef = useRef<number | null>(null);
   const previousIsInputDisabledRef = useRef(isComposerDisabled);
   const previousIsAssistantTurnInProgressRef = useRef(
     isAssistantTurnInProgress,
   );
-  const [input, setInput] = useState("");
+  const [draftState, setDraftState] = useState<{
+    draftId: number | null;
+    text: string;
+  }>(() => ({
+    draftId: composerDraft?.id ?? null,
+    text: composerDraft?.text ?? "",
+  }));
+  const input =
+    composerDraft && composerDraft.id !== draftState.draftId
+      ? composerDraft.text
+      : draftState.text;
+  const setInput = (nextValue: string | ((current: string) => string)) => {
+    setDraftState((current) => {
+      const base =
+        composerDraft && composerDraft.id !== current.draftId
+          ? composerDraft.text
+          : current.text;
+      return {
+        draftId: composerDraft?.id ?? null,
+        text: typeof nextValue === "function" ? nextValue(base) : nextValue,
+      };
+    });
+  };
   // Prompt of the starter under the pointer, else of the one with keyboard
   // focus. It stands in for the placeholder, so it only previews while the
   // field is empty.
@@ -706,28 +732,37 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
 
       // Skip on mobile: refocusing after a turn re-springs the keyboard, even
       // for the quick-action flow that never focused the input.
+      const hasNewComposerDraft =
+        composerDraft !== null &&
+        composerDraft.id !== lastFocusedDraftIdRef.current;
       const shouldRefocusInput =
         ((previousIsInputDisabledRef.current && !isComposerDisabled) ||
           (previousIsAssistantTurnInProgressRef.current &&
-            !isAssistantTurnInProgress)) &&
+            !isAssistantTurnInProgress) ||
+          hasNewComposerDraft) &&
         !isHandheld;
 
       if (input && shouldRefocusInput) {
+        if (hasNewComposerDraft) {
+          lastFocusedDraftIdRef.current = composerDraft.id;
+          const end = input.value.length;
+          input.setSelectionRange(end, end);
+        }
         input.focus();
       }
     },
-    [isAssistantTurnInProgress, isComposerDisabled, isHandheld],
+    [composerDraft, isAssistantTurnInProgress, isComposerDisabled, isHandheld],
   );
 
   useEffect(() => {
-    const input = inputRef.current;
+    const textarea = inputRef.current;
 
-    if (!input) {
+    if (!textarea) {
       return;
     }
 
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   }, [input]);
 
   return (

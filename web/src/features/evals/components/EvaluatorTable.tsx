@@ -141,7 +141,10 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
   // allowed (cloud); self-hosted deployments keep editing them.
   const { allowLegacy } = useEvalCapabilities(projectId);
 
-  const datasets = api.datasets.allDatasetMeta.useQuery({ projectId });
+  const datasets = api.datasets.allNamesAndIds.useQuery({
+    projectId,
+    recentFirst: false,
+  });
 
   const openEvaluatorUpgrade = useCallback(
     (evaluatorId: string) => {

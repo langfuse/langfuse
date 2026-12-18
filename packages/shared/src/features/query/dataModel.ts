@@ -20,6 +20,7 @@ import { EvalExecutionMetadataKey } from "../evals/evalExecutionMetadata";
 import {
   AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../ai-gateway/constants";
 
@@ -1457,6 +1458,16 @@ export const eventsObservationsView = {
       explodeArray: true,
       description:
         "Identifiers of the organization groups the AI Gateway key owner belonged to at request time.",
+      highCardinality: true,
+      uiHidden: true,
+    },
+    aiGatewayMcpServerName: {
+      // Stamped by the gateway on every recorded MCP execution span.
+      sql: `if(events_observations.service_name = '${AI_GATEWAY_SERVICE_NAME}', nullIf(events_observations.metadata_values[indexOf(events_observations.metadata_names, '${AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY}')], ''), NULL)`,
+      alias: "aiGatewayMcpServerName",
+      type: "string",
+      description:
+        "Name of the AI Gateway MCP server that handled the observation. Empty for non-MCP traffic.",
       highCardinality: true,
       uiHidden: true,
     },
