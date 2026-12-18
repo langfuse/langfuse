@@ -196,6 +196,15 @@ export const traceTranscriptV1Schema = z.object({
     environment: z.string(),
     traceName: z.string().nullable(),
   }),
+  /** Optional addition: the trace's root observation, whole. Absent on older objects and when dropped for size. */
+  root: z
+    .object({
+      observationId: z.string(),
+      name: z.string().nullable(),
+      input: jsonValue,
+      output: jsonValue,
+    })
+    .optional(),
 }) satisfies z.ZodType<JsonValue>;
 
 export type TraceTranscriptV1 = z.infer<typeof traceTranscriptV1Schema>;
