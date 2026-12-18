@@ -19,7 +19,10 @@ import {
   PromptResult,
 } from "./types";
 
-import { ParsedPromptDependencyTag } from "../../../features/prompts/parsePromptDependencyTags";
+import {
+  type ParsedPromptDependencyTag,
+  PromptDependencyRegex,
+} from "../../../features/prompts/parsePromptDependencyTags";
 
 export const MAX_PROMPT_NESTING_DEPTH = 5;
 // Measured on the JSON-serialized prompt. A dependency tag repeated N times
@@ -360,8 +363,11 @@ export class PromptService {
         const edges = graph.dependencies[currentPrompt.id] ?? [];
         graph.dependencies[currentPrompt.id] = edges;
 
-        // Use the stringified prompt for regex replacements
         let resolvedPrompt = JSON.stringify(currentPrompt.prompt);
+        let template =
+          promptDependencies.length > 1
+            ? this.indexPromptTags(resolvedPrompt)
+            : undefined;
 
         for (const dep of promptDependencies) {
           const depPrompt = promptsByFetchKey.get(getDependencyFetchKey(dep));
@@ -386,6 +392,22 @@ export class PromptService {
           }
 
           const resolvedDepPrompt = resolve(depPrompt, level + 1);
+          const replacement = JSON.stringify(resolvedDepPrompt).slice(1, -1);
+
+          if (template) {
+            template.replace(depPrompt, replacement);
+            // A child can introduce a tag for a later dependency, including
+            // across a token boundary. Continue in order on the expanded text.
+            if (
+              replacement.includes("@@@") ||
+              replacement.startsWith("@") ||
+              replacement.endsWith("@")
+            ) {
+              resolvedPrompt = template.render();
+              template = undefined;
+            }
+            continue;
+          }
 
           const versionPattern = `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|version=${escapeRegex(depPrompt.version)}@@@`;
           const labelPatterns = depPrompt.labels.map(
@@ -395,26 +417,18 @@ export class PromptService {
           const combinedPattern = [versionPattern, ...labelPatterns].join("|");
           const regex = new RegExp(combinedPattern, "g");
 
-          const replaceValue = JSON.stringify(resolvedDepPrompt)
-            .slice(1, -1) // this is necessary to avoid parsing errors as resolved value is unstringified
-            .replace(/\$/g, "$$$$"); // Escape dollar signs in replacement string. $ has special meaning in replace(), so we need to escape it with $$. Since we're in a string that will be used as a replacement, we need to double escape it (hence $$$$)
-
           const occurrences = resolvedPrompt.match(regex)?.length ?? 0;
-          if (
-            resolvedPrompt.length + occurrences * replaceValue.length >
-            MAX_RESOLVED_PROMPT_LENGTH
-          ) {
-            throw new LangfuseConflictError(
-              `Resolved prompt exceeds maximum size (${MAX_RESOLVED_PROMPT_LENGTH} characters)`,
-            );
-          }
-
-          resolvedPrompt = resolvedPrompt.replace(regex, replaceValue);
+          this.checkExpansionSize(
+            resolvedPrompt.length,
+            occurrences,
+            replacement,
+          );
+          resolvedPrompt = resolvedPrompt.replace(regex, () => replacement);
         }
 
         seen.delete(currentPrompt.id);
 
-        return JSON.parse(resolvedPrompt);
+        return JSON.parse(template?.render() ?? resolvedPrompt);
       };
 
       const resolvedPrompt = resolve(parentPrompt, 0);
@@ -438,6 +452,75 @@ export class PromptService {
       console.error(err);
 
       throw err;
+    }
+  }
+
+  // Index the original JSON once instead of searching and rebuilding a growing
+  // string for every dependency. Ambiguous delimiters need sequential matching.
+  private indexPromptTags(source: string) {
+    const parts: string[] = [];
+    const slots = new Map<string, number[]>();
+    let cursor = 0;
+    for (const match of source.matchAll(PromptDependencyRegex)) {
+      const literal = source.slice(cursor, match.index);
+      if (
+        literal.includes("@@@") ||
+        literal.startsWith("@") ||
+        literal.endsWith("@") ||
+        match[1].includes("@") ||
+        !match[1].includes("|")
+      ) {
+        return undefined;
+      }
+      parts.push(literal);
+      const positions = slots.get(match[0]) ?? [];
+      positions.push(parts.length);
+      slots.set(match[0], positions);
+      parts.push(match[0]);
+      cursor = match.index + match[0].length;
+    }
+    const tail = source.slice(cursor);
+    if (tail.includes("@@@") || tail.startsWith("@")) return undefined;
+    parts.push(tail);
+
+    let length = source.length;
+    return {
+      replace: (dependency: PartialPrompt, replacement: string) => {
+        const prefix = `@@@langfusePrompt:name=${dependency.name}|`;
+        const tags = [
+          `${prefix}version=${dependency.version}@@@`,
+          ...dependency.labels.map((label) => `${prefix}label=${label}@@@`),
+        ];
+        let occurrences = 0;
+        let removed = 0;
+        for (const tag of tags) {
+          const positions = slots.get(tag);
+          if (!positions) continue;
+          // Version and label references can resolve to the same prompt.
+          slots.delete(tag);
+          occurrences += positions.length;
+          removed += positions.length * tag.length;
+          for (const position of positions) parts[position] = replacement;
+        }
+        this.checkExpansionSize(length, occurrences, replacement);
+        length += occurrences * replacement.length - removed;
+      },
+      render: () => parts.join(""),
+    };
+  }
+
+  private checkExpansionSize(
+    length: number,
+    occurrences: number,
+    value: string,
+  ) {
+    // Preserve the limit's conservative accounting for escaped dollar signs,
+    // but track actual JSON length between successive replacements.
+    const escapedLength = value.replace(/\$/g, "$$$$").length;
+    if (length + occurrences * escapedLength > MAX_RESOLVED_PROMPT_LENGTH) {
+      throw new LangfuseConflictError(
+        `Resolved prompt exceeds maximum size (${MAX_RESOLVED_PROMPT_LENGTH} characters)`,
+      );
     }
   }
 
