@@ -810,45 +810,46 @@ pub fn compile_set<S: AsRef<str>>(patterns: &[S]) -> Result<meta::Regex, String>
         .map_err(|error| describe(&error))
 }
 
-/// Compiles one rule with leftmost-first capture support for span extraction,
-/// using the same ASCII-only translation as [`validate`].
+#[cfg(feature = "gateway")]
+fn hir_has_match_group(hir: &Hir) -> bool {
+    match hir.kind() {
+        hir::HirKind::Capture(cap) => {
+            cap.name.as_deref() == Some(MATCH_CAPTURE_GROUP_NAME) || hir_has_match_group(&cap.sub)
+        }
+        hir::HirKind::Repetition(rep) => hir_has_match_group(&rep.sub),
+        hir::HirKind::Concat(subs) | hir::HirKind::Alternation(subs) => {
+            subs.iter().any(hir_has_match_group)
+        }
+        hir::HirKind::Empty
+        | hir::HirKind::Literal(_)
+        | hir::HirKind::Class(_)
+        | hir::HirKind::Look(_) => false,
+    }
+}
+
+/// Compiles one rule with leftmost-first span extraction, using the same
+/// ASCII-only translation as [`validate`]. Explicit capture states are only
+/// compiled when the pattern defines `__lf_match`, avoiding capture overhead on
+/// ordinary rules.
 #[cfg(feature = "gateway")]
 pub fn compile_captures(pattern: &str) -> Result<meta::Regex, String> {
     let hir = check_pattern(pattern).map_err(|error| error.message)?;
+    let which_captures = if hir_has_match_group(&hir) {
+        WhichCaptures::All
+    } else {
+        WhichCaptures::Implicit
+    };
     meta::Builder::new()
         .configure(
             meta::Config::new()
                 .match_kind(MatchKind::LeftmostFirst)
                 .utf8_empty(false)
-                .which_captures(WhichCaptures::All)
+                .which_captures(which_captures)
                 .nfa_size_limit(Some(GATEWAY_MAX_NFA_BYTES)),
         )
         .build_from_hir(&hir)
         .map_err(|error| describe(&error))
 }
-
-/// Compiles rules into one multi-pattern regex with leftmost-first capture
-/// support for single-pass detection and redaction span extraction, using the
-/// same ASCII-only translation as [`validate`]. Size limits are enforced in
-/// the control plane via [`validate`], not here.
-#[cfg(feature = "gateway")]
-pub fn compile_captures_set<S: AsRef<str>>(patterns: &[S]) -> Result<meta::Regex, String> {
-    let hirs: Vec<Hir> = patterns
-        .iter()
-        .map(|pattern| check_pattern(pattern.as_ref()).map_err(|error| error.message))
-        .collect::<Result<_, _>>()?;
-    meta::Builder::new()
-        .configure(
-            meta::Config::new()
-                .match_kind(MatchKind::LeftmostFirst)
-                .utf8_empty(false)
-                .which_captures(WhichCaptures::All)
-                .nfa_size_limit(Some(GATEWAY_MAX_NFA_BYTES)),
-        )
-        .build_many_from_hir(&hirs)
-        .map_err(|error| describe(&error))
-}
-
 #[cfg(feature = "wasm")]
 mod wasm {
     use tsify::{Ts, Tsify};
@@ -878,7 +879,7 @@ mod redactor;
 const GATEWAY_MAX_NFA_BYTES: usize = 4 * 1024 * 1024;
 
 #[cfg(feature = "gateway")]
-pub use redactor::{Redactor, RedactorScanStatus, compile_redactor_set};
+pub use redactor::{Redactor, RedactorScanStatus, compile_redactor};
 
 #[cfg(test)]
 mod tests {
@@ -1145,10 +1146,10 @@ mod tests {
         use std::ops::ControlFlow;
 
         // Dense legitimate linear matches complete within the 8x DFA byte budget.
-        let linear = compile_redactor_set(&[r"\b[a-z]+@[a-z]+\.com\b"]).unwrap();
+        let linear = compile_redactor(r"\b[a-z]+@[a-z]+\.com\b").unwrap();
         let dense_emails = "user@example.com ".repeat(1000);
         let mut count = 0usize;
-        let status = linear.for_each_match(&dense_emails, |_, _, _| {
+        let status = linear.for_each_match(&dense_emails, |_, _| {
             count += 1;
             ControlFlow::Continue(())
         });
@@ -1156,14 +1157,14 @@ mod tests {
         assert_eq!(count, 1000);
 
         // Pathological leftmost-first alternation stops once scanned DFA bytes exceed O(N).
-        let quad = compile_redactor_set(&["foo.*bar|foo"]).unwrap();
+        let quad = compile_redactor("foo.*bar|foo").unwrap();
         let repeated = "foo ".repeat(4096);
-        let status = quad.for_each_match(&repeated, |_, _, _| ControlFlow::Continue(()));
+        let status = quad.for_each_match(&repeated, |_, _| ControlFlow::Continue(()));
         assert_eq!(status, RedactorScanStatus::BudgetExceeded);
 
         // Gateway NFA ceiling still rejects multi-megabyte NFAs.
         let huge = r"\w{1,500}".repeat(200);
         assert!(compile_set(std::slice::from_ref(&huge)).is_err());
-        assert!(compile_redactor_set(std::slice::from_ref(&huge)).is_err());
+        assert!(compile_redactor(&huge).is_err());
     }
 }

@@ -1,12 +1,12 @@
 //! Bounded leftmost-first redaction scanner for `ai-gateway`.
 //!
-//! Runs a lazy forward+reverse DFA with prefix prefiltering and charges the
-//! exact bytes searched (`Cache::search_total_len`) against an `O(N)` budget so
-//! pathological leftmost-first alternations (e.g. `foo.*bar|foo`) cannot cause
-//! quadratic `O(N^2)` scans. If the lazy DFA cache thrashes, falls back to a
-//! step-budgeted `PikeVM`. Named `__lf_match` captures are extracted on the
-//! matched window only, using a one-pass DFA or bounded backtracker when
-//! available and bounded `PikeVM` otherwise.
+//! Runs a pooled lazy forward+reverse DFA with prefix prefiltering and charges
+//! the exact bytes searched (`Cache::search_total_len`) against an `O(N)` budget
+//! so pathological leftmost-first alternations (e.g. `foo.*bar|foo`) cannot
+//! cause quadratic `O(N^2)` scans. If the lazy DFA cache thrashes, falls back
+//! to a linearly budgeted `PikeVM`. Named `__lf_match` captures are extracted on
+//! the matched window only, using a one-pass DFA or bounded backtracker when
+//! available and linearly budgeted `PikeVM` otherwise.
 use std::{
     ops::ControlFlow,
     panic::{RefUnwindSafe, UnwindSafe},
@@ -20,9 +20,10 @@ use regex_automata::{
     nfa::thompson::{self, WhichCaptures, backtrack::BoundedBacktracker, pikevm::PikeVM},
     util::{captures::Captures, pool::Pool, prefilter::Prefilter},
 };
-use regex_syntax::hir::Hir;
 
-use crate::{GATEWAY_MAX_NFA_BYTES, MATCH_CAPTURE_GROUP_NAME, check_pattern, describe};
+use crate::{
+    GATEWAY_MAX_NFA_BYTES, MATCH_CAPTURE_GROUP_NAME, check_pattern, describe, hir_has_match_group,
+};
 
 /// Lazy DFA cache size per direction (forward / reverse).
 const GATEWAY_REDACT_DFA_CACHE_CAPACITY: usize = 2 * 1024 * 1024;
@@ -68,8 +69,7 @@ struct RedactorInner {
     onepass: Option<onepass::DFA>,
     backtracker: Option<BoundedBacktracker>,
     pikevm: PikeVM,
-    match_groups: Vec<Option<usize>>,
-    any_match_group: bool,
+    match_group: Option<usize>,
     nfa_states: usize,
     memory_bytes: usize,
 }
@@ -77,7 +77,7 @@ struct RedactorInner {
 type CachePoolFn = Box<dyn Fn() -> RedactorCache + Send + Sync + UnwindSafe + RefUnwindSafe>;
 type CachePool = Pool<RedactorCache, CachePoolFn>;
 
-/// Compiled multi-pattern leftmost-first redaction matcher with pooled lazy DFA
+/// Compiled single-pattern leftmost-first redaction matcher with pooled lazy DFA
 /// caches, bounded `O(N)` scan work, and optional `__lf_match` capture extraction.
 pub struct Redactor {
     inner: Arc<RedactorInner>,
@@ -92,12 +92,12 @@ impl Redactor {
     }
 
     /// Walks non-overlapping `LeftmostFirst` matches in `text` within a strict
-    /// linear work budget, invoking `on_match(pattern_id, start, end)` with
-    /// UTF-8 char-boundary offsets.
+    /// linear work budget, invoking `on_match(start, end)` with UTF-8
+    /// char-boundary offsets.
     pub fn for_each_match(
         &self,
         text: &str,
-        on_match: impl FnMut(PatternID, usize, usize) -> ControlFlow<()>,
+        on_match: impl FnMut(usize, usize) -> ControlFlow<()>,
     ) -> RedactorScanStatus {
         let mut cache = self.pool.get();
         let status = self.inner.for_each_match(&mut cache, text, on_match);
@@ -128,7 +128,7 @@ impl RedactorInner {
         &self,
         cache: &mut RedactorCache,
         text: &str,
-        mut on_match: impl FnMut(PatternID, usize, usize) -> ControlFlow<()>,
+        mut on_match: impl FnMut(usize, usize) -> ControlFlow<()>,
     ) -> RedactorScanStatus {
         let bytes = text.as_bytes();
         let dfa_byte_budget = bytes
@@ -158,7 +158,7 @@ impl RedactorInner {
             let remaining = bytes.len() - pos;
             let input = Input::new(bytes).range(pos..bytes.len());
 
-            let found: Option<(PatternID, usize, usize)> = if use_dfa {
+            let found: Option<(usize, usize)> = if use_dfa {
                 let prev_fwd_len = cache.fwd.search_total_len();
                 let prev_fwd_clears = cache.fwd.clear_count();
                 match self.fwd_dfa.try_search_fwd(&mut cache.fwd, &input) {
@@ -174,7 +174,6 @@ impl RedactorInner {
                             return RedactorScanStatus::BudgetExceeded;
                         }
 
-                        let pid = end.pattern();
                         let end_offset = end.offset();
                         let start_offset = if end_offset == pos
                             || self.fwd_dfa.get_nfa().is_always_start_anchored()
@@ -186,7 +185,7 @@ impl RedactorInner {
                             let rev_input = input
                                 .clone()
                                 .span(pos..end_offset)
-                                .anchored(Anchored::Pattern(pid))
+                                .anchored(Anchored::Yes)
                                 .earliest(false);
                             match self.rev_dfa.try_search_rev(&mut cache.rev, &rev_input) {
                                 Ok(Some(start_hm)) => {
@@ -212,7 +211,6 @@ impl RedactorInner {
                         match self.extract_span(
                             cache,
                             bytes,
-                            pid,
                             start_offset,
                             end_offset,
                             &mut backtrack_capture_steps,
@@ -220,7 +218,7 @@ impl RedactorInner {
                             &mut pikevm_capture_steps,
                             pikevm_capture_budget,
                         ) {
-                            Some((raw_start, raw_end)) => Some((pid, raw_start, raw_end)),
+                            Some(span) => Some(span),
                             None => return RedactorScanStatus::BudgetExceeded,
                         }
                     }
@@ -239,32 +237,26 @@ impl RedactorInner {
                 let (vm_cache, vm_caps) = cache.pikevm.get_or_insert_with(|| {
                     (self.pikevm.create_cache(), self.pikevm.create_captures())
                 });
-                if self.any_match_group {
+                if let Some(group_idx) = self.match_group {
                     self.pikevm.captures(vm_cache, input, vm_caps);
                     vm_caps.get_match().map(|full| {
-                        let pid = full.pattern();
-                        let (raw_start, raw_end) = self
-                            .match_groups
-                            .get(pid.as_usize())
-                            .copied()
-                            .flatten()
-                            .and_then(|group_idx| vm_caps.get_group(group_idx))
-                            .map_or((full.start(), full.end()), |group| (group.start, group.end));
-                        (pid, raw_start, raw_end)
+                        vm_caps
+                            .get_group(group_idx)
+                            .map_or((full.start(), full.end()), |group| (group.start, group.end))
                     })
                 } else {
                     self.pikevm
                         .find(vm_cache, input)
-                        .map(|m| (m.pattern(), m.start(), m.end()))
+                        .map(|m| (m.start(), m.end()))
                 }
             };
 
-            let Some((pid, raw_start, raw_end)) = found else {
+            let Some((raw_start, raw_end)) = found else {
                 break;
             };
             let start = text.floor_char_boundary(raw_start);
             let end = text.ceil_char_boundary(raw_end);
-            if on_match(pid, start, end).is_break() {
+            if on_match(start, end).is_break() {
                 return RedactorScanStatus::Stopped;
             }
             if raw_end > pos {
@@ -284,7 +276,6 @@ impl RedactorInner {
         &self,
         cache: &mut RedactorCache,
         bytes: &[u8],
-        pid: PatternID,
         start: usize,
         end: usize,
         backtrack_steps: &mut usize,
@@ -292,12 +283,10 @@ impl RedactorInner {
         pikevm_steps: &mut usize,
         pikevm_budget: usize,
     ) -> Option<(usize, usize)> {
-        let Some(group_idx) = self.match_groups.get(pid.as_usize()).copied().flatten() else {
+        let Some(group_idx) = self.match_group else {
             return Some((start, end));
         };
-        let win = Input::new(bytes)
-            .range(start..end)
-            .anchored(Anchored::Pattern(pid));
+        let win = Input::new(bytes).range(start..end).anchored(Anchored::Yes);
         if let Some(ref op) = self.onepass {
             let (op_cache, op_caps) = cache
                 .onepass
@@ -348,13 +337,10 @@ impl RedactorInner {
     }
 }
 
-/// Compiles rules into a bounded multi-pattern leftmost-first [`Redactor`]
-/// using the same ASCII-only translation as [`crate::validate`].
-pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, String> {
-    let hirs: Vec<Hir> = patterns
-        .iter()
-        .map(|pattern| check_pattern(pattern.as_ref()).map_err(|error| error.message))
-        .collect::<Result<_, _>>()?;
+/// Compiles one rule into a bounded leftmost-first [`Redactor`] using the same
+/// ASCII-only translation as [`crate::validate`].
+pub fn compile_redactor(pattern: &str) -> Result<Redactor, String> {
+    let hir = check_pattern(pattern).map_err(|error| error.message)?;
     let limit = Some(GATEWAY_MAX_NFA_BYTES);
 
     let fwd_nfa = thompson::Compiler::new()
@@ -363,7 +349,7 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
                 .which_captures(WhichCaptures::None)
                 .nfa_size_limit(limit),
         )
-        .build_many_from_hir(&hirs)
+        .build_from_hir(&hir)
         .map_err(|error| describe(&error))?;
     let rev_nfa = thompson::Compiler::new()
         .configure(
@@ -372,10 +358,10 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
                 .which_captures(WhichCaptures::None)
                 .nfa_size_limit(limit),
         )
-        .build_many_from_hir(&hirs)
+        .build_from_hir(&hir)
         .map_err(|error| describe(&error))?;
 
-    let prefilter = Prefilter::from_hirs_prefix(MatchKind::LeftmostFirst, &hirs);
+    let prefilter = Prefilter::from_hir_prefix(MatchKind::LeftmostFirst, &hir);
     let prefilter_bytes = prefilter.as_ref().map_or(0, Prefilter::memory_usage);
     let fwd_dfa = hybrid_dfa::Builder::new()
         .configure(
@@ -387,13 +373,12 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
                 .minimum_cache_clear_count(Some(1))
                 .minimum_bytes_per_state(Some(10)),
         )
-        .build_from_nfa(fwd_nfa.clone())
+        .build_from_nfa(fwd_nfa)
         .map_err(|error| describe(&error))?;
     let rev_dfa = hybrid_dfa::Builder::new()
         .configure(
             hybrid_dfa::Config::new()
                 .match_kind(MatchKind::All)
-                .starts_for_each_pattern(true)
                 .prefilter(None)
                 .specialize_start_states(false)
                 .cache_capacity(GATEWAY_REDACT_DFA_CACHE_CAPACITY)
@@ -404,54 +389,39 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
         .build_from_nfa(rev_nfa)
         .map_err(|error| describe(&error))?;
 
-    let maybe_has_match_group = patterns
-        .iter()
-        .any(|pattern| pattern.as_ref().contains(MATCH_CAPTURE_GROUP_NAME));
-    let (pikevm_nfa, match_groups, any_match_group) = if maybe_has_match_group {
-        let cap_nfa = thompson::Compiler::new()
-            .configure(
-                thompson::Config::new()
-                    .which_captures(WhichCaptures::All)
-                    .nfa_size_limit(limit),
-            )
-            .build_many_from_hir(&hirs)
-            .map_err(|error| describe(&error))?;
-        let groups: Vec<Option<usize>> = (0..hirs.len())
-            .map(|idx| {
-                PatternID::new(idx)
-                    .ok()
-                    .and_then(|pid| cap_nfa.group_info().to_index(pid, MATCH_CAPTURE_GROUP_NAME))
-            })
-            .collect();
-        let has_match_group = groups.iter().any(Option::is_some);
-        (cap_nfa, groups, has_match_group)
+    let has_match_group = hir_has_match_group(&hir);
+    // `PikeVM::find` requires implicit group-0 slots to report match offsets,
+    // so it cannot reuse the capture-free `fwd_nfa` built for the lazy DFA.
+    let which_captures = if has_match_group {
+        WhichCaptures::All
     } else {
-        // `PikeVM::find` requires implicit group-0 slots to report match offsets,
-        // so it cannot reuse the capture-free `fwd_nfa` built for the lazy DFA.
-        let implicit_nfa = thompson::Compiler::new()
-            .configure(
-                thompson::Config::new()
-                    .which_captures(WhichCaptures::Implicit)
-                    .nfa_size_limit(limit),
-            )
-            .build_many_from_hir(&hirs)
-            .map_err(|error| describe(&error))?;
-        (implicit_nfa, vec![None; hirs.len()], false)
+        WhichCaptures::Implicit
+    };
+    let pikevm_nfa = thompson::Compiler::new()
+        .configure(
+            thompson::Config::new()
+                .which_captures(which_captures)
+                .nfa_size_limit(limit),
+        )
+        .build_from_hir(&hir)
+        .map_err(|error| describe(&error))?;
+    let match_group = if has_match_group {
+        pikevm_nfa
+            .group_info()
+            .to_index(PatternID::ZERO, MATCH_CAPTURE_GROUP_NAME)
+    } else {
+        None
     };
 
-    let onepass = if any_match_group {
+    let onepass = if match_group.is_some() {
         onepass::DFA::builder()
-            .configure(
-                onepass::Config::new()
-                    .starts_for_each_pattern(true)
-                    .size_limit(Some(GATEWAY_REDACT_ONEPASS_SIZE_LIMIT)),
-            )
+            .configure(onepass::Config::new().size_limit(Some(GATEWAY_REDACT_ONEPASS_SIZE_LIMIT)))
             .build_from_nfa(pikevm_nfa.clone())
             .ok()
     } else {
         None
     };
-    let backtracker = if any_match_group && onepass.is_none() {
+    let backtracker = if match_group.is_some() && onepass.is_none() {
         BoundedBacktracker::new_from_nfa(pikevm_nfa.clone()).ok()
     } else {
         None
@@ -477,8 +447,7 @@ pub fn compile_redactor_set<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, S
         onepass,
         backtracker,
         pikevm,
-        match_groups,
-        any_match_group,
+        match_group,
         nfa_states,
         memory_bytes,
     });
@@ -493,7 +462,7 @@ mod tests {
 
     #[test]
     fn pikevm_fallback_preserves_implicit_captures_for_non_group_patterns() {
-        let redactor = compile_redactor_set(&[r"\bfoo\b"]).unwrap();
+        let redactor = compile_redactor(r"\bfoo\b").unwrap();
         let mut cache = redactor.inner.pikevm.create_cache();
         let found = redactor
             .inner
@@ -519,11 +488,11 @@ mod tests {
             r"(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:{}))(?:$|[^A-Za-z0-9_])",
             words.join("|")
         );
-        let redactor = compile_redactor_set(&[pattern]).unwrap();
+        let redactor = compile_redactor(&pattern).unwrap();
         assert!(redactor.inner.onepass.is_none());
         let text = "text with foo and foo bar in between. ".repeat(1500);
         let mut matches = 0usize;
-        let status = redactor.for_each_match(&text, |_, _, _| {
+        let status = redactor.for_each_match(&text, |_, _| {
             matches += 1;
             ControlFlow::Continue(())
         });

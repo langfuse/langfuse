@@ -175,7 +175,7 @@ export default withMiddlewares({
         db: prisma,
         projectId,
         reportId,
-        ownerId: userId,
+        viewerId: userId,
         revision,
         target:
           mode === "copy" ? { kind: "single", documentId } : { kind: "all" },

@@ -1,6 +1,7 @@
-//! Bounded cache of compiled multi-pattern guardrail regexes for overlapping
-//! detection (`MatchKind::All`) and linear-budget `LeftmostFirst` span extraction.
+//! Bounded cache of compiled multi-pattern guardrail detectors (`MatchKind::All`)
+//! and per-pattern bounded `LeftmostFirst` matchers for redaction span extraction.
 use std::{
+    hash::{Hash, Hasher},
     ops::ControlFlow,
     sync::{Arc, LazyLock},
     time::Duration,
@@ -8,23 +9,16 @@ use std::{
 
 use ai_gateway_guardrail_rules::{Redactor, RedactorScanStatus};
 use quick_cache::{
-    Weighter,
+    Equivalent, Weighter,
     sync::{Cache, GuardResult},
 };
-use regex_automata::{PatternID, meta};
+use regex_automata::meta;
 
-/// A compiled overlapping detection regex set and, per pattern, the index of
-/// the guardrail it belongs to.
+/// A compiled multi-pattern detection regex and, per pattern, `(group_index, pattern_index)`
+/// identifying which guardrail and pattern it belongs to.
 pub(super) struct Matcher {
     pub(super) regex: meta::Regex,
-    pub(super) owners: Vec<usize>,
-}
-
-/// A compiled bounded redaction matcher and, per pattern, the index of the
-/// guardrail it belongs to.
-pub(super) struct RedactMatcher {
-    pub(super) redactor: Redactor,
-    pub(super) owners: Vec<usize>,
+    pub(super) owners: Vec<(usize, usize)>,
 }
 
 /// The detection matchers for one set of guardrails, and the memory their regexes hold.
@@ -33,42 +27,64 @@ pub(super) struct Compiled {
     bytes: u64,
 }
 
-/// The redaction matchers for one set of guardrails, and the memory their automata hold.
-pub(super) struct CompiledRedactors {
-    pub(super) matchers: Vec<RedactMatcher>,
+/// A compiled single-pattern bounded `LeftmostFirst` matcher for redaction span extraction.
+pub(super) struct PatternMatcher {
+    redactor: Redactor,
     bytes: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum CompileMode {
-    Detect,
-    Redact,
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CacheKey {
+    Detect(Vec<Vec<String>>),
+    Redact(String),
 }
 
-/// Cache key: compilation mode plus each guardrail's patterns.
-type CacheKey = (CompileMode, Vec<Vec<String>>);
-
-#[derive(Clone)]
-enum CachedEntry {
-    Detect(Arc<Compiled>),
-    Redact(Arc<CompiledRedactors>),
-}
-
-impl CachedEntry {
-    fn bytes(&self) -> u64 {
+impl Hash for CacheKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
         match self {
-            Self::Detect(compiled) => compiled.bytes,
-            Self::Redact(compiled) => compiled.bytes,
+            Self::Detect(groups) => {
+                0u8.hash(state);
+                groups.hash(state);
+            }
+            Self::Redact(pattern) => {
+                1u8.hash(state);
+                pattern.hash(state);
+            }
         }
     }
+}
+
+/// Borrowed lookup key for `CacheKey::Redact` so warm cache hits avoid cloning the pattern.
+struct RedactLookup<'a>(&'a str);
+
+impl Hash for RedactLookup<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        1u8.hash(state);
+        self.0.hash(state);
+    }
+}
+
+impl Equivalent<CacheKey> for RedactLookup<'_> {
+    fn equivalent(&self, key: &CacheKey) -> bool {
+        matches!(key, CacheKey::Redact(pattern) if pattern == self.0)
+    }
+}
+
+#[derive(Clone)]
+enum CacheEntry {
+    Detect(Arc<Compiled>),
+    Redact(Arc<PatternMatcher>),
 }
 
 #[derive(Clone)]
 struct CompiledWeight;
 
-impl Weighter<CacheKey, CachedEntry> for CompiledWeight {
-    fn weight(&self, _: &CacheKey, entry: &CachedEntry) -> u64 {
-        entry.bytes()
+impl Weighter<CacheKey, CacheEntry> for CompiledWeight {
+    fn weight(&self, _: &CacheKey, entry: &CacheEntry) -> u64 {
+        match entry {
+            CacheEntry::Detect(compiled) => compiled.bytes,
+            CacheEntry::Redact(matcher) => matcher.bytes,
+        }
     }
 }
 
@@ -76,75 +92,80 @@ impl Weighter<CacheKey, CachedEntry> for CompiledWeight {
 /// first. Search caches, one per thread scanning a set, come on top.
 const MAX_COMPILED_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Compiled matchers, keyed by mode and guardrail patterns. Every request of a
-/// key resolves the same guardrails, so they compile once and the check is a
-/// scan. A set compiles without blocking lookups of other sets.
-static COMPILED: LazyLock<Cache<CacheKey, CachedEntry, CompiledWeight>> =
+/// Compiled detectors and per-pattern redactors sharing one bounded memory cap.
+/// Every request of a key resolves the same guardrails, so they compile once
+/// and the check is a scan. A set compiles without blocking lookups of other sets.
+static COMPILED: LazyLock<Cache<CacheKey, CacheEntry, CompiledWeight>> =
     LazyLock::new(|| Cache::with_weighter(1024, MAX_COMPILED_BYTES, CompiledWeight));
 
 /// Overlapping multi-pattern detector (`MatchKind::All`, no captures) across
 /// all local regex guardrails so no rule can shadow an overlapping match.
 pub(super) fn compiled_detector(active: &[(usize, &[String])]) -> Arc<Compiled> {
-    let patterns = active
+    let groups: Vec<Vec<String>> = active
         .iter()
         .map(|(_, patterns)| (*patterns).to_vec())
         .collect();
-    match lookup(&(CompileMode::Detect, patterns)) {
-        CachedEntry::Detect(compiled) => compiled,
-        CachedEntry::Redact(_) => compile_detect(&[]),
-    }
-}
-
-/// Combined bounded `LeftmostFirst` redactor across all `REDACT` guardrails so
-/// redaction runs within a strict linear work budget per matching leaf.
-pub(super) fn compiled_redactor(active: &[(usize, &[String])]) -> Arc<CompiledRedactors> {
-    let patterns = active
-        .iter()
-        .map(|(_, patterns)| (*patterns).to_vec())
-        .collect();
-    match lookup(&(CompileMode::Redact, patterns)) {
-        CachedEntry::Redact(compiled) => compiled,
-        CachedEntry::Detect(_) => compile_redact(&[]),
-    }
-}
-
-fn lookup(key: &CacheKey) -> CachedEntry {
+    let key = CacheKey::Detect(groups);
     // A request that finds the set being compiled elsewhere compiles its own copy
     // rather than parking its thread, which may be an async worker, until then.
-    match COMPILED.get_value_or_guard(key, Some(Duration::ZERO)) {
-        GuardResult::Value(compiled) => compiled,
+    match COMPILED.get_value_or_guard(&key, Some(Duration::ZERO)) {
+        GuardResult::Value(CacheEntry::Detect(compiled)) => compiled,
         GuardResult::Guard(guard) => {
-            let compiled = compile(key);
-            let _ = guard.insert(compiled.clone());
+            let compiled = compile_detector(&key);
+            let _ = guard.insert(CacheEntry::Detect(Arc::clone(&compiled)));
             compiled
         }
-        GuardResult::Timeout => compile(key),
+        GuardResult::Value(CacheEntry::Redact(_)) | GuardResult::Timeout => compile_detector(&key),
     }
 }
 
-fn compile((mode, groups): &CacheKey) -> CachedEntry {
-    match mode {
-        CompileMode::Detect => CachedEntry::Detect(compile_detect(groups)),
-        CompileMode::Redact => CachedEntry::Redact(compile_redact(groups)),
+/// Single-pattern bounded `LeftmostFirst` matcher for one matched `REDACT` pattern.
+/// Running matched patterns independently ensures overlapping `REDACT` rules
+/// cannot shadow each other and preserves single-pattern literal prefilters.
+pub(super) fn compiled_pattern_redactor(pattern: &str) -> Option<Arc<PatternMatcher>> {
+    if let Some(CacheEntry::Redact(matcher)) = COMPILED.get(&RedactLookup(pattern)) {
+        return Some(matcher);
+    }
+    let key = CacheKey::Redact(pattern.to_owned());
+    match COMPILED.get_value_or_guard(&key, Some(Duration::ZERO)) {
+        GuardResult::Value(CacheEntry::Redact(matcher)) => Some(matcher),
+        GuardResult::Guard(guard) => {
+            let matcher = build_pattern_matcher(pattern).map(Arc::new)?;
+            let _ = guard.insert(CacheEntry::Redact(Arc::clone(&matcher)));
+            Some(matcher)
+        }
+        GuardResult::Value(CacheEntry::Detect(_)) | GuardResult::Timeout => {
+            build_pattern_matcher(pattern).map(Arc::new)
+        }
     }
 }
 
-fn owned_patterns<'a>(groups: &'a [Vec<String>], owners: &[usize]) -> Vec<(usize, &'a String)> {
-    owners
-        .iter()
-        .filter_map(|owner| groups.get(*owner).map(|patterns| (*owner, patterns)))
-        .flat_map(|(owner, patterns)| patterns.iter().map(move |pattern| (owner, pattern)))
-        .collect()
-}
-
-fn compile_detect(groups: &[Vec<String>]) -> Arc<Compiled> {
+fn compile_detector(key: &CacheKey) -> Arc<Compiled> {
+    let CacheKey::Detect(groups) = key else {
+        return Arc::new(Compiled {
+            matchers: Vec::new(),
+            bytes: 1,
+        });
+    };
+    let owned_patterns = |owners: &[usize]| -> Vec<(usize, usize, &String)> {
+        owners
+            .iter()
+            .filter_map(|owner| groups.get(*owner).map(|patterns| (*owner, patterns)))
+            .flat_map(|(owner, patterns)| {
+                patterns
+                    .iter()
+                    .enumerate()
+                    .map(move |(pattern_index, pattern)| (owner, pattern_index, pattern))
+            })
+            .collect()
+    };
     let all: Vec<usize> = (0..groups.len()).collect();
-    let matchers: Vec<Matcher> = match build_detect_matcher(&owned_patterns(groups, &all)) {
+    let matchers: Vec<Matcher> = match build_detector_matcher(&owned_patterns(&all)) {
         Some(combined) => vec![combined],
         None => all
             .iter()
             .filter_map(|owner| {
-                build_detect_matcher(&owned_patterns(groups, std::slice::from_ref(owner)))
+                build_detector_matcher(&owned_patterns(std::slice::from_ref(owner)))
             })
             .collect(),
     };
@@ -160,69 +181,45 @@ fn compile_detect(groups: &[Vec<String>]) -> Arc<Compiled> {
     Arc::new(Compiled { matchers, bytes })
 }
 
-fn compile_redact(groups: &[Vec<String>]) -> Arc<CompiledRedactors> {
-    let all: Vec<usize> = (0..groups.len()).collect();
-    let matchers: Vec<RedactMatcher> = match build_redact_matcher(&owned_patterns(groups, &all)) {
-        Some(combined) => vec![combined],
-        None => all
-            .iter()
-            .filter_map(|owner| {
-                build_redact_matcher(&owned_patterns(groups, std::slice::from_ref(owner)))
-            })
-            .collect(),
-    };
-    let pattern_bytes: usize = groups.iter().flatten().map(String::len).sum();
-    let regex_bytes: usize = matchers
-        .iter()
-        .map(|matcher| matcher.redactor.memory_usage())
-        .sum();
-    // At least one, since entries weighing nothing are never evicted.
-    let bytes = u64::try_from(pattern_bytes + regex_bytes)
-        .unwrap_or(u64::MAX)
-        .max(1);
-    Arc::new(CompiledRedactors { matchers, bytes })
-}
-
-fn build_detect_matcher(patterns: &[(usize, &String)]) -> Option<Matcher> {
+fn build_detector_matcher(patterns: &[(usize, usize, &String)]) -> Option<Matcher> {
     let raw: Vec<&str> = patterns
         .iter()
-        .map(|(_, pattern)| pattern.as_str())
+        .map(|(_, _, pattern)| pattern.as_str())
         .collect();
     let regex = ai_gateway_guardrail_rules::compile_set(&raw)
         .inspect_err(|error| tracing::warn!(%error, "guardrail patterns failed to compile"))
         .ok()?;
     Some(Matcher {
         regex,
-        owners: patterns.iter().map(|(owner, _)| *owner).collect(),
+        owners: patterns
+            .iter()
+            .map(|(owner, pattern_index, _)| (*owner, *pattern_index))
+            .collect(),
     })
 }
 
-fn build_redact_matcher(patterns: &[(usize, &String)]) -> Option<RedactMatcher> {
-    let raw: Vec<&str> = patterns
-        .iter()
-        .map(|(_, pattern)| pattern.as_str())
-        .collect();
-    let redactor = ai_gateway_guardrail_rules::compile_redactor_set(&raw)
-        .inspect_err(|error| tracing::warn!(%error, "guardrail patterns failed to compile"))
+fn build_pattern_matcher(pattern: &str) -> Option<PatternMatcher> {
+    let redactor = ai_gateway_guardrail_rules::compile_redactor(pattern)
+        .inspect_err(|error| tracing::warn!(%error, "guardrail pattern failed to compile"))
         .ok()?;
-    Some(RedactMatcher {
-        redactor,
-        owners: patterns.iter().map(|(owner, _)| *owner).collect(),
-    })
+    let bytes = u64::try_from(pattern.len().saturating_add(redactor.memory_usage()))
+        .unwrap_or(u64::MAX)
+        .max(1);
+    Some(PatternMatcher { redactor, bytes })
 }
 
 #[cfg(test)]
-pub(super) fn matcher(patterns: &[(usize, &String)]) -> Option<RedactMatcher> {
-    build_redact_matcher(patterns)
+pub(super) fn pattern_matcher(pattern: &str) -> Option<PatternMatcher> {
+    build_pattern_matcher(pattern)
 }
 
-/// Walks every non-overlapping `LeftmostFirst` match of `redactor` in `text`
-/// within a strict linear work budget, passing `(pattern_id, start, end)`
-/// aligned to UTF-8 char boundaries.
+/// Walks every non-overlapping `LeftmostFirst` match of `matcher` in `text`
+/// within a strict linear work budget, passing `(start, end)` aligned to UTF-8
+/// char boundaries.
 pub(super) fn for_each_match(
-    redactor: &Redactor,
+    matcher: &PatternMatcher,
     text: &str,
-    on_match: impl FnMut(PatternID, usize, usize) -> ControlFlow<()>,
+    on_match: impl FnMut(usize, usize) -> ControlFlow<()>,
 ) -> RedactorScanStatus {
-    redactor.for_each_match(text, on_match)
+    matcher.redactor.for_each_match(text, on_match)
 }

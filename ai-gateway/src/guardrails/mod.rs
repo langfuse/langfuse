@@ -45,7 +45,7 @@ use external::{
     ExternalOutcome, ExternalPayloads, ExternalResolveError,
 };
 use redact::{BodyEdit, RedactionSpan};
-use regex::{Compiled, CompiledRedactors};
+use regex::{Compiled, PatternMatcher};
 use response::{ParsedResponse, RedactionApply, ResponseFormat, ResponseParseError};
 use spec::Members;
 use text::{LastTurn, Speaker, Unreadable};
@@ -1510,16 +1510,8 @@ fn apply_local_response_guardrails(
     state.finish(unreadable)
 }
 
-struct CompiledRedactor {
-    compiled: Arc<CompiledRedactors>,
-}
-
-impl CompiledRedactor {
-    fn from_slots(slots: &[(usize, &[String])]) -> Self {
-        Self {
-            compiled: regex::compiled_redactor(slots),
-        }
-    }
+struct CompiledPatternRedactor {
+    matcher: Arc<PatternMatcher>,
 }
 
 struct ScopeTracker {
@@ -1573,13 +1565,10 @@ struct LocalEvalState<'g, 'b> {
     guardrails: &'g [Guardrail],
     rules: Vec<RuleState>,
     regex_slots: Vec<(usize, &'g [String])>,
-    redact_slots: Vec<(usize, &'g [String])>,
-    entire_input_redact_slots: Vec<(usize, &'g [String])>,
     detector: Option<Arc<Compiled>>,
     patsets: Vec<PatternSet>,
-    last_turn_redactor: Option<CompiledRedactor>,
-    entire_input_redactor: Option<CompiledRedactor>,
-    matched_redact_slots: Vec<usize>,
+    pattern_redactors: Vec<(&'g str, Option<CompiledPatternRedactor>)>,
+    matched_redact_patterns: Vec<(usize, &'g str)>,
     max_scan_bytes: usize,
     last_turn: ScopeTracker,
     entire_input: ScopeTracker,
@@ -1607,26 +1596,6 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                 Some((slot, patterns))
             })
             .collect();
-        let redact_slots: Vec<(usize, &'g [String])> = regex_slots
-            .iter()
-            .copied()
-            .filter(|&(slot, _)| {
-                rules
-                    .get(slot)
-                    .and_then(|rule| guardrails.get(rule.guardrail_index))
-                    .is_some_and(|guardrail| guardrail.action == GuardrailAction::Redact)
-            })
-            .collect();
-        let entire_input_redact_slots: Vec<(usize, &'g [String])> = redact_slots
-            .iter()
-            .copied()
-            .filter(|&(slot, _)| {
-                rules
-                    .get(slot)
-                    .and_then(|rule| guardrails.get(rule.guardrail_index))
-                    .is_some_and(|guardrail| guardrail.scope == GuardrailScope::EntireInput)
-            })
-            .collect();
         let last_turn = ScopeTracker::for_rules(&rules, guardrails, GuardrailScope::LastTurn);
         let entire_input = ScopeTracker::for_rules(&rules, guardrails, GuardrailScope::EntireInput);
         let detector = (!regex_slots.is_empty()).then(|| regex::compiled_detector(&regex_slots));
@@ -1641,13 +1610,10 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             guardrails,
             rules,
             regex_slots,
-            redact_slots,
-            entire_input_redact_slots,
             detector,
             patsets,
-            last_turn_redactor: None,
-            entire_input_redactor: None,
-            matched_redact_slots: Vec::new(),
+            pattern_redactors: Vec::new(),
+            matched_redact_patterns: Vec::new(),
             max_scan_bytes,
             last_turn,
             entire_input,
@@ -1707,8 +1673,8 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
         if regex_last_turn || regex_entire_input {
             self.detect_leaf(text, regex_last_turn, regex_entire_input);
             let blocking = self.rules.iter().any(|rule| rule.verdict.is_block());
-            if !self.matched_redact_slots.is_empty() && !blocking {
-                self.collect_redact_spans(text, in_last_turn);
+            if !self.matched_redact_patterns.is_empty() && !blocking {
+                self.collect_redact_spans(text);
                 if self.budget_exhausted {
                     return false;
                 }
@@ -1762,7 +1728,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
 
     fn detect_leaf(&mut self, text: &str, covered_by_last_turn: bool, covered_by_entire: bool) {
         self.span_scratch.clear();
-        self.matched_redact_slots.clear();
+        self.matched_redact_patterns.clear();
         let Some(detector) = self.detector.as_deref() else {
             return;
         };
@@ -1771,11 +1737,10 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             patset.clear();
             matcher.regex.which_overlapping_matches(&input, patset);
             for pattern in patset.iter() {
-                let Some(&(slot, _)) = matcher
-                    .owners
-                    .get(pattern.as_usize())
-                    .and_then(|&owner| self.regex_slots.get(owner))
-                else {
+                let Some(&(owner, pattern_index)) = matcher.owners.get(pattern.as_usize()) else {
+                    continue;
+                };
+                let Some(&(slot, patterns)) = self.regex_slots.get(owner) else {
                     continue;
                 };
                 let Some(rule) = self.rules.get_mut(slot) else {
@@ -1795,89 +1760,102 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                 rule.verdict
                     .escalate(RuleVerdict::from_local_match(guardrail.action));
                 if guardrail.action == GuardrailAction::Redact
-                    && !self.matched_redact_slots.contains(&slot)
+                    && let Some(matched_pattern) = patterns.get(pattern_index).map(String::as_str)
+                    && !self
+                        .matched_redact_patterns
+                        .contains(&(slot, matched_pattern))
                 {
-                    self.matched_redact_slots.push(slot);
+                    self.matched_redact_patterns.push((slot, matched_pattern));
                 }
             }
         }
     }
 
-    fn collect_redact_spans(&mut self, text: &str, in_last_turn: bool) {
-        let (slots, redactor_slot) = if in_last_turn {
-            (&self.redact_slots, &mut self.last_turn_redactor)
-        } else {
-            (
-                &self.entire_input_redact_slots,
-                &mut self.entire_input_redactor,
-            )
-        };
-        if slots.is_empty() {
-            return;
-        }
-        let redactor = redactor_slot.get_or_insert_with(|| CompiledRedactor::from_slots(slots));
-        let before = self.span_scratch.len();
-        let mut scan_budget_exceeded = false;
-        for matcher in &redactor.compiled.matchers {
-            let status = regex::for_each_match(&matcher.redactor, text, |pattern, start, end| {
-                let Some(&(slot, _)) = matcher
-                    .owners
-                    .get(pattern.as_usize())
-                    .and_then(|&owner| slots.get(owner))
-                else {
-                    return ControlFlow::Continue(());
-                };
-                let Some(rule) = self.rules.get_mut(slot) else {
-                    return ControlFlow::Continue(());
-                };
-                let Some(guardrail) = self.guardrails.get(rule.guardrail_index) else {
-                    return ControlFlow::Continue(());
-                };
-                if start < end {
-                    let pushed = push_redaction_span(
-                        &mut self.span_scratch,
-                        self.budget,
-                        &mut self.span_scratch_reservation,
-                        &mut self.span_scratch_reserved_bytes,
-                        RedactionSpan {
-                            start,
-                            end,
-                            priority: slot,
-                            label: guardrail.redaction_label(),
-                        },
-                    );
-                    if !pushed {
-                        self.budget_exhausted = true;
-                        return ControlFlow::Break(());
+    fn collect_redact_spans(&mut self, text: &str) {
+        let Self {
+            guardrails,
+            rules,
+            matched_redact_patterns,
+            pattern_redactors,
+            budget,
+            budget_exhausted,
+            span_scratch,
+            span_scratch_reservation,
+            span_scratch_reserved_bytes,
+            ..
+        } = self;
+        for &(slot, pattern) in &*matched_redact_patterns {
+            let Some(rule) = rules.get_mut(slot) else {
+                continue;
+            };
+            let Some(guardrail) = guardrails.get(rule.guardrail_index) else {
+                continue;
+            };
+            let redactor = if let Some(index) = pattern_redactors
+                .iter()
+                .position(|(cached, _)| *cached == pattern)
+            {
+                pattern_redactors
+                    .get_mut(index)
+                    .and_then(|(_, entry)| entry.as_mut())
+            } else {
+                let compiled = regex::compiled_pattern_redactor(pattern)
+                    .map(|matcher| CompiledPatternRedactor { matcher });
+                pattern_redactors.push((pattern, compiled));
+                pattern_redactors
+                    .last_mut()
+                    .and_then(|(_, entry)| entry.as_mut())
+            };
+            let before = span_scratch.len();
+            let mut scan_budget_exceeded = false;
+            if let Some(redactor) = redactor {
+                let status = regex::for_each_match(&redactor.matcher, text, |start, end| {
+                    if start < end {
+                        let pushed = push_redaction_span(
+                            span_scratch,
+                            *budget,
+                            span_scratch_reservation,
+                            span_scratch_reserved_bytes,
+                            RedactionSpan {
+                                start,
+                                end,
+                                priority: slot,
+                                label: guardrail.redaction_label(),
+                            },
+                        );
+                        if !pushed {
+                            *budget_exhausted = true;
+                            return ControlFlow::Break(());
+                        }
+                    } else {
+                        rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                            guardrail.action,
+                            BlockReason::Unreadable,
+                        ));
                     }
-                } else {
-                    rule.verdict.escalate(RuleVerdict::from_fail_closed(
-                        guardrail.action,
-                        BlockReason::Unreadable,
-                    ));
-                }
-                ControlFlow::Continue(())
-            });
-            match status {
-                RedactorScanStatus::Completed => {}
-                RedactorScanStatus::Stopped => return,
-                RedactorScanStatus::BudgetExceeded => {
-                    scan_budget_exceeded = true;
-                    break;
+                    ControlFlow::Continue(())
+                });
+                match status {
+                    RedactorScanStatus::Completed => {}
+                    RedactorScanStatus::Stopped => return,
+                    RedactorScanStatus::BudgetExceeded => {
+                        scan_budget_exceeded = true;
+                    }
                 }
             }
-        }
-        if scan_budget_exceeded || self.span_scratch.len() == before {
-            self.span_scratch.clear();
-            for &slot in &self.matched_redact_slots {
-                if let Some(rule) = self.rules.get_mut(slot)
-                    && let Some(guardrail) = self.guardrails.get(rule.guardrail_index)
-                {
-                    rule.verdict.escalate(RuleVerdict::from_fail_closed(
-                        guardrail.action,
-                        BlockReason::Unreadable,
-                    ));
-                }
+            if scan_budget_exceeded {
+                span_scratch.clear();
+                rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                    guardrail.action,
+                    BlockReason::Unreadable,
+                ));
+                return;
+            }
+            if span_scratch.len() == before {
+                rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                    guardrail.action,
+                    BlockReason::Unreadable,
+                ));
             }
         }
     }
