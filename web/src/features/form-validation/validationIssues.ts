@@ -342,7 +342,7 @@ export function getValidationIssues(error: unknown): ValidationIssue[] | null {
 }
 
 /** A sentence-case label for an input path, e.g. `["scoreName"]` → `Score name`. */
-export function formatValidationFieldLabel(
+function formatValidationFieldLabel(
   path: ReadonlyArray<string | number>,
 ): string {
   const words = path

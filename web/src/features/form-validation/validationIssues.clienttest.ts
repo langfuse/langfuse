@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
-  formatValidationFieldLabel,
   formatValidationIssueLine,
   getValidationIssues,
   isSerializedData,
@@ -214,17 +213,14 @@ describe("formatValidationIssueLine", () => {
       formatValidationIssueLine({ path: [], message: "Enter a valid value." }),
     ).toBe("Enter a valid value.");
   });
-});
 
-describe("formatValidationFieldLabel", () => {
   it("writes paths as sentence-case labels, skipping list indexes", () => {
-    expect(formatValidationFieldLabel(["projectId"])).toBe("Project ID");
-    expect(formatValidationFieldLabel(["categories", 1, "label"])).toBe(
-      "Categories label",
-    );
-    expect(formatValidationFieldLabel(["llm_api_key", "baseURL"])).toBe(
-      "LLM API key base URL",
-    );
+    const labelFor = (path: Array<string | number>) =>
+      formatValidationIssueLine({ path, message: "x" }).replace(/: x$/, "");
+
+    expect(labelFor(["projectId"])).toBe("Project ID");
+    expect(labelFor(["categories", 1, "label"])).toBe("Categories label");
+    expect(labelFor(["llm_api_key", "baseURL"])).toBe("LLM API key base URL");
   });
 });
 

@@ -7,7 +7,7 @@ import { describeZodIssue } from "@/src/features/form-validation/validationIssue
  * string to have >=1 characters") with plain language. Messages set on a
  * schema, such as `.min(3, "…")`, still take precedence.
  */
-export const friendlyZodErrorMap: z.core.$ZodErrorMap = (issue) =>
+const friendlyZodErrorMap: z.core.$ZodErrorMap = (issue) =>
   describeZodIssue(issue);
 
 /**

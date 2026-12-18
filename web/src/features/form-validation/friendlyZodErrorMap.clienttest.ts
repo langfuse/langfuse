@@ -1,13 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { friendlyZodErrorMap } from "./friendlyZodErrorMap";
+import { installFriendlyZodErrorMap } from "./friendlyZodErrorMap";
 
 const firstMessage = (schema: z.ZodType, input: unknown) =>
-  schema.safeParse(input, { error: friendlyZodErrorMap }).error?.issues[0]
-    ?.message;
+  schema.safeParse(input).error?.issues[0]?.message;
 
-describe("friendlyZodErrorMap", () => {
+describe("installFriendlyZodErrorMap", () => {
+  beforeAll(() => installFriendlyZodErrorMap());
+  afterAll(() => z.config({ customError: undefined }));
+
   it("replaces Zod's built-in English with plain language", () => {
     expect(firstMessage(z.string().min(1), "")).toBe("This field is required.");
     expect(firstMessage(z.string().max(60), "x".repeat(61))).toBe(
