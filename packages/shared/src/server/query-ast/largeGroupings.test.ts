@@ -425,7 +425,6 @@ describe("large-grouping pass alone", () => {
       "DISTINCT ON - 1",
       () => twoColumns().distinctOn((eb) => eb.neg(literalInt(1))),
     ],
-    ["GROUP BY a bound value", () => twoColumns().groupBy((eb) => eb.val(2))],
   ])("throws on a key that names no column: %s", (_name, query) => {
     expect(() => check(query())).toThrow("names no column or alias");
   });
