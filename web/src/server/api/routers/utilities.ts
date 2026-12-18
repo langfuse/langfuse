@@ -62,6 +62,7 @@ const s3UrlSchema = z.object({
 type PresignedS3UrlValidationResult = "not-s3-url" | "valid" | "invalid";
 
 const PREVIEWABLE_MEDIA_TYPES = ["image", "audio", "video"] as const;
+const HEAD_REJECTED_STATUSES = new Set([403, 405]);
 type PreviewableMediaType = (typeof PREVIEWABLE_MEDIA_TYPES)[number];
 
 const hasMediaContentType = (
@@ -186,10 +187,19 @@ export const isValidMediaUrl = async (
       return false;
     }
 
-    const response = await fetchImageUrlWithSecureRedirects(url, {
+    const headResponse = await fetchImageUrlWithSecureRedirects(url, {
       method: "HEAD",
       signal: AbortSignal.timeout(5000),
     });
+    // Signed URLs from GCS, R2 and other object stores are often GET-only and
+    // reject HEAD, so retry those with a two-byte ranged GET.
+    const response = HEAD_REJECTED_STATUSES.has(headResponse.status)
+      ? await fetchImageUrlWithSecureRedirects(url, {
+          method: "GET",
+          signal: AbortSignal.timeout(5000),
+          headers: { Range: "bytes=0-1" },
+        })
+      : headResponse;
 
     if (!response.ok) {
       return false;

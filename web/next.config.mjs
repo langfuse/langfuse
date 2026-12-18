@@ -15,8 +15,9 @@ import { renamedRouteRedirects } from "./redirects.mjs";
 // connect-src must allow AWS S3, Azure Blob Storage, GCS, and the configured
 // S3-compatible endpoint. The endpoint env var is only present at runtime in
 // official Docker images, so static wildcards cover the common providers and
-// the local Docker Compose MinIO endpoint too.
-const mediaUploadConnectSrc = (() => {
+// the local Docker Compose MinIO endpoint too. img-src / media-src reuse it so
+// presigned media previews load from a plain-http endpoint in local development.
+const mediaStorageSrc = (() => {
   const endpoint = env.LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT;
   if (!endpoint) return "";
   try {
@@ -27,13 +28,11 @@ const mediaUploadConnectSrc = (() => {
     return "";
   }
 })();
-// Self-hosted Docker Compose and local development serve media from MinIO on
-// localhost, self-hosted even in production builds. Langfuse Cloud production
-// never does, so it does not let trace payloads make the browser reach local
-// services.
+// Self-hosted Docker Compose serves media from MinIO on localhost, even in
+// production builds. Cloud does not allow it, so trace payloads cannot make the
+// browser reach local services.
 const localStorageSrc =
-  env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === undefined ||
-  env.NODE_ENV === "development"
+  env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === undefined
     ? "http://localhost:* "
     : "";
 // The self-hosted newsletter step after sign-up checks and subscribes on the
@@ -66,7 +65,7 @@ const cspHeader = `
   default-src 'self' ${assetPrefixSrc}https://*.langfuse.com https://*.langfuse.dev https://*.posthog.com https://*.sentry.io;
   script-src 'self' 'unsafe-eval' 'unsafe-inline' ${assetPrefixSrc}${marketoCreditFormSrc}https://*.langfuse.com https://*.langfuse.dev https://challenges.cloudflare.com https://*.sentry.io  https://static.cloudflareinsights.com https://*.stripe.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com;
   style-src 'self' 'unsafe-inline' ${assetPrefixSrc}${marketoCreditFormSrc}https://fonts.googleapis.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com;
-  img-src 'self' https: blob: data: ${localStorageSrc}https://prod-uk-services-workspac-workspacefilespublicbuck-vs4gjqpqjkh6.s3.amazonaws.com https://prod-uk-services-attachm-attachmentsbucket28b3ccf-uwfssb4vt2us.s3.eu-west-2.amazonaws.com https://i0.wp.com;
+  img-src 'self' https: blob: data: ${localStorageSrc}${mediaStorageSrc}https://prod-uk-services-workspac-workspacefilespublicbuck-vs4gjqpqjkh6.s3.amazonaws.com https://prod-uk-services-attachm-attachmentsbucket28b3ccf-uwfssb4vt2us.s3.eu-west-2.amazonaws.com https://i0.wp.com;
   font-src ${assetPrefixSrc}'self';
   frame-src 'self' ${marketoCreditFormSrc}https://challenges.cloudflare.com https://*.stripe.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com;
   worker-src 'self' blob:;
@@ -74,8 +73,8 @@ const cspHeader = `
   base-uri 'self';
   form-action 'self' https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com;
   frame-ancestors 'none';
-  connect-src 'self' ${localStorageSrc}${newsletterSignupConnectSrc}${mediaUploadConnectSrc}${assetPrefixSrc}https://*.langfuse.com https://*.langfuse.dev https://*.ingest.us.sentry.io https://*.sentry.io https://chat.uk.plain.com https://*.amazonaws.com https://*.blob.core.windows.net https://storage.googleapis.com https://prod-uk-services-attachm-attachmentsuploadbucket2-1l2e4906o2asm.s3.eu-west-2.amazonaws.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com https://graph.microsoft.com;
-  media-src 'self' https: ${localStorageSrc};
+  connect-src 'self' ${localStorageSrc}${newsletterSignupConnectSrc}${mediaStorageSrc}${assetPrefixSrc}https://*.langfuse.com https://*.langfuse.dev https://*.ingest.us.sentry.io https://*.sentry.io https://chat.uk.plain.com https://*.amazonaws.com https://*.blob.core.windows.net https://storage.googleapis.com https://prod-uk-services-attachm-attachmentsuploadbucket2-1l2e4906o2asm.s3.eu-west-2.amazonaws.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com https://graph.microsoft.com;
+  media-src 'self' https: ${localStorageSrc}${mediaStorageSrc};
   ${env.LANGFUSE_CSP_ENFORCE_HTTPS === "true" ? "upgrade-insecure-requests; block-all-mixed-content;" : ""}
   ${env.SENTRY_CSP_REPORT_URI ? `report-uri ${env.SENTRY_CSP_REPORT_URI}; report-to csp-endpoint;` : ""}
 `;

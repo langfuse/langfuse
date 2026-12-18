@@ -40,6 +40,10 @@ describe("Content Security Policy", () => {
     expect(getCsp("US")).not.toContain("connect-src 'self' http://localhost:*");
   });
 
+  it("does not let Cloud pages load images or media from localhost", () => {
+    expect(getCsp("US")).not.toContain("http://localhost:");
+  });
+
   it("allows the newsletter signup on the bare langfuse.com host in self-hosted builds", () => {
     expect(getConnectSrc()).toContain("https://langfuse.com");
   });

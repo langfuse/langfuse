@@ -125,6 +125,25 @@ describe("utilities image URL validation", () => {
     ).resolves.toBe(false);
   });
 
+  it("validates GET-only URLs with a ranged GET when HEAD is rejected", async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(
+        new Response("ab", {
+          status: 206,
+          headers: { "content-type": "video/mp4" },
+        }),
+      );
+
+    await expect(
+      isValidMediaUrl("https://storage.example.com/clip.mp4?sig=1", "video"),
+    ).resolves.toBe(true);
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      method: "GET",
+      headers: { Range: "bytes=0-1" },
+    });
+  });
+
   it("rejects URLs that fail shared outbound host validation", async () => {
     validateOutboundUrlHostMock.mockRejectedValueOnce(
       new Error("Blocked IP address detected"),
