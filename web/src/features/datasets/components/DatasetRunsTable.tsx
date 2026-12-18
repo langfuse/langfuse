@@ -659,7 +659,7 @@ function DatasetRunsTableInternal(
           </div>
         </div>
       </ResizablePanel>
-      <ResizableHandle className="bg-border" />
+      <ResizableHandle />
       <ResizablePanel
         minSize="40%"
         className="flex h-full flex-1 flex-col overflow-hidden"

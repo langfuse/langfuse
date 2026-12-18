@@ -122,10 +122,8 @@ export function SessionReviewWorkspace({
             disabled={!open}
             aria-label="Resize review panel"
             className={cn(
-              "group/resize border-border relative z-1 flex items-center justify-center self-stretch",
-              vertical
-                ? "h-px min-h-px w-full border-t"
-                : "h-full w-px min-w-px border-l",
+              "group/resize bg-border relative z-1 flex items-center justify-center self-stretch",
+              vertical ? "h-px min-h-px w-full" : "h-full w-px min-w-px",
               !open && "hidden",
             )}
           >
