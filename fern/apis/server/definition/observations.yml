@@ -154,6 +154,7 @@ service:
               - `traceName` (string) - Name of the parent trace
               - `traceTags` (arrayOptions) - Tags from the parent trace
               - `tags` (arrayOptions) - Alias for traceTags
+              - `traceIsPublic` (boolean) - Whether the trace is shared via a public link: true when any observation of the trace is public. With `= true` or `<> false`, results are not limited to your plan's data access window. With a start time lower bound, a public observation of the trace must start at most two days before it. With `= false` or `<> true`, your plan's data access window still applies and counts as that lower bound, so a trace whose public observations all started more than two days before the window matches `= false`. Combine with `isRootObservation` to list shared traces.
 
               ### Performance Metrics
               - `latency` (number) - Latency in seconds (calculated: end_time - start_time)
@@ -213,6 +214,12 @@ service:
                 {
                   "type": "boolean",
                   "column": "isRootObservation",
+                  "operator": "=",
+                  "value": true
+                },
+                {
+                  "type": "boolean",
+                  "column": "traceIsPublic",
                   "operator": "=",
                   "value": true
                 }

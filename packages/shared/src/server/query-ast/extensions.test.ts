@@ -1035,19 +1035,38 @@ describe("compileClickhouseCondition", () => {
     },
   );
 
-  it("rejects a subquery in the condition", () => {
-    expect(() =>
+  it("scopes a subquery in the condition to the project", () => {
+    expect(
       compileClickhouseCondition(
         events().where("e.trace_id", "in", (eb) =>
           eb
-            .selectFrom("traces")
-            .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
-            .select("id"),
+            .selectFrom("events as ev")
+            .select("ev.trace_id")
+            .where("ev.public", "=", true),
         ),
         projectId,
         "f_",
       ),
-    ).toThrow(UnscopedRelationError);
+    ).toEqual({
+      sql: "e.project_id = {f_1:String} and e.trace_id in (select ev.trace_id from events_core as ev where ev.project_id = {f_1:String} and ev.public = {f_2:Bool})",
+      params: { f_1: projectId, f_2: true },
+      requiresEventsFull: false,
+    });
+  });
+
+  it("rejects a subquery in the condition that reads a host CTE", () => {
+    expect(() =>
+      compileClickhouseCondition(
+        getClickhouseKysely()
+          .$extendTables<{ scores_agg: { trace_id: string } }>()
+          .selectFrom("events as e")
+          .where("e.trace_id", "in", (eb) =>
+            eb.selectFrom("scores_agg").select("scores_agg.trace_id"),
+          ),
+        projectId,
+        "f_",
+      ),
+    ).toThrow(/"scores_agg" is neither a registry table nor a CTE in scope/);
   });
 
   // Only the WHERE is emitted, so a select field outside FROM and WHERE, or a

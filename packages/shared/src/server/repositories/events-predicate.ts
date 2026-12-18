@@ -1,16 +1,21 @@
 /**
  * Lowers a `Predicate` over the events source (`src/query-ast/`) to Kysely
  * expressions over a query that reads events as `e`, and its free-text
- * `search` to a separate expression. `compileEventsPredicate` /
- * `compileEventsSearch` render either as `{ sql, params, requiresEventsFull }`
- * for the raw-SQL builders: after the project condition, the SQL
- * `FilterList` and `eventSearchCondition` emit for the same filter
- * (`events-predicate.golden.test.ts`).
+ * `search` to a separate expression.
  *
- * Out of scope: score and comment fields (they need a join or aggregation
- * the host query owns, which a WHERE-only condition cannot express) and
- * `positionInTrace` (a window over the trace, not a row condition) throw.
- * A condition's `target` is host-owned and ignored here.
+ * - `compileEventsPredicate` / `compileEventsSearch` render either as
+ *   `{ sql, params, requiresEventsFull }` for the raw-SQL builders: after the
+ *   project condition, the SQL `FilterList` and `eventSearchCondition` emit
+ *   for the same filter (`events-predicate.golden.test.ts`).
+ * - A trace-level field (`traceIsPublic`) lowers to
+ *   `e.trace_id [NOT] IN (<subquery>)`; {@link LoweringContext} bounds the
+ *   subquery.
+ * - A condition's `target` is host-owned and ignored here.
+ *
+ * Out of scope, they throw:
+ * - score and comment fields: they need a join or aggregation the host query
+ *   owns, which a WHERE-only condition cannot express;
+ * - `positionInTrace`: a window over the trace, not a row condition.
  *
  * `lowerFieldCondition` lowers one condition over any host query, from a
  * lowering whose value that query's builder builds: the same templates for
@@ -61,6 +66,7 @@ import {
   toFloat64OrNull,
   tokens,
   typedValue,
+  utcDateTime,
 } from "../query-ast/extensions";
 import {
   clickhouseAsciiLower,
@@ -72,9 +78,15 @@ import { escapeSqlLikePattern } from "../utils/sqlLike";
 import {
   eventsFieldLowering,
   type EventsFieldLowering,
+  type EventsPredicateFieldLowering,
   type FieldLowering,
   type ScalarFieldLowering,
+  type TraceMembershipFieldLowering,
 } from "./events-predicate-fields";
+import {
+  observationsToTraceLowerBound,
+  startTimeBoundsOf,
+} from "./events-row-selection";
 import { scopedToEvents, type EventsExpressionBuilder } from "./events-selects";
 
 /** A boolean expression for a WHERE clause. */
@@ -102,8 +114,30 @@ const FTS_MATCH_TOKEN_ERROR = "`matches` requires at least one search token.";
  * empty `or` none.
  */
 export const lowerEventsPredicate = scopedToEvents(
-  (eb, predicate: Predicate): Condition => single(eb, lowerNode(eb, predicate)),
+  (eb, predicate: Predicate): Condition =>
+    single(eb, lowerNode(eb, predicate, loweringContextOf(predicate))),
 );
+
+/**
+ * What a trace-level condition reads from the predicate around it:
+ * `traceStartTimeFrom`, the earliest `start_time` an event of a trace with a
+ * matching row can have (the predicate's top-level `startTime` lower bound,
+ * widened by the observations-to-trace interval), or `undefined` without one.
+ */
+type LoweringContext = { traceStartTimeFrom: Date | undefined };
+
+function loweringContextOf(predicate: Predicate): LoweringContext {
+  // A lone condition is either the bound or the trace-level condition, never
+  // both, so only a conjunction carries a bound for one.
+  const from =
+    predicate.kind === "and" ? startTimeBoundsOf(predicate).from : undefined;
+  return {
+    traceStartTimeFrom:
+      from === undefined
+        ? undefined
+        : observationsToTraceLowerBound(new Date(from)),
+  };
+}
 
 /**
  * The free-text `search` as a condition over `e`, OR-ed over its scopes.
@@ -131,7 +165,7 @@ const SEARCH_PARAM_PREFIX = "evsearch_";
  * A builder typed like the one of `selectFrom("events as e")`, detached from
  * any query. The bridge hands each conjunct it builds to its own `where`;
  * a caller builds `extraEventsConditions` with it, inside a function.
- * Those conditions must be `e.`-qualified and contain no subqueries.
+ * Those conditions must be `e.`-qualified.
  */
 export const eventsExpressionBuilder = (): EventsExpressionBuilder =>
   expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
@@ -163,7 +197,11 @@ export function compileEventsPredicate(
   extraEventsConditions: readonly Condition[] = [],
 ): CompiledEventsCondition {
   const parts = [
-    ...lowerNode(eventsExpressionBuilder(), predicate),
+    ...lowerNode(
+      eventsExpressionBuilder(),
+      predicate,
+      loweringContextOf(predicate),
+    ),
     ...extraEventsConditions,
   ];
   // One `where` per conjunct chains them with AND and no enclosing
@@ -198,24 +236,32 @@ export function compileEventsSearch(
  * flattened, so `and(a, b)` yields the conjuncts `a` and `b`. Every
  * condition lowers to exactly one conjunct.
  */
-function lowerNode(eb: EventsExpressionBuilder, node: Predicate): Condition[] {
+function lowerNode(
+  eb: EventsExpressionBuilder,
+  node: Predicate,
+  context: LoweringContext,
+): Condition[] {
   switch (node.kind) {
     case "and":
-      return node.children.flatMap((child) => lowerNode(eb, child));
+      return node.children.flatMap((child) => lowerNode(eb, child, context));
     case "or":
       return node.children.length === 0
         ? [literal(false)]
         : [
             eb.or(
-              node.children.map((child) => single(eb, lowerNode(eb, child))),
+              node.children.map((child) =>
+                single(eb, lowerNode(eb, child, context)),
+              ),
             ),
           ];
     case "not":
       // SQL three-valued logic: rows where the inner condition is NULL are
       // dropped, not matched.
-      return [eb.not(eb.parens(single(eb, lowerNode(eb, node.child))))];
+      return [
+        eb.not(eb.parens(single(eb, lowerNode(eb, node.child, context)))),
+      ];
     case "condition":
-      return lowerCondition(eb, node);
+      return lowerCondition(eb, node, context);
   }
 }
 
@@ -226,6 +272,11 @@ function single(eb: EventsExpressionBuilder, parts: Condition[]): Condition {
   return eb.and(parts);
 }
 
+const invalidFilterError = (condition: PredicateCondition) =>
+  new InvalidRequestError(
+    `Invalid filter '${condition.type}' '${condition.op}' for column '${condition.field.id}'.`,
+  );
+
 /**
  * The registry field and lowering of `condition`. Throws
  * `InvalidRequestError` for an unknown field or an operator the field does
@@ -233,7 +284,7 @@ function single(eb: EventsExpressionBuilder, parts: Condition[]): Condition {
  * `QueryCompileError` for a field or type compiled elsewhere.
  */
 function resolveCondition(condition: PredicateCondition): {
-  lowering: EventsFieldLowering;
+  lowering: EventsPredicateFieldLowering;
 } {
   if (condition.type === "positionInTrace") {
     throw new QueryCompileError(
@@ -253,9 +304,7 @@ function resolveCondition(condition: PredicateCondition): {
     condition.type !== "null" &&
     !field.operators[condition.type]?.includes(condition.op)
   ) {
-    throw new InvalidRequestError(
-      `Invalid filter '${condition.type}' '${condition.op}' for column '${condition.field.id}'.`,
-    );
+    throw invalidFilterError(condition);
   }
   const lowering = eventsFieldLowering(field.id);
   if (!lowering) {
@@ -275,8 +324,50 @@ const loweringKindError = (condition: PredicateCondition) =>
 function lowerCondition(
   eb: EventsExpressionBuilder,
   condition: PredicateCondition,
+  context: LoweringContext,
 ): Condition[] {
-  return lowerEventsField(eb, resolveCondition(condition).lowering, condition);
+  const { lowering } = resolveCondition(condition);
+  return lowering.kind === "traceMembership"
+    ? [lowerTraceMembership(eb, lowering, condition, context)]
+    : lowerEventsField(eb, lowering, condition);
+}
+
+/**
+ * A `boolean` condition on a trace-level field: `= true` / `<> false` as
+ * `e.trace_id IN (<trace ids>)`, `= false` / `<> true` as `NOT IN`. Throws
+ * `InvalidRequestError` for any other condition type (`null`).
+ */
+function lowerTraceMembership(
+  eb: EventsExpressionBuilder,
+  lowering: TraceMembershipFieldLowering,
+  condition: PredicateCondition,
+  context: LoweringContext,
+): Condition {
+  if (condition.type !== "boolean") throw invalidFilterError(condition);
+  const member = (condition.op === "=") === condition.value;
+  return eb(
+    "e.trace_id",
+    member ? "in" : "not in",
+    traceIdsWhere(lowering, context.traceStartTimeFrom),
+  );
+}
+
+/**
+ * The ids of the traces with an event that satisfies `lowering.event`,
+ * scanning events that start at or after `startTimeFrom`, or the project's
+ * whole history without it.
+ */
+function traceIdsWhere(
+  lowering: TraceMembershipFieldLowering,
+  startTimeFrom: Date | undefined,
+) {
+  const ids = getClickhouseKysely()
+    .selectFrom("events as shared_ev")
+    .select("shared_ev.trace_id")
+    .where(lowering.event(expressionBuilder()));
+  return startTimeFrom === undefined
+    ? ids
+    : ids.where("shared_ev.start_time", ">=", utcDateTime(startTimeFrom));
 }
 
 /**

@@ -85,6 +85,7 @@
     - folds the simple query params and the advanced `filter` JSON into one predicate over native event columns;
     - rejects the rest with `InvalidRequestError` (400): `positionInTrace`, columns without an events lowering (scores, comments, topics), unknown columns, and unindexed input/output filters;
     - unindexed input/output filters: v1 list and v1 count pass `allowUnindexedIoFilters: true` and accept them; v2 and MCP reject them.
+    - `traceIsPublic` (documented on v2 only, no filter UI): the trace-level `traceMembership` lowering, `e.trace_id [NOT] IN` the traces with a public event. The v2 route skips the plan's data access window for an effective `true`; v1 keeps the window, and the MCP column allowlist leaves the field out.
   - Shared compile tail: the row-selection planner and the public API filter both call `compileEventsRowConditions`, which returns `{ events, search, requiresEventsFull, startTime }` (`startTime: StartTimeBounds`, epoch-ms `from`/`to`). A caller applies `search` separately; the public API filter has none and drops it.
   - Tests:
     - `events-predicate.golden.test.ts` checks the condition wiring (type, operator, binds, routing, errors) against `FilterList` per field × type × operator, and the search against `eventSearchCondition`.

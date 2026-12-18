@@ -10,7 +10,12 @@
  * `events-predicate.golden.test.ts` checks the condition wiring against
  * `FilterList` per field, condition type and operator.
  */
-import { expressionBuilder, type Expression, type SqlBool } from "kysely";
+import {
+  expressionBuilder,
+  type Expression,
+  type ExpressionBuilder,
+  type SqlBool,
+} from "kysely";
 
 import type { AI_GATEWAY_GROUP_METADATA_PREFIX } from "../../features/ai-gateway/constants";
 import type { EventsPredicateFieldId } from "../../query-ast/sources";
@@ -127,7 +132,34 @@ type KindedLowering<K extends keyof ValueOfKind, B> = ScalarFacts & {
 /** The keyed metadata field, stored as `e.metadata_names` / `e.metadata_values`. */
 type MetadataFieldLowering = { kind: "metadata" };
 
+/**
+ * What a field lowers to in a host query that reads events as `e`: a
+ * value, or the metadata arrays. Hosts that declare their own lowerings (the
+ * dashboard events views) take this type.
+ */
 export type EventsFieldLowering = ScalarFieldLowering | MetadataFieldLowering;
+
+/** Builds the per-event condition of a trace-level field over events as `shared_ev`. */
+type TraceEventsExpressionBuilder = ExpressionBuilder<
+  { shared_ev: ClickHouseDatabase["events"] },
+  "shared_ev"
+>;
+
+/**
+ * A trace-level boolean field: an event matches `= true` when its trace has
+ * an event that satisfies `event`, and `= false` when it has none. `event`
+ * supplies only that condition; the subquery and its `start_time` bound are
+ * the lowering's.
+ */
+export type TraceMembershipFieldLowering = {
+  kind: "traceMembership";
+  event: (eb: TraceEventsExpressionBuilder) => Expression<SqlBool>;
+};
+
+/** A lowering of {@link EVENTS_FIELD_LOWERINGS}. */
+export type EventsPredicateFieldLowering =
+  | EventsFieldLowering
+  | TraceMembershipFieldLowering;
 
 /**
  * A keyed metadata field stored as one `Map(String, String)` column, e.g.
@@ -260,8 +292,14 @@ type EventsLoweredFieldId = Exclude<
   EventsFieldIdWithoutLowering
 >;
 
-/** A lowered field compared through one expression: all but `metadata`. */
-export type EventsScalarFieldId = Exclude<EventsLoweredFieldId, "metadata">;
+/**
+ * A lowered field compared through one expression: all but `metadata` and
+ * the trace-level `traceIsPublic`.
+ */
+export type EventsScalarFieldId = Exclude<
+  EventsLoweredFieldId,
+  "metadata" | "traceIsPublic"
+>;
 
 /**
  * Lowering per field id of `eventsPredicateSource`. A source field missing
@@ -416,8 +454,14 @@ export const EVENTS_FIELD_LOWERINGS = {
   isExperimentItemRootSpan: scalar((eb) =>
     eb("e.experiment_item_root_span_id", "=", eb.ref("e.span_id")),
   ),
+  // A trace is shared via a public link when any of its events is public.
+  traceIsPublic: {
+    kind: "traceMembership",
+    event: (eb) => eb("shared_ev.public", "=", literal(true)),
+  },
 } satisfies Record<EventsScalarFieldId, ScalarFieldLowering> & {
   metadata: MetadataFieldLowering;
+  traceIsPublic: TraceMembershipFieldLowering;
 };
 
 /**
@@ -428,7 +472,7 @@ export const EVENTS_FIELD_LOWERINGS = {
  */
 export function eventsFieldLowering(
   id: string,
-): EventsFieldLowering | undefined {
+): EventsPredicateFieldLowering | undefined {
   return Object.hasOwn(EVENTS_FIELD_LOWERINGS, id)
     ? // `Object.hasOwn` doesn't narrow `id`; a `string` index is TS7053.
       EVENTS_FIELD_LOWERINGS[id as EventsLoweredFieldId]
