@@ -123,9 +123,10 @@ export function GatewayMcpVirtualServerForm({
   const oauth = useGatewayMcpOAuthStart(organizationId);
   const schema = useMemo(() => createVirtualServerFormSchema(mode), [mode]);
 
-  const [restoredDraft] = useState<GatewayMcpVirtualServerFormDraft | null>(
-    () => (restoreDraftFromOAuth ? readStoredDraft(draftStorageKey) : null),
-  );
+  const [restoredDraft, setRestoredDraft] =
+    useState<GatewayMcpVirtualServerFormDraft | null>(() =>
+      restoreDraftFromOAuth ? readStoredDraft(draftStorageKey) : null,
+    );
   const [toolCountOverrides, setToolCountOverrides] = useState<
     Record<string, number>
   >({});
@@ -243,11 +244,13 @@ export function GatewayMcpVirtualServerForm({
 
   const handleDiscard = () => {
     clearStoredDraft(draftStorageKey);
+    setRestoredDraft(null);
     form.reset(initialValues);
   };
 
   const handleValidSubmit = (values: GatewayMcpVirtualServerFormDraft) => {
     clearStoredDraft(draftStorageKey);
+    setRestoredDraft(null);
     const trimmedInstructions = values.instructions.trim();
     onSubmit({
       name: values.name.trim(),
