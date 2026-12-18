@@ -1,6 +1,6 @@
 import { useRouter } from "next/router";
-import { useEffect } from "react";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import Page from "@/src/components/layouts/Page";
 import {
   GatewayMcpVirtualServerForm,
@@ -38,19 +38,6 @@ export function GatewayMcpVirtualServerCreatePage() {
     organizationId ?? "",
   );
 
-  const shouldRedirectAway =
-    organizationId !== undefined &&
-    (!access.showMcp ||
-      (!access.isSetupStatusPending && !access.canManageGateway));
-
-  useEffect(() => {
-    if (shouldRedirectAway && organizationId) {
-      router.replace(
-        buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.mcp),
-      );
-    }
-  }, [shouldRedirectAway, organizationId, router]);
-
   const selectableSourcesQuery = api.aiGateway.mcp.list.useQuery(
     {
       orgId: organizationId ?? "",
@@ -72,7 +59,7 @@ export function GatewayMcpVirtualServerCreatePage() {
       reportTrpcErrorWithoutToast(error, "ai-gateway-mcp-servers"),
   });
 
-  if (!organizationId || shouldRedirectAway || access.isSetupStatusPending) {
+  if (!organizationId || access.isSetupStatusPending) {
     return (
       <Page withPadding headerProps={{ title: "New virtual server" }}>
         <div className="bg-skeleton h-96 max-w-3xl rounded-lg" />
@@ -85,6 +72,31 @@ export function GatewayMcpVirtualServerCreatePage() {
     GATEWAY_PAGE_SLUGS.mcp,
   );
   const virtualServersHref = `${mcpListHref}?tab=${GATEWAY_MCP_TABS.virtualServers}`;
+
+  if (!access.showMcp || !access.canManageGateway) {
+    return (
+      <Page
+        withPadding
+        headerProps={{
+          title: "New virtual server",
+          breadcrumb: [
+            { name: "MCP Gateway", href: mcpListHref },
+            { name: "Virtual servers", href: virtualServersHref },
+            { name: "New" },
+          ],
+        }}
+      >
+        <Banner
+          variant="error"
+          title="You don't have access to create virtual MCP servers"
+          actions={[{ text: "Back to MCP Gateway", href: mcpListHref }]}
+        >
+          Ask an organization administrator to create or edit virtual MCP
+          servers.
+        </Banner>
+      </Page>
+    );
+  }
 
   const handleSubmit = async (
     values: GatewayMcpVirtualServerCreateSubmitValues,
