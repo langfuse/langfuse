@@ -579,6 +579,49 @@ describe("audit log staging", () => {
       ).toEqual([{ support_access: true }]);
     });
 
+    it("records the user, roles and support access an authorization context names", async () => {
+      const { orgId, projectId } = await createOrgProjectAndApiKey();
+      const session = createSession({
+        user: { id: "support-user-2" },
+        organizations: [
+          {
+            id: orgId,
+            role: "VIEWER",
+            supportAccess: true,
+            projects: [{ id: projectId, role: "MEMBER" }],
+          },
+        ],
+      });
+      const resourceId = randomUUID();
+
+      await auditLog({
+        ctx: session,
+        input: {
+          orgId,
+          projectId,
+          resourceType: "comment",
+          resourceId,
+          action: "create",
+          after: { content: "checked" },
+        },
+      });
+
+      const { record, staged } = await findRecordAndStagedEvent(resourceId);
+      expect(record).toMatchObject({
+        type: "USER",
+        userId: "support-user-2",
+        userOrgRole: "system/VIEWER",
+        userProjectRole: "system/MEMBER",
+      });
+      expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
+        actor_type: "USER",
+        user_id: "support-user-2",
+        user_org_role: "system/VIEWER",
+        user_project_role: "system/MEMBER",
+        support_access: true,
+      });
+    });
+
     it("stages SYSTEM, API key and in-app agent actors", async () => {
       const { orgId, projectId, publicKey } = await createOrgProjectAndApiKey();
       const { id: projectApiKeyId } = await prisma.apiKey.findUniqueOrThrow({
