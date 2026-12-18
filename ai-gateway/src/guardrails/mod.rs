@@ -1569,7 +1569,7 @@ struct LocalEvalState<'g, 'b> {
     patsets: Vec<PatternSet>,
     pattern_redactors: Vec<(&'g str, Option<CompiledPatternRedactor>)>,
     matched_redact_patterns: Vec<(usize, &'g str)>,
-    redact_started: Option<std::time::Instant>,
+    redact_elapsed: Duration,
     max_scan_bytes: usize,
     last_turn: ScopeTracker,
     entire_input: ScopeTracker,
@@ -1615,7 +1615,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             patsets,
             pattern_redactors: Vec::new(),
             matched_redact_patterns: Vec::new(),
-            redact_started: None,
+            redact_elapsed: Duration::ZERO,
             max_scan_bytes,
             last_turn,
             entire_input,
@@ -1779,7 +1779,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             rules,
             matched_redact_patterns,
             pattern_redactors,
-            redact_started,
+            redact_elapsed,
             budget,
             budget_exhausted,
             span_scratch,
@@ -1787,7 +1787,6 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             span_scratch_reserved_bytes,
             ..
         } = self;
-        let started = *redact_started.get_or_insert_with(std::time::Instant::now);
         for &(slot, pattern) in &*matched_redact_patterns {
             let Some(rule) = rules.get_mut(slot) else {
                 continue;
@@ -1821,7 +1820,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                     &redactor.matcher,
                     &mut redactor.caps,
                     text,
-                    started,
+                    redact_elapsed,
                     |start, end| {
                         if start < end {
                             let pushed = push_redaction_span(

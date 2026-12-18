@@ -823,23 +823,18 @@ fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<R
     let compiled = regex::pattern_matcher(pattern).unwrap();
     let mut caps = None;
     let mut spans = Vec::new();
-    let status = regex::for_each_match(
-        &compiled,
-        &mut caps,
-        text,
-        std::time::Instant::now(),
-        |start, end| {
-            if start < end {
-                spans.push(RedactionSpan {
-                    start,
-                    end,
-                    priority: 0,
-                    label,
-                });
-            }
-            ControlFlow::Continue(())
-        },
-    );
+    let mut elapsed = Duration::ZERO;
+    let status = regex::for_each_match(&compiled, &mut caps, text, &mut elapsed, |start, end| {
+        if start < end {
+            spans.push(RedactionSpan {
+                start,
+                end,
+                priority: 0,
+                label,
+            });
+        }
+        ControlFlow::Continue(())
+    });
     assert_eq!(status, ScanStatus::Completed);
     spans
 }

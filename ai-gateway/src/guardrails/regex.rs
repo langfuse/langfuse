@@ -245,8 +245,9 @@ pub(super) fn pattern_matcher(pattern: &str) -> Option<PatternMatcher> {
 }
 
 /// Walks every non-overlapping `LeftmostFirst` match of `matcher` in `text`,
-/// passing `(start, end)` aligned to UTF-8 char boundaries, stopping early if
-/// [`REDACT_SCAN_TIMEOUT`] elapses since `started` or `on_match` breaks.
+/// passing `(start, end)` aligned to UTF-8 char boundaries, accumulating scan
+/// duration into `elapsed` and stopping early if [`REDACT_SCAN_TIMEOUT`] is
+/// reached or `on_match` breaks.
 ///
 /// Generated patterns that use the `__lf_match` named capture group to exclude
 /// surrounding boundary characters (such as keyword lists, custom secret
@@ -257,12 +258,15 @@ pub(super) fn for_each_match(
     matcher: &PatternMatcher,
     caps: &mut Option<Captures>,
     text: &str,
-    started: Instant,
+    elapsed: &mut Duration,
     mut on_match: impl FnMut(usize, usize) -> ControlFlow<()>,
 ) -> ScanStatus {
+    let scan_started = Instant::now();
     let mut pos = 0usize;
     while pos <= text.len() {
-        if started.elapsed() >= REDACT_SCAN_TIMEOUT {
+        let total = elapsed.saturating_add(scan_started.elapsed());
+        if total >= REDACT_SCAN_TIMEOUT {
+            *elapsed = total;
             return ScanStatus::TimedOut;
         }
         let input = Input::new(text.as_bytes()).range(pos..text.len());
@@ -285,6 +289,7 @@ pub(super) fn for_each_match(
         let start = text.floor_char_boundary(raw_start);
         let end = text.ceil_char_boundary(raw_end);
         if on_match(start, end).is_break() {
+            *elapsed = elapsed.saturating_add(scan_started.elapsed());
             return ScanStatus::Stopped;
         }
         if raw_end > pos {
@@ -295,5 +300,6 @@ pub(super) fn for_each_match(
             break;
         }
     }
+    *elapsed = elapsed.saturating_add(scan_started.elapsed());
     ScanStatus::Completed
 }

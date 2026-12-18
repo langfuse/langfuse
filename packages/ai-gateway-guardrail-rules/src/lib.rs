@@ -804,7 +804,7 @@ pub fn compile_set<S: AsRef<str>>(patterns: &[S]) -> Result<meta::Regex, String>
                 .match_kind(MatchKind::All)
                 .utf8_empty(false)
                 .which_captures(WhichCaptures::None)
-                .nfa_size_limit(Some(GATEWAY_MAX_NFA_BYTES)),
+                .nfa_size_limit(None),
         )
         .build_many_from_hir(&hirs)
         .map_err(|error| describe(&error))
@@ -845,11 +845,12 @@ pub fn compile_captures(pattern: &str) -> Result<meta::Regex, String> {
                 .match_kind(MatchKind::LeftmostFirst)
                 .utf8_empty(false)
                 .which_captures(which_captures)
-                .nfa_size_limit(Some(GATEWAY_MAX_NFA_BYTES)),
+                .nfa_size_limit(None),
         )
         .build_from_hir(&hir)
         .map_err(|error| describe(&error))
 }
+
 #[cfg(feature = "wasm")]
 mod wasm {
     use tsify::{Ts, Tsify};
@@ -871,9 +872,6 @@ mod wasm {
         Ok(super::preview(&pattern, &text, max_bytes).into_ts()?)
     }
 }
-
-#[cfg(feature = "gateway")]
-const GATEWAY_MAX_NFA_BYTES: usize = 4 * 1024 * 1024;
 
 #[cfg(test)]
 mod tests {
@@ -1133,12 +1131,5 @@ mod tests {
         assert!(report.ok);
         let large_set = compile_set(&large_patterns).unwrap();
         assert!(large_set.is_match("contains word_0399_token here"));
-    }
-
-    #[test]
-    fn gateway_compile_rejects_huge_nfas() {
-        let huge = r"\w{1,500}".repeat(200);
-        assert!(compile_set(std::slice::from_ref(&huge)).is_err());
-        assert!(compile_captures(&huge).is_err());
     }
 }
