@@ -7,6 +7,7 @@ import {
 import { type ReportBlock } from "@/src/features/reports/schema";
 import { type ReportExportSnapshot } from "@/src/features/reports/server/fns/buildReportMarkdownExport";
 import { buildReportPdfExport } from "@/src/features/reports/server/fns/buildReportPdfExport";
+import { renderReportChartPng } from "@/src/features/reports/server/fns/renderReportChartPng";
 
 const TIME_RANGE = {
   fromTimestamp: "2026-12-09T00:00:00.000Z",
@@ -282,7 +283,7 @@ function makeRichSnapshot(
 }
 
 describe("buildReportPdfExport", () => {
-  it("builds a valid PDF for a default report with rich prose, tables, vector SVG charts, and safe links", async () => {
+  it("builds a valid PDF for a default report with rich prose, tables, raster PNG charts, and safe links", async () => {
     const artifact = await buildReportPdfExport({
       snapshot: makeRichSnapshot(),
     });
@@ -294,10 +295,16 @@ describe("buildReportPdfExport", () => {
     const { raw, text, pageCount } = extractPdfContent(artifact.bytes);
     expect(pageCount).toBeGreaterThanOrEqual(1);
     expect(raw).toContain("https://example.com/runbook");
+    // Only the single link run itself should get a /URI annotation — trailing
+    // plain text in the same paragraph must not inherit the link.
+    expect(
+      raw.match(/\/URI\s*\(https:\/\/example\.com\/runbook\)/g),
+    ).toHaveLength(1);
     expect(raw).not.toContain("javascript:alert");
+    expect(raw).toContain("/Subtype /Image");
     expect(text).toContain("Weekly Latency Report");
     expect(text).toContain("Key findings");
-    expect(text).toContain("Request latency");
+    expect(text).toContain("/api/chat");
     expect(text).toContain("Continue in Halo");
     expect(text).toContain("Page 1 of");
   });
@@ -408,8 +415,28 @@ describe("buildReportPdfExport", () => {
     expect(text).toContain("Chart unavailable (requires v4 events mode).");
   });
 
-  it("keeps SVG XML valid when chart titles contain Unicode comparison or arrow symbols", async () => {
+  it("renders chart PNGs at 2x DPI with Unicode titles and embeds them in the PDF", async () => {
     const snapshot = makeRichSnapshot();
+    const resolved = snapshot.documents[0].resolvedBlocks["chart-1"];
+    expect(resolved?.kind).toBe("chart");
+    if (!resolved || resolved.kind !== "chart" || resolved.status !== "ready") {
+      throw new Error("Expected ready chart fixture");
+    }
+
+    const rendered = await renderReportChartPng({
+      title: "Latency ≤ 500ms → SLA ↔ target",
+      config: resolved.config,
+      timeRange: resolved.timeRange,
+      result: resolved.result,
+    });
+    expect(rendered).not.toBeNull();
+    expect(rendered!.png.subarray(0, 8)).toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+    expect(rendered!.width).toBe(720);
+    expect(rendered!.pixelWidth).toBe(1440);
+    expect(rendered!.pixelHeight).toBe(Math.round(rendered!.height * 2));
+
     const chartBlock = snapshot.documents[0].blocks.find(
       (block): block is Extract<ReportBlock, { schema: "chart@1" }> =>
         typeof block === "object" &&
@@ -422,7 +449,7 @@ describe("buildReportPdfExport", () => {
 
     const artifact = await buildReportPdfExport({ snapshot });
     expect(artifact.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    const { text } = extractPdfContent(artifact.bytes);
-    expect(text).toContain("Latency <= 500ms -> SLA <-> target");
+    const { raw } = extractPdfContent(artifact.bytes);
+    expect(raw).toContain("/Subtype /Image");
   });
 });

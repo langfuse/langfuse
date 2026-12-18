@@ -48,7 +48,7 @@ const FILL_COLORS = [
 ] as const;
 
 const FONT_FAMILY =
-  "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+  "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 const SURFACE_BG = "#ffffff";
 const BORDER_COLOR = "#e2e8f0";
 const GRID_COLOR = "#e2e8f0";

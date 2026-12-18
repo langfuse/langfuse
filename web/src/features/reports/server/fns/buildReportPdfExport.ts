@@ -5,7 +5,6 @@ import {
 } from "@langfuse/shared";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import PDFDocument from "pdfkit";
-import SVGtoPDF from "svg-to-pdfkit";
 import { type z } from "zod";
 import {
   type applyMultiQueryFormulas,
@@ -26,8 +25,10 @@ import {
 } from "../../schema";
 import { MAX_EXPORT_UNCOMPRESSED_BYTES } from "../exportLimits";
 import { type ReportExportSnapshot } from "./buildReportMarkdownExport";
-import { renderReportChartSvg } from "./renderReportChartSvg";
+import { formatReportUtcRange } from "./formatReportUtcRange";
+import { renderReportChartPng } from "./renderReportChartPng";
 import { type ReportExportDocument } from "./serializeReportDocumentToMarkdown";
+import { slugifyReportFilename } from "./slugifyReportFilename";
 
 export type ReportPdfExportArtifact = {
   kind: "pdf";
@@ -141,13 +142,6 @@ const UNICODE_ASCII_FALLBACKS: Record<string, string> = {
   "\u2718": "[ ]",
 };
 
-function escapeXmlFragment(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
 function sanitizePdfText(value: string): string {
   let out = "";
   for (const ch of value) {
@@ -173,56 +167,8 @@ function sanitizePdfText(value: string): string {
   return out;
 }
 
-// Preserves existing XML markup while XML-escaping any ASCII fallbacks (such
-// as `<=`, `<-`, `->`) so already-escaped SVG text and attributes stay valid.
-function sanitizeSvgMarkupForPdf(svg: string): string {
-  let out = "";
-  for (const ch of svg) {
-    const mapped = UNICODE_ASCII_FALLBACKS[ch];
-    if (mapped !== undefined) {
-      out += escapeXmlFragment(mapped);
-      continue;
-    }
-    const code = ch.codePointAt(0);
-    if (code === undefined) continue;
-    if (
-      code === 0x09 ||
-      code === 0x0a ||
-      (code >= 0x20 && code <= 0x7e) ||
-      (code >= 0xa1 && code <= 0xff) ||
-      WIN_ANSI_EXTENDED.has(code)
-    ) {
-      out += ch;
-    } else if (code !== 0x0d) {
-      out += "?";
-    }
-  }
-  return out;
-}
-
-function slugifyFilename(value: string, fallback: string): string {
-  const slug = value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
-  return slug || fallback;
-}
-
 function formatUtcTimestamp(date: Date): string {
   return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
-
-function formatUtcRange(timeRange: {
-  fromTimestamp: string;
-  toTimestamp: string;
-}): string {
-  const formatPart = (iso: string) => {
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return iso;
-    return formatUtcTimestamp(date);
-  };
-  return `${formatPart(timeRange.fromTimestamp)} – ${formatPart(timeRange.toTimestamp)}`;
 }
 
 function formatChartValue(
@@ -444,13 +390,20 @@ function renderInlineRuns({
       .fontSize(run.code ? Math.max(fontSize - 0.5, 8) : fontSize)
       .fillColor(run.link ? COLORS.link : baseColor);
 
+    // Pass `null` (not `undefined`) when clearing `link` / `goTo` so PDFKit's
+    // continued-text option inheritance does not leak an earlier run's link
+    // annotation onto subsequent plain text in the same paragraph.
     const options: PDFKit.Mixins.TextOptions = {
       width,
       lineGap,
       continued: !isLast,
       underline: Boolean(run.link),
-      link: run.link?.kind === "url" ? run.link.href : undefined,
-      goTo: run.link?.kind === "destination" ? run.link.name : undefined,
+      link: (run.link?.kind === "url" ? run.link.href : null) as
+        | string
+        | undefined,
+      goTo: (run.link?.kind === "destination" ? run.link.name : null) as
+        | string
+        | undefined,
     };
 
     if (isFirst) {
@@ -958,50 +911,6 @@ function renderPdfTable({
   doc.y = cursorY + 10;
 }
 
-function hslToHex(h: number, sPercent: number, lPercent: number): string {
-  const s = Math.max(0, Math.min(100, sPercent)) / 100;
-  const l = Math.max(0, Math.min(100, lPercent)) / 100;
-  const hue = ((h % 360) + 360) % 360;
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
-  const m = l - c / 2;
-
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (hue < 60) [r, g, b] = [c, x, 0];
-  else if (hue < 120) [r, g, b] = [x, c, 0];
-  else if (hue < 180) [r, g, b] = [0, c, x];
-  else if (hue < 240) [r, g, b] = [0, x, c];
-  else if (hue < 300) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-
-  const toHex = (channel: number) =>
-    Math.round((channel + m) * 255)
-      .toString(16)
-      .padStart(2, "0");
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
-}
-
-// svg-to-pdfkit does not parse CSS Color 4 space-separated `hsl(H S% L%)`.
-function normalizeSvgColorsForPdf(svg: string): string {
-  return svg.replace(
-    /hsl\(\s*([0-9.]+)(?:\s*,\s*|\s+)([0-9.]+)%(?:\s*,\s*|\s+)([0-9.]+)%\s*\)/gi,
-    (_match, h, s, l) => hslToHex(Number(h), Number(s), Number(l)),
-  );
-}
-
-function parseSvgDimensions(svg: string): { width: number; height: number } {
-  const widthMatch = /\bwidth="(\d+(?:\.\d+)?)"/.exec(svg);
-  const heightMatch = /\bheight="(\d+(?:\.\d+)?)"/.exec(svg);
-  const width = widthMatch ? Number(widthMatch[1]) : 720;
-  const height = heightMatch ? Number(heightMatch[1]) : 340;
-  return {
-    width: Number.isFinite(width) && width > 0 ? width : 720,
-    height: Number.isFinite(height) && height > 0 ? height : 340,
-  };
-}
-
 function renderChartFallbackData(
   doc: PDFKit.PDFDocument,
   config: MultiQueryTab,
@@ -1233,7 +1142,7 @@ function renderChartHeader(
     .fontSize(8.5)
     .fillColor(COLORS.textMuted)
     .text(
-      sanitizePdfText(formatUtcRange(timeRange)),
+      sanitizePdfText(formatReportUtcRange(timeRange)),
       PAGE_MARGINS.left,
       doc.y,
       {
@@ -1243,10 +1152,10 @@ function renderChartHeader(
   doc.y += 4;
 }
 
-function renderChartBlock(
+async function renderChartBlock(
   block: Extract<ReportBlock, { schema: "chart@1" }>,
   ctx: PdfRenderContext,
-): void {
+): Promise<void> {
   const { doc, resolvedBlocks } = ctx;
   const title = block.props.config.title?.trim() || "Chart";
   const resolved = resolvedBlocks[block.id];
@@ -1266,55 +1175,33 @@ function renderChartBlock(
   }
 
   if (resolved.config.display.chartType !== "PIVOT_TABLE") {
-    const svg = renderReportChartSvg({
-      title,
-      config: resolved.config,
-      timeRange: resolved.timeRange,
-      result: resolved.result,
-    });
-    if (svg) {
-      const { width: svgWidth, height: svgHeight } = parseSvgDimensions(svg);
-      const scaleByWidth = CONTENT_WIDTH / svgWidth;
-      const maxDrawHeight = MAX_CONTENT_HEIGHT - 16;
-      const scale = Math.min(scaleByWidth, maxDrawHeight / svgHeight);
-      const drawHeight = svgHeight * scale;
+    try {
+      const chartImage = await renderReportChartPng({
+        title,
+        config: resolved.config,
+        timeRange: resolved.timeRange,
+        result: resolved.result,
+      });
+      if (chartImage) {
+        const scaleByWidth = CONTENT_WIDTH / chartImage.width;
+        const maxDrawHeight = MAX_CONTENT_HEIGHT - 16;
+        const scale = Math.min(scaleByWidth, maxDrawHeight / chartImage.height);
+        const drawWidth = chartImage.width * scale;
+        const drawHeight = chartImage.height * scale;
 
-      ensureSpace(doc, drawHeight + 8);
-      const startY = doc.y;
-      const normalizedSvg = normalizeSvgColorsForPdf(
-        sanitizeSvgMarkupForPdf(svg),
-      );
-
-      let svgRendered = false;
-      doc.save();
-      try {
-        doc.translate(PAGE_MARGINS.left, startY);
-        doc.scale(scale);
-        SVGtoPDF(doc, normalizedSvg, 0, 0, {
-          width: svgWidth,
-          height: svgHeight,
-          assumePt: true,
-          fontCallback: (_family, bold, italic) => {
-            if (bold && italic) return "Helvetica-BoldOblique";
-            if (bold) return "Helvetica-Bold";
-            if (italic) return "Helvetica-Oblique";
-            return "Helvetica";
-          },
+        ensureSpace(doc, drawHeight + 8);
+        const startY = doc.y;
+        doc.image(chartImage.png, PAGE_MARGINS.left, startY, {
+          width: drawWidth,
+          height: drawHeight,
         });
-        svgRendered = true;
-      } catch {
-        // Fall through to structured table/KPI fallback below so a single
-        // unrenderable chart never aborts exporting the rest of the report.
-      } finally {
-        doc.restore();
         doc.x = PAGE_MARGINS.left;
-      }
-
-      if (svgRendered) {
         doc.y = startY + drawHeight + 12;
         return;
       }
-      doc.y = startY;
+    } catch {
+      // Fall through to structured table/KPI fallback below so a single
+      // unrenderable chart never aborts exporting the rest of the report.
     }
   }
 
@@ -1428,13 +1315,13 @@ function renderCtaBlock(
   doc.y = boxY + boxHeight + 10;
 }
 
-function renderParsedBlock(
+async function renderParsedBlock(
   block: Extract<
     ReportBlock,
     { schema: "text@1" | "table@1" | "chart@1" | "cta@1" }
   >,
   ctx: PdfRenderContext,
-): void {
+): Promise<void> {
   if (block.schema === "text@1") {
     for (const node of block.content) {
       renderTextBlockNode(node, ctx, {
@@ -1451,7 +1338,7 @@ function renderParsedBlock(
     return;
   }
   if (block.schema === "chart@1") {
-    renderChartBlock(block, ctx);
+    await renderChartBlock(block, ctx);
     return;
   }
   if (block.schema === "cta@1") {
@@ -1461,11 +1348,11 @@ function renderParsedBlock(
   assertUnreachable(block);
 }
 
-function renderUnknownBlock(
+async function renderUnknownBlock(
   value: unknown,
   depth: number,
   ctx: PdfRenderContext,
-): void {
+): Promise<void> {
   if (depth > MAX_REPORT_NESTING) {
     renderMutedNotice(ctx.doc, "Unsupported block.");
     return;
@@ -1474,7 +1361,7 @@ function renderUnknownBlock(
   const row = ReportRowEnvelopeSchema.safeParse(value);
   if (row.success) {
     for (const child of row.data.props.children) {
-      renderUnknownBlock(child, depth + 1, ctx);
+      await renderUnknownBlock(child, depth + 1, ctx);
     }
     return;
   }
@@ -1489,7 +1376,7 @@ function renderUnknownBlock(
     return;
   }
 
-  renderParsedBlock(parsed.data, ctx);
+  await renderParsedBlock(parsed.data, ctx);
 }
 
 function renderDocumentProperties(
@@ -1668,7 +1555,7 @@ function renderInboxSummaryPage({
   renderPdfTable({ doc, columns, rows });
 }
 
-function renderDefaultReport({
+async function renderDefaultReport({
   doc,
   snapshot,
   documentDestinations,
@@ -1676,7 +1563,7 @@ function renderDefaultReport({
   doc: PDFKit.PDFDocument;
   snapshot: ReportExportSnapshot;
   documentDestinations: ReadonlyMap<string, string>;
-}): void {
+}): Promise<void> {
   const [document] = snapshot.documents;
   const destination = documentDestinations.get(document.documentId);
   if (destination) {
@@ -1723,11 +1610,11 @@ function renderDefaultReport({
     resolvedBlocks: document.resolvedBlocks,
   };
   for (const block of document.blocks) {
-    renderUnknownBlock(block, 0, ctx);
+    await renderUnknownBlock(block, 0, ctx);
   }
 }
 
-function renderInboxReport({
+async function renderInboxReport({
   doc,
   snapshot,
   documentDestinations,
@@ -1735,7 +1622,7 @@ function renderInboxReport({
   doc: PDFKit.PDFDocument;
   snapshot: ReportExportSnapshot;
   documentDestinations: ReadonlyMap<string, string>;
-}): void {
+}): Promise<void> {
   const propertyDisplay =
     snapshot.layout.kind === "inbox"
       ? snapshot.layout.propertyDisplay
@@ -1745,6 +1632,9 @@ function renderInboxReport({
 
   const totalDocs = snapshot.documents.length;
   for (let index = 0; index < totalDocs; index += 1) {
+    // Yield between documents so large multi-document inbox renders do not
+    // monopolize the Node event loop.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const document = snapshot.documents[index]!;
     doc.addPage();
     doc.x = PAGE_MARGINS.left;
@@ -1785,7 +1675,7 @@ function renderInboxReport({
       resolvedBlocks: document.resolvedBlocks,
     };
     for (const block of document.blocks) {
-      renderUnknownBlock(block, 0, ctx);
+      await renderUnknownBlock(block, 0, ctx);
     }
   }
 }
@@ -1834,12 +1724,34 @@ function stampPageFooters(doc: PDFKit.PDFDocument, reportTitle: string): void {
   }
 }
 
+function assertSnapshotWithinExportBudget(
+  snapshot: ReportExportSnapshot,
+): void {
+  let estimatedBytes = Buffer.byteLength(snapshot.title, "utf8");
+  for (const document of snapshot.documents) {
+    estimatedBytes += Buffer.byteLength(document.title, "utf8");
+    estimatedBytes += Buffer.byteLength(
+      JSON.stringify(document.blocks),
+      "utf8",
+    );
+    if (estimatedBytes > MAX_EXPORT_UNCOMPRESSED_BYTES) {
+      throw new BaseError(
+        "PayloadTooLargeError",
+        413,
+        "Report export exceeds maximum size limit.",
+        true,
+      );
+    }
+  }
+}
+
 export async function buildReportPdfExport({
   snapshot,
 }: {
   snapshot: ReportExportSnapshot;
 }): Promise<ReportPdfExportArtifact> {
-  const reportSlug = slugifyFilename(snapshot.title, "report");
+  assertSnapshotWithinExportBudget(snapshot);
+  const reportSlug = slugifyReportFilename(snapshot.title, "report");
   const documentDestinations = new Map<string, string>(
     snapshot.documents.map((document, index) => [
       document.documentId,
@@ -1895,20 +1807,19 @@ export async function buildReportPdfExport({
       resolve(Buffer.concat(chunks, totalBytes));
     });
 
-    try {
+    const renderDocument = async () => {
       if (snapshot.layout.kind === "default") {
-        renderDefaultReport({ doc, snapshot, documentDestinations });
+        await renderDefaultReport({ doc, snapshot, documentDestinations });
       } else if (snapshot.layout.kind === "inbox") {
-        renderInboxReport({ doc, snapshot, documentDestinations });
+        await renderInboxReport({ doc, snapshot, documentDestinations });
       } else {
         assertUnreachable(snapshot.layout);
       }
 
       stampPageFooters(doc, snapshot.title);
       doc.end();
-    } catch (error) {
-      fail(error);
-    }
+    };
+    renderDocument().catch(fail);
   });
 
   return {
