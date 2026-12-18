@@ -250,6 +250,7 @@ export { ProjectNotificationWebhookQueueEventSchema } from "./notifications/type
 export { type ProjectNotificationWebhookQueueEvent } from "./notifications/types";
 export { buildProjectNotificationSlackMessage } from "./notifications/buildProjectNotificationSlackMessage";
 export { dispatchProjectNotification } from "./notifications/dispatchProjectNotification";
+export { notifyAuditLogExportFailed } from "./notifications/notifyAuditLogExportFailed";
 export * from "./orderByToPrisma";
 export * from "./filterToPrisma";
 export * from "./prismaFilter";
@@ -677,6 +678,10 @@ export { type AuditLogEntry } from "./repositories/auditLogs";
 export { getAuditLogs } from "./repositories/auditLogs";
 export { getAuditLogsCount } from "./repositories/auditLogs";
 export { getAuditLogsForExport } from "./repositories/auditLogs";
+export {
+  getAuditLogsForBlobStorageExport,
+  getOldestAuditLogInsertedAt,
+} from "./repositories/auditLogs";
 export { toAuditLogExportRow } from "./repositories/auditLogs";
 export { convertPostgresAuditLogToClickhouse } from "./repositories/auditLogs";
 export { getAuditLogResourceRefs } from "./repositories/auditLogs";

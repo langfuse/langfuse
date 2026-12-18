@@ -2,6 +2,7 @@ import {
   CloudConfigSchema,
   hasEntitlementBasedOnPlan,
   mapStripeProductIdToPlan,
+  type Entitlement,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -18,9 +19,17 @@ import {
   notifyBlobStorageExportFailed,
   type BlobExportTarget,
 } from "./terminalExportError";
+import {
+  describeBlobExportOwner,
+  getBlobExportOwnerFields,
+  isProjectOwner,
+} from "./manifest";
 import { buildBlobExportJob } from "./exportRun";
 import { BLOB_INTEGRATION_DISABLED_METRIC } from "./isCustomerFaultError";
-import { PLAN_DISABLED_ERROR } from "./planDisable";
+import {
+  AUDIT_LOG_EXPORT_PLAN_DISABLED_ERROR,
+  PLAN_DISABLED_ERROR,
+} from "./planDisable";
 import { BLOB_STORAGE_DUE_TOLERANCE_MS } from "./exportWindow";
 
 let legacyJobsDrained = false;
@@ -50,45 +59,70 @@ const isPlanUnknown = (cloudConfig: unknown): boolean => {
   return productId ? !mapStripeProductIdToPlan(productId) : false;
 };
 
-const isEntitledToScheduledExports = (
-  projectId: string,
+// A project export needs scheduled exports; an organization audit log export
+// needs audit logs as well.
+const isEntitledToExport = (
+  target: BlobExportTarget,
   cloudConfig: unknown,
 ): boolean => {
   if (isPlanUnknown(cloudConfig)) {
     logger.warn(
-      `[BLOB INTEGRATION] Unknown plan for project ${projectId}; skipping plan check`,
+      `[BLOB INTEGRATION] Unknown plan for ${describeBlobExportOwner(target)}; skipping plan check`,
     );
     return true;
   }
-  return hasEntitlementBasedOnPlan({
-    plan: getOrganizationPlanServerSide(
-      CloudConfigSchema.parse(cloudConfig ?? {}),
-    ),
-    entitlement: "scheduled-blob-exports",
-  });
+  const plan = getOrganizationPlanServerSide(
+    CloudConfigSchema.parse(cloudConfig ?? {}),
+  );
+  const required: readonly Entitlement[] = isProjectOwner(target)
+    ? ["scheduled-blob-exports"]
+    : ["audit-logs", "scheduled-blob-exports"];
+  return required.every((entitlement) =>
+    hasEntitlementBasedOnPlan({ plan, entitlement }),
+  );
 };
+
+// The organization's current cloud config, or null when the project or
+// organization is gone.
+const getCurrentCloudConfig = async (
+  target: BlobExportTarget,
+): Promise<{ cloudConfig: unknown } | null> => {
+  if (isProjectOwner(target)) {
+    const project = await prisma.project.findUnique({
+      where: { id: target.projectId },
+      select: { organization: { select: { cloudConfig: true } } },
+    });
+    return project ? { cloudConfig: project.organization.cloudConfig } : null;
+  }
+  const org = await prisma.organization.findUnique({
+    where: { id: target.orgId },
+    select: { cloudConfig: true },
+  });
+  return org ? { cloudConfig: org.cloudConfig } : null;
+};
+
+const getPlanDisabledMessage = (target: BlobExportTarget) =>
+  isProjectOwner(target)
+    ? (projectName: string) =>
+        `The blob storage export for project "${projectName}" has been disabled because your organization's plan no longer includes scheduled blob storage exports. To resume exporting, upgrade the plan and re-enable the export in the integration settings. You can also delete the integration there.`
+    : (orgName: string) =>
+        `The audit log export for organization "${orgName}" has been disabled because your organization's plan no longer includes it. To resume exporting, upgrade the plan and re-enable the export in the audit log export settings. You can also delete the export there.`;
 
 // The enabled true→false claim makes the metric and notification exactly-once
 // when ticks overlap or a user toggles the integration concurrently.
 const disableForMissingEntitlement = async (target: BlobExportTarget) => {
-  const { projectId } = target;
   // The tick's plan snapshot can be stale by now (earlier disables wait on
   // notifications); an org that upgraded meanwhile keeps its export.
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    select: { organization: { select: { cloudConfig: true } } },
-  });
-  if (
-    !project ||
-    isEntitledToScheduledExports(projectId, project.organization.cloudConfig)
-  )
-    return;
+  const current = await getCurrentCloudConfig(target);
+  if (!current || isEntitledToExport(target, current.cloudConfig)) return;
 
   const { count } = await prisma.blobStorageIntegration.updateMany({
     where: { id: target.integrationId, enabled: true },
     data: {
       enabled: false,
-      lastError: PLAN_DISABLED_ERROR,
+      lastError: isProjectOwner(target)
+        ? PLAN_DISABLED_ERROR
+        : AUDIT_LOG_EXPORT_PLAN_DISABLED_ERROR,
       lastErrorAt: new Date(),
     },
   });
@@ -96,45 +130,40 @@ const disableForMissingEntitlement = async (target: BlobExportTarget) => {
 
   recordIncrement(BLOB_INTEGRATION_DISABLED_METRIC, 1, { reason: "plan" });
   logger.warn(
-    `[BLOB INTEGRATION] Disabled blob storage integration for project ${projectId}: plan no longer includes scheduled exports`,
-    { blobStorageDisableReason: "plan", projectId },
+    `[BLOB INTEGRATION] Disabled blob storage integration for ${describeBlobExportOwner(target)}: plan no longer includes scheduled exports`,
+    { blobStorageDisableReason: "plan", ...getBlobExportOwnerFields(target) },
   );
   await notifyBlobStorageExportFailed(target, {
-    disabledMessage: (projectName) =>
-      `The blob storage export for project "${projectName}" has been disabled because your organization's plan no longer includes scheduled blob storage exports. To resume exporting, upgrade the plan and re-enable the export in the integration settings. You can also delete the integration there.`,
+    disabledMessage: getPlanDisabledMessage(target),
   });
 };
 
-// Returns the integrations whose plan includes scheduled exports and disables
-// the rest. A failed disable is logged and leaves that integration out.
-const disableUnentitledIntegrations = async <
-  T extends {
-    id: string;
-    projectId: string;
-    project: { organization: { cloudConfig: unknown } };
-  },
->(
-  integrations: T[],
-): Promise<T[]> => {
-  const entitled: T[] = [];
+/** An enabled integration the scheduler considers this tick. */
+type ScheduledExport = {
+  target: BlobExportTarget;
+  cloudConfig: unknown;
+  lastSyncAt: Date | null;
+  nextSyncAt: Date | null;
+  exportFrequency: string;
+  backfill: boolean;
+};
+
+// Returns the integrations whose plan includes their export and disables the
+// rest. A failed disable is logged and leaves that integration out.
+const disableUnentitledIntegrations = async (
+  integrations: ScheduledExport[],
+): Promise<ScheduledExport[]> => {
+  const entitled: ScheduledExport[] = [];
   for (const integration of integrations) {
-    if (
-      isEntitledToScheduledExports(
-        integration.projectId,
-        integration.project.organization.cloudConfig,
-      )
-    ) {
+    if (isEntitledToExport(integration.target, integration.cloudConfig)) {
       entitled.push(integration);
       continue;
     }
     try {
-      await disableForMissingEntitlement({
-        integrationId: integration.id,
-        projectId: integration.projectId,
-      });
+      await disableForMissingEntitlement(integration.target);
     } catch (error) {
       logger.error(
-        `[BLOB INTEGRATION] Failed to disable blob storage integration for project ${integration.projectId} after a plan change`,
+        `[BLOB INTEGRATION] Failed to disable blob storage integration for ${describeBlobExportOwner(integration.target)} after a plan change`,
         error,
       );
     }
@@ -142,46 +171,90 @@ const disableUnentitledIntegrations = async <
   return entitled;
 };
 
+const SCHEDULE_SELECT = {
+  id: true,
+  lastSyncAt: true,
+  backfill: true,
+  nextSyncAt: true,
+  exportFrequency: true,
+} as const;
+
+const findEnabledIntegrations = async (): Promise<ScheduledExport[]> => {
+  const [projectRows, orgRows] = await Promise.all([
+    prisma.blobStorageIntegration.findMany({
+      select: {
+        ...SCHEDULE_SELECT,
+        projectId: true,
+        project: {
+          select: { organization: { select: { cloudConfig: true } } },
+        },
+      },
+      where: { enabled: true, scope: "PROJECT" },
+    }),
+    prisma.blobStorageIntegration.findMany({
+      select: {
+        ...SCHEDULE_SELECT,
+        orgId: true,
+        org: { select: { cloudConfig: true } },
+      },
+      where: { enabled: true, scope: "ORGANIZATION" },
+    }),
+  ]);
+  // The CHECK constraint gives every project row a project and every
+  // organization row an organization; the checks narrow the optional relations.
+  return [
+    ...projectRows.flatMap(({ id, projectId, project, ...schedule }) =>
+      projectId && project
+        ? [
+            {
+              ...schedule,
+              target: { integrationId: id, projectId },
+              cloudConfig: project.organization.cloudConfig,
+            },
+          ]
+        : [],
+    ),
+    ...orgRows.flatMap(({ id, orgId, org, ...schedule }) =>
+      orgId && org
+        ? [
+            {
+              ...schedule,
+              target: { integrationId: id, orgId },
+              cloudConfig: org.cloudConfig,
+            },
+          ]
+        : [],
+    ),
+  ];
+};
+
 export const handleBlobStorageIntegrationSchedule = async () => {
   const now = new Date();
 
-  const enabledProjectRows = await prisma.blobStorageIntegration.findMany({
-    select: {
-      id: true,
-      lastSyncAt: true,
-      backfill: true,
-      nextSyncAt: true,
-      exportFrequency: true,
-      projectId: true,
-      project: {
-        select: { organization: { select: { cloudConfig: true } } },
-      },
-    },
-    where: {
-      enabled: true,
-      scope: "PROJECT",
-    },
-  });
   const enabledIntegrations = await disableUnentitledIntegrations(
-    // Project rows always have a project; this narrows the optional relation.
-    enabledProjectRows.flatMap(({ projectId, project, ...rest }) =>
-      projectId && project ? [{ ...rest, projectId, project }] : [],
-    ),
+    await findEnabledIntegrations(),
   );
 
-  recordExportStaleness({
-    integration: "blob_storage",
-    now,
-    integrations: enabledIntegrations.map((integration) => ({
-      lastSyncAt: integration.lastSyncAt,
-      window: windowClassFromBlobFrequency(integration.exportFrequency),
-      backfill: integration.backfill,
-    })),
-  });
+  for (const [integration, isProjectExport] of [
+    ["blob_storage", true],
+    ["audit_log_export", false],
+  ] as const) {
+    recordExportStaleness({
+      integration,
+      now,
+      integrations: enabledIntegrations
+        .filter((entry) => isProjectOwner(entry.target) === isProjectExport)
+        .map((entry) => ({
+          lastSyncAt: entry.lastSyncAt,
+          window: windowClassFromBlobFrequency(entry.exportFrequency),
+          backfill: entry.backfill,
+        })),
+    });
+  }
 
   // This run's clock can read slightly before its scheduled time when another
   // worker promoted the job, so a nextSyncAt on this run must still count as due.
-  const blobStorageIntegrationProjects = enabledIntegrations.filter(
+  const dueIntegrations = enabledIntegrations.filter(
     (integration) =>
       integration.lastSyncAt === null ||
       (integration.nextSyncAt !== null &&
@@ -189,7 +262,7 @@ export const handleBlobStorageIntegrationSchedule = async () => {
           now.getTime() + BLOB_STORAGE_DUE_TOLERANCE_MS),
   );
 
-  if (blobStorageIntegrationProjects.length === 0) {
+  if (dueIntegrations.length === 0) {
     logger.info("No blob storage integrations ready for sync");
     return;
   }
@@ -201,7 +274,7 @@ export const handleBlobStorageIntegrationSchedule = async () => {
   }
 
   logger.info(
-    `Scheduling ${blobStorageIntegrationProjects.length} blob storage integrations for sync`,
+    `Scheduling ${dueIntegrations.length} blob storage integrations for sync`,
   );
 
   if (!legacyJobsDrained) {
@@ -215,12 +288,12 @@ export const handleBlobStorageIntegrationSchedule = async () => {
     );
   }
 
+  // Deduplicated by owner and lastSyncAt, so the same window isn't queued
+  // twice.
   await blobStorageIntegrationProcessingQueue.addBulk(
-    // Deduplicated by project and lastSyncAt, so the same window isn't queued
-    // twice.
-    blobStorageIntegrationProjects.map((integration) =>
+    dueIntegrations.map((integration) =>
       buildBlobExportJob(
-        { projectId: integration.projectId },
+        integration.target,
         integration.lastSyncAt?.toISOString() ?? "",
       ),
     ),
