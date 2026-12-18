@@ -446,7 +446,7 @@ export const NewPromptForm: React.FC<NewPromptFormProps> = (props) => {
                 <Textarea
                   placeholder="Add commit message..."
                   {...field}
-                  className="rounded-md border text-sm focus:ring-0 focus:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0 active:ring-0"
+                  className="rounded-sm border text-sm focus:ring-0 focus:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0 active:ring-0"
                 />
               </FormControl>
               <FormMessage />

@@ -90,7 +90,7 @@ export function IconButton({
       className={buttonVariants({
         size,
         variant,
-        className: isCompact ? "rounded-sm" : "rounded-md",
+        className: isCompact ? "rounded-xs" : "rounded-sm",
       })}
       ref={ref}
       type={type}

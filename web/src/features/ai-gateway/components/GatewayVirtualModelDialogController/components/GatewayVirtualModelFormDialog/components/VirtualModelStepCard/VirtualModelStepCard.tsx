@@ -445,7 +445,7 @@ function VirtualModelTargetRow({
             ) : null}
             <label
               className={clsx(
-                "bg-background flex h-7 cursor-text items-center justify-between gap-1 rounded-md border px-2.5 focus-within:ring-3",
+                "bg-background flex h-7 cursor-text items-center justify-between gap-1 rounded-sm border px-2.5 focus-within:ring-3",
                 weightSumError
                   ? "border-destructive focus-within:ring-destructive/40"
                   : "border-input focus-within:border-foreground/40 focus-within:ring-foreground/10",
