@@ -122,6 +122,7 @@ function ProjectAuditLogsTable({ projectId }: { projectId: string }) {
   });
   const createExport = api.batchExport.create.useMutation({
     onSuccess: (_data, variables) => {
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen export with destination link.
       showSuccessToast({
         operation: "audit_log.export",
         title: "Export queued",

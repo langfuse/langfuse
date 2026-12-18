@@ -26,6 +26,7 @@ export function ConnectedWebCalloutSettingsTable({
   const deleteMutation = api.webCallouts.delete.useMutation({
     onSuccess: async () => {
       await utils.webCallouts.invalidate();
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy web callout delete confirmation toast.
       showSuccessToast({
         operation: "web_callout_endpoint.delete",
         title: "Callout endpoint deleted",

@@ -119,6 +119,7 @@ function announceCreated(
     return;
   }
   if (hasVisibleOutcome) return;
+  // oxlint-disable-next-line typescript/no-deprecated -- Conditional fallback when caller has no visible outcome on screen.
   showSuccessToast({
     operation: "automation.create",
     title: "Automation created",
