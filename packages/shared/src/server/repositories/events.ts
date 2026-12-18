@@ -190,7 +190,6 @@ import {
   ClickHouseResourceError,
   ClickHouseQueryAbortedError,
   isClickHouseReadLimitError,
-  resultSizeLimitSettings,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
   isProgressRow,
@@ -639,8 +638,14 @@ export const MAX_OBSERVATIONS_PER_SESSION =
 /** Event bytes above which a session's observations are not read with I/O. */
 export const MAX_SESSION_EVENT_BYTES = 50 * 1024 * 1024;
 
-/** Covers rows whose `event_bytes` is 0, which the size check cannot see. */
+/**
+ * Bounds what the size check cannot see: rows whose `event_bytes` is 0,
+ * columns `event_bytes` leaves out, and rows written after the check.
+ */
 const MAX_SESSION_RESULT_BYTES = 64 * 1024 * 1024;
+
+/** How far before its timestamp a session's observations are read. */
+const SESSION_OBSERVATIONS_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 export const getObservationsForSessionFromEventsTable = async (params: {
   projectId: string;
@@ -694,7 +699,13 @@ export const getObservationsForSessionFromEventsTable = async (params: {
       select: "rows",
       dedupeBySpanId: !selectIOAndMetadata,
       clickhouseSettings: selectIOAndMetadata
-        ? resultSizeLimitSettings(MAX_SESSION_RESULT_BYTES)
+        ? {
+            max_threads: 2,
+            max_execution_time: 30,
+            timeout_overflow_mode: "throw",
+            max_result_bytes: String(MAX_SESSION_RESULT_BYTES),
+            result_overflow_mode: "throw",
+          }
         : undefined,
     });
   const withModelData = await enrichObservationsWithModelData(
@@ -710,16 +721,20 @@ export const getObservationsForSessionFromEventsTable = async (params: {
 };
 
 /**
- * Rows and event bytes of a session's observations from one day before
- * `timestamp` onwards, with their first and last start time. Unmerged versions
- * of an observation count as rows, as in the read that follows. Null when the
- * session has none there.
+ * Rows and event bytes of a session's observations from
+ * SESSION_OBSERVATIONS_LOOKBACK_MS before `timestamp` onwards, with their first
+ * and last start time. Unmerged versions of an observation count as rows, as in
+ * the read that follows. Null when the session has none there.
  */
 const getSessionSizeFromEvents = async (params: {
   projectId: string;
   sessionId: string;
   timestamp: Date;
 }) => {
+  // Observations can start before the session's timestamp; no upper bound.
+  const fromTimestamp = new Date(
+    params.timestamp.getTime() - SESSION_OBSERVATIONS_LOOKBACK_MS,
+  );
   const builder = getClickhouseKysely()
     .selectFrom("events as e")
     // No input, output or metadata, so `events` routes to `events_core`.
@@ -730,11 +745,7 @@ const getSessionSizeFromEvents = async (params: {
       eb.fn.max("e.start_time").as("last_start_time"),
     ])
     .where("e.session_id", "=", params.sessionId)
-    .where(
-      "e.start_time",
-      ">=",
-      new Date(params.timestamp.getTime() - 24 * 60 * 60 * 1000),
-    );
+    .where("e.start_time", ">=", fromTimestamp);
   const [row] = await queryClickhouseAst(builder, {
     projectId: params.projectId,
     tags: { route: "events-session-size" },
@@ -750,11 +761,12 @@ const getSessionSizeFromEvents = async (params: {
 };
 
 /**
- * Every observation of a session from one day before `timestamp` onwards,
- * with input, output and metadata, unsorted and possibly in several versions
- * (`orderObservations` orders and de-duplicates them). Checks the session's
- * size first, so a session over MAX_OBSERVATIONS_PER_SESSION or
- * MAX_SESSION_EVENT_BYTES never has its I/O read.
+ * Every observation of a session from SESSION_OBSERVATIONS_LOOKBACK_MS before
+ * `timestamp` onwards, with input, output and metadata, unsorted and possibly
+ * in several versions (`orderObservations` orders and de-duplicates them).
+ * Checks the session's size first, so a session over
+ * MAX_OBSERVATIONS_PER_SESSION or MAX_SESSION_EVENT_BYTES never has its I/O
+ * read.
  */
 export const getObservationsWithIOForSessionFromEvents = async (params: {
   projectId: string;
