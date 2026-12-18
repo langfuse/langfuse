@@ -23,6 +23,7 @@ const CUSTOMER_EVAL_FAILURE_REASONS: ReadonlySet<EvalFailureReason> =
   new Set<CustomerEvalFailureReason>([
     EvalFailureReason.InvalidModelConfig,
     EvalFailureReason.InvalidModelOutput,
+    EvalFailureReason.NullVariables,
   ]);
 
 const LLM_ERROR_KIND_REASONS = {
@@ -234,7 +235,8 @@ type LlmEvalTerminalErrorAttribution =
 
 type CustomerEvalFailureReason =
   | typeof EvalFailureReason.InvalidModelConfig
-  | typeof EvalFailureReason.InvalidModelOutput;
+  | typeof EvalFailureReason.InvalidModelOutput
+  | typeof EvalFailureReason.NullVariables;
 
 /** @internal */
 export const __test = {
