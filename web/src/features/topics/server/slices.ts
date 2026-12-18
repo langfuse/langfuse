@@ -15,9 +15,9 @@ import {
   createTopicExecution,
   enqueueTopicExecution,
   enqueueTopicSnapshotSetup,
+  estimateTopicSummaryCounts,
   getTopicRuleRefits,
   getTopicRuleRefreshStatuses,
-  getTopicSummaryCounts,
   getTopicsModels,
   listTopicAnalysisExecutions,
   listTopicRules,
@@ -87,15 +87,18 @@ async function embeddingConfig(projectId: string) {
 }
 
 /**
- * How many traces an analysis would cluster, per facet: a seeded sample of the
- * slice's summarized traces, the same one its run clusters. Run needs enough.
+ * About how many traces an analysis would cluster, per facet: summarized traces
+ * in the slice, up to the seeded sample its run clusters. Run needs enough.
  */
-export async function previewTopicAnalysis(input: {
-  projectId: string;
-  filter: Filter;
-  timeRange: TopicTimeRange;
-  facets: TopicFacetRef[];
-}) {
+export async function previewTopicAnalysis(
+  input: {
+    projectId: string;
+    filter: Filter;
+    timeRange: TopicTimeRange;
+    facets: TopicFacetRef[];
+  },
+  { unsummarized = true }: { unsummarized?: boolean } = {},
+) {
   const [cohort, config] = await Promise.all([
     topicAnalysisCohort({
       projectId: input.projectId,
@@ -105,26 +108,38 @@ export async function previewTopicAnalysis(input: {
     }),
     embeddingConfig(input.projectId),
   ]);
-  const [matchedTraceCount, counts, unsummarizedCount] = await Promise.all([
-    countTopicCohortTraces(input.projectId, cohort.traces),
-    getTopicSummaryCounts(
-      input.projectId,
-      input.facets,
-      config,
-      input.timeRange,
-      cohort,
-    ),
+  // The cohort size sets how many traces the estimates sample.
+  const matchedTraceCount = await countTopicCohortTraces(
+    input.projectId,
+    cohort.traces,
+  );
+  const [estimates, unsummarizedCount] = await Promise.all([
+    estimateTopicSummaryCounts({
+      projectId: input.projectId,
+      facets: input.facets,
+      embeddingConfig: config,
+      timeRange: input.timeRange,
+      cohort: { ...cohort.traces, size: matchedTraceCount },
+    }),
     // An estimate for the summarize option; a slow scan must not block the snapshot.
-    countUnsummarizedTopicTraces({ ...input, embeddingConfig: config }).catch(
-      (error: unknown) => {
-        logger.warn("Topics snapshot could not count unsummarized traces", {
-          projectId: input.projectId,
-          error,
-        });
-        return null;
-      },
-    ),
+    unsummarized
+      ? countUnsummarizedTopicTraces({
+          ...input,
+          embeddingConfig: config,
+          cohortSize: matchedTraceCount,
+        }).catch((error: unknown) => {
+          logger.warn("Topics snapshot could not count unsummarized traces", {
+            projectId: input.projectId,
+            error,
+          });
+          return null;
+        })
+      : null,
   ]);
+  const counts = estimates.map((estimate) => ({
+    ...estimate,
+    count: Math.min(estimate.count, TOPICS_SLICE_MAX_TRACES),
+  }));
   const summarizedCount = Math.min(...counts.map(({ count }) => count));
   return {
     matchedTraceCount,
@@ -153,7 +168,9 @@ export async function startTopicAnalysis(
   },
   actor: string | (TopicRequestActor & { requestId: string }),
 ) {
-  const preview = await previewTopicAnalysis(input);
+  const preview = await previewTopicAnalysis(input, {
+    unsummarized: input.summarize !== undefined,
+  });
   // Without a count, the selection itself bounds what gets summarized.
   const extra = input.summarize
     ? Math.min(

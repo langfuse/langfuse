@@ -3,7 +3,10 @@ import {
   isoDateTime,
   toAuditLogResourceRef,
 } from "@langfuse/shared";
-import { TOPICS_PREVIEW_MAX_EXAMPLES } from "@langfuse/shared/topics";
+import {
+  TOPICS_PREVIEW_MAX_DAYS,
+  TOPICS_PREVIEW_MAX_EXAMPLES,
+} from "@langfuse/shared/topics";
 import { z } from "zod";
 import { recordMcpAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
 import { requireHaloUser } from "@/src/features/mcp/core/define-halo-only-tool";
@@ -123,9 +126,11 @@ const filter = z
     "All predicates must match one observation. Use [] for all traces.",
   );
 const timestamp = isoDateTime({ offset: true });
-const window = z
-  .strictObject({ from: timestamp, to: timestamp })
-  .describe("Inclusive start, exclusive end, at most 14 days.");
+const windowOfDays = (days: number) =>
+  z
+    .strictObject({ from: timestamp, to: timestamp })
+    .describe(`Inclusive start, exclusive end, at most ${days} days.`);
+const window = windowOfDays(14);
 const [live, snapshot] = CreateTopicMapBody.options;
 const createLive = live.omit({ kind: true });
 const createSnapshot = snapshot.omit({ kind: true });
@@ -149,12 +154,12 @@ export const topicManagementTools = [
   }),
   topicTool({
     name: "previewTopicMap",
-    description: `Estimate matching and sampled trace counts without model calls. Optional sampling is a rate (0,1]. Set sampleLimit (1–${TOPICS_PREVIEW_MAX_EXAMPLES}) for real sampled traceId/startTime examples or pass saved facet versions for exact summary coverage. If query limits are exceeded, narrow the window or add filters.`,
+    description: `Estimate matching and sampled trace counts without model calls. Optional sampling is a rate (0,1]. Set sampleLimit (1–${TOPICS_PREVIEW_MAX_EXAMPLES}) for real sampled traceId/startTime examples or pass saved facet versions to estimate reusable summary coverage. If query limits are exceeded, narrow the window or add filters.`,
     access: preview,
     baseSchema: z.strictObject({
       ...PreviewTopicMapBody.shape,
       filter,
-      window,
+      window: windowOfDays(TOPICS_PREVIEW_MAX_DAYS),
     }),
     inputSchema: PreviewTopicMapBody,
     run: async (context, input) => {

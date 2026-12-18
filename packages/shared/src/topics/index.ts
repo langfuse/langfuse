@@ -236,6 +236,8 @@ export const DEFAULT_TOPIC_RULE_NAME = "Default";
 export const TOPICS_SLICE_MAX_TRACES = 20_000;
 /** Maximum number of trace references returned alongside a map preview's counts. */
 export const TOPICS_PREVIEW_MAX_EXAMPLES = 10;
+/** Longest map preview window; each preview scans every observation in it. */
+export const TOPICS_PREVIEW_MAX_DAYS = 7;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */

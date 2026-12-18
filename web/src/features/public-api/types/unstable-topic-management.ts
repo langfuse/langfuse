@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isoDateTime } from "@langfuse/shared";
 import { MAX_FACET_PROMPT_LENGTH } from "@/src/features/topics/facet-page/topic-facet-draft";
 import {
+  TOPICS_PREVIEW_MAX_DAYS,
   TOPICS_PREVIEW_MAX_EXAMPLES,
   topicFacetOutputConfigSchema,
   topicFacetOutputDefinitionSchema,
@@ -86,13 +87,15 @@ const sampling = z.number().gt(0).max(1);
 const timestamp = isoDateTime({ offset: true }).transform(
   (value) => new Date(value),
 );
-const window = z
-  .strictObject({ from: timestamp, to: timestamp })
-  .refine(
-    ({ from, to }) =>
-      from < to && to.getTime() - from.getTime() <= 14 * 86_400_000,
-    "Provide an increasing time range of at most 14 days.",
-  );
+const windowOfDays = (days: number) =>
+  z
+    .strictObject({ from: timestamp, to: timestamp })
+    .refine(
+      ({ from, to }) =>
+        from < to && to.getTime() - from.getTime() <= days * 86_400_000,
+      `Provide an increasing time range of at most ${days} days.`,
+    );
+const window = windowOfDays(14);
 const facets = z
   .array(topicFacetRefSchema.strict())
   .min(1)
@@ -151,7 +154,7 @@ export const DeleteTopicMapBody = z.strictObject({
 export const DeleteTopicMapResponse = z.strictObject({ id: z.string() });
 
 export const PreviewTopicMapBody = z.strictObject({
-  window,
+  window: windowOfDays(TOPICS_PREVIEW_MAX_DAYS),
   filter,
   sampling: sampling.optional(),
   sampleLimit: z

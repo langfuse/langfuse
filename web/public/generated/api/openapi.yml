@@ -9119,11 +9119,10 @@ paths:
         a model. Set `sampleLimit` to return real sampled trace references.
         Supply
 
-        saved facet versions for exact summary coverage across the sampled
-        traces.
+        saved facet versions to estimate how many sampled traces already have a
 
-        Only the two trace totals are estimates. A preview does not reserve
-        traces
+        reusable summary. Totals and coverage are estimates. A preview does not
+        reserve traces
 
         or change which traces a map processes. If the query exceeds resource
 
@@ -19159,7 +19158,7 @@ components:
       properties:
         window:
           $ref: '#/components/schemas/unstableTopicWindow'
-          description: Increasing trace time range of at most 14 days.
+          description: Increasing trace time range of at most 7 days.
         filter:
           $ref: '#/components/schemas/unstableTopicMapFilter'
         sampling:
@@ -19230,8 +19229,8 @@ components:
         summarizedCount:
           type: integer
           description: >-
-            Exact number of sampled traces with a reusable summary for this
-            facet version. May exceed the estimated sampledTraceCount.
+            Estimated number of sampled traces with a reusable summary for this
+            facet version, at most sampledTraceCount.
       required:
         - summarizedCount
       allOf:

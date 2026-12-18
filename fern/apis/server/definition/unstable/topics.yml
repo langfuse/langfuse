@@ -89,8 +89,8 @@ service:
 
         Estimate matching and sampled trace counts without saving a map or calling
         a model. Set `sampleLimit` to return real sampled trace references. Supply
-        saved facet versions for exact summary coverage across the sampled traces.
-        Only the two trace totals are estimates. A preview does not reserve traces
+        saved facet versions to estimate how many sampled traces already have a
+        reusable summary. Totals and coverage are estimates. A preview does not reserve traces
         or change which traces a map processes. If the query exceeds resource
         limits, narrow the time window or add filters and retry.
         Requires `topics:read`, `traces:read` and a configured Topics project.
@@ -721,7 +721,7 @@ types:
     properties:
       window:
         type: TopicWindow
-        docs: Increasing trace time range of at most 14 days.
+        docs: Increasing trace time range of at most 7 days.
       filter: TopicMapFilter
       sampling:
         type: optional<double>
@@ -754,7 +754,7 @@ types:
     properties:
       summarizedCount:
         type: integer
-        docs: Exact number of sampled traces with a reusable summary for this facet version. May exceed the estimated sampledTraceCount.
+        docs: Estimated number of sampled traces with a reusable summary for this facet version, at most sampledTraceCount.
   # Source: web/src/features/public-api/types/unstable-topic-management.ts
   CreateTopicMapRequest:
     discriminant: kind
