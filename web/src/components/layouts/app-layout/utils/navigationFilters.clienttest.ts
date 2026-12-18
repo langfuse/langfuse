@@ -4,6 +4,7 @@ import type { Session } from "next-auth";
 import type { Role } from "@langfuse/shared";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { ROUTES, type Route } from "@/src/components/layouts/routes";
+import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
 import { applyNavigationFilters } from "./navigationFilters";
 import type { NavigationFilterContext } from "./navigationFilters.types";
 
@@ -354,8 +355,10 @@ it.each([
     entitlements: ["in-app-agent"] as const,
     internalFeaturesEnabled: false,
     reportsFlag: false,
+    haloAutomationsFlag: false,
     role: "VIEWER" as Role,
     visible: false,
+    expectedDefaultPathname: "/project/[projectId]/halo",
   },
   {
     label: "reports access only",
@@ -363,8 +366,10 @@ it.each([
     entitlements: [] as const,
     internalFeaturesEnabled: true,
     reportsFlag: true,
+    haloAutomationsFlag: false,
     role: "VIEWER" as Role,
     visible: true,
+    expectedDefaultPathname: "/project/[projectId]/reports",
   },
   {
     label: "automations access only",
@@ -372,8 +377,21 @@ it.each([
     entitlements: [] as const,
     internalFeaturesEnabled: true,
     reportsFlag: false,
+    haloAutomationsFlag: true,
     role: "MEMBER" as Role,
     visible: true,
+    expectedDefaultPathname: "/project/[projectId]/halo/automations",
+  },
+  {
+    label: "internal enabled without reports or haloAutomations preview opt-in",
+    inAppAgentEnabled: true,
+    entitlements: [] as const,
+    internalFeaturesEnabled: true,
+    reportsFlag: false,
+    haloAutomationsFlag: false,
+    role: "MEMBER" as Role,
+    visible: false,
+    expectedDefaultPathname: null,
   },
   {
     label: "no Halo sub-section access",
@@ -381,17 +399,10 @@ it.each([
     entitlements: [] as const,
     internalFeaturesEnabled: false,
     reportsFlag: false,
+    haloAutomationsFlag: false,
     role: "VIEWER" as Role,
     visible: false,
-  },
-  {
-    label: "internal enabled without reports flag or in-app agent enabled",
-    inAppAgentEnabled: false,
-    entitlements: [] as const,
-    internalFeaturesEnabled: true,
-    reportsFlag: false,
-    role: "VIEWER" as Role,
-    visible: false,
+    expectedDefaultPathname: null,
   },
   {
     label: "internal enabled with NONE role lacking RBAC read scopes",
@@ -399,8 +410,10 @@ it.each([
     entitlements: [] as const,
     internalFeaturesEnabled: true,
     reportsFlag: true,
+    haloAutomationsFlag: true,
     role: "NONE" as Role,
     visible: false,
+    expectedDefaultPathname: null,
   },
 ])(
   "shows the top-level Halo sidebar entry for $label: $visible",
@@ -409,13 +422,20 @@ it.each([
     entitlements,
     internalFeaturesEnabled,
     reportsFlag,
+    haloAutomationsFlag,
     role,
     visible,
+    expectedDefaultPathname,
   }) => {
     const haloRoute = ROUTES.find((route) => route.title === "Halo")!;
 
     const session = createSession({
-      user: { featureFlags: testFeatureFlags({ reports: reportsFlag }) },
+      user: {
+        featureFlags: testFeatureFlags({
+          reports: reportsFlag,
+          haloAutomations: haloAutomationsFlag,
+        }),
+      },
       organizations: [
         {
           id: "org-1",
@@ -442,6 +462,15 @@ it.each([
     expect(applyNavigationFilters([haloRoute], context, organization)).toEqual(
       visible ? [haloRoute] : [],
     );
+    expect(
+      getHaloSectionAccess({
+        session,
+        projectId: "project-1",
+        hasOrganization: true,
+        entitlements,
+        internalFeaturesEnabled,
+      }).defaultPathname,
+    ).toBe(expectedDefaultPathname);
   },
 );
 
