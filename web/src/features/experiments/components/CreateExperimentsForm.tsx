@@ -49,6 +49,7 @@ export const CreateExperimentsForm = ({
   promptDefault,
   handleExperimentSettled,
   handleExperimentSuccess,
+  onRemoteExperimentSuccess,
   showSDKRunInfoPage = false,
 }: {
   projectId: string;
@@ -70,6 +71,7 @@ export const CreateExperimentsForm = ({
     runId: string;
     runName: string;
   }) => Promise<void>;
+  onRemoteExperimentSuccess?: () => void;
   showSDKRunInfoPage?: boolean;
 }) => {
   const capture = usePostHogClientCapture();
@@ -419,6 +421,7 @@ export const CreateExperimentsForm = ({
         datasetId={datasetId}
         remoteExperimentConfig={existingRemoteExperiment.data}
         setShowTriggerModal={setShowRemoteExperimentTriggerModal}
+        onSuccess={onRemoteExperimentSuccess}
       />
     );
   }

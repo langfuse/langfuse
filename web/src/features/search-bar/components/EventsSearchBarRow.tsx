@@ -40,7 +40,7 @@ import type { FilterNode } from "@/src/features/search-bar/lib/ast";
 
 type EventsSearchBarRowProps = Omit<
   React.ComponentProps<typeof EventsSearchBarRowContent>,
-  "aiFeaturesEnabled"
+  "aiFeaturesEnabled" | "organizationId"
 >;
 
 export function EventsSearchBarRow(props: EventsSearchBarRowProps) {
@@ -58,6 +58,7 @@ function ProjectSearchBarRow(props: EventsSearchBarRowProps) {
     <EventsSearchBarRowContent
       {...props}
       aiFeaturesEnabled={Boolean(organization?.aiFeaturesEnabled)}
+      organizationId={organization?.id}
     />
   );
 }
@@ -65,6 +66,7 @@ function ProjectSearchBarRow(props: EventsSearchBarRowProps) {
 function EventsSearchBarRowContent({
   inputId,
   aiFeaturesEnabled,
+  organizationId,
   projectId,
   tableName,
   isV4 = true,
@@ -91,6 +93,8 @@ function EventsSearchBarRowContent({
   spacing = "table",
 }: {
   aiFeaturesEnabled: boolean;
+  /** The project's organization; undefined until the session knows it. */
+  organizationId?: string;
   inputId?: string;
   spacing?: "table" | "page" | "flush";
   projectId?: string;
@@ -168,9 +172,12 @@ function EventsSearchBarRowContent({
     registry.id === "users"
       ? registry.id
       : undefined;
-  const aiAvailable =
-    Boolean(projectId && aiRegistryId && aiFeaturesEnabled) &&
-    registry.aiFilterPrompt;
+  const aiSupported =
+    Boolean(projectId && aiRegistryId) && registry.aiFilterPrompt;
+  const aiAvailable = aiSupported && aiFeaturesEnabled;
+  // Only the organization setting is missing: Ask AI shows disabled, with a hint.
+  const aiFeaturesOffOrganizationId =
+    aiSupported && !aiFeaturesEnabled ? organizationId : undefined;
 
   const activateAi = React.useCallback(() => {
     // Ground the model on real project values: lazily request the AI columns so
@@ -219,6 +226,7 @@ function EventsSearchBarRowContent({
                 freeTextReason={freeTextReason}
                 locked={locked}
                 onActivateAi={aiAvailable ? activateAi : undefined}
+                aiFeaturesOffOrganizationId={aiFeaturesOffOrganizationId}
                 onRequestColumns={onRequestColumns}
                 onRetryColumn={onRetryColumn}
                 presetSections={presetSections}

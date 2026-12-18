@@ -72,6 +72,10 @@ export function CreateRuleDialogContent({
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const observationTargetObject =
     targetObject === EvalTargetObject.TRACE_TRANSCRIPT
@@ -254,7 +258,7 @@ export function CreateRuleDialogContent({
               onEvaluatorSearchChange={onEvaluatorSearchChange}
               nameAIAssistance={
                 !nameAIAssistanceAvailable
-                  ? { state: "unavailable" }
+                  ? unavailableAIAssistance
                   : suggestName.isPending
                     ? { state: "generating" }
                     : {

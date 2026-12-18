@@ -20,5 +20,6 @@ export function useAgentRecentCalls(
     retry: 1,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+    meta: { silentAllErrors: true },
   });
 }

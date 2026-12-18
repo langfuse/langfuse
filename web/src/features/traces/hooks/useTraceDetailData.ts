@@ -121,6 +121,7 @@ export function useTraceDetailData({
       isUnauthorized: false,
       truncatedAtObservations: undefined,
       isPlaceholderData: false,
+      rootIOStatus: undefined,
       refetch: () => {},
     };
   }
@@ -137,6 +138,7 @@ export function useTraceDetailData({
       isUnauthorized,
       truncatedAtObservations: eventsData.truncatedAtObservations,
       isPlaceholderData: eventsData.isPlaceholderData,
+      rootIOStatus: eventsData.rootIOStatus,
       refetch: eventsData.refetch,
     };
   }
@@ -152,6 +154,7 @@ export function useTraceDetailData({
     // The traces-table read path has no row cap.
     truncatedAtObservations: undefined,
     isPlaceholderData: tracesQuery.isPlaceholderData,
+    rootIOStatus: undefined,
     refetch: refetchLegacyTrace,
   };
 }

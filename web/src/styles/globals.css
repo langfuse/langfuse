@@ -487,7 +487,7 @@
     --control-track: 240 5.9% 90%; /* zinc-200 */
     /* Unchecked control boundary — quieter than the dark fill in light,
        a touch above --input in dark so the box still reads on the canvas. */
-    --control-border: 240 5% 64.9%; /* zinc-400 */
+    --control-border: 240 4.9% 83.9%; /* zinc-300 */
 
     --muted-green: 84 81% 44%;
     --muted-magenta: 330 90% 70%;
