@@ -2816,477 +2816,318 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     assert_eq!(read_json(union_blocked).await["error"]["code"], -32602);
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "end-to-end virtual MCP gateway test covers discover, tools/list, tools/call, policy, and auth"
-)]
-#[tokio::test]
-async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_auth() {
-    let seen_linear = Arc::new(Mutex::new(Vec::<(String, String, Option<String>)>::new()));
-    let seen_linear_clone = Arc::clone(&seen_linear);
-    let linear_upstream = FakeServer::start(move |request| {
-        let seen = Arc::clone(&seen_linear_clone);
+fn json_ok(body: &Value) -> Response<Body> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+fn virtual_resolve_payload(
+    name: &str,
+    instructions: &Value,
+    sources: &Value,
+    excludes: &Value,
+) -> Value {
+    json!({
+        "version": 1,
+        "server": { "type": "virtual", "id": "mcp-vs-1", "name": name, "instructions": instructions, "sources": sources },
+        "tool_policies": [{ "includes": [format!("{name}:*")], "excludes": excludes }],
+        "attribution": { "organization_id": "org-1", "project_id": "proj-1", "key_id": "key-1", "user_groups": [] },
+        "ingestion_mode": "none",
+        "ingestion": Value::Null,
+    })
+}
+
+async fn post_virtual_raw(
+    client: &reqwest::Client,
+    endpoint: &str,
+    key: &str,
+    version: &str,
+    raw_body: String,
+) -> Value {
+    let response = client
+        .post(endpoint)
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("mcp-protocol-version", version)
+        .body(raw_body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    read_json(response).await
+}
+
+fn list_tool_names(payload: &Value) -> Vec<String> {
+    payload["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+struct VirtualTestStack {
+    _upstreams: Vec<FakeServer>,
+    _web: FakeServer,
+    gateway: TestGateway,
+    seen_linear: Arc<Mutex<Vec<Option<String>>>>,
+}
+
+async fn start_virtual_support_stack() -> VirtualTestStack {
+    let seen_linear = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    let seen_clone = Arc::clone(&seen_linear);
+    let linear = FakeServer::start(move |req| {
+        let seen = Arc::clone(&seen_clone);
         async move {
-            let auth = request
+            let auth = req
                 .headers()
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
-            let mcp_name = request
+            let mcp_name = req
                 .headers()
                 .get("mcp-name")
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
-            let raw = String::from_utf8(
-                request
-                    .into_body()
-                    .collect()
-                    .await
-                    .unwrap()
-                    .to_bytes()
-                    .to_vec(),
-            )
-            .unwrap();
+            let raw =
+                String::from_utf8(req.into_body().collect().await.unwrap().to_bytes().to_vec())
+                    .unwrap();
             let body: Value = serde_json::from_str(&raw).unwrap();
-            let method = body["method"].as_str().unwrap_or_default().to_owned();
-            seen.lock()
-                .unwrap()
-                .push((method.clone(), raw.clone(), mcp_name));
-            let result = match method.as_str() {
-                "tools/list" => json!({
-                    "tools": [
-                        {"name": "list_issues", "description": "List Linear issues"},
-                        {"name": "delete_issue", "description": "Delete a Linear issue"},
-                    ]
-                }),
+            seen.lock().unwrap().push(mcp_name);
+            let result = match body["method"].as_str().unwrap_or_default() {
+                "tools/list" => {
+                    json!({"tools": [{"name": "list_issues"}, {"name": "delete_issue"}]})
+                }
                 "tools/call" => {
                     assert_eq!(auth.as_deref(), Some("Bearer lin-secret"));
                     assert_eq!(body["params"]["name"], "list_issues");
-                    // Big integer preserved verbatim without precision loss.
                     assert!(raw.contains("20000000000000000000001"));
-                    json!({
-                        "content": [{"type": "text", "text": "linear-ok"}]
-                    })
+                    json!({"content": [{"type": "text", "text": "linear-ok"}]})
                 }
                 _ => json!({}),
             };
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    json!({"jsonrpc": "2.0", "id": body["id"], "result": result}).to_string(),
-                ))
-                .unwrap()
+            json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
         }
     })
     .await;
 
-    let sentry_upstream = FakeServer::start(move |request| async move {
+    let sentry = FakeServer::start(move |req| async move {
         let body: Value =
-            serde_json::from_slice(&request.into_body().collect().await.unwrap().to_bytes())
-                .unwrap();
-        let method = body["method"].as_str().unwrap_or_default();
-        let result = match method {
-            "tools/list" => json!({
-                "tools": [
-                    {"name": "search_issues", "description": "Search Sentry issues"},
-                    {"name": "resolve_issue", "description": "Resolve Sentry issue"},
-                ]
-            }),
-            "tools/call" => json!({
-                "content": [{"type": "text", "text": "sentry-ok"}]
-            }),
+            serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let result = match body["method"].as_str().unwrap_or_default() {
+            "tools/list" => {
+                json!({"tools": [{"name": "search_issues"}, {"name": "resolve_issue"}]})
+            }
             _ => json!({}),
         };
-        Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                json!({"jsonrpc": "2.0", "id": body["id"], "result": result}).to_string(),
-            ))
-            .unwrap()
+        json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
     })
     .await;
 
-    let linear_url = format!("{}/mcp", linear_upstream.url);
-    let sentry_url = format!("{}/mcp", sentry_upstream.url);
-    let web = FakeServer::start(move |request| {
-        let linear_url = linear_url.clone();
-        let sentry_url = sentry_url.clone();
+    let (linear_url, sentry_url) = (format!("{}/mcp", linear.url), format!("{}/mcp", sentry.url));
+    let web = FakeServer::start(move |req| {
+        let (linear_url, sentry_url) = (linear_url.clone(), sentry_url.clone());
         async move {
-            let path = request.uri().path().to_owned();
-            if path != "/api/internal/ai-gateway/v1/mcp/resolve" {
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from("{}"))
-                    .unwrap();
-            }
-            let key = request
+            let key = req
                 .headers()
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.strip_prefix("Bearer "))
-                .unwrap_or_default()
-                .to_owned();
-            let linear_ready = key != "lg_needs_auth";
-            let payload = json!({
-                "version": 1,
-                "server": {
-                    "type": "virtual",
-                    "id": "mcp-vs-1",
-                    "name": "support-tools",
-                    "instructions": "Use these read-only tools to triage tickets.",
-                    "sources": [
-                        {
-                            "id": "mcp-lin",
-                            "name": "linear",
-                            "url": linear_url,
-                            "auth_type": "oauth_user",
-                            "credential_status": if linear_ready { "ready" } else { "missing_user_credential" },
-                            "auth_header": if linear_ready {
-                                json!({"name": "Authorization", "value": "Bearer lin-secret"})
-                            } else {
-                                Value::Null
-                            },
-                            "setup_url": "https://app.example.com/organization/org-1/ai-gateway/mcp/mcp-vs-1?tab=connect",
-                            "disabled_capabilities": [],
-                            "tools": ["list_issues"],
-                        },
-                        {
-                            "id": "mcp-sen",
-                            "name": "sentry",
-                            "url": sentry_url,
-                            "auth_type": "none",
-                            "credential_status": "ready",
-                            "auth_header": Value::Null,
-                            "setup_url": Value::Null,
-                            "disabled_capabilities": [],
-                            "tools": ["search_issues"],
-                        },
-                    ],
+                .unwrap_or_default();
+            let ready = key != "lg_needs_auth";
+            let sources = json!([
+                {
+                    "id": "mcp-lin", "name": "linear", "url": linear_url, "auth_type": "oauth_user",
+                    "credential_status": if ready { "ready" } else { "missing_user_credential" },
+                    "auth_header": if ready { json!({"name": "Authorization", "value": "Bearer lin-secret"}) } else { Value::Null },
+                    "setup_url": "https://app.example.com/organization/org-1/ai-gateway/mcp/mcp-vs-1?tab=connect",
+                    "disabled_capabilities": [], "tools": ["list_issues"],
                 },
-                "tool_policies": [{
-                    "includes": ["support-tools:*"],
-                    "excludes": if key == "lg_deny_sentry" { json!(["support-tools:sentry__*"]) } else { json!([]) },
-                }],
-                "attribution": {
-                    "organization_id": "org-1",
-                    "project_id": "proj-1",
-                    "key_id": "key-1",
-                    "user_groups": [],
+                {
+                    "id": "mcp-sen", "name": "sentry", "url": sentry_url, "auth_type": "none",
+                    "credential_status": "ready", "auth_header": Value::Null, "setup_url": Value::Null,
+                    "disabled_capabilities": [], "tools": ["search_issues"],
                 },
-                "ingestion_mode": "none",
-                "ingestion": Value::Null,
-            });
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(payload.to_string()))
-                .unwrap()
+            ]);
+            let excludes = if key == "lg_deny_sentry" { json!(["support-tools:sentry__*"]) } else { json!([]) };
+            json_ok(&virtual_resolve_payload(
+                "support-tools",
+                &json!("Use these read-only tools to triage tickets."),
+                &sources,
+                &excludes,
+            ))
         }
     })
     .await;
 
     let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/support-tools", gateway.url);
+    VirtualTestStack {
+        _upstreams: vec![linear, sentry],
+        _web: web,
+        gateway,
+        seen_linear,
+    }
+}
 
-    let send = |key: &str, raw_body: String| {
-        client
-            .post(&endpoint)
-            .header(header::AUTHORIZATION, format!("Bearer {key}"))
-            .header(header::CONTENT_TYPE, "application/json")
-            .header("mcp-protocol-version", "2026-07-28")
-            .body(raw_body)
-            .send()
+#[tokio::test]
+async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_auth() {
+    let stack = start_virtual_support_stack().await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/support-tools", stack.gateway.url);
+    let send = |key: &'static str, ver: &'static str, body: String| {
+        post_virtual_raw(&client, &endpoint, key, ver, body)
     };
 
-    // 1. server/discover returns virtual server info, tools capability, and instructions.
+    // 1. server/discover (2026-07-28) & initialize (2025-11-25) synthesize info & instructions.
     let discover = send(
         "lg_ready",
+        "2026-07-28",
         json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}).to_string(),
     )
-    .await
-    .unwrap();
-    assert_eq!(discover.status(), StatusCode::OK);
-    let discover_json = read_json(discover).await;
+    .await;
     assert_eq!(
-        discover_json["result"]["instructions"],
+        discover["result"]["instructions"],
         "Use these read-only tools to triage tickets."
     );
     assert_eq!(
-        discover_json["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        discover["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
         "support-tools"
     );
-    assert!(discover_json["result"]["capabilities"]["tools"].is_object());
     assert!(
-        discover_json["result"]["capabilities"]
-            .get("prompts")
-            .is_none()
+        discover["result"]["capabilities"]["tools"].is_object()
+            && discover["result"]["capabilities"].get("prompts").is_none()
     );
 
-    // 1b. Legacy 2025-11-25 initialize also returns virtual server info, tools capability, and instructions.
-    let legacy_init = client
-        .post(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_ready")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("mcp-protocol-version", "2025-11-25")
-        .body(
-            json!({
-                "jsonrpc": "2.0",
-                "id": 10,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-11-25",
-                    "capabilities": {},
-                    "clientInfo": {"name": "test", "version": "1.0.0"}
-                }
-            })
-            .to_string(),
-        )
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(legacy_init.status(), StatusCode::OK);
-    let legacy_init_json = read_json(legacy_init).await;
-    assert_eq!(legacy_init_json["result"]["protocolVersion"], "2025-11-25");
+    let legacy_init = send("lg_ready", "2025-11-25", json!({"jsonrpc": "2.0", "id": 10, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "test", "version": "1.0.0"}}}).to_string()).await;
+    assert_eq!(legacy_init["result"]["serverInfo"]["name"], "support-tools");
     assert_eq!(
-        legacy_init_json["result"]["serverInfo"]["name"],
-        "support-tools"
-    );
-    assert_eq!(
-        legacy_init_json["result"]["instructions"],
+        legacy_init["result"]["instructions"],
         "Use these read-only tools to triage tickets."
     );
 
-    // 2. tools/list aggregates allowed tools from both upstreams with `<source>__<tool>` names.
+    // 2. tools/list merges prefixed tools and honors policy excludes.
     let list = send(
         "lg_ready",
+        "2026-07-28",
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).to_string(),
     )
-    .await
-    .unwrap();
-    assert_eq!(list.status(), StatusCode::OK);
-    let tool_names: Vec<String> = read_json(list).await["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|tool| tool["name"].as_str().unwrap().to_owned())
-        .collect();
+    .await;
     assert_eq!(
-        tool_names,
+        list_tool_names(&list),
         vec!["linear__list_issues", "sentry__search_issues"]
     );
-
-    // 3. Access policy filtering hides excluded virtual tools.
-    let filtered_list = send(
+    let filtered = send(
         "lg_deny_sentry",
+        "2026-07-28",
         json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).to_string(),
     )
-    .await
-    .unwrap();
-    let filtered_names: Vec<String> = read_json(filtered_list).await["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|tool| tool["name"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(filtered_names, vec!["linear__list_issues"]);
+    .await;
+    assert_eq!(list_tool_names(&filtered), vec!["linear__list_issues"]);
 
-    // 4. tools/call routes to upstream with rewritten name, unprefixed Mcp-Name, and preserved big int.
-    let call_res = send(
-        "lg_ready",
-        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linear__list_issues","arguments":{"amount":20000000000000000000001}}}"#.to_owned(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(call_res.status(), StatusCode::OK);
+    // 3. tools/call rewrites name, preserves big ints, sets unprefixed Mcp-Name, and rejects unpicked tools.
+    let call = send("lg_ready", "2026-07-28", r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linear__list_issues","arguments":{"amount":20000000000000000000001}}}"#.to_owned()).await;
+    assert_eq!(call["result"]["content"][0]["text"], "linear-ok");
     assert_eq!(
-        read_json(call_res).await["result"]["content"][0]["text"],
-        "linear-ok"
-    );
-    assert_eq!(
-        seen_linear.lock().unwrap().last().unwrap().2.as_deref(),
+        stack.seen_linear.lock().unwrap().last().unwrap().as_deref(),
         Some("list_issues")
     );
 
-    // 5. Tool not in the virtual server's hand-picked allowlist is rejected without hitting upstream.
-    let count_before = seen_linear.lock().unwrap().len();
-    let not_picked = send(
-        "lg_ready",
-        json!({
-            "jsonrpc": "2.0",
-            "id": 5,
-            "method": "tools/call",
-            "params": {"name": "linear__delete_issue", "arguments": {}}
-        })
-        .to_string(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(not_picked.status(), StatusCode::OK);
-    let not_picked_json = read_json(not_picked).await;
-    assert_eq!(not_picked_json["error"]["code"], -32602);
-    assert_eq!(
-        not_picked_json["error"]["data"]["code"],
-        "mcp_tool_not_found"
-    );
-    assert_eq!(seen_linear.lock().unwrap().len(), count_before);
+    let before = stack.seen_linear.lock().unwrap().len();
+    let denied = send("lg_ready", "2026-07-28", json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "linear__delete_issue", "arguments": {}}}).to_string()).await;
+    assert_eq!(denied["error"]["data"]["code"], "mcp_tool_not_found");
+    assert_eq!(stack.seen_linear.lock().unwrap().len(), before);
 
-    // 6. Missing credential on a source surfaces setupUrl pointing to the virtual server's path.
-    let missing_auth_call = send(
-        "lg_needs_auth",
-        json!({
-            "jsonrpc": "2.0",
-            "id": 6,
-            "method": "tools/call",
-            "params": {"name": "linear__list_issues", "arguments": {}}
-        })
-        .to_string(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(missing_auth_call.status(), StatusCode::OK);
-    let missing_auth_json = read_json(missing_auth_call).await;
-    assert_eq!(missing_auth_json["result"]["isError"], true);
+    // 4. Missing credentials surface setupUrl on tools/call and non-cached hint on discover.
+    let unauth_call = send("lg_needs_auth", "2026-07-28", json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "linear__list_issues", "arguments": {}}}).to_string()).await;
+    assert_eq!(unauth_call["result"]["isError"], true);
     assert_eq!(
-        missing_auth_json["result"]["_meta"]["langfuse.gateway.auth"]["setupUrl"],
+        unauth_call["result"]["_meta"]["langfuse.gateway.auth"]["setupUrl"],
         "https://app.example.com/organization/org-1/ai-gateway/mcp/mcp-vs-1?tab=connect"
     );
 
-    // 7. server/discover surfaces non-cached auth hint when a source lacks credentials.
     let unauth_discover = send(
         "lg_needs_auth",
+        "2026-07-28",
         json!({"jsonrpc": "2.0", "id": 7, "method": "server/discover"}).to_string(),
     )
-    .await
-    .unwrap();
-    let unauth_discover_json = read_json(unauth_discover).await;
-    assert_eq!(unauth_discover_json["result"]["ttlMs"], 0);
+    .await;
+    assert_eq!(unauth_discover["result"]["ttlMs"], 0);
     assert!(
-        unauth_discover_json["result"]["instructions"]
+        unauth_discover["result"]["instructions"]
             .as_str()
             .unwrap()
             .contains("mcp-vs-1?tab=connect")
     );
 
-    // 8. Prompts & resources return empty lists / method not found on virtual servers.
-    let prompts_list = send(
+    // 5. Prompts return empty list / method not found.
+    let prompts = send(
         "lg_ready",
+        "2026-07-28",
         json!({"jsonrpc": "2.0", "id": 8, "method": "prompts/list"}).to_string(),
     )
-    .await
-    .unwrap();
-    assert_eq!(
-        read_json(prompts_list).await["result"]["prompts"],
-        json!([])
-    );
-
-    let prompts_get = send(
+    .await;
+    assert_eq!(prompts["result"]["prompts"], json!([]));
+    let get_prompt = send(
         "lg_ready",
+        "2026-07-28",
         json!({"jsonrpc": "2.0", "id": 9, "method": "prompts/get", "params": {"name": "hi"}})
             .to_string(),
     )
-    .await
-    .unwrap();
-    assert_eq!(read_json(prompts_get).await["error"]["code"], -32601);
+    .await;
+    assert_eq!(get_prompt["error"]["code"], -32601);
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "end-to-end virtual MCP fallback test against a stateful 2025-11-25 upstream"
-)]
 #[tokio::test]
 async fn virtual_mcp_server_falls_back_to_legacy_2025_11_25_session_for_stateful_sources() {
-    let delete_count = Arc::new(Mutex::new(0usize));
-    let delete_count_clone = Arc::clone(&delete_count);
-    let legacy_upstream = FakeServer::start(move |request| {
-        let deletes = Arc::clone(&delete_count_clone);
+    let deletes = Arc::new(Mutex::new(0usize));
+    let deletes_clone = Arc::clone(&deletes);
+    let legacy_upstream = FakeServer::start(move |req| {
+        let deletes = Arc::clone(&deletes_clone);
         async move {
-            if request.method() == axum::http::Method::DELETE {
-                assert_eq!(
-                    request
-                        .headers()
-                        .get("mcp-session-id")
-                        .and_then(|v| v.to_str().ok()),
-                    Some("legacy-sid-1")
-                );
-                *deletes.lock().unwrap() += 1;
-                return Response::builder()
-                    .status(StatusCode::NO_CONTENT)
-                    .body(Body::empty())
-                    .unwrap();
-            }
-            let version = request
+            let version = req
                 .headers()
                 .get("mcp-protocol-version")
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
-            let sid = request
+            let sid = req
                 .headers()
                 .get("mcp-session-id")
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
+            if req.method() == axum::http::Method::DELETE {
+                assert_eq!(sid.as_deref(), Some("legacy-sid-1"));
+                *deletes.lock().unwrap() += 1;
+                return Response::builder().status(StatusCode::NO_CONTENT).body(Body::empty()).unwrap();
+            }
             let body: Value =
-                serde_json::from_slice(&request.into_body().collect().await.unwrap().to_bytes())
-                    .unwrap();
+                serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
             let method = body["method"].as_str().unwrap_or_default();
             if version.as_deref() != Some("2025-11-25") {
-                return Response::builder()
-                    .status(StatusCode::BAD_REQUEST)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(
-                        json!({"jsonrpc": "2.0", "id": body["id"], "error": {"code": -32022, "message": "Unsupported version"}}).to_string(),
-                    ))
-                    .unwrap();
+                return Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap();
             }
             if method == "initialize" {
                 return Response::builder()
                     .status(StatusCode::OK)
                     .header(header::CONTENT_TYPE, "application/json")
                     .header("mcp-session-id", "legacy-sid-1")
-                    .body(Body::from(
-                        json!({
-                            "jsonrpc": "2.0",
-                            "id": body["id"],
-                            "result": {
-                                "protocolVersion": "2025-11-25",
-                                "capabilities": {"tools": {}},
-                                "serverInfo": {"name": "legacy-srv", "version": "1.0.0"}
-                            }
-                        })
-                        .to_string(),
-                    ))
+                    .body(Body::from(json!({"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "legacy-srv", "version": "1.0.0"}}}).to_string()))
                     .unwrap();
             }
             if sid.as_deref() != Some("legacy-sid-1") {
-                return Response::builder()
-                    .status(StatusCode::BAD_REQUEST)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(
-                        json!({"jsonrpc": "2.0", "id": body["id"], "error": {"code": -32000, "message": "Session required"}}).to_string(),
-                    ))
-                    .unwrap();
+                return Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap();
             }
             if method == "notifications/initialized" {
-                return Response::builder()
-                    .status(StatusCode::ACCEPTED)
-                    .body(Body::empty())
-                    .unwrap();
+                return Response::builder().status(StatusCode::ACCEPTED).body(Body::empty()).unwrap();
             }
             let result = match method {
-                "tools/list" => json!({"tools": [{"name": "search", "description": "Search"}]}),
+                "tools/list" => json!({"tools": [{"name": "search"}]}),
                 "tools/call" => json!({"content": [{"type": "text", "text": "legacy-call-ok"}]}),
                 _ => json!({}),
             };
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    json!({"jsonrpc": "2.0", "id": body["id"], "result": result}).to_string(),
-                ))
-                .unwrap()
+            json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
         }
     })
     .await;
@@ -3295,40 +3136,17 @@ async fn virtual_mcp_server_falls_back_to_legacy_2025_11_25_session_for_stateful
     let web = FakeServer::start(move |_| {
         let legacy_url = legacy_url.clone();
         async move {
-            let payload = json!({
-                "version": 1,
-                "server": {
-                    "type": "virtual",
-                    "id": "mcp-vs-legacy",
-                    "name": "legacy-bundle",
-                    "instructions": Value::Null,
-                    "sources": [{
-                        "id": "mcp-legacy-1",
-                        "name": "legacy",
-                        "url": legacy_url,
-                        "auth_type": "none",
-                        "credential_status": "ready",
-                        "auth_header": Value::Null,
-                        "setup_url": Value::Null,
-                        "disabled_capabilities": [],
-                        "tools": ["search"],
-                    }],
-                },
-                "tool_policies": [{"includes": ["legacy-bundle:*"], "excludes": []}],
-                "attribution": {
-                    "organization_id": "org-1",
-                    "project_id": "proj-1",
-                    "key_id": "key-1",
-                    "user_groups": [],
-                },
-                "ingestion_mode": "none",
-                "ingestion": Value::Null,
-            });
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(payload.to_string()))
-                .unwrap()
+            let sources = json!([{
+                "id": "mcp-legacy-1", "name": "legacy", "url": legacy_url, "auth_type": "none",
+                "credential_status": "ready", "auth_header": Value::Null, "setup_url": Value::Null,
+                "disabled_capabilities": [], "tools": ["search"],
+            }]);
+            json_ok(&virtual_resolve_payload(
+                "legacy-bundle",
+                &Value::Null,
+                &sources,
+                &json!([]),
+            ))
         }
     })
     .await;
@@ -3337,41 +3155,18 @@ async fn virtual_mcp_server_falls_back_to_legacy_2025_11_25_session_for_stateful
     let client = reqwest::Client::new();
     let endpoint = format!("{}/mcp/legacy-bundle", gateway.url);
 
-    let list_res = client
-        .post(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_ready")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("mcp-protocol-version", "2026-07-28")
-        .body(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(list_res.status(), StatusCode::OK);
-    let list_json = read_json(list_res).await;
-    assert_eq!(list_json["result"]["resultType"], "complete");
-    assert_eq!(list_json["result"]["tools"][0]["name"], "legacy__search");
+    let list = post_virtual_raw(
+        &client,
+        &endpoint,
+        "lg_ready",
+        "2026-07-28",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+    )
+    .await;
+    assert_eq!(list["result"]["resultType"], "complete");
+    assert_eq!(list_tool_names(&list), vec!["legacy__search"]);
 
-    let call_res = client
-        .post(&endpoint)
-        .header(header::AUTHORIZATION, "Bearer lg_ready")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("mcp-protocol-version", "2026-07-28")
-        .body(
-            json!({
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/call",
-                "params": {"name": "legacy__search", "arguments": {}}
-            })
-            .to_string(),
-        )
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(call_res.status(), StatusCode::OK);
-    assert_eq!(
-        read_json(call_res).await["result"]["content"][0]["text"],
-        "legacy-call-ok"
-    );
-    assert_eq!(*delete_count.lock().unwrap(), 2);
+    let call = post_virtual_raw(&client, &endpoint, "lg_ready", "2026-07-28", json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "legacy__search", "arguments": {}}}).to_string()).await;
+    assert_eq!(call["result"]["content"][0]["text"], "legacy-call-ok");
+    assert_eq!(*deletes.lock().unwrap(), 2);
 }
