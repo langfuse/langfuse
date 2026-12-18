@@ -23,8 +23,9 @@ use std::{
     time::Duration,
 };
 
+use ai_gateway_guardrail_rules::RedactorScanStatus;
 use axum::{body::Bytes, http::HeaderMap};
-use regex_automata::{Input, PatternSet, util::captures::Captures};
+use regex_automata::{Input, PatternSet};
 use secrecy::SecretString;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use tokio::sync::Semaphore;
@@ -44,7 +45,7 @@ use external::{
     ExternalOutcome, ExternalPayloads, ExternalResolveError,
 };
 use redact::{BodyEdit, RedactionSpan};
-use regex::{Compiled, PatternMatcher, ScanStatus};
+use regex::{Compiled, PatternMatcher};
 use response::{ParsedResponse, RedactionApply, ResponseFormat, ResponseParseError};
 use spec::Members;
 use text::{LastTurn, Speaker, Unreadable};
@@ -1511,7 +1512,6 @@ fn apply_local_response_guardrails(
 
 struct CompiledPatternRedactor {
     matcher: Arc<PatternMatcher>,
-    caps: Option<Captures>,
 }
 
 struct ScopeTracker {
@@ -1569,7 +1569,6 @@ struct LocalEvalState<'g, 'b> {
     patsets: Vec<PatternSet>,
     pattern_redactors: Vec<(&'g str, Option<CompiledPatternRedactor>)>,
     matched_redact_patterns: Vec<(usize, &'g str)>,
-    redact_elapsed: Duration,
     max_scan_bytes: usize,
     last_turn: ScopeTracker,
     entire_input: ScopeTracker,
@@ -1615,7 +1614,6 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             patsets,
             pattern_redactors: Vec::new(),
             matched_redact_patterns: Vec::new(),
-            redact_elapsed: Duration::ZERO,
             max_scan_bytes,
             last_turn,
             entire_input,
@@ -1676,8 +1674,8 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
             self.detect_leaf(text, regex_last_turn, regex_entire_input);
             let blocking = self.rules.iter().any(|rule| rule.verdict.is_block());
             if !self.matched_redact_patterns.is_empty() && !blocking {
-                self.collect_redact_spans(text);
-                if self.budget_exhausted {
+                let completed = self.collect_redact_spans(text);
+                if self.budget_exhausted || !completed {
                     return false;
                 }
             }
@@ -1773,13 +1771,15 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
         }
     }
 
-    fn collect_redact_spans(&mut self, text: &str) {
+    /// Collects redaction spans for every matched `REDACT` pattern. Returns
+    /// `false` if scanning stopped early (memory or scan budget exhausted) so
+    /// the caller does not keep scanning later leaves.
+    fn collect_redact_spans(&mut self, text: &str) -> bool {
         let Self {
             guardrails,
             rules,
             matched_redact_patterns,
             pattern_redactors,
-            redact_elapsed,
             budget,
             budget_exhausted,
             span_scratch,
@@ -1802,67 +1802,57 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                     .get_mut(index)
                     .and_then(|(_, entry)| entry.as_mut())
             } else {
-                let compiled = regex::compiled_pattern_redactor(pattern).map(|matcher| {
-                    CompiledPatternRedactor {
-                        matcher,
-                        caps: None,
-                    }
-                });
+                let compiled = regex::compiled_pattern_redactor(pattern)
+                    .map(|matcher| CompiledPatternRedactor { matcher });
                 pattern_redactors.push((pattern, compiled));
                 pattern_redactors
                     .last_mut()
                     .and_then(|(_, entry)| entry.as_mut())
             };
             let before = span_scratch.len();
-            let mut timed_out = false;
+            let mut scan_budget_exceeded = false;
             if let Some(redactor) = redactor {
-                let status = regex::for_each_match(
-                    &redactor.matcher,
-                    &mut redactor.caps,
-                    text,
-                    redact_elapsed,
-                    |start, end| {
-                        if start < end {
-                            let pushed = push_redaction_span(
-                                span_scratch,
-                                *budget,
-                                span_scratch_reservation,
-                                span_scratch_reserved_bytes,
-                                RedactionSpan {
-                                    start,
-                                    end,
-                                    priority: slot,
-                                    label: guardrail.redaction_label(),
-                                },
-                            );
-                            if !pushed {
-                                *budget_exhausted = true;
-                                return ControlFlow::Break(());
-                            }
-                        } else {
-                            rule.verdict.escalate(RuleVerdict::from_fail_closed(
-                                guardrail.action,
-                                BlockReason::Unreadable,
-                            ));
+                let status = regex::for_each_match(&redactor.matcher, text, |start, end| {
+                    if start < end {
+                        let pushed = push_redaction_span(
+                            span_scratch,
+                            *budget,
+                            span_scratch_reservation,
+                            span_scratch_reserved_bytes,
+                            RedactionSpan {
+                                start,
+                                end,
+                                priority: slot,
+                                label: guardrail.redaction_label(),
+                            },
+                        );
+                        if !pushed {
+                            *budget_exhausted = true;
+                            return ControlFlow::Break(());
                         }
-                        ControlFlow::Continue(())
-                    },
-                );
+                    } else {
+                        rule.verdict.escalate(RuleVerdict::from_fail_closed(
+                            guardrail.action,
+                            BlockReason::Unreadable,
+                        ));
+                    }
+                    ControlFlow::Continue(())
+                });
                 match status {
-                    ScanStatus::Completed => {}
-                    ScanStatus::Stopped => return,
-                    ScanStatus::TimedOut => {
-                        timed_out = true;
+                    RedactorScanStatus::Completed => {}
+                    RedactorScanStatus::Stopped => return false,
+                    RedactorScanStatus::BudgetExceeded => {
+                        scan_budget_exceeded = true;
                     }
                 }
             }
-            if timed_out {
+            if scan_budget_exceeded {
                 span_scratch.clear();
                 rule.verdict.escalate(RuleVerdict::from_fail_closed(
                     guardrail.action,
                     BlockReason::Unreadable,
                 ));
-                return;
+                return false;
             }
             if span_scratch.len() == before {
                 rule.verdict.escalate(RuleVerdict::from_fail_closed(
@@ -1871,6 +1861,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                 ));
             }
         }
+        true
     }
 
     fn finish(mut self, unreadable: bool) -> Result<GuardrailEvaluation, ResolutionError> {
