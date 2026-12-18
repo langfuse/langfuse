@@ -37,8 +37,11 @@ export function ConnectedHaloAutomationsPage() {
   }
 
   const encodedProjectId = encodeURIComponent(projectId);
+  const haloBreadcrumbHref = (
+    access.defaultPathname ?? "/project/[projectId]/halo"
+  ).replace("[projectId]", encodedProjectId);
   const breadcrumb = [
-    { name: "Halo", href: `/project/${encodedProjectId}/halo` },
+    { name: "Halo", href: haloBreadcrumbHref },
     { name: "Automations" },
   ];
 
