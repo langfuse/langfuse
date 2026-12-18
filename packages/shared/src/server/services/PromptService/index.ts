@@ -363,11 +363,10 @@ export class PromptService {
         const edges = graph.dependencies[currentPrompt.id] ?? [];
         graph.dependencies[currentPrompt.id] = edges;
 
-        let resolvedPrompt = JSON.stringify(currentPrompt.prompt);
-        let template =
-          promptDependencies.length > 1
-            ? this.indexPromptTags(resolvedPrompt)
-            : undefined;
+        const template = this.createInterpolator(
+          currentPrompt.prompt,
+          promptDependencies.length,
+        );
 
         for (const dep of promptDependencies) {
           const depPrompt = promptsByFetchKey.get(getDependencyFetchKey(dep));
@@ -391,39 +390,12 @@ export class PromptService {
             });
           }
 
-          const resolvedDepPrompt = resolve(depPrompt, level + 1);
-          const replacement = JSON.stringify(resolvedDepPrompt).slice(1, -1);
-
-          if (template) {
-            const replaced = template.replace(depPrompt, replacement);
-            // A child can introduce a tag for a later dependency.
-            if (replaced && this.mayFormTag(replacement)) {
-              resolvedPrompt = template.render();
-              template = this.indexPromptTags(resolvedPrompt);
-            }
-            continue;
-          }
-
-          const versionPattern = `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|version=${escapeRegex(depPrompt.version)}@@@`;
-          const labelPatterns = depPrompt.labels.map(
-            (label) =>
-              `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|label=${escapeRegex(label)}@@@`,
-          );
-          const combinedPattern = [versionPattern, ...labelPatterns].join("|");
-          const regex = new RegExp(combinedPattern, "g");
-
-          const occurrences = resolvedPrompt.match(regex)?.length ?? 0;
-          this.checkExpansionSize(
-            resolvedPrompt.length,
-            occurrences,
-            replacement,
-          );
-          resolvedPrompt = resolvedPrompt.replace(regex, () => replacement);
+          template.substitute(depPrompt, resolve(depPrompt, level + 1));
         }
 
         seen.delete(currentPrompt.id);
 
-        return JSON.parse(template?.render() ?? resolvedPrompt);
+        return template.result();
       };
 
       const resolvedPrompt = resolve(parentPrompt, 0);
@@ -448,6 +420,48 @@ export class PromptService {
 
       throw err;
     }
+  }
+
+  private createInterpolator(prompt: PartialPrompt["prompt"], count: number) {
+    let source = JSON.stringify(prompt);
+    let index = count > 1 ? this.indexPromptTags(source) : undefined;
+    return {
+      substitute: (
+        dependency: PartialPrompt,
+        value: PartialPrompt["prompt"],
+      ) => {
+        const replacement = JSON.stringify(value).slice(1, -1);
+        if (!index) {
+          source = this.replaceDependencyTags(source, dependency, replacement);
+          return;
+        }
+
+        const replaced = index.replace(dependency, replacement);
+        // A child can introduce a tag for a later dependency.
+        if (replaced && this.mayFormTag(replacement)) {
+          source = index.render();
+          index = this.indexPromptTags(source);
+        }
+      },
+      result: () => JSON.parse(index?.render() ?? source),
+    };
+  }
+
+  private replaceDependencyTags(
+    source: string,
+    depPrompt: PartialPrompt,
+    replacement: string,
+  ) {
+    const versionPattern = `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|version=${escapeRegex(depPrompt.version)}@@@`;
+    const labelPatterns = depPrompt.labels.map(
+      (label) =>
+        `@@@langfusePrompt:name=${escapeRegex(depPrompt.name)}\\|label=${escapeRegex(label)}@@@`,
+    );
+    const combinedPattern = [versionPattern, ...labelPatterns].join("|");
+    const regex = new RegExp(combinedPattern, "g");
+    const occurrences = source.match(regex)?.length ?? 0;
+    this.checkExpansionSize(source.length, occurrences, replacement);
+    return source.replace(regex, () => replacement);
   }
 
   // Index the original JSON once instead of searching and rebuilding a growing
