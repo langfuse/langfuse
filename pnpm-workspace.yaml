@@ -62,6 +62,7 @@ minimumReleaseAgeExclude:
   - undici@7.30.5
   - undici@6.29.2
   - axios@1.22.0
+  - "@clickhouse/client"
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
