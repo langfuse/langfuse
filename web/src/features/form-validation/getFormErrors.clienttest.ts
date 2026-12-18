@@ -11,7 +11,7 @@ const FALLBACK = "Couldn't save. Try again.";
 const formValues = {
   name: "",
   chatPrompt: [{ role: "user", content: "" }],
-  filter: [] as Array<{ column: string; value: string }>,
+  filter: [{ column: "name", value: "" }],
   categories: [
     { label: "Good", value: 1 },
     { label: "", value: 2 },
@@ -34,7 +34,7 @@ function makeServerValidationError(schema: z.ZodType, input: unknown) {
 }
 
 describe("getFormErrors", () => {
-  it("puts each validation issue on the field that edits it and the rest in the form-level error", () => {
+  it("puts each validation issue on the rendered field that edits it and the rest in the form-level error", () => {
     const serverInput = z.object({
       projectId: z.string(),
       newName: z.string().min(3),
@@ -61,9 +61,9 @@ describe("getFormErrors", () => {
     ).toEqual({
       fieldErrors: [
         { name: "name", message: "Enter at least 3 characters." },
-        { name: "chatPrompt", message: "This field is required." },
-        { name: "filter", message: "This field is required." },
-        { name: "categories.1.label", message: "This field is required." },
+        { name: "chatPrompt", message: "Content: This field is required." },
+        { name: "filter", message: "Value: This field is required." },
+        { name: "categories", message: "Label: This field is required." },
       ],
       formError:
         "Project ID: This field is required.\nLabels: Add no more than 1 item.",

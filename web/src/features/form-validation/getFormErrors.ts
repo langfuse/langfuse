@@ -31,31 +31,38 @@ type GetFormErrorsOptions<TFieldValues extends FieldValues> = {
 };
 
 /**
- * Resolves the field for an issue path: the longest prefix that is either
- * listed in `fieldPaths` or is a form field itself, so an issue on
- * `categories.1.label` lands on that input and one on `filter.0.value` lands
- * on the `filter` control.
+ * Resolves the field that shows an issue: the longest prefix of its path
+ * listed in `fieldPaths`, otherwise the top-level form field. Nested value
+ * paths such as `filter.0.value` are not used by default because no control
+ * may render them, which would hide the message.
  */
-function resolveFieldName<TFieldValues extends FieldValues>(
+function resolveField<TFieldValues extends FieldValues>(
   path: ValidationIssue["path"],
   { isField, fieldPaths }: GetFormErrorsOptions<TFieldValues>,
-): FieldPath<TFieldValues> | null {
+): {
+  name: FieldPath<TFieldValues>;
+  nestedPath: ValidationIssue["path"];
+} | null {
   const segments = path.map(String);
   for (let length = segments.length; length > 0; length--) {
     const candidate = segments.slice(0, length).join(".");
     if (fieldPaths && Object.hasOwn(fieldPaths, candidate)) {
-      return fieldPaths[candidate] ?? null;
+      const name = fieldPaths[candidate];
+      return name ? { name, nestedPath: path.slice(length) } : null;
     }
-    if (isField(candidate)) return candidate;
   }
-  return null;
+  const [topLevel] = segments;
+  return topLevel !== undefined && isField(topLevel)
+    ? { name: topLevel, nestedPath: path.slice(1) }
+    : null;
 }
 
 /**
  * Splits a failed submission into messages for individual fields and one
  * form-level message. Validation issues go to the fields that edit their
- * paths; other issues and non-validation failures become the form-level
- * message, which is always readable and never raw JSON.
+ * paths, naming the nested part when the issue is deeper than the field;
+ * other issues and non-validation failures become the form-level message,
+ * which is always readable and never raw JSON.
  */
 export function getFormErrors<TFieldValues extends FieldValues>(
   error: unknown,
@@ -70,11 +77,17 @@ export function getFormErrors<TFieldValues extends FieldValues>(
   const fieldErrors: FormErrors<TFieldValues>["fieldErrors"] = [];
   const unmappedIssues: ValidationIssue[] = [];
   for (const issue of issues) {
-    const name = resolveFieldName(issue.path, options);
-    if (name === null) {
+    const field = resolveField(issue.path, options);
+    if (field === null) {
       unmappedIssues.push(issue);
-    } else if (!fieldErrors.some((fieldError) => fieldError.name === name)) {
-      fieldErrors.push({ name, message: issue.message });
+    } else if (!fieldErrors.some(({ name }) => name === field.name)) {
+      fieldErrors.push({
+        name: field.name,
+        message: formatValidationIssueLine({
+          path: field.nestedPath,
+          message: issue.message,
+        }),
+      });
     }
   }
 
