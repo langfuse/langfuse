@@ -15,15 +15,17 @@ import {
   createTopicExecution,
   enqueueTopicExecution,
   enqueueTopicSnapshotSetup,
+  estimateTopicSummaryCounts,
   getTopicRuleRefits,
   getTopicRuleRefreshStatuses,
-  getTopicSummaryCounts,
   getTopicsModels,
   listTopicAnalysisExecutions,
+  listTopicFacets,
   listTopicRules,
   nightlyRefitSlot,
   readTopicExecution,
   topicAnalysisCohort,
+  type TopicRequestActor,
 } from "@langfuse/shared/topics/server";
 import { logger } from "@langfuse/shared/src/server";
 import { countUnsummarizedTopicTraces } from "./traceSelection";
@@ -67,6 +69,28 @@ export async function topicMapsOverview(projectId: string) {
   };
 }
 
+/** Every ref must name a version of a facet in this project; only latest versions can summarize. */
+export async function requireTopicFacetVersions(
+  projectId: string,
+  facets: TopicFacetRef[],
+  { summarize = false }: { summarize?: boolean } = {},
+) {
+  const byId = new Map(
+    (await listTopicFacets(projectId)).map((f) => [f.id, f.versions]),
+  );
+  for (const { facetId, version } of facets) {
+    const versions = byId.get(facetId);
+    if (!versions?.some((v) => v.version === version))
+      throw new LangfuseNotFoundError(
+        "Facet version not found in this project.",
+      );
+    if (summarize && versions[0].version !== version)
+      throw new InvalidRequestError(
+        "Only the latest facet version can generate new summaries.",
+      );
+  }
+}
+
 export async function requireAnalysis(projectId: string, executionId: string) {
   const execution = await readTopicExecution(projectId, executionId);
   if (!execution) throw new LangfuseNotFoundError("Analysis not found.");
@@ -86,15 +110,18 @@ async function embeddingConfig(projectId: string) {
 }
 
 /**
- * How many traces an analysis would cluster, per facet: a seeded sample of the
- * slice's summarized traces, the same one its run clusters. Run needs enough.
+ * About how many traces an analysis would cluster, per facet: summarized traces
+ * in the slice, up to the seeded sample its run clusters. Run needs enough.
  */
-export async function previewTopicAnalysis(input: {
-  projectId: string;
-  filter: Filter;
-  timeRange: TopicTimeRange;
-  facets: TopicFacetRef[];
-}) {
+export async function previewTopicAnalysis(
+  input: {
+    projectId: string;
+    filter: Filter;
+    timeRange: TopicTimeRange;
+    facets: TopicFacetRef[];
+  },
+  { unsummarized = true }: { unsummarized?: boolean } = {},
+) {
   const [cohort, config] = await Promise.all([
     topicAnalysisCohort({
       projectId: input.projectId,
@@ -104,26 +131,38 @@ export async function previewTopicAnalysis(input: {
     }),
     embeddingConfig(input.projectId),
   ]);
-  const [matchedTraceCount, counts, unsummarizedCount] = await Promise.all([
-    countTopicCohortTraces(input.projectId, cohort.traces),
-    getTopicSummaryCounts(
-      input.projectId,
-      input.facets,
-      config,
-      input.timeRange,
-      cohort,
-    ),
+  // The cohort size sets how many traces the estimates sample.
+  const matchedTraceCount = await countTopicCohortTraces(
+    input.projectId,
+    cohort.traces,
+  );
+  const [estimates, unsummarizedCount] = await Promise.all([
+    estimateTopicSummaryCounts({
+      projectId: input.projectId,
+      facets: input.facets,
+      embeddingConfig: config,
+      timeRange: input.timeRange,
+      cohort: { ...cohort.traces, size: matchedTraceCount },
+    }),
     // An estimate for the summarize option; a slow scan must not block the snapshot.
-    countUnsummarizedTopicTraces({ ...input, embeddingConfig: config }).catch(
-      (error: unknown) => {
-        logger.warn("Topics snapshot could not count unsummarized traces", {
-          projectId: input.projectId,
-          error,
-        });
-        return null;
-      },
-    ),
+    unsummarized
+      ? countUnsummarizedTopicTraces({
+          ...input,
+          embeddingConfig: config,
+          cohortSize: matchedTraceCount,
+        }).catch((error: unknown) => {
+          logger.warn("Topics snapshot could not count unsummarized traces", {
+            projectId: input.projectId,
+            error,
+          });
+          return null;
+        })
+      : null,
   ]);
+  const counts = estimates.map((estimate) => ({
+    ...estimate,
+    count: Math.min(estimate.count, TOPICS_SLICE_MAX_TRACES),
+  }));
   const summarizedCount = Math.min(...counts.map(({ count }) => count));
   return {
     matchedTraceCount,
@@ -150,9 +189,14 @@ export async function startTopicAnalysis(
     facets: TopicFacetRef[];
     summarize?: TopicSnapshotSummarize;
   },
-  userId: string,
+  actor: string | (TopicRequestActor & { requestId: string }),
 ) {
-  const preview = await previewTopicAnalysis(input);
+  await requireTopicFacetVersions(input.projectId, input.facets, {
+    summarize: input.summarize !== undefined,
+  });
+  const preview = await previewTopicAnalysis(input, {
+    unsummarized: input.summarize !== undefined,
+  });
   // Without a count, the selection itself bounds what gets summarized.
   const extra = input.summarize
     ? Math.min(
@@ -166,7 +210,7 @@ export async function startTopicAnalysis(
       `A snapshot needs at least ${TOPICS_ANALYSIS_SMALL_SAMPLE_MIN_TRACES} summarized traces in this slice.`,
     );
   const summarize = extra > 0 ? input.summarize : undefined;
-  const requestId = randomUUID();
+  const requestId = typeof actor === "string" ? randomUUID() : actor.requestId;
   const execution = await createTopicExecution(
     {
       operation: "update",
@@ -185,7 +229,7 @@ export async function startTopicAnalysis(
       },
     },
     createHash("sha256").update(requestId).digest("hex"),
-    userId,
+    actor,
   );
   if (execution.status === "queued")
     await (summarize

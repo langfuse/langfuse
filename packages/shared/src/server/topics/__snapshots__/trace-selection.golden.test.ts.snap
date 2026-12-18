@@ -15,7 +15,7 @@ exports[`golden: topics trace selection > topicMatchingTraceIdsQuery filter=trac
       "param6": "golden-name",
     },
     "route": "unknown",
-    "sql": "SELECT DISTINCT id
+    "sql": "SELECT id
 FROM
 (
     SELECT

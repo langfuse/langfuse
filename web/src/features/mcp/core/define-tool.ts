@@ -65,6 +65,9 @@ export interface DefineToolOptions<TInput, TName extends string = string> {
   /** Action the caller must hold to run this tool. */
   action: McpToolAction;
 
+  /** Other actions required in the same project, both for discovery and calls. */
+  additionalActions?: readonly ProjectAction[];
+
   /**
    * MCP tool annotations (a display title and behavior hints such as
    * `readOnlyHint`), published as given in `tools/list`.
@@ -102,6 +105,7 @@ export interface ToolDefinition<TName extends string = string> {
   name: TName;
   description: string;
   action: McpToolAction;
+  additionalActions?: readonly ProjectAction[];
   /** Server-only gate for discovery and call resolution. */
   isAvailable?: (context: ServerContext) => boolean;
   inputSchema: Tool["inputSchema"];
@@ -175,6 +179,7 @@ export function defineTool<TInput, const TName extends string>(
     name,
     description,
     action,
+    additionalActions,
     baseSchema,
     inputSchema,
     annotations,
@@ -213,6 +218,7 @@ export function defineTool<TInput, const TName extends string>(
     name,
     description,
     action,
+    ...(additionalActions ? { additionalActions } : {}),
     inputSchema: jsonSchemaObject,
     ...(annotations ? { annotations } : {}),
     ...(ui ? { _meta: toMcpAppToolMeta(ui) } : {}),

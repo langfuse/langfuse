@@ -283,7 +283,10 @@ export {
   lowerEventsSearch,
   type CompiledEventsCondition,
 } from "./repositories/events-predicate";
-export { agentScopeConditions } from "../features/agentScope/server/agentScopeConditions";
+export {
+  agentScopeConditions,
+  agentEventSelection,
+} from "../features/agentScope/server/agentScopeConditions";
 export * from "./clickhouse/queryOptions";
 export { searchExistingAnnotationScore } from "./repositories/scores";
 export { getScoreById } from "./repositories/scores";
@@ -499,6 +502,7 @@ export { getSessionMetricsFromEvents } from "./repositories/events";
 export { type SdkMetadata } from "./repositories/events";
 export { getLatestSdkVersionInfoFromEvents } from "./repositories/events";
 export { getTracesIdentifierForSessionFromEvents } from "./repositories/events";
+export { getSessionIdsFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
   getEventsDispatchEventStream,

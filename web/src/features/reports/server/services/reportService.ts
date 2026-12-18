@@ -426,3 +426,30 @@ export async function readLatestDraft(ref: ReportRef) {
   );
   return { ...revision, documents };
 }
+
+export async function deleteReport(
+  input: ReportRef & { actor: AuditLogActor },
+) {
+  return prisma.$transaction(async (tx) => {
+    const report = await lockReport(tx, input);
+    await tx.report.delete({
+      where: {
+        id: input.reportId,
+        projectId: input.projectId,
+        ownerId: input.ownerId,
+      },
+    });
+    await auditLog(
+      {
+        ...input.actor,
+        projectId: input.projectId,
+        resourceType: "report",
+        resourceId: input.reportId,
+        action: "delete",
+        before: { title: report.title },
+      },
+      tx,
+    );
+    return { reportId: input.reportId };
+  });
+}

@@ -112,6 +112,7 @@ export type InAppAgentEntryPoint =
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor"
+  | "topic_facet"
   | "home_composer"
   | "report_cta";
 

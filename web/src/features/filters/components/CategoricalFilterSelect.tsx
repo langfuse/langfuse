@@ -228,7 +228,7 @@ export function CategoricalFilterSelect({
           {[1, 2].map((i) => (
             <div key={i} className="relative flex items-center">
               <div className="flex min-w-0 flex-1 items-center rounded-md px-2 py-0.5">
-                <div className="bg-skeleton h-3.5 w-3.5 rounded-sm" />
+                <div className="bg-skeleton h-3.5 w-3.5 rounded-xs" />
                 <div className="flex min-w-0 flex-1 items-center pr-1 pl-2">
                   <div className="bg-skeleton h-3 w-24 rounded-md" />
                   <div className="bg-skeleton ml-auto h-3 w-8 rounded-md" />

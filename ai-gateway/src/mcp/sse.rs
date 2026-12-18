@@ -15,9 +15,16 @@ use crate::{
 };
 
 use super::{
-    protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, extract_response_outcome},
+    errors::apply_mcp_response_headers, protocol::extract_response_outcome,
     telemetry::McpTelemetrySession,
 };
+
+pub(super) struct SseRelayConfig {
+    pub(super) protocol_version: Option<&'static str>,
+    pub(super) session_id: Option<HeaderValue>,
+    pub(super) max_execution_time: Duration,
+    pub(super) stall_timeout: Duration,
+}
 
 type SseOutcome = (bool, Option<String>, Option<Value>);
 
@@ -86,11 +93,12 @@ pub(super) fn relay_sse_response(
     upstream: reqwest::Response,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
-    max_execution_time: Duration,
-    stall_timeout: Duration,
+    config: SseRelayConfig,
 ) -> Response {
     let status = upstream.status();
-    let remaining = max_execution_time.saturating_sub(telemetry_session.started().elapsed());
+    let remaining = config
+        .max_execution_time
+        .saturating_sub(telemetry_session.started().elapsed());
     let deadline = tokio::time::Instant::now() + remaining;
     let observer = McpSseObserver {
         decoder: SseDecoder::default(),
@@ -115,7 +123,7 @@ pub(super) fn relay_sse_response(
         "mcp",
         deadline,
         remaining,
-        stall_timeout,
+        config.stall_timeout,
         reservation,
         observer,
     );
@@ -132,9 +140,6 @@ pub(super) fn relay_sse_response(
         HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
     );
-    headers.insert(
-        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
-    );
+    apply_mcp_response_headers(headers, config.protocol_version, config.session_id);
     response
 }

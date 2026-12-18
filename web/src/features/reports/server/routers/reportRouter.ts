@@ -20,7 +20,11 @@ import {
   protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
-import { readLatestDraft, validateReport } from "../services/reportService";
+import {
+  deleteReport,
+  readLatestDraft,
+  validateReport,
+} from "../services/reportService";
 import {
   queryReportChart,
   queryReportTable,
@@ -85,6 +89,14 @@ const read = project.use(({ ctx, input, next }) => {
     session: ctx.session,
     projectId: input.projectId,
     scope: "reports:read",
+  });
+  return next();
+});
+const write = project.use(({ ctx, input, next }) => {
+  throwIfNoProjectAccess({
+    session: ctx.session,
+    projectId: input.projectId,
+    scope: "reports:CUD",
   });
   return next();
 });
@@ -202,6 +214,13 @@ export const reportRouter = createTRPCRouter({
     .mutation(({ ctx, input }) =>
       validateReport({ ...input, ownerId: ctx.session.user.id }),
     ),
+  delete: write.input(ref).mutation(({ ctx, input }) =>
+    deleteReport({
+      ...input,
+      ownerId: ctx.session.user.id,
+      actor: { session: ctx.session },
+    }),
+  ),
   chart: read.input(blockInput).query(async ({ ctx, input }) => {
     throwIfNoProjectAccess({
       session: ctx.session,
