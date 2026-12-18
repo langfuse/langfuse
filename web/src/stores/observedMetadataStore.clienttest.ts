@@ -8,8 +8,8 @@ import {
   MAX_PATHS_PER_PROJECT,
   MAX_VALUES_PER_KEY,
   MAX_VALUES_PER_PROJECT,
-  type StoredKeyInfo,
-} from "@/src/fns/observedMetadata/metadataPaths";
+} from "@/src/constants/observedMetadata";
+import { type StoredKeyInfo } from "@/src/fns/observedMetadata/collectMetadataPathTypes";
 
 const paths = (entries: Record<string, StoredKeyInfo>) =>
   new Map(Object.entries(entries));

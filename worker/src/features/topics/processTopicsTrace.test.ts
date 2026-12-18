@@ -7,6 +7,7 @@ import type {
   TopicSummary,
 } from "@langfuse/shared/topics";
 import {
+  getTopicsModels,
   listTopicFacets,
   listTopicRules,
   readTopicExecution,
@@ -41,9 +42,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     prepareAssembledTopicTranscript,
     renderStoredTopicText,
     TOPICS_TEXT_VERSION,
-    getEnabledTopicsModels: vi.fn(
-      async () => new Map([["project", { embedding: { model: "embed" } }]]),
-    ),
+    getTopicsModels: vi.fn(async () => ({
+      enabled: true,
+      embedding: { model: "embed" },
+    })),
     isValidTopicSummary: () => true,
     listTopicFacets: vi.fn(),
     listTopicRules: vi.fn(),
@@ -189,22 +191,44 @@ describe("processTopicsTrace", () => {
     expect(assigned).toEqual(["rule-map", "mapped-map"]);
   });
 
-  it("summarizes a snapshot's facets without a rule and tags the summaries with the snapshot", async () => {
+  it("allows only snapshot facets during a user pause and stops on a provider block", async () => {
+    vi.mocked(getTopicsModels)
+      .mockResolvedValueOnce({ enabled: false, blockedAt: null } as never)
+      .mockResolvedValueOnce({
+        enabled: false,
+        blockedAt: new Date(),
+      } as never);
     vi.mocked(readTopicExecution).mockResolvedValue({
       status: "running",
-      input: { operation: "update", facets: [{ facetId: "tone", version: 2 }] },
+      input: {
+        operation: "update",
+        analysis: { summarize: { limit: 1, selection: "random" } },
+        facets: [{ facetId: "tone", version: 2 }],
+      },
     } as never);
     vi.mocked(summarizeAssembledTrace).mockResolvedValue({
       outcome: "summarized",
       rows: [row("tone", "complete")],
     });
 
+    const snapshot = { ...event, batchActionId: "snapshot" };
+    await expect(processTopicsTrace(event, { scheduleRetry })).resolves.toEqual(
+      { outcome: "disabled" },
+    );
+    await expect(
+      processTopicsTrace(snapshot, { scheduleRetry }),
+    ).resolves.toEqual({ outcome: "summarized" });
     await expect(
       processTopicsTrace(
-        { ...event, ruleIds: [], batchActionId: "snapshot" },
+        { ...snapshot, traceId: "another" },
         { scheduleRetry },
       ),
     ).resolves.toEqual({ outcome: "summarized" });
+    expect(getTopicsModels).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(
+      processTopicsTrace(snapshot, { scheduleRetry }),
+    ).resolves.toEqual({ outcome: "disabled" });
     expect(vi.mocked(summarizeAssembledTrace).mock.calls[0][0]).toMatchObject({
       facets: [expect.objectContaining({ name: "tone" })],
       executionId: "snapshot",

@@ -9,6 +9,8 @@ Organize files by the feature that owns them. Keep feature-owned components, hoo
 
 Export one component per file and name the file after that component. If the props type is named, use `<ComponentName>Props`.
 
+In `fns/` directories, use verb-led function names and match each filename to its exported function, as in `formatNumber`, `parseTimestamp` or `collectMetadataPaths`.
+
 ## Example
 
 For example, a trace filter introduces `TraceFilter`, `useTraceFilter` and `parseTraceFilter`. Keep all three under `features/traces/` instead of splitting them across top-level `components/`, `hooks/` and `utils/`. Someone changing the filter syntax can find the parser beside its consumers.

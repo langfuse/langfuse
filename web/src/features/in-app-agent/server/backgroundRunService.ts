@@ -201,7 +201,6 @@ export async function startBackgroundRun(params: {
   message: string;
   context: AgUiContext;
   isV4Enabled: boolean;
-  topicsAvailable: boolean;
   model: string | undefined;
   aiTelemetryEnabled: boolean;
   /** Applied only when this run creates the conversation. */
@@ -263,7 +262,6 @@ export async function startBackgroundRun(params: {
     request: {
       kind: "userMessage",
       context,
-      ...(params.topicsAvailable ? { topicsAvailable: true } : {}),
     },
     runStartedEvent: {
       type: EventType.RUN_STARTED,

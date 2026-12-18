@@ -1,10 +1,24 @@
+import { AgentFilter } from "@/src/features/agents/components/AgentFilter";
+import { useAgentFilterSelection } from "@/src/features/agents/hooks/useAgentFilterSelection";
 import {
   widgetDefinitionSchema,
   toEditableWidgetDefinition,
 } from "@langfuse/shared/dashboards";
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useRouter } from "next/router";
-import { api } from "@/src/utils/api";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  shouldRetryResourceQuery,
+} from "@/src/utils/api";
+import { ErrorPage } from "@/src/components/ErrorPage";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
+import {
+  formatDashboardActionError,
+  isTrpcAccessError,
+  isTrpcNotFoundError,
+} from "@/src/features/dashboard/lib/formatDashboardError";
 import {
   useReadPath,
   type ResolvedReadPath,
@@ -67,6 +81,7 @@ import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
+  rangeToString,
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
@@ -185,6 +200,8 @@ function DashboardDetailView({
   const capture = usePostHogClientCapture();
   const onFilterAnalyticsEvent = useFilterBuilderAnalytics("dashboard", false);
 
+  const { agentName, agentScope, setAgentName, setRequireRun } =
+    useAgentFilterSelection(projectId);
   const { addWidgetId } = router.query as { addWidgetId?: string };
   const mounted = useRef(true);
   // In-flight widget creation may finish after navigation. Its caller must
@@ -202,10 +219,17 @@ function DashboardDetailView({
   const isV4 = readPath === "v4";
 
   // Fetch dashboard data
-  const dashboard = api.dashboard.getDashboard.useQuery({
-    projectId,
-    dashboardId,
-  });
+  const dashboard = api.dashboard.getDashboard.useQuery(
+    {
+      projectId,
+      dashboardId,
+    },
+    {
+      enabled: Boolean(projectId) && Boolean(dashboardId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
+  );
 
   const hasRbacCUDAccess = useHasProjectAccess({
     projectId,
@@ -328,21 +352,30 @@ function DashboardDetailView({
   // Which dashboard is shown on this project's Home (for the "Use as Home" action)
   const homePointer = api.dashboard.getHomeDashboard.useQuery(
     { projectId },
-    { enabled: Boolean(projectId), retry: false },
+    {
+      enabled: Boolean(projectId),
+      retry: false,
+      meta: { silentAllErrors: true },
+    },
   );
   const isCurrentHome =
     (homePointer.data?.homeDashboardId ?? LANGFUSE_HOME_DASHBOARD_ID) ===
     dashboardId;
 
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const setHomeDashboard = api.dashboard.setHomeDashboard.useMutation({
     onSuccess: () => {
+      setActionError(null);
       utils.dashboard.getHomeDashboard.invalidate();
     },
     onError: (error) => {
-      showErrorToast(
-        "Failed to update home dashboard",
-        error.message,
-        classifyTrpcToastError(error, "dashboard_home.update"),
+      reportTrpcErrorWithoutToast(error, "dashboards");
+      setActionError(
+        formatDashboardActionError(
+          error,
+          "Couldn't update home dashboard. Please try again.",
+        ),
       );
     },
   });
@@ -1297,6 +1330,8 @@ function DashboardDetailView({
     { projectId, widgetId: addWidgetId || "" },
     {
       enabled: Boolean(projectId) && Boolean(addWidgetId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -1350,6 +1385,7 @@ function DashboardDetailView({
 
   const mutateCloneDashboard = api.dashboard.cloneDashboard.useMutation({
     onSuccess: (data) => {
+      setActionError(null);
       utils.dashboard.invalidate();
       capture("dashboard:clone_dashboard", { source: "detail_clone_button" });
       // Redirect to new dashboard
@@ -1360,16 +1396,19 @@ function DashboardDetailView({
       }
     },
     onError: (e) => {
-      showErrorToast(
-        "Failed to clone dashboard",
-        e.message,
-        classifyTrpcToastError(e, "dashboard.clone"),
+      reportTrpcErrorWithoutToast(e, "dashboards");
+      setActionError(
+        formatDashboardActionError(
+          e,
+          "Couldn't clone dashboard. Please try again.",
+        ),
       );
     },
   });
 
   const handleCloneDashboard = () => {
     if (!projectId || !dashboardId) return;
+    setActionError(null);
     mutateCloneDashboard.mutate({ projectId, dashboardId });
   };
 
@@ -1411,6 +1450,35 @@ function DashboardDetailView({
     maxConcurrent: getDashboardQuerySchedulerMaxConcurrent(timeRange),
     resetKey: schedulerResetKey,
   });
+
+  if (dashboard.isError && isTrpcNotFoundError(dashboard.error)) {
+    return (
+      <ErrorPage
+        title="Dashboard not found"
+        message="This dashboard doesn't exist or was deleted."
+        additionalButton={{
+          label: "Back to dashboards",
+          variant: "primary",
+          href: `/project/${projectId}/dashboards`,
+        }}
+      />
+    );
+  }
+
+  if (dashboard.isError && isTrpcAccessError(dashboard.error)) {
+    return (
+      <ErrorPage
+        title="Access denied"
+        message="You don't have access to this dashboard."
+        showSwitchAccount
+        additionalButton={{
+          label: "Back to dashboards",
+          variant: "secondary",
+          href: `/project/${projectId}/dashboards`,
+        }}
+      />
+    );
+  }
 
   return (
     <ConnectedCloneDashboardDialogController>
@@ -1493,6 +1561,7 @@ function DashboardDetailView({
             {({ openDialog: openEditDialog }) => (
               <DashboardQuerySchedulerProvider
                 store={schedulerStore}
+                agentScope={agentScope}
                 keepsToPlanHistory
                 shouldBucketQueriesByTimeRange={!("from" in timeRange)}
               >
@@ -1504,6 +1573,7 @@ function DashboardDetailView({
                   canCloneToEdit={isLockedEditable}
                   readPath={readPath}
                   dateRange={absoluteTimeRange}
+
                   filterState={gridFilterState}
                   widgets={dashboardDefinition?.widgets ?? []}
                   dashboardState={(() => {
@@ -1692,6 +1762,17 @@ function DashboardDetailView({
                     }}
                   >
                     <PageHeaderControlsPortal>
+                      {absoluteTimeRange && (
+                        <AgentFilter
+                          projectId={projectId}
+                          dateRange={absoluteTimeRange}
+                          rangeToken={rangeToString(timeRange)}
+                          value={agentName}
+                          onValueChange={setAgentName}
+                          requireRun={agentScope?.requireRun === true}
+                          onRequireRunChange={setRequireRun}
+                        />
+                      )}
                       <TimeRangePicker
                         presetLockedOn={presetLockedOn}
                         presetsFooter={
@@ -1719,6 +1800,46 @@ function DashboardDetailView({
                     {dataHistoryLock && (
                       <DataHistoryNote {...dataHistoryLock} />
                     )}
+                    {addWidgetId && widgetToAdd.isError && !widgetToAdd.data ? (
+                      <div className="mb-3">
+                        <Banner
+                          variant="error"
+                          actions={
+                            isTrpcNotFoundError(widgetToAdd.error)
+                              ? undefined
+                              : [
+                                  {
+                                    text: "Retry",
+                                    isLoading: widgetToAdd.isFetching,
+                                    onClick: () => {
+                                      widgetToAdd.refetch();
+                                    },
+                                  },
+                                ]
+                          }
+                          onDismiss={() => {
+                            router.replace({
+                              pathname: router.pathname,
+                              query: { projectId, dashboardId },
+                            });
+                          }}
+                        >
+                          {isTrpcNotFoundError(widgetToAdd.error)
+                            ? "Couldn't add widget because it no longer exists."
+                            : "Couldn't load the widget to add to this dashboard."}
+                        </Banner>
+                      </div>
+                    ) : null}
+                    {actionError ? (
+                      <div className="mb-3">
+                        <Banner
+                          variant="error"
+                          onDismiss={() => setActionError(null)}
+                        >
+                          {actionError}
+                        </Banner>
+                      </div>
+                    ) : null}
                     {isDraggingFile && (
                       <Layer name="modal">
                         <div className="bg-background/80 pointer-events-none fixed inset-0 flex items-center justify-center backdrop-blur-xs">
@@ -1746,9 +1867,13 @@ function DashboardDetailView({
                       )}
                     {dashboard.isError && (
                       <div className="flex h-64 items-center justify-center">
-                        <div className="text-destructive">
-                          Error: {dashboard.error.message}
-                        </div>
+                        <InlineErrorState
+                          message="Couldn't load this dashboard"
+                          onRetry={() => {
+                            dashboard.refetch();
+                          }}
+                          isRetrying={dashboard.isFetching}
+                        />
                       </div>
                     )}
                     {showEmptyState && (

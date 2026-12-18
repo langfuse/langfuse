@@ -16,11 +16,14 @@ export function useGatewayIngestionNavProjectId(
     | undefined,
 ) {
   const router = useRouter();
-  const access = useGatewaySettingsAccess(organization?.id);
+  const isOrganizationRoute = typeof router.query.organizationId === "string";
+  const access = useGatewaySettingsAccess(
+    isOrganizationRoute ? organization?.id : undefined,
+  );
   const isEnabled =
     organization !== null &&
     organization !== undefined &&
-    typeof router.query.organizationId === "string" &&
+    isOrganizationRoute &&
     access.showManagement &&
     access.isIngestionConfigured === true;
   const configQuery = api.aiGateway.getConfig.useQuery(

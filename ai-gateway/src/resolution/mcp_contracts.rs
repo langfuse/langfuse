@@ -2,6 +2,8 @@ use axum::http::{HeaderName, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
+use crate::mcp::policy::McpToolPolicySet;
+
 use super::{
     ResolutionError,
     contracts::{
@@ -36,6 +38,8 @@ pub(crate) enum McpAuthType {
     None,
     ApiKeyShared,
     ApiKeyUser,
+    OauthUser,
+    OauthClientCredentials,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -126,6 +130,7 @@ impl McpServerTarget {
 struct WireMcpResolutionResponse {
     version: u8,
     server: McpServerTarget,
+    tool_policies: McpToolPolicySet,
     attribution: GatewayAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
@@ -134,6 +139,7 @@ struct WireMcpResolutionResponse {
 
 pub(crate) struct McpResolvedContext {
     server: McpServerTarget,
+    tool_policy: McpToolPolicySet,
     attribution: GatewayAttribution,
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
@@ -142,6 +148,10 @@ pub(crate) struct McpResolvedContext {
 impl McpResolvedContext {
     pub(crate) fn server(&self) -> &McpServerTarget {
         &self.server
+    }
+
+    pub(crate) fn tool_policy(&self) -> &McpToolPolicySet {
+        &self.tool_policy
     }
 
     pub(crate) fn attribution(&self) -> &GatewayAttribution {
@@ -190,6 +200,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
     }
     Ok(McpResolvedContext {
         server: wire.server,
+        tool_policy: wire.tool_policies,
         attribution: wire.attribution,
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,

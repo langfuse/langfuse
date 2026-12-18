@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw } from "@langfuse/icons";
+import { ArrowUpRight, RefreshCw } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -52,6 +52,8 @@ export type GatewayMcpServerToolsTabProps = {
   error: string | null;
   isToolsCapabilityDisabled: boolean;
   canManage: boolean;
+  accessPoliciesHref?: string;
+  requiredAuthMode?: "oauth" | "api_key" | null;
   isRefreshing: boolean;
   onRefresh: () => void;
 };
@@ -62,6 +64,8 @@ export function GatewayMcpServerToolsTab({
   error,
   isToolsCapabilityDisabled,
   canManage,
+  accessPoliciesHref,
+  requiredAuthMode = null,
   isRefreshing,
   onRefresh,
 }: GatewayMcpServerToolsTabProps) {
@@ -127,6 +131,8 @@ export function GatewayMcpServerToolsTab({
     setPagination(nextState);
   };
 
+  const disabledRefreshLabel = getDisabledRefreshLabel(requiredAuthMode);
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-3 p-4">
       {isToolsCapabilityDisabled ? (
@@ -176,8 +182,16 @@ export function GatewayMcpServerToolsTab({
           </div>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center">
-          {canManage ? (
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {accessPoliciesHref !== undefined ? (
+            <Button
+              variant="outline"
+              icon={ArrowUpRight}
+              text="Limit access"
+              href={accessPoliciesHref}
+            />
+          ) : null}
+          {canManage && requiredAuthMode === null ? (
             <Button
               variant="outline"
               icon={RefreshCw}
@@ -186,7 +200,7 @@ export function GatewayMcpServerToolsTab({
               onClick={onRefresh}
             />
           ) : (
-            <DisabledActionTooltip label="Only organization admins can refresh the tool catalog.">
+            <DisabledActionTooltip label={disabledRefreshLabel}>
               <Button
                 variant="outline"
                 icon={RefreshCw}
@@ -202,6 +216,7 @@ export function GatewayMcpServerToolsTab({
         <ToolsEmptyState
           error={error}
           canManage={canManage}
+          requiredAuthMode={requiredAuthMode}
           isRefreshing={isRefreshing}
           onRefresh={onRefresh}
         />
@@ -279,6 +294,7 @@ function ToolsTableSection({
 type ToolsEmptyStateProps = {
   error: string | null;
   canManage: boolean;
+  requiredAuthMode: "oauth" | "api_key" | null;
   isRefreshing: boolean;
   onRefresh: () => void;
 };
@@ -286,9 +302,25 @@ type ToolsEmptyStateProps = {
 function ToolsEmptyState({
   error,
   canManage,
+  requiredAuthMode,
   isRefreshing,
   onRefresh,
 }: ToolsEmptyStateProps) {
+  if (requiredAuthMode !== null) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-1 rounded-lg border px-6 py-12 text-center">
+        <p className="text-foreground text-sm font-bold">
+          Authentication required
+        </p>
+        <p className="text-muted-foreground max-w-md text-sm">
+          {requiredAuthMode === "oauth"
+            ? "Sign in with OAuth to view and refresh tools from this MCP server."
+            : "Add your API key to view and refresh tools from this MCP server."}
+        </p>
+      </div>
+    );
+  }
+
   if (error !== null) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 rounded-lg border px-6 py-12 text-center">
@@ -413,6 +445,18 @@ function buildToolColumns(
         ),
     }),
   ];
+}
+
+function getDisabledRefreshLabel(
+  requiredAuthMode: "oauth" | "api_key" | null,
+): string {
+  if (requiredAuthMode === "oauth") {
+    return "Sign in with OAuth first to refresh the tool catalog.";
+  }
+  if (requiredAuthMode === "api_key") {
+    return "Add your API key first to refresh the tool catalog.";
+  }
+  return "Only organization admins can refresh the tool catalog.";
 }
 
 function isToolTypeFilter(value: string): value is GatewayMcpToolTypeFilter {

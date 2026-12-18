@@ -56,6 +56,9 @@ exports[`golden: events filter options, filtered > getEventsFilterOptionsForColu
             )(toString(ifNull(e.user_id, '')), (e.user_id IS NOT NULL) AND (length(e.user_id) > 0)) AS userIdTopOptions,
             approx_top_kIf(
                 {param1:UInt64}
+            )(toString(ifNull(COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)), '')), COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL) AS traceNameTopOptions,
+            approx_top_kIf(
+                {param1:UInt64}
             )(tuple(toString(ifNull(e.experiment_id, '')), toString(ifNull(e.experiment_name, ''))), (e.experiment_id IS NOT NULL) AND (length(e.experiment_id) > 0)) AS experimentIdTopOptions,
             approx_top_kArray(
                 {param1:UInt64}
@@ -90,6 +93,19 @@ exports[`golden: events filter options, filtered > getEventsFilterOptionsForColu
                             'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
                         ),
                         userIdTopOptions
+                    ),
+                    arrayMap(
+                        option -> CAST(
+                            tuple(
+                                'traceName',
+                                tupleElement(option, 1),
+                                tupleElement(option, 2),
+                                -toInt64(tupleElement(option, 2)),
+                                ''
+                            ),
+                            'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
+                        ),
+                        traceNameTopOptions
                     ),
                     arrayMap(
                         option -> CAST(
@@ -262,6 +278,9 @@ exports[`golden: events filter options, filtered > getEventsFilterOptionsForColu
             )(toString(ifNull(e.user_id, '')), (e.user_id IS NOT NULL) AND (length(e.user_id) > 0)) AS userIdTopOptions,
             approx_top_kIf(
                 {param3:UInt64}
+            )(toString(ifNull(COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)), '')), COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL) AS traceNameTopOptions,
+            approx_top_kIf(
+                {param3:UInt64}
             )(tuple(toString(ifNull(e.experiment_id, '')), toString(ifNull(e.experiment_name, ''))), (e.experiment_id IS NOT NULL) AND (length(e.experiment_id) > 0)) AS experimentIdTopOptions,
             approx_top_kArray(
                 {param3:UInt64}
@@ -299,6 +318,19 @@ exports[`golden: events filter options, filtered > getEventsFilterOptionsForColu
                             'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
                         ),
                         userIdTopOptions
+                    ),
+                    arrayMap(
+                        option -> CAST(
+                            tuple(
+                                'traceName',
+                                tupleElement(option, 1),
+                                tupleElement(option, 2),
+                                -toInt64(tupleElement(option, 2)),
+                                ''
+                            ),
+                            'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
+                        ),
+                        traceNameTopOptions
                     ),
                     arrayMap(
                         option -> CAST(
@@ -477,6 +509,29 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > filter=native+ob
             ) AS userId_ranked,
             arraySlice(userId_ranked, 1, {param3:UInt64}) AS userIdTopOptions,
             sumMapIf(
+                [
+                    toString(
+                        ifNull(
+                            COALESCE(
+                                nullIf(e.trace_name, ''),
+                                if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+                            ),
+                            ''
+                        )
+                    )
+                ],
+                [toUInt64(1)],
+                COALESCE(
+                    nullIf(e.trace_name, ''),
+                    if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+                ) IS NOT NULL
+            ) AS traceName_hist,
+            arraySort(
+                pair -> tuple(-toInt64(tupleElement(pair, 2)), tupleElement(pair, 1)),
+                arrayZip(tupleElement(traceName_hist, 1), tupleElement(traceName_hist, 2))
+            ) AS traceName_ranked,
+            arraySlice(traceName_ranked, 1, {param3:UInt64}) AS traceNameTopOptions,
+            sumMapIf(
                 [tuple(toString(ifNull(e.experiment_id, '')), toString(ifNull(e.experiment_name, '')))],
                 [toUInt64(1)],
                 (e.experiment_id IS NOT NULL) AND (length(e.experiment_id) > 0)
@@ -534,6 +589,19 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > filter=native+ob
                             'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
                         ),
                         userIdTopOptions
+                    ),
+                    arrayMap(
+                        option -> CAST(
+                            tuple(
+                                'traceName',
+                                tupleElement(option, 1),
+                                tupleElement(option, 2),
+                                -toInt64(tupleElement(option, 2)),
+                                ''
+                            ),
+                            'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
+                        ),
+                        traceNameTopOptions
                     ),
                     arrayMap(
                         option -> CAST(
@@ -613,6 +681,29 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > scope=scoredTrac
             ) AS userId_ranked,
             arraySlice(userId_ranked, 1, {param1:UInt64}) AS userIdTopOptions,
             sumMapIf(
+                [
+                    toString(
+                        ifNull(
+                            COALESCE(
+                                nullIf(e.trace_name, ''),
+                                if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+                            ),
+                            ''
+                        )
+                    )
+                ],
+                [toUInt64(1)],
+                COALESCE(
+                    nullIf(e.trace_name, ''),
+                    if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+                ) IS NOT NULL
+            ) AS traceName_hist,
+            arraySort(
+                pair -> tuple(-toInt64(tupleElement(pair, 2)), tupleElement(pair, 1)),
+                arrayZip(tupleElement(traceName_hist, 1), tupleElement(traceName_hist, 2))
+            ) AS traceName_ranked,
+            arraySlice(traceName_ranked, 1, {param1:UInt64}) AS traceNameTopOptions,
+            sumMapIf(
                 [tuple(toString(ifNull(e.experiment_id, '')), toString(ifNull(e.experiment_name, '')))],
                 [toUInt64(1)],
                 (e.experiment_id IS NOT NULL) AND (length(e.experiment_id) > 0)
@@ -673,6 +764,19 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > scope=scoredTrac
                             'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
                         ),
                         userIdTopOptions
+                    ),
+                    arrayMap(
+                        option -> CAST(
+                            tuple(
+                                'traceName',
+                                tupleElement(option, 1),
+                                tupleElement(option, 2),
+                                -toInt64(tupleElement(option, 2)),
+                                ''
+                            ),
+                            'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
+                        ),
+                        traceNameTopOptions
                     ),
                     arrayMap(
                         option -> CAST(
@@ -750,6 +854,29 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > scope=unset — 
             ) AS userId_ranked,
             arraySlice(userId_ranked, 1, {param1:UInt64}) AS userIdTopOptions,
             sumMapIf(
+                [
+                    toString(
+                        ifNull(
+                            COALESCE(
+                                nullIf(e.trace_name, ''),
+                                if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+                            ),
+                            ''
+                        )
+                    )
+                ],
+                [toUInt64(1)],
+                COALESCE(
+                    nullIf(e.trace_name, ''),
+                    if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+                ) IS NOT NULL
+            ) AS traceName_hist,
+            arraySort(
+                pair -> tuple(-toInt64(tupleElement(pair, 2)), tupleElement(pair, 1)),
+                arrayZip(tupleElement(traceName_hist, 1), tupleElement(traceName_hist, 2))
+            ) AS traceName_ranked,
+            arraySlice(traceName_ranked, 1, {param1:UInt64}) AS traceNameTopOptions,
+            sumMapIf(
                 [tuple(toString(ifNull(e.experiment_id, '')), toString(ifNull(e.experiment_name, '')))],
                 [toUInt64(1)],
                 (e.experiment_id IS NOT NULL) AND (length(e.experiment_id) > 0)
@@ -803,6 +930,19 @@ exports[`golden: events.getEventsExactFilterOptionsForColumns > scope=unset — 
                             'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
                         ),
                         userIdTopOptions
+                    ),
+                    arrayMap(
+                        option -> CAST(
+                            tuple(
+                                'traceName',
+                                tupleElement(option, 1),
+                                tupleElement(option, 2),
+                                -toInt64(tupleElement(option, 2)),
+                                ''
+                            ),
+                            'Tuple(column String, value String, count UInt64, sortKey Int64, displayValue String)'
+                        ),
+                        traceNameTopOptions
                     ),
                     arrayMap(
                         option -> CAST(

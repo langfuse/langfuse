@@ -8,6 +8,7 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { GATEWAY_MCP_AUTH_LABELS } from "@/src/features/ai-gateway/constants/gatewayMcpPresentation";
+import { createGatewayTableRowClickHandler } from "@/src/features/ai-gateway/fns/createGatewayTableRowClickHandler";
 import type {
   GatewayMcpAuthType,
   GatewayMcpServerRow,
@@ -34,6 +35,8 @@ const AUTH_BADGE_VARIANTS: Record<
   NONE: "green",
   API_KEY_SHARED: "blue",
   API_KEY_USER: "violet",
+  OAUTH_USER: "violet",
+  OAUTH_CLIENT_CREDENTIALS: "blue",
 };
 
 const serverColumn = createTextTableColumn<GatewayMcpServerRow, string>({
@@ -82,6 +85,7 @@ export function GatewayMcpServersTable({
   onDeleteServer,
 }: GatewayMcpServersTableProps) {
   const isFiltered = search.value.trim().length > 0;
+  const handleRowClick = createGatewayTableRowClickHandler(onRowClick);
 
   return (
     <TableCard
@@ -89,10 +93,11 @@ export function GatewayMcpServersTable({
       height="fill"
       columns={[selectColumn, ...STATIC_COLUMNS]}
       data={data}
-      onRowClick={onRowClick}
+      onRowClick={handleRowClick}
       primaryAction={(row) => {
         const needsUserAuth =
-          row.authType === "API_KEY_USER" && !row.hasUserCredential;
+          (row.authType === "API_KEY_USER" || row.authType === "OAUTH_USER") &&
+          !row.hasUserCredential;
         return {
           text: needsUserAuth ? "Authenticate" : "Connect",
           disabled: !canConnect,

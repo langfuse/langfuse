@@ -8,7 +8,7 @@ import {
 } from "@/src/features/table/types";
 import { TableActionDialog } from "@/src/features/table/components/TableActionDialog";
 import { type BatchExportTableName } from "@langfuse/shared";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 
 type TableActionMenuProps = {
@@ -85,7 +85,10 @@ export function TableActionMenu({
           <div className="text-sm font-bold">
             {approximateCount && <span> All matching selected</span>}
             {!approximateCount && selectedCount !== null && (
-              <span> {`${numberFormatter(selectedCount, 0)} selected`}</span>
+              <span>
+                {" "}
+                {`${formatNumber(selectedCount, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} selected`}
+              </span>
             )}
             {!approximateCount && selectedCount === null && (
               <Spinner size="sm" />
@@ -94,7 +97,7 @@ export function TableActionMenu({
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8"
+            className="h-7 w-7"
             onClick={onClearSelection}
           >
             <X size="base" color="default" />
@@ -107,7 +110,7 @@ export function TableActionMenu({
                   key={action.id}
                   variant="outline"
                   size="sm"
-                  className="h-8"
+                  className="h-7"
                   title={action.label}
                   disabled={action.disabled}
                   onClick={() => handleActionSelect(action)}

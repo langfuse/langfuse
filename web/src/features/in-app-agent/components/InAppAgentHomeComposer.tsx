@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 
-import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
+import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
 import { InAppAgentHomeComposerView } from "@/src/features/in-app-agent/components/InAppAgentHomeComposerView";
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useNewConversationRequest } from "@/src/features/in-app-agent/lib/useNewConversationRequest";
@@ -22,7 +22,11 @@ function focusNextFrame(field: HTMLTextAreaElement) {
 }
 
 /** Home's entry to Halo: asking here opens the conversation in full page. */
-export function InAppAgentHomeComposer() {
+export function InAppAgentHomeComposer({
+  onFieldGrowthChange,
+}: {
+  onFieldGrowthChange?: (growthPx: number) => void;
+}) {
   const { isAiFeaturesOff, setLayoutMode, setOpen, submit } = useInAppAiAgent();
   const { organization } = useQueryProjectOrOrganization();
   const capture = usePostHogClientCapture();
@@ -67,7 +71,7 @@ export function InAppAgentHomeComposer() {
   return (
     // With AI features off the request stays in the field and is sent once
     // they are turned on from the dialog.
-    <InAppAgentDisabledDialogController
+    <EnableAiFeaturesDialogController
       organizationId={organization?.id}
       onEnabled={sendRequest}
     >
@@ -94,6 +98,7 @@ export function InAppAgentHomeComposer() {
           askInputRef={(field) => {
             fieldElementRef.current = field;
           }}
+          onFieldGrowthChange={onFieldGrowthChange}
           onStarterPick={(starter, { context, position }) => {
             pickedStarterRef.current = { starter, context, position };
             setRequest(starter.prompt);
@@ -103,6 +108,6 @@ export function InAppAgentHomeComposer() {
           }}
         />
       )}
-    </InAppAgentDisabledDialogController>
+    </EnableAiFeaturesDialogController>
   );
 }

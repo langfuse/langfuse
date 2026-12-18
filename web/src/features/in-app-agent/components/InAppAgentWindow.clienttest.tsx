@@ -21,6 +21,7 @@ import type { InAppAgentError } from "./utils/utils";
 const capture = vi.fn();
 const controlledAgent = vi.hoisted(() => ({
   value: {
+    composerDraft: null as { id: number; text: string } | null,
     conversations: [] as Array<{ id: string; title: string | null }>,
     activityByConversationId: new Map<string, { state: string }>(),
     attentionCount: 0,
@@ -418,7 +419,7 @@ describe("ControlledInAppAgentWindow composer", () => {
 
     expect(input).toHaveValue("Follow up");
     expect(input).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask Halo (↵)" })).toBeDisabled();
 
     const form = input.closest("form");
     if (!form) {
@@ -447,7 +448,7 @@ describe("ControlledInAppAgentWindow composer", () => {
     );
 
     expect(screen.getByRole("textbox", { name: "Message Halo" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask Halo (↵)" })).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Start new conversation" }),
     ).toBeEnabled();
@@ -1166,5 +1167,33 @@ describe("InAppAgentWindow message actions", () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(`${analysis}\n\n${closer}`);
     });
+  });
+
+  it("prefills the composer from composerDraft without auto-submitting and lets the user edit", () => {
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      windowElement({
+        composerDraft: { id: 1, text: "Update prompt v2" },
+        onSubmit,
+      }),
+    );
+
+    const textbox = screen.getByRole("textbox");
+    expect(textbox).toHaveValue("Update prompt v2");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(textbox, {
+      target: { value: "Update prompt v2 for refunds" },
+    });
+    expect(textbox).toHaveValue("Update prompt v2 for refunds");
+
+    rerender(
+      windowElement({
+        composerDraft: { id: 2, text: "Create an evaluator" },
+        onSubmit,
+      }),
+    );
+    expect(textbox).toHaveValue("Create an evaluator");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

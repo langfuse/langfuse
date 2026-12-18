@@ -13,7 +13,7 @@ type ActionPillProps = {
 );
 
 const PILL =
-  "hover:border-border-contrast hover:bg-muted/40 focus-visible:ring-ring inline-flex h-8 items-center gap-2 rounded-md border py-1 pr-2.5 pl-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none";
+  "hover:border-border-contrast hover:bg-muted/40 focus-visible:ring-ring inline-flex h-7 items-center gap-2 rounded-sm border py-1 pr-2.5 pl-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none";
 
 /** A quiet bordered action with marks or an icon before its text: a page on langfuse.com (↗) or a switch in the setup (→). */
 export function ActionPill(props: ActionPillProps) {

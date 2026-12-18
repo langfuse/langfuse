@@ -14,6 +14,7 @@ import {
 import {
   selectTopicTraceRows,
   topicMatchingTraceIdsQuery,
+  topicTraceHashSample,
 } from "@langfuse/shared/topics/server";
 import {
   getTopicSetupTraceCount,
@@ -114,9 +115,9 @@ const snapshotDays = ({ from, to }: { from: Date; to: Date }) =>
   ) ?? TOPIC_SETUP_WINDOW_DAYS[0];
 
 /**
- * Finished matching traces in a snapshot's window without a stored result for
- * every facet: what the snapshot could summarize. Finished means idle for twice
- * the project's wait, as the snapshot's selection uses.
+ * About how many finished matching traces in a snapshot's window lack a stored
+ * result for every facet: what the snapshot could summarize. Finished means idle
+ * for twice the project's wait, as the snapshot's selection uses.
  */
 export async function countUnsummarizedTopicTraces(input: {
   projectId: string;
@@ -124,6 +125,8 @@ export async function countUnsummarizedTopicTraces(input: {
   timeRange: { from: Date; to: Date };
   facets: TopicFacetRef[];
   embeddingConfig: TopicEmbeddingConfig;
+  /** Matching traces in the time range; sizes the trace hash sample. */
+  cohortSize: number;
 }) {
   const days = snapshotDays(input.timeRange);
   const matching = await setupMatching(
@@ -133,7 +136,8 @@ export async function countUnsummarizedTopicTraces(input: {
     days,
   );
   if (matching === null) return 0;
-  return getTopicSetupTraceCount({
+  const sample = topicTraceHashSample(input.cohortSize);
+  const count = await getTopicSetupTraceCount({
     projectId: input.projectId,
     idleMs: 2 * (await topicSetupIdleMs(input.projectId)),
     now: input.timeRange.to,
@@ -143,5 +147,7 @@ export async function countUnsummarizedTopicTraces(input: {
       facets: input.facets,
       embeddingConfig: input.embeddingConfig,
     },
+    sampleBound: sample.bound ?? undefined,
   });
+  return Math.round(count / sample.fraction);
 }

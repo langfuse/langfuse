@@ -25,6 +25,7 @@ import * as opentelemetry from "@opentelemetry/api";
 import { type IncomingHttpHeaders } from "node:http";
 import {
   createScrubbedError,
+  deserializeTRPCInput,
   getTRPCErrorCodeFromHTTPStatusCode,
   isSignInRequiredError,
   signInRequiredError,
@@ -143,7 +144,13 @@ const trpcBuilder = initTRPC
   .meta<TrpcMeta>();
 
 const t = trpcBuilder.create({
-  transformer: superjson,
+  transformer: {
+    input: {
+      serialize: superjson.serialize,
+      deserialize: deserializeTRPCInput,
+    },
+    output: superjson,
+  },
   errorFormatter({ shape, error }) {
     return {
       ...shape,

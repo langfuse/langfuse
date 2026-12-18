@@ -24,7 +24,7 @@ use crate::{
     },
     observability::{ErrorOrigin, Wait},
     providers::{ForwardError, ProviderError, RequestBody, Route, StreamOptions},
-    resolution::{ApiFormat, ResolutionError, SpendLimitExceeded},
+    resolution::{ApiFormat, GatewayRateLimitExceeded, ResolutionError, SpendLimitExceeded},
     server::GatewayLifecycleState,
 };
 
@@ -470,6 +470,9 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
                 "model" => members.model.record(value),
                 "stream" => members.stream.record(value),
                 "stream_options" => members.stream_options.record(value),
+                other if other.eq_ignore_ascii_case("stream_options") => {
+                    members.stream_options = Seen::Duplicated;
+                }
                 _ => {}
             }
             if let Some(seen) = self
@@ -512,13 +515,11 @@ fn parse_request_body(
         .stream
         .unique()?
         .is_some_and(|stream| stream.get() == "true");
-    // A duplicate is forwarded as sent, without opting into usage.
-    let stream_options = match members.stream_options {
-        Seen::Absent => StreamOptions::Absent,
-        Seen::Once(raw) => {
-            StreamOptions::At(value_range(&bytes, raw).ok_or(InferenceHttpError::InvalidBody)?)
-        }
-        Seen::Duplicated => StreamOptions::Duplicated,
+    let stream_options = if api_format == ApiFormat::OpenAiChatCompletions && streaming {
+        let raw = members.stream_options.unique()?;
+        StreamOptions::plan(&bytes, raw).ok_or(InferenceHttpError::InvalidBody)?
+    } else {
+        StreamOptions::Unchanged
     };
     let mut scanned = ScannedMembers::new(seed.scanned);
     for (name, seen) in seed.scanned.iter().zip(members.scanned) {
@@ -544,7 +545,7 @@ fn parse_request_body(
 }
 
 /// The byte range of a value borrowed from `body`.
-fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
+pub(crate) fn value_range(body: &[u8], value: &RawValue) -> Option<Range<usize>> {
     let start = value
         .get()
         .as_ptr()
@@ -757,8 +758,10 @@ impl InferenceHttpError {
                     R::FastModeNotAllowed => "fast_mode_not_allowed",
                     R::NoRoute => "no_route",
                     R::McpNotEnabled => "mcp_not_enabled",
+                    R::McpServerNotAllowed => "mcp_server_not_allowed",
                     R::McpServerNotFound => "mcp_server_not_found",
                     R::RateLimited(limit) => rate_limited_reason(limit.kind()),
+                    R::GatewayRateLimited(_) => "gateway_rate_limited",
                     R::SpendLimitExceeded(_) => "spend_limit_exceeded",
                     R::SpendLimitUnavailable => "spend_limit_unavailable",
                     R::SpendLimitUnpricedModel => "spend_limit_unpriced_model",
@@ -872,6 +875,13 @@ impl InferenceHttpError {
         }
     }
 
+    fn gateway_rate_limit(&self) -> Option<&GatewayRateLimitExceeded> {
+        match self {
+            Self::Resolution(ResolutionError::GatewayRateLimited(limit)) => Some(limit.as_ref()),
+            _ => None,
+        }
+    }
+
     fn spend_limit(&self) -> Option<&SpendLimitExceeded> {
         match self {
             Self::Resolution(ResolutionError::SpendLimitExceeded(limit)) => Some(limit.as_ref()),
@@ -884,6 +894,7 @@ impl InferenceHttpError {
     fn message<'a>(&'a self, message: &'a str) -> &'a str {
         match self {
             Self::Resolution(ResolutionError::RateLimited(limit)) => limit.message(),
+            Self::Resolution(ResolutionError::GatewayRateLimited(limit)) => limit.message(),
             Self::Resolution(ResolutionError::GuardrailBlocked(rejection)) => rejection.message(),
             _ => self
                 .spend_limit()
@@ -914,35 +925,16 @@ impl InferenceHttpError {
             Self::Resolution(ResolutionError::RateLimited(limit)) => Some(limit.as_ref()),
             _ => None,
         };
+        let gateway_rate_limit = self.gateway_rate_limit();
         // Caller mistakes are routine; only failures that need an operator warn.
-        if let Some(limit) = rate_limit {
-            tracing::warn!(
-                phase,
-                reason,
-                error.origin = origin.as_str(),
-                status = status.as_u16(),
-                rate_limit = limit.kind().as_str(),
-                retry_after_secs = limit.retry_after_secs(),
-                organization_id = limit.organization_id(),
-                "gateway request rate limited"
-            );
-        } else if status.is_server_error() {
-            tracing::warn!(
-                phase,
-                reason,
-                error.origin = origin.as_str(),
-                status = status.as_u16(),
-                "gateway request rejected"
-            );
-        } else {
-            tracing::debug!(
-                phase,
-                reason,
-                error.origin = origin.as_str(),
-                status = status.as_u16(),
-                "gateway request rejected"
-            );
-        }
+        log_rejection(
+            phase,
+            reason,
+            origin,
+            status,
+            rate_limit,
+            gateway_rate_limit,
+        );
         let request_id = correlation.id();
         let spend_limit = self.spend_limit();
         let message = self.message(message);
@@ -981,6 +973,9 @@ impl InferenceHttpError {
                 .headers_mut()
                 .insert(header::RETRY_AFTER, limit.retry_after_secs().into());
         }
+        if let Some(limit) = gateway_rate_limit {
+            apply_gateway_rate_limit_headers(response.headers_mut(), limit);
+        }
         if let Some(retry_after_secs) = spend_limit.and_then(SpendLimitExceeded::retry_after_secs) {
             response
                 .headers_mut()
@@ -1000,6 +995,75 @@ impl InferenceHttpError {
     }
 }
 
+fn log_rejection(
+    phase: &'static str,
+    reason: &'static str,
+    origin: ErrorOrigin,
+    status: StatusCode,
+    rate_limit: Option<&crate::resolution::RateLimit>,
+    gateway_rate_limit: Option<&GatewayRateLimitExceeded>,
+) {
+    if let Some(limit) = rate_limit {
+        tracing::warn!(
+            phase,
+            reason,
+            error.origin = origin.as_str(),
+            status = status.as_u16(),
+            rate_limit = limit.kind().as_str(),
+            retry_after_secs = limit.retry_after_secs(),
+            organization_id = limit.organization_id(),
+            "gateway request rate limited"
+        );
+    } else if let Some(limit) = gateway_rate_limit {
+        tracing::debug!(
+            phase,
+            reason,
+            error.origin = origin.as_str(),
+            status = status.as_u16(),
+            policy_id = limit.policy_id(),
+            retry_after_secs = limit.retry_after_secs(),
+            organization_id = limit.organization_id(),
+            "gateway request rate limited by rule"
+        );
+    } else if status.is_server_error() {
+        tracing::warn!(
+            phase,
+            reason,
+            error.origin = origin.as_str(),
+            status = status.as_u16(),
+            "gateway request rejected"
+        );
+    } else {
+        tracing::debug!(
+            phase,
+            reason,
+            error.origin = origin.as_str(),
+            status = status.as_u16(),
+            "gateway request rejected"
+        );
+    }
+}
+
+fn apply_gateway_rate_limit_headers(headers: &mut HeaderMap, limit: &GatewayRateLimitExceeded) {
+    headers.insert(header::RETRY_AFTER, limit.retry_after_secs().into());
+    headers.insert(
+        header::HeaderName::from_static("x-ratelimit-limit-requests"),
+        limit.limit().into(),
+    );
+    headers.insert(
+        header::HeaderName::from_static("x-ratelimit-remaining-requests"),
+        header::HeaderValue::from_static("0"),
+    );
+    if let Ok(reset_value) =
+        header::HeaderValue::from_str(&format!("{}s", limit.retry_after_secs()))
+    {
+        headers.insert(
+            header::HeaderName::from_static("x-ratelimit-reset-requests"),
+            reset_value,
+        );
+    }
+}
+
 /// The status and message a refused resolution returns, for its generation.
 pub(crate) fn resolution_rejection(error: &ResolutionError) -> GatewayRejection {
     InferenceHttpError::Resolution(error.clone()).rejection()
@@ -1007,6 +1071,27 @@ pub(crate) fn resolution_rejection(error: &ResolutionError) -> GatewayRejection 
 
 /// Status, message, error type and error code of a rejection.
 type Classification = (StatusCode, &'static str, &'static str, &'static str);
+
+const MCP_NOT_ENABLED: Classification = (
+    StatusCode::FORBIDDEN,
+    "MCP gateway is not enabled in this environment",
+    "permission_error",
+    "mcp_not_enabled",
+);
+
+const MCP_SERVER_NOT_ALLOWED: Classification = (
+    StatusCode::FORBIDDEN,
+    "MCP server is not allowed by your access policy",
+    "permission_error",
+    "mcp_server_not_allowed",
+);
+
+const MCP_SERVER_NOT_FOUND: Classification = (
+    StatusCode::NOT_FOUND,
+    "MCP server not found",
+    "invalid_request_error",
+    "mcp_server_not_found",
+);
 
 fn classify_resolution(error: &ResolutionError) -> Classification {
     use ResolutionError as R;
@@ -1042,7 +1127,7 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "fast_mode_not_allowed",
         ),
         // OpenAI's own rate-limit type and code, so SDKs treat it as a 429 to back off.
-        R::RateLimited(_) => (
+        R::RateLimited(_) | R::GatewayRateLimited(_) => (
             StatusCode::TOO_MANY_REQUESTS,
             "Langfuse AI Gateway rate limit exceeded",
             "requests",
@@ -1055,18 +1140,9 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "invalid_request_error",
             "no_route",
         ),
-        R::McpNotEnabled => (
-            StatusCode::FORBIDDEN,
-            "MCP gateway is not enabled in this environment",
-            "permission_error",
-            "mcp_not_enabled",
-        ),
-        R::McpServerNotFound => (
-            StatusCode::NOT_FOUND,
-            "MCP server not found",
-            "invalid_request_error",
-            "mcp_server_not_found",
-        ),
+        R::McpNotEnabled => MCP_NOT_ENABLED,
+        R::McpServerNotAllowed => MCP_SERVER_NOT_ALLOWED,
+        R::McpServerNotFound => MCP_SERVER_NOT_FOUND,
         R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,
         R::GuardrailBlocked(rejection) => (
             rejection.http_status(),

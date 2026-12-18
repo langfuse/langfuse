@@ -1,7 +1,7 @@
 /* eslint-disable @repo/storybook-play-no-implementation-detail-assertions, no-nested-ternary */
 import preview from "../../../.storybook/preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { expect, fireEvent, fn } from "storybook/test";
+import { expect, fireEvent, fn, waitFor } from "storybook/test";
 import {
   type OnChangeFn,
   type PaginationState,
@@ -52,8 +52,8 @@ import {
 } from "@/src/components/ObservationLevelTag";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import {
   Copy,
   Folder,
@@ -395,7 +395,7 @@ function buildTraceColumns(
           <BreakdownTooltip details={row.original.costDetails} isCost>
             <div className="flex items-center gap-1">
               {cost ? (
-                <span>{usdFormatter(cost.toNumber())}</span>
+                <span>{formatUsd(cost.toNumber())}</span>
               ) : (
                 <span>-</span>
               )}
@@ -512,8 +512,8 @@ const plainColumns: LangfuseColumnDef<TraceRow>[] = [
   },
 ];
 
-// Same plain columns, but the ID column is pinned-left. Pinned cells force an
-// opaque background, so the selected-row tint stops at the pin seam.
+// Same plain columns, but the ID column is pinned-left. Pinned cells keep an
+// opaque surface that follows row hover and selection states.
 const pinnedColumns: LangfuseColumnDef<TraceRow>[] = plainColumns.map((col) =>
   col.id === "id" ? { ...col, isPinnedLeft: true } : col,
 );
@@ -791,6 +791,7 @@ const selectionColumns: LangfuseColumnDef<TraceRow>[] = [
     size: 40,
     enableSorting: false,
     isFixedPosition: true,
+    isPinnedLeft: true,
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}
@@ -1076,7 +1077,11 @@ function buildGroupedColumns(
         accessorKey: "observationCount",
         header: "Observations",
         size: 110,
-        formatter: (value) => numberFormatter(value, 0, 0),
+        formatter: (value) =>
+          formatNumber(value, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          }),
       }),
       {
         accessorKey: "latency",
@@ -1097,14 +1102,18 @@ function buildGroupedColumns(
         accessorFn: (row) => row.totalCost.toNumber(),
         header: "Cost (USD)",
         size: 110,
-        formatter: (value) => usdFormatter(value),
+        formatter: (value) => formatUsd(value),
       }),
       createNumberTableColumn<TraceRow>({
         id: "totalTokensGrouped",
         accessorFn: (row) => row.usage.totalUsage,
         header: "Tokens",
         size: 100,
-        formatter: (value) => numberFormatter(value, 0, 0),
+        formatter: (value) =>
+          formatNumber(value, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          }),
       }),
     ] satisfies LangfuseColumnDef<TraceRow>[],
   };
@@ -2032,6 +2041,55 @@ export const RemovedKeyboardHandleCancelsResize = meta.story({
     await pointAtResizeHandle(replacement, "pointerup", 48, 2);
     expect(args.onCustomRowHeightChange).toHaveBeenCalledTimes(1);
     expect(args.onCustomRowHeightChange).toHaveBeenCalledWith(128);
+  },
+});
+
+export const PinnedCellMatchesRowHighlight = meta.story({
+  name: "(Test) Pinned Cell Matches Row Highlight",
+  args: {
+    tableName: "story-pinned-cell-row-highlight",
+    columns: rightPinnedColumns,
+    rowSelection: { [TRACE_ROWS[0]!.id]: true },
+  },
+  play: async ({ canvasElement }) => {
+    const pinnedHeader = canvasElement.querySelector<HTMLTableCellElement>(
+      "thead tr:last-child th:last-child",
+    );
+    const selectedRow = canvasElement.querySelector<HTMLTableRowElement>(
+      'tbody tr[data-row-index="0"]',
+    );
+    const idleRow = canvasElement.querySelector<HTMLTableRowElement>(
+      'tbody tr[data-row-index="1"]',
+    );
+    if (!pinnedHeader || !selectedRow || !idleRow) {
+      throw new globalThis.Error("Expected table header and body rows");
+    }
+
+    const selectedPinnedCell = selectedRow.cells[selectedRow.cells.length - 1];
+    const idlePinnedCell = idleRow.cells[idleRow.cells.length - 1];
+    const surfaceBg = getComputedStyle(pinnedHeader).backgroundColor;
+    const selectedRowBg = getComputedStyle(selectedRow).backgroundColor;
+
+    expect(surfaceBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(selectedRowBg).not.toBe(surfaceBg);
+    expect(getComputedStyle(idlePinnedCell).position).toBe("sticky");
+    expect(getComputedStyle(idlePinnedCell).backgroundColor).toBe(surfaceBg);
+    expect(getComputedStyle(selectedPinnedCell).backgroundColor).toBe(
+      selectedRowBg,
+    );
+
+    if ("__vitest_browser__" in globalThis) {
+      const { userEvent: browserUserEvent } = await import("vitest/browser");
+      await browserUserEvent.hover(idlePinnedCell);
+      await waitFor(() => {
+        const hoveredRowBg = getComputedStyle(idleRow).backgroundColor;
+        expect(hoveredRowBg).toBe(selectedRowBg);
+        expect(getComputedStyle(idlePinnedCell).backgroundColor).toBe(
+          hoveredRowBg,
+        );
+      });
+      await browserUserEvent.unhover(idlePinnedCell);
+    }
   },
 });
 

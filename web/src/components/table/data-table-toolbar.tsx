@@ -585,7 +585,10 @@ export function DataTableToolbar<TData, TValue>({
                           )}
                         >
                           {({ getTriggerProps }) => (
-                            <DocPopupTrigger triggerProps={getTriggerProps()} />
+                            <DocPopupTrigger
+                              as="span"
+                              triggerProps={getTriggerProps()}
+                            />
                           )}
                         </DocPopup>
                       ),
@@ -643,7 +646,7 @@ export function DataTableToolbar<TData, TValue>({
                     <Button
                       variant="outline"
                       size="sm"
-                      className="flex h-8 items-center gap-2 text-sm md:hidden"
+                      className="flex h-7 items-center gap-2 text-sm md:hidden"
                     >
                       <Filter size="base" color="default" />
                       <span>Filters</span>
@@ -668,7 +671,7 @@ export function DataTableToolbar<TData, TValue>({
                         variant="ghost"
                         size="icon"
                         aria-label="Close filters"
-                        className="ml-auto h-8 w-8 shrink-0"
+                        className="ml-auto h-7 w-7 shrink-0"
                         onClick={() => {
                           setLegacyMobileFiltersOpen(false);
                           emitLegacyMobileFiltersToggled(false, "header");

@@ -62,6 +62,7 @@ import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
 
 type IdNavigationItem = {
   type: "trace_id" | "observation_id";
@@ -413,15 +414,6 @@ function useAskHalo(
         if (lockRef.current === query) lockRef.current = null;
       });
   };
-}
-
-function commitsImeComposition(event: {
-  isComposing: boolean;
-  keyCode?: number;
-}) {
-  // Safari reports the Enter that commits an IME composition as keyCode 229,
-  // with isComposing already false.
-  return event.isComposing || event.keyCode === 229;
 }
 
 function CommandMenuInput({

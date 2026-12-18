@@ -30,7 +30,7 @@ import {
   shouldRetryResourceQuery,
   type RouterOutputs,
 } from "@/src/utils/api";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { getNumberFromMap } from "@/src/utils/map-utils";
 import { useRouter } from "next/router";
 import React, {
@@ -2083,13 +2083,15 @@ const SessionEventsPageContent: React.FC<{
                               </span>
                               <span
                                 className="text-muted-foreground min-w-0 truncate text-xs"
-                                title={`${session.countTraces} traces · ${usdFormatter(
+                                title={`${session.countTraces} traces · ${formatUsd(
                                   session.totalCost ?? 0,
-                                  2,
+                                  { minimumFractionDigits: 2 },
                                 )}`}
                               >
                                 {session.countTraces} traces ·{" "}
-                                {usdFormatter(session.totalCost ?? 0, 2)}
+                                {formatUsd(session.totalCost ?? 0, {
+                                  minimumFractionDigits: 2,
+                                })}
                               </span>
                             </>
                           }

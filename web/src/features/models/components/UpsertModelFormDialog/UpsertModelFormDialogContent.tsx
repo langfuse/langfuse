@@ -10,7 +10,6 @@ import {
   type ModelOwner,
 } from "@/src/features/models/modelOwner";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 
 export type UpsertModelFormProps = ModelFormSource & {
   owner: ModelOwner;
@@ -44,11 +43,10 @@ export function UpsertModelFormDialogContent({
   const capture = usePostHogClientCapture();
   const router = useRouter();
   const { upsert, isPending } = useUpsertModelDefinition(owner);
-  const isEdit = source.action === "edit";
 
   const onSubmit = async (values: FormUpsertModel) => {
     capture("models:new_form_submit");
-    const upsertedModel = await upsert({
+    return upsert({
       modelId: source.action === "edit" ? source.modelData.id : null,
       modelName:
         source.action === "edit"
@@ -63,13 +61,6 @@ export function UpsertModelFormDialogContent({
           ? (JSON.parse(values.tokenizerConfig) as Record<string, number>)
           : undefined,
     });
-
-    showSuccessToast({
-      operation: isEdit ? "model.update" : "model.create",
-      title: `Model ${isEdit ? "updated" : "created"}`,
-      description: `The model '${upsertedModel.modelName}' has been successfully ${isEdit ? "updated" : "created"}. New generations will use these model prices.`,
-    });
-    return upsertedModel;
   };
 
   return (

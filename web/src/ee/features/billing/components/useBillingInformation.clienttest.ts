@@ -64,4 +64,76 @@ describe("useBillingInformation", () => {
       expect.objectContaining({ enabled: true }),
     );
   });
+
+  // Stripe timestamps, and so a migration's start, fall on whole seconds.
+  const inDays = (days: number) =>
+    new Date(
+      Math.floor((Date.now() + days * 24 * 60 * 60 * 1000) / 1000) * 1000,
+    );
+
+  const scheduleMove = ({
+    startDate,
+    cancelAt,
+  }: {
+    startDate: Date;
+    cancelAt: Date;
+  }) => {
+    vi.mocked(useHasOrganizationAccess).mockReturnValue(true);
+    vi.mocked(useQueryOrganization).mockReturnValue({
+      id: "org-1",
+      name: "Seed Org",
+      plan: "cloud:team",
+      cloudConfig: {
+        stripe: {
+          customerId: "cus_1",
+          activeSubscriptionId: "sub_1",
+          activeProductId: "prod_1",
+        },
+        migration: {
+          status: "scheduled",
+          chbOrganizationId: "4f1c2d3e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+          planCode: "LANGFUSE_CORE",
+          startDate: startDate.toISOString(),
+          scheduledAt: new Date().toISOString(),
+          fromStripe: {
+            customerId: "cus_1",
+            subscriptionId: "sub_1",
+            productId: "prod_1",
+          },
+        },
+      },
+    } as ReturnType<typeof useQueryOrganization>);
+    mockGetSubscriptionInfo.mockReturnValue({
+      data: {
+        cancellation: { cancelAt: cancelAt.getTime() / 1000 },
+        scheduledChange: null,
+        billingPeriod: null,
+        hasValidPaymentMethod: true,
+        billingProvider: "stripe",
+      },
+      isLoading: false,
+    });
+  };
+
+  it("reads the end of a subscription moving to ClickHouse billing as the move, not a cancellation", () => {
+    const startDate = inDays(7);
+    scheduleMove({ startDate, cancelAt: startDate });
+
+    const { result } = renderHook(() => useBillingInformation());
+
+    expect(result.current.cancellation).toBeNull();
+    expect(result.current.migration).toEqual({
+      status: "scheduled",
+      startDate,
+    });
+  });
+
+  it("keeps a cancellation that ends the subscription before a scheduled move", () => {
+    const cancelAt = inDays(2);
+    scheduleMove({ startDate: inDays(7), cancelAt });
+
+    const { result } = renderHook(() => useBillingInformation());
+
+    expect(result.current.cancellation?.date).toEqual(cancelAt);
+  });
 });

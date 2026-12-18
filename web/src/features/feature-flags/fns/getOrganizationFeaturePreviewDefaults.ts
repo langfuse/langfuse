@@ -11,15 +11,6 @@ export const getOrganizationFeaturePreviewDefaults = (
     if (storedDefaults.includes(getFeaturePreviewOptOutFlag(flag)))
       return false;
     if (
-      flag === "unifiedTraceSessionView" &&
-      (storedDefaults.includes(getFeaturePreviewOptOutFlag("sessionViewV2")) ||
-        storedDefaults.includes(
-          getFeaturePreviewOptOutFlag("sessionViewV2Timeline"),
-        ))
-    ) {
-      return storedDefaults.includes(flag);
-    }
-    if (
       defaultOnFeaturePreviewFlags.some((defaultFlag) => defaultFlag === flag)
     ) {
       if (

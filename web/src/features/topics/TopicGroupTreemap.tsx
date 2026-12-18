@@ -1,8 +1,9 @@
 import { ArrowLeft, EyeOff } from "@langfuse/icons";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { cn } from "@/src/utils/tailwind";
-import { topicValue } from "./topic-value-display";
+import { shareLabel, topicValue } from "./topic-value-display";
 import { type TopicDisplay } from "./prepare-topic-display";
 import { layoutTreemap } from "./topic-treemap-layout";
 import {
@@ -342,64 +343,90 @@ function GroupTiles({
       const value = topicValue(group.count, total);
       const subtopicLines =
         width >= SUBTOPICS_MIN.width ? subtopicLineCount(height) : 0;
+      // A wide tile under the medium height still has room for its share.
+      const showValue =
+        tier === "large" || tier === "medium" || (width >= 112 && height >= 64);
       return (
-        <button
+        <CustomTooltip
           key={group.id}
-          type="button"
-          onClick={() => onOpenGroup(group.id)}
-          aria-label={`${group.name}, ${topicCountLabel(group.topics.length)}, ${group.count} traces`}
-          style={{ left: x, top: y, width, height }}
-          className={cn(
-            "text-muted-foreground hover:text-foreground absolute flex flex-col justify-between gap-2 overflow-hidden rounded-md text-left",
-            GROUP_TILE_PADDING[tier],
-            colors.tile,
-            colors.hover,
-          )}
+          placement="top"
+          content={
+            <span className="ph-no-capture flex flex-col gap-0.5">
+              <span className="font-bold">{group.name}</span>
+              <span className="text-muted-foreground text-xs">
+                {topicCountLabel(group.topics.length)} ·{" "}
+                {group.count.toLocaleString()} traces ·{" "}
+                {shareLabel(group.count, total)} of traces
+              </span>
+            </span>
+          }
         >
-          {tier !== "tiny" && (
-            <span className="flex min-h-0 flex-col gap-1">
-              <span
-                className="text-foreground line-clamp-2 shrink-0 text-sm font-bold"
-                title={group.name}
-              >
-                {group.name}
-              </span>
-              {tier !== "small" && (
-                <span className="shrink-0 text-xs">
-                  {topicCountLabel(group.topics.length)}
-                </span>
+          {({ getTriggerProps }) => (
+            <button
+              {...getTriggerProps()}
+              type="button"
+              onClick={() => onOpenGroup(group.id)}
+              aria-label={`${group.name}, ${topicCountLabel(group.topics.length)}, ${group.count} traces`}
+              style={{ left: x, top: y, width, height }}
+              className={cn(
+                "text-muted-foreground hover:text-foreground absolute flex flex-col justify-between gap-2 overflow-hidden rounded-md text-left",
+                GROUP_TILE_PADDING[tier],
+                colors.tile,
+                colors.hover,
               )}
-              {subtopicLines > 0 && (
-                <span className="mt-1 flex flex-col text-xs leading-5">
-                  {group.topics.slice(0, subtopicLines).map((topic) => (
-                    <span
-                      key={topic.id}
-                      className="truncate"
-                      title={topic.name}
-                    >
-                      {topic.name}
+            >
+              {tier !== "tiny" && (
+                <span className="flex min-h-0 flex-col gap-1">
+                  <span
+                    className={cn(
+                      "text-foreground shrink-0 text-sm font-bold",
+                      showValue && height < 92
+                        ? "line-clamp-1"
+                        : "line-clamp-2",
+                    )}
+                  >
+                    {group.name}
+                  </span>
+                  {subtopicLines > 0 && (
+                    <span className="mt-1 flex flex-col text-xs leading-5">
+                      {group.topics.slice(0, subtopicLines).map((topic) => (
+                        <span
+                          key={topic.id}
+                          className="truncate"
+                          title={topic.name}
+                        >
+                          {topic.name}
+                        </span>
+                      ))}
                     </span>
-                  ))}
+                  )}
                 </span>
               )}
-            </span>
-          )}
-          {(tier === "large" || tier === "medium") && (
-            <span className="flex shrink-0 flex-col gap-0.5">
-              <span
-                className={cn(
-                  "text-foreground font-bold tabular-nums",
-                  tier === "large" ? "text-2xl" : "text-lg",
-                )}
-              >
-                {value.primary}
-              </span>
-              {(tier === "large" || height >= 120) && (
-                <span className="text-xs">{value.secondary}</span>
+              {showValue && (
+                <span className="flex shrink-0 items-end justify-between gap-2">
+                  <span className="flex min-w-0 flex-col gap-0.5 overflow-hidden text-xs">
+                    <span className="whitespace-nowrap">
+                      {topicCountLabel(group.topics.length)}
+                    </span>
+                    {(tier === "large" || height >= 120) && (
+                      <span className="whitespace-nowrap">
+                        {value.secondary}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={cn(
+                      "text-foreground shrink-0 font-bold tabular-nums",
+                      tier === "large" ? "text-2xl" : "text-lg",
+                    )}
+                  >
+                    {value.primary}
+                  </span>
+                </span>
               )}
-            </span>
+            </button>
           )}
-        </button>
+        </CustomTooltip>
       );
     },
   );

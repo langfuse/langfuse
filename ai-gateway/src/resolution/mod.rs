@@ -14,7 +14,8 @@ pub use contracts::{
 };
 pub(crate) use contracts::{
     ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan,
-    RoutingStrategy, SpendLimit, string_enum, valid_extra_header,
+    RoutingStrategy, SpendLimit, TargetHeaderConfig, TargetRequestConfig, string_enum,
+    valid_extra_header,
 };
 #[cfg(test)]
 pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
@@ -62,6 +63,7 @@ const RESOLVE_PROTOCOL_VERSION: &str = "2";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
 const MCP_NOT_ENABLED_ERROR_CODE: &str = "mcp_not_enabled";
+const MCP_SERVER_NOT_ALLOWED_ERROR_CODE: &str = "mcp_server_not_allowed";
 const MCP_SERVER_NOT_FOUND_ERROR_CODE: &str = "mcp_server_not_found";
 const MODEL_DISCOVERY_UNAVAILABLE_ERROR_CODE: &str = "model_discovery_unavailable";
 /// Shown when Web's rate-limit body is missing or unreadable.
@@ -87,6 +89,7 @@ pub struct ControlPlaneConfig {
     plain_http: bool,
     service_key: SecretString,
     hop_token: Box<str>,
+    mcp_session_key: [u8; 32],
     resolve_limits: ControlPlaneLimits,
     models_limits: ControlPlaneLimits,
     spend_usage_limits: ControlPlaneLimits,
@@ -145,6 +148,7 @@ impl ControlPlaneConfig {
             web_url: url,
             plain_http,
             hop_token: signing::hop_token(service_key).into_boxed_str(),
+            mcp_session_key: signing::mcp_session_key(service_key),
             service_key: service_key.into(),
             resolve_limits: ControlPlaneLimits {
                 timeout: Duration::from_secs(5),
@@ -184,6 +188,10 @@ impl ControlPlaneConfig {
     pub(crate) fn hop_token(&self) -> &str {
         &self.hop_token
     }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        &self.mcp_session_key
+    }
 }
 
 /// Reuses the HTTP connection pool; credentials belong exclusively to each request.
@@ -218,6 +226,10 @@ impl ControlPlaneClient {
 
     pub(crate) fn hop_token(&self) -> &str {
         self.config.hop_token()
+    }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        self.config.mcp_session_key()
     }
 
     /// Open a pooled connection to Web so the first resolution skips connection setup.
@@ -602,6 +614,13 @@ async fn read_response(
         {
             return Err(ResolutionError::McpNotEnabled);
         }
+        403 if response
+            .headers()
+            .get(ERROR_CODE_HEADER)
+            .is_some_and(|value| value == MCP_SERVER_NOT_ALLOWED_ERROR_CODE) =>
+        {
+            return Err(ResolutionError::McpServerNotAllowed);
+        }
         403 => return Err(ResolutionError::Forbidden),
         404 if response
             .headers()
@@ -785,6 +804,59 @@ impl SpendLimitExceeded {
     }
 }
 
+/// A customer-configured gateway rate limit rule rejected the request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayRateLimitExceeded {
+    policy_id: Box<str>,
+    message: Box<str>,
+    organization_id: Box<str>,
+    retry_after_secs: u64,
+    limit: u32,
+}
+
+impl GatewayRateLimitExceeded {
+    pub(crate) fn new(
+        policy_id: String,
+        message: String,
+        organization_id: String,
+        retry_after_secs: u64,
+        limit: u32,
+    ) -> Self {
+        Self {
+            policy_id: policy_id.into_boxed_str(),
+            message: message.into_boxed_str(),
+            organization_id: organization_id.into_boxed_str(),
+            retry_after_secs,
+            limit,
+        }
+    }
+
+    #[must_use]
+    pub fn policy_id(&self) -> &str {
+        &self.policy_id
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    #[must_use]
+    pub fn organization_id(&self) -> &str {
+        &self.organization_id
+    }
+
+    #[must_use]
+    pub fn retry_after_secs(&self) -> u64 {
+        self.retry_after_secs
+    }
+
+    #[must_use]
+    pub fn limit(&self) -> u32 {
+        self.limit
+    }
+}
+
 pub(crate) fn valid_token(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
@@ -813,10 +885,14 @@ pub enum ResolutionError {
     NoRoute,
     #[error("MCP gateway is not enabled")]
     McpNotEnabled,
+    #[error("MCP server is not allowed")]
+    McpServerNotAllowed,
     #[error("MCP server not found")]
     McpServerNotFound,
     #[error("organization rate limit exceeded")]
     RateLimited(Box<RateLimit>),
+    #[error("gateway rate limit exceeded")]
+    GatewayRateLimited(Box<GatewayRateLimitExceeded>),
     #[error("key spend limit exceeded")]
     SpendLimitExceeded(Box<SpendLimitExceeded>),
     /// The key has spend limits, but its spend cannot be read.

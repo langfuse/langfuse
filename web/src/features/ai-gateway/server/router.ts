@@ -60,8 +60,10 @@ import {
   requireGatewayRead,
 } from "./gatewayAccess";
 import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
+import { gatewayMcpAccessPolicyRouter } from "./mcp/accessPolicies/gatewayMcpAccessPolicyRouter";
 import { gatewayMcpServerRouter } from "./mcp/servers/gatewayMcpServerRouter";
 import { gatewayModelAccessPolicyRouter } from "./modelAccess/gatewayModelAccessPolicyRouter";
+import { gatewayRateLimitRouter } from "./rateLimits/gatewayRateLimitRouter";
 import { gatewayVirtualModelRouter } from "./virtualModels/gatewayVirtualModelRouter";
 import {
   GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
@@ -260,7 +262,9 @@ function requireGroupScopeEntitlement(
 export const aiGatewayRouter = createTRPCRouter({
   guardrails: gatewayGuardrailRouter,
   mcp: gatewayMcpServerRouter,
+  mcpAccessPolicies: gatewayMcpAccessPolicyRouter,
   modelAccessPolicies: gatewayModelAccessPolicyRouter,
+  rateLimits: gatewayRateLimitRouter,
   virtualModels: gatewayVirtualModelRouter,
   getConfig: protectedOrganizationProcedure
     .input(organizationInput)

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Search, X } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { cva, type VariantProps } from "class-variance-authority";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
 
 import {
   DropdownMenu,
@@ -11,11 +12,11 @@ import {
 } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 
 const searchInputVariants = cva(
-  "border-input bg-background flex w-full min-w-0 items-stretch overflow-hidden rounded-md border focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
+  "border-input bg-background flex w-full min-w-0 items-stretch overflow-hidden rounded-sm border focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
   {
     variants: {
       size: {
-        default: "h-8",
+        default: "h-7",
         large: "h-9",
       },
     },
@@ -87,17 +88,14 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           onChange={(event) => onChange(event.currentTarget.value)}
           onBlur={() => onBlur?.(value)}
           onKeyDown={(event) => {
+            if (commitsImeComposition(event.nativeEvent)) return;
             if (event.key === "Enter") {
               onSubmit(value);
             }
             // A typed query takes the first Escape, so handlers around the
             // field only see the key once it is empty. Layers that dismiss
             // from a document capture listener still close on that keystroke.
-            if (
-              event.key === "Escape" &&
-              value !== "" &&
-              !event.nativeEvent.isComposing
-            ) {
+            if (event.key === "Escape" && value !== "") {
               event.preventDefault();
               event.stopPropagation();
               onChange("");

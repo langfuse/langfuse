@@ -28,7 +28,11 @@ export function useEvaluatorInitialTargetObject({
   );
   const assignments = api.evalsV2.rules.listRulesForEvaluator.useQuery(
     { projectId, evaluatorId },
-    { enabled, retry: shouldRetryResourceQuery },
+    {
+      enabled,
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
 
   const linkedOnlyToTraceRules =

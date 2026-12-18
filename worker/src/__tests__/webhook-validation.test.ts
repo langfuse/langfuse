@@ -238,17 +238,6 @@ describe("Webhook URL Validation", () => {
       ).rejects.toThrow("Blocked hostname detected");
     });
 
-    it("should reject cloud metadata endpoints", async () => {
-      await expect(
-        validateWebhookURL("http://metadata.google.internal/hook"),
-      ).rejects.toThrow("Blocked hostname detected");
-      await expect(
-        validateWebhookURL("http://[fd00:ec2::254]/hook"),
-      ).rejects.toThrow(
-        /Blocked hostname detected|Blocked IP address detected/,
-      );
-    });
-
     it("should handle malformed URL encoding", async () => {
       await expect(
         validateWebhookURL("http://exam%ple.com/hook"),

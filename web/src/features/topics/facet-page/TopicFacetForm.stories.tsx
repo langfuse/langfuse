@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
 import { TopicFacetForm } from "./TopicFacetForm";
 import {
@@ -22,8 +22,8 @@ const escalation: FacetDraft = {
 };
 
 const facets = [
-  { id: "intent", name: "Intent", kind: "built-in · summary" },
-  { id: "sentiment", name: "Sentiment", kind: "built-in · summary + labels" },
+  { id: "intent", name: "Intent", kind: "Built-in, summary only" },
+  { id: "sentiment", name: "Sentiment", kind: "Built-in, summary and labels" },
 ];
 
 function TopicFacetFormStory({
@@ -59,7 +59,21 @@ export const NewFacet = meta.story({
   args: {
     editable: "all",
     isNew: true,
-    labelsEnabled: true,
+    halo: {
+      status: "ready",
+      openAssistant: fn(() => true),
+      submit: fn(async () => true),
+    },
+    copyFrom: { facets, copiedFrom: null, onPick: () => undefined },
+  },
+});
+
+export const NewFacetAiFeaturesOff = meta.story({
+  name: "New facet: AI features off",
+  args: {
+    editable: "all",
+    isNew: true,
+    halo: { status: "aiFeaturesOff", organizationId: "org-1" },
     copyFrom: { facets, copiedFrom: null, onPick: () => undefined },
   },
 });
@@ -69,7 +83,6 @@ export const WithLabels = meta.story({
   args: {
     editable: "all",
     isNew: true,
-    labelsEnabled: true,
     initialDraft: escalation,
   },
 });
@@ -79,7 +92,6 @@ export const BuiltIn = meta.story({
   args: {
     editable: "config",
     isNew: false,
-    labelsEnabled: true,
     initialDraft: escalation,
   },
 });
@@ -89,7 +101,6 @@ export const LabelTable = meta.story({
   args: {
     editable: "all",
     isNew: true,
-    labelsEnabled: true,
     initialDraft: escalation,
   },
   play: async ({ canvasElement }) => {
