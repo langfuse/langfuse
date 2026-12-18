@@ -248,11 +248,13 @@ describe("transcript fixtures", () => {
   });
 
   it("uses the first current-turn generation depth, excluding history and later generations", () => {
-    const previous = {
-      ...generation("1", ["A"], []),
-      traceId: "previous-trace",
+    const historyOnly = {
+      ...generation("1", [], []),
       startTime: new Date("2025-12-31T12:00:00Z"),
-      output: [{ role: "assistant", content: "B" }],
+      input: [
+        { role: "user", content: "A" },
+        { role: "assistant", content: "B" },
+      ],
     };
     const first = {
       ...generation("2", [], []),
@@ -283,7 +285,7 @@ describe("transcript fixtures", () => {
       parentObservationId: "root",
     };
     const transcript = assembleTranscript(
-      orderObservations([previous, root, agent, first, later]),
+      orderObservations([historyOnly, root, agent, first, later]),
     );
     expect(transcript?.threads).toHaveLength(1);
     expect(transcript?.threads[0].currentTurn.nestingLevel).toBe(2);
@@ -401,7 +403,7 @@ describe("transcript fixtures", () => {
     expect(assembleTranscript([first, second])?.threads).toHaveLength(2);
   });
 
-  it("retains changed reasoning in cross-trace history and uses the new turn's depth", () => {
+  it("keeps cross-trace messages, including changed reasoning, in the current turn with provenance", () => {
     const first = {
       ...generation("1", ["A"], []),
       nestingLevel: 2,
@@ -433,27 +435,42 @@ describe("transcript fixtures", () => {
     const transcript = assembleTranscript([first, second]);
     expect(transcript?.threads).toHaveLength(1);
     const thread = transcript!.threads[0];
-    expect(thread.conversationHistory.flatMap(({ parts }) => parts)).toEqual([
-      { type: "text", text: "A" },
-      {
-        type: "reasoning",
-        content: { kind: "text", text: "Original reasoning." },
-      },
-      { type: "text", text: "B" },
-      {
-        type: "reasoning",
-        content: { kind: "text", text: "Revised reasoning." },
-      },
-    ]);
-    for (const message of thread.conversationHistory) {
-      expect(message).not.toHaveProperty("observationId");
-    }
-    expect(thread.currentTurn.nestingLevel).toBe(4);
-    expect(thread.currentTurn.messages.map(({ parts }) => parts)).toEqual([
-      [{ type: "text", text: "C" }],
-      [{ type: "text", text: "D" }],
+    expect(thread.conversationHistory).toEqual([]);
+    expect(thread.currentTurn.nestingLevel).toBe(2);
+    expect(
+      thread.currentTurn.messages.map(({ observationId, traceId, parts }) => [
+        observationId,
+        traceId,
+        parts,
+      ]),
+    ).toEqual([
+      ["1", traceId, [{ type: "text", text: "A" }]],
+      [
+        "1",
+        traceId,
+        [
+          {
+            type: "reasoning",
+            content: { kind: "text", text: "Original reasoning." },
+          },
+          { type: "text", text: "B" },
+        ],
+      ],
+      [
+        "2",
+        "next-trace",
+        [
+          {
+            type: "reasoning",
+            content: { kind: "text", text: "Revised reasoning." },
+          },
+        ],
+      ],
+      ["2", "next-trace", [{ type: "text", text: "C" }]],
+      ["2", "next-trace", [{ type: "text", text: "D" }]],
     ]);
     expect(thread.currentTurn.observations).toEqual([
+      { id: "1", traceId },
       { id: "2", traceId: "next-trace" },
     ]);
   });

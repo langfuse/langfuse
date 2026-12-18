@@ -180,7 +180,7 @@ const PeekViewEvaluatorConfigDetail = ({
           projectId={projectId}
           evalConfig={evalConfig}
           blockedAt={evalConfig.blockedAt}
-          allowReactivation={!readOnly}
+          allowReactivation={!readOnly && !legacyEditingDisabled}
         />
       )}
 

@@ -151,7 +151,7 @@ export function JsonPathInput({
         onChange={handleChange}
         placeholder={placeholder}
         className={cn(
-          "ph-no-capture overflow-hidden rounded-md border text-sm",
+          "ph-no-capture overflow-hidden rounded-sm border text-sm",
           resolveError && "border-destructive",
           showWarning && "border-amber-500/50",
           className,

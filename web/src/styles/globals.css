@@ -233,6 +233,8 @@
     var(--find-match-selected-foreground)
   );
 
+  /* A filled part nested inside a --radius-sm control: 1px tighter, not concentric. */
+  --radius-inner: calc(var(--radius) - 5px);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

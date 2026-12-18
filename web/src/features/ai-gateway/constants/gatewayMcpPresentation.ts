@@ -4,6 +4,7 @@ import type {
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 export const GATEWAY_MCP_PROTOCOL_VERSION = "2026-07-28";
+export const GATEWAY_MCP_LEGACY_PROTOCOL_VERSION = "2025-11-25";
 
 export const GATEWAY_MCP_AUTH_LABELS: Record<GatewayMcpAuthType, string> = {
   NONE: "None",

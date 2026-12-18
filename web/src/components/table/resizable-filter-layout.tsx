@@ -201,7 +201,7 @@ function FilterPanels({
                       variant="ghost"
                       size="icon"
                       aria-label="Close filters"
-                      className="ml-auto h-8 w-8 shrink-0"
+                      className="ml-auto h-7 w-7 shrink-0"
                       onClick={() => {
                         setOpen(false);
                         emitMobileClose("header");

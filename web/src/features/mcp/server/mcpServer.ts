@@ -198,6 +198,7 @@ export async function createMcpServer(
       registeredTool.definition.action,
       context,
       args,
+      registeredTool.definition.additionalActions,
     );
     if (context.inAppAgent?.permissions === "automation") {
       await context.inAppAgent.assertToolAccess(name);
@@ -271,16 +272,19 @@ function withFormattedErrors<TArgs extends unknown[], TResult>(
   };
 }
 
-/** assertToolAuthorized authorizes action in the call's project and returns the context the tool runs in. */
+/** Authorize every required action in the project the call names. */
 function assertToolAuthorized(
   action: ToolDefinition["action"],
   context: ServerContext,
   args: Record<string, unknown> | undefined,
+  additionalActions: ToolDefinition["additionalActions"] = [],
 ): ServerContext | AuthorizedServerContext {
   if (action === __dangerouslySkipAuthz) return context;
   const projectId = requireProjectId(context, args);
-  const decision = authorizeProject(context.auth, action, projectId);
-  if (!decision.success) throw decision.error;
+  for (const required of [action, ...additionalActions]) {
+    const decision = authorizeProject(context.auth, required, projectId);
+    if (!decision.success) throw decision.error;
+  }
   return { ...context, projectId };
 }
 

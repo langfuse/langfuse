@@ -151,12 +151,9 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
         metadata: { [genAiKey]: "Researcher", ...invokeAgent },
       },
       {
-        id: "spoofed-scope",
-        metadata: {
-          [nameKey]: "Planner",
-          ...invokeAgent,
-          "scope.name": "pydantic-ai",
-        },
+        id: "vercel",
+        scope: "gen_ai",
+        metadata: { [genAiKey]: "Planner", ...invokeAgent },
       },
       {
         id: "ambiguous",
@@ -277,6 +274,8 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
       "overlap-run",
       "run-one",
       "run-two",
+      "unknown",
+      "vercel",
     ]);
     for (const unset of [{}, { requireRun: false }]) {
       expect(conditions(unset)).toEqual(conditions());
@@ -288,7 +287,7 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
       true,
     );
     expect(select(undefined, "count()")).toBe("17");
-    expect(select(NAME_AND_RUN, "count()")).toBe("3");
+    expect(select(NAME_AND_RUN, "count()")).toBe("4");
     expect(
       select(NAME_AND_RUN, "span_id", "ORDER BY span_id LIMIT 1 OFFSET 1"),
     ).toBe("run-one");
@@ -298,7 +297,7 @@ describeGolden("agent scope row selection", { needs: "local" }, () => {
         "toHour(start_time), count()",
         "GROUP BY toHour(start_time) ORDER BY toHour(start_time)",
       ),
-    ).toBe("0\t1\n1\t2");
+    ).toBe("0\t2\n1\t2");
   });
 });
 
@@ -308,9 +307,9 @@ describeGolden("agent scope dashboard", { needs: "local" }, () => {
       observation.1 AS span_id, observation.2 AS metadata_names, observation.3 AS metadata_values, observation.4 AS scope_name,
       toDateTime64('2025-01-01 01:00:00', 3, 'UTC') AS start_time
       FROM (SELECT arrayJoin([
-        ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name'], ['Researcher', 'invoke_agent'], 'pydantic-ai'),
+        ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name'], ['Researcher', 'invoke_agent'], ''),
         ('run-two', ['attributes.agent.name', 'attributes.openinference.span.kind'], ['Reviewer', 'AGENT'], ''),
-        ('generation', ['lc_agent_name'], ['Researcher'], ''),
+        ('setup', ['lc_agent_name', 'attributes.gen_ai.operation.name'], ['Researcher', 'create_agent'], ''),
         ('unnamed', [], [], '')
       ]) AS observation)`;
     const builder = new QueryBuilder(undefined, "v2");
