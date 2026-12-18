@@ -696,7 +696,7 @@ impl EphemeralLegacyTarget<'_> {
                 method: Some("tools/call"),
                 target_name: Some(tool_name),
                 session_id: None,
-                forward_mcp_params: false,
+                forward_mcp_params: era == McpProtocolEra::Modern,
                 inherit_accept: false,
             },
             self.server,
