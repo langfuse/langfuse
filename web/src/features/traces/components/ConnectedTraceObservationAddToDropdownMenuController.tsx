@@ -130,7 +130,10 @@ function ConnectedTraceObservationAddToDropdownMenuControllerContent({
   >[0]["openDialog"];
 }) {
   const capture = usePostHogClientCapture();
-  const datasets = api.datasets.allDatasetMeta.useQuery({ projectId });
+  const datasets = api.datasets.allNamesAndIds.useQuery({
+    projectId,
+    recentFirst: false,
+  });
   const hasDatasetAccess = useHasProjectAccess({
     projectId,
     scope: "datasets:CUD",
