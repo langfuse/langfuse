@@ -17,6 +17,8 @@ export type AiFeatureTraceEventInput = InternalTraceEventInput & {
    * Name of the agent the observation belongs to, emitted as the OTel GenAI
    * `gen_ai.agent.name` span attribute. Ingestion stores it as
    * `attributes.gen_ai.agent.name` metadata, which the agent filters read.
+   * On an AGENT observation it also marks the span as that agent's
+   * `invoke_agent` run.
    */
   agentName?: string;
 };
@@ -72,6 +74,10 @@ function aiFeatureTraceInputsToResourceSpans(
         ...internalTraceEventToOtelAttributes(eventInput, { isRoot }),
         [LangfuseOtelSpanAttributes.TRACE_NAME]: eventInput.traceName,
         "gen_ai.agent.name": eventInput.agentName,
+        "gen_ai.operation.name":
+          eventInput.agentName && eventInput.type === "AGENT"
+            ? "invoke_agent"
+            : undefined,
       }),
       status: {
         ...(eventInput.level === "ERROR" ? { code: 2 } : {}),
