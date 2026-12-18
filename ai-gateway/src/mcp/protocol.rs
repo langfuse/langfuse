@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use axum::{
     body::Bytes,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
@@ -646,21 +644,36 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-/// Rewrites `params.name` in a JSON-RPC request body while preserving every
-/// other field (`arguments`, `_meta`, `id`, large integers) verbatim via `RawValue`.
+/// Rewrites `params.name` in a JSON-RPC request body by borrowing the exact
+/// byte span of `params.name` via `&RawValue` and splicing the new encoded tool
+/// name into a single output buffer, preserving every other byte verbatim.
 pub(crate) fn rewrite_tools_call_name(raw_body: &[u8], new_tool_name: &str) -> Option<Bytes> {
-    let mut envelope = serde_json::from_slice::<BTreeMap<String, Box<RawValue>>>(raw_body).ok()?;
-    let raw_params = envelope.get("params")?;
-    let mut params =
-        serde_json::from_str::<BTreeMap<String, Box<RawValue>>>(raw_params.get()).ok()?;
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: &'a RawValue,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow)]
+        name: &'a RawValue,
+    }
+
+    let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
+    let params: Params<'_> = serde_json::from_str(envelope.params.get()).ok()?;
+    let name_bytes = params.name.get().as_bytes();
+    let start = (name_bytes.as_ptr() as usize).checked_sub(raw_body.as_ptr() as usize)?;
+    let end = start.checked_add(name_bytes.len())?;
+    if raw_body.get(start..end) != Some(name_bytes) {
+        return None;
+    }
+
     let encoded_name = serde_json::to_string(new_tool_name).ok()?;
-    params.insert("name".to_owned(), RawValue::from_string(encoded_name).ok()?);
-    let encoded_params = serde_json::to_string(&params).ok()?;
-    envelope.insert(
-        "params".to_owned(),
-        RawValue::from_string(encoded_params).ok()?,
-    );
-    serde_json::to_vec(&envelope).ok().map(Bytes::from)
+    let mut out = Vec::with_capacity(raw_body.len() - name_bytes.len() + encoded_name.len());
+    out.extend_from_slice(raw_body.get(..start)?);
+    out.extend_from_slice(encoded_name.as_bytes());
+    out.extend_from_slice(raw_body.get(end..)?);
+    Some(Bytes::from(out))
 }
 
 pub(crate) fn needs_capability_response_filtering(

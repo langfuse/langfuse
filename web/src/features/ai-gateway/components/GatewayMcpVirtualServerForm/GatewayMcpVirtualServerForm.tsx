@@ -25,6 +25,7 @@ import {
   GatewayMcpServerNameSchema,
   GatewayMcpVirtualInstructionsSchema,
   type GatewayMcpVirtualServerSourceInput,
+  isWithinVirtualSourcesSizeLimit,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { GatewayMcpVirtualServerSourceCard } from "./components/GatewayMcpVirtualServerSourceCard/GatewayMcpVirtualServerSourceCard";
 import {
@@ -57,6 +58,13 @@ function createFormSchema(mode: "create" | "edit") {
           ctx.addIssue({
             code: "custom",
             message: `Select at least one tool from ${empty.serverName}.`,
+          });
+        }
+        if (!isWithinVirtualSourcesSizeLimit(sources)) {
+          ctx.addIssue({
+            code: "custom",
+            message:
+              "Selected tools exceed the maximum virtual server configuration size. Remove some tools and try again.",
           });
         }
       }),

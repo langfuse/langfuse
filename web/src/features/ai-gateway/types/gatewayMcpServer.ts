@@ -15,6 +15,7 @@ import {
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
   GATEWAY_MCP_SERVER_TYPES,
   GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH,
+  GATEWAY_MCP_VIRTUAL_MAX_SERIALIZED_SOURCES_BYTES,
   GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
   GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE,
   GATEWAY_MCP_VIRTUAL_TOOL_NAME_MAX_LENGTH,
@@ -320,12 +321,25 @@ export type GatewayMcpVirtualServerSourceInput = z.infer<
   typeof GatewayMcpVirtualServerSourceInputSchema
 >;
 
+export function isWithinVirtualSourcesSizeLimit(
+  sources: ReadonlyArray<{ serverId: string; tools: readonly string[] }>,
+): boolean {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify(sources.map(({ serverId, tools }) => ({ serverId, tools }))),
+  ).byteLength;
+  return bytes <= GATEWAY_MCP_VIRTUAL_MAX_SERIALIZED_SOURCES_BYTES;
+}
+
 export const GatewayMcpVirtualServerSourcesInputSchema = z
   .array(GatewayMcpVirtualServerSourceInputSchema)
   .min(1, "Add at least one MCP server.")
   .max(
     GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
     `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`,
+  )
+  .refine(
+    isWithinVirtualSourcesSizeLimit,
+    "Selected tools exceed the maximum virtual server configuration size. Remove some tools and try again.",
   );
 
 export type GatewayMcpVirtualServerSourceRow = {
