@@ -395,16 +395,11 @@ export class PromptService {
           const replacement = JSON.stringify(resolvedDepPrompt).slice(1, -1);
 
           if (template) {
-            template.replace(depPrompt, replacement);
-            // A child can introduce a tag for a later dependency, including
-            // across a token boundary. Continue in order on the expanded text.
-            if (
-              replacement.includes("@@@") ||
-              replacement.startsWith("@") ||
-              replacement.endsWith("@")
-            ) {
+            const replaced = template.replace(depPrompt, replacement);
+            // A child can introduce a tag for a later dependency.
+            if (replaced && this.mayFormTag(replacement)) {
               resolvedPrompt = template.render();
-              template = undefined;
+              template = this.indexPromptTags(resolvedPrompt);
             }
             continue;
           }
@@ -464,9 +459,7 @@ export class PromptService {
     for (const match of source.matchAll(PromptDependencyRegex)) {
       const literal = source.slice(cursor, match.index);
       if (
-        literal.includes("@@@") ||
-        literal.startsWith("@") ||
-        literal.endsWith("@") ||
+        this.mayFormTag(literal) ||
         match[1].includes("@") ||
         !match[1].includes("|")
       ) {
@@ -480,7 +473,7 @@ export class PromptService {
       cursor = match.index + match[0].length;
     }
     const tail = source.slice(cursor);
-    if (tail.includes("@@@") || tail.startsWith("@")) return undefined;
+    if (this.mayFormTag(tail)) return undefined;
     parts.push(tail);
 
     let length = source.length;
@@ -504,9 +497,21 @@ export class PromptService {
         }
         this.checkExpansionSize(length, occurrences, replacement);
         length += occurrences * replacement.length - removed;
+        return occurrences > 0;
       },
       render: () => parts.join(""),
     };
+  }
+
+  private mayFormTag(fragment: string) {
+    if (fragment.includes("@@@") || fragment.endsWith("@")) return true;
+    // A preceding tag's closing @@@ can double as the next opener, even
+    // when part of the marker comes from another substitution.
+    const head = fragment.replace(/^@{1,2}/, "");
+    const marker = "langfusePrompt:";
+    return (
+      head.length > 0 && (head.startsWith(marker) || marker.startsWith(head))
+    );
   }
 
   private checkExpansionSize(
