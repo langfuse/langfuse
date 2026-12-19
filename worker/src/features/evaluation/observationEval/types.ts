@@ -5,7 +5,6 @@ import {
   EvalTemplate,
   EvalTemplateType,
   JobConfiguration,
-  JobExecutionStatus,
 } from "@langfuse/shared/src/db";
 import { type EvalExecutionMode } from "@langfuse/shared";
 import type {
@@ -112,7 +111,7 @@ export type ObservationEvalRule =
  * The scheduler receives pre-fetched rules and creates job executions.
  */
 export interface ObservationEvalSchedulerDeps {
-  /** Create a job execution record in the database */
+  /** Insert a pending execution, or return an existing pending execution for enqueue. */
   upsertJobExecution: (params: {
     id: string;
     projectId: string;
@@ -120,8 +119,7 @@ export interface ObservationEvalSchedulerDeps {
     jobInputTraceId: string;
     jobInputObservationId: string;
     jobTemplateId: string | null;
-    status: JobExecutionStatus;
-  }) => Promise<{ id: string }>;
+  }) => Promise<{ id: string } | null>;
 
   /** Upload observation data to S3 for later retrieval */
   uploadObservationToS3: (params: {
