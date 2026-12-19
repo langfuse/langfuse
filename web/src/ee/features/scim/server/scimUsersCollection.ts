@@ -15,6 +15,9 @@ import {
   requireCreateRole,
   toScimUser,
 } from "@/src/ee/features/scim/server/scimUserPayload";
+
+const SCIM_USERS_MAX_RESULTS = 100;
+
 export async function handleScimUsersCollection(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -26,11 +29,22 @@ export async function handleScimUsersCollection(
 
   if (req.method === "GET") {
     try {
-      const { filter, startIndex = 1, count = 100 } = req.query;
+      const { filter } = req.query;
 
-      // Parse startIndex and count to integers
-      const parsedStartIndex = parseInt(startIndex as string, 10) || 1;
-      const parsedCount = parseInt(count as string, 10) || 100;
+      // RFC 7644 3.4.2.4: startIndex is 1-based, a count of 0 returns only
+      // totalResults, and a negative count is treated as 0.
+      const startIndex = Math.max(
+        parseInt(String(req.query.startIndex ?? "1"), 10) || 1,
+        1,
+      );
+      const parsedCount = parseInt(String(req.query.count ?? ""), 10);
+      const count = Math.min(
+        Math.max(
+          Number.isNaN(parsedCount) ? SCIM_USERS_MAX_RESULTS : parsedCount,
+          0,
+        ),
+        SCIM_USERS_MAX_RESULTS,
+      );
 
       let whereClause = {};
       if (filter && typeof filter === "string") {
@@ -58,8 +72,8 @@ export async function handleScimUsersCollection(
           user: whereClause,
           orgId: actor.orgId,
         },
-        skip: parsedStartIndex - 1, // SCIM uses 1-based indexing
-        take: parsedCount,
+        skip: startIndex - 1, // SCIM uses 1-based indexing
+        take: count,
         select: {
           id: true,
           user: true,
@@ -72,7 +86,7 @@ export async function handleScimUsersCollection(
       return res.status(200).json({
         schemas: ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
         totalResults: totalCount,
-        startIndex: parsedStartIndex,
+        startIndex,
         itemsPerPage: scimUsers.length,
         Resources: scimUsers,
       });
