@@ -62,6 +62,58 @@ describe("useChatMLParser", () => {
     expect(result.current.allMessages[0]?.content).toBe(reply);
   });
 
+  it.each(["array", "object"])(
+    "preserves OTel assistant JSON text in a raw %s without background parsing",
+    (shape) => {
+      const reply = '{"response":"Hello"}';
+      const message = {
+        role: "assistant",
+        parts: [{ type: "text", content: reply }],
+      };
+      const output = shape === "array" ? [message] : message;
+
+      const { result } = renderHook(() =>
+        useIOPreviewParser(undefined, output, undefined),
+      );
+
+      expect(result.current.allMessages[0]?.content).toBe(reply);
+      expect(message.parts[0]?.content).toBe(reply);
+    },
+  );
+
+  it("decodes a Python-style message envelope", () => {
+    const output = "[{'role': 'assistant', 'content': 'Hello'}]";
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined),
+    );
+
+    expect(result.current.allMessages[0]).toMatchObject({
+      role: "assistant",
+      content: "Hello",
+    });
+  });
+
+  it("keeps large IDs exact in structured output", () => {
+    const output = '{"record_id":9007199254740993}';
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined),
+    );
+
+    expect(result.current.allMessages[0]).toMatchObject({
+      json: { record_id: "9007199254740993" },
+    });
+  });
+
+  it("uses the prepared output for ordinary messages", () => {
+    const output = '[{"role":"assistant","content":"raw"}]';
+    const prepared = [{ role: "assistant", content: "prepared" }];
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined, undefined, prepared),
+    );
+
+    expect(result.current.allMessages[0]?.content).toBe("prepared");
+  });
+
   it("shows assistant content from a double encoded output envelope", () => {
     const output = JSON.stringify(
       JSON.stringify([{ role: "assistant", content: "Hello" }]),

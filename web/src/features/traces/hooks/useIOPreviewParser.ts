@@ -13,19 +13,42 @@ export function hasRenderableChatMessages(result: ChatMLParserResult): boolean {
   );
 }
 
-/** Leave the final JSON boundary for the normalized parser to decode. */
-function unwrapOutputEnvelope(output: string): string {
+function hasTextParts(message: unknown): boolean {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    "parts" in message &&
+    Array.isArray(message.parts) &&
+    message.parts.some(
+      (part: unknown) =>
+        typeof part === "object" &&
+        part !== null &&
+        "type" in part &&
+        part.type === "text" &&
+        "content" in part &&
+        typeof part.content === "string",
+    )
+  );
+}
+
+/** Decode only the wrappers around OTel messages, never their text parts. */
+function getTextEnvelope(output: unknown): unknown {
   let value = output;
-  for (let depth = 0; depth < 25 && value.length <= 300_000; depth++) {
-    try {
-      const decoded: unknown = JSON.parse(value);
-      if (typeof decoded !== "string") break;
-      value = decoded;
-    } catch {
-      break;
-    }
+  for (let depth = 0; depth < 25 && typeof value === "string"; depth++) {
+    if (value.length > 300_000) return undefined;
+    const decoded = deepParseJson(value, { maxSize: 300_000, maxDepth: 1 });
+    if (decoded === value) return undefined;
+    value = decoded;
   }
-  return value;
+
+  const messages =
+    typeof value === "object" && value !== null && "messages" in value
+      ? value.messages
+      : value;
+  const hasText = Array.isArray(messages)
+    ? messages.some(hasTextParts)
+    : hasTextParts(messages);
+  return hasText ? value : undefined;
 }
 
 /**
@@ -55,15 +78,6 @@ export function useIOPreviewParser(
     }
     return deepParseJson(input, { maxSize: 300_000, maxDepth: 25 });
   })();
-  const parsedOutput = (() => {
-    if (preParsedResult) {
-      return undefined;
-    }
-    if (preParsedOutput !== undefined) {
-      return preParsedOutput;
-    }
-    return deepParseJson(output, { maxSize: 300_000, maxDepth: 25 });
-  })();
   const parsedMetadata = (() => {
     if (preParsedResult) {
       return undefined;
@@ -77,18 +91,18 @@ export function useIOPreviewParser(
   return useMemo<ChatMLParserResult>(() => {
     if (preParsedResult) return preParsedResult;
 
-    // Decode only string wrappers around the message envelope, leaving
-    // JSON strings inside text parts intact for the Formatted view.
-    let outputForNormalization = parsedOutput;
-    if (typeof output === "string" && output.length <= 300_000) {
-      outputForNormalization = unwrapOutputEnvelope(output);
-    } else if (Array.isArray(output)) {
-      outputForNormalization = output;
-    }
+    // Recursive parsing mutates arrays and objects, so inspect the wire
+    // envelope first. A worker result may already have parsed the text.
+    const textEnvelope = getTextEnvelope(output);
+    const parsedOutput =
+      textEnvelope ??
+      (preParsedOutput !== undefined
+        ? preParsedOutput
+        : deepParseJson(output, { maxSize: 300_000, maxDepth: 25 }));
 
     const span = {
       input: parsedInput,
-      output: outputForNormalization,
+      output: parsedOutput,
       metadata: parsedMetadata,
     };
     try {
@@ -97,5 +111,5 @@ export function useIOPreviewParser(
       reportError(error, { area: "io-preview-parser" });
       return toIOPreview({ messages: [], toolDefinitions: [], span });
     }
-  }, [preParsedResult, parsedInput, parsedOutput, parsedMetadata, output]);
+  }, [preParsedResult, parsedInput, output, preParsedOutput, parsedMetadata]);
 }
