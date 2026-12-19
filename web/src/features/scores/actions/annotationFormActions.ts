@@ -112,6 +112,11 @@ export function createAnnotationFormActions({
   // The field a failed write tried to save. Completion rolls the form back,
   // so the next flush sends this again instead of completing without it.
   const failedAttempts = new Map<string, AnnotationScoreFormData>();
+  const forgetFailedWrite = (key: string) => {
+    failedFields.delete(key);
+    failureDetails.delete(key);
+    failedAttempts.delete(key);
+  };
   const serverFields = new Map(
     fields().map((field) => [annotationFieldKey(field), { ...field }]),
   );
@@ -184,9 +189,7 @@ export function createAnnotationFormActions({
     settled.then(() => {
       if (fieldWrites.get(key) === settled) fieldWrites.delete(key);
     });
-    failedFields.delete(key);
-    failureDetails.delete(key);
-    failedAttempts.delete(key);
+    forgetFailedWrite(key);
     saveStore.setState((state) => ({
       pending: state.pending + 1,
       failed: failedFields.size > 0,
@@ -276,6 +279,9 @@ export function createAnnotationFormActions({
           reportFailure(field, "Failed to clear score");
         },
       );
+    } else {
+      forgetFailedWrite(key);
+      saveStore.setState({ failed: failedFields.size > 0 });
     }
   };
 

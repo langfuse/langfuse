@@ -897,6 +897,193 @@ describe("scores trpc", () => {
     });
   });
 
+  describe("annotation score config validation", () => {
+    const name = "manual-score";
+    const timestamp = new Date("2025-01-01T00:00:00.000Z");
+    let traceId: string;
+
+    beforeEach(async () => {
+      traceId = randomUUID();
+      await createTracesCh([
+        createTrace({ id: traceId, project_id: projectId }),
+      ]);
+    });
+
+    const scenarios = [
+      {
+        reason: "a value above the current maximum",
+        config: { dataType: "NUMERIC", minValue: 0, maxValue: 1 },
+        submitted: { dataType: "NUMERIC", value: 8, stringValue: null },
+        stored: { value: 0, stringValue: null },
+      },
+      {
+        reason: "a removed category label",
+        config: {
+          dataType: "CATEGORICAL",
+          categories: [{ label: "Accepted", value: 1 }],
+        },
+        submitted: {
+          dataType: "CATEGORICAL",
+          value: 2,
+          stringValue: "Removed",
+        },
+        stored: { value: 1, stringValue: "Accepted" },
+      },
+      {
+        reason: "an archived config",
+        config: { dataType: "NUMERIC", isArchived: true },
+        submitted: { dataType: "NUMERIC", value: 1, stringValue: null },
+        stored: { value: 0, stringValue: null },
+      },
+    ] as const;
+
+    it.each(
+      scenarios.flatMap((scenario) =>
+        (["create", "backfill", "update"] as const).map((path) => ({
+          ...scenario,
+          path,
+        })),
+      ),
+    )(
+      "rejects $reason on $path",
+      async ({ config, submitted, stored, path }) => {
+        const { id: configId } = await prisma.scoreConfig.create({
+          data: { projectId, name, ...config },
+        });
+        const id = randomUUID();
+        const input = {
+          id,
+          projectId,
+          configId: path === "update" ? randomUUID() : configId,
+          name: path === "update" ? "submitted-name" : name,
+          scoreTarget: { type: "trace" as const, traceId },
+          ...submitted,
+        };
+        if (path === "update") {
+          await createScoresCh([
+            createTraceScore({
+              id,
+              project_id: projectId,
+              trace_id: traceId,
+              config_id: configId,
+              source: "ANNOTATION",
+              name,
+              data_type: config.dataType,
+              value: stored.value,
+              string_value: stored.stringValue,
+              timestamp,
+              created_at: timestamp,
+              updated_at: timestamp,
+            }),
+          ]);
+        }
+
+        const save = (score: typeof input) =>
+          path === "create"
+            ? caller.scores.createAnnotationScore(score)
+            : caller.scores.updateAnnotationScore({
+                ...score,
+                timestamp: path === "backfill" ? timestamp : undefined,
+              });
+
+        await expect(save(input)).rejects.toMatchObject({
+          code: "PRECONDITION_FAILED",
+        });
+
+        const persisted = await getScoreById({ projectId, scoreId: id });
+        if (path === "update") {
+          expect(persisted).toMatchObject({ ...stored, updatedAt: timestamp });
+        } else {
+          expect(persisted).toBeUndefined();
+        }
+
+        if (submitted.value === 8) {
+          await save({ ...input, value: 1 });
+          expect(await getScoreById({ projectId, scoreId: id })).toMatchObject({
+            value: 1,
+            ...(path === "create" ? {} : { timestamp }),
+          });
+        }
+      },
+    );
+
+    it("validates the submitted config when create reuses an existing score id", async () => {
+      const storedConfig = await prisma.scoreConfig.create({
+        data: {
+          projectId,
+          name,
+          dataType: "NUMERIC",
+          minValue: 0,
+          maxValue: 10,
+        },
+      });
+      const currentConfig = await prisma.scoreConfig.create({
+        data: {
+          projectId,
+          name,
+          dataType: "NUMERIC",
+          minValue: 0,
+          maxValue: 1,
+        },
+      });
+      const existing = createTraceScore({
+        project_id: projectId,
+        trace_id: traceId,
+        config_id: storedConfig.id,
+        name,
+        source: "ANNOTATION",
+        value: 0,
+        timestamp,
+        created_at: timestamp,
+        updated_at: timestamp,
+      });
+      await createScoresCh([existing]);
+      const id = randomUUID();
+
+      await expect(
+        caller.scores.createAnnotationScore({
+          id,
+          projectId,
+          configId: currentConfig.id,
+          name,
+          dataType: "NUMERIC",
+          value: 8,
+          scoreTarget: { type: "trace", traceId },
+          timestamp,
+        }),
+      ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+
+      expect(await getScoreById({ projectId, scoreId: id })).toBeUndefined();
+      expect(
+        await getScoreById({ projectId, scoreId: existing.id }),
+      ).toMatchObject({ value: 0, updatedAt: timestamp });
+    });
+
+    it("cannot create a score with a config from another project", async () => {
+      const otherProject = await createOrgProjectAndApiKey();
+      const { id: configId } = await prisma.scoreConfig.create({
+        data: { projectId: otherProject.projectId, name, dataType: "NUMERIC" },
+      });
+      const id = randomUUID();
+
+      await expect(
+        caller.scores.createAnnotationScore({
+          id,
+          projectId,
+          configId,
+          name,
+          dataType: "NUMERIC",
+          value: 1,
+          scoreTarget: { type: "trace", traceId },
+        }),
+      ).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        message: `No score config with id ${configId} in project ${projectId}`,
+      });
+      expect(await getScoreById({ projectId, scoreId: id })).toBeUndefined();
+    });
+  });
+
   describe("scores.updateAnnotationScore", () => {
     it("bumps updated_at and keeps created_at when editing an existing score", async () => {
       const originalTime = new Date(Date.now() - 60 * 60 * 1000);
