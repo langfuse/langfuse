@@ -44,27 +44,23 @@ export type TimeSeriesGroupedRow = {
 export const groupDataByTimeDimension = (
   data: DataPoint[],
 ): TimeSeriesGroupedRow[] => {
-  // First, group by time_dimension
-  const timeGroups = data.reduce(
-    (acc: Record<string, Record<string, number | null>>, item: DataPoint) => {
-      const time = item.time_dimension || "Unknown";
-      if (!acc[time]) {
-        acc[time] = {};
-      }
+  const timeGroups = new Map<string, Record<string, number | null>>();
+  for (const item of data) {
+    const time = item.time_dimension || "Unknown";
+    let dimensions = timeGroups.get(time);
+    if (!dimensions) {
+      dimensions = {};
+      timeGroups.set(time, dimensions);
+    }
 
-      // A dimension-less point is a bucket marker (e.g. a gap-filled empty
-      // bucket): it keeps the bucket on the axis without adding a series.
-      if (item.dimension) {
-        acc[time][item.dimension] = item.metric as number | null;
-      }
+    // A dimension-less point is a bucket marker (e.g. a gap-filled empty
+    // bucket): it keeps the bucket on the axis without adding a series.
+    if (item.dimension) {
+      dimensions[item.dimension] = item.metric as number | null;
+    }
+  }
 
-      return acc;
-    },
-    {},
-  );
-
-  // Convert to array format for Recharts
-  return Object.entries(timeGroups).map(([time, dimensions]) => ({
+  return Array.from(timeGroups, ([time, dimensions]) => ({
     time_dimension: time,
     ...dimensions,
   }));
