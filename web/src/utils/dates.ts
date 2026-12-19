@@ -96,11 +96,22 @@ export const getShortLocalTimezone = () => {
     .split(" ")[2];
 };
 
+// Formats a Date#getTimezoneOffset() value as "+1", "-5" or "+5:30".
+// getTimezoneOffset() is the opposite of the UTC offset (UTC+5:30 is -330).
+const formatUtcOffset = (timezoneOffsetMinutes: number) => {
+  const offsetMinutes = -timezoneOffsetMinutes;
+  const sign = offsetMinutes < 0 ? "-" : "+";
+  const hours = Math.floor(Math.abs(offsetMinutes) / 60);
+  const minutes = Math.abs(offsetMinutes) % 60;
+  return minutes === 0
+    ? `${sign}${hours}`
+    : `${sign}${hours}:${String(minutes).padStart(2, "0")}`;
+};
+
 export const getTimezoneDetails = () => {
   const longLocalTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const location = longLocalTz.replace(/_/g, " ");
-  const utcDifference = -(new Date().getTimezoneOffset() / 60); // negative because TZ info is the opposite of UTC offset
-  return `${location} (UTC${utcDifference >= 0 ? "+" : ""}${utcDifference})`;
+  return `${location} (UTC${formatUtcOffset(new Date().getTimezoneOffset())})`;
 };
 
 // Compact relative time: "just now", "3m ago", "5h ago", "15d ago",
