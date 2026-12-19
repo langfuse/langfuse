@@ -1,6 +1,12 @@
 import { type Session } from "next-auth";
 
-import { logger, withTransaction } from "@langfuse/shared/src/server";
+import { type Prisma } from "@langfuse/shared/src/db";
+import {
+  afterCommit,
+  invalidateCachedApiKeys,
+  logger,
+  withTransaction,
+} from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
 import {
@@ -47,6 +53,108 @@ export async function deleteApiKeys(
     }
     return apiKeys;
   });
+}
+
+export type SetApiKeysDisabledParams = {
+  disabled: boolean;
+} & (
+  | {
+      id: string;
+      projectId?: string;
+      orgId?: string;
+      isInAppAgentKey?: boolean;
+    }
+  | { ids: string[] }
+  | { publicKeys: string[] }
+);
+
+/** setApiKeysDisabled disables or re-enables matching API keys, audits each change, and invalidates Redis caches */
+export async function setApiKeysDisabled(
+  ctx: ServerContext,
+  params: SetApiKeysDisabledParams,
+) {
+  const where = buildSetDisabledWhere(params);
+
+  const disabledAt = params.disabled ? new Date() : null;
+
+  const updatedKeys = await withTransaction(ctx.prisma, async (tx) => {
+    const apiKeys = await tx.apiKey.findMany({
+      where,
+      include: {
+        project: {
+          select: {
+            orgId: true,
+          },
+        },
+      },
+    });
+
+    if (apiKeys.length === 0) {
+      return [];
+    }
+
+    await tx.apiKey.updateMany({
+      where: {
+        id: { in: apiKeys.map((k) => k.id) },
+      },
+      data: {
+        disabledAt,
+      },
+    });
+
+    for (const apiKey of apiKeys) {
+      const orgId = apiKey.orgId ?? apiKey.project?.orgId;
+      if (!orgId) {
+        logger.error("Updated an api key without an owner, skipping audit", {
+          apiKeyId: apiKey.id,
+          publicKey: apiKey.publicKey,
+        });
+        continue;
+      }
+      await auditLog(
+        {
+          ...toAuditActor({
+            ctx,
+            orgId,
+            projectId: apiKey.projectId ?? undefined,
+          }),
+          resourceType: "apiKey",
+          resourceId: apiKey.id,
+          action: "update",
+          before: { disabledAt: apiKey.disabledAt },
+          after: { disabledAt },
+        },
+        tx,
+      );
+    }
+
+    afterCommit(tx, async () => {
+      await invalidateCachedApiKeys(apiKeys);
+    });
+
+    return apiKeys;
+  });
+
+  return updatedKeys;
+}
+
+function buildSetDisabledWhere(
+  params: SetApiKeysDisabledParams,
+): Prisma.ApiKeyWhereInput {
+  if ("ids" in params) {
+    return { id: { in: params.ids }, isInAppAgentKey: false };
+  }
+  if ("publicKeys" in params) {
+    return { publicKey: { in: params.publicKeys }, isInAppAgentKey: false };
+  }
+  return {
+    id: params.id,
+    ...(params.projectId !== undefined ? { projectId: params.projectId } : {}),
+    ...(params.orgId !== undefined ? { orgId: params.orgId } : {}),
+    ...(params.isInAppAgentKey !== undefined
+      ? { isInAppAgentKey: params.isInAppAgentKey }
+      : {}),
+  };
 }
 
 /** toAuditActor names the caller in the organization and project of one deleted key */

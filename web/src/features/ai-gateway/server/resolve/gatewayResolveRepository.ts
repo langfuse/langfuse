@@ -19,6 +19,7 @@ export class GatewayResolveRepository {
         fastHashedSecretKey: params.fastHashedSecretKey,
         scope: { in: orgBoundApiKeyScopes },
         orgId: { not: null },
+        disabledAt: null,
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       select: {
