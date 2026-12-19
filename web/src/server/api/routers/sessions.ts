@@ -860,6 +860,7 @@ export const sessionRouter = createTRPCRouter({
             "session_total_usage",
             "min_timestamp",
             "max_timestamp",
+            "duration",
             "environment",
           ],
         }).then((rows) => rows[0]),
@@ -914,6 +915,7 @@ export const sessionRouter = createTRPCRouter({
         maxTimestamp: parseClickhouseUTCDateTimeFormat(
           sessionMetrics.max_timestamp,
         ),
+        durationSeconds: Number(sessionMetrics.duration),
         environment: sessionMetrics?.environment,
         scores: toDomainArrayWithStringifiedMetadata(validatedScores),
       };

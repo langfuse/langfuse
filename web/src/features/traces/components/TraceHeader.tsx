@@ -125,8 +125,7 @@ function ConnectedSessionScopeHeader({
               <SessionHeaderMetricsControl
                 projectId={projectId}
                 countTraces={data.countTraces}
-                minTimestamp={data.minTimestamp}
-                maxTimestamp={data.maxTimestamp}
+                durationSeconds={data.durationSeconds}
                 tokensIn={data.inputUsage}
                 tokensOut={data.outputUsage}
                 totalTokens={data.totalTokens}

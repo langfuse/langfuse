@@ -2028,8 +2028,7 @@ const SessionEventsPageContent: React.FC<{
                           <SessionHeaderMetricsControl
                             projectId={projectId}
                             countTraces={session.countTraces}
-                            minTimestamp={session.minTimestamp}
-                            maxTimestamp={session.maxTimestamp}
+                            durationSeconds={session.durationSeconds}
                             tokensIn={session.inputUsage}
                             tokensOut={session.outputUsage}
                             totalTokens={session.totalTokens}

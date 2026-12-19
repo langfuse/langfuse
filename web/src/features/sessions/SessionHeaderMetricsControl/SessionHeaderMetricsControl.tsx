@@ -102,8 +102,7 @@ function MetadataEditor({
 export function SessionHeaderMetricsControl({
   projectId,
   countTraces,
-  minTimestamp,
-  maxTimestamp,
+  durationSeconds,
   tokensIn,
   tokensOut,
   totalTokens,
@@ -115,8 +114,7 @@ export function SessionHeaderMetricsControl({
 }: {
   projectId: string;
   countTraces: number;
-  minTimestamp: Date;
-  maxTimestamp: Date;
+  durationSeconds: number;
   tokensIn: number;
   tokensOut: number;
   totalTokens: number;
@@ -150,10 +148,7 @@ export function SessionHeaderMetricsControl({
     totalCost,
     users,
     scores,
-    durationSeconds: Math.max(
-      (maxTimestamp.getTime() - minTimestamp.getTime()) / 1000,
-      0,
-    ),
+    durationSeconds: Math.max(durationSeconds, 0),
     usage: { input: tokensIn, output: tokensOut, total: totalTokens },
   });
   for (const path of metadataJsonPaths.paths) {
