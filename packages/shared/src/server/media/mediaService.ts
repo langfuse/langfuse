@@ -46,6 +46,7 @@ export async function upsertMediaRecord(params: {
   uploadBucket: string;
   contentType: MediaContentType;
   contentLength: number;
+  invalidateUploadOnLocationChange?: boolean;
 }): Promise<void> {
   const {
     mediaId,
@@ -82,21 +83,40 @@ export async function upsertMediaRecord(params: {
     ON CONFLICT DO NOTHING
   `;
 
-  const result = await prisma.media.updateMany({
-    where: {
-      projectId,
-      id: mediaId,
-      sha256Hash,
-    },
-    data: {
-      bucketName: uploadBucket,
-      bucketPath,
-      contentType,
-      contentLength: BigInt(contentLength),
-    },
-  });
+  let updated: number;
+  if (params.invalidateUploadOnLocationChange) {
+    const locationChanged = Prisma.sql`("bucket_name", "bucket_path", "content_type")
+      IS DISTINCT FROM (${uploadBucket}::text, ${bucketPath}::text, ${contentType}::text)`;
+    updated = await prisma.$executeRaw`
+      UPDATE "media"
+      SET "uploaded_at" = CASE WHEN ${locationChanged} THEN NULL ELSE "uploaded_at" END,
+          "upload_http_status" = CASE WHEN ${locationChanged} THEN NULL ELSE "upload_http_status" END,
+          "upload_http_error" = CASE WHEN ${locationChanged} THEN NULL ELSE "upload_http_error" END,
+          "bucket_name" = ${uploadBucket},
+          "bucket_path" = ${bucketPath},
+          "content_type" = ${contentType},
+          "content_length" = ${BigInt(contentLength)},
+          "updated_at" = CURRENT_TIMESTAMP
+      WHERE "project_id" = ${projectId} AND "id" = ${mediaId} AND "sha_256_hash" = ${sha256Hash}
+    `;
+  } else {
+    const result = await prisma.media.updateMany({
+      where: {
+        projectId,
+        id: mediaId,
+        sha256Hash,
+      },
+      data: {
+        bucketName: uploadBucket,
+        bucketPath,
+        contentType,
+        contentLength: BigInt(contentLength),
+      },
+    });
+    updated = result.count;
+  }
 
-  if (result.count === 0) {
+  if (updated === 0) {
     throw new InternalServerError(
       `Media ID collision detected for media ID ${mediaId} in project ${projectId}. The existing media row has a different id or sha_256_hash.`,
     );
@@ -162,6 +182,58 @@ export async function linkMediaToTraceOrObservation(params: {
     )
     ON CONFLICT DO NOTHING
   `;
+}
+
+export type TraceOrObservationMediaLink = {
+  traceId: string;
+  observationId?: string | null;
+  mediaId: string;
+  field: string;
+};
+
+export async function linkMediaToTracesOrObservations({
+  projectId,
+  origin,
+  links,
+}: {
+  projectId: string;
+  origin: MediaAssociationOrigin;
+  links: TraceOrObservationMediaLink[];
+}): Promise<void> {
+  const traces: Prisma.TraceMediaCreateManyInput[] = [];
+  const observations: Prisma.ObservationMediaCreateManyInput[] = [];
+  const seen = new Set<string>();
+  for (const { traceId, observationId, mediaId, field } of links) {
+    const key = JSON.stringify([
+      traceId,
+      observationId || null,
+      mediaId,
+      field,
+    ]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const row = {
+      id: randomUUID(),
+      projectId,
+      origin,
+      traceId,
+      mediaId,
+      field,
+    };
+    if (observationId) observations.push({ ...row, observationId });
+    else traces.push(row);
+  }
+
+  if (traces.length > 0) {
+    await prisma.traceMedia.createMany({ data: traces, skipDuplicates: true });
+  }
+  if (observations.length > 0) {
+    await prisma.observationMedia.createMany({
+      data: observations,
+      skipDuplicates: true,
+    });
+  }
 }
 
 export type UploadMediaForTraceResult = {

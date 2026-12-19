@@ -150,6 +150,70 @@ export async function markDatasetMediaUploadComplete(props: {
   }
 }
 
+export type PendingDatasetItemMediaLink = {
+  datasetId: string;
+  datasetItemId: string;
+  field: DatasetItemMediaField;
+  mediaId: string;
+};
+
+export async function assertDatasetsExistInProject({
+  projectId,
+  datasetIds,
+}: {
+  projectId: string;
+  datasetIds: string[];
+}): Promise<void> {
+  const uniqueIds = Array.from(new Set(datasetIds));
+  if (uniqueIds.length === 0) return;
+  const datasets = await prisma.dataset.findMany({
+    where: { projectId, id: { in: uniqueIds } },
+    select: { id: true },
+  });
+  const existingIds = new Set(datasets.map(({ id }) => id));
+  const missingId = uniqueIds.find((id) => !existingIds.has(id));
+  if (missingId !== undefined) {
+    throw new LangfuseNotFoundError(
+      `Dataset ${missingId} not found in project ${projectId}`,
+    );
+  }
+}
+
+export async function declarePendingDatasetItemMediaBatch({
+  projectId,
+  links,
+}: {
+  projectId: string;
+  links: PendingDatasetItemMediaLink[];
+}): Promise<void> {
+  if (links.length === 0) return;
+  await assertDatasetsExistInProject({
+    projectId,
+    datasetIds: links.map((link) => link.datasetId),
+  });
+  const rows: Prisma.DatasetItemMediaCreateManyInput[] = [];
+  const seen = new Set<string>();
+  for (const { datasetId, datasetItemId, field, mediaId } of links) {
+    const key = JSON.stringify([datasetId, datasetItemId, field, mediaId]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      projectId,
+      datasetId,
+      datasetItemId,
+      field,
+      mediaId,
+      datasetItemValidFrom: null,
+      jsonPath: null,
+      referenceString: null,
+    });
+  }
+  await prisma.datasetItemMedia.createMany({
+    data: rows,
+    skipDuplicates: true,
+  });
+}
+
 /**
  * Declares a pending media association at upload (a dataset_item_media row with
  * null validFrom/jsonPath/referenceString), claimed when the item is written.
