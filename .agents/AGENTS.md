@@ -137,6 +137,17 @@ langfuse/
   a preview is useful (see above), add the `preview` label and test the
   resulting `pr-<N>.preview.langfuse.com` deployment with synthetic data.
   Previews normally run Mon-Fri 08:00-24:00 Europe/Berlin.
+- Wait for the PR preview build and deployment to be ready before seeding it.
+  Prefer public-API seeders (`agents-mvp-api`, `evaluator-gallery`,
+  `assistant-skills`, etc.) with `NEXTAUTH_URL=https://pr-<N>.preview.langfuse.com`
+  whenever the scenario works over the public API (no cluster access needed).
+  For direct DB seeding (`pnpm run seed:scenario`) against a PR preview
+  (`langfuse-pr-<N>` on `langfuse-preview`), run
+  `bash scripts/agents/preview-seed.sh <PR_NUMBER> <scenario> [flags...]`,
+  which uses the `cursor-cloud-agent` AWS profile
+  (`CURSOR_AWS_ASSUME_IAM_ROLE_ARN`), enforces `^langfuse-pr-[0-9]+$`, and
+  tunnels Postgres and ClickHouse cleanly. Never target staging or production
+  clusters or namespaces.
 - After opening a PR, apply the GitHub `cursor` label. Do not wait for a
   human to add it.
 - Follow the branch naming guidance in `git-workflow`, using an issue-provided name only when it is already available. Never create a `cursor/` branch or require a tracker lookup just to name one.
