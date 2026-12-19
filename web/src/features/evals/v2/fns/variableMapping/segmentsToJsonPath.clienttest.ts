@@ -39,6 +39,28 @@ describe("JSONPath segments", () => {
     expect(jsonPathToSegments(path!)).toEqual(segments);
   });
 
+  it.each(["@type", "$", "*", "a,b", "..", "(x)", "1:2", "`x"])(
+    "resolves the key %s literally",
+    (key) => {
+      const data = { [key]: "VAL", a: "A", b: "B", x: "X" };
+      // jsonpath-plus reads a quoted key as syntax at even depths only
+      for (const parents of [[], ["p0", "p1"]]) {
+        const segments = [...parents, key];
+        const path = segmentsToJsonPath(segments)!;
+        const input = parents.reduceRight<object>(
+          (child, parent) => ({ [parent]: child }),
+          data,
+        );
+
+        expect(extractValueFromObject({ input }, "input", path)).toEqual({
+          value: "VAL",
+          error: null,
+        });
+        expect(jsonPathToSegments(path)).toEqual(segments);
+      }
+    },
+  );
+
   it.each(["messages", "$.", "$[-1]", "$[1:]", "$[?(@.active)]"])(
     "rejects unsupported path %s",
     (path) => {

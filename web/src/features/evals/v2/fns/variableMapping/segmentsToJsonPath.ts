@@ -19,6 +19,9 @@ const SYMBOL_SEGMENT_JSON_PATH = {
 
 const IDENTIFIER_REGEX = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const IDENTIFIER_PREFIX_REGEX = /^[A-Za-z_][A-Za-z0-9_]*/;
+// Quoted keys jsonpath-plus would still read as syntax (`@type`, `*`, `a,b`,
+// slices, …). A leading backtick makes it take the rest literally.
+const NEEDS_LITERAL_ESCAPE_REGEX = /^[@$*~(`]|^\?\(|^\.\.|,|^-?\d*:/;
 const BRACKET_SEGMENT_REGEX = /^\[(?:(\*)|(-1:)|(\d+)|("(?:[^"\\]|\\.)*"))\]/;
 
 /** Segments → the JSONPath stored on the mapping ("$.messages[*].content"). */
@@ -32,9 +35,11 @@ export function segmentsToJsonPath(segments: PathSegment[]): string | null {
           return SYMBOL_SEGMENT_JSON_PATH[segment];
         }
         if (typeof segment === "number") return `[${segment}]`;
-        return IDENTIFIER_REGEX.test(segment)
-          ? `.${segment}`
-          : `[${JSON.stringify(segment)}]`;
+        if (IDENTIFIER_REGEX.test(segment)) return `.${segment}`;
+        const key = NEEDS_LITERAL_ESCAPE_REGEX.test(segment)
+          ? `\`${segment}`
+          : segment;
+        return `[${JSON.stringify(key)}]`;
       })
       .join("")
   );
@@ -70,7 +75,14 @@ export function jsonPathToSegments(path: string): PathSegment[] | null {
         segments.push(Number(numeric));
       } else if (quoted) {
         try {
-          segments.push(JSON.parse(quoted) as string);
+          // Drop the literal escape only where segmentsToJsonPath adds it
+          const key = JSON.parse(quoted) as string;
+          const unescaped = key.slice(1);
+          segments.push(
+            key.startsWith("`") && NEEDS_LITERAL_ESCAPE_REGEX.test(unescaped)
+              ? unescaped
+              : key,
+          );
         } catch {
           return null;
         }
