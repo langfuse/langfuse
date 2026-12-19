@@ -266,9 +266,8 @@ describe("chatCompletionHandler", () => {
       ]),
     );
 
-    const response = await chatCompletionHandler(
-      createRequest({ ...baseBody, streaming: true }),
-    );
+    const request = createRequest({ ...baseBody, streaming: true });
+    const response = await chatCompletionHandler(request);
 
     await expect(response.text()).resolves.toBe("streamed text");
     expect(response.headers.get("content-type")).toBe(
@@ -279,6 +278,8 @@ describe("chatCompletionHandler", () => {
       model: { adapter: "openai", id: "gpt-4.1" },
       connection: { secretKey: "encrypted-key" },
       messages: [{ role: "user", content: "Hello" }],
+      // A client disconnect aborts the provider call.
+      abortSignal: request.signal,
     });
   });
 

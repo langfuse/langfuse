@@ -149,7 +149,12 @@ export default async function chatCompletionHandler(req: NextRequest) {
       }
 
       if (streaming) {
-        const completion = await streamLLMText(completionParams);
+        // The handler waits for the first text before it answers, so a
+        // client disconnect has to abort the provider call itself.
+        const completion = await streamLLMText({
+          ...completionParams,
+          abortSignal: req.signal,
+        });
         // `textStream` drops error parts, so read the full part stream.
         const textStream = await toPlaygroundTextStream(completion.stream);
         return new Response(textStream.pipeThrough(new TextEncoderStream()), {
