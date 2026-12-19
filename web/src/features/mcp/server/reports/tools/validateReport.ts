@@ -16,6 +16,6 @@ export const [validateReportTool, handleValidateReport] = defineHaloOnlyTool({
   annotations: { readOnlyHint: true },
   handler: (input, { projectId, userId }) =>
     withReportToolErrors(() =>
-      validateReport({ ...input, projectId, ownerId: userId }),
+      validateReport({ ...input, projectId, viewerId: userId }),
     ),
 });

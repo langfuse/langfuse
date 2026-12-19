@@ -101,6 +101,8 @@ export * from "./llm/testModelCall";
 export * from "./llm/baseUrlValidation";
 export { createSecureLlmFetch } from "./llm/secureLlmFetch";
 export { resolveUpdatedExtraHeaders } from "./llm/resolveUpdatedExtraHeaders";
+export { toAnthropicBaseURL } from "./llm/ai-sdk/providers/anthropic";
+export { trimTrailingSlashes } from "./llm/ai-sdk/providers/utils";
 export * from "./llm/ai-sdk/providers/azureAuth";
 export * from "./llm/ai-sdk/providers/bedrock";
 export * from "./llm/ai-sdk/providers/vertex";
@@ -425,7 +427,9 @@ export { type ObservationIOSizeFields } from "./repositories/events";
 export { type EventsToolData } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_TRACE } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_SESSION } from "./repositories/events";
+export { MAX_SESSION_EVENT_BYTES } from "./repositories/events";
 export { getObservationsForSessionFromEventsTable } from "./repositories/events";
+export { getObservationsWithIOForSessionFromEvents } from "./repositories/events";
 export { getObservationsForTraceFromEventsTable } from "./repositories/events";
 export { getObservationsCountFromEventsTable } from "./repositories/events";
 export { getObservationsCountsFromEventsTable } from "./repositories/events";
@@ -500,6 +504,7 @@ export { getSessionMetricsFromEvents } from "./repositories/events";
 export { type SdkMetadata } from "./repositories/events";
 export { getLatestSdkVersionInfoFromEvents } from "./repositories/events";
 export { getTracesIdentifierForSessionFromEvents } from "./repositories/events";
+export { getSessionIdsFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
   getEventsDispatchEventStream,

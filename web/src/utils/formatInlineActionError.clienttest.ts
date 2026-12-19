@@ -82,10 +82,10 @@ describe("formatInlineActionError", () => {
       FALLBACK,
     );
     expect(
-      formatInlineActionError(
-        new Error('[{"code":"too_small","message":"Required"}]'),
-        FALLBACK,
-      ),
+      formatInlineActionError(new Error('[{"code":"too_small"}]'), FALLBACK),
+    ).toBe(FALLBACK);
+    expect(
+      formatInlineActionError(new Error('{"detail":"rejected"}'), FALLBACK),
     ).toBe(FALLBACK);
   });
 
@@ -129,7 +129,7 @@ describe("formatInlineActionError", () => {
         jsonZodError,
         "Couldn't update the tags. Try again.",
       ),
-    ).toBe("Tags: Too big: expected array to have <=50 items");
+    ).toBe("Tags: Add no more than 50 items.");
 
     const flattenedZodError = makeTrpcError("Invalid input", "BAD_REQUEST", {
       formErrors: [],

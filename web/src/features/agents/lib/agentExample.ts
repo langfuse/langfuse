@@ -258,8 +258,8 @@ export function agentExample(now: Date) {
       { label: "Error rate", value: percent.format(errorCount / runCount) },
     ],
     showTraceActivity: false,
-    runsChange: null,
     runs: {
+      recorded: runCount,
       totals: days.map((day, index) => ({
         time_dimension: day,
         dimension: "Runs",

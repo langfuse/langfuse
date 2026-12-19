@@ -24,7 +24,12 @@ import type {
   TopicSummary,
   TopicTimeRange,
 } from "../../topics";
-import { topicSourceSchema, topicTimeRangeSchema } from "../../topics";
+import {
+  TOPICS_MAX_TIME_RANGE_MS,
+  topicSourceSchema,
+  topicTimeRangeSchema,
+} from "../../topics";
+import { parseTimeWindow } from "../../query-ast/timeWindow";
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 import { traceException } from "../instrumentation";
@@ -47,12 +52,14 @@ import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
 import {
   arraySize,
+  column,
   count,
   limitBy,
   literal,
   startsWith,
   toUnixTimestamp64Milli,
   typedValue,
+  within,
   withoutDedup,
 } from "../query-ast/extensions";
 
@@ -1761,7 +1768,9 @@ export async function getTopicTraceUnitTimeRange(
   traceIds: string[],
   timeRange: TopicTimeRange,
 ): Promise<TopicTimeRange | null> {
-  const { from, to } = topicTimeRangeSchema.parse(timeRange);
+  const window = parseTimeWindow(timeRange, {
+    maxSpanMs: TOPICS_MAX_TIME_RANGE_MS,
+  });
   const query = getClickhouseKysely()
     .selectFrom("topic_facet_summaries as s")
     .$call(
@@ -1775,8 +1784,7 @@ export async function getTopicTraceUnitTimeRange(
       toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
       toUnixTimestamp64Milli(eb.fn.max("s.unit_start_time")).as("toMs"),
     ])
-    .where("s.unit_start_time", ">=", from)
-    .where("s.unit_start_time", "<", to)
+    .$call(within(column("s.unit_start_time"), window))
     .where("s.trace_id", "in", traceIds);
   const [row] = await queryClickhouseAst(query, {
     projectId,

@@ -1,5 +1,5 @@
 import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
-import { LangfuseNotFoundError } from "@langfuse/shared";
+import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { logger, redis as defaultRedis } from "@langfuse/shared/src/server";
 import type { Cluster, Redis } from "ioredis";
@@ -129,6 +129,20 @@ export class GatewayMcpToolCatalogService {
       throw new LangfuseNotFoundError("MCP server not found");
     }
     params.authorize?.(server);
+
+    if (server.type === "VIRTUAL") {
+      throw new InvalidRequestError(
+        "Tool discovery is only supported for remote MCP servers.",
+      );
+    }
+
+    if (!server.url) {
+      return {
+        tools: [],
+        syncedAt: null,
+        error: "MCP server URL is not configured.",
+      };
+    }
 
     const serverUpdatedAt = server.updatedAt.getTime();
     const isUserScoped =
@@ -353,7 +367,11 @@ export class GatewayMcpToolCatalogService {
     if (server.authType === "OAUTH_USER" && userId) {
       header = await this.oauthService.resolveBearerHeader({
         organizationId,
-        server,
+        server: {
+          id: server.id,
+          url: server.url!,
+          oauthConfig: server.oauthConfig,
+        },
         userId,
         userEncryptedCredential,
         isResolvePath: false,
@@ -361,7 +379,13 @@ export class GatewayMcpToolCatalogService {
     } else if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
       const m2m = await this.oauthService.resolveClientCredentialsBearerHeader({
         organizationId,
-        server: { ...server, updatedAt: server.updatedAt.getTime() },
+        server: {
+          id: server.id,
+          url: server.url!,
+          oauthConfig: server.oauthConfig,
+          encryptedCredential: server.encryptedCredential,
+          updatedAt: server.updatedAt.getTime(),
+        },
         isResolvePath: false,
         forceRefresh,
       });

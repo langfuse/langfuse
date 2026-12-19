@@ -7,6 +7,8 @@ import {
   GATEWAY_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayAccessPolicies";
 import { GATEWAY_DEFAULT_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
+import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
+import { parseStoredVirtualSources } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
 import {
   type GatewayPolicyBulkTarget,
@@ -97,15 +99,39 @@ export class GatewayMcpAccessPolicyService {
     const servers = await this.prisma.gatewayMcpServer.findMany({
       where: { organizationId: params.organizationId },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, authType: true, updatedAt: true },
+      select: {
+        id: true,
+        type: true,
+        name: true,
+        authType: true,
+        updatedAt: true,
+        virtualSources: true,
+      },
     });
+    const remoteNameById = new Map(
+      servers
+        .filter((server) => server.type === "REMOTE")
+        .map((server) => [server.id, server.name]),
+    );
     const cachedByServer = await Promise.all(
       servers.map((server) =>
-        this.toolCatalog.readCachedToolNames({
-          organizationId: params.organizationId,
-          userId: params.userId,
-          server,
-        }),
+        server.type === "VIRTUAL"
+          ? Promise.resolve(
+              parseStoredVirtualSources(server.virtualSources).flatMap(
+                (source) => {
+                  const sourceName = remoteNameById.get(source.serverId);
+                  if (!sourceName) return [];
+                  return source.tools.map((toolName) =>
+                    formatVirtualMcpToolName(sourceName, toolName),
+                  );
+                },
+              ),
+            )
+          : this.toolCatalog.readCachedToolNames({
+              organizationId: params.organizationId,
+              userId: params.userId,
+              server,
+            }),
       ),
     );
     return {

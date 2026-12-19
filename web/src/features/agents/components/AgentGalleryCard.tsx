@@ -35,7 +35,7 @@ export function AgentGalleryCard({
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId,
-      agentScope: { name: agent.name, requireRun: true },
+      agentScope: { name: agent.name, selection: "runs" },
       version: "v2",
       query: agentQuery(range, "runs"),
     },
@@ -80,12 +80,12 @@ export function AgentGalleryCard({
             </span>
           </div>
           <dl>
-            <dt className="text-muted-foreground text-xs">Recorded starts</dt>
+            <dt className="text-muted-foreground text-xs">Runs</dt>
             <dd
               className="h-7 text-xl font-bold tabular-nums"
               aria-busy={summary.isPending}
             >
-              <Tooltip label="Recorded execution starts only. Named observations without a start and observations without a trace ID are excluded.">
+              <Tooltip label="Each trace with this agent counts as one run if it has no recorded start for this agent.">
                 {({ getTriggerProps }) => (
                   <span
                     {...getTriggerProps({ tabIndex: 0 })}
@@ -102,9 +102,7 @@ export function AgentGalleryCard({
               className="relative z-1 flex items-center justify-between gap-2 text-xs"
               role="status"
             >
-              <span className="text-muted-foreground">
-                Recorded starts unavailable
-              </span>
+              <span className="text-muted-foreground">Runs unavailable</span>
               <Button
                 text="Retry"
                 variant="ghost"
@@ -136,7 +134,7 @@ export function AgentGalleryCard({
               )}
               {query.isSuccess && count === 0 && (
                 <span className="text-muted-foreground text-xs">
-                  No recorded starts in this period
+                  No runs in this period
                 </span>
               )}
               {query.isSuccess && count !== 0 && (
