@@ -1,13 +1,29 @@
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { useEffect } from "react";
+import { StringParam, useQueryParams } from "use-query-params";
 import { isEnvironmentVisibleByDefault } from "@/src/utils/environmentFilter";
 
 interface EnvironmentVisibility {
   [key: string]: boolean; // environment name -> isVisible
 }
 
-// TODO: Add the environment selection to the query params to persist the environment filter when sharing links.
-// See useDashboardDateRange for an example of this.
+const ENVIRONMENTS_QUERY_PARAM = "environments";
+
+/**
+ * parseUrlEnvironments reads the shared `?environments=` selection.
+ * Returns undefined when the param is absent or empty so callers can fall
+ * back to the per-browser selection.
+ */
+function parseUrlEnvironments(value: string | undefined | null) {
+  if (!value) return undefined;
+
+  const environments = value
+    .split(",")
+    .map((environment) => environment.trim())
+    .filter(Boolean);
+
+  return environments.length > 0 ? new Set(environments) : undefined;
+}
 
 export function useEnvironmentFilter(
   availableEnvironments: string[] | undefined,
@@ -18,8 +34,17 @@ export function useEnvironmentFilter(
       `langfuse-environment-visibility-${projectId}`,
       {},
     );
+  const [queryParams, setQueryParams] = useQueryParams({
+    [ENVIRONMENTS_QUERY_PARAM]: StringParam,
+  });
+  const urlEnvironments = parseUrlEnvironments(
+    queryParams[ENVIRONMENTS_QUERY_PARAM],
+  );
 
   const visibleEnvironments = (availableEnvironments || []).filter((env) => {
+    // A shared link wins over this browser's stored selection; entries for
+    // environments that no longer exist are dropped by the intersection.
+    if (urlEnvironments) return urlEnvironments.has(env);
     return visibilityMap[env] ?? isEnvironmentVisibleByDefault(env);
   });
 
@@ -31,6 +56,12 @@ export function useEnvironmentFilter(
       return acc;
     }, {} as EnvironmentVisibility);
     setVisibilityMap(map);
+    setQueryParams({
+      [ENVIRONMENTS_QUERY_PARAM]:
+        environments.length > 0
+          ? [...environments].sort().join(",")
+          : undefined,
+    });
   };
 
   // Initialize or update visibility map when available environments change
