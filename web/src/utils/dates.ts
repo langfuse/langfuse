@@ -12,14 +12,17 @@ export const setEndOfDay = (date: Date) => {
 };
 
 export const formatIntervalSeconds = (seconds: number, scale = 2) => {
-  const hrs = Math.floor(seconds / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
+  const roundedSeconds = seconds.toFixed(scale);
+  // A value just under a minute can round up to "60.00s".
+  const total = Number(roundedSeconds) < 60 ? seconds : Math.max(seconds, 60);
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = Math.floor(total % 60);
   const pad = (num: number) => String(num).padStart(2, "0");
 
   if (hrs > 0) return `${hrs}h ${pad(mins)}m ${pad(secs)}s`;
   if (mins > 0) return `${mins}m ${pad(secs)}s`;
-  return `${seconds.toFixed(scale)}s`;
+  return `${roundedSeconds}s`;
 };
 
 export const formatApproximateDuration = (secondsRemaining: number) => {
