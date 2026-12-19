@@ -107,4 +107,59 @@ describe("adaptEventsToTraceFormat", () => {
       safeKey: "output-value",
     });
   });
+
+  it("unions traceTags across all observations regardless of updatedAt order", () => {
+    const parent = createEvent({
+      id: "obs-parent",
+      parentObservationId: null,
+      traceTags: ["a", "b", "c"],
+      updatedAt: new Date("2024-01-01T00:00:01.000Z"),
+    });
+    const child = createEvent({
+      id: "obs-child",
+      parentObservationId: "obs-parent",
+      traceTags: ["a", "b"],
+      updatedAt: new Date("2024-01-01T00:00:05.000Z"),
+    });
+
+    const result = adaptEventsToTraceFormat({
+      events: [parent, child],
+      traceId: "trace-1",
+    });
+
+    expect(result.trace.tags).toEqual(["a", "b", "c"]);
+  });
+
+  it("deduplicates and sorts tags across tagged and untagged observations", () => {
+    const result = adaptEventsToTraceFormat({
+      events: [
+        createEvent({
+          id: "obs-1",
+          traceTags: ["zebra", "alpha"],
+        }),
+        createEvent({
+          id: "obs-2",
+          parentObservationId: "obs-1",
+          traceTags: [],
+        }),
+        createEvent({
+          id: "obs-3",
+          parentObservationId: "obs-1",
+          traceTags: ["middle", "alpha"],
+        }),
+      ],
+      traceId: "trace-1",
+    });
+
+    expect(result.trace.tags).toEqual(["alpha", "middle", "zebra"]);
+  });
+
+  it("returns an empty tags array when no observation has traceTags", () => {
+    const result = adaptEventsToTraceFormat({
+      events: [createEvent({ id: "obs-1", traceTags: [] })],
+      traceId: "trace-1",
+    });
+
+    expect(result.trace.tags).toEqual([]);
+  });
 });
