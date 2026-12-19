@@ -353,7 +353,12 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
             </ResizablePanel>
             {isDocked ? (
               <>
-                <ResizableHandle variant="section" aria-label="Resize Halo" />
+                <ResizableHandle
+                  variant="section"
+                  aria-label="Resize Halo"
+                  // Like the window, resizing it never dismisses the table peek.
+                  data-ignore-outside-interaction
+                />
                 <ResizablePanel
                   id={DOCK_PANEL_ID}
                   defaultSize={DOCK_MIN_WIDTH}
