@@ -100,6 +100,46 @@ export async function completeEvalExecution({
     `Persisted ${scoreWritePayloads.length} score(s) for job ${jobExecutionId}`,
   );
 
+  // OTLP Exporter: logs/metrics, and hub-mode traces only when signalTraces is on.
+  // Fire-and-forget so eval latency is not blocked by the collector.
+  // Prefer cost from eval metadata; the exporter falls back to ClickHouse
+  // when exportCost is on and metadata omits totalCost/costUsd.
+  // The run cost goes on the first score whose collector post includes the USD amount.
+  // A filtered score does not consume it. A later failed signal does not
+  // release it once /v1/logs (or hub traces) has already accepted it.
+  // comment → langfuse_eval_comment (empty string when null).
+  const costFromMeta = (() => {
+    const raw =
+      result.metadata?.totalCost ??
+      result.metadata?.costUsd ??
+      result.metadata?.total_cost;
+    if (raw == null) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  })();
+  void (async () => {
+    const { exportScoreOtlpEnrichment } = await import(
+      "../otlp-enrichment/exportScoreOtlp.js"
+    );
+    let emitRunCost = true;
+    for (const { scoreId, event } of scoreWritePayloads) {
+      const { costEmitted } = await exportScoreOtlpEnrichment({
+        projectId,
+        scoreId,
+        name: String(event.body.name ?? "score"),
+        value: event.body.value as number | string,
+        comment: event.body.comment,
+        source: String(event.body.source ?? "EVAL"),
+        traceId: event.body.traceId ?? traceId,
+        observationId: event.body.observationId ?? observationId,
+        environment,
+        costUsd: emitRunCost ? costFromMeta : null,
+        emitCost: emitRunCost,
+      });
+      if (costEmitted) emitRunCost = false;
+    }
+  })().catch((e) => logger.warn("otlp-exporter hook failed", e));
+
   await deps.updateJobExecution({
     id: jobExecutionId,
     projectId,

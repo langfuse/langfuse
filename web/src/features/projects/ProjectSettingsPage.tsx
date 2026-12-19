@@ -50,6 +50,7 @@ import { useBlobStorageIntegration } from "@/src/features/blobstorage-integratio
 import { useExternalMediaStorage } from "@/src/ee/features/external-media-storage/useExternalMediaStorage";
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
+import { useOtlpEnrichment } from "@/src/features/otlp-enrichment/useOtlpEnrichment";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { useSession } from "next-auth/react";
@@ -473,6 +474,7 @@ const Integrations = (props: { projectId: string }) => {
   const silentError = { silentAllErrors: true };
   const posthog = usePostHogIntegration(props.projectId, silentError);
   const mixpanel = useMixpanelIntegration(props.projectId, silentError);
+  const otlpEnrichment = useOtlpEnrichment(props.projectId, silentError);
   const blobStorage = useBlobStorageIntegration(props.projectId, silentError);
   const externalMediaStorage = useExternalMediaStorage(
     props.projectId,
@@ -546,6 +548,38 @@ const Integrations = (props: { projectId: string }) => {
             </Button>
           </div>
         </Card>
+
+        {(otlpEnrichment.featureEnabled ||
+          otlpEnrichment.featurePending) && (
+          <Card className="p-3">
+            <IntegrationCardHeader
+              status={
+                otlpEnrichment.isConfigured ? otlpEnrichment.status : undefined
+              }
+              isLoading={
+                otlpEnrichment.featurePending || otlpEnrichment.query.isLoading
+              }
+              hasAccess={hasAccess}
+            >
+              <span className="font-bold">OTLP Exporter</span>
+            </IntegrationCardHeader>
+            <p className="text-primary mb-4 text-sm">
+              Export evaluator scores, comments, and optional cost as OTLP
+              logs/metrics to your OpenTelemetry collector. Application traces
+              are never rewritten. Hub mode can optionally re-export the
+              evaluated observation tree.
+            </p>
+            <div className="flex items-center gap-2">
+              <ActionButton
+                variant="secondary"
+                hasAccess={hasAccess}
+                href={`/project/${props.projectId}/settings/integrations/otlp-exporter`}
+              >
+                Configure
+              </ActionButton>
+            </div>
+          </Card>
+        )}
 
         <Card className="p-3">
           <IntegrationCardHeader
