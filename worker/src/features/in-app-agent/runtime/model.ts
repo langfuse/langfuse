@@ -20,7 +20,8 @@ import {
   resolveVertexProjectIdFromADC,
 } from "@langfuse/shared/src/server";
 
-const BEDROCK_CLAUDE_MODEL_ID_PART = "anthropic.claude";
+import { isBedrockClaudeModelId } from "./bedrockCapabilities";
+
 const ANTHROPIC_CLAUDE_MODEL_ID_PART = "claude";
 
 // Existing Vertex connections default the location to "global" for both model
@@ -68,8 +69,16 @@ export async function createInAppAgentLanguageModel(params: {
       };
 
       // Claude goes through InvokeModel with the Anthropic Messages format,
-      // which supports native tool search; Converse does not.
-      if (params.config.modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART)) {
+      // which supports native tool search; Converse does not. Inference
+      // profile ARNs are opaque, so the capability hint names the model the
+      // ARN serves; unhinted ARNs stay on Converse without Anthropic
+      // features.
+      if (
+        isBedrockClaudeModelId(
+          params.config.modelId,
+          params.config.capabilityModelId,
+        )
+      ) {
         return withConfiguredResponseModelId(
           createBedrockAnthropic(settings)(
             params.config.modelId,
@@ -214,8 +223,11 @@ function createOpenAIInAppAgentLanguageModel(config: {
 // canonical "anthropic" provider options. Adaptive thinking only engages with
 // an effort level; the provider maps it onto the wire `output_config.effort`.
 /** @internal */
-export function getBedrockReasoningProviderOptions(modelId: string) {
-  if (!modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART)) {
+export function getBedrockReasoningProviderOptions(
+  modelId: string,
+  capabilityModelId?: string,
+) {
+  if (!isBedrockClaudeModelId(modelId, capabilityModelId)) {
     return undefined;
   }
 
@@ -239,7 +251,7 @@ export function getBedrockReasoningProviderOptions(modelId: string) {
 export function getInAppAgentToolSearchTool(config: InAppAgentModelConfig) {
   if (
     config.provider === "bedrock" &&
-    config.modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART)
+    isBedrockClaudeModelId(config.modelId, config.capabilityModelId)
   ) {
     return {
       name: "toolSearch",
@@ -318,7 +330,10 @@ export function getInAppAgentReasoningProviderOptions(
       };
     }
     case "bedrock":
-      return getBedrockReasoningProviderOptions(config.modelId);
+      return getBedrockReasoningProviderOptions(
+        config.modelId,
+        config.capabilityModelId,
+      );
     default: {
       const _exhaustive: never = config;
       return undefined;

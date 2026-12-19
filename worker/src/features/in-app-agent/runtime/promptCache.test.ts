@@ -492,4 +492,80 @@ describe("applyPromptCacheToCall", () => {
       ],
     });
   });
+
+  it("stamps Anthropic cacheControl for an opaque Bedrock ARN with a Claude capability hint", () => {
+    // The ARN is opaque — the model cannot be read from it — so detection
+    // runs against the operator-provided capability model id while the ARN
+    // stays the invoked model.
+    const options = {
+      prompt: twoMessagePrompt,
+      maxOutputTokens: 1024,
+    };
+
+    expect(
+      applyPromptCacheToCall({
+        provider: "bedrock.anthropic.messages",
+        modelId:
+          "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+        capabilityModelId: "us.anthropic.claude-opus-5",
+        options,
+      }),
+    ).toEqual({
+      maxOutputTokens: 1024,
+      prompt: [
+        {
+          role: "system",
+          content: "You are the Langfuse assistant.",
+          providerOptions: anthropicCacheControl,
+        },
+        {
+          role: "user",
+          content: [{ type: "text", text: "hello" }],
+          providerOptions: anthropicCacheControl,
+        },
+      ],
+    });
+  });
+
+  it("keeps an opaque Bedrock ARN unchanged without a hint or with a non-Claude hint", () => {
+    // cacheControl is rejected by models that do not support it, so the hint
+    // must decide Claude-ness, not the ARN.
+    for (const capabilityModelId of [
+      undefined,
+      "meta.llama3-70b-instruct-v1:0",
+    ]) {
+      const options = {
+        prompt: twoMessagePrompt,
+        maxOutputTokens: 1024,
+      };
+
+      expect(
+        applyPromptCacheToCall({
+          provider: "bedrock.anthropic.messages",
+          modelId:
+            "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+          capabilityModelId,
+          options,
+        }),
+      ).toBe(options);
+    }
+  });
+
+  it("keeps a hinted GPT id on Responses unchanged", () => {
+    // The capability hint only exists on Bedrock configs; it must not turn a
+    // non-Claude id on another route into a cache target.
+    const options = {
+      prompt: twoMessagePrompt,
+      maxOutputTokens: 1024,
+    };
+
+    expect(
+      applyPromptCacheToCall({
+        provider: "openai.responses",
+        modelId: "gpt-5.6-sol",
+        capabilityModelId: "us.anthropic.claude-opus-5",
+        options,
+      }),
+    ).toBe(options);
+  });
 });
