@@ -10,7 +10,7 @@ import { useEnvironmentFilter } from "./useEnvironmentFilter";
 const STORAGE_KEY = "langfuse-environment-visibility-project";
 const availableEnvironments = ["production", "staging"];
 
-function setup(initialSearch = "") {
+function setup(initialSearch = "", available = availableEnvironments) {
   let search = initialSearch;
   const Adapter: QueryParamAdapterComponent = ({ children }) => {
     const [location, setLocation] = useState({ search: initialSearch });
@@ -18,7 +18,7 @@ function setup(initialSearch = "") {
     return children({ location, replace: setLocation, push: setLocation });
   };
   const hook = renderHook(
-    () => useEnvironmentFilter(availableEnvironments, "project"),
+    () => useEnvironmentFilter(available, "project"),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryParamProvider
@@ -61,6 +61,26 @@ describe("useEnvironmentFilter URL selection", () => {
     const { result } = setup("?environments=deleted,production");
 
     expect(result.current.selectedEnvironments).toEqual(["production"]);
+  });
+
+  it("keeps the empty environment alongside the others", () => {
+    const { result } = setup("?environments=,production", [
+      "",
+      "production",
+    ]);
+
+    expect(result.current.selectedEnvironments).toEqual(["", "production"]);
+  });
+
+  it("falls back to the stored selection when every URL environment is gone", () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ production: false, staging: true }),
+    );
+
+    expect(
+      setup("?environments=deleted").result.current.selectedEnvironments,
+    ).toEqual(["staging"]);
   });
 
   it("falls back to the stored selection without a param", () => {

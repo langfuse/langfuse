@@ -12,17 +12,13 @@ const ENVIRONMENTS_QUERY_PARAM = "environments";
 /**
  * parseUrlEnvironments reads the shared `?environments=` selection.
  * Returns undefined when the param is absent or empty so callers can fall
- * back to the per-browser selection.
+ * back to the per-browser selection. Empty segments are kept: the empty
+ * environment is a real option, so `production,` means both of them.
  */
 function parseUrlEnvironments(value: string | undefined | null) {
   if (!value) return undefined;
 
-  const environments = value
-    .split(",")
-    .map((environment) => environment.trim())
-    .filter(Boolean);
-
-  return environments.length > 0 ? new Set(environments) : undefined;
+  return new Set(value.split(",").map((environment) => environment.trim()));
 }
 
 export function useEnvironmentFilter(
@@ -41,12 +37,19 @@ export function useEnvironmentFilter(
     queryParams[ENVIRONMENTS_QUERY_PARAM],
   );
 
-  const visibleEnvironments = (availableEnvironments || []).filter((env) => {
-    // A shared link wins over this browser's stored selection; entries for
-    // environments that no longer exist are dropped by the intersection.
-    if (urlEnvironments) return urlEnvironments.has(env);
-    return visibilityMap[env] ?? isEnvironmentVisibleByDefault(env);
-  });
+  // A shared link wins over this browser's stored selection, but only when
+  // at least one of its environments still exists. An all-stale link would
+  // select nothing, and callers treat an empty selection as "no filter", so
+  // it would show every environment instead of the linked ones.
+  const urlSelectedEnvironments = urlEnvironments
+    ? (availableEnvironments || []).filter((env) => urlEnvironments.has(env))
+    : undefined;
+  const visibleEnvironments =
+    urlSelectedEnvironments && urlSelectedEnvironments.length > 0
+      ? urlSelectedEnvironments
+      : (availableEnvironments || []).filter(
+          (env) => visibilityMap[env] ?? isEnvironmentVisibleByDefault(env),
+        );
 
   const handleSetVisibilityMap = (environments: string[]) => {
     const selectedSet = new Set(environments);
