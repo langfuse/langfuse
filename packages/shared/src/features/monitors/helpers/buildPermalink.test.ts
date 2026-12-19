@@ -22,4 +22,11 @@ describe("buildPermalink", () => {
       "https://cloud.langfuse.com/project/proj_01/alerts/mon_01",
     );
   });
+
+  it("keeps the base path when NEXTAUTH_URL ends in /api/auth", () => {
+    envMock.env.NEXTAUTH_URL = "https://example.com/langfuse/api/auth";
+    expect(buildPermalink("proj_01", "mon_01")).toBe(
+      "https://example.com/langfuse/project/proj_01/alerts/mon_01",
+    );
+  });
 });
