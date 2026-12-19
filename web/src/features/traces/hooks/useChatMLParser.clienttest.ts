@@ -1,6 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { normalizeSpanIO } from "@langfuse/shared/src/utils/normalized-io";
 import { deepParseJsonIterative } from "@langfuse/shared/src/utils/json";
+import { WORKER_PARSE_LIMITS } from "@/src/workers/json-parser.protocol";
 import { toIOPreview } from "../parsers/toIOPreview";
 import { hasThinkingContent } from "../fns/chatMessageUtils";
 import { getSkillLoadRequests } from "../fns/getSkillLoadRequests";
@@ -44,6 +45,17 @@ describe("useChatMLParser", () => {
     );
 
     expect(result.current.allMessages[0]?.content).toBe(reply);
+  });
+
+  it("falls back to the raw view above the worker preview limit", () => {
+    const prepared = [{ role: "assistant", content: "already parsed" }];
+    const output = JSON.stringify(prepared).padEnd(
+      WORKER_PARSE_LIMITS.maxSize + 1,
+    );
+    const { result } = renderHook(() =>
+      useIOPreviewParser(undefined, output, undefined, undefined, prepared),
+    );
+    expect(result.current.canDisplayAsChat).toBe(false);
   });
 
   it("shows OTel text parts when the output is already a JSON array", () => {

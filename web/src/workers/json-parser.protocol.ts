@@ -8,6 +8,8 @@
 
 export interface ParseRequest {
   id: string;
+  /** Only Formatted requests preserve OTel text. Reuse existing parsed data when available. */
+  previewMode?: "envelope" | "full";
   input: unknown;
   output: unknown;
   metadata: unknown;

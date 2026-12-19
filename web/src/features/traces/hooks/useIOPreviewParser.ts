@@ -1,4 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { WORKER_PARSE_LIMITS } from "@/src/workers/json-parser.protocol";
+import { parsePreviewEnvelope } from "@/src/workers/jsonParserWorkerClient";
+import { getTextEnvelope } from "@/src/workers/textEnvelope";
 import { type Prisma, deepParseJson } from "@langfuse/shared";
 import { normalizeSpanIO } from "@langfuse/shared/src/utils/normalized-io";
 import { reportError } from "@/src/utils/reportError";
@@ -13,42 +16,38 @@ export function hasRenderableChatMessages(result: ChatMLParserResult): boolean {
   );
 }
 
-function hasTextParts(message: unknown): boolean {
-  return (
-    typeof message === "object" &&
-    message !== null &&
-    "parts" in message &&
-    Array.isArray(message.parts) &&
-    message.parts.some(
-      (part: unknown) =>
-        typeof part === "object" &&
-        part !== null &&
-        "type" in part &&
-        part.type === "text" &&
-        "content" in part &&
-        typeof part.content === "string",
-    )
-  );
-}
+const MAX_INLINE_OUTPUT = 300_000;
 
-/** Decode only the wrappers around OTel messages, never their text parts. */
-function getTextEnvelope(output: unknown): unknown {
-  let value = output;
-  for (let depth = 0; depth < 25 && typeof value === "string"; depth++) {
-    if (value.length > 300_000) return undefined;
-    const decoded = deepParseJson(value, { maxSize: 300_000, maxDepth: 1 });
-    if (decoded === value) return undefined;
-    value = decoded;
-  }
+function useLargeTextEnvelope(
+  output: string | undefined,
+  hasPreparedOutput: boolean,
+) {
+  const [preview, setPreview] = useState<{
+    wire: string;
+    hasPreparedOutput: boolean;
+    value: unknown;
+  }>();
 
-  const messages =
-    typeof value === "object" && value !== null && "messages" in value
-      ? value.messages
-      : value;
-  const hasText = Array.isArray(messages)
-    ? messages.some(hasTextParts)
-    : hasTextParts(messages);
-  return hasText ? value : undefined;
+  useEffect(() => {
+    if (!output) return;
+    let active = true;
+    parsePreviewEnvelope(output, hasPreparedOutput ? "envelope" : "full")
+      .then((value) => {
+        if (active) setPreview({ wire: output, hasPreparedOutput, value });
+      })
+      .catch((error) => {
+        if (active) reportError(error, { area: "io-preview-parser" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [output, hasPreparedOutput]);
+
+  return preview &&
+    preview.wire === output &&
+    preview.hasPreparedOutput === hasPreparedOutput
+    ? preview.value
+    : undefined;
 }
 
 /**
@@ -88,15 +87,38 @@ export function useIOPreviewParser(
     return deepParseJson(metadata, { maxSize: 100_000, maxDepth: 25 });
   })();
 
+  const largeOutput =
+    typeof output === "string" && output.length > MAX_INLINE_OUTPUT
+      ? output
+      : undefined;
+  const exceedsPreviewLimit =
+    largeOutput !== undefined &&
+    largeOutput.length > WORKER_PARSE_LIMITS.maxSize;
+  const largeEnvelope = useLargeTextEnvelope(
+    preParsedResult || exceedsPreviewLimit ? undefined : largeOutput,
+    preParsedOutput !== undefined,
+  );
+
   return useMemo<ChatMLParserResult>(() => {
     if (preParsedResult) return preParsedResult;
+    // normalizeSpanIO parses raw strings too. Fall back to the raw view before
+    // that can put an over-budget parse back on the rendering thread.
+    if (exceedsPreviewLimit) {
+      return toIOPreview({
+        messages: [],
+        toolDefinitions: [],
+        span: { input: parsedInput, output, metadata: parsedMetadata },
+      });
+    }
 
     // Recursive parsing mutates arrays and objects, so inspect the wire
     // envelope first. A worker result may already have parsed the text.
-    const textEnvelope = getTextEnvelope(output);
+    const textEnvelope = largeOutput
+      ? largeEnvelope
+      : getTextEnvelope(output, MAX_INLINE_OUTPUT);
     const parsedOutput =
       textEnvelope ??
-      (preParsedOutput !== undefined
+      (preParsedOutput !== undefined || largeOutput
         ? preParsedOutput
         : deepParseJson(output, { maxSize: 300_000, maxDepth: 25 }));
 
@@ -111,5 +133,14 @@ export function useIOPreviewParser(
       reportError(error, { area: "io-preview-parser" });
       return toIOPreview({ messages: [], toolDefinitions: [], span });
     }
-  }, [preParsedResult, parsedInput, output, preParsedOutput, parsedMetadata]);
+  }, [
+    preParsedResult,
+    parsedInput,
+    output,
+    preParsedOutput,
+    parsedMetadata,
+    largeOutput,
+    exceedsPreviewLimit,
+    largeEnvelope,
+  ]);
 }
