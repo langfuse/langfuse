@@ -56,7 +56,6 @@ import {
   prepareOtelBatch,
   readMaskingResponseBytes,
 } from "../features/otel-ingestion/prepareOtelBatch";
-import { otelDirectImplementation } from "../features/otel-ingestion/directImplementation";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
 
 // Small, media-free batches can skip the per-trace string length check.
@@ -616,12 +615,17 @@ export const otelIngestionQueueProcessorBuilder = (
       // Otherwise, we'd probably have to upsert one row per generated event further below.
       // Easy change, but needs alignment.
 
+      // Rust consumes the prepared batch even when media stays inline.
+      const retainNativeBatch =
+        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "rust" &&
+        v4WritesToEventsTable(env);
       const earlyMediaEnabled =
-        env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED === "true" &&
-        isProjectSelected(
-          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
-          projectId,
-        );
+        retainNativeBatch ||
+        (env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED === "true" &&
+          isProjectSelected(
+            env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
+            projectId,
+          ));
       mediaPath = earlyMediaEnabled ? "early" : "reference";
       span?.setAttribute("langfuse.ingestion.otel.media_path", mediaPath);
       // Count selection once per queue attempt, including jobs that later fail.
@@ -632,10 +636,6 @@ export const otelIngestionQueueProcessorBuilder = (
       const eventStorage = getS3EventStorageClient(
         env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
       );
-      const retainNativeBatch =
-        earlyMediaEnabled &&
-        otelDirectImplementation(projectId) === "rust" &&
-        v4WritesToEventsTable(env);
       const writesToLegacyTables = v4WritesToLegacyTables(env);
       // Priority 0: deployment-level override.
       //   LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR=direct forces every batch

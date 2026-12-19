@@ -191,7 +191,7 @@ export async function runOneOtelReplay(
     mediaUploadEnabled: params.mediaUploadEnabled,
     overflowEnabled: params.overflowEnabled,
     overflowSizeLimitBytes: params.overflowSizeLimitBytes,
-    earlyMediaExtractionEnabled: params.mode !== "original-ts",
+    earlyMediaExtractionEnabled: params.mode === "early-ts",
     directImplementation: params.mode === "early-rust" ? "rust" : "ts",
     writeMode,
     v4NativeOtelBehaviour: "direct",
