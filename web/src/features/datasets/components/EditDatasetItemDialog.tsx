@@ -1,9 +1,9 @@
-/* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { api } from "@/src/utils/api";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type Control, useForm, useWatch } from "react-hook-form";
-import { useEffect, useState, useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Form } from "@/src/components/ui/form";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -69,123 +69,6 @@ type EditDatasetItemDialogProps = {
   dataset: DatasetSchema | null;
 };
 
-export const EditDatasetItemDialog = ({
-  open,
-  onOpenChange,
-  projectId,
-  datasetItem,
-  dataset,
-}: EditDatasetItemDialogProps) => {
-  const [formError, setFormError] = useState<string | null>(null);
-  const hasAccess = useHasProjectAccess({
-    projectId: projectId,
-    scope: "datasets:CUD",
-  });
-  const utils = api.useUtils();
-
-  const form = useForm<DatasetItemFormValues, unknown, DatasetItemFormValues>({
-    resolver: zodResolver(formSchema),
-    defaultValues: {
-      input: "",
-      expectedOutput: "",
-      metadata: "",
-    },
-  });
-
-  const { uploadFile, pendingUploads, resetPendingUploads } =
-    useDatasetItemMediaUpload({
-      projectId,
-      datasetId: datasetItem?.datasetId ?? "",
-      datasetItemId: datasetItem?.id ?? "",
-    });
-
-  useEffect(() => {
-    if (datasetItem && open) {
-      form.reset({
-        input: stringifyDatasetItemData(datasetItem.input),
-        expectedOutput: stringifyDatasetItemData(datasetItem.expectedOutput),
-        metadata: stringifyDatasetItemData(datasetItem.metadata),
-      });
-      setFormError(null);
-      // The hook lives above DialogContent (which unmounts on close), so its
-      // pending uploads would otherwise leak onto the next item's edit dialog.
-      resetPendingUploads();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [datasetItem?.id, open]);
-
-  const updateDatasetItemMutation = api.datasets.updateDatasetItem.useMutation({
-    onSuccess: () => {
-      utils.datasets.invalidate();
-      onOpenChange(false);
-    },
-    onError: (error) => setFormError(error.message),
-  });
-
-  function onSubmit(values: z.infer<typeof formSchema>) {
-    if (!!!datasetItem) return;
-    updateDatasetItemMutation.mutate({
-      projectId: projectId,
-      datasetId: datasetItem.datasetId,
-      datasetItemId: datasetItem.id,
-      input: values.input,
-      expectedOutput: values.expectedOutput,
-      metadata: values.metadata,
-    });
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl">
-        <DialogHeader>
-          <DialogTitle>Edit Dataset Item</DialogTitle>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={form.handleSubmit(onSubmit)}
-            className="flex h-full flex-col"
-          >
-            <DialogBody>
-              {formError ? (
-                <p className="text-destructive mb-4">
-                  <span className="font-bold">Error:</span> {formError}
-                </p>
-              ) : null}
-              <DatasetItemFields
-                dataset={dataset}
-                editable={hasAccess}
-                projectId={projectId}
-                control={form.control}
-                onUploadMedia={
-                  hasAccess && datasetItem ? uploadFile : undefined
-                }
-                pendingUploads={pendingUploads}
-              />
-            </DialogBody>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={updateDatasetItemMutation.isPending}
-              >
-                Cancel
-              </Button>
-              <SaveChangesButton
-                control={form.control}
-                dataset={dataset}
-                disabled={!form.formState.isDirty || !hasAccess}
-                isPending={updateDatasetItemMutation.isPending}
-                pendingUploads={pendingUploads}
-              />
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-};
-
 /**
  * Submit button isolated from the dialog so schema validation (which depends on
  * the live field values) re-renders only the button as the user types, not the
@@ -229,5 +112,138 @@ const SaveChangesButton = ({
     >
       Save changes
     </Button>
+  );
+};
+
+const EditDatasetItemDialogForm = ({
+  projectId,
+  datasetItem,
+  dataset,
+  onOpenChange,
+}: {
+  projectId: string;
+  datasetItem: DatasetItemDomain;
+  dataset: DatasetSchema | null;
+  onOpenChange: (open: boolean) => void;
+}) => {
+  const [formError, setFormError] = useState<string | null>(null);
+  const hasAccess = useHasProjectAccess({
+    projectId: projectId,
+    scope: "datasets:CUD",
+  });
+  const utils = api.useUtils();
+
+  const form = useForm<DatasetItemFormValues, unknown, DatasetItemFormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: {
+      input: stringifyDatasetItemData(datasetItem.input),
+      expectedOutput: stringifyDatasetItemData(datasetItem.expectedOutput),
+      metadata: stringifyDatasetItemData(datasetItem.metadata),
+    },
+  });
+
+  const { uploadFile, pendingUploads } = useDatasetItemMediaUpload({
+    projectId,
+    datasetId: datasetItem.datasetId,
+    datasetItemId: datasetItem.id,
+  });
+
+  const updateDatasetItemMutation = api.datasets.updateDatasetItem.useMutation({
+    onSuccess: () => {
+      utils.datasets.invalidate();
+      onOpenChange(false);
+    },
+    onError: (error) => setFormError(error.message),
+  });
+
+  function onSubmit(values: z.infer<typeof formSchema>) {
+    updateDatasetItemMutation.mutate({
+      projectId: projectId,
+      datasetId: datasetItem.datasetId,
+      datasetItemId: datasetItem.id,
+      input: values.input,
+      expectedOutput: values.expectedOutput,
+      metadata: values.metadata,
+    });
+  }
+
+  return (
+    <Form {...form}>
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        className="flex h-full flex-col"
+      >
+        <DialogBody>
+          {formError ? (
+            <p className="text-destructive mb-4">
+              <span className="font-bold">Error:</span> {formError}
+            </p>
+          ) : null}
+          <DatasetItemFields
+            dataset={dataset}
+            editable={hasAccess}
+            projectId={projectId}
+            control={form.control}
+            onUploadMedia={hasAccess ? uploadFile : undefined}
+            pendingUploads={pendingUploads}
+          />
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={updateDatasetItemMutation.isPending}
+          >
+            Cancel
+          </Button>
+          <SaveChangesButton
+            control={form.control}
+            dataset={dataset}
+            disabled={!form.formState.isDirty || !hasAccess}
+            isPending={updateDatasetItemMutation.isPending}
+            pendingUploads={pendingUploads}
+          />
+        </DialogFooter>
+      </form>
+    </Form>
+  );
+};
+
+export const EditDatasetItemDialog = ({
+  open,
+  onOpenChange,
+  projectId,
+  datasetItem,
+  dataset,
+}: EditDatasetItemDialogProps) => {
+  const lastDatasetItemRef = useRef<DatasetItemDomain | null>(null);
+  if (datasetItem) {
+    lastDatasetItemRef.current = datasetItem;
+  }
+
+  // Callers may clear `datasetItem` in the same tick as `open={false}` while the
+  // dialog content is still exiting; keep the last item so the form does not
+  // collapse to the header mid-animation.
+  const datasetItemForForm =
+    datasetItem ?? (open ? null : lastDatasetItemRef.current);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="xl">
+        <DialogHeader>
+          <DialogTitle>Edit Dataset Item</DialogTitle>
+        </DialogHeader>
+        {datasetItemForForm ? (
+          <EditDatasetItemDialogForm
+            key={datasetItemForForm.id}
+            projectId={projectId}
+            datasetItem={datasetItemForForm}
+            dataset={dataset}
+            onOpenChange={onOpenChange}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 };
