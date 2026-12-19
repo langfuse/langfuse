@@ -307,6 +307,29 @@ describe("chatCompletionHandler", () => {
     });
   });
 
+  it("returns 502 with the provider message for an in-stream error payload", async () => {
+    mocks.stream.mockResolvedValue(
+      createStreamResult([
+        { type: "start" },
+        {
+          type: "error",
+          error: { type: "overloaded_error", message: "Overloaded" },
+        },
+        { type: "finish" },
+      ]),
+    );
+
+    const response = await chatCompletionHandler(
+      createRequest({ ...baseBody, streaming: true }),
+    );
+
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({
+      error: "ProviderStreamError",
+      message: "Overloaded",
+    });
+  });
+
   it("fails the response body when a stream errors after text", async () => {
     mocks.stream.mockResolvedValue(
       createStreamResult([

@@ -180,6 +180,13 @@ export default async function chatCompletionHandler(req: NextRequest) {
       );
     }
 
+    if (err instanceof ProviderStreamError) {
+      return NextResponse.json(
+        { error: err.name, message: err.message },
+        { status: 502 },
+      );
+    }
+
     if (err instanceof Error) {
       const llmError = getLLMErrorInfo(err);
       // Timeouts are gateway timeouts. Aborts and semantic AI SDK failures
@@ -221,9 +228,40 @@ export default async function chatCompletionHandler(req: NextRequest) {
 type StreamPart = { type: string; text?: string; error?: unknown };
 
 /**
+ * A provider error sent inside a stream that has no HTTP status of its own,
+ * e.g. an error event after the provider already answered 200.
+ */
+class ProviderStreamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProviderStreamError";
+  }
+}
+
+// AI SDK errors are kept as they are. Providers pass in-stream error events
+// through as parsed JSON, so those become a ProviderStreamError.
+function toStreamError(error: unknown): Error {
+  if (error instanceof Error) return error;
+  let message = "";
+  if (typeof error === "string") {
+    message = error;
+  } else if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    message = error.message;
+  }
+  return new ProviderStreamError(
+    message.trim() || "The model provider returned an error.",
+  );
+}
+
+/**
  * Converts the AI SDK part stream into the playground's plain-text stream.
  * A provider error before the first text delta is thrown, so the handler
- * answers with the provider's status and message. A provider error after
+ * answers with the provider's status (502 when it has none) and message. A provider error after
  * text was sent fails the response body, so the client sees an error
  * instead of a silently truncated answer.
  */
@@ -236,7 +274,7 @@ async function toPlaygroundTextStream(
   while (!first.done && first.value.type !== "text-delta") {
     if (first.value.type === "error") {
       releaseReader(reader);
-      throw first.value.error;
+      throw toStreamError(first.value.error);
     }
     first = await reader.read();
   }
@@ -257,7 +295,7 @@ async function toPlaygroundTextStream(
           return;
         }
         if (value.type === "error") {
-          controller.error(value.error);
+          controller.error(toStreamError(value.error));
           releaseReader(reader);
           return;
         }
