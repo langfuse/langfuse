@@ -359,7 +359,7 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
             {isDocked ? (
               <>
                 <ResizableHandle
-                  variant="section"
+                  variant="gap"
                   aria-label="Resize Halo"
                   // Like the window, resizing it never dismisses the table peek.
                   data-ignore-outside-interaction
@@ -372,7 +372,9 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
                   onResize={(size) => {
                     setDockWidthPx(size.inPixels);
                   }}
-                  className="flex min-h-0 flex-col"
+                  // The panel draws the divider so that page overlays, which
+                  // stop at its measured width, leave the divider visible.
+                  className="border-section flex min-h-0 flex-col border-l"
                 >
                   {windowHost}
                 </ResizablePanel>
