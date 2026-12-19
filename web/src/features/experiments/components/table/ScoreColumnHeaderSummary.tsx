@@ -49,18 +49,25 @@ const ComparisonHoverCard = ({
   hasBaseline: boolean;
   children: ReactNode;
 }) => {
-  const { baseline, comparison, movement } = summary;
+  const { baseline, comparison, movement, itemCount } = summary;
 
   return (
     <HoverCard
       placement="bottom-start"
       content={
         <div className="flex w-64 flex-col gap-1 p-3 font-normal">
+          <SummaryRow label="Items on this page" value={itemCount} />
           <SummaryRow
             label={hasBaseline ? "Baseline" : "This experiment"}
             value={
               baseline ? formatScoreColumnAggregate(baseline) : "no values"
             }
+          />
+          <SummaryRow
+            label={
+              hasBaseline ? "Baseline items used" : "Experiment items used"
+            }
+            value={baseline?.count ?? 0}
           />
           {movement && (
             <>
@@ -71,6 +78,14 @@ const ComparisonHoverCard = ({
                     ? formatScoreColumnAggregate(comparison)
                     : "no values"
                 }
+              />
+              <SummaryRow
+                label="Comparison items used"
+                value={comparison?.count ?? 0}
+              />
+              <SummaryRow
+                label="Comparable items"
+                value={itemCount - movement.notComparable}
               />
               {dataType === "CATEGORICAL" ? (
                 <SummaryRow
@@ -98,7 +113,10 @@ const ComparisonHoverCard = ({
                 </>
               )}
               <SummaryRow label="Unchanged" value={movement.unchanged} />
-              <SummaryRow label="Not scored" value={movement.notComparable} />
+              <SummaryRow
+                label="Not comparable"
+                value={movement.notComparable}
+              />
             </>
           )}
         </div>
@@ -164,6 +182,7 @@ const ComparisonHeaderLine = ({
       {deltaToShow !== null && (
         <DiffLabel
           plain
+          title="Change on comparable items"
           diff={{
             type: "NUMERIC",
             absoluteDifference: Math.abs(deltaToShow),
