@@ -925,6 +925,29 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       expect(integration.lastError).toBe("other run failed");
     });
 
+    it("leaves an integration that was deleted and created again untouched", async () => {
+      const projectId = await setUpIntegration();
+      const original = await prisma.blobStorageIntegration.findUniqueOrThrow({
+        where: { projectId },
+      });
+
+      // The same project, watermark and mode, but a new row.
+      const { integration } = await runJobWithMidRunChange(
+        projectId,
+        async () => {
+          await prisma.blobStorageIntegration.delete({ where: { projectId } });
+          await createIntegration(projectId, {
+            exportFrequency: "hourly",
+            lastSyncAt: original.lastSyncAt,
+          });
+        },
+      );
+
+      expect(integration.id).not.toBe(original.id);
+      expect(integration.lastSyncAt).toEqual(original.lastSyncAt);
+      expect(integration.nextSyncAt).toBeNull();
+    });
+
     it("leaves the export to another run that claimed it", async () => {
       const projectId = await setUpIntegration();
       const { lastSyncAt: startedFrom } =
