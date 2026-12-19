@@ -518,7 +518,7 @@ const preserveUnsafeNumbers: ReviverWithSource = (_key, value, context) =>
  * rounding them to a JS double (issue #6628). Throws on invalid JSON, exactly
  * like JSON.parse, so callers can fall back to other parsing strategies.
  */
-const parsePreservingPrecision = (json: string): unknown => {
+export const parsePreservingPrecision = (json: string): unknown => {
   // Fast path: native JSON.parse when no number could lose precision.
   if (!UNSAFE_NUMBER_PATTERN.test(json)) {
     return JSON.parse(json);
