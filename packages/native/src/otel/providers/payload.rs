@@ -277,16 +277,14 @@ fn pydantic_payload(
     accepted_payload([input, output], is_js_truthy)
 }
 
-/// Once either side has flattened messages, preserve the missing counterpart as `{}` to
-/// match the TypeScript adapter's stored payloads.
+/// Once either side has flattened messages, select the pair. A side without flattened
+/// messages stays `None`, matching the TypeScript adapter, which returns `null` for it.
 fn flattened_pair(attributes: &JsonObject, keys: [&str; 2]) -> Option<Payload> {
     let payload = [
         flattened_payload(attributes, keys[0]),
         flattened_payload(attributes, keys[1]),
     ];
-    payload.iter().any(Option::is_some).then(|| {
-        payload.map(|value| Some(value.unwrap_or_else(|| Value::Object(JsonObject::new()))))
-    })
+    payload.iter().any(Option::is_some).then_some(payload)
 }
 
 fn logfire_events(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Option<Payload> {
@@ -579,17 +577,17 @@ mod tests {
                 )),
             ),
             (
-                "Flattened input supplies an empty output object",
+                "Flattened input leaves the output absent",
                 "other",
                 json!({"llm.input_messages.0.message.content": false}),
                 Some(json!([{"message": {"content": false}}])),
-                Some(json!({})),
+                None,
             ),
             (
-                "Flattened output supplies an empty input object",
+                "Flattened output leaves the input absent",
                 "other",
                 json!({"llm.output_messages.0.message.content": false}),
-                Some(json!({})),
+                None,
                 Some(json!([{"message": {"content": false}}])),
             ),
         ];
