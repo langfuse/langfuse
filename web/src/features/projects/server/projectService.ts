@@ -144,6 +144,13 @@ export class ProjectService {
     });
 
     await this.prisma.$transaction(async (tx) => {
+      // The project leaves the source organization, so the source gateway must
+      // stop ingesting into it before the transfer commits.
+      await new GatewayConfigService(tx).clearIngestionProject({
+        organizationId,
+        projectId,
+        actor: params.actor,
+      });
       await tx.project.update({
         where: { id: projectId, orgId: organizationId },
         data: { orgId: targetOrganizationId },
@@ -168,6 +175,10 @@ export class ProjectService {
         });
       }
     });
+
+    // The transferred project's gateway keys now resolve in the destination
+    // organization: the source organization's cached resolutions are stale.
+    await invalidateGatewayResolveCacheForOrganization(organizationId);
 
     // API keys need to be deleted from cache. Otherwise, they will still be valid.
     // It has to be called after the db is done to prevent new API keys from being cached.
