@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
+import { shouldIgnoreOutsideInteraction } from "@/src/utils/outside-interaction";
 import { InAppAgentDockLayout } from "./InAppAgentDockLayout";
 
 const mocks = vi.hoisted(() => ({
@@ -183,9 +184,12 @@ describe("InAppAgentDockLayout", () => {
     // Inline with the page, not a drawer over it.
     expect(screen.getByTestId("window").closest("aside")).not.toBeNull();
     expect(document.querySelector("#in-app-agent-drawer")).toBeNull();
+    // Grabbing the edge to resize never dismisses the table peek.
     expect(
-      screen.getByRole("separator", { name: "Resize Halo" }),
-    ).toBeInTheDocument();
+      shouldIgnoreOutsideInteraction(
+        screen.getByRole("separator", { name: "Resize Halo" }),
+      ),
+    ).toBe(true);
     expect(pageArea()).toBe("400px shown");
 
     fireEvent.click(screen.getByRole("button", { name: "Open full page" }));
