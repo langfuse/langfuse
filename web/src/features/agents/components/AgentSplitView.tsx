@@ -72,6 +72,7 @@ export function AgentSplitView({
   discovery,
   range,
   changePeriod,
+  searchOnPage,
   sortSlot,
   searchSlot,
 }: {
@@ -79,6 +80,8 @@ export function AgentSplitView({
   discovery: AgentDiscovery;
   range: AbsoluteTimeRange;
   changePeriod?: () => void;
+  /** Whether the search and the table's sort sit above the list instead of in the title row. */
+  searchOnPage: boolean;
   /** The spots in the page's title row that hold the table's sort and the search. */
   sortSlot: HTMLElement | null;
   searchSlot: HTMLElement | null;
@@ -299,6 +302,12 @@ export function AgentSplitView({
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
+            {searchOnPage && (
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">{searchInput}</div>
+                {view === "table" && <AgentSortMenu measure={measure} />}
+              </div>
+            )}
             {counts.isError && (
               <div
                 role="status"
