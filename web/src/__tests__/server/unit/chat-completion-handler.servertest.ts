@@ -74,6 +74,32 @@ function createProviderApiError(message: string, statusCode: number): Error {
   return error;
 }
 
+type StreamPart = {
+  type: string;
+  id?: string;
+  text?: string;
+  error?: unknown;
+};
+
+// Mirrors the AI SDK stream result: `stream` carries every part, while
+// `textStream` keeps only text deltas and drops error parts.
+function createStreamResult(parts: StreamPart[]) {
+  const [stream, source] = new ReadableStream<StreamPart>({
+    start(controller) {
+      for (const part of parts) controller.enqueue(part);
+      controller.close();
+    },
+  }).tee();
+  const textStream = source.pipeThrough(
+    new TransformStream<StreamPart, string>({
+      transform(part, controller) {
+        if (part.type === "text-delta") controller.enqueue(part.text ?? "");
+      },
+    }),
+  );
+  return { stream, textStream };
+}
+
 const baseBody = {
   projectId: "project-1",
   messages: [{ role: "user", type: "user", content: "Hello" }],
@@ -229,13 +255,16 @@ describe("chatCompletionHandler", () => {
   });
 
   it("preserves the text/plain streaming response", async () => {
-    const textStream = new ReadableStream<string>({
-      start(controller) {
-        controller.enqueue("streamed text");
-        controller.close();
-      },
-    });
-    mocks.stream.mockResolvedValue({ textStream });
+    mocks.stream.mockResolvedValue(
+      createStreamResult([
+        { type: "start" },
+        { type: "text-delta", id: "t", text: "streamed " },
+        { type: "finish-step" },
+        { type: "start-step" },
+        { type: "text-delta", id: "t", text: "text" },
+        { type: "finish" },
+      ]),
+    );
 
     const response = await chatCompletionHandler(
       createRequest({ ...baseBody, streaming: true }),
@@ -251,6 +280,52 @@ describe("chatCompletionHandler", () => {
       connection: { secretKey: "encrypted-key" },
       messages: [{ role: "user", content: "Hello" }],
     });
+  });
+
+  it("returns the provider error when a stream fails before any text", async () => {
+    mocks.stream.mockResolvedValue(
+      createStreamResult([
+        { type: "start" },
+        { type: "start-step" },
+        {
+          type: "error",
+          error: createProviderApiError("Invalid model name", 400),
+        },
+        { type: "finish-step" },
+        { type: "finish" },
+      ]),
+    );
+
+    const response = await chatCompletionHandler(
+      createRequest({ ...baseBody, streaming: true }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "AI_APICallError",
+      message: "Invalid model name",
+    });
+  });
+
+  it("fails the response body when a stream errors after text", async () => {
+    mocks.stream.mockResolvedValue(
+      createStreamResult([
+        { type: "start" },
+        { type: "text-delta", id: "t", text: "partial " },
+        {
+          type: "error",
+          error: createProviderApiError("Provider disconnected", 500),
+        },
+        { type: "finish" },
+      ]),
+    );
+
+    const response = await chatCompletionHandler(
+      createRequest({ ...baseBody, streaming: true }),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.text()).rejects.toThrow("Provider disconnected");
   });
 
   it("preserves terminal LLM configuration status codes", async () => {

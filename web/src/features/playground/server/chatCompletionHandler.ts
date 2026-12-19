@@ -150,15 +150,14 @@ export default async function chatCompletionHandler(req: NextRequest) {
 
       if (streaming) {
         const completion = await streamLLMText(completionParams);
-        return new Response(
-          completion.textStream.pipeThrough(new TextEncoderStream()),
-          {
-            status: 200,
-            headers: {
-              "Content-Type": "text/plain; charset=utf-8",
-            },
+        // `textStream` drops error parts, so read the full part stream.
+        const textStream = await toPlaygroundTextStream(completion.stream);
+        return new Response(textStream.pipeThrough(new TextEncoderStream()), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
           },
-        );
+        });
       }
       const completion = await generateLLMText(nonStreamingCompletionParams);
       return NextResponse.json({
@@ -217,4 +216,65 @@ export default async function chatCompletionHandler(req: NextRequest) {
 
     throw err;
   }
+}
+
+type StreamPart = { type: string; text?: string; error?: unknown };
+
+/**
+ * Converts the AI SDK part stream into the playground's plain-text stream.
+ * A provider error before the first text delta is thrown, so the handler
+ * answers with the provider's status and message. A provider error after
+ * text was sent fails the response body, so the client sees an error
+ * instead of a silently truncated answer.
+ */
+async function toPlaygroundTextStream(
+  parts: ReadableStream<StreamPart>,
+): Promise<ReadableStream<string>> {
+  const reader = parts.getReader();
+
+  let first = await reader.read();
+  while (!first.done && first.value.type !== "text-delta") {
+    if (first.value.type === "error") {
+      releaseReader(reader);
+      throw first.value.error;
+    }
+    first = await reader.read();
+  }
+  const firstText = first.done ? undefined : (first.value.text ?? "");
+
+  return new ReadableStream<string>({
+    start(controller) {
+      if (firstText === undefined) controller.close();
+      else controller.enqueue(firstText);
+    },
+    // Skip non-text parts (step markers, reasoning) inside one pull, so a
+    // read always ends with text, the end of the stream, or an error.
+    async pull(controller) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        if (value.type === "error") {
+          controller.error(value.error);
+          releaseReader(reader);
+          return;
+        }
+        if (value.type === "text-delta") {
+          controller.enqueue(value.text ?? "");
+          return;
+        }
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
+// The error is already reported, so cancelling the source is cleanup only and
+// the response does not wait for it to settle.
+function releaseReader(reader: ReadableStreamDefaultReader<unknown>) {
+  reader.cancel().catch(() => {});
 }
