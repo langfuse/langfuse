@@ -1,5 +1,5 @@
 import preview from "../../../../.storybook/preview";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PropsWithChildren } from "react";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
@@ -22,11 +22,26 @@ import {
   projectInAppAgentMessagesForDisplay,
 } from "@/src/features/in-app-agent/lib/display";
 import { InAppAgentWindowFrame } from "./InAppAgentWindowFrame";
+import type { InAppAgentLayoutMode } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { getDrawerMessages } from "./utils/utils";
 import {
   getBackgroundRunNotice,
   getSettledActivityOutcome,
 } from "@/src/features/in-app-agent/lib/backgroundExecutionSession";
+
+/** In the app the docked frame fills its resizable panel; here it gets the default width. */
+function StoryWindowFrame({
+  layoutMode,
+  children,
+}: PropsWithChildren<{ layoutMode: InAppAgentLayoutMode }>) {
+  return (
+    <div className={layoutMode === "full" ? "flex flex-1" : "flex w-100"}>
+      <InAppAgentWindowFrame layoutMode={layoutMode}>
+        {children}
+      </InAppAgentWindowFrame>
+    </div>
+  );
+}
 
 function StatefulInAppAgentWindow(args: InAppAgentWindowProps) {
   const [isExpanded, setIsExpanded] = useState(args.isExpanded);
@@ -36,13 +51,13 @@ function StatefulInAppAgentWindow(args: InAppAgentWindowProps) {
   };
 
   return (
-    <InAppAgentWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
+    <StoryWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
       <InAppAgentWindow
         {...args}
         isExpanded={isExpanded}
         onExpandedChange={handleExpandedChange}
       />
-    </InAppAgentWindowFrame>
+    </StoryWindowFrame>
   );
 }
 
@@ -516,7 +531,7 @@ function StreamingInAppAgentWindow(args: InAppAgentWindowProps) {
   };
 
   return (
-    <InAppAgentWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
+    <StoryWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
       <InAppAgentWindow
         {...args}
         isExpanded={isExpanded}
@@ -536,7 +551,7 @@ function StreamingInAppAgentWindow(args: InAppAgentWindowProps) {
           return true;
         }}
       />
-    </InAppAgentWindowFrame>
+    </StoryWindowFrame>
   );
 }
 
@@ -2447,7 +2462,7 @@ export const RefocusAfterSubmit = meta.story({
     };
 
     return (
-      <InAppAgentWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
+      <StoryWindowFrame layoutMode={isExpanded ? "full" : "dock-right"}>
         <InAppAgentWindow
           {...args}
           isExpanded={isExpanded}
@@ -2475,7 +2490,7 @@ export const RefocusAfterSubmit = meta.story({
             return true;
           }}
         />
-      </InAppAgentWindowFrame>
+      </StoryWindowFrame>
     );
   },
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
@@ -2986,9 +3001,7 @@ export const SendingReattachesAutoFollow = meta.story({
     const [messages, setMessages] = useState(args.messages);
 
     return (
-      <InAppAgentWindowFrame
-        layoutMode={args.isExpanded ? "full" : "dock-right"}
-      >
+      <StoryWindowFrame layoutMode={args.isExpanded ? "full" : "dock-right"}>
         <InAppAgentWindow
           {...args}
           messages={messages}
@@ -3011,7 +3024,7 @@ export const SendingReattachesAutoFollow = meta.story({
             return true;
           }}
         />
-      </InAppAgentWindowFrame>
+      </StoryWindowFrame>
     );
   },
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
