@@ -9,9 +9,11 @@ import type {
   RustOtelBatch,
 } from "@langfuse/native";
 import {
-  convertEventRecordToObservationForEval,
+  completeObservationForEval,
+  convertEventRecordToObservationEvalFilterFields,
   isMediaContentType,
   MediaAssociationOrigin,
+  observationEvalFilterRecordColumns,
   MediaContentType,
 } from "@langfuse/shared";
 import {
@@ -32,9 +34,9 @@ import {
 import { prisma } from "@langfuse/shared/src/db";
 import { resolveSkillReferences } from "../../services/IngestionService/skillReferences";
 import { env, v4WritesToLegacyTables } from "../../env";
-import { ClickhouseWriter } from "../../services/ClickhouseWriter";
-import { TableName } from "../../services/ClickhouseWriter/types";
 import { fetchEvalRules, type EvalRules } from "../evaluation/fetchEvalRules";
+import { encodeOtelLookups, type OtelLookupResult } from "./encodeOtelLookups";
+import { ClickhouseWriter, TableName } from "../../services/ClickhouseWriter";
 import {
   createEvalSchedulerDeps,
   scheduleEvals,
@@ -57,10 +59,7 @@ type EvalRuleResolution = {
 };
 
 type FinalizedEvent = FinalizedOtelBatch["events"][number];
-/**
- * Processes a native OTEL batch through service lookups, native completion,
- * evaluation scheduling, and the ClickHouse writer.
- */
+
 export async function processRustOtelEvents(params: {
   batch: EarlyOtelBatch;
   context: OtelProcessingContext;
@@ -85,7 +84,7 @@ export async function processRustOtelEvents(params: {
       rules,
       projectId,
     );
-    await writeRecordsAndScheduleEvals(finalized, rules, context);
+    await writeRecordsAndScheduleEvals(processing, finalized, rules, context);
     return prepared.mediaRequests.length > 0 ? "present" : "absent";
   } finally {
     await processing.dispose();
@@ -134,7 +133,7 @@ async function waitForServiceWork<T extends readonly Promise<unknown>[]>(
 async function completeOrFinalizeBatch(
   processing: RustOtelBatch,
   mediaResults: OtelMediaResolution[],
-  lookups: object[],
+  lookups: OtelLookupResult[],
   { evalConfigs, sampledTraceIds }: EvalRuleResolution,
   projectId: string,
 ): Promise<FinalizedOtelBatch> {
@@ -142,16 +141,20 @@ async function completeOrFinalizeBatch(
     env.LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED === "true"
       ? env.LANGFUSE_OBSERVATION_FIELD_SIZE_LIMIT_BYTES
       : undefined;
-  const includeEvaluationRows =
+  // With rules, Rust returns these columns of every row for matching.
+  const evaluationFilterColumns =
     evalConfigs.observationRules.length > 0 ||
-    evalConfigs.traceTranscriptRules.length > 0;
+    evalConfigs.traceTranscriptRules.length > 0
+      ? observationEvalFilterRecordColumns
+      : undefined;
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
+  const encodedLookups = encodeOtelLookups(lookups);
   const completion = await processing.complete(
     mediaResults,
-    lookups,
+    encodedLookups,
     overflowLimitBytes,
-    includeEvaluationRows,
+    evaluationFilterColumns,
     traceActivityIds,
   );
   if (completion.finalized) {
@@ -165,7 +168,7 @@ async function completeOrFinalizeBatch(
   );
   return processing.finalize(
     overflowResults,
-    includeEvaluationRows,
+    evaluationFilterColumns,
     traceActivityIds,
   );
 }
@@ -176,7 +179,15 @@ async function uploadOverflowFields(
   projectId: string,
 ): Promise<OtelMediaResolution[]> {
   const overflowResults = new Array<OtelMediaResolution>(requests.length);
+  // Fields from several observations can upload concurrently. Time each
+  // observation from its first field starting to its last field settling.
+  const timings = new Map<number, { startedAt: number; durationMs: number }>();
   await forEachMedia(requests, async (request) => {
+    let timing = timings.get(request.eventIndex);
+    if (!timing) {
+      timing = { startedAt: performance.now(), durationMs: 0 };
+      timings.set(request.eventIndex, timing);
+    }
     let reference: string | undefined;
     let outcome = "failed";
     try {
@@ -227,7 +238,15 @@ async function uploadOverflowFields(
       { field: request.field, outcome },
     );
     overflowResults[request.index] = { index: request.index, reference };
+    timing.durationMs = performance.now() - timing.startedAt;
   });
+  for (const { durationMs } of timings.values()) {
+    recordDistribution(
+      "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
+      durationMs,
+      { implementation: "rust" },
+    );
+  }
   return overflowResults;
 }
 
@@ -251,8 +270,44 @@ function recordIngestionCounts(records: FinalizedEvent[]): void {
   });
 }
 
+type EvaluationFilterRow = Parameters<
+  typeof convertEventRecordToObservationEvalFilterFields
+>[0];
+
+/**
+ * Parse the columns that evaluation rule filters read, one row per event. They
+ * carry no input or output; Rust keeps the full rows until a rule selects one.
+ */
+function parseEvaluationFilterRows(
+  texts: string[] | undefined,
+): EvaluationFilterRow[] {
+  return (
+    texts?.flatMap((text): EvaluationFilterRow[] => JSON.parse(text)) ?? []
+  );
+}
+
+/** Validate an event's filter fields; load the rest of its row once a rule selects it. */
+function observationForScheduling(
+  processing: RustOtelBatch,
+  filterRow: EvaluationFilterRow,
+  index: number,
+) {
+  const filterFields =
+    convertEventRecordToObservationEvalFilterFields(filterRow);
+  return {
+    observation: filterFields,
+    // The taken row holds the columns the filter row lacks.
+    loadSnapshot: () =>
+      completeObservationForEval(
+        filterFields,
+        processing.takeEvaluationRow(index) as EventRecordInsertType,
+      ),
+  };
+}
+
 async function writeRecordsAndScheduleEvals(
-  { events: records, evaluationRows }: FinalizedOtelBatch,
+  processing: RustOtelBatch,
+  { events: records, evaluationFilterRows }: FinalizedOtelBatch,
   {
     traceDispatchSamplingRate,
     sampledTraceIds,
@@ -265,7 +320,9 @@ async function writeRecordsAndScheduleEvals(
   const schedulerDeps = needsScheduler
     ? createEvalSchedulerDeps(projectId, evalConfigs)
     : null;
-  const writer = ClickhouseWriter.getNativeInstance();
+  const filterRows = schedulerDeps
+    ? parseEvaluationFilterRows(evaluationFilterRows)
+    : [];
   recordIngestionCounts(records);
   await Promise.all(
     records.map(async (record, index) => {
@@ -281,9 +338,7 @@ async function writeRecordsAndScheduleEvals(
       const matchedRuleIds = schedulerDeps
         ? await scheduleEvals({
             parseObservation: () =>
-              convertEventRecordToObservationForEval(
-                evaluationRows[index] as EventRecordInsertType,
-              ),
+              observationForScheduling(processing, filterRows[index], index),
             environment: record.environment,
             traceActivity,
             rules: evalConfigs,
@@ -297,7 +352,10 @@ async function writeRecordsAndScheduleEvals(
         : undefined;
 
       try {
-        writer.addToQueue(TableName.EventsFull, record.event);
+        ClickhouseWriter.getNativeInstance().addToQueue(
+          TableName.EventsFull,
+          record.event,
+        );
         if (
           traceActivity &&
           matchedRuleIds !== undefined &&
@@ -406,10 +464,10 @@ async function uploadRequestedMedia(
 async function resolveLookups(
   lookupRequests: OtelLookupRequest[],
   { projectId, fileKey }: OtelProcessingContext,
-): Promise<object[]> {
+): Promise<OtelLookupResult[]> {
   const prompts = new PromptService(prisma, redis);
   const skills = new SkillCacheService(prisma, redis);
-  const lookups: object[] = [];
+  const lookups: OtelLookupResult[] = [];
   // Resolve up to 64 lookup requests at a time; event payloads stay in Rust.
   for (let offset = 0; offset < lookupRequests.length; offset += 64) {
     lookups.push(

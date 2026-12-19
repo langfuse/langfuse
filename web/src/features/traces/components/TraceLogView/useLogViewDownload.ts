@@ -4,13 +4,14 @@
  * Handles:
  * - Copy to clipboard (non-virtualized mode)
  * - Loading state management
+ * - In-place copy confirmation / failure feedback
  */
 
 import { useState, useCallback } from "react";
 import { stringify } from "@langfuse/shared";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showToast } from "@/src/features/notifications/showToast";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
+import { reportError } from "@/src/utils/reportError";
 import { type ObservationIOData } from "./useLogViewAllObservationsIO";
 
 export interface UseLogViewDownloadParams {
@@ -40,6 +41,8 @@ export function useLogViewDownload({
   buildDataFromCache,
 }: UseLogViewDownloadParams) {
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [hasLoadFailed, setHasLoadFailed] = useState(false);
+  const { copy, copyStatus } = useCopyToClipboard({ successDuration: 2_000 });
 
   // Copy JSON handler - uses cache only or loads all based on threshold.
   // Serializes through the shared stringify helper (not the raw
@@ -47,71 +50,78 @@ export function useLogViewDownload({
   // ingested with Python ensure_ascii=True) are decoded to real characters,
   // matching the server-side trace download route.
   const handleCopyJson = useCallback(async () => {
+    setHasLoadFailed(false);
+
+    const warnIfPartialLoad = () => {
+      if (failedObservationIds.length === 0) return;
+      showToast({
+        type: "WARNING",
+        title: `Copied to clipboard. ${failedObservationIds.length} observation${failedObservationIds.length === 1 ? "" : "s"} failed to load and ${failedObservationIds.length === 1 ? "is" : "are"} missing I/O data.`,
+        analytics: {
+          operation: "trace_log.copy",
+          errorOrigin: "backend",
+          errorCategory: "transient",
+        },
+      });
+    };
+
     if (isCacheOnly) {
       // Cache-only mode: build from tree + cache (no fetching)
       setIsActionLoading(true);
-      setTimeout(() => {
+      try {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        let serialized: string;
         try {
-          const data = buildDataFromCache();
-          copyTextToClipboard(stringify(data, undefined, 2));
-          showSuccessToast({
-            operation: "trace_log.copy",
-            title: "Copied to clipboard (cache only)",
-            description: "",
-          });
-        } finally {
-          setIsActionLoading(false);
+          serialized = stringify(buildDataFromCache(), undefined, 2);
+        } catch (error) {
+          reportError(error, { area: "trace-log" });
+          setHasLoadFailed(true);
+          return;
         }
-      }, 0);
-    } else {
-      // Load all mode: fetch all data if needed
-      if (allObservationsData) {
-        copyTextToClipboard(stringify(allObservationsData, undefined, 2));
-        // Show warning if some observations failed to load
-        if (failedObservationIds.length > 0) {
-          showToast({
-            type: "WARNING",
-            title: `Copied to clipboard. ${failedObservationIds.length} observation${failedObservationIds.length === 1 ? "" : "s"} failed to load and ${failedObservationIds.length === 1 ? "is" : "are"} missing I/O data.`,
-            analytics: {
-              operation: "trace_log.copy",
-              errorOrigin: "backend",
-              errorCategory: "transient",
-            },
-          });
-        } else {
-          showSuccessToast({
-            operation: "trace_log.copy",
-            title: "Copied to clipboard",
-            description: "",
-          });
-        }
-      } else {
-        setIsActionLoading(true);
-        try {
-          const data = await loadAllData();
-          copyTextToClipboard(stringify(data, undefined, 2));
-          // Check for failures after loading
-          if (failedObservationIds.length > 0) {
-            showToast({
-              type: "WARNING",
-              title: `Copied to clipboard. ${failedObservationIds.length} observation${failedObservationIds.length === 1 ? "" : "s"} failed to load and ${failedObservationIds.length === 1 ? "is" : "are"} missing I/O data.`,
-              analytics: {
-                operation: "trace_log.copy",
-                errorOrigin: "backend",
-                errorCategory: "transient",
-              },
-            });
-          } else {
-            showSuccessToast({
-              operation: "trace_log.copy",
-              title: "Copied to clipboard",
-              description: "",
-            });
-          }
-        } finally {
-          setIsActionLoading(false);
-        }
+        await copy(serialized);
+      } catch {
+        // Clipboard failure is reflected inline via copyStatus.
+      } finally {
+        setIsActionLoading(false);
       }
+      return;
+    }
+
+    if (allObservationsData) {
+      let serialized: string;
+      try {
+        serialized = stringify(allObservationsData, undefined, 2);
+      } catch (error) {
+        reportError(error, { area: "trace-log" });
+        setHasLoadFailed(true);
+        return;
+      }
+      try {
+        await copy(serialized);
+        warnIfPartialLoad();
+      } catch {
+        // Clipboard failure is reflected inline via copyStatus.
+      }
+      return;
+    }
+
+    setIsActionLoading(true);
+    try {
+      let serialized: string;
+      try {
+        const data = await loadAllData();
+        serialized = stringify(data, undefined, 2);
+      } catch (error) {
+        reportError(error, { area: "trace-log" });
+        setHasLoadFailed(true);
+        return;
+      }
+      await copy(serialized);
+      warnIfPartialLoad();
+    } catch {
+      // Clipboard failure is reflected inline via copyStatus.
+    } finally {
+      setIsActionLoading(false);
     }
   }, [
     isCacheOnly,
@@ -119,10 +129,16 @@ export function useLogViewDownload({
     loadAllData,
     buildDataFromCache,
     failedObservationIds,
+    copy,
   ]);
+
+  const effectiveCopyStatus = hasLoadFailed
+    ? ({ kind: "failed" } as const)
+    : copyStatus;
 
   return {
     handleCopyJson,
     isActionLoading: isActionLoading || isLoadingAllData,
+    copyStatus: effectiveCopyStatus,
   };
 }

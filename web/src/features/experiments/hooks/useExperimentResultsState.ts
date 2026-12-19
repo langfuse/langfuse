@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import {
   useQueryParams,
   withDefault,
@@ -102,6 +101,13 @@ export function useExperimentResultsState(projectId: string | undefined) {
     }, updateType);
   };
 
+  // Clear the explicit baseline while preserving the selected experiments; the
+  // former baseline moves to the end of the comparison list.
+  const clearBaseline = () => {
+    if (!explicitBaselineId) return;
+    commitSelection([...comparisonIds, explicitBaselineId], undefined);
+  };
+
   // Selecting a baseline moves it to the front of the selection and marks it,
   // evicting the last selection when the total limit is reached.
   const setBaseline = (id: string | undefined) => {
@@ -110,13 +116,6 @@ export function useExperimentResultsState(projectId: string | undefined) {
       return;
     }
     commitSelection(selectedExperimentIds, id);
-  };
-
-  // Clear the explicit baseline while preserving the selected experiments; the
-  // former baseline moves to the end of the comparison list.
-  const clearBaseline = () => {
-    if (!explicitBaselineId) return;
-    commitSelection([...comparisonIds, explicitBaselineId], undefined);
   };
 
   // `options.updateType` carries the history semantics: a user's own pick keeps

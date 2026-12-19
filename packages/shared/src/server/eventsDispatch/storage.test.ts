@@ -4,7 +4,11 @@ import type { StorageService } from "../services/StorageService";
 import type { ExecutionIssue, Transcript } from "../transcript/types";
 import storedV1 from "./fixtures/inputs-v1.json";
 import { createEventUploadStorageService } from "../s3";
-import { createTraceTranscriptStorage } from "./storage";
+import {
+  createTraceTranscriptStorage,
+  serializeTraceTranscriptInputs,
+  TRACE_TRANSCRIPT_MAX_CHARACTERS,
+} from "./storage";
 
 const storage = vi.hoisted(() => ({
   uploadFile: vi.fn<StorageService["uploadFile"]>(),
@@ -13,12 +17,14 @@ const storage = vi.hoisted(() => ({
 vi.mock("../s3", () => ({
   createEventUploadStorageService: vi.fn(() => storage),
 }));
+const mockedEnv = vi.hoisted(() => ({
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: "events",
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "test/",
+  LANGFUSE_S3_EVENT_KEY_MAX_SEGMENT_BYTES: 200,
+  LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: 1_000_000,
+}));
 vi.mock("../../env", () => ({
-  env: {
-    LANGFUSE_S3_EVENT_UPLOAD_BUCKET: "events",
-    LANGFUSE_S3_EVENT_UPLOAD_PREFIX: "test/",
-    LANGFUSE_S3_EVENT_KEY_MAX_SEGMENT_BYTES: 200,
-  },
+  env: mockedEnv,
 }));
 
 const inputStorage = createTraceTranscriptStorage();
@@ -37,6 +43,7 @@ const traceContext = {
 };
 
 beforeEach(() => {
+  mockedEnv.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS = 1_000_000;
   storage.uploadFile.mockReset().mockResolvedValue(undefined);
   storage.download.mockReset().mockResolvedValue(JSON.stringify(storedV1));
 });
@@ -176,6 +183,85 @@ describe("trace transcript storage", () => {
       );
     },
   );
+
+  it("reports the stored envelope length and flags the limit for reuse off the storage path", () => {
+    const value = transcript("");
+    const overhead = serializeTraceTranscriptInputs({
+      transcript: value,
+      executionIssues: [],
+      traceContext,
+    }).jsonLength;
+    const fill = (length: number) => {
+      value.threads[0].currentTurn.messages[0].parts = [
+        { type: "text", text: "x".repeat(length - overhead) },
+      ];
+      return serializeTraceTranscriptInputs({
+        transcript: value,
+        executionIssues: [],
+        traceContext,
+      });
+    };
+
+    expect(fill(TRACE_TRANSCRIPT_MAX_CHARACTERS)).toMatchObject({
+      jsonLength: TRACE_TRANSCRIPT_MAX_CHARACTERS,
+      tooLarge: false,
+    });
+    expect(fill(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1)).toMatchObject({
+      jsonLength: TRACE_TRANSCRIPT_MAX_CHARACTERS + 1,
+      tooLarge: true,
+    });
+  });
+
+  it("respects LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS when serializing and storing", async () => {
+    const value = transcript("");
+    const overhead = serializeTraceTranscriptInputs({
+      transcript: value,
+      executionIssues: [],
+      traceContext,
+    }).jsonLength;
+    const configuredLimit = overhead + 20;
+    mockedEnv.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS =
+      configuredLimit;
+
+    value.threads[0].currentTurn.messages[0].parts = [
+      { type: "text", text: "x".repeat(20) },
+    ];
+    expect(
+      await inputStorage.put(reference, {
+        transcript: value,
+        executionIssues: [],
+        traceContext,
+      }),
+    ).toMatchObject({ outcome: "stored", jsonLength: configuredLimit });
+
+    value.threads[0].currentTurn.messages[0].parts = [
+      { type: "text", text: "x".repeat(21) },
+    ];
+    expect(
+      await inputStorage.put(reference, {
+        transcript: value,
+        executionIssues: [],
+        traceContext,
+      }),
+    ).toEqual({ outcome: "too_large", jsonLength: configuredLimit + 1 });
+    expect(storage.uploadFile).toHaveBeenCalledTimes(1);
+
+    mockedEnv.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS =
+      1_000_000 + 100;
+    value.threads[0].currentTurn.messages[0].parts = [
+      { type: "text", text: "x".repeat(1_000_000 + 1 - overhead) },
+    ];
+    expect(
+      serializeTraceTranscriptInputs({
+        transcript: value,
+        executionIssues: [],
+        traceContext,
+      }),
+    ).toMatchObject({
+      jsonLength: 1_000_001,
+      tooLarge: false,
+    });
+  });
 
   it("propagates upload and download failures", async () => {
     storage.download.mockRejectedValueOnce(new Error("NoSuchKey"));

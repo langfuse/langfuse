@@ -32,6 +32,7 @@ import {
 import { StringParam, useQueryParam } from "use-query-params";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { useViewPreferences } from "./ViewPreferencesProvider";
+import { useTracePresentation } from "./TracePresentationProvider";
 import { type MobileTraceTab } from "../components/TraceLayoutMobile";
 import {
   isPrettyLikeJsonView,
@@ -49,8 +50,13 @@ const VALID_PREFS: ViewPref[] = ["formatted", "json"];
 interface SelectionContextValue {
   defaultObservationId: string | null;
   selectedNodeId: string | null;
+  selectionLocked: boolean;
   setSelectedNodeId: (id: string | null) => void;
   selectNode: (id: string | null) => void;
+  /** Comments drop a header target once selection leaves the node it was opened on. */
+  registerCommentsSelection: (
+    handler: (selectedNodeId: string | null) => void,
+  ) => void;
   openDetails: () => void;
   mobileTab: MobileTraceTab;
   setMobileTab: (tab: MobileTraceTab) => void;
@@ -99,12 +105,23 @@ export function SelectionProvider({
   isMobile,
   expandDetailOnMount,
 }: SelectionProviderProps) {
+  // An observation sample keeps its URL selection; tree, timeline and graph clicks do not change it.
+  const selectionLocked = useTracePresentation().presentation === "observation";
   const [currentObservationId, setCurrentObservationId] = useQueryParam(
     "observation",
     StringParam,
   );
   const previousObservationId = useRef(currentObservationId ?? null);
   const pendingObservationId = useRef<string | null | undefined>(undefined);
+  const onCommentsSelection = useRef<(selectedNodeId: string | null) => void>(
+    () => {},
+  );
+  const registerCommentsSelection = useCallback(
+    (handler: (selectedNodeId: string | null) => void) => {
+      onCommentsSelection.current = handler;
+    },
+    [],
+  );
   const [tabParam, setTabParam] = useQueryParam("traceTab", StringParam);
   const [prefParam, setPrefParam] = useQueryParam("pref", StringParam);
   const [mobileTabParam, setMobileTabParam] = useQueryParam(
@@ -154,19 +171,21 @@ export function SelectionProvider({
   }, [isMobile, setMobileTab, detailPanelCollapsed]);
   const selectNode = useCallback(
     (id: string | null) => {
+      if (selectionLocked) return;
       pendingObservationId.current = id;
       setCurrentObservationId(id);
       openDetails();
     },
-    [setCurrentObservationId, openDetails],
+    [selectionLocked, setCurrentObservationId, openDetails],
   );
   const setSelectedNodeId = useCallback(
     (id: string | null) => {
+      if (selectionLocked) return;
       // Synthetic graph nodes intentionally change selection without opening details.
       pendingObservationId.current = id;
       setCurrentObservationId(id);
     },
-    [setCurrentObservationId],
+    [selectionLocked, setCurrentObservationId],
   );
 
   // History navigation bypasses selectNode. Watch only the explicit URL
@@ -178,6 +197,9 @@ export function SelectionProvider({
 
     if (!changed) return;
 
+    // A header pin follows the URL selection the panel reads.
+    onCommentsSelection.current(observationId ?? defaultObservationId);
+
     // Query writes are batched; unrelated renders can happen before they land.
     // Consume the action's echo only once the URL selection actually changes.
     const pendingId = pendingObservationId.current;
@@ -186,7 +208,7 @@ export function SelectionProvider({
     if (observationId === null) return;
 
     openDetails();
-  }, [currentObservationId, isMobile, openDetails]);
+  }, [currentObservationId, defaultObservationId, isMobile, openDetails]);
 
   // Get localStorage default for view preference
   const { jsonViewPreference, setJsonViewPreference } = useViewPreferences();
@@ -276,8 +298,10 @@ export function SelectionProvider({
     () => ({
       defaultObservationId,
       selectedNodeId: currentObservationId ?? defaultObservationId,
+      selectionLocked,
       setSelectedNodeId,
       selectNode,
+      registerCommentsSelection,
       openDetails,
       mobileTab,
       setMobileTab,
@@ -303,8 +327,10 @@ export function SelectionProvider({
     [
       currentObservationId,
       defaultObservationId,
+      selectionLocked,
       setSelectedNodeId,
       selectNode,
+      registerCommentsSelection,
       openDetails,
       mobileTab,
       setMobileTab,

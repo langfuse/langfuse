@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { useRouter } from "next/router";
 import TracesTable from "@/src/features/traces/TracesTable";
 import Page from "@/src/components/layouts/Page";
@@ -11,17 +10,23 @@ import {
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { useQueryProject } from "@/src/features/projects/hooks";
+import { tracingPageView } from "@/src/features/traces/fns/tracingPageView";
+import { ConnectedFirstTraceNextStep } from "@/src/features/onboarding/tracingSetup/components/ConnectedFirstTraceNextStep/ConnectedFirstTraceNextStep";
+import { FirstTraceBadge } from "@/src/features/onboarding/tracingSetup/components/FirstTraceBadge/FirstTraceBadge";
+import { useFirstTraceReceived } from "@/src/features/onboarding/tracingSetup/hooks/useFirstTraceReceived";
 import { V4MigrationDelayBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
+import { useAgentFilterSelection } from "@/src/features/agents/hooks/useAgentFilterSelection";
 
 export default function TracesPage() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
   const { isV4, isResolved } = useReadPath();
   const { project } = useQueryProject();
+  const { agentScope, setAgentScope } = useAgentFilterSelection(projectId);
 
   // Check if the user has tracing configured
   // Skip polling entirely if the project flag is already set in the session
-  const { data: hasTracingConfigured, isLoading } =
+  const { data: hasTracingConfigured, isPending } =
     api.traces.hasTracingConfigured.useQuery(
       { projectId },
       {
@@ -37,9 +42,13 @@ export default function TracesPage() {
       },
     );
 
-  const showOnboarding = !isLoading && !hasTracingConfigured;
+  const view = tracingPageView({ isPending, hasTracingConfigured });
+  const { isFirstTraceReceived, isNextStepOffered } = useFirstTraceReceived(
+    projectId,
+    view === "table",
+  );
 
-  if (showOnboarding) {
+  if (view !== "table") {
     return (
       <Page
         headerProps={{
@@ -53,7 +62,9 @@ export default function TracesPage() {
         }}
         scrollable
       >
-        <TracesOnboarding projectId={projectId} />
+        {view === "onboarding" && (
+          <TracesOnboarding projectId={projectId} pageName="traces" />
+        )}
       </Page>
     );
   }
@@ -63,7 +74,15 @@ export default function TracesPage() {
       headerProps={{
         title: "Tracing",
         divider: false,
-        titleBadges: <V4MigrationDelayBadge page="traces" />,
+        titleBadges: (
+          <>
+            <V4MigrationDelayBadge page="traces" />
+            {isFirstTraceReceived ? <FirstTraceBadge /> : null}
+          </>
+        ),
+        actionButtonsRight: isNextStepOffered ? (
+          <ConnectedFirstTraceNextStep projectId={projectId} />
+        ) : undefined,
         help: {
           description: (
             <>
@@ -96,14 +115,18 @@ export default function TracesPage() {
           legacy table can briefly mount, restore a v3 saved view, and
           promote its viewId into the URL before the correct mode
           resolves. */}
-      {!isResolved ? null : isV4 ? (
+      {isResolved && isV4 && (
         <ObservationsEventsTable
           projectId={projectId}
+          agentScope={agentScope}
+          onAgentScopeChange={setAgentScope}
           showControlsInPageHeader
           enableAppRootDefault
           showAllEnvironments={router.query.showAllEnvironments === "true"}
+          errorMessage="Couldn't load traces"
         />
-      ) : (
+      )}
+      {isResolved && !isV4 && (
         <TracesTable projectId={projectId} showControlsInPageHeader />
       )}
     </Page>

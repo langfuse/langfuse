@@ -34,6 +34,8 @@ export type FilterSegment = {
   /** Parsed operator + value grouping — the token's semantics, for explain.ts. */
   op: CompareOp;
   valueOp?: "or" | "and";
+  /** The node's `quoted` flag: a quoted metadata equality matches text. */
+  quoted?: boolean;
   negated: boolean;
   /** A separate NOT operator applies to this leaf without belonging to its raw text. */
   inheritedNegation?: boolean;
@@ -49,6 +51,7 @@ type FilterPresentation = Pick<
   | "values"
   | "op"
   | "valueOp"
+  | "quoted"
   | "negated"
   | "inheritedNegation"
   | "collectionEditable"
@@ -193,6 +196,7 @@ function filterPresentation(
     values: node.values,
     op: node.op,
     valueOp: node.valueOp,
+    ...(node.quoted ? { quoted: true } : {}),
     negated: leaf.negated,
     ...(leaf.inheritedNegation ? { inheritedNegation: true } : {}),
     ...(!leaf.collectionEditable ? { collectionEditable: false as const } : {}),

@@ -1,11 +1,11 @@
-import { Plus, X } from "@langfuse/icons";
+import { Plus, Trash2 } from "@langfuse/icons";
 import { useController, useFieldArray, type Control } from "react-hook-form";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import type { EditableGatewayApiKeyFields } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/types/editableGatewayApiKeyFieldsSchema";
 
 const EMPTY_METADATA_FIELD = { key: "", value: "" };
@@ -61,9 +61,8 @@ export function GatewayApiKeyMetadataField<
                   onRemove={handleRemove}
                 />
               ))}
-              <Button
+              <InlineButton
                 text="Add metadata"
-                variant="text"
                 icon={Plus}
                 onClick={handleAdd}
               />
@@ -115,7 +114,7 @@ function MetadataRow({
         ref={valueField.ref}
       />
       <IconButton
-        icon={X}
+        icon={Trash2}
         label="Remove metadata field"
         size="sm"
         onClick={handleRemove}

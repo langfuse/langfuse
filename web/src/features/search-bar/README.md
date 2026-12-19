@@ -35,8 +35,9 @@ state remain canonical; both editors update the same state.
   `statusMessage:chat` bare (contains default), `statusMessage:=chat` exact
   (quote a literal `*`, e.g. `statusMessage:"a*b"`). `name:`/`id:` work the same
   way (bare = contains, `:=` = exact) but still suggest observed values.
-- `metadata.attempt:>2` compares a metadata value as a number (`<`, `>=`, `<=` too) on registries with `numericMetadata` (Events); `metadata.k:v` stays a text match, and a negated comparison is rejected
-- `metadata.region:eu`, `scores.accuracy:>0.8` — `scores.` is level-agnostic
+- metadata operators, in the order the bar suggests them: `metadata.region:=eu` equals, `metadata.region:eu*` starts with, `metadata.region:*eu*` contains, `metadata.region:*eu` ends with. A bare `metadata.region:eu` or a single grouped `metadata.region:(eu)` is the same equality and is written back as `:=eu`. Negated equality is rejected (use `-metadata.region:*eu*`).
+- on registries with `numericMetadata` (Events) metadata also compares as a number: `metadata.attempt:>2` (`<`, `>=`, `<=` too; negation is rejected), and equality on an unquoted plain decimal of at most 15 significant digits (`metadata.attempt:=2` matches stored `"2"` and `"2.0"`). A quoted value (`metadata.attempt:="2"`) and anything else (`007`, `1e3`, `0.0000001`, 16+ digit ids) match as exact text (`metadataNumberLiteral`). Other registries match metadata equality as text, quoted or not.
+- `scores.accuracy:>0.8` — `scores.` is level-agnostic
   (matches a score at observation OR trace level, LFE-10596). The legacy
   `traceScores.` namespace (trace-only) still parses/lowers so saved queries
   and URLs keep working, but it is no longer offered in suggestions.
@@ -140,7 +141,7 @@ Oversized filters use session storage and survive same-tab refreshes; the plain 
 
 Keyboard arrows move normally through the key and focus the value control at its boundary; Enter/Space open the picker. Copying a focused value control copies only its complete value source. In the picker, Down from search enters the values and Up/Down move between visible checkboxes; Space toggles a value. Only/All actions remain reachable with Tab. Rows keep their current order while focused so selection changes cannot unmount the active control. Escape returns to the current value control, or the editor if the compact control no longer exists. `SearchComposer` owns the current picker condition so its trigger state and focus destination track edits.
 
-The collection is a display projection over complete source, not another filter state. Design-system components handle opaque source atoms; field, target, and matching semantics stay in the feature adapter. Hover previews measure their content and stay inside the visual viewport. A collection preview lists the selected values under the field name and an edit control. Hover does not open the picker: the control and the value token do, so moving the pointer across the bar does not steal focus or request values. Unknown-field diagnostics carry a typed code so retaining values during key editing does not depend on diagnostic wording.
+The collection is a display projection over complete source, not another filter state. Design-system components handle opaque source atoms; field, target, and matching semantics stay in the feature adapter. Hover previews measure their content and stay inside the visual viewport. A collection preview lists the selected values under the field name and an edit control. Clicking a preview checkbox applies that toggle and opens the full picker, keeping the value available to reselect. Hover does not open the picker: the control and the value token do, so moving the pointer across the bar does not steal focus or request values. Unknown-field diagnostics carry a typed code so retaining values during key editing does not depend on diagnostic wording.
 
 The sidebar edits one membership condition or its supported text mode. Compound conditions, presence checks, and unsupported text operators remain visible and clearable there, with a condition count directing edits to the existing bar. Sidebar actions refuse to replace those conditions with a partial checkbox interpretation; a collection popup can still edit its own condition independently. Loaded options are not the universe: checking every loaded value preserves a finite positive selection, while an explicit reset clears it. Unchecking the last positive selection resets the facet rather than materializing exclusions for every loaded value. Managed-environment defaults and explicit enable-all overrides retain their own policy.
 
@@ -184,6 +185,7 @@ committedText ──resetTo──▶ store.draft ──(type/pick/remove)──�
   preserved untouched via `skippedFilters` (shapes the grammar can't express —
   `positionInTrace`, single-value `all of`), or a commit-blocking diagnostic.
   Never silently dropped, reordered into a different filter, or rewritten.
+  Preserved filters stay visible: `EventsSearchBarRow` shows a `HiddenFiltersHint` count beside the bar that lists them on hover.
   (Score/metadata keys with grammar chars are no longer skipped — they render
   with a quoted segment, `scores."Rouge Score"`, and round-trip.)
 - **validate ↔ lower parity, across _every_ site.** `draftValid` (store),
@@ -291,6 +293,13 @@ encode/decode round-trip. The flat URL contract (`FilterState` + `searchQuery`
   interleave is preserved only in the recent-searches entry (`planCommit`'s
   `canonical`), not in the live bar.
 
+On authorized Tracing and Observations pages, `withAgentSearchField` exposes
+`agentName:` (alias `agent:`) and `isAgentRun:true`. `splitAgentSearchFilters`
+validates the single name and separates the selection from ordinary filters.
+The search bar and the filter sidebar's two agent facets share one name lookup
+and the same URL selection. Both send `agentScope` on the request. Clearing the
+run filter removes `requireRun`. Clearing both omits the scope.
+
 ## Host-provided query presets
 
 Views can inject complete-query sections through `EventsSearchBarRow`'s
@@ -319,8 +328,8 @@ traces table). Self-hosted uses Ask AI on this bar only.
   to autocomplete navigation, so forward-tab just moves focus from the field
   onto the button. `EventsSearchBarRow` owns the `'grammar' | 'ai'` mode and
   gates availability on `organization.aiFeaturesEnabled` (the server enforces it
-  too). `SearchComposer` only takes an `onActivateAi` callback
-  - renders the affordance; it stays grammar-only.
+  too). `SearchComposer` takes an `onActivateAi` callback
+  - renders the affordance; it stays grammar-only. It also takes `aiFeaturesOffOrganizationId`: when only that organization setting is off, the button shows disabled inside `AiFeaturesOffHint`.
 - **The component.** `components/SearchBarAiPrompt.tsx` — a plain NL input (not
   the contenteditable). Enter generates; Esc or the back arrow exits (no
   blur-to-exit — leaving is explicit so a stray click never loses your prompt).
@@ -380,10 +389,7 @@ analysis is deferred (until CH26), so `metadata.` completions are fed
   shape, `gen_ai.request.model`); object-valued keys are suggested with type
   `object` and their nested content matches via contains
   (`metadata.scope:*value*`).
-- **Types are display-only.** Metadata filters always lower to `stringObject`
-  (numeric metadata comparisons are rejected by `operatorIssue`); a key
-  observed with more than one type — or only ever `null` — drops its hint
-  instead of showing a wrong one (`mixed` is absorbing).
+- **Types are display-only.** Whether a metadata filter compares text or numbers follows the typed syntax (see the syntax list above), never the observed type; a key observed with more than one type — or only ever `null` — drops its hint instead of showing a wrong one (`mixed` is absorbing).
 - **Bounded on every axis**: 30 sampled rows per fetch, key length ≤ 100
   chars, ≤ 200 keys per project (first-observed wins), ≤ 5 values per key,
   value length ≤ 60 chars, ≤ 1024 values per project, ≤ 20 projects

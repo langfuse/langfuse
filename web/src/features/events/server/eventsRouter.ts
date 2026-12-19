@@ -7,12 +7,15 @@ import {
   ref,
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { type z, z as zodSchema } from "zod";
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
 import {
   getContextualFeatureFlags,
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -21,6 +24,7 @@ import {
 } from "@/src/server/api/trpc";
 import {
   InvalidRequestError,
+  agentScopeSchema,
   isoDateTime,
   type OrderByState,
   type SkillsAvailable,
@@ -51,10 +55,10 @@ import { isTopicFilter } from "@langfuse/shared/topics";
 import {
   loadTopicTranscript,
   TopicTraceTooLarge,
-} from "@langfuse/shared/topics/server";
-import {
   prepareAssembledTopicTranscript,
   renderStoredTopicText,
+} from "@langfuse/shared/topics/server";
+import {
   instrumentAsync,
   getCurrentSpan,
   getScoresAndCorrectionsForTraces,
@@ -62,6 +66,7 @@ import {
   getObservationsForTraceFromEventsTable,
   MAX_OBSERVATIONS_PER_TRACE,
   applyCommentFilters,
+  isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
 } from "@langfuse/shared/src/server";
 
@@ -75,11 +80,17 @@ const GetAllEventsInput = EventsTableOptions.safeExtend({
   ...paginationZod,
 });
 
+const directScope = agentScopeSchema
+  .refine((scope) => !scope.selection)
+  .optional();
+
 const GetSessionEventsInput = GetAllEventsInput.safeExtend({
+  agentScope: directScope,
   sessionId: zodSchema.string().min(1),
 });
 
 const GetEventsCursorInput = EventsCursorTableOptions.safeExtend({
+  agentScope: directScope,
   limit: paginationZod.limit,
   cursor: zodSchema
     .object({
@@ -103,6 +114,7 @@ export type GetAllEventsInput = z.infer<typeof GetAllEventsInput>;
 
 const GetEventFilterOptionsInput = zodSchema.object({
   projectId: zodSchema.string(),
+  agentScope: directScope,
   filter: singleFilterList.optional(),
   startTimeFilter: zodSchema.array(timeFilter).optional(),
   isRootObservation: zodSchema.boolean().optional(),
@@ -161,6 +173,11 @@ export const eventsRouter = createTRPCRouter({
     protectedProjectProcedure.input(GetAllEventsInput),
     { resourceType: "observation", action: "list" },
     async ({ input, ctx, audit }) => {
+      if (
+        input.agentScope?.selection &&
+        !canViewAgents(ctx.session, input.projectId)
+      )
+        throw new TRPCError({ code: "FORBIDDEN" });
       const normalizedOrderBy = normalizeOrderByForTable({
         orderBy: input.orderBy,
         expectedTimeColumn: "startTime",
@@ -190,12 +207,14 @@ export const eventsRouter = createTRPCRouter({
 
           const events = await getEventList({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
             orderBy: normalizedOrderBy,
             page: input.page,
             limit: input.limit,
+            toolData: "counts",
           });
           audit.refs(observationRefs(events.observations));
           audit.count(events.observations.length);
@@ -211,8 +230,7 @@ export const eventsRouter = createTRPCRouter({
       const filter = isProjectMember(ctx.session?.user, input.projectId)
         ? (input.filter ?? [])
         : (input.filter ?? []).filter(
-            ({ column }) =>
-              column !== "commentContent" && column !== "commentCount",
+            ({ column }) => !isCommentFilterColumn(column),
           );
 
       if (filter.some(isTopicFilter))
@@ -235,6 +253,7 @@ export const eventsRouter = createTRPCRouter({
 
       const events = await getEventList({
         projectId: input.projectId,
+        agentScope: input.agentScope,
         filter: [
           ...filterState,
           {
@@ -288,6 +307,7 @@ export const eventsRouter = createTRPCRouter({
 
           const events = await getEventListCursor({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -304,6 +324,11 @@ export const eventsRouter = createTRPCRouter({
   countAll: protectedProjectProcedure
     .input(EventsTableOptions)
     .query(async ({ input, ctx }) => {
+      if (
+        input.agentScope?.selection &&
+        !canViewAgents(ctx.session, input.projectId)
+      )
+        throw new TRPCError({ code: "FORBIDDEN" });
       const { filterState, hasNoMatches } = await applyCommentFilters({
         filterState: input.filter ?? [],
         prisma: ctx.prisma,
@@ -327,6 +352,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: normalizedOrderBy });
           return getEventCount({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -347,6 +373,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: undefined });
           return getEventFilterOptions({
             projectId: input.projectId,
+            agentScope: input.agentScope,
             filter: input.filter,
             startTimeFilter: input.startTimeFilter,
             isRootObservation:
@@ -507,8 +534,9 @@ export const eventsRouter = createTRPCRouter({
   ),
   /**
    * Assemble the message transcript of a trace from its generations and tools,
-   * see `loadTraceTranscript`. Available to internal users and Session Timeline
-   * preview users, only where the events tables are written.
+   * see `loadTraceTranscript`. Available to internal users, Session Timeline
+   * preview users and users with trace transcript evals, only where the events
+   * tables are written.
    */
   transcriptByTraceId: auditedQuery(
     protectedGetEventsTraceProcedure.input(
@@ -528,6 +556,7 @@ export const eventsRouter = createTRPCRouter({
             zodSchema.object({
               context: zodSchema.literal("other"),
               filter: zodSchema.never().optional(),
+              checkSizeLimit: zodSchema.boolean().optional(),
             }),
           ]),
         ),
@@ -544,12 +573,25 @@ export const eventsRouter = createTRPCRouter({
           email: ctx.session?.user?.email,
           isExperimentalFeaturesEnabled:
             env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
-        })
+        }) &&
+        !(
+          ctx.session?.user &&
+          ctx.session.environment &&
+          canViewTraceTranscriptsEvals(
+            {
+              ...ctx.session,
+              user: ctx.session.user,
+              environment: ctx.session.environment,
+              expires: ctx.session.expires ?? "",
+            },
+            input.projectId,
+          )
+        )
       ) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
-            "Transcripts require internal access or the Session Timeline preview.",
+            "Transcripts require internal access, the Session Timeline preview, or trace evaluations.",
         });
       }
       if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
@@ -574,29 +616,35 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const transcript = await loadTraceTranscript({
-            ...input,
-            timestamp,
-          });
+          // Execution issues feed Topics tests only; the client gets the transcript.
+          const { executionIssues: _executionIssues, ...loaded } =
+            await loadTraceTranscript({
+              ...input,
+              timestamp,
+              checkSizeLimit:
+                input.context === "other" && input.checkSizeLimit
+                  ? { trace: ctx.trace }
+                  : undefined,
+            });
           audit.refs(
-            (transcript.transcript?.threads ?? []).flatMap((thread) =>
+            (loaded.transcript?.threads ?? []).flatMap((thread) =>
               thread.currentTurn.messages.flatMap((message) =>
                 refsIf("observation", message.observationId),
               ),
             ),
           );
-          return transcript;
+          return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
         },
       );
     },
   ),
   /**
    * Render a trace as the text the Topics summarizer receives, rebuilt from the
-   * events tables and bounded by the trace timestamp. Internal
-   * users only, and only where the events tables are written.
+   * events tables and bounded by the trace timestamp. Requires topics:read and
+   * events-backed writes.
    */
   topicsTranscriptByTraceId: auditedQuery(
-    protectedGetEventsTraceProcedure.input(
+    protectedProjectProcedure.input(
       zodSchema.object({
         projectId: zodSchema.string(),
         traceId: zodSchema.string(),
@@ -605,16 +653,10 @@ export const eventsRouter = createTRPCRouter({
     ),
     { resourceType: "trace", action: "read", idKey: "traceId" },
     async ({ input, ctx, audit }) => {
-      if (
-        !hasInternalAccess({
-          email: ctx.session?.user?.email,
-          isExperimentalFeaturesEnabled:
-            env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
-        })
-      ) {
+      if (!canViewTopics(ctx.session, input.projectId)) {
         throw new TRPCError({
           code: "FORBIDDEN",
-          message: "Topics transcripts require internal access.",
+          message: "Topics transcripts require topics:read access.",
         });
       }
       if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
@@ -636,7 +678,7 @@ export const eventsRouter = createTRPCRouter({
             loaded = await loadTopicTranscript({
               projectId: input.projectId,
               traceId: input.traceId,
-              timestamp: ctx.trace?.timestamp ?? input.timestamp,
+              timestamp: input.timestamp,
             });
           } catch (error) {
             if (error instanceof TopicTraceTooLarge)
@@ -649,7 +691,7 @@ export const eventsRouter = createTRPCRouter({
             text: renderStoredTopicText(
               loaded.transcript,
               loaded.executionIssues,
-            ),
+            ).text,
             // Topics skips traces without projected content as insufficient input.
             hasContent: prepareAssembledTopicTranscript(loaded.transcript)
               .hasContent,

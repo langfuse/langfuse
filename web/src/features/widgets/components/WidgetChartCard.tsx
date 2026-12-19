@@ -28,6 +28,7 @@ type WidgetChartCardProps = Pick<
     | "compactYAxis"
     | "colorBarsByCategory"
     | "zeroBaseline"
+    | "line"
   > & {
     chartConfig?: Parameters<typeof usePreparedWidgetChart>[0]["chartConfig"];
     sortState?: OrderByState | null;
@@ -133,7 +134,7 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
           {...card}
           content={{
             ...displayContent,
-            compactYAxis: chart.compactYAxis,
+            compactYAxis: chart.compactYAxis ?? true,
             hideXAxisLabels: chart.hideXAxisLabels,
             skeleton: displayContent.skeleton ?? skeleton,
           }}

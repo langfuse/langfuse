@@ -289,3 +289,108 @@ ORDER BY
   },
 ]
 `;
+
+exports[`scores selective-seek: emitted SQL > trace filter joins traces and aliases colliding columns > rows: traceName =  1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "seek-project",
+      "param2": "root",
+      "param3": [
+        "NUMERIC",
+        "BOOLEAN",
+        "CATEGORICAL",
+        "TEXT",
+      ],
+      "param4": "seek-project",
+    },
+    "route": "unknown",
+    "sql": "WITH
+    traces AS
+    (
+        SELECT
+            e.trace_id AS id,
+            COALESCE(
+                nullIf(e.trace_name, ''),
+                if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+            ) AS name,
+            e.user_id AS user_id,
+            e.tags AS tags
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) IS NOT NULL)
+            AND (e.is_deleted = 0)
+            AND (e.trace_id IN (
+                SELECT s.trace_id
+                FROM scores AS s
+                WHERE s.project_id = {param1:String}
+            ))
+            AND (COALESCE(nullIf(e.trace_name, ''), if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)) = {param2:String})
+        LIMIT 1 BY e.trace_id
+    )
+SELECT
+    s.id AS id,
+    s.project_id,
+    s.environment,
+    s.name AS name,
+    s.value,
+    s.string_value,
+    s.timestamp,
+    s.source,
+    s.data_type,
+    s.comment,
+    s.evaluator_id,
+    s.trace_id,
+    s.session_id,
+    s.dataset_run_id,
+    s.observation_id,
+    s.author_user_id,
+    s.created_at,
+    s.updated_at,
+    s.config_id,
+    s.queue_id,
+    s.execution_trace_id,
+    s.ingestion_api_key,
+    s.ingestion_sdk_name,
+    s.ingestion_sdk_version,
+    s.is_deleted,
+    s.event_ts,
+    length(mapKeys(s.metadata)) > 0 AS has_metadata
+FROM
+(
+    SELECT s.*
+    FROM scores AS s
+    INNER JOIN
+    (
+        SELECT
+            s.project_id AS latest_project_id,
+            toDate(s.timestamp) AS latest_date,
+            s.name AS latest_name,
+            s.id AS latest_id,
+            max(s.event_ts) AS latest_event_ts
+        FROM scores AS s
+        WHERE s.project_id = {param1:String}
+        GROUP BY
+            s.project_id,
+            toDate(s.timestamp),
+            s.name,
+            s.id
+    ) AS latest ON (
+        s.project_id = latest.latest_project_id
+    ) AND (toDate(s.timestamp) = latest.latest_date) AND (s.name = latest.latest_name) AND (s.id = latest.latest_id) AND (s.event_ts = latest.latest_event_ts)
+    WHERE (s.data_type IN ({param3:Array(String)}))
+        AND (project_id = {param4:String})
+    LIMIT 1 BY
+        s.project_id,
+        toDate(s.timestamp),
+        s.name,
+        s.id
+) AS s
+INNER JOIN traces AS e ON s.trace_id = e.id
+ORDER BY
+    s.timestamp DESC,
+    s.id DESC",
+  },
+]
+`;

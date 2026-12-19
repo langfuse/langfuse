@@ -3,13 +3,12 @@ import { type AggregatedScoreData } from "@langfuse/shared";
 import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { type BaselineDiff } from "@/src/features/datasets/lib/calculateBaselineDiff";
 import { decomposeAggregateScoreKey } from "@/src/features/scores/lib/aggregateScores";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { api } from "@/src/utils/api";
-import { Check, Copy, ExternalLink } from "@langfuse/icons";
+import { Check, Copy, SquareArrowOutUpRight } from "@langfuse/icons";
 import Link from "next/link";
 
 /**
@@ -122,7 +121,7 @@ export function ExperimentScoreHover({
                   <JSONView json={metadata} />
                 )}
                 {!isError && metadata === undefined && (
-                  <Skeleton className="h-12 w-full" />
+                  <div className="bg-skeleton h-12 w-full rounded-md" />
                 )}
               </div>
             )}
@@ -133,7 +132,7 @@ export function ExperimentScoreHover({
                 rel="noopener noreferrer"
                 className="flex items-center gap-1 hover:underline"
               >
-                <ExternalLink size="sm" />
+                <SquareArrowOutUpRight size="sm" />
                 View execution trace
               </Link>
             )}

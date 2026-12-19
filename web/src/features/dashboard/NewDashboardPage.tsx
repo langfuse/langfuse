@@ -1,72 +1,85 @@
-import { useState } from "react";
 import { useRouter } from "next/router";
-import { api } from "@/src/utils/api";
+import { useForm } from "react-hook-form";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 import Page from "@/src/components/layouts/Page";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { Input } from "@/src/components/ui/input";
 import { Textarea } from "@/src/components/ui/textarea";
 import { Label } from "@/src/components/ui/label";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { formatDashboardActionError } from "@/src/features/dashboard/lib/formatDashboardError";
+
+type NewDashboardFormValues = {
+  name: string;
+  description: string;
+};
 
 export default function NewDashboardPage() {
   const router = useRouter();
   const { projectId } = router.query as { projectId: string };
 
-  // State for new dashboard
-  const [dashboardName, setDashboardName] = useState("New Dashboard");
-  const [dashboardDescription, setDashboardDescription] = useState("");
+  const {
+    register,
+    handleSubmit,
+    setError,
+    clearErrors,
+    formState: { errors },
+  } = useForm<NewDashboardFormValues>({
+    defaultValues: {
+      name: "New dashboard",
+      description: "",
+    },
+  });
 
-  // Check project access
   const hasCUDAccess = useHasProjectAccess({
     projectId,
     scope: "dashboards:CUD",
   });
 
-  // Mutation for creating a new dashboard
   const createDashboard = api.dashboard.createDashboard.useMutation({
     onSuccess: (data) => {
-      showSuccessToast({
-        operation: "dashboard.create",
-        title: "Dashboard created",
-        description: "Your new dashboard has been created successfully",
-      });
-      // Navigate to the newly created dashboard
-      router.push(`/project/${projectId}/dashboards/${data.id}`);
+      clearErrors("root");
+      router.push(
+        `/project/${projectId}/dashboards/${encodeURIComponent(data.id)}`,
+      );
     },
     onError: (error) => {
-      showErrorToast(
-        "Error creating dashboard",
-        error.message,
-        classifyTrpcToastError(error, "dashboard.create"),
-      );
+      reportTrpcErrorWithoutToast(error, "dashboards");
+      setError("root", {
+        message: formatDashboardActionError(
+          error,
+          "Couldn't create dashboard. Please try again.",
+        ),
+      });
     },
   });
 
-  // Handle form submission
-  const handleCreateDashboard = () => {
-    if (dashboardName.trim()) {
-      createDashboard.mutate({
-        projectId,
-        name: dashboardName,
-        description: dashboardDescription,
-      });
-    } else {
-      showErrorToast("Validation error", "Dashboard name is required", {
-        operation: "dashboard.create",
-        errorOrigin: "frontend",
-        errorCategory: "user_input",
-      });
-    }
-  };
+  const onSubmit = handleSubmit((values) => {
+    if (!hasCUDAccess || createDashboard.isPending) return;
+    clearErrors("root");
+    createDashboard.mutate({
+      projectId,
+      name: values.name.trim(),
+      description: values.description,
+    });
+  });
+
+  const createButton = (
+    <Button
+      text="Create"
+      onClick={onSubmit}
+      disabled={createDashboard.isPending || !hasCUDAccess}
+      loading={createDashboard.isPending}
+    />
+  );
 
   return (
     <Page
       withPadding
       headerProps={{
-        title: "Create Dashboard",
+        title: "Create dashboard",
         help: {
           description: "Create a new dashboard for your project",
         },
@@ -74,51 +87,47 @@ export default function NewDashboardPage() {
           <>
             <Button
               variant="outline"
+              text="Cancel"
               onClick={() => router.push(`/project/${projectId}/dashboards`)}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreateDashboard}
-              disabled={
-                !dashboardName.trim() ||
-                createDashboard.isPending ||
-                !hasCUDAccess
-              }
-              loading={createDashboard.isPending}
-            >
-              Create
-            </Button>
+            />
+            {hasCUDAccess ? (
+              createButton
+            ) : (
+              <DisabledActionTooltip label="You don't have permission to create dashboards">
+                {createButton}
+              </DisabledActionTooltip>
+            )}
           </>
         ),
       }}
     >
-      <div className="mx-auto my-8 max-w-xl space-y-6">
+      <form className="mx-auto my-8 max-w-xl space-y-6" onSubmit={onSubmit}>
         <div className="space-y-2">
-          <Label htmlFor="dashboard-name">Dashboard Name</Label>
+          <Label htmlFor="dashboard-name">Dashboard name</Label>
           <Input
             id="dashboard-name"
-            value={dashboardName}
-            onChange={(e) => {
-              setDashboardName(e.target.value);
-            }}
+            aria-invalid={Boolean(errors.name)}
+            aria-describedby={errors.name ? "dashboard-name-error" : undefined}
             placeholder="Enter dashboard name"
-            required
+            {...register("name", {
+              validate: (value) =>
+                value.trim().length > 0 || "Dashboard name is required",
+            })}
           />
+          <FormError id="dashboard-name-error" message={errors.name?.message} />
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="dashboard-description">Description</Label>
           <Textarea
             id="dashboard-description"
-            value={dashboardDescription}
-            onChange={(e) => {
-              setDashboardDescription(e.target.value);
-            }}
             placeholder="Describe the purpose of this dashboard. Optional, but very helpful."
             rows={4}
+            {...register("description")}
           />
         </div>
+
+        <FormError announce message={errors.root?.message} />
 
         <div className="text-muted-foreground text-sm">
           <p>
@@ -126,7 +135,7 @@ export default function NewDashboardPage() {
             data.
           </p>
         </div>
-      </div>
+      </form>
     </Page>
   );
 }

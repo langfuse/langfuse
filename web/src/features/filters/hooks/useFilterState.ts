@@ -1,3 +1,4 @@
+/* oxlint-disable default-param-last -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import {
   type FilterState,
@@ -30,6 +31,9 @@ import { evalExecutionsFilterCols } from "@/src/server/api/definitions/evalExecu
 import { experimentsTableCols } from "@/src/features/experiments/components/table/filter-config";
 import { experimentItemsTableCols } from "@/src/features/experiments/config/experiment-items-filter-config";
 import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
+import { useEffect, useRef, useState } from "react";
+import Router from "next/router";
+import { useRouter } from "next/compat/router";
 
 const DEBUG_QUERY_STATE = false;
 
@@ -143,6 +147,30 @@ export const useQueryFilterState = (
   projectId?: string, // Passing projectId is expected as filters might differ across projects. However, we can't call hooks conditionally. There is a case in the prompts table where this will only be used if projectId is defined, but it's not defined in all cases.
 ) => {
   const peekContext = usePeekTableState();
+  const router = useRouter();
+  type Edit = {
+    filters: FilterState;
+    encoded: string | null | undefined;
+    path: string;
+    settled: boolean;
+  };
+  const [pendingEdit, setPendingEdit] = useState<Edit>();
+  const queuedWrite = useRef<Edit | undefined>(undefined);
+  const writing = useRef(false);
+  const path = router?.asPath.split(/[?#]/, 1)[0];
+
+  useEffect(() => {
+    const reset = () => {
+      queuedWrite.current = undefined;
+      setPendingEdit(undefined);
+    };
+    reset();
+    window.addEventListener("popstate", reset);
+    return () => {
+      queuedWrite.current = undefined;
+      window.removeEventListener("popstate", reset);
+    };
+  }, [path, table, projectId]);
 
   const [sessionFilterState, setSessionFilterState] =
     useSessionStorage<FilterState>(
@@ -171,6 +199,17 @@ export const useQueryFilterState = (
     "filter",
     withDefault(getCommaArrayParam(table), sessionFilterState),
   );
+  useEffect(() => {
+    // Next can resolve navigation before the query-param reader rerenders.
+    if (
+      pendingEdit?.settled &&
+      pendingEdit.encoded === getCommaArrayParam(table).encode(filterState)
+    ) {
+      setPendingEdit((current) =>
+        current === pendingEdit ? undefined : current,
+      );
+    }
+  }, [filterState, pendingEdit, table]);
 
   if (peekContext) {
     const setState = (newFilters: FilterState) => {
@@ -183,11 +222,64 @@ export const useQueryFilterState = (
   }
 
   const setFilterStateWithSession = (newState: FilterState): void => {
-    setFilterState(newState);
     setSessionFilterState(newState);
+    if (!router || path === undefined) {
+      setFilterState(newState, table === "dashboard" ? "replaceIn" : "pushIn");
+      return;
+    }
+    if (!router.isReady) return;
+    const edit = {
+      filters: newState,
+      encoded: getCommaArrayParam(table).encode(newState),
+      path,
+      settled: false,
+    };
+    setPendingEdit(edit);
+    queuedWrite.current = edit;
+    if (writing.current) return;
+    writing.current = true;
+
+    (async () => {
+      try {
+        // Compare only after the previous navigation settles: a revert can
+        // match the current URL while an older selection is still in flight.
+        while (queuedWrite.current) {
+          const next = queuedWrite.current;
+          queuedWrite.current = undefined;
+          let succeeded = false;
+          if (Router.asPath.split(/[?#]/, 1)[0] === next.path) {
+            succeeded = Router.query.filter === next.encoded;
+            if (!succeeded) {
+              const query = { ...Router.query };
+              if (next.encoded == null) delete query.filter;
+              else query.filter = next.encoded;
+              const method = table === "dashboard" ? "replace" : "push";
+              succeeded = await Router[method](
+                {
+                  pathname: Router.pathname,
+                  query,
+                  hash: Router.asPath.split("#")[1],
+                },
+                undefined,
+                { shallow: true, scroll: false },
+              ).catch(() => false);
+            }
+          }
+          setPendingEdit((current) => {
+            if (current !== next) return current;
+            return succeeded ? { ...next, settled: true } : undefined;
+          });
+        }
+      } finally {
+        writing.current = false;
+      }
+    })();
   };
 
-  return [filterState, setFilterStateWithSession] as const;
+  return [
+    pendingEdit?.filters ?? filterState,
+    setFilterStateWithSession,
+  ] as const;
 };
 
 const tableCols = {

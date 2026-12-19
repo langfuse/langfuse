@@ -14,7 +14,7 @@ export type ConfigureTopicsSettingsInput = {
   facets: TopicFacet[];
   /** The project's only rule; null with none or several. */
   rule: TopicRule | null;
-  ruleCount: number;
+  rules: TopicRule[];
 };
 
 export type TopicSetupNoticeState = {
@@ -27,8 +27,7 @@ export type TopicSetupNoticeState = {
 
 /**
  * Topics setup state. The page wraps itself in `ConfigureTopicsDialogController`
- * and `AutomaticProcessingDialogController` and wires their `openDialog` into
- * the header buttons and `TopicSetupNotice`.
+ * and wires its `openDialog` into the header buttons and `TopicSetupNotice`.
  */
 export function useTopicSettings({
   projectId,
@@ -58,14 +57,13 @@ export function useTopicSettings({
   const automaticProcessing = useAutomaticProcessing({
     projectId,
     rule,
-    hasRules: Boolean(rules?.length),
     stored: settings.data,
   });
 
   let status: TopicSetupNoticeState["status"] = null;
   if (settings.data?.blockMessage)
     status = { kind: "paused", message: settings.data.blockMessage };
-  else if (settings.data && !configured && facetsReady && !facets.length)
+  else if (settings.data && !configured && facetsReady && facets.length === 0)
     status = { kind: "setup" };
   else if (settings.data && !configured) status = { kind: "models" };
 
@@ -83,7 +81,7 @@ export function useTopicSettings({
           connections: connections.data.data,
           facets,
           rule,
-          ruleCount: rules.length,
+          rules,
         }
       : null;
 
@@ -100,16 +98,7 @@ export function useTopicSettings({
         ? `Could not load Topics configuration: ${configurationError.message} Reload the page to retry.`
         : null,
     },
-    automaticProcessing: {
-      ...automaticProcessing,
-      dialog: {
-        projectId,
-        rule,
-        stored: settings.data,
-        save: automaticProcessing.save,
-        saving: automaticProcessing.saving,
-      },
-    },
+    automaticProcessing,
     notice: {
       status,
     } satisfies TopicSetupNoticeState,

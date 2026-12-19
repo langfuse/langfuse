@@ -1,6 +1,9 @@
-FROM node:24-alpine
+FROM node:26-alpine
 
-RUN apk add --no-cache jq python3
+# GNU coreutils, findutils, and sed replace the matching BusyBox applets so
+# agent commands behave like on a standard GNU/Linux system. The agent's system
+# prompt lists these commands from IN_APP_AGENT_SANDBOX_COMMANDS.
+RUN apk add --no-cache bash coreutils findutils jq python3 ripgrep sed
 # The entire runtime runs as a single unprivileged user. Lambda MicroVMs set
 # `no new privileges`, which prevents `sudo`-based user switching at runtime.
 RUN addgroup -S sandbox-server && adduser -S sandbox-server -G sandbox-server

@@ -22,11 +22,14 @@ import { fetchEvalRules } from "../../features/evaluation/fetchEvalRules";
 import { scheduleObservationEvals } from "../../features/evaluation/observationEval/scheduleObservationEvals";
 import { createObservationEvalSchedulerDeps } from "../../features/evaluation/observationEval/createSchedulerDeps";
 import { Prisma } from "@langfuse/shared/src/db";
-import { observationForEvalSchema, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, observationForEvalSchema } from "@langfuse/shared";
+import {
+  getTraceEvalsProcessingSampling,
+  isTraceEvalsProcessingActive,
+} from "@langfuse/shared/src/server";
 import {
   getTopicsProcessingSampling,
   isTopicsProcessingActive,
-  isTopicsProjectEnabled,
 } from "@langfuse/shared/topics/server";
 import { processOtelEvents } from "../../features/otel-ingestion/processOtelEvents";
 import { recordTraceActivity } from "../../features/traceDispatch/traceRuleRecording";
@@ -36,6 +39,7 @@ import {
 } from "../../features/evaluation/observationEval/__tests__/fixtures";
 import { prepareOtelBatch } from "../../features/otel-ingestion/prepareOtelBatch";
 import { processRustOtelEvents } from "../../features/otel-ingestion/processRustOtelEvents";
+import { encodeOtelLookups } from "../../features/otel-ingestion/encodeOtelLookups";
 import {
   batchContainsLangfuseScope,
   checkHeaderBasedDirectWrite,
@@ -49,8 +53,10 @@ import {
   type SdkInfo,
 } from "../otelIngestionQueue";
 
-// The shared upload pool reads this setting when the module is first imported.
-vi.hoisted(() => vi.stubEnv("LANGFUSE_OTEL_MEDIA_UPLOAD_CONCURRENCY", "5"));
+vi.hoisted(() => {
+  vi.stubEnv("LANGFUSE_OTEL_MEDIA_UPLOAD_CONCURRENCY", "5");
+  vi.stubEnv("LANGFUSE_EVENTS_DISPATCH_ENABLED", undefined);
+});
 afterAll(() => vi.unstubAllEnvs());
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
@@ -62,6 +68,8 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   recordIncrement: vi.fn(),
   recordDistribution: vi.fn(),
   uploadMediaForTrace: vi.fn(),
+  isTraceEvalsProcessingActive: vi.fn().mockResolvedValue(false),
+  getTraceEvalsProcessingSampling: vi.fn().mockResolvedValue(0),
 }));
 vi.mock("../../features/evaluation/fetchEvalRules", () => ({
   fetchEvalRules: vi.fn().mockResolvedValue({
@@ -98,116 +106,139 @@ vi.mock("../../features/otel-ingestion/processRustOtelEvents", () => ({
 }));
 
 describe("Rust OTEL events-only queue path", () => {
-  it("skips legacy TypeScript conversion and sends the prepared batch to Rust", async () => {
-    const original = {
-      LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
-        env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED,
-      LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS:
-        env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
-      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
-        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
-      LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED:
-        env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED,
-      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
-      LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
-      LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR:
-        env.LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR,
-    };
-    Object.assign(env, {
-      LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
-      LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["project"],
-      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: "rust",
-      LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED: "true",
-      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: "media-bucket",
-      LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
-      LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR: "direct",
-    });
+  it.each([
+    {
+      selection: "the deployment default is Rust",
+      implementation: "rust",
+      listed: [],
+    },
+    {
+      selection: "the project is listed and the default is TypeScript",
+      implementation: "ts",
+      listed: ["project"],
+    },
+  ])(
+    "skips legacy TypeScript conversion and sends the prepared batch to Rust when $selection",
+    async ({ implementation, listed }) => {
+      const original = {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
+          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED,
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS:
+          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
+          env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS:
+          env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS,
+        LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED:
+          env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED,
+        LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+        LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR:
+          env.LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR,
+      };
+      Object.assign(env, {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["project"],
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: implementation,
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: listed,
+        LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED: "true",
+        LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: "media-bucket",
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
+        LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR: "direct",
+      });
 
-    const batch = {
-      copyJsonBuffer: vi.fn(async () => Buffer.from("[]")),
-      media: [],
-      dispose: vi.fn(),
-    };
-    const processToIngestionEvents = vi
-      .spyOn(OtelIngestionProcessor.prototype, "processToIngestionEvents")
-      .mockResolvedValue([]);
-    const processRust = vi
-      .mocked(processRustOtelEvents)
-      .mockResolvedValue(undefined);
+      const batch = {
+        copyJsonBuffer: vi.fn(async () => Buffer.from("[]")),
+        media: [],
+        dispose: vi.fn(),
+      };
+      const processToIngestionEvents = vi
+        .spyOn(OtelIngestionProcessor.prototype, "processToIngestionEvents")
+        .mockResolvedValue([]);
+      const processRust = vi
+        .mocked(processRustOtelEvents)
+        .mockResolvedValue(undefined);
 
-    try {
-      vi.mocked(getS3EventStorageClient).mockReturnValue({
-        downloadBytes: vi.fn().mockResolvedValue(Uint8Array.from([91, 93])),
-      } as unknown as ReturnType<typeof getS3EventStorageClient>);
-      vi.mocked(prepareOtelBatch).mockResolvedValue({ batch: batch as never });
-      vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
-        {} as ClickhouseWriter,
-      );
+      try {
+        vi.mocked(getS3EventStorageClient).mockReturnValue({
+          downloadBytes: vi.fn().mockResolvedValue(Uint8Array.from([91, 93])),
+        } as unknown as ReturnType<typeof getS3EventStorageClient>);
+        vi.mocked(prepareOtelBatch).mockResolvedValue({
+          batch: batch as never,
+          sourceUnchanged: false,
+          postMaskingBytes: 2,
+        });
+        vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
+          {} as ClickhouseWriter,
+        );
 
-      const processor = otelIngestionQueueProcessorBuilder(false);
-      await processor(
-        {
-          data: {
-            id: "ingestion",
-            timestamp: new Date(),
-            name: QueueJobs.OtelIngestionJob,
-            payload: {
-              data: { fileKey: "synthetic.json" },
-              authCheck: {
-                validKey: true,
-                scope: {
-                  projectId: "project",
-                  orgId: "org",
-                  accessLevel: "project",
+        const processor = otelIngestionQueueProcessorBuilder(false);
+        await processor(
+          {
+            data: {
+              id: "ingestion",
+              timestamp: new Date(),
+              name: QueueJobs.OtelIngestionJob,
+              payload: {
+                data: { fileKey: "synthetic.json" },
+                authCheck: {
+                  validKey: true,
+                  scope: {
+                    projectId: "project",
+                    orgId: "org",
+                  },
                 },
               },
             },
-          },
-        } as Job<TQueueJobTypes[QueueName.OtelIngestionQueue]>,
-        undefined,
-      );
+          } as Job<TQueueJobTypes[QueueName.OtelIngestionQueue]>,
+          undefined,
+        );
 
-      expect(processToIngestionEvents).not.toHaveBeenCalled();
-      expect(batch.copyJsonBuffer).not.toHaveBeenCalled();
-      expect(prepareOtelBatch).toHaveBeenCalledWith(
-        expect.objectContaining({ retainNativeBatch: true }),
-      );
-      expect(processRust).toHaveBeenCalledOnce();
-      expect(processRust).toHaveBeenCalledWith(
-        expect.objectContaining({ batch }),
-      );
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.ingestion.otel.write_path",
-        1,
-        { path: "direct_env" },
-      );
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.ingestion.otel.skipped_legacy_writes",
-        1,
-      );
-    } finally {
-      Object.assign(env, original);
-      vi.restoreAllMocks();
-      vi.clearAllMocks();
-    }
-  });
+        expect(processToIngestionEvents).not.toHaveBeenCalled();
+        expect(batch.copyJsonBuffer).not.toHaveBeenCalled();
+        expect(prepareOtelBatch).toHaveBeenCalledWith(
+          expect.objectContaining({ retainNativeBatch: true }),
+        );
+        expect(processRust).toHaveBeenCalledOnce();
+        expect(processRust).toHaveBeenCalledWith(
+          expect.objectContaining({ batch }),
+        );
+        expect(recordIncrement).toHaveBeenCalledWith(
+          "langfuse.ingestion.otel.write_path",
+          1,
+          { path: "direct_env" },
+        );
+        expect(recordIncrement).toHaveBeenCalledWith(
+          "langfuse.ingestion.otel.direct_implementation",
+          1,
+          { implementation: "rust" },
+        );
+        expect(recordIncrement).toHaveBeenCalledWith(
+          "langfuse.ingestion.otel.skipped_legacy_writes",
+          1,
+        );
+      } finally {
+        Object.assign(env, original);
+        vi.restoreAllMocks();
+        vi.clearAllMocks();
+      }
+    },
+  );
 });
 
 describe("native Rust trace activity", () => {
-  it("records accepted sampled rows without projecting eval observations", async () => {
+  it("records accepted sampled rows by default without projecting eval observations", async () => {
     const { processRustOtelEvents: processNative } = await vi.importActual<
       typeof import("../../features/otel-ingestion/processRustOtelEvents")
     >("../../features/otel-ingestion/processRustOtelEvents");
     const original = {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-      LANGFUSE_EVENTS_DISPATCH_ENABLED: env.LANGFUSE_EVENTS_DISPATCH_ENABLED,
       LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED:
         env.LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED,
       LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
     };
     Object.assign(env, {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "DEV",
-      LANGFUSE_EVENTS_DISPATCH_ENABLED: "true",
       LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED: "false",
       LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
     });
@@ -245,7 +276,7 @@ describe("native Rust trace activity", () => {
     );
     const processing = {
       complete: vi.fn().mockResolvedValue({
-        finalized: { events: records, evaluationRows: [] },
+        finalized: { events: records },
         overflowRequests: [],
       }),
       dispose: vi.fn().mockResolvedValue(undefined),
@@ -277,9 +308,9 @@ describe("native Rust trace activity", () => {
 
       expect(processing.complete).toHaveBeenCalledWith(
         [],
-        [],
+        encodeOtelLookups([]),
         undefined,
-        false,
+        undefined,
         traceIds,
       );
       expect(addToQueue).toHaveBeenCalledTimes(records.length);
@@ -352,18 +383,15 @@ describe("native Rust trace activity", () => {
     );
     const overflowRequests = Array.from({ length: 6 }, (_, index) => ({
       index,
-      eventIndex: index,
-      traceId: `trace-${index}`,
-      observationId: `span-${index}`,
-      field: "output",
-      metadataIndex: undefined,
+      eventIndex: index < 5 ? 0 : 1,
+      traceId: "trace",
+      observationId: index < 5 ? "span-a" : "span-b",
+      field: "metadata",
+      metadataIndex: index,
       byteLength: 2048,
       sha256Hash: `hash-${index}`,
     }));
-    const finalize = vi.fn().mockResolvedValue({
-      events: [],
-      evaluationRows: [],
-    });
+    const finalize = vi.fn().mockResolvedValue({ events: [] });
     const processing = {
       complete: vi.fn().mockResolvedValue({
         finalized: undefined,
@@ -376,6 +404,8 @@ describe("native Rust trace activity", () => {
       dispose: vi.fn().mockResolvedValue(undefined),
     };
 
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
       const processBatch = vi.fn().mockResolvedValue({
         batch: processing,
@@ -400,8 +430,10 @@ describe("native Rust trace activity", () => {
 
       await vi.waitFor(() => expect(started).toHaveLength(5));
       expect(peak).toBe(5);
+      now = 4;
       uploads[1]!.resolve({ mediaId: "media-1", outcome: "uploaded" });
       await vi.waitFor(() => expect(started).toHaveLength(6));
+      now = 7;
       for (const index of [4, 0, 5, 3, 2]) {
         uploads[index]!.resolve({
           mediaId: `media-${index}`,
@@ -410,19 +442,33 @@ describe("native Rust trace activity", () => {
       }
 
       await replay;
+      expect(
+        vi
+          .mocked(recordDistribution)
+          .mock.calls.filter(
+            ([name]) =>
+              name ===
+              "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
+          )
+          .map(([, duration, tags]) => [duration, tags]),
+      ).toEqual([
+        [7, { implementation: "rust" }],
+        [3, { implementation: "rust" }],
+      ]);
       expect(peak).toBe(5);
       expect(finalize).toHaveBeenCalledWith(
         overflowRequests.map(({ index }) => ({
           index,
           reference: `@@@langfuseMedia:type=text/plain|id=media-${index}|source=field_size_limit@@@`,
         })),
-        false,
+        undefined,
         undefined,
       );
     } finally {
       for (const upload of uploads) {
         upload.resolve({ mediaId: "cleanup", outcome: "uploaded" });
       }
+      clock.mockRestore();
       Object.assign(env, original);
       vi.mocked(uploadMediaForTrace).mockReset();
       vi.clearAllMocks();
@@ -436,8 +482,6 @@ vi.mock("../../features/traceDispatch/traceRuleRecording", () => ({
 
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/topics/server")>()),
-  isTopicsEnabled: vi.fn().mockReturnValue(false),
-  isTopicsProjectEnabled: vi.fn().mockReturnValue(false),
   isTopicsProcessingActive: vi.fn().mockResolvedValue(false),
   getTopicsProcessingSampling: vi.fn().mockResolvedValue(0),
 }));
@@ -470,7 +514,20 @@ describe("trace-rule recording at the evaluation stage", () => {
       shouldWriteToEventsTable: true,
       writeFails: false,
       topicsEnabled: false,
+      traceEvalsEnabled: false,
       observationRulesEnabled: false,
+    },
+    {
+      mode: "trace evals processing inactive",
+      shouldWriteToEventsTable: true,
+      writeFails: false,
+      traceEvalsEnabled: false,
+    },
+    {
+      mode: "only trace evals processing active",
+      shouldWriteToEventsTable: true,
+      writeFails: false,
+      topicsEnabled: false,
     },
     {
       mode: "accepted write",
@@ -486,20 +543,28 @@ describe("trace-rule recording at the evaluation stage", () => {
       invalidSpanId,
       ingestionEnabled = true,
       topicsEnabled = true,
+      traceEvalsEnabled = true,
       observationRulesEnabled = true,
     }) => {
       const original = { ...env };
       env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
-      vi.mocked(isTopicsProjectEnabled).mockReturnValue(topicsEnabled);
       vi.mocked(isTopicsProcessingActive).mockResolvedValue(topicsEnabled);
       vi.mocked(getTopicsProcessingSampling).mockResolvedValue(
         topicsEnabled ? 1 : 0,
+      );
+      vi.mocked(isTraceEvalsProcessingActive).mockResolvedValue(
+        traceEvalsEnabled,
+      );
+      vi.mocked(getTraceEvalsProcessingSampling).mockResolvedValue(
+        traceEvalsEnabled ? 1 : 0,
       );
       env.LANGFUSE_EVENTS_DISPATCH_ENABLED = ingestionEnabled
         ? "true"
         : "false";
       const includeTraceTranscriptRules =
-        shouldWriteToEventsTable && ingestionEnabled && topicsEnabled;
+        shouldWriteToEventsTable &&
+        ingestionEnabled &&
+        (topicsEnabled || traceEvalsEnabled);
       env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED = "false";
       const projectId = "recording-test";
       const observationRule = createTestEvalConfig({ projectId });
@@ -520,8 +585,8 @@ describe("trace-rule recording at the evaluation stage", () => {
               ? "langfuse-llm-as-a-judge"
               : "production",
         }),
-        // OTel attributes can contain numbers; the eval schema requires a string.
-        version: input.spanId === invalidSpanId ? 123 : "test-version",
+        // Non-scalar values fail observationForEvalSchema validation.
+        version: input.spanId === invalidSpanId ? ["invalid"] : "test-version",
       }));
       const persistedMatch = { input: "matched payload" };
       const persistedOther = { input: "other payload 🔥" };
@@ -538,7 +603,7 @@ describe("trace-rule recording at the evaluation stage", () => {
               id: "trace-rule",
               ruleId: "trace-rule",
               projectId,
-              targetObject: TopicsTargetObject,
+              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               status: "ACTIVE",
               sampling: new Prisma.Decimal(1),
               filter: [
@@ -595,7 +660,8 @@ describe("trace-rule recording at the evaluation stage", () => {
                 {
                   traceId: "trace",
                   spanStartTimeISO: inputs[0].startTimeISO,
-                  ruleIds: ["trace-rule"],
+                  // A judge rule is recorded only for a project on the trace evals list.
+                  ruleIds: traceEvalsEnabled ? ["trace-rule"] : [],
                   serializedEventBytes: Buffer.byteLength(
                     JSON.stringify(persistedMatch),
                   ),
@@ -648,9 +714,10 @@ describe("trace-rule recording at the evaluation stage", () => {
         });
       } finally {
         Object.assign(env, original);
-        vi.mocked(isTopicsProjectEnabled).mockReturnValue(false);
         vi.mocked(isTopicsProcessingActive).mockResolvedValue(false);
         vi.mocked(getTopicsProcessingSampling).mockResolvedValue(0);
+        vi.mocked(isTraceEvalsProcessingActive).mockResolvedValue(false);
+        vi.mocked(getTraceEvalsProcessingSampling).mockResolvedValue(0);
         vi.clearAllMocks();
       }
     },
@@ -722,7 +789,7 @@ describe("trace-rule recording at the evaluation stage", () => {
         });
 
         expect(normalize).not.toHaveBeenCalled();
-        if (rate > 0 && ingestionEnabled && cloud) {
+        if (rate > 0 && ingestionEnabled) {
           expect(recordTraceActivity).toHaveBeenCalledExactlyOnceWith(
             projectId,
             expect.any(Array),
@@ -764,7 +831,6 @@ describe("early media extraction rollout", () => {
             scope: {
               projectId,
               orgId: "org",
-              accessLevel: "project",
             },
           },
           ingestionVersion: "4",
@@ -809,7 +875,11 @@ describe("early media extraction rollout", () => {
             }
             return parse(text, reviver);
           });
-          return { batch: nativeBatch, sourceUnchanged: true };
+          return {
+            batch: nativeBatch,
+            sourceUnchanged: true,
+            postMaskingBytes: bytes.byteLength,
+          };
         },
       );
       vi.spyOn(
@@ -1372,5 +1442,50 @@ describe("getSdkInfoFromResourceSpans (legacy fallback)", () => {
     },
   ])("$label", ({ input, expected }) => {
     expect(getSdkInfoFromResourceSpans(input)).toEqual(expected);
+  });
+});
+
+// Last in the file: each case loads the environment module afresh.
+describe("Rust writer project list at startup", () => {
+  const selection = {
+    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
+    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: "demo",
+    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "demo",
+  };
+  const start = async (settings: Record<string, string>) => {
+    vi.resetModules();
+    for (const [name, value] of Object.entries(settings))
+      vi.stubEnv(name, value);
+    try {
+      await import("../../env");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  it.each([
+    {
+      reason: "early media extraction is off",
+      settings: { LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "false" },
+      message: "requires early media extraction",
+    },
+    {
+      reason: "the list holds *",
+      settings: {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: "*",
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "*",
+      },
+      message: "takes project IDs",
+    },
+    {
+      reason: "a listed project is not selected for early media",
+      settings: {
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "demo,missing",
+      },
+      message: "missing",
+    },
+  ])("refuses to start when $reason", async ({ settings, message }) => {
+    await expect(start(selection)).resolves.toBeUndefined();
+    await expect(start({ ...selection, ...settings })).rejects.toThrow(message);
   });
 });

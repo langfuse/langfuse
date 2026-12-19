@@ -1363,6 +1363,67 @@ describe("OTel Resource Span Mapping", () => {
         total: 1955,
       });
     });
+
+    it("should keep Genkit output tokens when the total counts thoughts apart", async () => {
+      const cases = [
+        // Gemini: 100 + 200 + 1500 = 1800.
+        {
+          usage: {
+            inputTokens: 100,
+            outputTokens: 200,
+            thoughtsTokens: 1500,
+            totalTokens: 1800,
+          },
+          output: 200,
+        },
+        // A missing total proves nothing.
+        {
+          usage: { inputTokens: 1618, outputTokens: 337, thoughtsTokens: 320 },
+          output: 17,
+        },
+      ];
+
+      for (const { usage, output } of cases) {
+        const events = await convertOtelSpanToIngestionEvent(
+          {
+            scopeSpans: [
+              {
+                scope: { name: "genkit-tracer", version: "v1" },
+                spans: [
+                  {
+                    traceId: Buffer.from(
+                      "abcdef1234567890abcdef1234567890",
+                      "hex",
+                    ),
+                    spanId: Buffer.from("1234567890abcdef", "hex"),
+                    name: "genkit-action",
+                    kind: 3,
+                    startTimeUnixNano: { low: 1000000, high: 406528574 },
+                    endTimeUnixNano: { low: 2000000, high: 406528574 },
+                    attributes: [
+                      {
+                        key: "genkit:output",
+                        value: { stringValue: JSON.stringify({ usage }) },
+                      },
+                    ],
+                    status: {},
+                  },
+                ],
+              },
+            ],
+          },
+          new Set(),
+        );
+
+        const observationEvent = events.find(
+          (e) => e.type === "generation-create" || e.type === "span-create",
+        );
+        expect(observationEvent?.body.usageDetails).toMatchObject({
+          output,
+          output_reasoning: usage.thoughtsTokens,
+        });
+      }
+    });
   });
 
   describe("Property Mapping", () => {
@@ -1460,6 +1521,57 @@ describe("OTel Resource Span Mapping", () => {
       expect(events.map((event) => event.body.environment)).toEqual([
         "llm-as-a-judge",
         "llm-as-a-judge",
+      ]);
+    });
+
+    it("recovers langfuse-topics-internal from failed OpenRouter Broadcast requests as topics-internal", async () => {
+      const events = await convertOtelSpanToIngestionEvent(
+        createOpenRouterBroadcastSpan({
+          rawRequestEnvironment: "langfuse-topics-internal",
+        }),
+        new Set(),
+      );
+
+      expect(events.map((event) => event.body.environment)).toEqual([
+        "topics-internal",
+        "topics-internal",
+      ]);
+    });
+
+    it("strips public langfuse-topics-internal to topics-internal while keeping customer topics untouched", async () => {
+      const bounced = await convertOtelSpanToIngestionEvent(
+        createOpenRouterBroadcastSpan({
+          explicitEnvironment: "langfuse-topics-internal",
+        }),
+        new Set(),
+      );
+      expect(bounced.map((event) => event.body.environment)).toEqual([
+        "topics-internal",
+        "topics-internal",
+      ]);
+
+      const customer = await convertOtelSpanToIngestionEvent(
+        createOpenRouterBroadcastSpan({
+          explicitEnvironment: "topics",
+        }),
+        new Set(),
+      );
+      expect(customer.map((event) => event.body.environment)).toEqual([
+        "topics",
+        "topics",
+      ]);
+
+      const internal = await convertOtelSpanToIngestionEvent(
+        createOpenRouterBroadcastSpan({
+          explicitEnvironment: "langfuse-topics-internal",
+        }),
+        new Set(),
+        undefined,
+        { isLangfuseInternal: true },
+      );
+      expect(internal.map((event) => event.body.environment)).toEqual([
+        "langfuse-topics-internal",
+        "langfuse-topics-internal",
       ]);
     });
 
@@ -1748,6 +1860,11 @@ describe("OTel Resource Span Mapping", () => {
       // Then
       // Expect a span and a trace to be created
       expect(langfuseEvents).toHaveLength(2);
+
+      const [event] = createTestOtelProcessor().processToEvent([
+        resourceSpan as any,
+      ]);
+      expect(event.parentSpanId).toBeNull();
     });
 
     it.each([
@@ -3706,6 +3823,16 @@ describe("OTel Resource Span Mapping", () => {
           entityAttributeValue: JSON.stringify({
             question: "What is LLM Observability?",
           }),
+        },
+      ],
+      [
+        "should keep a span whose events attribute is not a JSON array",
+        {
+          entity: "observation",
+          otelAttributeKey: "events",
+          otelAttributeValue: { stringValue: "{}" },
+          entityAttributeKey: "name",
+          entityAttributeValue: "openai.chat.completions",
         },
       ],
       [
@@ -6084,7 +6211,7 @@ describe("OTel Resource Span Mapping", () => {
       },
       {
         scenario: "preserves other model spans",
-        spanName: "anthropic.messages.create",
+        spanName: "anthropic.model_request",
         expectedType: "GENERATION",
         expectedModel: "claude-test-model",
       },
@@ -6253,6 +6380,65 @@ describe("OTel Resource Span Mapping", () => {
           type: expectedType,
           name: expectedName,
         });
+      },
+    );
+
+    it.each([
+      {
+        scenario: "platform request spans defer to their model request",
+        scopeName: "com.anthropic.claude-platform",
+        expectedTypes: ["SPAN", "GENERATION"],
+      },
+      {
+        scenario: "SDK request spans stay generations",
+        scopeName: "com.anthropic.sdk.python",
+        expectedTypes: ["GENERATION", "GENERATION"],
+      },
+    ])(
+      "Claude request spans: $scenario",
+      async ({ scopeName, expectedTypes }) => {
+        const modelAttributes = {
+          "gen_ai.operation.name": "chat",
+          "gen_ai.request.model": "claude-test-model",
+          "gen_ai.usage.input_tokens": "12",
+          "gen_ai.usage.output_tokens": "5",
+        };
+        const { legacyObservations, eventInputs } = await mapCmaSpans(
+          [
+            { name: "anthropic.messages.create", attributes: modelAttributes },
+            {
+              name: "anthropic.model_request",
+              parentSpanId: Buffer.alloc(8, 1),
+              attributes: modelAttributes,
+            },
+          ],
+          scopeName,
+        );
+
+        const expectedUsage = (type: string) =>
+          type === "GENERATION" ? { input: 12, output: 5 } : undefined;
+        expect(
+          legacyObservations.map((observation) => ({
+            type: observation.type,
+            usageDetails: observation.body.usageDetails,
+          })),
+        ).toEqual(
+          expectedTypes.map((type) => ({
+            type: `${type.toLowerCase()}-create`,
+            usageDetails: expectedUsage(type) ?? {},
+          })),
+        );
+        expect(
+          eventInputs.map((event) => ({
+            type: event.type,
+            providedUsageDetails: event.providedUsageDetails,
+          })),
+        ).toEqual(
+          expectedTypes.map((type) => ({
+            type,
+            providedUsageDetails: expectedUsage(type),
+          })),
+        );
       },
     );
 
@@ -6611,7 +6797,8 @@ describe("OTel Resource Span Mapping", () => {
   });
 
   describe("Missing span timestamps", () => {
-    it("should process spans with no start/end times without throwing", async () => {
+    it("should give spans with no start/end times the batch's fallback time", async () => {
+      const fallbackTime = "2026-01-02T03:04:05.678Z";
       const resourceSpan = {
         resource: {
           attributes: [{ key: "service.name", value: { stringValue: "test" } }],
@@ -6636,27 +6823,25 @@ describe("OTel Resource Span Mapping", () => {
         ],
       } as unknown as ResourceSpan;
 
-      const processor = createTestOtelProcessor();
+      const processor = createTestOtelProcessor({ fallbackTime });
       const eventInputs = processor.processToEvent([resourceSpan]);
       expect(eventInputs).toHaveLength(1);
-      expect(eventInputs[0].startTimeISO).toBeDefined();
-      expect(eventInputs[0].endTimeISO).toBeDefined();
-      expect(eventInputs[0].startTimeISO).toBe(eventInputs[0].endTimeISO);
+      expect(eventInputs[0].startTimeISO).toBe(fallbackTime);
+      expect(eventInputs[0].endTimeISO).toBe(fallbackTime);
 
       const ingestionEvents = await convertOtelSpanToIngestionEvent(
         resourceSpan,
         new Set(),
+        undefined,
+        { fallbackTime },
       );
 
       const trace = ingestionEvents.find((e) => e.type === "trace-create");
       const observation = ingestionEvents.find((e) => e.type === "span-create");
 
-      expect(trace).toBeDefined();
-      expect(trace?.body.timestamp).toBeDefined();
-      expect(observation).toBeDefined();
-      expect(observation?.body.startTime).toBeDefined();
-      expect(observation?.body.endTime).toBeDefined();
-      expect(observation?.body.startTime).toBe(observation?.body.endTime);
+      expect(trace?.body.timestamp).toBe(fallbackTime);
+      expect(observation?.body.startTime).toBe(fallbackTime);
+      expect(observation?.body.endTime).toBe(fallbackTime);
     });
 
     it("should use the present timestamp as fallback when only one edge is missing", async () => {
@@ -8170,6 +8355,49 @@ describe("OTel Resource Span Mapping", () => {
       expect(toolEvents.length).toBe(1);
     });
 
+    it.each([
+      ["ai.operationId", { intValue: 0 }],
+      ["operation.name", { boolValue: true }],
+    ])(
+      "should map a span whose %s is not text to span-create",
+      async (key, value) => {
+        const otelSpans = [
+          {
+            resource: { attributes: [] },
+            scopeSpans: [
+              {
+                scope: { name: "ai" },
+                spans: [
+                  {
+                    traceId: {
+                      data: [
+                        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                      ],
+                    },
+                    spanId: { data: [1, 2, 3, 4, 5, 6, 7, 8] },
+                    name: "tool-execution",
+                    startTimeUnixNano: 1000000000,
+                    endTimeUnixNano: 2000000000,
+                    attributes: [{ key, value }],
+                    status: {},
+                  },
+                ],
+              },
+            ],
+          },
+        ];
+
+        const events = await convertOtelSpanToIngestionEvent(
+          otelSpans[0],
+          new Set(),
+          publicKey,
+        );
+
+        const spanEvents = events.filter((e) => e.type === "span-create");
+        expect(spanEvents.length).toBe(1);
+      },
+    );
+
     it("should map Vercel AI SDK generation WITH model to generation-create", async () => {
       const otelSpans = [
         {
@@ -8736,6 +8964,205 @@ describe("OTel Resource Span Mapping", () => {
       expect(usageDetails["reasoning.output_tokens"]).toBeUndefined();
     });
 
+    it("should subtract gen_ai.usage.reasoning_tokens from inclusive output tokens and distinguish zero from absent", async () => {
+      // OpenLLMetry (OpenAI and Gemini instrumentations) emits inclusive
+      // gen_ai.usage.output_tokens alongside gen_ai.usage.reasoning_tokens.
+      // Subtracting reasoning_tokens into output_reasoning_tokens prevents
+      // double counting and double billing while preserving 0 vs absent.
+      const makeSpan = (
+        traceId: string,
+        spanId: string,
+        opts: {
+          inputTokens?: number;
+          outputTokens?: number;
+          totalTokens?: number;
+          reasoningKey?: string;
+          reasoningTokens?: number;
+        } = {},
+      ) => ({
+        resource: {
+          attributes: [
+            {
+              key: "service.name",
+              value: { stringValue: "test-service" },
+            },
+          ],
+        },
+        scopeSpans: [
+          {
+            scope: {
+              name: "opentelemetry.instrumentation.openai",
+              version: "0.63.1",
+            },
+            spans: [
+              {
+                traceId: Buffer.from(traceId, "hex"),
+                spanId: Buffer.from(spanId, "hex"),
+                name: "openai.chat",
+                kind: 3,
+                startTimeUnixNano: {
+                  low: 1000000,
+                  high: 406528574,
+                  unsigned: true,
+                },
+                endTimeUnixNano: {
+                  low: 2000000,
+                  high: 406528574,
+                  unsigned: true,
+                },
+                attributes: [
+                  {
+                    key: "gen_ai.provider.name",
+                    value: { stringValue: "openai" },
+                  },
+                  {
+                    key: "gen_ai.request.model",
+                    value: { stringValue: "gpt-5" },
+                  },
+                  {
+                    key: "gen_ai.usage.input_tokens",
+                    value: {
+                      intValue: {
+                        low: opts.inputTokens ?? 120,
+                        high: 0,
+                        unsigned: false,
+                      },
+                    },
+                  },
+                  {
+                    key: "gen_ai.usage.output_tokens",
+                    value: {
+                      intValue: {
+                        low: opts.outputTokens ?? 900,
+                        high: 0,
+                        unsigned: false,
+                      },
+                    },
+                  },
+                  ...(opts.totalTokens !== undefined
+                    ? [
+                        {
+                          key: "gen_ai.usage.total_tokens",
+                          value: {
+                            intValue: {
+                              low: opts.totalTokens,
+                              high: 0,
+                              unsigned: false,
+                            },
+                          },
+                        },
+                      ]
+                    : []),
+                  ...(opts.reasoningTokens !== undefined
+                    ? [
+                        {
+                          key:
+                            opts.reasoningKey ??
+                            "gen_ai.usage.reasoning_tokens",
+                          value: {
+                            intValue: {
+                              low: opts.reasoningTokens,
+                              high: 0,
+                              unsigned: false,
+                            },
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+                status: {},
+              },
+            ],
+          },
+        ],
+      });
+
+      const extractUsage = async (
+        traceId: string,
+        spanId: string,
+        opts?: Parameters<typeof makeSpan>[2],
+      ) => {
+        const events = await convertOtelSpanToIngestionEvent(
+          makeSpan(traceId, spanId, opts),
+          new Set(),
+        );
+        const observationEvent = events.find(
+          (e) => e.type === "generation-create" || e.type === "span-create",
+        );
+        expect(observationEvent).toBeDefined();
+        return observationEvent?.body.usageDetails as Record<string, number>;
+      };
+
+      const withReasoning = await extractUsage(
+        "abcdef1234567890abcdef1234567898",
+        "1234567890abcde7",
+        { reasoningTokens: 640 },
+      );
+      expect(withReasoning.input).toBe(120);
+      expect(withReasoning.output).toBe(260);
+      expect(withReasoning.output_reasoning_tokens).toBe(640);
+      expect(withReasoning["reasoning_tokens"]).toBeUndefined();
+      const outputSum = Object.entries(withReasoning)
+        .filter(([key]) => key.startsWith("output"))
+        .reduce((acc, [, value]) => acc + value, 0);
+      expect(outputSum).toBe(900);
+
+      const withZeroReasoning = await extractUsage(
+        "abcdef1234567890abcdef1234567899",
+        "1234567890abcde8",
+        { reasoningTokens: 0 },
+      );
+      expect(withZeroReasoning.input).toBe(120);
+      expect(withZeroReasoning.output).toBe(900);
+      expect(withZeroReasoning.output_reasoning_tokens).toBe(0);
+      expect(withZeroReasoning["reasoning_tokens"]).toBeUndefined();
+
+      const withoutReasoning = await extractUsage(
+        "abcdef1234567890abcdef123456789a",
+        "1234567890abcde9",
+      );
+      expect(withoutReasoning.input).toBe(120);
+      expect(withoutReasoning.output).toBe(900);
+      expect(withoutReasoning.output_reasoning_tokens).toBeUndefined();
+      expect(withoutReasoning["reasoning_tokens"]).toBeUndefined();
+
+      // OpenLLMetry-JS Gemini emits candidatesTokenCount as output_tokens
+      // (excluding thoughts) and totalTokenCount = input + output + reasoning.
+      const countedApart = await extractUsage(
+        "abcdef1234567890abcdef123456789b",
+        "1234567890abcdea",
+        {
+          inputTokens: 100,
+          outputTokens: 337,
+          totalTokens: 757,
+          reasoningTokens: 320,
+        },
+      );
+      expect(countedApart.input).toBe(100);
+      expect(countedApart.output).toBe(337);
+      expect(countedApart.output_reasoning_tokens).toBe(320);
+      expect(countedApart.total).toBe(757);
+      expect(countedApart["reasoning_tokens"]).toBeUndefined();
+
+      // Pydantic AI emits gen_ai.usage.details.reasoning_tokens alongside an
+      // inclusive output_tokens.
+      const detailsReasoning = await extractUsage(
+        "abcdef1234567890abcdef123456789c",
+        "1234567890abcdeb",
+        {
+          inputTokens: 31,
+          outputTokens: 96,
+          reasoningKey: "gen_ai.usage.details.reasoning_tokens",
+          reasoningTokens: 7,
+        },
+      );
+      expect(detailsReasoning.input).toBe(31);
+      expect(detailsReasoning.output).toBe(89);
+      expect(detailsReasoning.output_reasoning_tokens).toBe(7);
+      expect(detailsReasoning["reasoning_tokens"]).toBeUndefined();
+      expect(detailsReasoning["details.reasoning_tokens"]).toBeUndefined();
+    });
+
     it("should clamp output at 0 when reasoning details exceed the emitted output count", async () => {
       // Reasoning > output must floor output at 0 (negatives are dropped downstream); breaks the output-sum invariant by design.
       const traceId = "abcdef1234567890abcdef1234567896";
@@ -9152,6 +9579,21 @@ describe("OTel Resource Span Mapping", () => {
           input_cache_creation: 500,
           input_cache_creation_5m: 3000,
           input_cache_creation_1h: 1500,
+        },
+      },
+      {
+        name: "Claude Platform anthropic.usage breakdown",
+        attributes: {
+          "gen_ai.usage.input_tokens": 6000,
+          "gen_ai.usage.cache_write.input_tokens": 4500,
+          "anthropic.usage.cache_creation.ephemeral_5m_input_tokens": 1500,
+          "anthropic.usage.cache_creation.ephemeral_1h_input_tokens": 3000,
+        },
+        expected: {
+          input: 1500,
+          input_cache_creation: 0,
+          input_cache_creation_5m: 1500,
+          input_cache_creation_1h: 3000,
         },
       },
     ])(
@@ -9664,7 +10106,7 @@ describe("OTel Resource Span Mapping", () => {
                       stringValue: JSON.stringify({
                         anthropic: {
                           usage: {
-                            input_tokens: 5000,
+                            input_tokens: 500,
                             cache_creation_input_tokens: 3000,
                             cache_read_input_tokens: 1500,
                             cache_creation: {
@@ -9770,7 +10212,7 @@ describe("OTel Resource Span Mapping", () => {
                       stringValue: JSON.stringify({
                         anthropic: {
                           usage: {
-                            input_tokens: 10000,
+                            input_tokens: 4000,
                             cache_creation_input_tokens: 4000,
                             cache_read_input_tokens: 2000,
                             output_tokens: 300,
@@ -9995,6 +10437,77 @@ describe("OTel Resource Span Mapping", () => {
       expect(
         observationEvent?.body.usageDetails.input_cache_creation,
       ).toBeUndefined();
+    });
+
+    it("should keep an input count that equals Anthropic's uncached input tokens", async () => {
+      // AI SDK v5 reports Anthropic's `input_tokens` unchanged; later
+      // versions report it plus the cache reads and writes.
+      const cases = [
+        { reportedInput: 6778, input: 6778 },
+        { reportedInput: 6778 + 23333 + 40, input: 6778 },
+      ];
+
+      for (const { reportedInput, input } of cases) {
+        const events = await convertOtelSpanToIngestionEvent(
+          {
+            scopeSpans: [
+              {
+                scope: { name: "ai" },
+                spans: [
+                  {
+                    traceId: Buffer.from(
+                      "abcdef1234567890abcdef1234567890",
+                      "hex",
+                    ),
+                    spanId: Buffer.from("1234567890abcdef", "hex"),
+                    name: "ai.generateText.doGenerate",
+                    kind: 1,
+                    startTimeUnixNano: { low: 1000000, high: 406528574 },
+                    endTimeUnixNano: { low: 2000000, high: 406528574 },
+                    attributes: [
+                      {
+                        key: "gen_ai.usage.input_tokens",
+                        value: {
+                          intValue: {
+                            low: reportedInput,
+                            high: 0,
+                            unsigned: false,
+                          },
+                        },
+                      },
+                      {
+                        key: "ai.response.providerMetadata",
+                        value: {
+                          stringValue: JSON.stringify({
+                            anthropic: {
+                              usage: {
+                                input_tokens: 6778,
+                                cache_read_input_tokens: 23333,
+                                cache_creation_input_tokens: 40,
+                              },
+                            },
+                          }),
+                        },
+                      },
+                    ],
+                    status: {},
+                  },
+                ],
+              },
+            ],
+          },
+          new Set(),
+        );
+
+        const observationEvent = events.find(
+          (e) => e.type === "generation-create" || e.type === "span-create",
+        );
+        expect(observationEvent?.body.usageDetails).toMatchObject({
+          input,
+          input_cached_tokens: 23333,
+          input_cache_creation: 40,
+        });
+      }
     });
   });
 

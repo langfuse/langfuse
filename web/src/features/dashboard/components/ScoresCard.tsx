@@ -1,5 +1,4 @@
-/* eslint-disable @repo/no-style-props */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type ScoreDataTypeType, type FilterState } from "@langfuse/shared";
 import {
@@ -11,17 +10,19 @@ import {
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function ScoresCard(props: {
   actions?: DataCardActions;
-  className?: string;
+  /** When false (content-height presets), the card grows with content; otherwise it fills the grid cell. */
+  fillHeight?: boolean;
   agg: DashboardDateRangeAggregationOption;
   globalFilterState: FilterState;
   fromTimestamp: Date;
@@ -36,8 +37,7 @@ export function ScoresCard(props: {
     onActiveKeyChange: (key: string | undefined) => void;
   };
 }) {
-  const scoresQuery: QueryType = {
-    view: "scores-numeric",
+  const scoresQuery = dashboardQuery(props.metricsVersion, "scores-numeric", {
     dimensions: [{ field: "name" }, { field: "dataType" }, { field: "source" }],
     metrics: [{ measure: "value", aggregation: "avg" }],
     filters: mapLegacyUiTableFilterToView(
@@ -51,7 +51,9 @@ export function ScoresCard(props: {
     fromTimestamp: props.fromTimestamp.toISOString(),
     toTimestamp: props.toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
+
+  const [retryCount, setRetryCount] = useState(0);
 
   const scores = useScheduledDashboardExecuteQuery(
     {
@@ -65,6 +67,8 @@ export function ScoresCard(props: {
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${props.schedulerId ?? "home:chart-scores"}:scores`,
       enabled: !props.isLoading,
     },
@@ -108,7 +112,7 @@ export function ScoresCard(props: {
   );
 
   return (
-    <div className={props.className}>
+    <div className={props.fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
         actions={props.actions}
@@ -117,6 +121,15 @@ export function ScoresCard(props: {
         content={(() => {
           if (props.isLoading || scores.isPending)
             return { type: "loading", progress: { type: "spinner" } };
+          if (scores.isError && !scores.data)
+            return {
+              type: "error",
+              title: "Couldn't load scores",
+              message: formatDashboardQueryError(
+                scores.errorCause ?? scores.error,
+              ),
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (isChartDataEmpty(chartData))
             return {
               type: "empty",

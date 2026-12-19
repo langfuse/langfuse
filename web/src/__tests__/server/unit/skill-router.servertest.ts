@@ -1,3 +1,4 @@
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "next-auth";
 import { prisma } from "@langfuse/shared/src/db";
@@ -47,10 +48,10 @@ function createCaller(
       id: "user",
       canCreateOrganizations: false,
       featureFlags: {
+        ...testFeatureFlags(),
         templateFlag: true,
         v4BetaToggleVisible: false,
         experimentsV4Enabled: false,
-        langfuseTopics: false,
       },
     },
     organizations: [

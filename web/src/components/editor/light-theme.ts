@@ -28,7 +28,7 @@ const lightThemeStyle: CreateThemeOptions["styles"] = [
     color: "#0000ff",
   },
   { tag: [t.moduleKeyword, t.controlKeyword], color: "#af00db" },
-  { tag: t.heading, fontWeight: "bold", color: "#0070c1" },
+  { tag: t.heading, fontWeight: "var(--font-weight-bold)", color: "#0070c1" },
   {
     tag: [
       t.typeName,

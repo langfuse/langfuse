@@ -1,5 +1,5 @@
-import { PlusIcon, Settings } from "@langfuse/icons";
-import { type ComponentProps } from "react";
+import { Check, Copy, PlusIcon, Settings } from "@langfuse/icons";
+import { type ComponentProps, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
@@ -482,6 +482,49 @@ export const TestCheckboxAndSubmenu = meta.story({
   },
 });
 
+const onRadioSelect = fn();
+
+export const TestRadioItems = meta.story({
+  name: "(Test) Radio items",
+  args: {
+    items: [
+      {
+        type: "radio",
+        id: "small",
+        title: "Small",
+        checked: true,
+        onSelect: onRadioSelect,
+      },
+      {
+        type: "radio",
+        id: "large",
+        title: "Large",
+        checked: false,
+        onSelect: onRadioSelect,
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    onRadioSelect.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const small = await body.findByRole("menuitemradio", { name: "Small" });
+    await expect(small).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(small);
+    await expect(onRadioSelect).not.toHaveBeenCalled();
+
+    await userEvent.click(body.getByRole("menuitemradio", { name: "Large" }));
+    await expect(onRadioSelect).toHaveBeenCalledOnce();
+    // The menu fades in. Visibility is opacity, so this can fail until the
+    // enter animation leaves 0.
+    const menu = await body.findByRole("menu", { name: "Actions" });
+    await waitFor(() => expect(menu).toBeVisible());
+  },
+});
+
 export const TestNestedMenusStayWithinViewport = meta.story({
   name: "(Test) Nested menus stay within viewport",
   globals: { viewport: { value: "narrow", isRotated: false } },
@@ -589,5 +632,59 @@ export const TestClearsTheSearch = meta.story({
     await expect(body.getByRole("menu", { name: "Actions" })).toBeVisible();
     await expect(body.getByRole("menuitem", { name: "Help" })).toBeVisible();
     await expect(search).toHaveFocus();
+  },
+});
+
+function KeepOpenCopyMenuStory() {
+  const [isCopied, setIsCopied] = useState(false);
+
+  return (
+    <DropdownMenu
+      title="Actions"
+      items={[
+        {
+          type: "item",
+          id: "copy",
+          title: isCopied ? "Copied" : "Copy link",
+          icon: isCopied ? Check : Copy,
+          onClick: () => {
+            setIsCopied(true);
+            return false;
+          },
+        },
+        {
+          type: "item",
+          id: "other",
+          title: "Other action",
+          onClick: fn(),
+        },
+      ]}
+    >
+      {({ getTriggerProps }) => (
+        <button type="button" {...getTriggerProps()}>
+          Open menu
+        </button>
+      )}
+    </DropdownMenu>
+  );
+}
+
+export const TestKeepOpenItem = meta.story({
+  name: "(Test) Item keeps menu open when onClick returns false",
+  render: () => <KeepOpenCopyMenuStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const menu = body.getByRole("menu", { name: "Actions" });
+    await waitFor(() => expect(menu).toBeVisible());
+
+    await userEvent.click(body.getByRole("menuitem", { name: "Copy link" }));
+    await expect(menu).toBeVisible();
+    await expect(body.getByRole("menuitem", { name: "Copied" })).toBeVisible();
+
+    await userEvent.click(body.getByRole("menuitem", { name: "Other action" }));
+    await expect(body.queryByRole("menu", { name: "Actions" })).toBeNull();
   },
 });

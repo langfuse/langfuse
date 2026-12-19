@@ -39,12 +39,21 @@ export declare class PreparedEvent {
 export declare class RustOtelBatch {
   /** Release the native batch and its retained event and media allocations. */
   dispose(): Promise<void>
+  /**
+   * Move one evaluation snapshot to JavaScript, without the columns its filter row already
+   * carries. Each row can be taken once, before disposal.
+   */
+  takeEvaluationRow(index: number): object
   mediaBody(index: number): Promise<Buffer>
-  /** Apply media and lookup results; return final handles or oversized-field upload requests. */
-  complete(mediaResults: OtelMediaResolution[], lookups: object[], overflowLimitBytes: number | undefined, includeEvaluationRows: boolean, traceActivityIds?: string[]): Promise<OtelCompletion>
+  /**
+   * Apply media results and one lookup result per lookup request; return final handles or
+   * oversized-field upload requests. With `evaluationFilterColumns`, the batch keeps an
+   * evaluation snapshot of every row and returns those columns of each as filter rows.
+   */
+  complete(mediaResults: OtelMediaResolution[], lookups: EncodedOtelLookups, overflowLimitBytes: number | undefined, evaluationFilterColumns: string[] | undefined, traceActivityIds?: string[]): Promise<OtelCompletion>
   overflowBody(index: number): Promise<Buffer>
   /** Apply oversized-field upload results and return immutable handles to the ClickHouse writer. */
-  finalize(overflow: Array<OtelMediaResolution>, includeEvaluationRows: boolean, traceActivityIds?: Array<string> | undefined | null): Promise<FinalizedOtelBatch>
+  finalize(overflow: Array<OtelMediaResolution>, evaluationFilterColumns?: Array<string> | undefined | null, traceActivityIds?: Array<string> | undefined | null): Promise<FinalizedOtelBatch>
 }
 
 export declare class ValidatedOtelJson {
@@ -64,9 +73,10 @@ export declare class ValidatedOtelJson {
 
 /**
  * Fits topic clusters and a separate 2D display projection in memory.
+ * `embeddings` holds the rows back to back, `dimensions` values each.
  * This is CPU-bound and synchronous; call it in a killable child process.
  */
-export declare function clusterTopicEmbeddings(embeddings: Array<Array<number>>, settings: TopicClusteringSettings): TopicClusteringResult
+export declare function clusterTopicEmbeddings(embeddings: Float32Array, dimensions: number, settings: TopicClusteringSettings): TopicClusteringResult
 
 /**
  * Encode prepared event handles as Native blocks.
@@ -75,6 +85,21 @@ export declare function clusterTopicEmbeddings(embeddings: Array<Array<number>>,
  * async task only clones its Arc and never reads or copies row fields.
  */
 export declare function encodeClickhouseEvents(rows: PreparedEvent[], maxRowsPerBlock: number): Promise<NativeEventBlock[]>
+
+/**
+ * Lookup results in the flat form written by the worker's `encodeOtelLookups`.
+ *
+ * `lengths` and `numbers` are typed arrays because a typed array is handed to Rust as a
+ * whole, while a plain array is read one element at a time on Node's main thread.
+ */
+export interface EncodedOtelLookups {
+  /** Every text field in a fixed order, each followed by a line feed. */
+  text: string
+  /** The length of each text field in UTF-16 code units. */
+  lengths: Uint32Array
+  /** Counts, flags and numeric fields in the order they are read. */
+  numbers: Float64Array
+}
 
 export interface ExtractedOtelMedia {
   index: number
@@ -95,8 +120,13 @@ export declare function extractOtelMedia(bytes: Buffer): Promise<EarlyOtelBatch 
 
 export interface FinalizedOtelBatch {
   events: Array<FinalizedOtelEvent>
-  /** Evaluation snapshots preserve full fields before oversized-field replacements. */
-  evaluationRows: object[]
+  /**
+   * The columns named by `evaluationFilterColumns`, as JSON arrays that together hold one
+   * object per event, in event order. A large batch spans several texts because a single one
+   * could exceed the longest string JavaScript can hold. The full rows stay in the batch for
+   * `takeEvaluationRow`.
+   */
+  evaluationFilterRows?: Array<string>
 }
 
 export interface FinalizedOtelEvent {
@@ -150,6 +180,10 @@ export interface OtelCompletion {
   overflowRequests: Array<OtelOverflowRequest>
 }
 
+/**
+ * One lookup the worker resolves. Events that would make the same request share it;
+ * `span_id` names the first of them.
+ */
 export interface OtelLookupRequest {
   spanId: string
   eventType: string
@@ -250,8 +284,9 @@ export interface TelemetryOptions {
 
 export interface TopicClusteringResult {
   status: string
-  labels: Array<number>
-  coordinates: Array<Array<number>>
+  labels: Int32Array
+  /** Interleaved x, y per row. */
+  coordinates: Float32Array
 }
 
 export interface TopicClusteringSettings {
@@ -259,6 +294,13 @@ export interface TopicClusteringSettings {
   minClusterSize: number
   /** Number of neighboring samples, excluding the sample itself. */
   minSamples: number
+  /** Lay out the 2D map on a second thread. Off where the process shares its CPU with ingestion. */
+  parallelLayouts?: boolean
+  /**
+   * The previous map's 2D position per row, interleaved x, y; NaN for rows new to this fit.
+   * The 2D layout continues from it instead of starting fresh, so the map stays recognisable.
+   */
+  previousLayout?: Float32Array
 }
 
 /**

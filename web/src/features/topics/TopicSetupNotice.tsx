@@ -37,7 +37,7 @@ export function TopicSetupNotice({
           actions={[
             {
               text: "Turn back on",
-              disabled: !canWrite,
+              disabled: !canWrite || !canConfigure,
               onClick: onTurnBackOn,
             },
             { text: "Keep off", disabled: !canWrite, onClick: onKeepOff },
@@ -58,17 +58,24 @@ export function TopicSetupNotice({
               so recurring patterns surface on their own.
             </p>
           </div>
-          {startBlockedReason ? (
-            <p role="status" className="text-muted-foreground text-sm">
-              {startBlockedReason}
-            </p>
-          ) : (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {startBlockedReason ? (
+              <p role="status" className="text-muted-foreground text-sm">
+                {startBlockedReason}
+              </p>
+            ) : (
+              <Button
+                text="Set up topics"
+                disabled={!canWrite || !canConfigure}
+                onClick={onStart}
+              />
+            )}
             <Button
-              text="Set up topics"
-              disabled={!canWrite || !canConfigure}
-              onClick={onStart}
+              variant="outline"
+              text="Learn more"
+              href="https://langfuse.com/topics"
             />
-          )}
+          </div>
         </div>
       ) : null}
     </>

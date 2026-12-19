@@ -11,19 +11,38 @@ type HeaderActionButtonProps = Omit<
   "variant" | "size" | "className" | "children" | "title"
 > & {
   label: string;
+  /** Optional tooltip copy overriding the default `label` tooltip. */
+  tooltip?: string;
   icon: React.ReactNode;
-  shortcut?: KeyboardKey;
+  shortcut?: KeyboardKey | readonly [KeyboardKey, ...KeyboardKey[]];
   active?: boolean;
   /** Count shown on the button, the same badge the labelled action uses. */
   count?: number;
   showLabel?: boolean;
 };
 
+function shortcutKeyList(
+  shortcut: HeaderActionButtonProps["shortcut"],
+): readonly [KeyboardKey, ...KeyboardKey[]] | undefined {
+  if (shortcut === undefined) return undefined;
+  if (typeof shortcut === "string") return [shortcut];
+  return shortcut;
+}
+
 export const HeaderActionButton = React.forwardRef<
   HTMLButtonElement,
   HeaderActionButtonProps
 >(function HeaderActionButton(
-  { label, icon, shortcut, active = false, count, showLabel = false, ...props },
+  {
+    label,
+    tooltip,
+    icon,
+    shortcut,
+    active = false,
+    count,
+    showLabel = false,
+    ...props
+  },
   ref,
 ) {
   const button = (
@@ -54,11 +73,12 @@ export const HeaderActionButton = React.forwardRef<
       ) : null}
     </Button>
   );
-  if (showLabel) return button;
+  if (showLabel && !tooltip) return button;
+  const shortcutKeys = shortcutKeyList(shortcut);
   return (
     <Tooltip
-      label={label}
-      shortcut={shortcut ? { keys: [shortcut] } : undefined}
+      label={tooltip ?? label}
+      shortcut={shortcutKeys ? { keys: shortcutKeys } : undefined}
     >
       {({ getTriggerProps }) =>
         React.cloneElement(button, getTriggerProps({ ...props, ref }))

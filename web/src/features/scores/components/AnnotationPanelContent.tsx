@@ -4,8 +4,7 @@ import {
   ScoreDataTypeArray,
   ScoreDataTypeEnum,
 } from "@langfuse/shared";
-import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { Button } from "@/src/components/design-system/Button/Button";
 import Header from "@/src/components/layouts/header";
 import { api } from "@/src/utils/api";
 import { toDomainArrayWithStringifiedMetadata } from "@/src/utils/clientSideDomainTypes";
@@ -66,13 +65,12 @@ export function AnnotationPanelContent({
             <Button
               variant="outline"
               size="sm"
+              text="Try again"
               onClick={() => scoresQuery.refetch()}
-            >
-              Try again
-            </Button>
+            />
           </div>
         ) : (
-          <Skeleton className="h-48 w-full" />
+          <div className="bg-skeleton h-48 w-full rounded-md" />
         )}
       </div>
     );

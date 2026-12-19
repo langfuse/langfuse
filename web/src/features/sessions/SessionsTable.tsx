@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 import { useRouter } from "next/router";
 import { DataTable } from "@/src/components/table/data-table";
@@ -7,7 +8,6 @@ import {
   DataTableControlsProvider,
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
@@ -51,7 +51,8 @@ import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFil
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { api } from "@/src/utils/api";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import type Decimal from "decimal.js";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
@@ -86,6 +87,9 @@ import { toObservedOptions } from "@/src/features/search-bar/lib/observed-option
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
+import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
+import { TablePeekViewSessionDetail } from "@/src/components/table/peek/TablePeekViewSessionDetail/TablePeekViewSessionDetail";
 
 export type SessionTableRow = {
   id: string;
@@ -116,6 +120,8 @@ export type SessionTableProps = {
    * of a `Page`.
    */
   showControlsInPageHeader?: boolean;
+  /** Holds back the session peek, which renders outside the table, while the table is out of sight. */
+  isPeekHeld?: boolean;
 };
 
 function SessionTraceTags({
@@ -139,8 +145,42 @@ export default function SessionsTable({
   omittedFilter = [],
   isV4 = false,
   showControlsInPageHeader = false,
+  isPeekHeld = false,
 }: SessionTableProps) {
   const router = useRouter();
+  const sessionTimelineEnabled = useIsFeatureEnabled("sessionViewV2Timeline", {
+    projectId,
+  });
+  const useSessionPeek = isV4 && sessionTimelineEnabled;
+  const { openPeek, closePeek, expandPeek, resolveDetailNavigationPath } =
+    usePeekNavigation({
+      tableName: "sessions",
+      isV4,
+      expandConfig: { basePath: `/project/${projectId}/sessions` },
+      preserveOnDetailNavigation: [
+        "traceView",
+        "traceFilter",
+        "tracesWithoutMatches",
+        "sessionView",
+        "traceTab",
+      ],
+      queryParams: [
+        "sessionPeek",
+        "traceId",
+        "timestamp",
+        "aggregation",
+        "observation",
+        "traceView",
+        "traceFilter",
+        "tracesWithoutMatches",
+        "sessionView",
+        "traceTab",
+        "comments",
+        "commentObjectId",
+        "commentObjectType",
+        "annotation",
+      ],
+    });
   const capture = usePostHogClientCapture();
   const sessionsFilterConfig = useMemo(
     () => getSessionFilterConfig(omittedFilter, isV4),
@@ -289,6 +329,7 @@ export default function SessionsTable({
     })),
     columns: ["toolNames", "calledToolNames"],
     enabled: isV4,
+    silence422: true,
   });
 
   const newFilterOptions = useMemo(() => {
@@ -345,6 +386,9 @@ export default function SessionsTable({
   const queryFilterOptions: UseSidebarFilterStateOptions = useMemo(
     () => ({
       loading: isSidebarFilterLoading,
+      erroredColumns: eventToolOptions.erroredColumns,
+      retryingColumns: eventToolOptions.retryingColumns,
+      onRetryColumn: eventToolOptions.retryColumn,
       onExplicitFilterStateChange,
       stateLocation: "urlAndSessionStorage",
       sessionFilterContextId: buildSidebarFilterSessionContextId(
@@ -358,6 +402,9 @@ export default function SessionsTable({
     [
       isV4,
       isSidebarFilterLoading,
+      eventToolOptions.erroredColumns,
+      eventToolOptions.retryingColumns,
+      eventToolOptions.retryColumn,
       projectId,
       userId,
       onExplicitFilterStateChange,
@@ -456,6 +503,7 @@ export default function SessionsTable({
           ...(variables.isBatchAction ? {} : { itemCount: data.createdCount }),
         });
       }
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen annotation queue job with destination link.
       showSuccessToast({
         operation: "session.add_to_annotation_queue",
         title: "Sessions added to queue",
@@ -579,6 +627,10 @@ export default function SessionsTable({
     // A row with an empty id has no detail page, and the ID cell renders no
     // link for it either.
     if (!row.id) return;
+    if (useSessionPeek) {
+      openPeek(row.id, undefined, { queryParams: { traceView: "messages" } });
+      return;
+    }
     router.push(sessionDetailPath(row.id));
   };
 
@@ -597,6 +649,21 @@ export default function SessionsTable({
           props: {
             path: sessionDetailPath(value),
             value,
+            onClick: useSessionPeek
+              ? (event) => {
+                  if (
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return;
+                  event.preventDefault();
+                  openPeek(value, undefined, {
+                    queryParams: { traceView: "messages" },
+                  });
+                }
+              : undefined,
           },
         };
       },
@@ -636,7 +703,9 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       cell: () => {
-        return isColumnLoading ? <Skeleton className="h-4 w-1/2" /> : null;
+        return isColumnLoading ? (
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
+        ) : null;
       },
       columns: scoreColumns,
     },
@@ -665,7 +734,11 @@ export default function SessionsTable({
       },
       enableHiding: true,
       enableSorting: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -681,7 +754,7 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       enableSorting: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -697,7 +770,7 @@ export default function SessionsTable({
       enableHiding: true,
       enableSorting: true,
       defaultHidden: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -712,7 +785,7 @@ export default function SessionsTable({
       size: 110,
       enableHiding: true,
       enableSorting: true,
-      formatter: (value) => usdFormatter(value),
+      formatter: (value) => formatUsd(value),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -727,7 +800,11 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       enableSorting: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -742,7 +819,11 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       enableSorting: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -757,7 +838,11 @@ export default function SessionsTable({
       enableHiding: true,
       defaultHidden: true,
       enableSorting: true,
-      formatter: (value) => numberFormatter(value, 0),
+      formatter: (value) =>
+        formatNumber(value, {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        }),
       getValue: (value) => {
         if (!sessionMetrics.isSuccess) return { type: "loading" };
         if (!value) return undefined;
@@ -790,11 +875,11 @@ export default function SessionsTable({
       size: 250,
       enableHiding: true,
       defaultHidden: true,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const value: SessionTableRow["traceTags"] = row.getValue("traceTags");
         if (!sessionMetrics.isSuccess) {
-          return <Skeleton className="h-4 w-1/2" />;
+          return <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
         }
         return (
           value &&
@@ -896,6 +981,9 @@ export default function SessionsTable({
               projectId={projectId}
               tableName={sessionsFilterConfig.tableName}
               observed={observedOptions}
+              erroredColumns={eventToolOptions.erroredColumns}
+              retryingColumns={eventToolOptions.retryingColumns}
+              onRetryColumn={eventToolOptions.retryColumn}
               registry={searchRegistry}
             />
           }
@@ -1030,6 +1118,17 @@ export default function SessionsTable({
           </div>
         </StickySearchableTableFilterLayout>
       </div>
+      {useSessionPeek && !isPeekHeld && (
+        <TablePeekViewSessionDetail
+          projectId={projectId}
+          tableName="sessions"
+          isV4={isV4}
+          detailNavigationKey="sessions"
+          closePeek={closePeek}
+          expandPeek={expandPeek}
+          resolveDetailNavigationPath={resolveDetailNavigationPath}
+        />
+      )}
     </DataTableControlsProvider>
   );
 }

@@ -1,6 +1,8 @@
 import React from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
+import { Settings } from "@langfuse/icons";
+
 import preview from "../../../../.storybook/preview";
 import { Banner } from "./Banner";
 
@@ -64,6 +66,49 @@ export const WithLink = meta.story({
   },
 });
 
+export const ShortMessageWithAction = meta.story({
+  args: {
+    children: "2 nested threads are hidden.",
+    actions: [{ text: "Show nested threads", onClick: fn() }],
+  },
+});
+
+export const LinkActions = meta.story({
+  parameters: {
+    controls: {
+      disable: true,
+    },
+  },
+  render: () => (
+    <div className="grid w-[600px] gap-4">
+      <Banner
+        title="In-app link"
+        actions={[{ text: "Open billing settings", href: "#" }]}
+      >
+        Stays in the same tab, so it has no icon.
+      </Banner>
+      <Banner
+        title="External link"
+        actions={[{ text: "Read the docs", href: "https://langfuse.com/docs" }]}
+      >
+        Opens a new tab. Banner adds the icon.
+      </Banner>
+      <Banner
+        title="External link with an icon passed"
+        actions={[
+          {
+            text: "Read the docs",
+            href: "https://langfuse.com/docs",
+            icon: Settings,
+          },
+        ]}
+      >
+        The external link icon replaces the passed icon.
+      </Banner>
+    </div>
+  ),
+});
+
 export const Dismissible = meta.story({
   args: {
     variant: "success",
@@ -109,5 +154,35 @@ export const DismissAction = meta.story({
 
     await userEvent.click(canvas.getByRole("button", { name: "Dismiss" }));
     await expect(args.onDismiss).toHaveBeenCalledOnce();
+  },
+});
+
+export const DisabledActionWithTooltip = meta.story({
+  name: "(Test) Disabled Action Tooltip",
+  args: {
+    variant: "warning",
+    title: "Evaluator paused",
+    children: "Update the evaluator configuration before reactivating.",
+    actions: [
+      {
+        text: "Reactivate",
+        disabled: true,
+        disabledReason:
+          "You don't have permission to reactivate this evaluator.",
+        onClick: fn(),
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole("button", { name: "Reactivate" });
+
+    await expect(button).toBeDisabled();
+    await userEvent.tab();
+    await expect(
+      within(document.body).findByRole("tooltip"),
+    ).resolves.toHaveTextContent(
+      "You don't have permission to reactivate this evaluator.",
+    );
   },
 });

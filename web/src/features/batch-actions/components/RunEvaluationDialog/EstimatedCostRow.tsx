@@ -1,7 +1,6 @@
 import { InfoIcon } from "@langfuse/icons";
 import { api } from "@/src/utils/api";
-import { usdFormatter } from "@/src/utils/numbers";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 
 type EstimatedCostRowProps = {
@@ -12,7 +11,7 @@ type EstimatedCostRowProps = {
 
 function formatCostEstimate(cost: number): string {
   if (cost > 0 && cost < 0.005) return "< $0.01";
-  return `~${usdFormatter(cost, 2, 2)}`;
+  return `~${formatUsd(cost, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function EstimatedCostRow(props: EstimatedCostRowProps) {
@@ -31,7 +30,7 @@ export function EstimatedCostRow(props: EstimatedCostRowProps) {
         <span className="text-muted-foreground shrink-0">
           Est. LLM API Key Cost:
         </span>
-        <Skeleton className="h-4 w-16" />
+        <div className="bg-skeleton h-4 w-16 rounded-md" />
       </div>
     );
   }

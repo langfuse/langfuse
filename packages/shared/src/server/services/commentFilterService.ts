@@ -1,6 +1,8 @@
 import type { PrismaClient } from "../../db";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { type singleFilter } from "../../interfaces/filters";
+import { findUiColumnMapping } from "../../tableDefinitions/types";
+import { eventsTableUiColumnDefinitions } from "../tableMappings/mapEventsTable";
 import {
   type CommentObjectType,
   type CommentCountOperator,
@@ -111,6 +113,54 @@ function commentContentNullAsCount(
     : { type: "number", column: "commentCount", operator: ">=", value: 1 };
 }
 
+const COMMENT_COLUMN_DEFINITIONS = eventsTableUiColumnDefinitions.filter(
+  (column) => column.clickhouseTableName === "comments",
+);
+
+const SUPPORTED_COMMENT_FILTER_TYPES = new Map<string, readonly string[]>([
+  ["commentCount", ["number"]],
+  ["commentContent", ["string", "null"]],
+]);
+
+const commentColumnId = (column: string): string | undefined =>
+  findUiColumnMapping(COMMENT_COLUMN_DEFINITIONS, column)?.uiTableId;
+
+/**
+ * Whether a filter column is a comment column, given by id, display name or
+ * alias. Comment filters search Postgres comments, so callers use this to
+ * withhold them from viewers who may not read comments.
+ */
+export const isCommentFilterColumn = (column: string): boolean =>
+  commentColumnId(column) !== undefined;
+
+function assertSupportedCommentFilterType(
+  filter: z.infer<typeof singleFilter>,
+  columnId: string,
+): void {
+  const supportedTypes = SUPPORTED_COMMENT_FILTER_TYPES.get(columnId) ?? [];
+  if (!supportedTypes.includes(filter.type)) {
+    throw new InvalidRequestError(
+      `Filter on "${filter.column}" does not support type "${filter.type}". Supported types: ${supportedTypes.join(", ")}.`,
+    );
+  }
+}
+
+/**
+ * Rewrites a comment filter's column to its id, the form the rest of this
+ * service matches on. Rejects a type this service cannot resolve, so no
+ * comment filter reaches the query layer unresolved.
+ */
+function normalizeCommentFilter(
+  filter: z.infer<typeof singleFilter>,
+): z.infer<typeof singleFilter> {
+  const columnId = commentColumnId(filter.column);
+  if (columnId === undefined) {
+    return filter;
+  }
+  assertSupportedCommentFilterType(filter, columnId);
+  return { ...filter, column: columnId };
+}
+
 export async function applyCommentFilters({
   filterState: rawFilterState,
   prisma,
@@ -128,12 +178,12 @@ export async function applyCommentFilters({
   hasNoMatches: boolean;
   matchingIds: string[] | null;
 }> {
-  const filterState = rawFilterState.map(commentContentNullAsCount);
+  const filterState = rawFilterState
+    .map(normalizeCommentFilter)
+    .map(commentContentNullAsCount);
   // Extract comment filters from filterState
   const commentCountFilters = filterState.filter(
-    (f) =>
-      (f.type === "number" || f.type === "datetime") &&
-      f.column === "commentCount",
+    (f) => f.type === "number" && f.column === "commentCount",
   );
   const commentContentFilters = filterState.filter(
     (f): f is CommentContentFilter =>
@@ -156,8 +206,7 @@ export async function applyCommentFilters({
   const updatedFilterState = filterState.filter(
     (f) =>
       !(
-        ((f.type === "number" || f.type === "datetime") &&
-          f.column === "commentCount") ||
+        (f.type === "number" && f.column === "commentCount") ||
         (f.type === "string" && f.column === "commentContent")
       ),
   );

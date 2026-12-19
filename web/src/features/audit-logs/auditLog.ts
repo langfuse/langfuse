@@ -4,7 +4,10 @@ import {
   AuditLogRecordType,
   type Prisma,
 } from "@langfuse/shared/src/db";
-import { type AuditLogActor as StagedAuditLogActor } from "@langfuse/shared";
+import {
+  type AuditLogActor as StagedAuditLogActor,
+  type AuditRequestContext,
+} from "@langfuse/shared";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { type Session } from "next-auth";
 import {
@@ -65,6 +68,7 @@ type AuditableResource =
   | "action"
   | "dashboardWidget"
   | "dashboard"
+  | "report"
   | "slackIntegration"
   | "cloudSpendAlert"
   | "verifiedDomain"
@@ -72,7 +76,15 @@ type AuditableResource =
   | "gatewayConfig"
   | "gatewayAiConnection"
   | "gatewaySpendLimit"
+  | "gatewayGuardrail"
+  | "gatewayModelAccessPolicy"
+  | "gatewayMcpAccessPolicy"
+  | "gatewayRateLimitPolicy"
+  | "gatewayVirtualModel"
+  | "gatewayMcpServer"
+  | "gatewayMcpUserCredential"
   | "topicConfig"
+  | "group"
   | "supportAccess"
   // legacy resources
   | "membership";
@@ -100,6 +112,10 @@ export type AuditLog = {
   action: string;
   before?: unknown;
   after?: unknown;
+  // The caller's IP, User-Agent and request id, from getAuditRequestContext.
+  // Only the staged ClickHouse event stores it; the Postgres row has no column
+  // for it.
+  request?: AuditRequestContext;
 } & AuditLogActor;
 
 const STAGED_RECORD_SELECT = {
@@ -165,12 +181,13 @@ export async function auditLog(
   // persisted — a full prompt or observation object is non-trivial to
   // serialise, and unlicensed self-hosted instances call auditLog() on every
   // mutation only to discard it at the persistRecord gate below.
+  // Only a missing state is dropped: false, 0 and "" are recorded states.
   const makeShared = () => ({
     resourceType: log.resourceType,
     resourceId: log.resourceId,
     action: log.action,
-    before: log.before ? JSON.stringify(log.before) : undefined,
-    after: log.after ? JSON.stringify(log.after) : undefined,
+    before: log.before == null ? undefined : JSON.stringify(log.before),
+    after: log.after == null ? undefined : JSON.stringify(log.after),
   });
 
   if ("apiKeyId" in log) {
@@ -411,10 +428,11 @@ async function stageChangeEvent(
       resourceId: log.resourceId,
       resourceRefs: getAuditLogResourceRefs(log),
       action: log.action,
-      // Staging serializes these itself. Falsy values are dropped, as in the
-      // Postgres row.
-      before: log.before || undefined,
-      after: log.after || undefined,
+      // Staging serializes these itself and drops null and undefined, as in
+      // the Postgres row.
+      before: log.before,
+      after: log.after,
+      request: log.request,
     };
     // Only the base client has $transaction.
     if ("$transaction" in db) {

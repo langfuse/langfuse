@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import {
   logger,
   isInternalEvalEnvironment,
@@ -10,7 +11,7 @@ import {
   isObservationAllowedForQueuedObservationEvals,
   scheduleObservationEvals,
 } from "./observationEval/scheduleObservationEvals";
-import type { ObservationForEval } from "./observationEval/types";
+import type { ObservationForScheduling } from "./observationEval/types";
 import type { EvalRules } from "./fetchEvalRules";
 import { scheduleTraceTranscriptEvals } from "./traceTranscriptEval/scheduleTraceTranscriptEvals";
 import { prepareTraceDispatchRules } from "../traceDispatch/traceDispatchRules";
@@ -88,8 +89,8 @@ export async function scheduleEvals({
   schedulerDeps,
   buildFailureContext,
 }: {
-  /** Convert the payload only when an evaluation rule needs it. */
-  parseObservation: () => ObservationForEval;
+  /** Called only when an evaluation rule needs the observation. */
+  parseObservation: () => ObservationForScheduling;
   environment: string;
   /** Present only for sampled direct event writes. */
   traceActivity?: Omit<TraceSpanActivity, "ruleIds" | "serializedEventBytes">;
@@ -109,7 +110,7 @@ export async function scheduleEvals({
   }
 
   try {
-    const observation = parseObservation();
+    const { observation, loadSnapshot } = parseObservation();
     if (traceActivity && rules.traceTranscriptRules.length > 0) {
       matchedRuleIds = await matchTranscriptRules(
         { observation, traceActivity, schedulerDeps },
@@ -119,6 +120,7 @@ export async function scheduleEvals({
     if (isObservationAllowedForQueuedObservationEvals(observation)) {
       await scheduleObservationEvals({
         observation,
+        loadSnapshot,
         configs: rules.observationRules,
         schedulerDeps,
       });

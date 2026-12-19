@@ -1,9 +1,9 @@
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { useState } from "react";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useTopicsCapture } from "@/src/features/topics/useTopicsCapture";
 import {
   scatterSwatchColor,
   UNASSIGNED_SWATCH_COLOR,
@@ -39,7 +39,7 @@ export function TopicStripe({
   onToggle,
   details,
 }: TopicStripeProps) {
-  const capture = usePostHogClientCapture();
+  const capture = useTopicsCapture();
   const topicCount = segments.reduce((sum, segment) => {
     if (segment.kind === "topic") return sum + 1;
     if (segment.kind === "more") return sum + segment.topicCount;
@@ -63,11 +63,18 @@ export function TopicStripe({
                 {details.total.toLocaleString()} traces analysed
               </p>
               <span>
-                <TextLink
-                  path={details.href}
-                  value="Open in Topics →"
-                  title={details.mapName ? `${details.mapName} map` : undefined}
-                />
+                <Link
+                  className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+                  href={details.href}
+                  title={
+                    details.mapName
+                      ? `${details.mapName} map`
+                      : "Open in Topics →"
+                  }
+                  prefetch={false}
+                >
+                  Open in Topics →
+                </Link>
               </span>
             </div>
           }
@@ -87,12 +94,16 @@ export function TopicStripe({
       </span>
       <div className="flex h-1.5 min-w-0 flex-1 gap-px overflow-hidden rounded-full">
         {segments.map((segment) => {
-          const topic = segment.kind === "topic" ? segment.name : null;
+          const topicId = segment.kind === "topic" ? segment.topicId : null;
           const name = segmentLabel(segment);
-          const isSelected = topic !== null && selected.has(topic);
+          const isSelected = topicId !== null && selected.has(topicId);
           return (
             <CustomTooltip
-              key={`${segment.kind}-${name}`}
+              key={
+                segment.kind === "topic"
+                  ? `topic-${segment.topicId}`
+                  : `${segment.kind}-${name}`
+              }
               content={
                 <span className="ph-no-capture">
                   {name} · {segment.count.toLocaleString()}
@@ -104,20 +115,19 @@ export function TopicStripe({
                   type="button"
                   {...getTriggerProps({
                     onClick:
-                      topic !== null
+                      topicId !== null
                         ? () => {
                             capture("topics:stripe_toggle", {
-                              isV4: true,
                               isSelected: !isSelected,
                               topicCount,
                             });
-                            onToggle(topic);
+                            onToggle(topicId);
                           }
                         : undefined,
                   })}
                   aria-label={`${name}, ${segment.count}`}
-                  aria-pressed={topic !== null ? isSelected : undefined}
-                  aria-disabled={topic === null}
+                  aria-pressed={topicId !== null ? isSelected : undefined}
+                  aria-disabled={topicId === null}
                   style={{
                     flexGrow: segment.count,
                     flexBasis: 0,
@@ -128,7 +138,7 @@ export function TopicStripe({
                   }}
                   className={cn(
                     "focus-visible:ring-ring h-full min-w-1 transition-opacity focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset",
-                    topic !== null
+                    topicId !== null
                       ? "cursor-pointer hover:opacity-70"
                       : "cursor-default",
                     anySelected && !isSelected && "opacity-30",

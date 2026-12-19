@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { type EmbeddingModel, type LanguageModel } from "ai";
@@ -10,6 +11,7 @@ import {
   type LLMConnectionConfig,
   parseBedrockIamRole,
 } from "../../../../interfaces/customLLMProviderConfigSchemas";
+import { createSessionCache } from "../../../cache/createSessionCache";
 import { createBedrockRoleCredentialProvider } from "../../../ee/bedrockRoleAuth/bedrockRoleCredentials";
 import { parseOutboundUrl } from "../../../outbound-url/validation";
 import {
@@ -115,6 +117,34 @@ export function translateBedrockProviderOptions(
 // requestShape.test.ts.
 const SUPPRESS_BEARER_TOKEN_ENV_FALLBACK = { apiKey: "" };
 
+type DefaultBedrockCredentials = Awaited<
+  ReturnType<ReturnType<typeof fromNodeProviderChain>>
+>;
+
+// Refresh 5 minutes before expiry (matching @aws-sdk/credential-provider-node)
+// while still serving cached credentials down to 1 minute before expiry if a
+// background refresh is pending or backing off.
+/** @internal */
+export const DEFAULT_BEDROCK_REFRESH_MARGIN_MS = 5 * 60 * 1000;
+/** @internal */
+export const DEFAULT_BEDROCK_MIN_REMAINING_MS = 60 * 1000;
+
+// A stalled STS/SSO call would otherwise hold the shared in-flight refresh
+// forever. Set the backstop timeout above requestTimeout so STS/SSO aborts its
+// own socket first, while still bounding container HTTP and credential_process
+// lookups that do not enforce throwOnRequestTimeout.
+const DEFAULT_BEDROCK_CLIENT_CONFIG = {
+  requestHandler: {
+    connectionTimeout: 3_000,
+    requestTimeout: 10_000,
+    throwOnRequestTimeout: true,
+  },
+};
+const DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS = 15_000;
+
+const defaultBedrockCredentials =
+  createSessionCache<DefaultBedrockCredentials>();
+
 /**
  * Returns the Bedrock auth options for the AWS default credential chain.
  *
@@ -122,13 +152,36 @@ const SUPPRESS_BEARER_TOKEN_ENV_FALLBACK = { apiKey: "" };
  * ambient AWS_BEARER_TOKEN_BEDROCK value ahead of the configured AWS
  * credentials. An optional profile is useful for local worker development;
  * production workloads should normally rely on the default AWS role chain.
+ *
+ * Resolved credentials are cached in-process per profile via
+ * `createSessionCache` rather than reusing one `fromNodeProviderChain()`
+ * instance, because `@aws-sdk/credential-provider-node`'s `memoizeChain`
+ * starts unguarded background refreshes that emit fatal `unhandledRejection`
+ * errors on transient STS/IMDS failures.
  */
 export function createDefaultBedrockProviderAuth(params?: {
   profile?: string;
 }) {
   const profile = params?.profile;
+  const cacheKey = profile || "";
   return {
-    credentialProvider: fromNodeProviderChain(profile ? { profile } : {}),
+    credentialProvider: () =>
+      defaultBedrockCredentials(
+        cacheKey,
+        "",
+        async () =>
+          fromNodeProviderChain({
+            ...(profile ? { profile } : {}),
+            clientConfig: DEFAULT_BEDROCK_CLIENT_CONFIG,
+          })(),
+        {
+          refreshMarginMs: DEFAULT_BEDROCK_REFRESH_MARGIN_MS,
+          minRemainingMs: DEFAULT_BEDROCK_MIN_REMAINING_MS,
+          backoffWithoutValidCredentials: false,
+          cacheWithoutExpiration: false,
+          timeoutMs: DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS,
+        },
+      ),
     ...SUPPRESS_BEARER_TOKEN_ENV_FALLBACK,
   };
 }
@@ -314,7 +367,16 @@ export function buildBedrockModel(params: {
   config?: LLMConnectionConfig | null;
   credentialSource: LLMCredentialSource;
 }): LanguageModel {
-  return createBedrockProvider(params)(params.modelId);
+  const provider = createBedrockProvider(params);
+  const modelFamily =
+    params.credentialSource !== "langfuse"
+      ? BedrockConfigSchema.parse(params.config).customModelConfig?.[
+          params.modelId
+        ]?.modelFamily
+      : undefined;
+  return modelFamily
+    ? provider(params.modelId, { modelFamily })
+    : provider(params.modelId);
 }
 
 export function buildBedrockEmbeddingModel(params: {

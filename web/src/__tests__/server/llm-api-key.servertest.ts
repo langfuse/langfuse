@@ -6,6 +6,7 @@ vi.mock("@langfuse/shared/src/server", async () => {
     ...actual,
     finalizeEvaluatorBlocks: mockFinalizeEvaluatorBlocks,
     generateLLMText: vi.fn(),
+    embedLLMText: vi.fn(),
   };
 });
 
@@ -23,7 +24,12 @@ import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRo
 import { deriveBedrockExternalId } from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 import * as auditLogs from "@/src/features/audit-logs/auditLog";
 import type { Session } from "next-auth";
-import { BEDROCK_USE_DEFAULT_CREDENTIALS, LLMAdapter } from "@langfuse/shared";
+import {
+  BEDROCK_USE_DEFAULT_CREDENTIALS,
+  LangfuseConflictError,
+  LLMAdapter,
+  supportedModels,
+} from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
 import { randomUUID } from "crypto";
 import {
@@ -36,9 +42,11 @@ import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { AuthMethod } from "@/src/features/llm-api-key/types";
 import { LlmConnectionService } from "@/src/features/llm-api-key/server/llmConnectionService";
+import { LlmConnectionRepository } from "@/src/features/llm-api-key/server/llmConnectionRepository";
 import {
   createOrgProjectAndApiKey,
   DefaultEvalModelService,
+  embedLLMText,
   EvaluatorBlockSource,
   generateLLMText,
 } from "@langfuse/shared/src/server";
@@ -48,6 +56,7 @@ import {
 } from "@/src/__tests__/fixtures/session-factory";
 
 const mockGenerateLLMText = vi.mocked(generateLLMText);
+const mockEmbedLLMText = vi.mocked(embedLLMText);
 
 describe("llmApiKey.all RPC", () => {
   let projectId: string;
@@ -82,6 +91,7 @@ describe("llmApiKey.all RPC", () => {
     orgId = setup.orgId;
     mockFinalizeEvaluatorBlocks.mockReset().mockResolvedValue(undefined);
     mockGenerateLLMText.mockReset().mockResolvedValue({} as never);
+    mockEmbedLLMText.mockReset();
 
     session = createSession({
       organizations: [
@@ -95,44 +105,6 @@ describe("llmApiKey.all RPC", () => {
 
     const ctx = createInnerTRPCContext({ session, headers: {} });
     caller = appRouter.createCaller({ ...ctx, prisma });
-  });
-
-  it("should create an llm api key", async () => {
-    const secret = "test-secret";
-    const provider = "openai";
-    const adapter = LLMAdapter.OpenAI;
-    const customModels = ["fancy-gpt-3.5-turbo"];
-    const baseURL = "https://example.com/v1";
-    const withDefaultModels = false;
-
-    const result = await caller.llmApiKey.create({
-      projectId,
-      secretKey: secret,
-      provider,
-      adapter,
-      baseURL,
-      customModels,
-      withDefaultModels,
-    });
-    expect(result).toBeUndefined();
-
-    const llmApiKeys = await prisma.llmApiKeys.findMany({
-      where: {
-        projectId,
-      },
-    });
-
-    expect(llmApiKeys.length).toBe(1);
-    expect(llmApiKeys[0].projectId).toBe(projectId);
-    expect(llmApiKeys[0].secretKey).not.toBeNull();
-    expect(llmApiKeys[0].secretKey).not.toEqual(secret);
-    expect(llmApiKeys[0].provider).toBe(provider);
-    expect(llmApiKeys[0].adapter).toBe(adapter);
-    expect(llmApiKeys[0].baseURL).toBe(baseURL);
-    expect(llmApiKeys[0].customModels).toEqual(customModels);
-    expect(llmApiKeys[0].withDefaultModels).toBe(withDefaultModels);
-    // this has to be 3 dots and the last 4 characters of the secret
-    expect(llmApiKeys[0].displaySecretKey).toMatch(/^...[a-zA-Z0-9]{4}$/);
   });
 
   it("resolves an organization connection for the project default model", async () => {
@@ -338,6 +310,98 @@ describe("llmApiKey.all RPC", () => {
     );
     expect(llmApiKey.displaySecretKey).toBe("...1234");
     expect(llmApiKey.config).toEqual({ region: "us-east-1" });
+  });
+
+  it("rejects a models-only Bedrock update when the config changed after it was read", async () => {
+    const profileArn =
+      "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/profile-id";
+    const otherModel = "us.anthropic.claude-sonnet-4-6";
+    await caller.llmApiKey.create({
+      projectId,
+      secretKey: JSON.stringify({ apiKey: "bedrock-api-key-1234" }),
+      provider: "bedrock",
+      adapter: LLMAdapter.Bedrock,
+      customModels: [profileArn, otherModel],
+      withDefaultModels: false,
+      config: {
+        region: "us-east-1",
+        customModelConfig: { [otherModel]: { modelFamily: "anthropic" } },
+      },
+    });
+    const { id } = await prisma.llmApiKeys.findFirstOrThrow({
+      where: { projectId, provider: "bedrock" },
+    });
+
+    class ConcurrentlyChangedRepository extends LlmConnectionRepository {
+      override async findById(
+        params: Parameters<LlmConnectionRepository["findById"]>[0],
+      ) {
+        const connection = await super.findById(params);
+        await prisma.llmApiKeys.update({
+          where: { id },
+          data: { config: { region: "eu-west-1" } },
+        });
+        return connection;
+      }
+    }
+
+    await expect(
+      new LlmConnectionService(new ConcurrentlyChangedRepository()).update({
+        owner: { type: "project", projectId, organizationId: orgId },
+        input: {
+          id,
+          provider: "bedrock",
+          adapter: LLMAdapter.Bedrock,
+          customModels: [profileArn],
+        },
+        actor: { userId: session.user!.id, orgId, projectId },
+      }),
+    ).rejects.toBeInstanceOf(LangfuseConflictError);
+    await expect(
+      prisma.llmApiKeys.findUniqueOrThrow({
+        where: { id },
+        select: { config: true },
+      }),
+    ).resolves.toEqual({ config: { region: "eu-west-1" } });
+  });
+
+  it("keeps Bedrock Anthropic model flags only for remaining custom models", async () => {
+    const profileArn =
+      "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/profile-id";
+    const otherModel = "us.anthropic.claude-sonnet-4-6";
+    await caller.llmApiKey.create({
+      projectId,
+      secretKey: JSON.stringify({ apiKey: "bedrock-api-key-1234" }),
+      provider: "bedrock",
+      adapter: LLMAdapter.Bedrock,
+      customModels: [profileArn, otherModel],
+      withDefaultModels: false,
+      config: {
+        region: "us-east-1",
+        customModelConfig: {
+          [profileArn]: { modelFamily: "anthropic" },
+          [otherModel]: { modelFamily: "anthropic" },
+        },
+      },
+    });
+    const existingKey = await prisma.llmApiKeys.findFirstOrThrow({
+      where: { projectId, provider: "bedrock" },
+    });
+
+    await caller.llmApiKey.update({
+      id: existingKey.id,
+      projectId,
+      provider: "bedrock",
+      adapter: LLMAdapter.Bedrock,
+      customModels: [profileArn],
+      withDefaultModels: false,
+    });
+
+    const { data: llmApiKeys } = await caller.llmApiKey.all({ projectId });
+    expect(llmApiKeys[0].config).toEqual({
+      region: "us-east-1",
+      customModelConfig: { [profileArn]: { modelFamily: "anthropic" } },
+    });
   });
 
   it("should reject creating a Bedrock key with invalid secret key JSON", async () => {
@@ -615,6 +679,205 @@ describe("llmApiKey.all RPC", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("accepts an embedding-only first model when the chat test fails", async () => {
+    mockGenerateLLMText.mockRejectedValueOnce(
+      new Error("The requested operation is unsupported."),
+    );
+    mockEmbedLLMText.mockResolvedValueOnce({} as never);
+
+    const result = await caller.llmApiKey.test({
+      projectId,
+      secretKey: "azure-key",
+      provider: `azure-${randomUUID()}`,
+      adapter: LLMAdapter.Azure,
+      customModels: ["team-embeddings"],
+      withDefaultModels: false,
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(mockEmbedLLMText.mock.calls[0][0].model).toEqual({
+      adapter: LLMAdapter.Azure,
+      id: "team-embeddings",
+    });
+  });
+
+  it("keeps the chat error without an embedding retry when the chat test times out", async () => {
+    mockGenerateLLMText.mockRejectedValueOnce(
+      Object.assign(new Error("The operation timed out."), {
+        name: "TimeoutError",
+      }),
+    );
+
+    const result = await caller.llmApiKey.test({
+      projectId,
+      secretKey: "azure-key",
+      provider: `azure-${randomUUID()}`,
+      adapter: LLMAdapter.Azure,
+      customModels: ["team-deployment"],
+      withDefaultModels: false,
+    });
+
+    expect(result).toEqual({
+      success: false,
+      error: "The operation timed out.",
+    });
+    expect(mockEmbedLLMText).not.toHaveBeenCalled();
+  });
+
+  it("reports the chat error when the first model neither chats nor embeds", async () => {
+    mockGenerateLLMText.mockRejectedValueOnce(new Error("invalid api key"));
+    mockEmbedLLMText.mockRejectedValueOnce(new Error("invalid api key"));
+
+    const result = await caller.llmApiKey.test({
+      projectId,
+      secretKey: "azure-key",
+      provider: `azure-${randomUUID()}`,
+      adapter: LLMAdapter.Azure,
+      customModels: ["team-deployment"],
+      withDefaultModels: false,
+    });
+
+    expect(result).toEqual({
+      success: false,
+      error:
+        '"team-deployment" failed as both a chat and an embedding model. Chat error: invalid api key',
+    });
+  });
+
+  it("retries with a default model an OpenAI-compatible endpoint lists", async () => {
+    mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+    mockEmbedLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          object: "list",
+          data: [
+            { id: "anthropic/claude-sonnet-4-5", object: "model" },
+            { id: "gpt-6.3-astra", object: "model" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await caller.llmApiKey.test({
+        projectId,
+        secretKey: "sk-gateway",
+        provider: "gateway",
+        adapter: LLMAdapter.OpenAI,
+        baseURL: "https://example.com/gateway/v1/",
+        extraHeaders: { authorization: "Bearer gateway-token" },
+        withDefaultModels: true,
+      });
+
+      expect(result).toEqual({ success: true });
+      const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+      expect(String(url)).toBe("https://example.com/gateway/v1/models");
+      expect(new Headers(init.headers).get("authorization")).toBe(
+        "Bearer gateway-token",
+      );
+      expect(mockGenerateLLMText.mock.calls[0][0].model).toEqual({
+        adapter: LLMAdapter.OpenAI,
+        id: supportedModels[LLMAdapter.OpenAI][0],
+      });
+      expect(mockGenerateLLMText.mock.calls[1][0].model).toEqual({
+        adapter: LLMAdapter.OpenAI,
+        id: "gpt-6.3-astra",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("retries with a default model an Anthropic-compatible gateway lists", async () => {
+    mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: "openai/gpt-5", type: "model" },
+            { id: "claude-fable-5", type: "model" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await caller.llmApiKey.test({
+        projectId,
+        secretKey: "sk-gateway",
+        provider: "anthropic-gateway",
+        adapter: LLMAdapter.Anthropic,
+        baseURL: "https://example.com/gateway",
+        withDefaultModels: true,
+      });
+
+      expect(result).toEqual({ success: true });
+      const [[url, init]] = fetchMock.mock.calls as [URL, RequestInit][];
+      expect(String(url)).toBe(
+        "https://example.com/gateway/v1/models?limit=1000",
+      );
+      const headers = new Headers(init.headers);
+      expect(headers.get("x-api-key")).toBe("sk-gateway");
+      expect(headers.get("anthropic-version")).toBe("2023-06-01");
+      expect(headers.get("authorization")).toBeNull();
+      expect(mockGenerateLLMText.mock.calls[1][0].model).toEqual({
+        adapter: LLMAdapter.Anthropic,
+        id: "claude-fable-5",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    [
+      "answers 404",
+      () => Promise.resolve(new Response("Not Found", { status: 404 })),
+    ],
+    ["is unreachable", () => Promise.reject(new TypeError("fetch failed"))],
+    [
+      "lists no default model",
+      () =>
+        Promise.resolve(
+          Response.json({ data: [{ id: "anthropic/claude-sonnet-4-5" }] }),
+        ),
+    ],
+  ])(
+    "reports the first default model's failure when the endpoint %s",
+    async (_, listModels) => {
+      mockGenerateLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+      mockEmbedLLMText.mockRejectedValueOnce(new Error("404 Not Found"));
+      const fetchMock = vi.fn().mockImplementationOnce(listModels);
+      vi.stubGlobal("fetch", fetchMock);
+
+      try {
+        const result = await caller.llmApiKey.test({
+          projectId,
+          secretKey: "sk-test",
+          provider: "openai-wrong-path",
+          adapter: LLMAdapter.OpenAI,
+          baseURL: "https://example.com/gateway",
+          withDefaultModels: true,
+        });
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(mockGenerateLLMText).toHaveBeenCalledTimes(1);
+        expect(mockGenerateLLMText.mock.calls[0][0].model).toEqual({
+          adapter: LLMAdapter.OpenAI,
+          id: supportedModels[LLMAdapter.OpenAI][0],
+        });
+        expect(result).toMatchObject({ success: false });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("should block decision-model connections with an internal custom base URL", async () => {
     await expect(
@@ -938,9 +1201,9 @@ describe("llmApiKey.all RPC", () => {
 
     expect(result).toEqual({ success: true });
     expect(mockGenerateLLMText).toHaveBeenCalledTimes(1);
-    expect(mockGenerateLLMText).toHaveBeenCalledWith(
-      expect.objectContaining({ timeout: 95_000 }),
-    );
+    const timeout = mockGenerateLLMText.mock.calls[0][0].timeout;
+    expect(timeout).toBeGreaterThan(90_000);
+    expect(timeout).toBeLessThanOrEqual(95_000);
   });
 
   it("should allow testUpdate without a new secret key when the base URL is unchanged", async () => {
@@ -955,6 +1218,7 @@ describe("llmApiKey.all RPC", () => {
       adapter: LLMAdapter.OpenAI,
       secretKey: "sk-original",
       baseURL: "https://api.openai.com/v1",
+      customModels: ["gpt-4.1-mini"],
       extraHeaders: existingExtraHeaders,
     });
 
@@ -1321,6 +1585,7 @@ describe("llmApiKey.all RPC", () => {
       adapter: LLMAdapter.OpenAI,
       secretKey: "sk-original",
       baseURL: "https://api.openai.com/v1",
+      customModels: ["gpt-4.1-mini"],
       extraHeaders: { "X-Api-Key": "stored-token", "X-Team": "stored-team" },
     });
     const existingKey = await prisma.llmApiKeys.findFirstOrThrow({
@@ -1351,6 +1616,7 @@ describe("llmApiKey.all RPC", () => {
       adapter: LLMAdapter.OpenAI,
       secretKey: "sk-original",
       baseURL: "https://api.openai.com/v1",
+      customModels: ["gpt-4.1-mini"],
       extraHeaders: { "X-Api-Key": "stored-token" },
     });
     const existingKey = await prisma.llmApiKeys.findFirstOrThrow({
@@ -1387,6 +1653,7 @@ describe("llmApiKey.all RPC", () => {
       adapter: LLMAdapter.OpenAI,
       secretKey: "sk-original",
       baseURL: "https://api.openai.com/v1",
+      customModels: ["gpt-4.1-mini"],
       extraHeaders: existingExtraHeaders,
     });
 
@@ -1561,7 +1828,7 @@ describe("llmApiKey.all RPC", () => {
     const withDefaultModels = false;
 
     // Create initial key
-    await caller.llmApiKey.create({
+    const createResult = await caller.llmApiKey.create({
       projectId,
       secretKey: secret,
       provider,
@@ -1570,6 +1837,7 @@ describe("llmApiKey.all RPC", () => {
       customModels,
       withDefaultModels,
     });
+    expect(createResult).toBeUndefined();
 
     // Verify initial key
     const initialKeys = await prisma.llmApiKeys.findMany({

@@ -4,7 +4,7 @@ import { fn } from "storybook/test";
 import { RefreshCw } from "@langfuse/icons";
 
 import { MobileFiltersSheet } from "@/src/features/events/components/MobileFiltersSheet";
-import { ControlsContext } from "@/src/components/table/data-table-controls";
+import { ControlsContext } from "@/src/components/table/ControlsContext";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
@@ -31,13 +31,13 @@ const fakeSearch = <Input placeholder="Search traces…" className="h-9" />;
 // row. The interval selector is hidden below the `md` breakpoint.
 const fakeHeaderControls = (
   <div className="flex min-w-0 items-center gap-1">
-    <Button variant="outline" size="sm" className="h-8 min-w-0">
+    <Button variant="outline" size="sm" className="h-7 min-w-0">
       <span className="truncate">Past 24 hours</span>
     </Button>
     <Button
       variant="outline"
       size="icon"
-      className="h-8 w-8"
+      className="h-7 w-7"
       aria-label="Refresh"
     >
       <RefreshCw size="base" color="default" />
@@ -54,7 +54,7 @@ const fakePresets = (
 );
 
 const fakeSavedViews = (
-  <Button variant="outline" size="sm" className="h-8">
+  <Button variant="outline" size="sm" className="h-7">
     My Views
   </Button>
 );

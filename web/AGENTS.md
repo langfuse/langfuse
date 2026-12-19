@@ -20,9 +20,11 @@
 - tRPC router registry: `src/server/api/root.ts`
 - tRPC routers: `src/server/api/routers/*`, `src/features/*/server/*`
 - Public REST API routes: `src/pages/api/public/*`
+- Ingestion uploads use the decoded OTLP body length or the route's enforced `config.api.bodyParser.sizeLimit` in bytes. Pass the configured value directly so the serializer's bound tracks parser changes. Omit the bound if unknown.
 - Public eval APIs: `src/pages/api/public/v2/{evaluators,evaluation-rules}/*`
 - Feature modules: `src/features/*`
 - Topics: read [`src/features/topics/README.md`](src/features/topics/README.md) before changing access, result queries, run controls, or map interactions.
+- Topics management: `src/features/topics/server/management.ts` serves the unstable `topic-facets` and `topic-maps` routes and MCP. Derive the actor from the authorized project, not the body. Trace previews and single-trace MCP tests also require `traces:read`.
 - Reusable UI components: `src/components/*`
 - Tests:
   - Server integration tests: `src/__tests__/server/*.servertest.ts`
@@ -39,6 +41,7 @@
   `src/server/**`, `src/pages/api/**`, and server tests.
 - Use `@langfuse/shared/src/db` only in backend or test code that needs direct
   Prisma access; never route it into client bundles.
+- Dashboard editors use `@langfuse/shared/dashboards` for saved layouts, widget definitions and multi-query configuration. Each new chart widget has one visualization; Home-card conversion uses `HomeCardConversionDialog`. MCP widget writes use the current definition contract in `src/features/mcp/server/dashboardWidgets/widgetContract.ts`; external project keys need `dashboards:CUD` but no user feature flag. Halo additionally rechecks its key creator's dashboard policies and requires approval. `authoring.ts` supplies the widget guide and save tool; classic REST writes remain separate.
 - Use narrower subpaths such as `@langfuse/shared/src/env` or
   `@langfuse/shared/encryption` only when that focused surface is the clearest
   dependency.
@@ -67,10 +70,6 @@
   [`../.agents/skills/frontend-large-feature-architecture/SKILL.md`](../.agents/skills/frontend-large-feature-architecture/SKILL.md)
 - Avoidable React effect audits, refactors, and module migrations:
   [`../.agents/skills/refactor-react-effects/SKILL.md`](../.agents/skills/refactor-react-effects/SKILL.md)
-- React composition and component API design:
-  [`web/.agents/skills/vercel-composition-patterns/SKILL.md`](.agents/skills/vercel-composition-patterns/SKILL.md)
-- React/Next.js performance and rendering best practices:
-  [`web/.agents/skills/vercel-react-best-practices/SKILL.md`](.agents/skills/vercel-react-best-practices/SKILL.md)
 - PostHog product analytics — when and how to instrument user actions:
   [`../.agents/skills/posthog-instrumentation/SKILL.md`](../.agents/skills/posthog-instrumentation/SKILL.md)
 - Sentry error capture — whether and how an error path should report:
@@ -99,13 +98,14 @@ Sentry instrumentation skill first and decide whether it should capture at all
   component that satisfies the use case. Prefer the design-system component
   and extend it when appropriate; use another component only when the design
   system has no suitable option.
-- **Before adding or modifying a chart, dashboard, or chart formatter, read `src/features/widgets/components/usePreparedWidgetChart.ts` and `src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame.tsx` first.** They define the data → preparer → visualiser contract: presentation decisions (formatting, colors, axis scale, overload) live in the preparer, not the chart components.
+- **Before adding or modifying a chart, dashboard, or chart formatter, read `src/features/widgets/components/usePreparedWidgetChart.ts` and the `VisualizationFrame` component first.** They define the data → preparer → visualiser contract: presentation decisions (formatting, colors, axis scale, overload) live in the preparer, not the chart components.
 - **When working on the search bar or any filtering UI/grammar, read
   `src/features/search-bar/README.md` first.** It owns the grammar ↔
   `FilterState` contract, the validate/lower parity invariants, and the
   cross-view extension playbook — the bar is intended to become the primary
   filter interface for every filterable view, so new filtering work extends it
   through that contract rather than forking it.
+- A draggable panel edge has one look, defined once by `ResizeEdgeBar`: nothing at rest, a soft bar on hover or keyboard focus, darker while dragged; touch screens show the soft bar at rest. Split panels use `ResizableHandle`, which renders it. Any other edge renders `ResizeEdgeBar` inside a `group/resize` handle that sets `aria-orientation`, and passes `isResizing` when it tracks the drag itself. Do not add grips, colours, or a hand-written hover style to a resize edge.
 - When fixing an isolated styling issue in an individual component, create or
   update a component story first, following
   `../.agents/skills/storybook/SKILL.md`.
@@ -120,11 +120,13 @@ Sentry instrumentation skill first and decide whether it should capture at all
   and the access checks in `src/features/rbac/utils/checkProjectAccess.ts` and
   `src/features/rbac/utils/checkOrganizationAccess.ts`.
 - Entitlements guidance lives in `src/features/entitlements/README.md`.
+- Follow the [error and success feedback guidelines](docs/error-feedback.md): render feedback inline in context and treat toasts as a fallback only.
+- Build forms with the [form validation defaults](docs/form-validation.md): a shared Zod schema in the resolver, `useFormSubmission` to map server validation errors onto fields, and inline form errors and success instead of toasts.
 - Prefer Shadcn/ui primitives from `src/components/ui`; if a missing component
   must be installed, ask the user before doing so.
 - When you surface a score in the UI, always show its level
   (trace/observation/session/experiment) with the `<ScoreTag>` component
-    (`src/components/ScoreTag.tsx`) and its global color coding (see the
+  (`src/components/ScoreTag.tsx`) and its global color coding (see the
   ScoreTag Storybook story).
 - Tailwind is the default styling layer; use the shared palette and globals in
   `src/styles/globals.css`.
@@ -178,10 +180,11 @@ Sentry instrumentation skill first and decide whether it should capture at all
   in `_document.tsx`, ordered by that array (later = on top), carrying NO z-index.
   `panel` is for docked side surfaces like Sheet, Drawer, and the table peek;
   `modal` is for true blocking Dialog and AlertDialog surfaces.
-  **THE RULE (see `src/context/LayerContext/LayerContext.tsx` JSDoc — source of truth): every
-  overlay portals through a layer container; never let a Radix/Vaul `*.Portal`
+  **THE RULE: every overlay portals through a layer container; never let a
+  Radix/Vaul `*.Portal`
   fall back to `<body>`.** Radix/Vaul primitives route via their `*.Portal`'s
-  `container` (the `ui/*` wrappers do this with `useLayerContainer`); bespoke
+  `container` (the `ui/*` wrappers use `useLayerContainer` from
+  `src/context/LayerContext/useLayerContainer.pure.ts`); bespoke
   imperatively-positioned content renders via `<Layer name="…">`. z-index stays
   local to a layer or component (1–2 max), never to escape the app — the
   `@repo/no-overlay-zindex` lint rule enforces it.
@@ -191,6 +194,13 @@ Sentry instrumentation skill first and decide whether it should capture at all
   Dialog as a SIBLING (trigger inside, dialog outside), as
   `useAddLlmConnectionSelect` in `src/components/ModelParameters/index.tsx` does
   (LFE-10615).
+- **Pure modules (`*.pure.ts`, `*.pure.tsx`)** must work with fixture data and
+  explicit callbacks, without app services. Runtime imports may resolve only
+  to other checked pure modules in `web`, CSS modules, or approved entry
+  points listed in `oxlint.config.mts`. Type-only imports are exempt. Use
+  literal dynamic import specifiers. Pass data and actions explicitly instead
+  of relying on ambient browser I/O such as `fetch`, storage, cookies, or
+  navigation state. The lint rules allow selected browser APIs for presentation.
 - Never import `prettier/plugins/typescript` in client code — it embeds the
   TypeScript compiler, which the SWC minifier miscompiles (dropped bindings →
   production-only `ReferenceError`; caught by the CI client-bundle scan,
@@ -201,6 +211,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Observations v2 pages can be short or empty while `meta.cursor` exists because
   the endpoint bounds scan work. End pagination only when the cursor is absent;
   never derive completion from the number of returned rows.
+- Internal `events.all`, `listCursor`, `countAll`, `sessionAll` and bulk `filterOptions` accept `agentScope` alongside ordinary filters. An exact `name` and positive `requireRun` independently restrict rows. Only `all`, `countAll` and v2 observation dashboards (tRPC and SSE) accept `selection: "runs"` for a named agent. Gate this with `canViewAgents` and supply the effective bounded period. Use `agentEventSelection` for events lists and counts and `agentScopeConditions` for direct predicates and dashboard conditions. Keep derived selections out of native Tracing URLs, persisted filters and public requests.
 - Public eval endpoints should keep the split between reusable `evaluators`
   and ingestion-scoped `evaluation-rules`; do not leak `EvalTemplate` or
   `JobConfiguration` naming into the public contract.
@@ -284,25 +295,6 @@ Sentry instrumentation skill first and decide whether it should capture at all
 2. Let `BaseError`s bubble up to the tRPC and REST middlewares (eg. don't `try/catch` and rethrow in to `TRPCError` the handler)
 3. Extend the `BaseError` or its subclasses in [`packages/shared/src/errors/`](../packages/shared/src/errors/) as needed.
 
-### Toasts
-
-- Use the typed helpers exported by `src/features/notifications`; importing the
-  Sonner `toast` API outside their implementation is lint-prohibited.
-- Every toast requires a static `operation` from `toastOperations.ts` or a typed
-  tRPC procedure path. Register a new semantic intent when needed; never use
-  resource identifiers, names, messages, URLs, or form values.
-- Errors and warnings additionally require `errorOrigin` and `errorCategory`.
-  For tRPC catches, use `classifyTrpcToastError(error, operation)` to retain
-  classification, request path, response code/status, and error ID. Local
-  validation, clipboard, and product-state branches must classify explicitly.
-- `showToast` preserves native Sonner presentation; `showErrorToast` and
-  `showSuccessToast` render the custom cards. Analytics captures metadata only,
-  never the title, description, or exception payload.
-- Direct TanStack queries or mutations that can show global error toasts must include a
-  registered `meta.toastOperation`. Unattributed global failures use explicit
-  gap markers (`query.execute` / `mutation.execute`, `isOperationFallback=true`),
-  not an inferred intent from customer-controlled query keys.
-
 ### Add frontend feature
 
 1. Prefer `src/features/<feature>/*` for feature-local code.
@@ -325,7 +317,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 
 ## Package-Specific Rules
 
-- Internal-only UI features use `useInternalFeaturesEnabled()` and the shared orange `InternalFeatureBadge`; do not add per-feature internal flags. Eligibility and opt-out rules are documented in `src/features/feature-flags/README.md`; internal access does not grant admin permissions.
+- Internal-only UI features use `useInternalFeaturesEnabled()` and the shared `<FeatureReleaseStatus status="internal" />` badge; do not add per-feature internal flags. Eligibility and opt-out rules are documented in `src/features/feature-flags/README.md`; internal access does not grant admin permissions.
 
 - Router style is Pages Router-centric; follow existing routing patterns.
 - In `src/pages`, do not keep both `foo.ts(x)` and a `foo/` folder. If the

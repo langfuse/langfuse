@@ -5,14 +5,15 @@ import { RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
 import { env } from "@/src/env.mjs";
 import {
   type RateLimitResult,
+  type RateLimitScope,
   type RateLimitResource,
   type RateLimitConfig,
   type Plan,
 } from "@langfuse/shared";
 import {
   ClickHouseResourceError,
+  isAiGatewayIngestionApiKey,
   recordIncrement,
-  type ApiAccessScopeWithOptionalApiKeyId,
   logger,
   createNewRedisInstance,
   redisQueueRetryOptions,
@@ -27,14 +28,15 @@ import {
 } from "./structuredPublicApiErrorContract";
 import { type RateLimitUpgradePath } from "@/src/features/public-api/server/rateLimitUpgradePaths";
 
+/** @internal */
 export const RATE_LIMIT_REDIS_KEY_PREFIX = "rate-limit";
 
-export type RateLimitResponseOptions = {
+type RateLimitResponseOptions = {
   errorContract?: PublicApiErrorContract | undefined;
   upgradePath?: RateLimitUpgradePath | undefined;
 };
 
-export type RateLimitResponseOptionsInput =
+type RateLimitResponseOptionsInput =
   | PublicApiErrorContract
   | RateLimitResponseOptions;
 
@@ -82,7 +84,7 @@ export class RateLimitService {
 
   /** `points` is what this request costs, e.g. its byte size for byte-based resources. */
   async rateLimitRequest(
-    scope: ApiAccessScopeWithOptionalApiKeyId,
+    scope: RateLimitScope,
     resource: z.infer<typeof RateLimitResource>,
     points = 1,
   ) {
@@ -92,6 +94,12 @@ export class RateLimitService {
     }
 
     if (env.LANGFUSE_RATE_LIMITS_ENABLED === "false") {
+      return new RateLimitHelper(undefined);
+    }
+
+    // AI gateway OTLP exports authenticate with a signed gateway JWT (`gateway:<jti>`)
+    // and are exempt from ingestion rate limits; inference has its own limits on /resolve.
+    if (isAiGatewayIngestionApiKey(scope.publicKey)) {
       return new RateLimitHelper(undefined);
     }
 
@@ -106,7 +114,7 @@ export class RateLimitService {
   }
 
   async checkRateLimit(
-    scope: ApiAccessScopeWithOptionalApiKeyId,
+    scope: RateLimitScope,
     resource: z.infer<typeof RateLimitResource>,
     points = 1,
   ) {
@@ -253,6 +261,7 @@ class RateLimitHelper {
   }
 }
 
+/** @internal */
 export const sendRateLimitResponse = (
   res: NextApiResponse,
   rateLimitRes: RateLimitResult,
@@ -271,6 +280,7 @@ export const sendRateLimitResponse = (
   );
 };
 
+/** @internal */
 export const createHttpHeaderFromRateLimit = (res: RateLimitResult) => {
   return {
     "Retry-After": Math.ceil(res.msBeforeNext / 1000),
@@ -281,7 +291,7 @@ export const createHttpHeaderFromRateLimit = (res: RateLimitResult) => {
 };
 
 const getRateLimitConfig = (
-  scope: ApiAccessScopeWithOptionalApiKeyId,
+  scope: RateLimitScope,
   resource: z.infer<typeof RateLimitResource>,
 ) => {
   const planBasedConfig = getPlanBasedRateLimitConfig(scope.plan, resource);
@@ -401,12 +411,22 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 30, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 100, durationInSec: 60 };
         case "ai-gateway-request-bytes":
           return { resource, points: 64 * MiB, durationInSec: 60 };
         case "coupon-redemption":
           return { resource, points: 5, durationInSec: 60 };
+        case "report-export":
+          return { resource, points: 20, durationInSec: 60 };
         default:
           const exhaustiveCheck: never = resource;
           throw new Error(`Unhandled resource case: ${exhaustiveCheck}`);
@@ -477,8 +497,8 @@ const getPlanBasedRateLimitConfig = (
         case "public-api-v2-metrics":
           return {
             resource,
-            points: 100,
-            durationInSec: 3600, // 100 requests per hour
+            points: 200,
+            durationInSec: 3600, // 200 requests per hour
           };
         case "public-api-daily-metrics-legacy":
           return {
@@ -511,12 +531,22 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 60, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 500, durationInSec: 60 };
         case "ai-gateway-request-bytes":
           return { resource, points: 256 * MiB, durationInSec: 60 };
         case "coupon-redemption":
           return { resource, points: 5, durationInSec: 60 };
+        case "report-export":
+          return { resource, points: 30, durationInSec: 60 };
         default:
           const exhaustiveCheck: never = resource;
           throw new Error(`Unhandled resource case: ${exhaustiveCheck}`);
@@ -524,6 +554,7 @@ const getPlanBasedRateLimitConfig = (
     case "cloud:pro":
     case "cloud:team":
     case "cloud:enterprise":
+    case "cloud:enterprise-trial":
       switch (resource) {
         case "ingestion":
           return {
@@ -582,8 +613,8 @@ const getPlanBasedRateLimitConfig = (
         case "public-api-v2-metrics":
           return {
             resource,
-            points: 500,
-            durationInSec: 3600, // 500 requests per hour
+            points: 1000,
+            durationInSec: 3600, // 1000 requests per hour
           };
         case "public-api-daily-metrics-legacy":
           return {
@@ -615,12 +646,22 @@ const getPlanBasedRateLimitConfig = (
             points: 20,
             durationInSec: 86400, // 20 submissions per day
           };
+        case "ai-gateway-feedback":
+          return {
+            resource: "ai-gateway-feedback",
+            points: 20,
+            durationInSec: 86400, // 20 submissions per day
+          };
+        case "ai-gateway-mcp-oauth":
+          return { resource, points: 120, durationInSec: 60 };
         case "ai-gateway-requests":
           return { resource, points: 10_000, durationInSec: 60 };
         case "ai-gateway-request-bytes":
           return { resource, points: 5 * GiB, durationInSec: 60 };
         case "coupon-redemption":
           return { resource, points: 5, durationInSec: 60 };
+        case "report-export":
+          return { resource, points: 60, durationInSec: 60 };
         default:
           const exhaustiveCheck: never = resource;
           throw new Error(`Unhandled resource case: ${exhaustiveCheck}`);

@@ -588,6 +588,66 @@ describe("planInputCompletions", () => {
     ]);
   });
 
+  it("offers metadata match operators equality first", () => {
+    const ops = plan("metadata.region:e", 17)?.sections.find(
+      (s) => s.title === SECTION_MATCH_OPS,
+    );
+    expect(
+      ops?.options.map((o) => [o.label, "detail" in o ? o.detail : undefined]),
+    ).toEqual([
+      ["=e", "equals"],
+      ["e*", "starts with"],
+      ["*e*", "contains"],
+      ["*e", "ends with"],
+    ]);
+  });
+
+  it("keeps a picked negative metadata number numeric, as typed", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "-1" }] };
+    const p = plan("metadata.attempt:", 17, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const exact = plan("metadata.attempt:-1", 19, { observed })
+      ?.sections.find((s) => s.title === SECTION_MATCH_OPS)
+      ?.options.find((o) => o.id === "vop:exact");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      "metadata.attempt:",
+      p!,
+    );
+    expect(picked.next).toBe("metadata.attempt:-1 ");
+    expect(exact && "insert" in exact && exact.insert).toBe("=-1");
+  });
+
+  it("keeps a quoted metadata number quoted when a suggestion is picked", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "12" }] };
+    const text = 'metadata.attempt:"1';
+    const p = plan(text, text.length, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      text,
+      p!,
+    );
+    const exact = plan('metadata.attempt:"2"', 20, { observed })
+      ?.sections.find((s) => s.title === SECTION_MATCH_OPS)
+      ?.options.find((o) => o.id === "vop:exact");
+    expect(picked.next).toBe('metadata.attempt:"12" ');
+    expect(exact && "insert" in exact && exact.insert).toBe('="2"');
+  });
+
+  it("keeps a quoted metadata number quoted when picked inside a group", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "12" }] };
+    const text = 'metadata.attempt:("1';
+    const p = plan(text, text.length, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      text,
+      p!,
+    );
+    expect(picked.next).toBe('metadata.attempt:("12"');
+  });
+
   it("offers scoped full-text rewrites for free text, default scope first", () => {
     const p = plan("refund", 6);
     const opts = flattenOptions(p);
@@ -821,6 +881,66 @@ describe("planInputCompletions", () => {
     expect(
       metaOpts.find((o) => "fieldId" in o && o.fieldId === 'metadata."my key"'),
     ).toBeDefined();
+  });
+
+  it("promotes keyed option keys into top-level field completions when enabled", () => {
+    const promotedRegistry = createFieldRegistry({
+      ...EVENTS_FIELD_REGISTRY,
+      keyedOptionNamespaces: { topics: "topics" },
+      promoteKeyedOptionKeys: true,
+    });
+    const observed = {
+      ...OBSERVED,
+      topics: [
+        { value: "Sentiment", type: "4 topics" },
+        { value: "User Intent", type: "6 topics" },
+      ],
+    };
+    const emptyOpts = flattenOptions(
+      planInputCompletions(
+        {
+          input: "",
+          caret: 0,
+          observed,
+          recents: [],
+          currentQueryText: "",
+        },
+        promotedRegistry,
+      ),
+    );
+    expect(emptyOpts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "field",
+          label: "topics.Sentiment",
+          fieldId: "topics.Sentiment",
+          detail: "4 topics",
+        }),
+        expect.objectContaining({
+          kind: "field",
+          label: "topics.User Intent",
+          fieldId: 'topics."User Intent"',
+          detail: "6 topics",
+        }),
+      ]),
+    );
+    const typedOpts = flattenOptions(
+      planInputCompletions(
+        {
+          input: "sent",
+          caret: 4,
+          observed,
+          recents: [],
+          currentQueryText: "sent",
+        },
+        promotedRegistry,
+      ),
+    );
+    expect(typedOpts[0]).toMatchObject({
+      kind: "field",
+      label: "topics.Sentiment",
+      fieldId: "topics.Sentiment",
+    });
   });
 
   it("quotes a spaced score name in the numeric compare-op example", () => {

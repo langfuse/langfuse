@@ -7,11 +7,15 @@ import {
   EXCEPTION_TAG_HEADER_NAME,
   resolveClickhouseService,
 } from "../clickhouse/client";
-import { ClickhouseExecExceptionTagTransform } from "./clickhouseExecExceptionTag";
+import {
+  ClickhouseExecExceptionTagTransform,
+  trackExceptionTrailer,
+} from "./clickhouseExecExceptionTag";
 import { logger } from "../logger";
 import { getTracer, instrumentAsync } from "../instrumentation";
 import { randomUUID } from "crypto";
 import { getClickhouseEntityType } from "../clickhouse/schemaUtils";
+import { getLightweightDeleteModeOverride } from "../clickhouse/lightweightDelete";
 import { NodeClickHouseClientConfigOptions } from "@clickhouse/client/dist/config";
 import { type Span, context, SpanKind, trace } from "@opentelemetry/api";
 import { backOff } from "exponential-backoff";
@@ -42,6 +46,7 @@ import {
   CLICKHOUSE_RESOURCE_ERROR_OUTCOMES,
   type ClickHouseQueryOutcome,
   clickHouseQueryErrorCode,
+  clickHouseQueryFailureOutcome,
   clickHouseQueryShape,
   clickHouseQueryTableLabel,
   recordClickHouseQueryOutcome,
@@ -148,6 +153,55 @@ export class ClickHouseResourceError extends Error {
 
     return originalError;
   }
+}
+
+/**
+ * Bounds an interactive read whose cost grows with the matching events:
+ * threads, time, rows read, memory, and set, GROUP BY and sort sizes. Every
+ * limit throws, so a read never returns a partial result.
+ */
+export const BOUNDED_READ_CLICKHOUSE_SETTINGS: ClickHouseSettings = {
+  max_threads: 2,
+  max_execution_time: 30,
+  timeout_overflow_mode: "throw",
+  max_rows_to_read: String(100_000_000),
+  read_overflow_mode: "throw",
+  max_memory_usage: String(512 * 1024 ** 2),
+  max_bytes_in_set: String(128 * 1024 ** 2),
+  set_overflow_mode: "throw",
+  max_rows_to_group_by: String(1_000_000),
+  group_by_overflow_mode: "throw",
+  max_rows_to_sort: String(1_000_000),
+  sort_overflow_mode: "throw",
+};
+
+/** `queryClickhouseAst` options for a read under `BOUNDED_READ_CLICKHOUSE_SETTINGS` on the read-only events service. */
+export function boundedReadOptions(projectId: string, route: string) {
+  return {
+    projectId,
+    preferredClickhouseService: "EventsReadOnly" as const,
+    tags: { route },
+    clickhouseSettings: BOUNDED_READ_CLICKHOUSE_SETTINGS,
+    clickhouseConfigs: { request_timeout: 45_000 },
+  };
+}
+
+/**
+ * Whether a read stopped at a ClickHouse limit: ClickHouse's own row, byte or
+ * set size error, or a `ClickHouseResourceError`.
+ */
+export function isClickHouseReadLimitError(error: unknown) {
+  return (
+    (error instanceof Error &&
+      "type" in error &&
+      [
+        "TOO_MANY_ROWS",
+        "TOO_MANY_BYTES",
+        "TOO_MANY_ROWS_OR_BYTES",
+        "SET_SIZE_LIMIT_EXCEEDED",
+      ].includes(String(error.type))) ||
+    ClickHouseResourceError.is(error)
+  );
 }
 
 let s3StorageServiceClient: StorageService;
@@ -266,22 +320,7 @@ export async function upsertClickhouse<
       span.setAttribute("ch.queryId", res.query_id);
 
       // add summary headers to the span. Helps to tune performance
-      const summaryHeader = res.response_headers["x-clickhouse-summary"];
-      if (summaryHeader) {
-        try {
-          const summary = Array.isArray(summaryHeader)
-            ? JSON.parse(summaryHeader[0])
-            : JSON.parse(summaryHeader);
-          for (const key in summary) {
-            span.setAttribute(`ch.${key}`, summary[key]);
-          }
-        } catch (error) {
-          logger.debug(
-            `Failed to parse clickhouse summary header ${summaryHeader}`,
-            error,
-          );
-        }
-      }
+      recordSummaryOnSpan(span, res.response_headers);
     },
   );
 }
@@ -484,20 +523,31 @@ export async function queryClickhouseExecRaw(
 
     // Failures reject into the outer catch, which enriches with the query_id
     // and wraps resource errors exactly once.
-    const res = await context.with(trace.setSpan(context.active(), span), () =>
-      clickhouseClient(
-        opts.clickhouseConfigs,
-        opts.preferredClickhouseService,
-      ).exec({
-        query: queryWithFormat,
-        query_params: opts.params,
-        use_multipart_params_auto: opts.useMultipartParamsAuto,
-        query_id: queryId,
-        clickhouse_settings: {
-          ...opts.clickhouseSettings,
-          log_comment: JSON.stringify(normalizedTags),
-        },
-      }),
+    const res = await context.with(
+      trace.setSpan(context.active(), span),
+      async () => {
+        const client = clickhouseClient(
+          opts.clickhouseConfigs,
+          opts.preferredClickhouseService,
+        );
+        // `exec()` resolves on response headers; compare with `ch.elapsed_ns`.
+        const startedAt = performance.now();
+        const res = await client.exec({
+          query: queryWithFormat,
+          query_params: opts.params,
+          use_multipart_params_auto: opts.useMultipartParamsAuto,
+          query_id: queryId,
+          clickhouse_settings: {
+            ...opts.clickhouseSettings,
+            log_comment: JSON.stringify(normalizedTags),
+          },
+        });
+        span.setAttribute(
+          "ch.client.time_to_headers_ms",
+          performance.now() - startedAt,
+        );
+        return res;
+      },
     );
     for (const [key, value] of Object.entries(normalizedTags)) {
       span.setAttribute(`ch.tag.${key}`, value);
@@ -512,27 +562,22 @@ export async function queryClickhouseExecRaw(
       | string
       | undefined;
 
+    const wrapError = (error: Error) =>
+      ClickHouseResourceError.wrapIfResourceError(
+        enrichWithQueryId(error, queryId),
+        normalizedTags,
+      );
     const guardedStream = res.stream.pipe(
-      new ClickhouseExecExceptionTagTransform({
-        exceptionTag,
-        wrapError: (error) =>
-          ClickHouseResourceError.wrapIfResourceError(
-            enrichWithQueryId(error, queryId),
-            normalizedTags,
-          ),
-      }),
+      new ClickhouseExecExceptionTagTransform({ exceptionTag, wrapError }),
     );
+    const serverError = trackExceptionTrailer(res.stream, exceptionTag);
 
     // The span outlives this function (it covers the consumer's read). Forward
     // source errors (e.g. mid-transfer connection resets) so the consumer sees
-    // them, enriched like the other error paths of this function.
+    // them, enriched like the other error paths of this function. A connection
+    // dropped after an exception trailer surfaces as the server's error.
     res.stream.on("error", (error) =>
-      guardedStream.destroy(
-        ClickHouseResourceError.wrapIfResourceError(
-          enrichWithQueryId(error, queryId),
-          normalizedTags,
-        ),
-      ),
+      guardedStream.destroy(wrapError(serverError() ?? error)),
     );
     // `.pipe()` only wires src→dest, so destroying guardedStream (e.g. the
     // worker's pipeline aborting on an upload failure) would leave the live CH
@@ -638,14 +683,14 @@ function parseClickHouseSummary(
   }
 }
 
-function recordSummaryOnSpan(
+export function recordSummaryOnSpan(
   span: Span,
   responseHeaders: Record<string, string | string[] | undefined>,
 ): void {
   const summary = parseClickHouseSummary(responseHeaders);
   if (!summary) return;
-  for (const key in summary) {
-    span.setAttribute(`ch.${key}`, summary[key]);
+  for (const [key, value] of Object.entries(summary)) {
+    span.setAttribute(`ch.${key}`, value);
   }
 }
 
@@ -671,10 +716,13 @@ async function sendClickhouseQuery<F extends DataFormat>(opts: {
   abortSignal?: AbortSignal;
 }) {
   const normalizedTags = normalizeClickHouseQueryTags(opts.tags);
-  const res = await clickhouseClient(
+  const client = clickhouseClient(
     opts.clickhouseConfigs,
     opts.preferredClickhouseService,
-  ).query({
+  );
+  // `query()` resolves on response headers; compare with `ch.elapsed_ns`.
+  const startedAt = performance.now();
+  const res = await client.query({
     query: opts.query,
     format: opts.format,
     query_params: opts.params,
@@ -686,6 +734,10 @@ async function sendClickhouseQuery<F extends DataFormat>(opts: {
       log_comment: JSON.stringify(normalizedTags),
     },
   });
+  opts.span.setAttribute(
+    "ch.client.time_to_headers_ms",
+    performance.now() - startedAt,
+  );
 
   if (env.NODE_ENV === "development") {
     logger.info(`clickhouse:query ${res.query_id} ${opts.query}`);
@@ -807,7 +859,7 @@ export async function queryClickhouse<T>(
         recordClickHouseQueryOutcome(
           wrapped instanceof ClickHouseResourceError
             ? CLICKHOUSE_RESOURCE_ERROR_OUTCOMES[wrapped.errorType]
-            : "error",
+            : clickHouseQueryFailureOutcome(error),
           normalizedTags,
           table,
           shape,
@@ -1115,7 +1167,8 @@ function clickHouseProgressFailureOutcome(
   if (error instanceof ClickHouseQueryAbortedError) {
     return error.isClientTimeout ? "deadline" : "client_closed";
   }
-  if (!(wrapped instanceof ClickHouseResourceError)) return "error";
+  if (!(wrapped instanceof ClickHouseResourceError))
+    return clickHouseQueryFailureOutcome(error);
   if (
     callerDeadline &&
     clickHouseQueryErrorCode(error) === "timeout_exceeded"
@@ -1199,6 +1252,10 @@ export async function commandClickhouse(opts: {
         ...(opts.abortSignal ? { abort_signal: opts.abortSignal } : {}),
         clickhouse_settings: {
           ...opts.clickhouseSettings,
+          ...getLightweightDeleteModeOverride(
+            opts.query,
+            env.CLICKHOUSE_LIGHTWEIGHT_DELETE_MODE_EXCLUDED_TABLES,
+          ),
           log_comment: JSON.stringify(normalizedTags),
         },
       });
@@ -1213,22 +1270,7 @@ export async function commandClickhouse(opts: {
       }
 
       // add summary headers to the span. Helps to tune performance
-      const summaryHeader = res.response_headers["x-clickhouse-summary"];
-      if (summaryHeader) {
-        try {
-          const summary = Array.isArray(summaryHeader)
-            ? JSON.parse(summaryHeader[0])
-            : JSON.parse(summaryHeader);
-          for (const key in summary) {
-            span.setAttribute(`ch.${key}`, summary[key]);
-          }
-        } catch (error) {
-          logger.debug(
-            `Failed to parse clickhouse summary header ${summaryHeader}`,
-            error,
-          );
-        }
-      }
+      recordSummaryOnSpan(span, res.response_headers);
     },
   );
 }

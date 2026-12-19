@@ -1,0 +1,1 @@
+ALTER TABLE audit_logs {CLICKHOUSE_CLUSTER_CLAUSE} DROP INDEX IF EXISTS idx_inserted_at SETTINGS alter_sync = 2;

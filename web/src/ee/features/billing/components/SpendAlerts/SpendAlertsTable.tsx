@@ -1,13 +1,13 @@
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { Edit, Trash2 } from "@langfuse/icons";
 import { type RouterOutputs } from "@/src/utils/api";
 import { formatDistanceToNow } from "date-fns";
-import { SettingsTable } from "@/src/components/SettingsTable/SettingsTable";
+import { TableCard } from "@/src/components/TableCard/TableCard";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createStatusTableColumn } from "@/src/components/design-system/table/columns/createStatusTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import { costFormatter } from "@/src/utils/numbers";
 
 export type SpendAlertRow = Pick<
   RouterOutputs["spendAlerts"]["getSpendAlerts"][number],
@@ -36,7 +36,7 @@ export function SpendAlertsTable({
       id: "limit",
       header: "Limit (USD)",
       size: 140,
-      formatter: costFormatter,
+      formatter: (amount) => formatUsd(amount, { style: "adaptive" }),
     }),
     createStatusTableColumn<SpendAlertRow, Date>({
       id: "status",
@@ -61,7 +61,7 @@ export function SpendAlertsTable({
   ];
 
   return (
-    <SettingsTable
+    <TableCard
       tableName="spend-alerts"
       columnVisibilityKey="spend-alertsColumnVisibility"
       columns={columns}

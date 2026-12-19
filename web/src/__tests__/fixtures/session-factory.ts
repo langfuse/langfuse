@@ -13,6 +13,10 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import {
+  type Principal,
+  type PrincipalOrganization,
+} from "@/src/features/auth/policy/types";
 import { type Policy } from "@/src/features/rbac/types";
 
 /** createSession builds a signed-in session with the policies the user's roles on each organization and project bind, defaulting every field a test leaves out. */
@@ -27,22 +31,48 @@ export function createSession({
   environment?: Partial<Session["environment"]>;
   expires?: string;
 } = {}): SignedInSession {
+  const sessionUser: SessionUser = {
+    id: "user-1",
+    name: "Demo User",
+    canCreateOrganizations: true,
+    featureFlags: testFeatureFlags(),
+    ...user,
+    organizations: organizations.map(sessionOrganization),
+  };
   return {
     expires,
-    user: {
-      id: "user-1",
-      name: "Demo User",
-      canCreateOrganizations: true,
-      featureFlags: testFeatureFlags(),
-      ...user,
-      organizations: organizations.map(sessionOrganization),
-    },
+    user: sessionUser,
+    principal: sessionPrincipal(sessionUser),
     environment: {
       enableExperimentalFeatures: false,
       selfHostedInstancePlan: null,
       ...environment,
     },
     policies: [organizations.flatMap(organizationPolicies)],
+  };
+}
+
+/** sessionPrincipal builds the principal of a test session */
+function sessionPrincipal(user: SessionUser): Principal {
+  return {
+    kind: "user",
+    user: { id: user.id, name: user.name ?? null, email: user.email ?? null },
+    organizations: user.organizations.map(principalOrganization),
+  };
+}
+
+/** principalOrganization maps a session org to its PrincipalOrganization */
+function principalOrganization(
+  org: SessionOrganization,
+): PrincipalOrganization {
+  return {
+    orgId: org.id,
+    organizationCreatedAt: new Date().toISOString(),
+    plan: org.plan,
+    rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
+    projectIds: org.projects.map((project) => project.id),
+    isIngestionSuspended: false,
+    accessAuditLogEnabled: org.accessAuditLogEnabled,
   };
 }
 

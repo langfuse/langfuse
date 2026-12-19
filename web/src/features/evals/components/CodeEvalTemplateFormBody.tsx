@@ -5,6 +5,7 @@ import CodeMirror, {
   EditorView,
   hoverTooltip,
   MatchDecorator,
+  tooltips,
   ViewPlugin,
   type ViewUpdate,
 } from "@uiw/react-codemirror";
@@ -15,14 +16,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { EvalTemplateSourceCodeLanguageEnum } from "@langfuse/shared";
 import { useTheme } from "next-themes";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "@langfuse/icons";
 
 import { Button } from "@/src/components/ui/button";
@@ -33,6 +27,8 @@ import { lightTheme } from "@/src/components/editor/light-theme";
 import { autoScrollOnSelectionDrag } from "@/src/components/editor/autoScrollOnSelectionDrag";
 import { tolerateUnstableViewportPosAtCoords } from "@/src/components/editor/tolerateUnstableViewportPosAtCoords";
 import { codeMirrorSearchPanel } from "@/src/constants/codeMirrorSearchPanel";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
+import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
   getCodeEvalHoverDocs,
   PROPERTY_ACCESS_ONLY_HOVER_KEYS,
@@ -49,13 +45,13 @@ import {
 } from "@/src/features/evals/utils/code-eval-template-validation";
 
 type CodeEvalTemplateFormBodyProps = {
+  projectId: string;
   sourceCode: string;
   sourceCodeLanguage: CodeEvalSourceCodeLanguage;
   onSourceCodeChange: (value: string) => void;
   editable: boolean;
   validationResult: CodeEvalValidationResult | null;
   ctxSample: string | null;
-  headerAction?: ReactNode;
 };
 
 const FORMAT_SHORTCUT_ARIA = "Alt+Shift+F";
@@ -220,14 +216,16 @@ async function formatTypeScriptSource(source: string) {
 }
 
 export function CodeEvalTemplateFormBody({
+  projectId,
   sourceCode,
   sourceCodeLanguage,
   onSourceCodeChange,
   editable,
   validationResult,
   ctxSample,
-  headerAction,
 }: CodeEvalTemplateFormBodyProps) {
+  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const tooltipLayer = useLayerContainer("popover");
   const { resolvedTheme } = useTheme();
   const [isFormatting, setIsFormatting] = useState(false);
   const codeMirrorTheme = resolvedTheme === "dark" ? darkTheme : lightTheme;
@@ -364,16 +362,26 @@ export function CodeEvalTemplateFormBody({
   const codeEvalHoverExtension = useMemo(
     () =>
       createCodeEvalHoverExtension({
-        hoverDocs: getCodeEvalHoverDocs(sourceCodeLanguage),
+        hoverDocs: getCodeEvalHoverDocs(
+          sourceCodeLanguage,
+          traceEvalsAvailable,
+        ),
         ctxSample,
         languageExtension,
         codeMirrorTheme,
       }),
-    [codeMirrorTheme, ctxSample, languageExtension, sourceCodeLanguage],
+    [
+      codeMirrorTheme,
+      ctxSample,
+      languageExtension,
+      sourceCodeLanguage,
+      traceEvalsAvailable,
+    ],
   );
   const codeEvalCompletionExtension = useMemo(
-    () => getCodeEvalCompletionExtension(sourceCodeLanguage),
-    [sourceCodeLanguage],
+    () =>
+      getCodeEvalCompletionExtension(sourceCodeLanguage, traceEvalsAvailable),
+    [sourceCodeLanguage, traceEvalsAvailable],
   );
   const extensions = useMemo(
     () => [
@@ -385,6 +393,8 @@ export function CodeEvalTemplateFormBody({
       codeEvalCompletionExtension,
       ctxHoverAffordanceExtension,
       codeEvalHoverExtension,
+      // Tooltips render in the popover layer so surrounding panels cannot cover them.
+      ...(tooltipLayer ? [tooltips({ parent: tooltipLayer })] : []),
       ...(editable
         ? [formatShortcutExtension, autoScrollOnSelectionDrag()]
         : []),
@@ -398,6 +408,7 @@ export function CodeEvalTemplateFormBody({
       editable,
       formatShortcutExtension,
       languageExtension,
+      tooltipLayer,
     ],
   );
   const formatButton = (
@@ -419,7 +430,7 @@ export function CodeEvalTemplateFormBody({
       )}
       Format
       <span className="ml-2 hidden md:inline-flex">
-        <KeyboardShortcut size="sm" keys={["Shift", "Alt", "F"]} />
+        <KeyboardShortcut keys={["Shift", "Alt", "F"]} />
       </span>
     </Button>
   );
@@ -429,7 +440,6 @@ export function CodeEvalTemplateFormBody({
       <div className="flex items-center justify-between">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-muted-foreground text-sm">{languageLabel}</span>
-          {headerAction}
         </div>
         {shouldShowFormatButton ? (
           formatDisabledReason ? (

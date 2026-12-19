@@ -10,7 +10,6 @@ import {
 } from "@/src/features/evals/utils/typeHelpers";
 import { type PartialConfig } from "@/src/features/evals/types";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Button } from "@/src/components/ui/button";
 import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { DismissController } from "@/src/components/DismissController";
@@ -235,8 +234,8 @@ export default function RemapEvaluatorPage() {
         <div>
           {isLoading ? (
             <div className="grid grid-cols-2 gap-6">
-              <Skeleton className="h-[600px] w-full" />
-              <Skeleton className="h-[600px] w-full" />
+              <div className="bg-skeleton h-[600px] w-full rounded-md" />
+              <div className="bg-skeleton h-[600px] w-full rounded-md" />
             </div>
           ) : !oldConfig || !evalTemplate ? (
             <Banner variant="error">
@@ -307,7 +306,7 @@ export default function RemapEvaluatorPage() {
                           type="submit"
                           loading={isLoading}
                           disabled={isSaveDisabled}
-                          className="mt-3 rounded-l-md rounded-r-none"
+                          className="mt-3 rounded-l-sm rounded-r-none"
                         >
                           {legacyAction === "mark-inactive"
                             ? "Save & mark legacy inactive"
@@ -341,7 +340,7 @@ export default function RemapEvaluatorPage() {
                             <Button
                               type="button"
                               disabled={isLoading}
-                              className="mt-3 rounded-l-none rounded-r-md border-l-2"
+                              className="mt-3 rounded-l-none rounded-r-sm border-l-2"
                               {...getTriggerProps()}
                             >
                               <ChevronDown size="base" />

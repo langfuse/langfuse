@@ -12,6 +12,7 @@ import {
   TerminalIcon,
   Lightbulb,
   Grid2X2,
+  Bot,
   Sparkle,
   FileJson,
   FolderCode,
@@ -25,16 +26,20 @@ import {
   Box,
   Gauge,
   KeyRound,
+  Plug,
+  ShieldCheck,
 } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import { type ReactNode } from "react";
 import { type Session } from "next-auth";
 import { type OrganizationScope } from "@langfuse/shared/rbac";
 import { SupportButton } from "@/src/components/nav/SupportButton";
+import { planDialogSearch } from "@/src/ee/features/billing/utils/planDialogLink";
 import { V4SidebarToggle } from "@/src/features/events/components/V4SidebarToggle";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { BookACallButton } from "@/src/components/nav/BookACallButton";
-import { SidebarMenuButton } from "@/src/components/ui/sidebar";
+import { SidebarNavItem } from "@/src/components/nav/SidebarNavItem";
+import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { useCommandMenu } from "@/src/features/command-k-menu/CommandMenuProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -62,14 +67,15 @@ export enum RouteGroup {
   Infrastructure = "Infrastructure",
 }
 
-export const ROUTE_GROUP_BADGES: Partial<Record<RouteGroup, ReactNode>> = {
-  [RouteGroup.AiGateway]: <FeatureReleaseStatus status="beta" />,
-};
-
 export type Route = {
-  id?: "v4-migration" | "ai-gateway" | "gateway-ingestion-project";
+  id?:
+    | "v4-migration"
+    | "ai-gateway"
+    | "gateway-ingestion-project"
+    | "organization-projects"
+    | "book-a-call";
   title: string;
-  menuNode?: ReactNode;
+  menuNode?: (props: { isCollapsed: boolean }) => ReactNode;
   featureFlag?: Flag;
   label?: string | ReactNode;
   /** Leaves the current app area; the title shows a trailing ↗. */
@@ -78,6 +84,8 @@ export type Route = {
   organizationRbacScope?: OrganizationScope;
   icon?: IconComponent; // ignored for nested routes
   href: string;
+  /** Query string added to the link, e.g. "?tab=x"; not part of matching the active route. */
+  search?: string;
   isActive?: (pathname: string, asPath: string) => boolean;
   legacyPathname?: string; // link used when the V4 preview is disabled
   items?: Array<Route>; // folder
@@ -91,6 +99,7 @@ export type Route = {
       | undefined;
     projectId: string | undefined;
     canViewTopics: boolean;
+    canViewAgents: boolean;
     visibleGatewayPages: Record<GatewayPageSlug, boolean>;
     isLangfuseCloud: boolean;
     hasActiveCloudIncident: boolean;
@@ -109,11 +118,15 @@ export const ROUTES: Route[] = [
     title: "Go to...",
     href: "", // Empty pathname since this is a dropdown
     icon: Search,
-    menuNode: <CommandMenuTrigger />,
+    menuNode: ({ isCollapsed }) => (
+      <CommandMenuTrigger isCollapsed={isCollapsed} />
+    ),
     section: RouteSection.Main,
   },
   {
+    // The organization's first projects are listed beneath; see useFilteredNavigation.
     title: "Projects",
+    id: "organization-projects",
     href: "/organization/[organizationId]",
     icon: Grid2X2,
     section: RouteSection.Main,
@@ -126,9 +139,19 @@ export const ROUTES: Route[] = [
         icon: Home,
       },
       {
+        title: "Gateway keys",
+        slug: GATEWAY_PAGE_SLUGS.apiKeys,
+        icon: KeyRound,
+      },
+      {
         title: "Connections & Models",
         slug: GATEWAY_PAGE_SLUGS.models,
         icon: Box,
+      },
+      {
+        title: "MCP Gateway",
+        slug: GATEWAY_PAGE_SLUGS.mcp,
+        icon: Plug,
       },
       {
         title: "Budgets",
@@ -136,9 +159,9 @@ export const ROUTES: Route[] = [
         icon: Gauge,
       },
       {
-        title: "Gateway keys",
-        slug: GATEWAY_PAGE_SLUGS.apiKeys,
-        icon: KeyRound,
+        title: "Guardrails",
+        slug: GATEWAY_PAGE_SLUGS.guardrails,
+        icon: ShieldCheck,
       },
     ] as const
   ).map(({ title, slug, icon }): Route => ({
@@ -188,6 +211,15 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Reports",
+    featureFlag: "reports",
+    label: <FeatureReleaseStatus status="internal" />,
+    href: "/project/[projectId]/reports",
+    icon: ClipboardPen,
+    projectRbacScopes: ["reports:read"],
+    section: RouteSection.Main,
+  },
+  {
     title: "Tracing",
     icon: ListTree,
     productModule: "tracing",
@@ -216,6 +248,17 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Agents",
+    href: "/project/[projectId]/agents",
+    icon: Bot,
+    label: <FeatureReleaseStatus status="internal" />,
+    projectRbacScopes: ["traces:read"],
+    show: ({ canViewAgents }) => canViewAgents,
+    productModule: "tracing",
+    group: RouteGroup.Observability,
+    section: RouteSection.Main,
+  },
+  {
     title: "Topics",
     href: "/project/[projectId]/topics",
     icon: Grid2X2,
@@ -235,7 +278,6 @@ export const ROUTES: Route[] = [
   },
   {
     title: "Skills",
-    label: <FeatureReleaseStatus status="beta" />,
     href: "/project/[projectId]/skills",
     icon: FolderCode,
     projectRbacScopes: ["skills:read"],
@@ -329,7 +371,9 @@ export const ROUTES: Route[] = [
     href: "",
     show: ({ isLangfuseCloud, hasActiveCloudIncident }) =>
       isLangfuseCloud && hasActiveCloudIncident,
-    menuNode: <CloudStatusMenu />,
+    menuNode: ({ isCollapsed }) => (
+      <CloudStatusMenu isCollapsed={isCollapsed} />
+    ),
   },
   {
     title: V4_PREVIEW_LABEL,
@@ -345,25 +389,33 @@ export const ROUTES: Route[] = [
     }) =>
       canRecoverV4 ||
       (canToggleV4 && (!v4UpgradeUiAvailable || forceV3Experience)),
-    menuNode: <V4SidebarToggle />,
+    menuNode: ({ isCollapsed }) => (
+      <V4SidebarToggle isCollapsed={isCollapsed} />
+    ),
   },
   {
     title: "Upgrade plan",
     icon: Sparkle,
     href: "/project/[projectId]/settings/billing",
+    search: planDialogSearch("sidebar"),
     section: RouteSection.Secondary,
     entitlements: ["cloud-billing"],
     organizationRbacScope: "langfuseCloudBilling:CRUD",
-    show: ({ organization }) => organization?.plan === "cloud:hobby",
+    show: ({ organization }) =>
+      organization?.plan === "cloud:hobby" ||
+      organization?.plan === "cloud:enterprise-trial",
   },
   {
     title: "Upgrade plan",
     icon: Sparkle,
     href: "/organization/[organizationId]/settings/billing",
+    search: planDialogSearch("sidebar"),
     section: RouteSection.Secondary,
     entitlements: ["cloud-billing"],
     organizationRbacScope: "langfuseCloudBilling:CRUD",
-    show: ({ organization }) => organization?.plan === "cloud:hobby",
+    show: ({ organization }) =>
+      organization?.plan === "cloud:hobby" ||
+      organization?.plan === "cloud:enterprise-trial",
   },
   {
     title: "Settings",
@@ -380,16 +432,19 @@ export const ROUTES: Route[] = [
   },
   {
     title: "Book a call",
+    id: "book-a-call",
     section: RouteSection.Secondary,
     href: "",
-    menuNode: <BookACallButton />,
+    menuNode: ({ isCollapsed }) => (
+      <BookACallButton isCollapsed={isCollapsed} />
+    ),
   },
   {
     title: "Support",
     icon: LifeBuoy,
     section: RouteSection.Secondary,
     href: "", // Empty pathname since this is a dropdown
-    menuNode: <SupportButton />,
+    menuNode: ({ isCollapsed }) => <SupportButton isCollapsed={isCollapsed} />,
   },
 ];
 
@@ -408,25 +463,28 @@ function GatewayKeyReminderDot() {
   ) : null;
 }
 
-function CommandMenuTrigger() {
+function CommandMenuTrigger({ isCollapsed }: { isCollapsed: boolean }) {
   const { setOpen } = useCommandMenu();
+  const appNavigation = useAppNavigation();
   const capture = usePostHogClientCapture();
 
   return (
-    <SidebarMenuButton
+    <SidebarNavItem.Button
+      isCollapsed={isCollapsed}
       onClick={() => {
         capture("cmd_k_menu:opened", {
           source: "main_navigation",
         });
+        appNavigation?.closeTransientNavigation();
         setOpen(true);
       }}
-      className="whitespace-nowrap"
-    >
-      <Search size="base" />
-      Go to...
-      <span className="-mr-px ml-auto hidden md:inline-flex">
-        <KeyboardShortcut keys={["Mod", "K"]} />
-      </span>
-    </SidebarMenuButton>
+      leading={<Search size="base" />}
+      label="Go to..."
+      trailing={
+        <span className="hidden md:inline-flex">
+          <KeyboardShortcut keys={["Mod", "K"]} />
+        </span>
+      }
+    />
   );
 }

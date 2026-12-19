@@ -44,17 +44,6 @@ describe("parseFlags", () => {
     ).toEqual([]);
   });
 
-  it("requires personal Topics opt-in and ignores organization defaults", () => {
-    const context = {
-      v4BetaEnabled: true,
-    };
-    expect(
-      parseFlagsWithOrganizationDefaults([], ["langfuseTopics"], context)
-        .langfuseTopics,
-    ).toBe(false);
-    expect(parseFlags(["langfuseTopics"], context).langfuseTopics).toBe(true);
-  });
-
   it("enables both session previews by default for every user", () => {
     const flags = parseFlags([], {
       v4BetaEnabled: true,
@@ -67,6 +56,8 @@ describe("parseFlags", () => {
   it("ignores legacy session preferences and organization defaults", () => {
     const flags = parseFlagsWithOrganizationDefaults(
       [
+        "unifiedTraceSessionView",
+        "feature-preview:unifiedTraceSessionView:disabled",
         "modernSession",
         "sessionTimeline",
         "feature-preview:modernSession:disabled",

@@ -9,7 +9,9 @@ import { formatGatewayOrganizationBudgetLabel } from "@/src/features/ai-gateway/
 import type { GatewaySpendTab } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/constants/gatewaySpendTabs";
 import { useGatewayBudgetsTableState } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useGatewayBudgetsTableState";
 import { GatewaySpendBudgetStatusDot } from "@/src/features/ai-gateway/components/GatewaySpendBudgetStatusDot/GatewaySpendBudgetStatusDot";
+import { GatewayUserBudgetIndicator } from "@/src/features/ai-gateway/components/GatewayUserBudgetIndicator/GatewayUserBudgetIndicator";
 import { getGatewaySpendBudgetStatus } from "@/src/features/ai-gateway/fns/getGatewaySpendBudgetStatus";
+import { useGatewayOwnUserBudget } from "@/src/features/ai-gateway/hooks/useGatewayOwnUserBudget";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 
 type GatewayBudgetsHeaderActionsProps = {
@@ -18,12 +20,13 @@ type GatewayBudgetsHeaderActionsProps = {
   tab: GatewaySpendTab;
 };
 
-/** The organization budget (managers only) and "Add budget" in the page header of the Budgets page. */
+/** The organization budget (managers), own user budget (non-managers), and "Add budget" in the page header of the Budgets page. */
 export function GatewayBudgetsHeaderActions({
   organizationId,
   tab,
 }: GatewayBudgetsHeaderActionsProps) {
   const { canManageGateway } = useGatewaySettingsAccess(organizationId);
+  const ownUserBudget = useGatewayOwnUserBudget(organizationId);
   const { selectedRows, selectAll } = useGatewayBudgetsTableState(
     organizationId,
     tab,
@@ -71,6 +74,13 @@ export function GatewayBudgetsHeaderActions({
           }}
         </GatewayOrganizationBudgetDialogController>
       )}
+      {ownUserBudget ? (
+        <GatewayUserBudgetIndicator
+          interval={ownUserBudget.interval}
+          limitUsd={ownUserBudget.limitUsd}
+          spentUsd={ownUserBudget.spentUsd}
+        />
+      ) : null}
       <GatewayAddBudgetDialogController organizationId={organizationId}>
         {({ openDialog }) => {
           // Under select-all the rows beyond this page aren't loaded, so none start selected.

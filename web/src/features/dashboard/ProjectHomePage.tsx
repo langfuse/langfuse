@@ -1,35 +1,61 @@
+import { AgentFilter } from "@/src/features/agents/components/AgentFilter";
+import { useAgentFilterSelection } from "@/src/features/agents/hooks/useAgentFilterSelection";
+import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
+import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
 import { useRouter } from "next/router";
-import { api } from "@/src/utils/api";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  shouldRetryResourceQuery,
+} from "@/src/utils/api";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
+import {
+  formatDashboardActionError,
+  isTrpcNotFoundError,
+} from "@/src/features/dashboard/lib/formatDashboardError";
 import { TimeRangePicker } from "@/src/components/date-picker";
+import { DataHistoryNote } from "@/src/features/plan-locks/components/DataHistoryNote/DataHistoryNote";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
-import { PopoverFilterBuilder } from "@/src/features/filters/components/filter-builder";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
-import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
+import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
+import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 
 import {
   LANGFUSE_HOME_DASHBOARD_DEFINITION,
   LANGFUSE_HOME_DASHBOARD_ID,
-  type ColumnDefinition,
   type FilterState,
 } from "@langfuse/shared";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import { StringParam, useQueryParam } from "use-query-params";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
+  rangeToString,
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import {
+  usePresetLockedOn,
+  usePresetsFooterLock,
+  useDataHistoryLock,
+} from "@/src/features/plan-locks/hooks";
+import { PresetLockFooter } from "@/src/features/plan-locks/components/PresetLockFooter/PresetLockFooter";
 import Page from "@/src/components/layouts/Page";
 
-import {
-  convertSelectedEnvironmentsToFilter,
-  useEnvironmentFilter,
-} from "@/src/hooks/useEnvironmentFilter";
+import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
+import { convertSelectedEnvironmentsToFilter } from "@/src/utils/environmentFilter";
 import {
   useReadPath,
   type ResolvedReadPath,
@@ -37,7 +63,6 @@ import {
 
 import { type ViewVersion } from "@langfuse/shared/query";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   DashboardQuerySchedulerProvider,
   getDashboardQuerySchedulerMaxConcurrent,
@@ -45,30 +70,104 @@ import {
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import Link from "next/link";
 import { LockIcon, PencilIcon } from "@langfuse/icons";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Button } from "@/src/components/ui/button";
-import { DashboardGrid } from "@/src/features/widgets/components/DashboardGrid";
-import { HomeDashboardSelect } from "@/src/features/dashboard/components/HomeDashboardSelect";
+import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/DashboardBlocksProvider";
+import { DashboardWidgetsGrid } from "@/src/features/dashboard-blocks/DashboardWidgetsGrid";
+import { ConnectedHomeDashboardSelect } from "@/src/features/dashboard/components/ConnectedHomeDashboardSelect";
+import { HaloHome } from "@/src/features/dashboard/components/HaloHome";
+import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
+import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
-import { setupTracingRoute } from "@/src/features/setup/setupRoutes";
+
+const WIDGET_FILTER_DEBOUNCE_MS = 600;
+
+function HomePending() {
+  return (
+    <Page withPadding scrollable headerProps={{ title: "Home" }}>
+      <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+        <div className="bg-skeleton h-full w-full rounded-md" />
+      </div>
+    </Page>
+  );
+}
+
+function HomeDashboardBody({
+  isLoading,
+  isPeekNotFound,
+  isError,
+  isRetrying,
+  isPeek,
+  onClearPeek,
+  onRetry,
+  dashboardName,
+  gridProps,
+}: {
+  isLoading: boolean;
+  isPeekNotFound: boolean;
+  isError: boolean;
+  isRetrying: boolean;
+  isPeek: boolean;
+  onClearPeek: () => void;
+  onRetry: () => void;
+  dashboardName: string;
+  gridProps: ComponentProps<typeof DashboardWidgetsGrid>["gridProps"];
+}) {
+  if (isLoading) {
+    return (
+      <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+        <div className="bg-skeleton h-full w-full rounded-md" />
+      </div>
+    );
+  }
+  if (isPeekNotFound) {
+    return (
+      <div className="flex h-64 flex-col items-center justify-center gap-3">
+        <InlineErrorState
+          message="Dashboard not found"
+          description="This dashboard doesn't exist or was deleted."
+        />
+        <Button variant="outline" size="sm" onClick={onClearPeek}>
+          Show default home
+        </Button>
+      </div>
+    );
+  }
+  if (isError) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <InlineErrorState
+          message={
+            isPeek
+              ? "Couldn't load this dashboard"
+              : "Couldn't load your home dashboard"
+          }
+          onRetry={onRetry}
+          isRetrying={isRetrying}
+        />
+      </div>
+    );
+  }
+  return (
+    <DashboardWidgetsGrid dashboardName={dashboardName} gridProps={gridProps} />
+  );
+}
 
 // Controller: no widget query may fire before the session resolves the v3/v4
 // read path — an unresolved session used to read as v3, fire a full wave of
 // legacy-table queries, then re-run the whole dashboard on v4 once the
-// session landed (via the scheduler reset key below).
+// session landed (via the scheduler reset key below). The Home with the Ask
+// box reads nothing by version, so it does not wait for the read path. With
+// org AI Features off the box still shows; sending asks to turn them on.
 export default function ProjectHomePage() {
   const { readPath } = useReadPath();
+  const hasHalo = useIsInAppAgentLauncherVisible();
+  if (hasHalo) {
+    return <HaloHome />;
+  }
   if (readPath === "unknown") {
-    return (
-      <Page withPadding scrollable headerProps={{ title: "Home" }}>
-        <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-          <Skeleton className="h-full w-full" />
-        </div>
-      </Page>
-    );
+    return <HomePending />;
   }
   return <HomeDashboard readPath={readPath} />;
 }
@@ -77,29 +176,16 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   const router = useRouter();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
+  const onFilterAnalyticsEvent = useFilterBuilderAnalytics(
+    "home-dashboard",
+    false,
+  );
   const projectId = router.query.projectId as string;
+  const { agentName, agentScope, setAgentName, setRequireRun } =
+    useAgentFilterSelection(projectId);
   const { project } = useQueryProjectOrOrganization();
-  const { data: hasTracingConfigured, isLoading: isTracingCheckLoading } =
-    api.traces.hasTracingConfigured.useQuery(
-      { projectId },
-      {
-        enabled: Boolean(projectId),
-        trpc: {
-          context: {
-            skipBatch: true,
-          },
-        },
-      },
-    );
-  const tracingCheckCaptured = useRef(false);
-  useEffect(() => {
-    if (hasTracingConfigured !== undefined && !tracingCheckCaptured.current) {
-      capture("onboarding:tracing_check_active", {
-        active: hasTracingConfigured,
-      });
-      tracingCheckCaptured.current = true;
-    }
-  }, [hasTracingConfigured, capture]);
+  const { hasTracingConfigured, isTracingCheckLoading } =
+    useTracingCheck(projectId);
   const { timeRange, setTimeRange } = useDashboardDateRange();
   const isV4 = readPath === "v4";
   const metricsVersion: ViewVersion = isV4 ? "v2" : "v1";
@@ -108,14 +194,28 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     () => toAbsoluteTimeRange(timeRange) ?? undefined,
     [timeRange],
   );
+  const dataHistoryLock = useDataHistoryLock(absoluteTimeRange?.from);
 
   const lookbackLimit = useEntitlementLimit("data-access-days");
+  const presetLockedOn = usePresetLockedOn();
+  const presetsFooterLock = usePresetsFooterLock();
 
   const [userFilterState, setUserFilterState] = useQueryFilterState(
     [],
     "dashboard",
     projectId,
   );
+  const [widgetFilters, setWidgetFilters] = useState(userFilterState);
+  useEffect(() => {
+    const timeout = setTimeout(
+      () =>
+        setWidgetFilters((current) =>
+          isEqual(current, userFilterState) ? current : userFilterState,
+        ),
+      WIDGET_FILTER_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timeout);
+  }, [userFilterState]);
 
   const { nameOptions, tagsOptions } = useDashboardFilterOptions({
     projectId,
@@ -133,9 +233,8 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   const { selectedEnvironments, setSelectedEnvironments } =
     useEnvironmentFilter(environmentOptions, projectId);
   const setSelectedEnvironmentsDebounced = useDebounce(setSelectedEnvironments);
-  const setUserFilterStateDebounced = useDebounce(setUserFilterState);
 
-  const filterColumns: ColumnDefinition[] = [
+  const filterColumns: ComponentProps<typeof FilterInput>["columns"] = [
     {
       name: "Trace Name",
       id: "traceName",
@@ -189,7 +288,11 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   // curated row does not exist yet (e.g. worker has not run against this DB).
   const homeDashboard = api.dashboard.getHomeDashboard.useQuery(
     { projectId },
-    { enabled: Boolean(projectId), retry: false },
+    {
+      enabled: Boolean(projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
   const appliedDefaultId =
     homeDashboard.data?.homeDashboardId ?? LANGFUSE_HOME_DASHBOARD_ID;
@@ -208,7 +311,11 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   );
   const peekQuery = api.dashboard.getDashboard.useQuery(
     { projectId, dashboardId: peekId ?? "" },
-    { enabled: Boolean(projectId) && Boolean(peekId), retry: false },
+    {
+      enabled: Boolean(projectId) && Boolean(peekId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
 
   const displayedDashboard = peekId
@@ -223,9 +330,13 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   // fire its widget queries whenever the project default is a different
   // dashboard. The constant fallback only renders once the query has settled
   // without a dashboard (curated row missing / no read access).
-  const isResolvingDashboard = peekId
-    ? peekQuery.isPending
-    : homeDashboard.isPending;
+  const activeDashboardQuery = peekId ? peekQuery : homeDashboard;
+  const isResolvingDashboard = activeDashboardQuery.isPending;
+  const isPeekNotFound =
+    Boolean(peekId) &&
+    peekQuery.isError &&
+    !peekQuery.data &&
+    isTrpcNotFoundError(peekQuery.error);
 
   const hasRbacCUDAccess = useHasProjectAccess({
     projectId,
@@ -236,17 +347,22 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     scope: "apiKeys:CUD",
   });
 
+  const [setHomeError, setSetHomeError] = useState<string | null>(null);
+
   // Silent on success: the "Set default" button disappearing is the feedback.
   const setHomeDashboard = api.dashboard.setHomeDashboard.useMutation({
     onSuccess: () => {
+      setSetHomeError(null);
       utils.dashboard.getHomeDashboard.invalidate();
       setPeekId(null);
     },
     onError: (e) => {
-      showErrorToast(
-        "Failed to set the default Home dashboard",
-        e.message,
-        classifyTrpcToastError(e, "dashboard_home.update"),
+      reportTrpcErrorWithoutToast(e, "dashboards");
+      setSetHomeError(
+        formatDashboardActionError(
+          e,
+          "Couldn't set the default home dashboard. Please try again.",
+        ),
       );
     },
   });
@@ -270,8 +386,6 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     capture,
   ]);
 
-  // Home is a viewing surface: no in-place editing (that lives in the
-  // Dashboards section, one pencil click away).
   const definition =
     displayedDashboard?.definition ?? LANGFUSE_HOME_DASHBOARD_DEFINITION;
 
@@ -280,10 +394,10 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   const gridFilterState: FilterState = useMemo(
     () => [
       ...(displayedDashboard?.filters ?? []),
-      ...userFilterState,
+      ...widgetFilters,
       ...environmentFilter,
     ],
-    [displayedDashboard?.filters, userFilterState, environmentFilter],
+    [displayedDashboard?.filters, widgetFilters, environmentFilter],
   );
 
   const getWidgetSchedulerId = useCallback(
@@ -299,7 +413,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
       metricsVersion,
       absoluteTimeRange?.from?.toISOString() ?? "",
       absoluteTimeRange?.to?.toISOString() ?? "",
-      JSON.stringify(userFilterState),
+      JSON.stringify(widgetFilters),
       selectedEnvironments.join(","),
     ].join("|");
   }, [
@@ -309,7 +423,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     metricsVersion,
     projectId,
     selectedEnvironments,
-    userFilterState,
+    widgetFilters,
   ]);
 
   const schedulerStore = useDashboardQueryScheduler({
@@ -318,6 +432,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   });
 
   const handleDashboardChange = (id: string) => {
+    setSetHomeError(null);
     capture("dashboard:home_dashboard_peeked", {
       dashboard_id: id,
       is_default: id === appliedDefaultId,
@@ -326,6 +441,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   };
 
   const handleSetDefaultDashboard = () => {
+    setSetHomeError(null);
     capture("dashboard:home_dashboard_set_default", {
       dashboard_id: dashboardId,
       source: "home_selector",
@@ -344,9 +460,26 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     });
   };
 
+  const hasDashboardError =
+    activeDashboardQuery.isError && !activeDashboardQuery.data;
+  const dashboardState: ComponentProps<
+    typeof DashboardBlocksProvider
+  >["dashboardState"] = (() => {
+    if (isResolvingDashboard) return { status: "loading" };
+    if (hasDashboardError) {
+      return {
+        status: "error",
+        retry: () => activeDashboardQuery.refetch(),
+      };
+    }
+    return { status: "ready" };
+  })();
+
   return (
     <DashboardQuerySchedulerProvider
       store={schedulerStore}
+      agentScope={agentScope}
+      keepsToPlanHistory
       shouldBucketQueriesByTimeRange={!("from" in timeRange)}
     >
       <Page
@@ -356,37 +489,29 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           title: "Home",
           actionButtonsLeft: (
             <>
-              <MultiSelect
-                title="Environment"
-                label="Env"
-                values={selectedEnvironments}
+              <EnvironmentSelect
+                value={selectedEnvironments}
                 onValueChange={setSelectedEnvironmentsDebounced}
-                options={environmentOptions.map((env) => ({
-                  value: env,
-                }))}
-                className="my-0 w-auto overflow-hidden"
+                options={environmentOptions}
               />
-              <PopoverFilterBuilder
+              <FilterInput
+                value={userFilterState}
+                onChange={setUserFilterState}
+                onAnalyticsEvent={onFilterAnalyticsEvent}
                 columns={filterColumns}
-                filterState={userFilterState}
-                onChange={setUserFilterStateDebounced}
-                // Analytics (LFE-10781): project-home dashboard filter — a
-                // v3/legacy surface (not the v4 events table).
-                tableName="home-dashboard"
-                isV4={false}
               />
             </>
           ),
           actionButtonsRight: (
             <>
-              <HomeDashboardSelect
+              <ConnectedHomeDashboardSelect
                 projectId={projectId}
                 value={dashboardId}
                 defaultDashboardId={appliedDefaultId}
                 onValueChange={handleDashboardChange}
                 currentDashboardName={dashboardName}
               />
-              {Boolean(peekId) && hasRbacCUDAccess && (
+              {Boolean(peekId) && !isPeekNotFound && hasRbacCUDAccess && (
                 <Button
                   variant="outline"
                   loading={setHomeDashboard.isPending}
@@ -416,7 +541,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                 !hasTracingConfigured &&
                 project &&
                 (hasSetupTracingAccess ? (
-                  <Link href={setupTracingRoute(project.id)}>
+                  <Link href={`/project/${project.id}/traces`}>
                     <Button>Configure Tracing</Button>
                   </Link>
                 ) : (
@@ -439,7 +564,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                   Dashboard
                 </span>
                 <div className="[&_[role=combobox]]:w-full [&_[role=combobox]]:max-w-none">
-                  <HomeDashboardSelect
+                  <ConnectedHomeDashboardSelect
                     projectId={projectId}
                     value={dashboardId}
                     defaultDashboardId={appliedDefaultId}
@@ -447,7 +572,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                     currentDashboardName={dashboardName}
                   />
                 </div>
-                {Boolean(peekId) && hasRbacCUDAccess && (
+                {Boolean(peekId) && !isPeekNotFound && hasRbacCUDAccess && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -485,7 +610,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                       className="w-full justify-start font-normal"
                     >
                       <Link
-                        href={setupTracingRoute(project.id)}
+                        href={`/project/${project.id}/traces`}
                         onClick={() => closeMenu()}
                       >
                         Configure tracing
@@ -506,30 +631,41 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                 <span className="text-muted-foreground col-span-2 px-2 text-xs">
                   Data
                 </span>
-                <MultiSelect
-                  title="Environment"
+                <EnvironmentSelect
                   label="Environment"
-                  values={selectedEnvironments}
+                  value={selectedEnvironments}
                   onValueChange={setSelectedEnvironmentsDebounced}
-                  options={environmentOptions.map((env) => ({ value: env }))}
-                  className="my-0 w-full overflow-hidden"
+                  options={environmentOptions}
                 />
-                <div className="[&_button]:w-full [&_button]:justify-between [&>div]:w-full">
-                  <PopoverFilterBuilder
-                    columns={filterColumns}
-                    filterState={userFilterState}
-                    onChange={setUserFilterStateDebounced}
-                    tableName="home-dashboard"
-                    isV4={false}
-                  />
-                </div>
+                <FilterInput
+                  value={userFilterState}
+                  onChange={setUserFilterState}
+                  onAnalyticsEvent={onFilterAnalyticsEvent}
+                  columns={filterColumns}
+                />
               </div>
             </>
           ),
         }}
       >
         <PageHeaderControlsPortal>
+          {absoluteTimeRange && (
+            <AgentFilter
+              projectId={projectId}
+              dateRange={absoluteTimeRange}
+              rangeToken={rangeToString(timeRange)}
+
+              value={agentName}
+              onValueChange={setAgentName}
+              requireRun={agentScope?.requireRun === true}
+              onRequireRunChange={setRequireRun}
+            />
+          )}
           <TimeRangePicker
+            presetLockedOn={presetLockedOn}
+            presetsFooter={
+              presetsFooterLock && <PresetLockFooter {...presetsFooterLock} />
+            }
             timeRange={timeRange}
             onTimeRangeChange={setTimeRange}
             timeRangePresets={dashboardTimeRangePresets}
@@ -547,26 +683,53 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
             }
           />
         </PageHeaderControlsPortal>
-        {!isDashboardDataReady || isResolvingDashboard ? (
-          <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-            <Skeleton className="h-full w-full" />
+        {dataHistoryLock && <DataHistoryNote {...dataHistoryLock} />}
+        {setHomeError ? (
+          <div className="mb-3">
+            <Banner variant="error" onDismiss={() => setSetHomeError(null)}>
+              {setHomeError}
+            </Banner>
           </div>
-        ) : (
-          <DashboardGrid
-            widgets={definition.widgets}
-            onChange={() => undefined}
-            canEdit={false}
-            dashboardId={dashboardId}
-            projectId={projectId}
-            readPath={readPath}
-            dateRange={absoluteTimeRange}
-            filterState={gridFilterState}
-            onDeleteWidget={() => undefined}
-            dashboardOwner={dashboardOwner}
-            getWidgetSchedulerId={getWidgetSchedulerId}
-            readOnly
+        ) : null}
+        <DashboardBlocksProvider
+          key={`${projectId}:${dashboardId}`}
+          projectId={projectId}
+          dashboardId={dashboardId}
+          canEdit={dashboardOwner === "PROJECT" && hasRbacCUDAccess}
+          canCloneToEdit={dashboardOwner === "LANGFUSE" && hasRbacCUDAccess}
+          readPath={readPath}
+          dateRange={absoluteTimeRange}
+          filterState={gridFilterState}
+          widgets={definition.widgets}
+          dashboardState={dashboardState}
+        >
+          <HomeDashboardBody
+            isLoading={!isDashboardDataReady || isResolvingDashboard}
+            isPeekNotFound={isPeekNotFound}
+            isError={hasDashboardError}
+            isRetrying={activeDashboardQuery.isFetching}
+            isPeek={Boolean(peekId)}
+            onClearPeek={() => setPeekId(null)}
+            onRetry={() => {
+              activeDashboardQuery.refetch();
+            }}
+            dashboardName={dashboardName}
+            gridProps={{
+              widgets: definition.widgets,
+              onChange: () => undefined,
+              canEdit: false,
+              dashboardId,
+              projectId,
+              readPath,
+              dateRange: absoluteTimeRange,
+              filterState: gridFilterState,
+              onDeleteWidget: () => undefined,
+              dashboardOwner,
+              getWidgetSchedulerId,
+              readOnly: true,
+            }}
           />
-        )}
+        </DashboardBlocksProvider>
       </Page>
     </DashboardQuerySchedulerProvider>
   );

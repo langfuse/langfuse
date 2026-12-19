@@ -15,6 +15,7 @@
  * The exact date+time always lives in the tooltip, so nothing is lost.
  */
 
+import { truncateWithSuffix } from "@langfuse/shared";
 import { getEvenTickInterval } from "@/src/features/widgets/chart-library/utils";
 
 const MINUTE = 60_000;
@@ -63,8 +64,10 @@ const TEMPORAL_TICK_RIGHT_PADDING_PX = 16;
  * dropping the tail preserves what tells ticks apart; the tooltip has the full
  * name. Short labels pass through untouched. */
 function truncateCategoryLabel(label: string): string {
-  if (label.length <= MAX_CATEGORY_LABEL_CHARS) return label;
-  return `${label.slice(0, MAX_CATEGORY_LABEL_CHARS - 1)}…`;
+  return truncateWithSuffix(label, MAX_CATEGORY_LABEL_CHARS, {
+    suffix: "…",
+    limitIncludesSuffix: true,
+  });
 }
 
 /**

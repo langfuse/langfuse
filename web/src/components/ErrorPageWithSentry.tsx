@@ -5,20 +5,10 @@ import { reportError } from "@/src/utils/reportError";
 export const ErrorPageWithSentry = ({
   title = "Error",
   message,
-  additionalButton,
   expected = false,
 }: {
   title?: string;
   message: string;
-  additionalButton?:
-    | {
-        label: string;
-        href: string;
-      }
-    | {
-        label: string;
-        onClick: () => void;
-      };
   /** Expected, user-caused outcome: breadcrumb instead of a Sentry error. */
   expected?: boolean;
 }) => {
@@ -31,11 +21,5 @@ export const ErrorPageWithSentry = ({
       );
   }, [title, message, expected]);
 
-  return (
-    <ErrorPage
-      title={title}
-      message={message}
-      additionalButton={additionalButton}
-    />
-  );
+  return <ErrorPage title={title} message={message} />;
 };

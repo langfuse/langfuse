@@ -12,7 +12,7 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { createMediaUploadUrl } from "@/src/features/media/server/mediaService";
 import {
   datasetItemMediaReferenceKey,
-  resolveDatasetItemMediaReferences,
+  resolveDatasetItemMediaReferencesForDisplay,
 } from "@/src/features/media/server/datasetItemMediaReferences";
 import { MediaContentType } from "@/src/features/media/validation";
 import {
@@ -126,6 +126,7 @@ const getAzureStorageVersionFromUploadUrl = (uploadUrl?: string | null) => {
   }
 };
 
+/** @internal */
 export const getItemMediaUploadHeaders = ({
   sha256Hash,
   uploadUrl,
@@ -411,6 +412,8 @@ export const datasetRouter = createTRPCRouter({
     .input(
       z.object({
         projectId: z.string(),
+        // The command menu takes the first matches; full selectors don't need a sort.
+        recentFirst: z.boolean().default(true),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -423,7 +426,7 @@ export const datasetRouter = createTRPCRouter({
       return ctx.prisma.dataset.findMany({
         where: { projectId: input.projectId },
         select: { id: true, name: true },
-        orderBy: { updatedAt: "desc" },
+        orderBy: input.recentFirst ? { updatedAt: "desc" } : undefined,
       });
     }),
   allDatasets: protectedProjectProcedure
@@ -1045,10 +1048,11 @@ export const datasetRouter = createTRPCRouter({
       }
 
       const item = { id: input.datasetItemId, validFrom };
-      const referencesByItem = await resolveDatasetItemMediaReferences({
-        projectId: input.projectId,
-        items: [item],
-      });
+      const referencesByItem =
+        await resolveDatasetItemMediaReferencesForDisplay({
+          projectId: input.projectId,
+          items: [item],
+        });
 
       return referencesByItem.get(datasetItemMediaReferenceKey(item)) ?? [];
     }),

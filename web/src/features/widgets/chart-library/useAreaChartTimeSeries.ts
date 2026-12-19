@@ -19,7 +19,7 @@ import {
   seriesColor,
   seriesFillColor,
 } from "@/src/features/widgets/chart-library/seriesColors";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 
 export function useAreaChartTimeSeries({
   data,
@@ -74,7 +74,7 @@ export function useAreaChartTimeSeries({
       const date = parseChartTimestamp(datum.time_dimension);
       return date ? [date.getTime()] : [];
     });
-    return dates.length ? prepareTimeAxis(dates) : timeAxis;
+    return dates.length > 0 ? prepareTimeAxis(dates) : timeAxis;
   }, [groupedData, timeAxis]);
   const formatValue = (value: number) =>
     toFullMetricString(metricFormatter(value, { style: "compact" }));
