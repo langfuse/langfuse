@@ -2019,6 +2019,25 @@ describeGolden("golden: events row-selection planner family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // Each page is its own LIMIT/OFFSET query, so equal sort keys must be
+  // ordered by something unique or rows repeat across pages and others are
+  // never returned.
+  it("planner stablePagination closes order ties", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      orderBy: { column: "startTime", order: "DESC" },
+      limit: 50,
+      offset: 50,
+      stablePagination: true,
+    });
+    expect(capturedQueries.length).toBeGreaterThan(0);
+    const sql = capturedQueries.map((query) => query.query).join("\n");
+    expect(sql).toMatch(
+      /ORDER BY[\s\S]*xxHash32\(e\.trace_id\) DESC, e\.span_id DESC, e\.event_ts DESC/,
+    );
+  });
+
   it("planner limit=unset", async () => {
     await getObservationsWithModelDataFromEventsTable({
       projectId: FIXED_PROJECT_ID,

@@ -389,6 +389,13 @@ type EventsObservationQuery = ObservationTableQuery & {
 type EventsObservationListQuery = EventsObservationQuery & {
   /** Defaults to `"none"`. */
   toolData?: EventsToolData;
+  /**
+   * Appends span identity tiebreakers to the row order. Page-based reads
+   * (LIMIT/OFFSET) need it: ClickHouse orders equal rows arbitrarily and
+   * each page is a separate query, so without a total order rows repeat
+   * across pages or never appear at all.
+   */
+  stablePagination?: boolean;
 };
 
 /**
@@ -1355,6 +1362,25 @@ async function getObservationsFromEventsTableInternal<T>(
     );
   }
 
+  // event_ts DESC within the caller's order so LIMIT 1 BY keeps the newest
+  // version of each span.
+  const dedupeOrderEntries = opts.dedupeBySpanId
+    ? [{ column: "e.event_ts", direction: "DESC" as const }]
+    : [];
+  // ClickHouse returns rows that compare equal in any order, and every page is
+  // its own LIMIT/OFFSET query. A caller paginating by offset therefore needs a
+  // total order: span identity (and version, unless rows are deduplicated)
+  // closes the ties a user-selected sort leaves open.
+  const stableOrderEntries = opts.stablePagination
+    ? [
+        { column: "xxHash32(e.trace_id)", direction: "DESC" as const },
+        { column: "e.span_id", direction: "DESC" as const },
+        ...(opts.dedupeBySpanId
+          ? []
+          : [{ column: "e.event_ts", direction: "DESC" as const }]),
+      ]
+    : [];
+
   queryBuilder
     .when(isCursorPagination, (b) =>
       applyObservationsCursorFilter(opts.cursor, b),
@@ -1381,18 +1407,15 @@ async function getObservationsFromEventsTableInternal<T>(
     })
     .when(
       !isCursorPagination &&
-        (orderByEntries.length > 0 || Boolean(opts.dedupeBySpanId)),
+        (orderByEntries.length > 0 ||
+          dedupeOrderEntries.length > 0 ||
+          stableOrderEntries.length > 0),
       (b) =>
-        b.orderByColumns(
-          opts.dedupeBySpanId
-            ? // event_ts DESC within the caller's order so LIMIT 1 BY keeps
-              // the newest version of each span.
-              [
-                ...orderByEntries,
-                { column: "e.event_ts", direction: "DESC" as const },
-              ]
-            : orderByEntries,
-        ),
+        b.orderByColumns([
+          ...orderByEntries,
+          ...dedupeOrderEntries,
+          ...stableOrderEntries,
+        ]),
     )
     .when(!isCursorPagination && Boolean(opts.dedupeBySpanId), (b) =>
       b.limitBy("e.span_id", "e.trace_id", "e.project_id"),
