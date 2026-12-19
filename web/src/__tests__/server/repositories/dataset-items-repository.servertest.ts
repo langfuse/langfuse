@@ -1034,6 +1034,7 @@ describe("Dataset Items Repository - Versioning Tests", () => {
         datasetItemId: itemId,
         input: { key1: "value1" },
         expectedOutput: { result: "output1" },
+        metadata: JSON.stringify("false"),
         normalizeOpts: {},
         validateOpts: {},
       });
@@ -1053,6 +1054,7 @@ describe("Dataset Items Repository - Versioning Tests", () => {
       expect(updated.input).toEqual({ key2: "value2" });
       // ExpectedOutput should be preserved
       expect(updated.expectedOutput).toEqual({ result: "output1" });
+      expect(updated.metadata).toBe("false");
     });
 
     it("should throw a conflict when item id exists in another dataset of the project", async () => {
