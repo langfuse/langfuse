@@ -200,8 +200,9 @@ describe("events dispatch consumer", () => {
   it("enqueues stored traces with their recorded rules and returns a failed upload to Redis with backoff", async () => {
     const revisions = await recordAndAcknowledge(["stored", "failed"]);
     streamRows(["failed", "stored"]);
-    inputStorage.put.mockImplementation(async ({ traceId }) => {
-      if (traceId === "failed") throw new Error("SlowDown");
+    inputStorage.put.mockImplementation(async (reference) => {
+      if ("traceId" in reference && reference.traceId === "failed")
+        throw new Error("SlowDown");
       return { outcome: "stored", jsonLength: 10, key: "stored.json" };
     });
     const startedAt = Date.now();
@@ -371,9 +372,9 @@ describe("events dispatch consumer", () => {
     );
 
     expect(result).toEqual({ enqueued: 2, skipped: 1 });
-    expect(inputStorage.put.mock.calls.map(([{ traceId }]) => traceId)).toEqual(
-      ["full", "empty"],
-    );
+    expect(
+      inputStorage.put.mock.calls.map(([reference]) => reference),
+    ).toMatchObject([{ traceId: "full" }, { traceId: "empty" }]);
     expect(inputStorage.put.mock.calls[1][1].transcript).toBeNull();
     expect(
       topicsTraceAdd.mock.calls.map(([, { payload }]) => payload.traceId),
