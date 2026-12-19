@@ -188,6 +188,14 @@ export const traceTranscriptV1Schema = z.object({
   transcript: storedTranscriptV1Schema.nullable(),
   /** Optional addition: objects written before it was added read as empty. */
   executionIssues: z.array(storedExecutionIssueV1Schema).default([]),
+  /**
+   * Optional addition: the trace root's I/O, written only when there is no
+   * transcript. Absent reads as null.
+   */
+  rootIO: z
+    .object({ input: jsonValue.nullable(), output: jsonValue.nullable() })
+    .nullable()
+    .optional(),
   // Mirrors the event observation domain fields without importing the domain
   // schema; the writer's typed assignment keeps both compatible.
   traceContext: z.object({

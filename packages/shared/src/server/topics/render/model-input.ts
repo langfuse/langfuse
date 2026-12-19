@@ -10,6 +10,7 @@ import {
   type TopicResponse,
 } from "./renderer";
 import { topicsTranscriptConfig } from "./renderer-config";
+import type { RootIO } from "../../transcript/context";
 import type { ExecutionIssue, Transcript } from "../../transcript/types";
 
 const redactInlineMedia = (text: string): string =>
@@ -77,11 +78,13 @@ function modelPart(part: NormalizedMessagePart): unknown[] {
 /** Project the shared transcript into model evidence without retaining provenance. */
 export function prepareAssembledTopicTranscript(
   transcript: Transcript | null,
+  rootIO: RootIO | null = null,
 ): {
   text: string;
   hasContent: boolean;
 } {
-  let hasContent = false;
+  // Without a transcript, the root's I/O is the evidence (rendered by `renderStoredTopicText`).
+  let hasContent = rootIO !== null;
   const messages = (items: NormalizedMessage[]) =>
     items.flatMap((message) => {
       const parts = message.parts.flatMap(modelPart);
@@ -102,7 +105,7 @@ export function prepareAssembledTopicTranscript(
 }
 
 // Bump when the Topics text rendering changes what the summarizer sees.
-export const TOPICS_TEXT_VERSION = "topics-text-v6";
+export const TOPICS_TEXT_VERSION = "topics-text-v7";
 
 // No per-block caps; only the summary input limit bounds the text.
 const UNCAPPED = Number.MAX_SAFE_INTEGER;
@@ -128,19 +131,20 @@ const UNCAPPED_TOPICS_CONFIG = {
  * root issues go after the last message.
  */
 export function renderStoredTopicText(
-  transcript: Transcript,
+  transcript: Transcript | null,
   executionIssues: ExecutionIssue[],
+  rootIO: RootIO | null = null,
 ): { text: string; response: TopicResponse } {
   const issues = new Map(
     executionIssues.map((issue) => [issue.observationId, issue]),
   );
   // Across threads by time, so an issue lands at its moment, not in an earlier-listed thread.
-  const messages = transcript.threads
+  const messages = (transcript?.threads ?? [])
     .flatMap((thread) => thread.currentTurn.messages)
     .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
   const ids = [
     ...new Set(
-      transcript.threads.flatMap((thread) =>
+      (transcript?.threads ?? []).flatMap((thread) =>
         thread.currentTurn.observations.map(({ id }) => id),
       ),
     ),
@@ -168,7 +172,7 @@ export function renderStoredTopicText(
   // Run-level failures come last, after time-placed issues that have no later message.
   ids.push(...roots);
   // Renderer reads id, type, name, level, statusMessage, parentObservationId, input and metadata.
-  const observations = ids.map((id) => {
+  const standIns = ids.map((id) => {
     const issue = issues.get(id);
     return {
       id,
@@ -182,6 +186,23 @@ export function renderStoredTopicText(
       metadata: {},
     } as unknown as Observation;
   });
+  // The renderer takes the first parentless observation as the root, so the root stand-in leads.
+  const observations = rootIO
+    ? [
+        {
+          id: "trace-root",
+          type: "SPAN",
+          name: null,
+          level: "DEFAULT",
+          statusMessage: null,
+          parentObservationId: null,
+          input: rootIO.input,
+          output: rootIO.output,
+          metadata: {},
+        } as unknown as Observation,
+        ...standIns,
+      ]
+    : standIns;
   const { text, response } = renderTranscript(
     transcript,
     observations,
