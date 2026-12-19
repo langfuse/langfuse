@@ -4,7 +4,10 @@ import { DisabledActionTooltip } from "@/src/components/design-system/DisabledAc
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
 import { Play } from "@langfuse/icons";
 import { ResetPlaygroundButton } from "@/src/features/playground/page/components/ResetPlaygroundButton";
-import { useWindowCoordination } from "@/src/features/playground/page/hooks/useWindowCoordination";
+import {
+  useWindowCoordination,
+  useWindowExecutionStatus,
+} from "@/src/features/playground/page/hooks/useWindowCoordination";
 import { usePersistedWindowIds } from "@/src/features/playground/page/hooks/usePersistedWindowIds";
 import useCommandEnter from "@/src/features/playground/page/hooks/useCommandEnter";
 import { type MultiWindowState } from "@/src/features/playground/page/types";
@@ -71,11 +74,11 @@ export default function PlaygroundPage() {
   // Global coordination hook for managing window actions
   const {
     executeAllWindows,
-    getExecutionStatus,
     isExecutingAll: globalIsExecutingAll,
     hasAnyModelConfigured,
     hasAnyContent,
   } = useWindowCoordination();
+  const executionStatus = useWindowExecutionStatus();
 
   /**
    * Add a new window to the playground
@@ -146,12 +149,6 @@ export default function PlaygroundPage() {
       </Page>
     );
   }
-
-  // Execution status and control states
-  const executionStatus = globalIsExecutingAll
-    ? getExecutionStatus() ||
-      `Executing ${windowIds.length} window${windowIds.length === 1 ? "" : "s"}`
-    : getExecutionStatus();
 
   const runAllButton = (
     <Button
