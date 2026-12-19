@@ -954,7 +954,7 @@ process.on("SIGTERM", () => onShutdown("SIGTERM"));
 // repeated fatal mid-drain forces an immediate exit.
 installProcessErrorHandlers({
   onFatal: async () => {
-    await drainAndClose();
+    await drainAndClose(true);
   },
 });
 
