@@ -12,6 +12,18 @@ describe("compileTemplateString", () => {
     ).toBe("Hello Ada, 1 / {{missing}}");
   });
 
+  it("leaves placeholders that match Object.prototype keys untouched", () => {
+    expect(
+      compileTemplateString("{{toString}} {{constructor}} {{valueOf}}", {}),
+    ).toBe("{{toString}} {{constructor}} {{valueOf}}");
+  });
+
+  it("still fills own properties named like prototype members", () => {
+    expect(
+      compileTemplateString("{{constructor}}", { constructor: "own" }),
+    ).toBe("own");
+  });
+
   it("uses the generic template string conversion behavior", () => {
     expect(
       compileTemplateString("{{object}} {{empty}}", {
