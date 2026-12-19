@@ -1,7 +1,8 @@
+import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@/src/utils/api";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
+import { isTrpcNotFoundError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   resolveWidgetRenderVersion,
@@ -23,6 +24,7 @@ import {
   toWidgetRenderChartConfig,
 } from "@/src/features/widgets/fns/widgetChartProps";
 import {
+  Check,
   PencilIcon,
   TrashIcon,
   CopyIcon,
@@ -43,7 +45,7 @@ import {
   downloadWidgetJson,
   type WidgetExportSource,
 } from "@/src/features/widgets/utils/import-export-utils";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { useCaptureWidgetHighCardinalityError } from "@/src/features/widgets/hooks/useWidgetQueryErrorCapture";
 import {
   mergeWidgetAndDashboardFilters,
@@ -53,9 +55,14 @@ import {
   getWidgetMissingBucketValue,
 } from "@/src/features/widgets/utils";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
-import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import {
+  useScheduledDashboardExecuteQuery,
+  useDashboardAgentScope,
+} from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { CopyWidgetDialog } from "@/src/features/widgets/components/CopyWidgetDialog";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { InvalidWidgetCard } from "./InvalidWidgetCard";
+import { SavedWidgetCard } from "./SavedWidgetCard";
 import { WidgetChartCard } from "./WidgetChartCard";
 import { getWidgetChartQueryState } from "../fns/getWidgetChartQueryState";
 
@@ -69,7 +76,124 @@ export interface WidgetPlacement {
   type: "widget";
 }
 
-export function DashboardWidget({
+export function DashboardWidget(
+  props: Parameters<typeof ClassicDashboardWidget>[0] & {
+    onContentHeightChange?: (
+      placementId: string,
+      height: number | null,
+    ) => void;
+    /** Tells the grid whether this card is a text card, which may be one row tall. */
+    onTextCardChange?: (placementId: string, isTextCard: boolean) => void;
+  },
+) {
+  const canEdit = useHasProjectAccess({
+    projectId: props.projectId,
+    scope: "dashboards:CUD",
+  });
+  const widget = api.dashboardWidgets.get.useQuery(
+    { projectId: props.projectId, widgetId: props.placement.widgetId },
+    {
+      enabled: Boolean(props.projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
+  );
+  if (widget.isPending)
+    return (
+      <WidgetChartCard
+        title="Loading widget"
+        content={{ type: "loading", progress: { type: "spinner" } }}
+      />
+    );
+  if (widget.isError && isTrpcNotFoundError(widget.error)) {
+    const canRemove =
+      canEdit &&
+      !props.readOnly &&
+      (props.dashboardOwner === "PROJECT" ||
+        Boolean(props.onLockedEditAttempt));
+    const handleRemove = () => props.onDeleteWidget(props.placement.id);
+
+    return (
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={
+          canRemove
+            ? {
+                type: "confirmation",
+                title: "Widget not found",
+                description:
+                  "This widget was deleted or is no longer available.",
+                actionLabel: "Remove from dashboard",
+                onConfirm: handleRemove,
+              }
+            : {
+                type: "error",
+                title: "Widget not found",
+                message: "This widget was deleted or is no longer available.",
+              }
+        }
+        actions={
+          canRemove
+            ? {
+                menu: [
+                  {
+                    id: "remove",
+                    type: "item",
+                    title: "Remove from dashboard",
+                    icon: TrashIcon,
+                    variant: "destructive",
+                    onClick: handleRemove,
+                  },
+                ],
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  if (widget.isError && !widget.data) {
+    return (
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={{
+          type: "error",
+          title: "Couldn't load widget",
+          message: "Please try again.",
+          onRetry: () => {
+            widget.refetch();
+          },
+        }}
+      />
+    );
+  }
+  if (widget.data?.invalid)
+    return (
+      <InvalidWidgetCard
+        name={widget.data.name}
+        onRemove={
+          canEdit && !props.readOnly && props.dashboardOwner === "PROJECT"
+            ? () => props.onDeleteWidget(props.placement.id)
+            : undefined
+        }
+      />
+    );
+  if (widget.data?.definition)
+    return (
+      <SavedWidgetCard
+        {...props}
+        widget={{ ...widget.data, definition: widget.data.definition }}
+      />
+    );
+  return <ClassicDashboardWidget {...props} />;
+}
+
+function getCopyWidgetTitle(status: "idle" | "copied" | "failed"): string {
+  if (status === "copied") return "Copied";
+  if (status === "failed") return "Couldn't copy";
+  return "Copy widget";
+}
+
+function ClassicDashboardWidget({
   projectId,
   dashboardId,
   chartSync,
@@ -82,6 +206,7 @@ export function DashboardWidget({
   schedulerId,
   onLockedEditAttempt,
   readOnly,
+  showDuplicateButton = false,
   onDuplicateWidget,
 }: {
   projectId: string;
@@ -107,14 +232,21 @@ export function DashboardWidget({
    * Clones this widget (new widget row seeded from `widget`) next to this
    * tile. Passed only on editable (non-locked) dashboards.
    */
+  showDuplicateButton?: boolean;
   onDuplicateWidget?: (
     anchor: WidgetPlacement,
     widget: WidgetExportSource,
   ) => void;
 }) {
   const router = useRouter();
+  const agentScope = useDashboardAgentScope();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
+  const {
+    copy: copyToClipboard,
+    copyStatus,
+    isCopied,
+  } = useCopyToClipboard({ successDuration: 2_000 });
   const isV4 = readPath === "v4";
   const widget = api.dashboardWidgets.get.useQuery(
     {
@@ -123,6 +255,9 @@ export function DashboardWidget({
     },
     {
       enabled: Boolean(projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+      select: (widget) => (widget.invalid ? null : widget),
     },
   );
   const metricsVersion = resolveWidgetRenderVersion({
@@ -233,7 +368,7 @@ export function DashboardWidget({
       },
       queryId: `${schedulerId ?? `dashboard-widget:${placement.id}`}:execute`,
       meta: {
-        silentHttpCodes: [412, 422],
+        silentAllErrors: true,
       },
       refreshKey: retryCount,
       useSSE: shouldUseWidgetSSE({
@@ -332,20 +467,36 @@ export function DashboardWidget({
   // double-mapped or dropped.
   const tableView = useMemo(() => {
     const view = widget.data?.view;
-    if (!view) return undefined;
+    // No data table lists billing ledger rows.
+    if (!view || view === "billable-units") return undefined;
+    if (
+      agentScope &&
+      (metricsVersion !== "v2" || widgetQuery.view !== "observations")
+    )
+      return undefined;
     const mergedFilters = mergeWidgetAndDashboardFilters({
       view: view as z.infer<typeof views>,
       widgetFilters: widget.data?.filters ?? [],
       dashboardFilters: filterState,
     });
-    return buildTableFilterHref(
+    const target = buildTableFilterHref(
       projectId,
       view as z.infer<typeof views>,
       mergedFilters,
       dateRange,
       readPath,
     );
-  }, [projectId, widget.data, filterState, dateRange, readPath]);
+    return { ...target, href: withAgentFilter(target.href, agentScope) };
+  }, [
+    projectId,
+    widget.data,
+    filterState,
+    dateRange,
+    readPath,
+    agentScope,
+    metricsVersion,
+    widgetQuery.view,
+  ]);
 
   const handleViewAsTable = () => {
     if (!tableView) return;
@@ -437,26 +588,34 @@ export function DashboardWidget({
     );
   }
 
+  const widgetData = widget.data;
+
   // Portable configuration of this widget, used by the copy / download /
   // duplicate menu actions.
   const widgetExportSource: WidgetExportSource = {
-    name: widget.data.name,
-    description: widget.data.description,
-    view: widget.data.view,
-    dimensions: widget.data.dimensions,
-    metrics: widget.data.metrics.map((metric) => ({
+    name: widgetData.name,
+    description: widgetData.description,
+    view: widgetData.view,
+    dimensions: widgetData.dimensions,
+    metrics: widgetData.metrics.map((metric) => ({
       measure: metric.measure,
       agg: metric.agg as z.infer<typeof metricAggregations>,
     })),
-    filters: widget.data.filters,
-    chartType: widget.data.chartType,
-    chartConfig: widget.data.chartConfig,
-    minVersion: widget.data.minVersion,
+    filters: widgetData.filters,
+    chartType: widgetData.chartType,
+    chartConfig: widgetData.chartConfig,
+    minVersion: widgetData.minVersion,
+    definition: widgetData.definition ?? undefined,
   };
+
+  const duplicate =
+    !readOnly && hasCUDAccess && onDuplicateWidget
+      ? () => onDuplicateWidget(placement, widgetExportSource)
+      : undefined;
 
   const handleCopyToClipboard = async () => {
     try {
-      await copyTextToClipboard(
+      await copyToClipboard(
         JSON.stringify(buildWidgetExport(widgetExportSource), null, 2),
       );
       capture("dashboard:widget_copied_to_clipboard", {
@@ -465,19 +624,11 @@ export function DashboardWidget({
         widget_id: placement.widgetId,
         dashboard_id: dashboardId,
       });
-      showSuccessToast({
-        operation: "widget.copy",
-        title: "Widget copied",
-        description: "Paste it on any dashboard with Cmd/Ctrl+V.",
-      });
     } catch {
-      showErrorToast("Copy failed", "Could not write to the clipboard.", {
-        operation: "widget.copy",
-        errorOrigin: "frontend",
-        errorCategory: "permission",
-      });
+      // Clipboard failure is reflected inline on the menu item.
     }
   };
+  const copyItemTitle = getCopyWidgetTitle(copyStatus.kind);
 
   const handleDownloadJson = () => {
     downloadWidgetJson(widgetExportSource);
@@ -494,24 +645,15 @@ export function DashboardWidget({
         <CopyWidgetDialog
           open={isCopyDialogOpen}
           onOpenChange={setIsCopyDialogOpen}
-          widgetName={widget.data.name}
+          widgetName={widgetData.name}
           onConfirm={handleCopy}
           isPending={copyMutation.isPending}
         />
       )}
       <WidgetChartCard
-        chartType={widget.data.chartType}
-        title={widget.data.name}
-        description={widget.data.description}
-        badge={
-          dashboardOwner === "PROJECT" && widget.data.owner === "LANGFUSE"
-            ? {
-                text: "Langfuse",
-                description:
-                  "Maintained by Langfuse — editing creates your own copy",
-              }
-            : undefined
-        }
+        chartType={widgetData.chartType}
+        title={widgetData.name}
+        description={widgetData.description}
         content={(() => {
           if (!queryValidation.valid)
             return {
@@ -549,7 +691,7 @@ export function DashboardWidget({
                         onLockedEditAttempt?.();
                         return;
                       }
-                      if (widget.data.owner === "PROJECT") {
+                      if (widgetData.owner === "PROJECT") {
                         handleEdit();
                         return;
                       }
@@ -560,6 +702,16 @@ export function DashboardWidget({
                       setIsCopyDialogOpen(true);
                     },
                   },
+                  ...(showDuplicateButton && duplicate
+                    ? [
+                        {
+                          id: "duplicate",
+                          label: "Duplicate widget",
+                          icon: CopyPlusIcon,
+                          onClick: duplicate,
+                        },
+                      ]
+                    : []),
                 ]
               : [],
           menu: [
@@ -584,19 +736,25 @@ export function DashboardWidget({
             {
               type: "item",
               id: "copy",
-              title: "Copy widget",
-              icon: CopyIcon,
-              onClick: handleCopyToClipboard,
+              title: copyItemTitle,
+              description:
+                copyStatus.kind === "failed"
+                  ? "Clipboard unavailable"
+                  : undefined,
+              icon: isCopied ? Check : CopyIcon,
+              onClick: () => {
+                handleCopyToClipboard();
+                return false;
+              },
             },
-            ...(onDuplicateWidget
+            ...(!showDuplicateButton && duplicate
               ? [
                   {
                     type: "item" as const,
                     id: "clone",
                     title: "Clone",
                     icon: CopyPlusIcon,
-                    onClick: () =>
-                      onDuplicateWidget(placement, widgetExportSource),
+                    onClick: duplicate,
                   },
                 ]
               : []),
@@ -617,7 +775,7 @@ export function DashboardWidget({
                 ? { reason: "Chart data is still loading" }
                 : undefined,
               onClick: () =>
-                downloadChartDataCsv(transformedData, widget.data.name),
+                downloadChartDataCsv(transformedData, widgetData.name),
             },
             ...(!readOnly && (hasCUDAccess || isLockedEditable)
               ? [
@@ -641,17 +799,17 @@ export function DashboardWidget({
         syncId={dashboardId}
         sync={chartSync}
         config={chartMetricConfig}
-        rowLimit={getWidgetRowLimit(widget.data.chartConfig)}
+        rowLimit={getWidgetRowLimit(widgetData.chartConfig)}
         chartConfig={chartConfigForRender}
         sortState={
-          widget.data.chartType === "PIVOT_TABLE" ? sortState : undefined
+          widgetData.chartType === "PIVOT_TABLE" ? sortState : undefined
         }
         onSortChange={
-          widget.data.chartType === "PIVOT_TABLE" ? updateSort : undefined
+          widgetData.chartType === "PIVOT_TABLE" ? updateSort : undefined
         }
         metricFormatter={chartPresentation?.metricFormatter}
         missingValue={getWidgetMissingBucketValue(
-          widget.data.metrics[0]?.agg ?? "count",
+          widgetData.metrics[0]?.agg ?? "count",
         )}
       />
     </>

@@ -159,7 +159,7 @@ export const InContext = meta.story({
         ),
       },
       {
-        title: "Categories: hue fill, hairline and text",
+        title: "Categories: hue fill and text",
         badges: (
           <>
             <Badge color="violet" text="Billing questions" />
@@ -184,6 +184,20 @@ export const InContext = meta.story({
         ))}
       </div>
     );
+  },
+});
+
+/** A badge that opens something on hover or click reads as clickable. */
+export const Interactive = meta.story({
+  name: "(Test) Interactive",
+  args: {
+    text: "Troubleshoot webhook failures +2",
+    color: "violet",
+    interactive: true,
+  },
+  play: async ({ canvas, args }) => {
+    const badge = canvas.getByText(args.text).parentElement!;
+    await expect(getComputedStyle(badge).cursor).toBe("pointer");
   },
 });
 

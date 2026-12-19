@@ -1,25 +1,19 @@
 import { type Session } from "next-auth";
 import { ForbiddenError } from "@langfuse/shared";
-import { isTraceEvalsProjectEnabled } from "@langfuse/shared/src/server";
 
+import { env } from "@/src/env.mjs";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
-
-/** Server check for the trace evals gate; the project allowlist comes from env. */
-export function canUseTraceTranscriptEvals(
-  session: Session | null,
-  projectId: string,
-) {
-  return canViewTraceTranscriptsEvals(session, {
-    id: projectId,
-    traceEvalsEnabled: isTraceEvalsProjectEnabled(projectId),
-  });
-}
 
 export function throwIfTraceTranscriptEvalsUnavailable(
   session: Session | null,
   projectId: string,
 ) {
-  if (!canUseTraceTranscriptEvals(session, projectId)) {
+  if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
+    throw new ForbiddenError(
+      "Trace evaluators can't run on this deployment: it runs LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy and does not write the events table they read. Use a legacy trace evaluator, or set the write mode to dual or events_only.",
+    );
+  }
+  if (!canViewTraceTranscriptsEvals(session, projectId)) {
     throw new ForbiddenError(
       "Trace evaluations are not available for this project.",
     );

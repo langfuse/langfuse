@@ -10,11 +10,11 @@ import {
 import { type EvalExecutionMode } from "@langfuse/shared";
 import type {
   EvalTargetObject,
+  ObservationEvalTargetObject,
   FilterState,
   ObservationEvalFilterFields,
   ObservationForEval,
   ObservationVariableMapping,
-  TopicsTargetObject,
 } from "@langfuse/shared";
 
 /**
@@ -40,6 +40,7 @@ export interface ObservationForScheduling {
  * Observation eval job configuration.
  * Represents a job configuration with targetObject: "event".
  * Passed to the scheduler after being fetched once per batch.
+ * @internal
  */
 export type LegacyObservationEvalConfig = Pick<
   JobConfiguration,
@@ -53,7 +54,7 @@ export type LegacyObservationEvalConfig = Pick<
   | "blockedAt"
 > & {
   filter: FilterState;
-  targetObject: EvalTargetObject;
+  targetObject: ObservationEvalTargetObject;
   evalTemplate: Pick<EvalTemplate, "type">;
 };
 
@@ -68,6 +69,7 @@ export type ObservationEvalAssignment = Pick<
   evaluator: Pick<Evaluator, "id" | "projectId" | "type">;
 };
 
+/** @internal */
 export type EvaluationRuleWithAssignments = Pick<
   EvaluationRule,
   "projectId" | "sampling" | "status"
@@ -80,7 +82,7 @@ export type EvaluationRuleWithAssignments = Pick<
   /** Null when no rule is involved, i.e. for manual batch runs. */
   ruleId: string | null;
   filter: FilterState;
-  targetObject: EvalTargetObject;
+  targetObject: ObservationEvalTargetObject;
   assignments: ObservationEvalAssignment[];
 };
 
@@ -88,7 +90,7 @@ export type TraceTranscriptEvalRule = Omit<
   EvaluationRuleWithAssignments,
   "targetObject" | "ruleId"
 > & {
-  targetObject: typeof TopicsTargetObject;
+  targetObject: typeof EvalTargetObject.TRACE_TRANSCRIPT;
   ruleId: string;
 };
 

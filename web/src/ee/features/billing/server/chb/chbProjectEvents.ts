@@ -60,33 +60,66 @@ const CELL_LOCATION: Record<
   EU: { cloudProvider: "aws", region: "eu-west-1" },
   HIPAA: { cloudProvider: "aws", region: "us-west-2" },
   JP: { cloudProvider: "aws", region: "ap-northeast-1" },
+  IN: { cloudProvider: "aws", region: "ap-south-1" },
   STAGING: { cloudProvider: "aws", region: "eu-west-1" },
   DEV: null,
 };
 
-// The envelope is the contract with CHB, so it is isolated here: a contract
-// change stays a one-function edit. `type` is repeated here and in detail-type
-// so a consumer reading either one sees it.
+// The payload is the contract with CHB, so it is isolated here: a contract
+// change stays a one-function edit. CHB validates each event type against its
+// own schema, and the deleted schema is strict: an extra key or a missing
+// `deletedAt` fails the parse and dead-letters the event. Every key change
+// therefore has to land on CHB's consumer before it ships here. A new event
+// type does not compile until it gets its own body here.
+const buildChbProjectEventBody = (
+  params: {
+    type: ChbProjectEventType;
+    chbOrganizationId: string;
+    projectId: string;
+  },
+  timestamp: Date,
+) => {
+  switch (params.type) {
+    case "LANGFUSE_PROJECT_CREATED": {
+      const cell = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+      return {
+        eventType: params.type,
+        organizationId: params.chbOrganizationId,
+        projectId: params.projectId,
+        ...(cell ? CELL_LOCATION[cell] : null),
+        cell: cell?.toLowerCase(),
+        createdAt: timestamp.toISOString(),
+      };
+    }
+    case "LANGFUSE_PROJECT_DELETED":
+      return {
+        eventType: params.type,
+        organizationId: params.chbOrganizationId,
+        projectId: params.projectId,
+        deletedAt: timestamp.toISOString(),
+      };
+    default: {
+      const exhaustiveCheck: never = params.type;
+      throw new Error(`Unhandled CHB project event type ${exhaustiveCheck}`);
+    }
+  }
+};
+
+// `eventType` is repeated in the body and in detail-type so a consumer reading
+// either one sees it.
 const buildChbProjectEventPayload = (params: {
   type: ChbProjectEventType;
   chbOrganizationId: string;
   projectId: string;
+  effectiveAt?: Date;
 }) => {
-  const cell = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
   const timestamp = new Date();
 
   return {
     id: randomUUID(),
     source: CHB_EVENT_SOURCE,
     timestamp: timestamp.getTime(),
-    payload: {
-      eventType: params.type,
-      organizationId: params.chbOrganizationId,
-      projectId: params.projectId,
-      ...(cell ? CELL_LOCATION[cell] : null),
-      cell: cell?.toLowerCase(),
-      createdAt: timestamp.toISOString(),
-    },
+    payload: buildChbProjectEventBody(params, params.effectiveAt ?? timestamp),
   };
 };
 
@@ -204,6 +237,9 @@ export async function sendChbProjectEvent(params: {
   type: ChbProjectEventType;
   chbOrganizationId: string;
   projectId: string;
+  // When the create or delete takes effect for CHB metering, i.e. the body's
+  // createdAt or deletedAt. Now by default.
+  effectiveAt?: Date;
 }): Promise<void> {
   const eventBusArn = requireEventBusArn();
 

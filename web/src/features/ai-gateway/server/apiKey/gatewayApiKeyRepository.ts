@@ -8,6 +8,7 @@ import {
   GATEWAY_SPEND_LIMIT_DTO_SELECT,
   toGatewaySpendLimitDto,
 } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitDto";
+import { gatewaySpendLimitsNotOwnedBy } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitsNotOwnedBy";
 
 const GATEWAY_API_KEY_SELECT = {
   metadata: true,
@@ -23,24 +24,6 @@ const GATEWAY_API_KEY_SELECT = {
       lastUsedAt: true,
       createdByUserId: true,
       user: { select: { name: true, email: true, image: true } },
-    },
-  },
-} as const;
-
-/**
- * List rows also carry the key's first spend limit, so the edit dialog can show
- * it, and whether there are more, which the dialog cannot edit.
- */
-const GATEWAY_API_KEY_LIST_SELECT = {
-  ...GATEWAY_API_KEY_SELECT,
-  apiKey: {
-    select: {
-      ...GATEWAY_API_KEY_SELECT.apiKey.select,
-      gatewaySpendLimits: {
-        select: GATEWAY_SPEND_LIMIT_DTO_SELECT,
-        orderBy: { createdAt: "asc" },
-        take: 2,
-      },
     },
   },
 } as const;
@@ -93,19 +76,27 @@ export class GatewayApiKeyRepository {
     organizationId: string;
     ownerUserId?: string;
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     orderBy?: OrderByState;
     page: number;
     limit: number;
   }) {
+    const ownerFilters = gatewayApiKeyOwnerFilter({
+      organizationId: params.organizationId,
+      userIds: params.userIds,
+      groupIds: params.groupIds,
+    });
     const where = {
       apiKey: {
         ...gatewayApiKeyWhere(params),
         ...(params.searchQuery && gatewayApiKeySearch(params.searchQuery)),
+        ...(ownerFilters.length > 0 && { AND: ownerFilters }),
       },
     };
     const findPage = this.prisma.gatewayApiKeyAssociation.findMany({
       where,
-      select: GATEWAY_API_KEY_LIST_SELECT,
+      select: gatewayApiKeyListSelect(params.ownerUserId),
       orderBy: [gatewayApiKeyOrderBy(params.orderBy), { apiKeyId: "desc" }],
       take: params.limit,
       skip: params.page * params.limit,
@@ -115,13 +106,17 @@ export class GatewayApiKeyRepository {
       this.prisma.gatewayApiKeyAssociation.count({ where }),
     ]);
     const data = rows.map(
-      ({ apiKey: { gatewaySpendLimits, ...apiKey }, ...row }) => ({
+      ({ apiKey: { gatewaySpendLimits, _count, ...apiKey }, ...row }) => ({
         ...row,
         apiKey,
         spendLimit: gatewaySpendLimits[0]
           ? toGatewaySpendLimitDto(gatewaySpendLimits[0])
           : null,
         hasSeveralSpendLimits: gatewaySpendLimits.length > 1,
+        // Members may reset only budgets they set, never an admin's or the default.
+        canResetBudget:
+          params.ownerUserId === undefined ||
+          (gatewaySpendLimits.length > 0 && _count.gatewaySpendLimits === 0),
       }),
     );
     return { data, totalCount };
@@ -236,6 +231,36 @@ export function gatewayApiKeySearch(searchQuery: string) {
   };
 }
 
+/** Filters gateway keys by their owner's user ID and/or group membership within the organization. */
+export function gatewayApiKeyOwnerFilter(params: {
+  organizationId: string;
+  userIds?: string[];
+  groupIds?: string[];
+}): Prisma.ApiKeyWhereInput[] {
+  const filters: Prisma.ApiKeyWhereInput[] = [];
+  if (params.userIds && params.userIds.length > 0) {
+    filters.push({ userId: { in: params.userIds } });
+  }
+  if (params.groupIds && params.groupIds.length > 0) {
+    filters.push({
+      user: {
+        organizationMemberships: {
+          some: {
+            orgId: params.organizationId,
+            groupMemberships: {
+              some: {
+                groupId: { in: params.groupIds },
+                group: { orgId: params.organizationId },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+  return filters;
+}
+
 /**
  * gatewayApiKeyOrderBy maps a gateway keys table sort to the key list order; other columns keep the default newest-first order.
  * A key without expiration never expires, so it sorts after every expiration date ascending and before them descending.
@@ -258,4 +283,35 @@ function gatewayApiKeyOrderBy(
     default:
       return { apiKey: { createdAt: "desc" } };
   }
+}
+
+/**
+ * List rows also carry the key's first spend limit, so the edit dialog can show
+ * it, and whether there are more, which the dialog cannot edit.
+ */
+function gatewayApiKeyListSelect(ownerUserId: string | undefined) {
+  return {
+    ...GATEWAY_API_KEY_SELECT,
+    apiKey: {
+      select: {
+        ...GATEWAY_API_KEY_SELECT.apiKey.select,
+        gatewaySpendLimits: {
+          select: GATEWAY_SPEND_LIMIT_DTO_SELECT,
+          orderBy: { createdAt: "asc" },
+          take: 2,
+        },
+        // Counts every limit, so members see the same answer the reset check gives.
+        _count: {
+          select: {
+            gatewaySpendLimits: {
+              where:
+                ownerUserId === undefined
+                  ? {}
+                  : gatewaySpendLimitsNotOwnedBy(ownerUserId),
+            },
+          },
+        },
+      },
+    },
+  } as const;
 }

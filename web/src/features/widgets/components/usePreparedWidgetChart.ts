@@ -21,6 +21,7 @@ import {
   useLargeDatasetGuard,
   LARGE_DATASET_CONFIRMATION,
 } from "../chart-library/useLargeDatasetGuard";
+import { prepareBigNumber } from "../chart-library/prepareBigNumber";
 
 const EMPTY_DATA: ChartProps["data"] = [];
 
@@ -91,6 +92,8 @@ export function usePreparedWidgetChart({
       ...common,
       data: active && chartType === "LINE_TIME_SERIES" ? data : EMPTY_DATA,
       showDataPointDots: chartConfig?.show_data_point_dots ?? false,
+      // Dashboard cards size the y-axis gutter to their tick labels.
+      compactYAxis: chart.compactYAxis ?? true,
     }),
     AREA_TIME_SERIES: useAreaChartTimeSeries({
       ...common,
@@ -136,17 +139,32 @@ export function usePreparedWidgetChart({
       onSortChange:
         active && chartType === "PIVOT_TABLE" ? onSortChange : undefined,
     }),
-    NUMBER: {
-      visualization: {
-        type: "number" as const,
-        value: data.reduce(
-          (sum, point) =>
-            sum + (typeof point.metric === "number" ? point.metric : 0),
-          0,
-        ),
-        valueFormatter: metricFormatter,
-      },
-    },
+    NUMBER: (() => {
+      if (chartType !== "NUMBER") {
+        return {
+          visualization: {
+            type: "number" as const,
+            value: 0,
+            valueFormatter: metricFormatter,
+          },
+        };
+      }
+      const presentation = prepareBigNumber(data, chartConfig?.thresholds);
+      if (!presentation) return { visualization: { type: "empty" as const } };
+      return {
+        visualization: {
+          type: "number" as const,
+          value: presentation.value,
+          valueFormatter: metricFormatter,
+          ...(presentation.status
+            ? {
+                tone: presentation.status.color,
+                statusLabel: presentation.status.label,
+              }
+            : {}),
+        },
+      };
+    })(),
   };
   const prepared = preparedCharts[chartType ?? "NUMBER"];
   const { visualization } = prepared;

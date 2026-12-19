@@ -1,17 +1,23 @@
 import { createHash, randomUUID } from "crypto";
 
-import { Role } from "@langfuse/shared";
+import {
+  CloudConfigSchema,
+  Role,
+  hasEntitlementBasedOnPlan,
+} from "@langfuse/shared";
 import {
   GatewaySpendLimitAlertType,
   type PrismaClient,
 } from "@langfuse/shared/src/db";
 import {
+  getOrganizationPlanServerSide,
   NotificationQueue,
   QueueJobs,
   type NotificationEventType,
 } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
   getGatewaySpendLimitWindowEnd,
@@ -22,6 +28,7 @@ import {
   GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
 } from "./gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "./gatewayOrganizationSpendLimitScope";
+import { GatewaySpendLimitRepository } from "./gatewaySpendLimitRepository";
 
 const REPORTED_USER_SELECT = { id: true, email: true, name: true } as const;
 
@@ -208,6 +215,7 @@ async function findReportedLimits(
       note: true,
       displaySecretKey: true,
       orgId: true,
+      organization: { select: { cloudConfig: true } },
       userId: true,
       user: {
         select: {
@@ -225,6 +233,35 @@ async function findReportedLimits(
   if (!callingKey?.orgId) return [];
   const { orgId, userId, user } = callingKey;
 
+  const cloudConfig = callingKey.organization?.cloudConfig
+    ? CloudConfigSchema.safeParse(callingKey.organization.cloudConfig).data
+    : undefined;
+  const hasGroupsEntitlement = hasEntitlementBasedOnPlan({
+    plan: getOrganizationPlanServerSide(cloudConfig),
+    entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+  });
+
+  const hasOwnUserLimit = Boolean(
+    userId &&
+    user?.gatewaySpendLimits.some(
+      ({ organizationId }) => organizationId === orgId,
+    ),
+  );
+  const { groupTotalLimits, winningGroupMemberDefault } =
+    userId && hasGroupsEntitlement
+      ? await new GatewaySpendLimitRepository(prisma).resolveGroupLimitsForUser(
+          {
+            organizationId: orgId,
+            userId,
+            hasOwnUserLimit,
+          },
+        )
+      : { groupTotalLimits: [], winningGroupMemberDefault: null };
+  const userGroupTotalLimitIds = new Set(
+    groupTotalLimits.map((limit) => limit.id),
+  );
+  const winningGroupMemberDefaultId = winningGroupMemberDefault?.id ?? null;
+
   const defaultSubjects = new Map<GatewayDefaultSpendLimitScope, string>();
   if (
     callingKey.gatewayAssociation &&
@@ -235,12 +272,7 @@ async function findReportedLimits(
       callingKey.id,
     );
   }
-  if (
-    userId &&
-    !user?.gatewaySpendLimits.some(
-      ({ organizationId }) => organizationId === orgId,
-    )
-  ) {
+  if (userId && !hasOwnUserLimit && !winningGroupMemberDefaultId) {
     defaultSubjects.set(GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES.USER, userId);
   }
 
@@ -262,6 +294,22 @@ async function findReportedLimits(
       OR: [
         { apiKeyId: callingKey.id },
         ...(userId ? [{ scope: "USER" as const, userId }] : []),
+        ...(userGroupTotalLimitIds.size > 0
+          ? [
+              {
+                id: { in: [...userGroupTotalLimitIds] },
+                scope: "GROUP" as const,
+              },
+            ]
+          : []),
+        ...(winningGroupMemberDefaultId
+          ? [
+              {
+                id: winningGroupMemberDefaultId,
+                scope: "GROUP_MEMBER_DEFAULT" as const,
+              },
+            ]
+          : []),
         {
           scope: {
             in: [
@@ -271,6 +319,7 @@ async function findReportedLimits(
           },
           apiKeyId: null,
           userId: null,
+          groupId: null,
         },
       ],
     },
@@ -291,6 +340,7 @@ async function findReportedLimits(
         },
       },
       user: { select: REPORTED_USER_SELECT },
+      group: { select: { id: true, displayName: true } },
     },
   });
   const keyUser = user && {
@@ -321,8 +371,10 @@ async function findReportedLimits(
           ? [{ limit, subjectId, windowStart, thresholdPercent }]
           : [];
       }
-      if (scope === GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE) {
-        return subjectId === ""
+      if (scope === "GROUP") {
+        return subjectId === "" &&
+          userGroupTotalLimitIds.has(found.id) &&
+          limit.group
           ? [
               {
                 limit: { ...limit, apiKey: null, user: null },
@@ -332,6 +384,42 @@ async function findReportedLimits(
               },
             ]
           : [];
+      }
+      if (scope === GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE) {
+        return subjectId === ""
+          ? [
+              {
+                limit: { ...limit, apiKey: null, user: null, group: null },
+                subjectId,
+                windowStart,
+                thresholdPercent,
+              },
+            ]
+          : [];
+      }
+      if (scope === "GROUP_MEMBER_DEFAULT") {
+        if (
+          !winningGroupMemberDefaultId ||
+          found.id !== winningGroupMemberDefaultId ||
+          !userId ||
+          subjectId !== userId ||
+          !keyUser
+        ) {
+          return [];
+        }
+        return [
+          {
+            subjectId,
+            windowStart,
+            thresholdPercent,
+            limit: {
+              ...limit,
+              apiKey: null,
+              user: keyUser,
+              group: null,
+            },
+          },
+        ];
       }
       if (defaultSubjects.get(scope) !== subjectId) return [];
       const appliesToKey = scope === GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES.API_KEY;
@@ -351,6 +439,7 @@ async function findReportedLimits(
                 }
               : null,
             user: appliesToKey ? null : keyUser,
+            group: null,
           },
         },
       ];
@@ -358,7 +447,7 @@ async function findReportedLimits(
   );
 }
 
-/** The claimed alerts per limit subject, keys before users before organization. */
+/** The claimed alerts per limit subject, keys before users before groups before organization. */
 function groupByScope(claimed: ClaimedAlert[]): ClaimedAlert[][] {
   const groups = new Map<string, ClaimedAlert[]>();
   for (const entry of claimed) {
@@ -371,6 +460,7 @@ function groupByScope(claimed: ClaimedAlert[]): ClaimedAlert[][] {
 function getGroupKey(limit: ReportedLimit) {
   if (limit.apiKey) return `key:${limit.apiKey.id}`;
   if (limit.user) return `user:${limit.user.id}`;
+  if (limit.group) return `group:${limit.group.id}`;
   return `org:${limit.organization.id}`;
 }
 
@@ -392,6 +482,13 @@ function toEmailScope(limit: ReportedLimit): GatewaySpendLimitEmail["scope"] {
       email,
     };
   }
+  if (limit.group) {
+    return {
+      type: "GROUP",
+      groupId: limit.group.id,
+      name: limit.group.displayName,
+    };
+  }
   return { type: "ORGANIZATION" };
 }
 
@@ -400,6 +497,7 @@ function toNotificationJob(claimed: ClaimedAlert[], recipient: Recipient) {
   const scope = toEmailScope(limit);
   const needsAlertPayload =
     scope.type === "ORGANIZATION" ||
+    scope.type === "GROUP" ||
     claimed.some(({ alert }) => alert.thresholdPercent < 100);
   const base = {
     orgId: limit.organization.id,

@@ -9,7 +9,7 @@ export const [
   deleteAnnotationQueueAssignmentTool,
   handleDeleteAnnotationQueueAssignment,
 ] = defineTool({
-  name: "deleteAnnotationQueueAssignment",
+  name: "deleteQueueAssignment",
   description: "Remove a project user's assignment from an annotation queue.",
   action: "annotationQueueAssignments:CUD",
   baseSchema: DeleteAnnotationQueueAssignmentToolSchema,
@@ -43,5 +43,5 @@ export const [
         }
       },
     }),
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
 });

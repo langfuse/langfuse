@@ -16,9 +16,11 @@ export function ScoresSearchBar({
   setFilterState,
   filterOptions,
   isLoading,
+  erroredColumns,
+  retryingColumns,
+  onRetryColumn,
   inset = false,
   size = "default",
-  spacing,
 }: {
   projectId: string;
   isV4: boolean;
@@ -28,9 +30,11 @@ export function ScoresSearchBar({
   setFilterState: (filters: FilterState) => void;
   filterOptions: Parameters<typeof toObservedOptions>[0];
   isLoading: boolean;
+  erroredColumns?: ReadonlySet<string>;
+  retryingColumns?: ReadonlySet<string>;
+  onRetryColumn?: (column: string) => void;
   inset?: boolean;
   size?: ComponentProps<typeof TableSearchBar>["size"];
-  spacing?: ComponentProps<typeof TableSearchBar>["spacing"];
 }) {
   const registry = useMemo(
     () => scoresFieldRegistry(filterConfig),
@@ -46,10 +50,13 @@ export function ScoresSearchBar({
       managedEnvironmentPolicy={managedEnvironmentPolicy}
       setFilterState={setFilterState}
       observed={observed}
+      erroredColumns={erroredColumns}
+      retryingColumns={retryingColumns}
+      onRetryColumn={onRetryColumn}
       registry={registry}
       inset={inset}
       size={size}
-      spacing={spacing}
+      spacing="page"
     />
   );
 }

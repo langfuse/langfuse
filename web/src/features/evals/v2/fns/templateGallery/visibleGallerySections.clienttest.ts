@@ -1,7 +1,5 @@
-import {
-  gallerySidebarItems,
-  visibleGallerySections,
-} from "./visibleGallerySections";
+import { gallerySidebarItems } from "./gallerySidebarItems";
+import { visibleGallerySections } from "./visibleGallerySections";
 import type {
   GalleryNavigationItem,
   GallerySection,

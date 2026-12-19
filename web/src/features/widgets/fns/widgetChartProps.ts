@@ -1,3 +1,4 @@
+/* eslint-disable @repo/export-rules */
 import { type DashboardWidgetChartType } from "@langfuse/shared";
 import { getResultUnit, type ViewVersion } from "@langfuse/shared/query";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
@@ -44,6 +45,7 @@ export function toWidgetChartDataPoints(
       isTimeSeries,
       dimensionLabelMap: undefined,
       normalizeHistogram: true,
+      nullMetric: widget.chartType === "NUMBER" ? "gap" : undefined,
     });
   });
 }

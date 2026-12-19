@@ -1,35 +1,73 @@
-import { Button } from "@/src/components/ui/button";
+import { useState } from "react";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { AlertCircle } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
-import Link from "next/link";
+import { signOutCleanly } from "@/src/features/auth/lib/signOut";
+import { reportError } from "@/src/utils/reportError";
 import { stripBasePath } from "@/src/utils/redirect";
+
+type ErrorPageButton =
+  | {
+      label: string;
+      href: string;
+      variant?: "primary" | "secondary" | "outline";
+    }
+  | {
+      label: string;
+      onClick: () => void;
+      variant?: "primary" | "secondary" | "outline";
+      isLoading?: boolean;
+    };
+
+type ErrorPageProps = {
+  title?: string;
+  message: string;
+  /** Shows a "Switch account" action for authenticated users that signs out and returns to the current path. */
+  showSwitchAccount?: boolean;
+} & (
+  | {
+      additionalButton?: ErrorPageButton;
+      additionalButtons?: never;
+    }
+  | {
+      additionalButton?: never;
+      additionalButtons?: readonly ErrorPageButton[];
+    }
+);
 
 export const ErrorPage = ({
   title = "Error",
   message,
+  showSwitchAccount = false,
   additionalButton,
-}: {
-  title?: string;
-  message: string;
-  additionalButton?:
-    | {
-        label: string;
-        href: string;
-      }
-    | {
-        label: string;
-        onClick: () => void;
-      };
-}) => {
+  additionalButtons,
+}: ErrorPageProps) => {
   const session = useSession();
   const router = useRouter();
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
+  const [switchAccountError, setSwitchAccountError] = useState<string | null>(
+    null,
+  );
   const newTargetPath = stripBasePath(router.asPath || "/");
   // Only include targetPath if it's not the root (since "/" is the default anyway)
   const targetPathQuery =
     newTargetPath !== "/"
       ? `?targetPath=${encodeURIComponent(newTargetPath)}`
       : "";
+  const buttons =
+    additionalButtons ?? (additionalButton ? [additionalButton] : []);
+
+  const handleSwitchAccount = () => {
+    setSwitchAccountError(null);
+    setIsSwitchingAccount(true);
+    signOutCleanly({ targetPath: router.asPath }).catch((error) => {
+      reportError(error, { area: "auth.signOut" });
+      setSwitchAccountError("Could not sign out. Please try again.");
+      setIsSwitchingAccount(false);
+    });
+  };
 
   return (
     <div className="flex h-full flex-col items-center justify-center">
@@ -39,22 +77,45 @@ export const ErrorPage = ({
       <div className="flex gap-3">
         {session.status === "unauthenticated" ? (
           <Button
+            text="Sign In"
             onClick={() => router.push(`/auth/sign-in${targetPathQuery}`)}
-          >
-            Sign In
-          </Button>
+          />
         ) : null}
-        {additionalButton && "onClick" in additionalButton ? (
-          <Button variant="secondary" onClick={additionalButton.onClick}>
-            {additionalButton.label}
-          </Button>
+        {showSwitchAccount && session.status === "authenticated" ? (
+          <Button
+            variant="primary"
+            text="Switch account"
+            loading={isSwitchingAccount}
+            onClick={handleSwitchAccount}
+          />
         ) : null}
-        {additionalButton && !("onClick" in additionalButton) ? (
-          <Button variant="secondary" asChild>
-            <Link href={additionalButton.href}>{additionalButton.label}</Link>
-          </Button>
-        ) : null}
+        {buttons.map((button) => {
+          if ("onClick" in button) {
+            return (
+              <Button
+                key={button.label}
+                variant={button.variant ?? "secondary"}
+                text={button.label}
+                loading={button.isLoading}
+                onClick={button.onClick}
+              />
+            );
+          }
+          return (
+            <Button
+              key={button.label}
+              variant={button.variant ?? "secondary"}
+              text={button.label}
+              href={button.href}
+            />
+          );
+        })}
       </div>
+      {showSwitchAccount ? (
+        <div className={switchAccountError ? "mt-3" : undefined}>
+          <FormError announce message={switchAccountError} />
+        </div>
+      ) : null}
     </div>
   );
 };

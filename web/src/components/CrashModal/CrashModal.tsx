@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { CircleAlert } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
 
 type CrashModalProps = {
   description: string;
@@ -52,12 +51,14 @@ export const CrashModal = ({
         {!statusCode || showReturnHome ? (
           <div className="mt-6 flex flex-wrap gap-3">
             {!statusCode ? (
-              <Button onClick={() => window.location.reload()}>Reload</Button>
+              <Button text="Reload" onClick={() => window.location.reload()} />
             ) : null}
             {showReturnHome ? (
-              <Button asChild variant={!statusCode ? "secondary" : "default"}>
-                <Link href="/">Return home</Link>
-              </Button>
+              <Button
+                text="Return home"
+                href="/"
+                variant={!statusCode ? "secondary" : "primary"}
+              />
             ) : null}
           </div>
         ) : null}

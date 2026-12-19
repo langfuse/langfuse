@@ -1,20 +1,25 @@
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 
 export function CloneDashboardDialog({
   dashboardName,
   setAsHome,
   hasPendingChange,
+  continuesCardEdit = false,
   existingCloneName,
   isPending,
+  error,
   onConfirm,
   onOpenExisting,
 }: {
   dashboardName: string;
   setAsHome: boolean;
   hasPendingChange: boolean;
+  continuesCardEdit?: boolean;
   existingCloneName?: string;
   isPending: boolean;
+  error?: string | null;
   onConfirm: () => void;
   onOpenExisting: () => void;
 }) {
@@ -40,10 +45,11 @@ export function CloneDashboardDialog({
           {hasPendingChange && " Your change will be applied to the clone."}
           {setAsHome && " The clone will become your Home dashboard."}
         </p>
-        <p className="text-muted-foreground">
-          You can rearrange or remove Langfuse-maintained tiles. Editing their
-          content isn&rsquo;t available yet.
-        </p>
+        {continuesCardEdit && (
+          <p className="text-muted-foreground">
+            The selected card will open in the widget editor in your copy.
+          </p>
+        )}
         {existingCloneName && (
           <Banner
             actions={[
@@ -62,6 +68,7 @@ export function CloneDashboardDialog({
               : ""}
           </Banner>
         )}
+        <FormError announce message={error} />
       </Dialog.Body>
     </Dialog>
   );

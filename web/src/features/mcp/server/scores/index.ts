@@ -1,4 +1,4 @@
-import type { McpFeatureModule } from "../registry";
+import type { McpFeatureModule } from "../tools";
 import { getScoreTool, handleGetScore } from "./tools/getScore";
 import {
   getScoreConfigTool,
@@ -29,6 +29,7 @@ import {
 
 export const scoresFeature = {
   name: "scores",
+  toolset: "scores",
   description:
     "Read scores and manage score configurations in the current Langfuse project",
   tools: [

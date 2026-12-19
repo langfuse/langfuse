@@ -1,49 +1,66 @@
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, isTranscriptTargetObject } from "@langfuse/shared";
 import { useId, useState } from "react";
-import { useStore } from "zustand";
 
 import { Radio } from "@/src/components/design-system/Radio/Radio";
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { RuleSampleObservationSelector } from "@/src/features/evals/v2/components/Evaluators/Testing/components/RuleSampleObservationSelector/RuleSampleObservationSelector";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import type { RuleSetupStore } from "@/src/features/evals/v2/types/rules";
 import { ruleScopeCopy } from "@/src/features/evals/v2/constants/ruleScopeCopy";
 import { env } from "@/src/env.mjs";
-import { TraceRuleIdleTime } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/TraceRuleIdleTime/TraceRuleIdleTime";
+import { TraceRuleDelayedTrafficWarning } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/TraceRuleDelayedTrafficWarning/TraceRuleDelayedTrafficWarning";
+import { RuleIdleTime } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleIdleTime/RuleIdleTime";
+import { useHasRecentDelayedTraceTraffic } from "@/src/features/evals/v2/hooks/useHasRecentDelayedTraceTraffic";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { RuleSamplingSection } from "./RuleSamplingSection";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-/** The rule scope is chosen on create and fixed on edit. */
+/** The rule scope is chosen on create and fixed on edit, or on create when `lockScope` is set. */
 export function RuleFilterStep({
   projectId,
-  store,
   mode,
+  lockScope = false,
 }: {
   projectId: string;
-  store: RuleSetupStore;
   mode: "create" | "edit";
+  /** Fixes the scope on create when the caller already tested the evaluator against it. */
+  lockScope?: boolean;
 }) {
-  const filter = useStore(store, (state) => state.filter);
-  const selectedObservationId = useStore(
-    store,
+  const filter = useRuleSetupStore((state) => state.filter);
+  const selectedObservationId = useRuleSetupStore(
     (state) => state.selectedObservation?.id ?? null,
   );
-  const targetObject = useStore(store, (state) => state.targetObject);
+  const targetObject = useRuleSetupStore((state) => state.targetObject);
+  const actions = useRuleSetupStore((state) => state.actions);
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
   const [timeRange] = useState(() => {
     const to = new Date();
     return { from: new Date(to.getTime() - SEVEN_DAYS_MS), to };
   });
   const scopeGroupName = useId();
-  const { actions } = store.getState();
-  const isTraceTranscript = targetObject === TopicsTargetObject;
-  // Trace scope exists for event rules only, so experiment rules keep the
-  // observation-only step and the observation option always means events.
+  const isTraceTranscript = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+  const isSessionTranscript =
+    targetObject === EvalTargetObject.SESSION_TRANSCRIPT;
+  const showDelayedTrafficWarning = useHasRecentDelayedTraceTraffic({
+    projectId,
+    enabled: isTraceTranscript,
+  });
+  // Trace and session scopes exist for event rules only, so experiment rules
+  // keep the observation-only step and the observation option always means events.
   const scopeSelectable =
-    (traceEvalsAvailable || isTraceTranscript) &&
+    (traceEvalsAvailable || isTranscriptTargetObject(targetObject)) &&
     targetObject !== EvalTargetObject.EXPERIMENT;
-  const scopeLocked = mode === "edit";
-  const copy = ruleScopeCopy(targetObject, scopeSelectable);
+  const sessionScopeVisible = sessionEvalsAvailable || isSessionTranscript;
+  const scopeLocked = mode === "edit" || lockScope;
+  const scopeLockedNote =
+    mode === "edit"
+      ? "Scope is fixed after creation."
+      : "Scope matches how the evaluator was tested.";
+  const copy = ruleScopeCopy(targetObject, {
+    scopeSelectable,
+    sessionScopeVisible,
+  });
   return (
     <Stepper
       number={1}
@@ -60,7 +77,7 @@ export function RuleFilterStep({
             <Radio
               name={scopeGroupName}
               value={EvalTargetObject.EVENT}
-              checked={!isTraceTranscript}
+              checked={!isTranscriptTargetObject(targetObject)}
               disabled={scopeLocked}
               onChange={() => actions.setTargetObject(EvalTargetObject.EVENT)}
             />
@@ -69,20 +86,37 @@ export function RuleFilterStep({
           <label className="flex items-center gap-2 text-sm">
             <Radio
               name={scopeGroupName}
-              value={TopicsTargetObject}
+              value={EvalTargetObject.TRACE_TRANSCRIPT}
               checked={isTraceTranscript}
               disabled={scopeLocked}
-              onChange={() => actions.setTargetObject(TopicsTargetObject)}
+              onChange={() =>
+                actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT)
+              }
             />
-            Trace messages
+            Trace
           </label>
+          {sessionScopeVisible ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Radio
+                name={scopeGroupName}
+                value={EvalTargetObject.SESSION_TRANSCRIPT}
+                checked={isSessionTranscript}
+                disabled={scopeLocked}
+                onChange={() =>
+                  actions.setTargetObject(EvalTargetObject.SESSION_TRANSCRIPT)
+                }
+              />
+              Session
+            </label>
+          ) : null}
           {scopeLocked ? (
             <span className="text-muted-foreground text-xs">
-              Scope is fixed after creation.
+              {scopeLockedNote}
             </span>
           ) : null}
         </div>
       )}
+      {showDelayedTrafficWarning ? <TraceRuleDelayedTrafficWarning /> : null}
       <RuleSampleObservationSelector
         projectId={projectId}
         timeRange={timeRange}
@@ -105,8 +139,14 @@ export function RuleFilterStep({
           );
         }}
       />
-      {isTraceTranscript ? <TraceRuleIdleTime projectId={projectId} /> : null}
-      <RuleSamplingSection store={store} {...copy.sampling} />
+      {isTranscriptTargetObject(targetObject) ? (
+        <RuleIdleTime
+          key={targetObject}
+          projectId={projectId}
+          targetObject={targetObject}
+        />
+      ) : null}
+      <RuleSamplingSection {...copy.sampling} />
     </Stepper>
   );
 }

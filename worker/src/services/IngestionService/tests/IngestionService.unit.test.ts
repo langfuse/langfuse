@@ -103,6 +103,36 @@ describe("IngestionService unit tests", () => {
     );
   });
 
+  it("normalizes inline input and output after field overflow", async () => {
+    const service = new IngestionService(
+      {} as any,
+      {} as any,
+      { addToQueue: vi.fn() } as any,
+      {} as any,
+    );
+    const row = await service.createEventRecord(
+      {
+        projectId: "project",
+        traceId: "trace",
+        spanId: "span",
+        startTimeISO: "2026-07-22T00:00:00Z",
+        endTimeISO: "2026-07-22T00:00:01Z",
+        metadata: {},
+        source: "otel",
+        input: "left\ud83d\nright",
+        output: "😀\\ud83d\\n\udfff\n",
+      },
+      "event.json",
+    );
+
+    const persisted = await service.writeEventRecord(row);
+    expect(mocks.applyObservationFieldOverflow).toHaveBeenCalledWith(
+      expect.objectContaining({ input: "left\ud83d\nright" }),
+    );
+    expect(persisted.input).toBe("left\ufffd\nright");
+    expect(persisted.output).toBe("😀\\ud83d\\n\ufffd\n");
+  });
+
   describe("AI gateway attribution", () => {
     const createGatewayLikeEventRecord = (overrides: {
       ingestionApiKey: string;
@@ -713,6 +743,40 @@ describe("IngestionService unit tests", () => {
     expect(observationRecord?.metadata).toEqual({
       attributes: JSON.stringify({ "custom.attribute": "keep-me" }),
     });
+  });
+
+  it.each([
+    [false, { metadata: "false" }],
+    [0, { metadata: "0" }],
+    ["", { metadata: "" }],
+    [null, {}],
+  ])("maps bare trace and observation metadata %j", (metadata, expected) => {
+    const service = new IngestionService(
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    ) as any;
+    const timestamp = "2024-10-12T12:13:14.123Z";
+    const event = {
+      id: "event-id",
+      timestamp,
+      body: { id: "id", traceId: "trace-id", metadata },
+    };
+    const params = { projectId: "project-id", entityId: "id" };
+
+    const [trace] = service.mapTraceEventsToRecords({
+      ...params,
+      traceEventList: [{ ...event, type: "trace-create" }],
+    });
+    const [observation] = service.mapObservationEventsToRecords({
+      ...params,
+      prompt: null,
+      observationEventList: [{ ...event, type: "span-create" }],
+    });
+
+    expect(trace.metadata).toEqual(expected);
+    expect(observation.metadata).toEqual(expected);
   });
 
   it("persists evaluator identifiers after the score JSON round-trip", async () => {

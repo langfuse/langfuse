@@ -27,12 +27,15 @@ export function NewMapDialog({
   disabledReason,
   onCreated,
   closeDialog,
+  onCreateFacet,
 }: {
   projectId: string;
   facets: TopicFacet[];
   disabledReason?: string;
   onCreated: (ruleId: string) => void;
   closeDialog: () => void;
+  /** Opens the new facet page; absent when the project cannot create facets. */
+  onCreateFacet?: () => void;
 }) {
   const form = useForm<NewMapForm>({
     defaultValues: {
@@ -109,6 +112,7 @@ export function NewMapDialog({
       facets={facets}
       facetIds={facetIds}
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
+      onCreateFacet={onCreateFacet}
       disabledReason={disabledReason}
       samplingField={
         <TopicSliceFields.Sampling
@@ -152,7 +156,7 @@ export function NewMapDialog({
       }
       starting={createRule.isPending || startRuleSetup.isPending}
       errors={[
-        filterError && filter.length ? filterError : null,
+        filterError && filter.length > 0 ? filterError : null,
         createRule.error?.message ?? null,
       ].flatMap((message) => (message ? [message] : []))}
       onStart={() => {

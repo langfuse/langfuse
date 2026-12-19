@@ -75,9 +75,12 @@ export function isNoisyHttpClientPollEvent(event: ErrorEvent): boolean {
 
 /**
  * Proxy / load-balancer statuses that mean the browser reached an edge (ALB,
- * nginx, Cloudflare) which could not get a response from our app: Bad Gateway,
- * Service Unavailable, Gateway Timeout. Our tRPC handlers do not produce these
- * — application failures serialize as JSON with HTTP 500 (`INTERNAL_SERVER_ERROR`).
+ * nginx, Cloudflare) which could not get a response from our app. Our tRPC
+ * handlers do not produce these — application failures serialize as JSON with
+ * HTTP 500 (`INTERNAL_SERVER_ERROR`). Next.js never emits 520–530 either;
+ * those are Cloudflare origin-error codes (unknown origin response, origin
+ * down, connect timeout, unreachable, timeout, SSL, Railgun, origin DNS /
+ * tunnel).
  *
  * `httpClientIntegration` still reports them as unhandled
  * `HTTP Client Error with status code: N`. The tRPC seam already treats the
@@ -87,14 +90,15 @@ export function isNoisyHttpClientPollEvent(event: ErrorEvent): boolean {
  *
  * URL-scoped like {@link isNoisyHttpClientPollEvent}: only same-origin URLs,
  * {@link HTTP_CLIENT_NOISE_PATHS}, and `/api/trpc/...` paths. Third-party
- * httpClient 502/503/504 (e.g. S3/GCS presigned uploads) are KEPT — those are
- * not our edge and are often the only Sentry signal for a failed upload.
+ * httpClient 502/503/504/530 (e.g. S3/GCS presigned uploads) are KEPT — those
+ * are not our edge and are often the only Sentry signal for a failed upload.
  *
- * True only for `auto.http.client.*` events whose status is 502, 503, or 504
- * AND whose request URL is app-owned. Never drops:
+ * True only for `auto.http.client.*` events whose status is in
+ * {@link HTTP_CLIENT_GATEWAY_STATUSES} AND whose request URL is app-owned.
+ * Never drops:
  *  - a genuine thrown exception or console error (different / no mechanism);
- *  - an application HTTP 500 (or any non-gateway 5xx) on tRPC or the public API
- *    — those still flow, and JSON 5xx are also captured at `handleTrpcError`;
+ *  - an application HTTP 500 on tRPC or the public API — those still flow,
+ *    and JSON 5xx are also captured at `handleTrpcError`;
  *  - a gateway status on a third-party origin (storage, analytics, …).
  *
  * Real outages remain observable server-side via request tracing/APM spans and
@@ -102,6 +106,8 @@ export function isNoisyHttpClientPollEvent(event: ErrorEvent): boolean {
  */
 const HTTP_CLIENT_GATEWAY_STATUSES: ReadonlySet<number> = new Set([
   502, 503, 504,
+  // Cloudflare origin-error codes. The app never returns these.
+  520, 521, 522, 523, 524, 525, 526, 527, 530,
 ]);
 
 const HTTP_CLIENT_STATUS_MESSAGE =
@@ -203,6 +209,10 @@ const TRANSPORT_FAILURE_MESSAGES: readonly string[] = [
   "Failed to fetch", // Chrome / Chromium fetch network failure
   "NetworkError when attempting to fetch resource", // Firefox fetch network failure
   "Load failed", // Safari / WebKit fetch network failure
+  // Firefox truncated body: headers arrived, body shorter than Content-Length.
+  // Chrome/Safari surface the same truncation as a JSON SyntaxError / DOMException
+  // already classified at the tRPC seam (`isTrpcResponseParseError`).
+  "Content-Length header of network response exceeds response Body",
 ];
 
 /**
@@ -1056,4 +1066,37 @@ export function isKitesurfInternalEvent(event: ErrorEvent): boolean {
     return false;
   }
   return sawKitesurfVendorFrame;
+}
+
+/**
+ * Drop `user.email` from error and transaction events.
+ *
+ * `dataCollection.userInfo: false` only stops the SDK from *inferring* a user.
+ * Anything set with `Sentry.setUser({ email })` is still sent on every event
+ * and on static-lifecycle transactions. Keep `user.id` for impact grouping.
+ */
+export function scrubUserEmailFromEvent(event: {
+  user?: { email?: string | null } | null;
+}): void {
+  if (event.user && "email" in event.user) {
+    delete event.user.email;
+  }
+}
+
+const EMAIL_SPAN_ATTRIBUTE_KEY = /email/i;
+
+/**
+ * Drop span attributes whose keys name an email field (`user.email`, `email`,
+ * …). Static-lifecycle spans carry attributes on `data`; streamed spans use
+ * `attributes`. Mutates in place so `beforeSendSpan` can return the same object.
+ */
+export function scrubEmailFromSpanAttributes(
+  attributes: Record<string, unknown> | undefined,
+): void {
+  if (!attributes) return;
+  for (const key of Object.keys(attributes)) {
+    if (EMAIL_SPAN_ATTRIBUTE_KEY.test(key)) {
+      delete attributes[key];
+    }
+  }
 }

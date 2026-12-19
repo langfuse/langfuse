@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import {
   type ComponentProps,
   useCallback,
@@ -13,7 +14,7 @@ import { useShallow } from "zustand/react/shallow";
 import {
   Download,
   ChevronDown,
-  ExternalLink,
+  SquareArrowOutUpRight,
   Loader2,
   Pencil,
   Sparkles,
@@ -37,7 +38,6 @@ import { InstallSkillDialog } from "@/src/features/skills/components/InstallSkil
 import { useSkillHaloActions } from "@/src/features/skills/components/useSkillHaloActions";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { createSkillVersionFromDraft } from "@/src/features/skills/actions/createSkillVersion";
 import { downloadSkillVersion } from "@/src/features/skills/actions/downloadSkillVersion";
@@ -79,7 +79,12 @@ import {
   parseSkillFrontmatterMetadata,
   SKILL_NAME_RULES,
 } from "@/src/features/skills/utils/parseSkillFrontmatterMetadata";
-import { api } from "@/src/utils/api";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 
 const SkillAnalytics = dynamic(() =>
@@ -164,7 +169,10 @@ export function SkillEditor({
   const createsNewSkill = baseVersion === null || hasNameChanged;
   const nameAvailability = api.skills.all.useQuery(
     { projectId, name: draftName, page: 1, limit: 1 },
-    { enabled: createsNewSkill && !nameError && Boolean(draftName) },
+    {
+      enabled: createsNewSkill && !nameError && Boolean(draftName),
+      meta: { silentAllErrors: true },
+    },
   );
   const isCheckingName =
     createsNewSkill && !nameError && nameAvailability.isPending;
@@ -192,12 +200,19 @@ export function SkillEditor({
   ]
     .filter(Boolean)
     .join(" ");
-  const createVersion = api.skills.createVersion.useMutation();
-  const setVersionLabels = api.skills.setLabels.useMutation();
-  const setVersionTags = api.skills.setTags.useMutation();
+  const createVersion = api.skills.createVersion.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "skills"),
+  });
+  const setVersionLabels = api.skills.setLabels.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "skills"),
+  });
+  const setVersionTags = api.skills.setTags.useMutation({
+    onError: (error) => reportTrpcErrorWithoutToast(error, "skills"),
+  });
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const isDraft = view.kind === "draft";
   const { isV4 } = useReadPath();
@@ -268,6 +283,7 @@ export function SkillEditor({
     )
       return false;
     setIsUploadOpen(false);
+    setSaveError(null);
     setIsSaving(true);
     try {
       const created = await createSkillVersionFromDraft({
@@ -279,18 +295,17 @@ export function SkillEditor({
         fileCount,
         isFirstVersion: createNew,
       });
-      showSuccessToast({
-        operation: "skill_version.create",
-        title: "Skill version created",
-        description: `Version ${created.version} is now available.`,
-      });
       await onCreated(created);
       return true;
     } catch (error) {
-      showErrorToast(
-        "Failed to create skill version",
-        error instanceof Error ? error.message : "Please try again.",
-        classifyTrpcToastError(error, "skill_version.create"),
+      reportNonTrpcError(error, "skills");
+      setSaveError(
+        formatInlineActionError(
+          error,
+          createNew
+            ? "Couldn't create the skill. Try again."
+            : "Couldn't save the skill version. Try again.",
+        ),
       );
       return false;
     } finally {
@@ -325,19 +340,15 @@ export function SkillEditor({
             utils.skills.skillVersions.invalidate(),
           ]),
       });
-      showSuccessToast({
-        operation: "skill_labels.update",
-        title: "Skill labels updated",
-        description: `Version ${version} now uses the selected labels.`,
-      });
       return true;
     } catch (error) {
-      showErrorToast(
-        "Failed to update skill labels",
-        error instanceof Error ? error.message : "Please try again.",
-        classifyTrpcToastError(error, "skill_labels.update"),
+      reportNonTrpcError(error, "skills");
+      throw new Error(
+        formatInlineActionError(
+          error,
+          "Couldn't update the labels. Try again.",
+        ),
       );
-      return false;
     }
   };
 
@@ -359,19 +370,12 @@ export function SkillEditor({
             utils.skills.skillVersions.invalidate(),
           ]),
       });
-      showSuccessToast({
-        operation: "skill_tags.update",
-        title: "Skill tags updated",
-        description: "All versions now use the selected tags.",
-      });
       return true;
     } catch (error) {
-      showErrorToast(
-        "Failed to update skill tags",
-        error instanceof Error ? error.message : "Please try again.",
-        classifyTrpcToastError(error, "skill_tags.update"),
+      reportNonTrpcError(error, "skills");
+      throw new Error(
+        formatInlineActionError(error, "Couldn't update the tags. Try again."),
       );
-      return false;
     }
   };
 
@@ -485,7 +489,7 @@ export function SkillEditor({
               type: "item",
               id: "api",
               title: "API",
-              icon: ExternalLink,
+              icon: SquareArrowOutUpRight,
               href: "https://api.reference.langfuse.com/#tag/skills",
               linkTarget: "_blank",
             },
@@ -561,6 +565,7 @@ export function SkillEditor({
           <Button
             onClick={() => {
               closeMenu?.();
+              setSaveError(null);
               openDialog({ kind: "save", createNew: createsNewSkill });
             }}
             disabled={
@@ -587,6 +592,8 @@ export function SkillEditor({
       | { kind: "discard" }
       | { kind: "install" }
     >
+      onBeforeClose={() => !isSaving}
+      onDismiss={() => setSaveError(null)}
       renderDialog={({ state, closeDialog }) => {
         if (state.kind === "install") {
           if (baseVersion === null) return null;
@@ -627,6 +634,7 @@ export function SkillEditor({
             name={state.createNew ? draftName : name}
             isFirstVersion={state.createNew}
             isSaving={isSaving}
+            error={saveError}
             disabled={
               isImporting ||
               Boolean(createDisabledReason) ||
@@ -788,7 +796,7 @@ export function SkillEditor({
                             onUpload={() => setIsUploadOpen(true)}
                           />
                         </ResizablePanel>
-                        <ResizableHandle withHandle />
+                        <ResizableHandle />
                         <ResizablePanel
                           defaultSize={isDesktop ? "72%" : "68%"}
                           minSize={isDesktop ? "45%" : "42%"}

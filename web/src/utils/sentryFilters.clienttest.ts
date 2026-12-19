@@ -9,6 +9,8 @@ import {
   isReactDevtoolsInternalEvent,
   isStaleChunkLoadErrorEvent,
   isStaleChunkParseErrorEvent,
+  scrubEmailFromSpanAttributes,
+  scrubUserEmailFromEvent,
 } from "@/src/utils/sentryFilters";
 
 /**
@@ -199,7 +201,7 @@ describe("isNoisyHttpClientPollEvent", () => {
 });
 
 describe("isNoisyHttpClientGatewayEvent", () => {
-  describe("drops proxy/LB 502/503/504 from httpClientIntegration on app URLs", () => {
+  describe("drops proxy/LB 502/503/504 and Cloudflare 520-530 from httpClientIntegration on app URLs", () => {
     it("drops a tRPC 502 (annotationQueues.byObjectId shape)", () => {
       expect(
         isNoisyHttpClientGatewayEvent(
@@ -246,6 +248,14 @@ describe("isNoisyHttpClientGatewayEvent", () => {
       expect(
         isNoisyHttpClientGatewayEvent(
           httpClientEvent(`${window.location.origin}/api/public/traces`, 502),
+        ),
+      ).toBe(true);
+    });
+
+    it("drops a same-origin Cloudflare 530 on /api/chatCompletion", () => {
+      expect(
+        isNoisyHttpClientGatewayEvent(
+          httpClientEvent(`${window.location.origin}/api/chatCompletion`, 530),
         ),
       ).toBe(true);
     });
@@ -444,6 +454,23 @@ describe("isDenylistedNoiseEvent", () => {
 
     it("drops Safari/WebKit 'Load failed'", () => {
       expect(isDenylistedNoiseEvent(exceptionEvent("Load failed"))).toBe(true);
+    });
+
+    it("drops Firefox truncated-body Content-Length TypeError", () => {
+      expect(
+        isDenylistedNoiseEvent(
+          exceptionEvent(
+            "Content-Length header of network response exceeds response Body.",
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        isDenylistedNoiseEvent(
+          exceptionEvent(
+            "TRPCClientError: Content-Length header of network response exceeds response Body.",
+          ),
+        ),
+      ).toBe(true);
     });
 
     it("drops the transport failure when wrapped by TRPCClientError", () => {
@@ -1203,6 +1230,14 @@ describe("isDenylistedNoiseEvent", () => {
       expect(
         isDenylistedNoiseEvent(
           exceptionEvent("Failed to fetch traces (batch 3 of 5)"),
+        ),
+      ).toBe(false);
+      // Longer than the bare Firefox truncated-body sentence — must survive.
+      expect(
+        isDenylistedNoiseEvent(
+          exceptionEvent(
+            "Content-Length header of network response exceeds response Body for observation export",
+          ),
         ),
       ).toBe(false);
     });
@@ -2723,6 +2758,38 @@ describe("isKitesurfInternalEvent", () => {
       expect(
         isDenylistedNoiseEvent(exceptionEvent(PROXY_TYPEERROR, "TypeError")),
       ).toBe(false);
+    });
+  });
+});
+
+describe("scrubUserEmailFromEvent", () => {
+  it("removes email and keeps the user id", () => {
+    const event = {
+      user: { id: "user-1", email: "person@example.com" },
+    };
+    scrubUserEmailFromEvent(event);
+    expect(event.user).toEqual({ id: "user-1" });
+  });
+
+  it("leaves events without a user untouched", () => {
+    const event = {};
+    scrubUserEmailFromEvent(event);
+    expect(event).toEqual({});
+  });
+});
+
+describe("scrubEmailFromSpanAttributes", () => {
+  it("removes email-named attributes and keeps other user fields", () => {
+    const data = {
+      "user.id": "user-1",
+      "user.email": "person@example.com",
+      email: "person@example.com",
+      "http.route": "/project/[projectId]",
+    };
+    scrubEmailFromSpanAttributes(data);
+    expect(data).toEqual({
+      "user.id": "user-1",
+      "http.route": "/project/[projectId]",
     });
   });
 });

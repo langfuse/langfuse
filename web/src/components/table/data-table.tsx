@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable @repo/component-file-structure, @typescript-eslint/no-use-before-define */
 /* eslint-disable @repo/no-style-props */
 "use client";
@@ -6,6 +7,7 @@ import React, {
   useState,
   useMemo,
   useCallback,
+  useContext,
   useRef,
   useEffect,
   useLayoutEffect,
@@ -15,12 +17,11 @@ import React, {
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import { DataTablePagination } from "@/src/components/table/DataTablePagination";
 import { shouldIgnoreRowClickTarget } from "@/src/components/table/shouldIgnoreRowClickTarget";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 import {
   type CustomHeights,
   type RowHeight,
   MAX_CUSTOM_ROW_HEIGHT_PX,
-  RowHeightRenderingProvider,
   anchoredScrollTop,
   clampCustomRowHeightPx,
   getRowHeightTailwindClass,
@@ -29,8 +30,10 @@ import {
   resolveRowHeightRendering,
   rowHeightPresetForPx,
 } from "@/src/components/table/data-table-row-height-switch";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { RowHeightRenderingProvider } from "./RowHeightRenderingProvider";
+import { type TableTopRule, TableTopRuleContext } from "./tableTopRule";
 import {
+  type AsyncTableData,
   type DataTableCellBackground,
   type DataTableCellPadding,
   type LangfuseColumnDef,
@@ -75,6 +78,7 @@ import {
   useTableRowIsSelected,
   useTableSelectAll,
 } from "@/src/components/table/table-selection-store";
+import { ErrorBanner } from "@/src/components/design-system/ErrorBanner/ErrorBanner";
 
 interface DataTableProps<TData, TValue> {
   columns: LangfuseColumnDef<TData, TValue>[];
@@ -131,6 +135,12 @@ interface DataTableProps<TData, TValue> {
   setOrderBy?: (s: OrderByState) => void;
   help?: { description: string; href: string };
   noResultsMessage?: React.ReactNode;
+  /** Neutral sentence-case headline shown when `data.isError` is true. */
+  errorMessage?: string;
+  /** Optional supporting context shown below `errorMessage` when `data.isError` is true. */
+  errorDescription?: string;
+  /** Renders a Retry button inside the inline error state when `data.isError` is true. */
+  onRetry?: () => void;
   rowHeight?: RowHeight;
   customRowHeights?: CustomHeights;
   /**
@@ -158,19 +168,14 @@ interface DataTableProps<TData, TValue> {
   /** Used for row click handling and MemoizedTableBody snapshot only. Render <TablePeekView> as a sibling outside DataTable. */
   peekView?: DataTablePeekViewProps;
   footer?: React.ReactNode;
+  /** Line above the header row. Defaults to the surrounding layout's rule. */
+  topRule?: TableTopRule;
   hidePagination?: boolean;
   tableName: string;
   getRowClassName?: (row: TData) => string;
   highlightAllRows?: boolean;
   topAlignCells?: boolean;
   cellPadding?: DataTableCellPadding;
-}
-
-export interface AsyncTableData<T> {
-  isLoading: boolean;
-  isError: boolean;
-  data?: T;
-  error?: string;
 }
 
 function insertArrayAfterKey(array: string[], toInsert: Map<string, string[]>) {
@@ -214,6 +219,8 @@ function fixedTableColumnWidth(
   return 150;
 }
 
+const PINNED_SURFACE = "var(--surface-context, hsl(var(--background)))";
+
 // These are the important styles to make sticky column pinning work!
 const getCommonPinningStyles = <TData,>(
   column: Column<TData>,
@@ -228,29 +235,38 @@ const getCommonPinningStyles = <TData,>(
     position: isPinned ? "sticky" : "relative",
     width: column.getSize(),
     zIndex: isPinned ? 10 : 0,
-    backgroundColor: isPinned
-      ? "var(--surface-context, hsl(var(--background)))"
-      : undefined,
     // Repeated outer shadows paint through the stable scrollbar gutter even
     // when a table cell clips its contents. Only the outermost right-pinned
     // column owns them, so adjacent pinned columns retain their normal offsets.
     boxShadow: coversRightScrollbarGutter
       ? [
-          "16px 0 0 hsl(var(--background))",
-          "32px 0 0 hsl(var(--background))",
-          "48px 0 0 hsl(var(--background))",
+          `16px 0 0 ${PINNED_SURFACE}`,
+          `32px 0 0 ${PINNED_SURFACE}`,
+          `48px 0 0 ${PINNED_SURFACE}`,
         ].join(", ")
       : undefined,
   };
 };
 
 // Get additional CSS classes for pinned columns
-const getPinningClasses = <TData,>(column: Column<TData>): string => {
+const getPinningClasses = <TData,>(
+  column: Column<TData>,
+  { followRowHighlight = false }: { followRowHighlight?: boolean } = {},
+): string => {
   const isPinned = column.getIsPinned();
-  const isLastLeftPinnedColumn =
-    isPinned === "left" && column.getIsLastColumn("left");
+  // A pinned checkbox column on its own needs no edge line.
+  const drawsLeftPinnedEdge =
+    isPinned === "left" &&
+    column.getIsLastColumn("left") &&
+    column.id !== "select";
 
-  return cn(isLastLeftPinnedColumn && "border-r border-border");
+  return cn(
+    isPinned && "bg-surface",
+    isPinned &&
+      followRowHighlight &&
+      "transition-colors group-hover/row:bg-accent group-data-[row-highlighted=true]/row:bg-accent",
+    drawsLeftPinnedEdge && "border-r border-border",
+  );
 };
 
 const getCellPaddingClassName = (padding: DataTableCellPadding) => {
@@ -267,8 +283,8 @@ const getCellPaddingClassName = (padding: DataTableCellPadding) => {
 };
 
 const cellBackgroundClassNames = {
-  gray: "bg-muted/50 [&_[data-slot=skeleton]]:bg-muted-foreground/20",
-  green: "bg-surface-section [&_[data-slot=skeleton]]:bg-muted-foreground/20",
+  gray: "bg-muted/50 [&_.bg-skeleton]:bg-muted-foreground/20",
+  green: "bg-surface-section [&_.bg-skeleton]:bg-muted-foreground/20",
 } satisfies Record<DataTableCellBackground, string>;
 
 const getCellBackgroundClassName = (background?: DataTableCellBackground) =>
@@ -289,6 +305,9 @@ export function DataTable<TData extends object, TValue>({
   onColumnOrderChange,
   help,
   noResultsMessage,
+  errorMessage,
+  errorDescription,
+  onRetry,
   orderBy,
   setOrderBy,
   rowHeight,
@@ -302,6 +321,7 @@ export function DataTable<TData extends object, TValue>({
   renderRow,
   peekView,
   footer,
+  topRule: topRuleProp,
   hidePagination = false,
   tableName,
   getRowClassName,
@@ -548,6 +568,9 @@ export function DataTable<TData extends object, TValue>({
     return () => observer.disconnect();
   }, []);
 
+  const layoutTopRule = useContext(TableTopRuleContext);
+  const topRule = topRuleProp ?? layoutTopRule;
+
   const tableHeaders = shouldRenderGroupHeaders
     ? table.getHeaderGroups()
     : [table.getHeaderGroups().slice(-1)[0]];
@@ -568,6 +591,7 @@ export function DataTable<TData extends object, TValue>({
           // still clamps the cursor at the screen edge.
           className={cn(
             "relative min-h-full w-full overflow-auto border-t",
+            topRule === "section" && "border-section",
             table.getVisibleLeafColumns().at(-1)?.getCanResize() && "pr-2",
             // Room for the last row's resize strip, which hangs 3px below the table.
             onCustomRowHeightChange != null && "pb-[3px]",
@@ -583,7 +607,7 @@ export function DataTable<TData extends object, TValue>({
           <div className="sticky top-0 left-0 z-30 h-0">
             <TableRefetchBar
               key={refetchBar.epoch}
-              active={refetchBar.active && !data.isLoading}
+              active={refetchBar.active && !data.isLoading && !data.isError}
             />
           </div>
           <Table>
@@ -661,6 +685,7 @@ export function DataTable<TData extends object, TValue>({
                           sortingEnabled && "cursor-pointer",
                           getPinningClasses(header.column),
                           columnDef.headerClassName,
+                          columnDef.sensitive && "ph-no-capture",
                           columnDef.hideBelowMd && "hidden md:table-cell",
                         )}
                         style={{
@@ -809,6 +834,10 @@ export function DataTable<TData extends object, TValue>({
                 data={data}
                 help={help}
                 noResultsMessage={noResultsMessage}
+                errorMessage={errorMessage}
+                errorDescription={errorDescription}
+                onRetry={onRetry}
+                isRetrying={data.isError && Boolean(isFetching)}
                 onRowClick={hasRowClickAction ? handleOnRowClick : undefined}
                 renderRow={renderRow}
                 getRowClassName={getRowClassName}
@@ -836,6 +865,10 @@ export function DataTable<TData extends object, TValue>({
                 data={data}
                 help={help}
                 noResultsMessage={noResultsMessage}
+                errorMessage={errorMessage}
+                errorDescription={errorDescription}
+                onRetry={onRetry}
+                isRetrying={data.isError && Boolean(isFetching)}
                 onRowClick={hasRowClickAction ? handleOnRowClick : undefined}
                 renderRow={renderRow}
                 getRowClassName={getRowClassName}
@@ -980,6 +1013,10 @@ interface TableBodyComponentProps<TData> {
   data: AsyncTableData<TData[]>;
   help?: { description: string; href: string };
   noResultsMessage?: React.ReactNode;
+  errorMessage?: string;
+  errorDescription?: string;
+  onRetry?: () => void;
+  isRetrying?: boolean;
   onRowClick?: (row: TData, event?: React.MouseEvent) => void;
   renderRow?: (props: {
     row: Row<TData>;
@@ -1025,9 +1062,15 @@ function TableRowComponent<TData>({
     highlightAllRows,
   );
 
+  const isRowHighlighted =
+    (Boolean(selectedRowId) && selectedRowId === row.id) ||
+    rowIsSelected ||
+    shouldHighlightAllRows;
+
   return (
     <TableRow
       data-row-index={row.index}
+      data-row-highlighted={isRowHighlighted ? "true" : undefined}
       aria-selected={rowIsSelected || shouldHighlightAllRows || undefined}
       onClick={(e) => {
         // A cell's overlay (hover card, popover) renders through a portal, so
@@ -1044,12 +1087,9 @@ function TableRowComponent<TData>({
         }
       }}
       className={cn(
-        "hover:bg-accent",
+        "group/row hover:bg-accent",
         !!onRowClick ? "cursor-pointer" : "cursor-default",
-        selectedRowId && selectedRowId === row.id
-          ? "bg-accent dark:bg-accent"
-          : undefined,
-        (rowIsSelected || shouldHighlightAllRows) && "bg-accent dark:bg-accent",
+        isRowHighlighted && "bg-accent dark:bg-accent",
         getRowClassName?.(row.original),
       )}
     >
@@ -1135,6 +1175,10 @@ function TableBodyComponent<TData>({
   data,
   help,
   noResultsMessage,
+  errorMessage,
+  errorDescription,
+  onRetry,
+  isRetrying = false,
   onRowClick,
   renderRow,
   getRowClassName,
@@ -1598,9 +1642,14 @@ function TableBodyComponent<TData>({
       clipContent: rowResizeEnabled,
     });
 
+  const isLoading = data.isLoading || (!data.isError && !data.data);
+  const isError = !data.isLoading && data.isError;
+  const hasRows = !isLoading && !isError && rowModelRows.length > 0;
+  const isEmpty = !isLoading && !isError && rowModelRows.length === 0;
+
   return (
     <TableBody ref={tableBodyRef}>
-      {(data.isLoading || !data.data) && (
+      {isLoading && (
         <RowHeightRenderingProvider
           compact={committedRendering.compact}
           expandedRead={committedRendering.expandedRead}
@@ -1622,6 +1671,7 @@ function TableBodyComponent<TData>({
                       getPinningClasses(column),
                       getCellBackgroundClassName(columnDef.cellBackground),
                       columnDef.cellClassName,
+                      columnDef.sensitive && "ph-no-capture",
                       columnDef.hideBelowMd && "hidden md:table-cell",
                     )}
                     style={{
@@ -1644,9 +1694,9 @@ function TableBodyComponent<TData>({
                         }
 
                         return (
-                          <Skeleton
+                          <div
                             className={cn(
-                              "h-4 w-1/2",
+                              "bg-skeleton rounded-md h-4 w-1/2",
                               "min-w-[3rem]",
                               (rowIndex + columnIndex) % 4 === 0 && "w-3/4",
                               (rowIndex + columnIndex) % 4 === 1 && "w-1/2",
@@ -1664,9 +1714,38 @@ function TableBodyComponent<TData>({
           ))}
         </RowHeightRenderingProvider>
       )}
-      {!data.isLoading &&
-        data.data &&
-        rowModelRows.length > 0 &&
+      {isError && (
+        <TableRow className="hover:bg-transparent">
+          <TableCell
+            colSpan={Math.max(visibleColumns.length, 1)}
+            className="p-0"
+          >
+            <div
+              className="sticky left-0 flex max-w-full justify-center px-4 py-8"
+              style={{
+                width: "var(--select-all-banner-viewport, 100%)",
+              }}
+            >
+              <div className="w-full max-w-lg">
+                {onRetry ? (
+                  <ErrorBanner
+                    message={errorMessage}
+                    description={errorDescription}
+                    onRetry={onRetry}
+                    isRetrying={isRetrying}
+                  />
+                ) : (
+                  <ErrorBanner
+                    message={errorMessage}
+                    description={errorDescription}
+                  />
+                )}
+              </div>
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
+      {hasRows &&
         rowModelRows.map((row) => (
           <TableDataRow
             key={row.id}
@@ -1695,7 +1774,7 @@ function TableBodyComponent<TData>({
             selectionStore={selectionStore}
           />
         ))}
-      {!data.isLoading && data.data && rowModelRows.length === 0 && (
+      {isEmpty && (
         <TableRow className="hover:bg-transparent">
           <TableCell colSpan={columns.length} className="h-24">
             <div className="text-muted-foreground pointer-events-none absolute left-[50%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center text-center text-sm">
@@ -1777,9 +1856,10 @@ function TableDataRow<TData>({
           rowResizeEnabled && "relative",
           getCellPaddingClassName(columnDef.cellPadding ?? cellPadding),
           isSmallRowHeight && "whitespace-nowrap",
-          getPinningClasses(cell.column),
+          getPinningClasses(cell.column, { followRowHighlight: true }),
           getCellBackgroundClassName(columnDef.cellBackground),
           columnDef.cellClassName,
+          columnDef.sensitive && "ph-no-capture",
           columnDef.hideBelowMd && "hidden md:table-cell",
         )}
         style={{
@@ -1925,6 +2005,12 @@ const MemoizedTableBody = React.memo(TableBodyComponent, (prev, next) => {
     !next.data.isLoading && !next.data.isError ? next.data.data : undefined;
   if (prevDataArr !== nextDataArr) return false;
   if (prev.data.isLoading !== next.data.isLoading) return false;
+  if (prev.data.isError !== next.data.isError) return false;
+  if (prev.data.error !== next.data.error) return false;
+  if (prev.errorMessage !== next.errorMessage) return false;
+  if (prev.errorDescription !== next.errorDescription) return false;
+  if (prev.onRetry !== next.onRetry) return false;
+  if (prev.isRetrying !== next.isRetrying) return false;
   if (prev.rowheighttw !== next.rowheighttw) return false;
   if (prev.rowHeight !== next.rowHeight) return false;
   if (prev.rowHeightPx !== next.rowHeightPx) return false;

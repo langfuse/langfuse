@@ -1,19 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { recordIncrement } from "@langfuse/shared/src/server";
+import { logger, recordIncrement } from "@langfuse/shared/src/server";
 import type {
   TopicFacet,
   TopicRule,
   TopicSummary,
 } from "@langfuse/shared/topics";
 import {
+  getTopicsModels,
   listTopicFacets,
   listTopicRules,
-  readTopicExecutionSummary,
+  readTopicExecution,
 } from "@langfuse/shared/topics/server";
 import { processTopicsTrace } from "./processTopicsTrace";
 import { summarizeAssembledTrace } from "./summarizeAssembledTrace";
 import { getRuleTopicRun } from "./servingRuns";
+import { TopicInputTooLarge } from "./llm/models";
 import {
   pauseForRejectedConnection,
   TopicsProviderUnavailable,
@@ -29,17 +31,29 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   createTraceTranscriptStorage: () => ({ get: mocks.getInputs }),
   recordIncrement: vi.fn(),
 }));
-vi.mock("@langfuse/shared/topics/server", () => ({
-  getEnabledTopicsModels: vi.fn(
-    async () => new Map([["project", { embedding: { model: "embed" } }]]),
-  ),
-  isValidTopicSummary: () => true,
-  listTopicFacets: vi.fn(),
-  listTopicRules: vi.fn(),
-  readTopicExecutionSummary: vi.fn(),
-  topicSummaryRecord: (row: unknown) => ({ summary: row }),
-  topicAssignmentRecord: (row: unknown) => ({ assignment: row }),
-}));
+vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
+  // The Topics text render is real code, not a dependency to stub.
+  const {
+    prepareAssembledTopicTranscript,
+    renderStoredTopicText,
+    TOPICS_TEXT_VERSION,
+  } = await importOriginal<typeof import("@langfuse/shared/topics/server")>();
+  return {
+    prepareAssembledTopicTranscript,
+    renderStoredTopicText,
+    TOPICS_TEXT_VERSION,
+    getTopicsModels: vi.fn(async () => ({
+      enabled: true,
+      embedding: { model: "embed" },
+    })),
+    isValidTopicSummary: () => true,
+    listTopicFacets: vi.fn(),
+    listTopicRules: vi.fn(),
+    readTopicExecution: vi.fn(),
+    topicSummaryRecord: (row: unknown) => ({ summary: row }),
+    topicAssignmentRecord: (row: unknown) => ({ assignment: row }),
+  };
+});
 vi.mock("../../services/ClickhouseWriter", () => ({
   ClickhouseWriter: { getInstance: () => ({ addToQueue: mocks.addToQueue }) },
   TableName: {
@@ -57,7 +71,11 @@ vi.mock("./assignments", () => ({
   ],
 }));
 vi.mock("./llm/models", () => ({
-  TopicInputTooLarge: class extends Error {},
+  TopicInputTooLarge: class extends Error {
+    constructor(readonly characters: number) {
+      super("too large");
+    }
+  },
 }));
 vi.mock("./provider-error", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./provider-error")>()),
@@ -160,6 +178,12 @@ describe("processTopicsTrace", () => {
       "topic_facet_summaries",
       expect.anything(),
     );
+    // The Topics dashboard ranks projects by this tag.
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.facet_summaries",
+      1,
+      { source: "trace_queue", state: "complete", projectId: "project" },
+    );
     // "other" has no map yet; "unmatched" has one but the trace didn't match it.
     const assigned = mocks.addToQueue.mock.calls
       .filter(([table]) => table === "topic_assignments")
@@ -167,22 +191,44 @@ describe("processTopicsTrace", () => {
     expect(assigned).toEqual(["rule-map", "mapped-map"]);
   });
 
-  it("summarizes a snapshot's facets without a rule and tags the summaries with the snapshot", async () => {
-    vi.mocked(readTopicExecutionSummary).mockResolvedValue({
+  it("allows only snapshot facets during a user pause and stops on a provider block", async () => {
+    vi.mocked(getTopicsModels)
+      .mockResolvedValueOnce({ enabled: false, blockedAt: null } as never)
+      .mockResolvedValueOnce({
+        enabled: false,
+        blockedAt: new Date(),
+      } as never);
+    vi.mocked(readTopicExecution).mockResolvedValue({
       status: "running",
-      input: { operation: "update", facets: [{ facetId: "tone", version: 2 }] },
+      input: {
+        operation: "update",
+        analysis: { summarize: { limit: 1, selection: "random" } },
+        facets: [{ facetId: "tone", version: 2 }],
+      },
     } as never);
     vi.mocked(summarizeAssembledTrace).mockResolvedValue({
       outcome: "summarized",
       rows: [row("tone", "complete")],
     });
 
+    const snapshot = { ...event, batchActionId: "snapshot" };
+    await expect(processTopicsTrace(event, { scheduleRetry })).resolves.toEqual(
+      { outcome: "disabled" },
+    );
+    await expect(
+      processTopicsTrace(snapshot, { scheduleRetry }),
+    ).resolves.toEqual({ outcome: "summarized" });
     await expect(
       processTopicsTrace(
-        { ...event, ruleIds: [], batchActionId: "snapshot" },
+        { ...snapshot, traceId: "another" },
         { scheduleRetry },
       ),
     ).resolves.toEqual({ outcome: "summarized" });
+    expect(getTopicsModels).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(
+      processTopicsTrace(snapshot, { scheduleRetry }),
+    ).resolves.toEqual({ outcome: "disabled" });
     expect(vi.mocked(summarizeAssembledTrace).mock.calls[0][0]).toMatchObject({
       facets: [expect.objectContaining({ name: "tone" })],
       executionId: "snapshot",
@@ -307,6 +353,62 @@ describe("processTopicsTrace", () => {
     mocks.getInputs.mockRejectedValueOnce(new SyntaxError("bad json"));
     await processTopicsTrace(event, { scheduleRetry });
     failedWith("platform");
+
+    // The customer's trace is over the size limit; the log keeps its length per project.
+    vi.mocked(recordIncrement).mockClear();
+    const warn = vi.spyOn(logger, "warn");
+    vi.mocked(summarizeAssembledTrace).mockResolvedValueOnce({
+      outcome: "summarized",
+      rows: [row("intent", "input_too_large")],
+      failure: new TopicInputTooLarge(900_000, 800_000),
+      failedStage: "summary",
+    });
+    await processTopicsTrace(event, { scheduleRetry });
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.trace_outcomes",
+      1,
+      expect.objectContaining({
+        outcome: "failed",
+        reason: "input_too_large",
+        owner: "customer",
+      }),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Topics summary failed for trace",
+      expect.objectContaining({ projectId: "project", characters: 900_000 }),
+    );
+
+    // The provider rejected the trace as exceeding the model's context window.
+    vi.mocked(recordIncrement).mockClear();
+    scheduleRetry.mockClear();
+    vi.mocked(pauseForRejectedConnection).mockClear();
+    vi.mocked(summarizeAssembledTrace).mockRejectedValueOnce(
+      new TopicsProviderUnavailable(
+        "context window exceeded",
+        "context_length_exceeded",
+        "summary",
+        { httpStatus: 400 },
+      ),
+    );
+    await expect(processTopicsTrace(event, { scheduleRetry })).resolves.toEqual(
+      {
+        outcome: "failed",
+        reason: "context_length_exceeded",
+        failedStage: "summary",
+      },
+    );
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.trace_outcomes",
+      1,
+      expect.objectContaining({
+        outcome: "failed",
+        reason: "context_length_exceeded",
+        owner: "customer",
+        failed_stage: "summary",
+      }),
+    );
+    expect(scheduleRetry).not.toHaveBeenCalled();
+    expect(pauseForRejectedConnection).not.toHaveBeenCalled();
   });
 
   it("drops invalid stored input but rethrows a failed read", async () => {

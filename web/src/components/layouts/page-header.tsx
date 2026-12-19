@@ -16,7 +16,8 @@ import {
   type PageTabsProps,
 } from "@/src/components/layouts/PageTabs";
 import { cn } from "@/src/utils/tailwind";
-import { type ReactNode } from "react";
+import { readingColumnClassName } from "./reading-column";
+import { type ComponentProps, type ReactNode } from "react";
 import {
   APP_SHELL_CHROME_ROW_CLASS,
   APP_SHELL_CHROME_ROW_TEST_ID,
@@ -27,6 +28,8 @@ const containerLayoutClassName =
 
 export type PageHeaderProps = {
   title: string;
+  /** Desktop only: the title renames in place. `title` is the saved name. */
+  rename?: ComponentProps<typeof EntityTitle>["rename"];
   breadcrumb?: { name: string; href?: string }[];
   actionButtonsLeft?: React.ReactNode; // Right-side actions (buttons, etc.)
   actionButtonsRight?: React.ReactNode; // Right-side actions (buttons, etc.)
@@ -51,6 +54,7 @@ export type PageHeaderProps = {
   itemType?: LangfuseItemType;
   /** Replaces the entity icon immediately before the title. */
   titleTabs?: EntityTitleTabsProps;
+  titleLayout?: "full" | "reading";
   container?: boolean;
   tabsProps?: PageTabsProps;
   className?: string;
@@ -68,6 +72,7 @@ export type PageHeaderProps = {
 
 const PageHeader = ({
   title,
+  rename,
   itemType,
   titleTabs,
   actionButtonsLeft,
@@ -76,6 +81,7 @@ const PageHeader = ({
   breadcrumb,
   help,
   titleTooltip,
+  titleLayout = "full",
   tabsProps,
   container = false,
   className,
@@ -118,7 +124,7 @@ const PageHeader = ({
               // line therefore stays aligned with the sidebar's 44px row,
               // while wrapped controls form a second full-height row instead
               // of looking squeezed between the header edges.
-              "flex h-full w-full flex-wrap items-center justify-between gap-x-3 gap-y-px px-3 leading-none",
+              "flex h-full w-full flex-wrap items-center justify-between gap-x-3 gap-y-px pr-4 pl-3 leading-none",
               container && containerLayoutClassName,
             )}
           >
@@ -159,7 +165,9 @@ const PageHeader = ({
             className={cn(
               "flex w-full flex-wrap items-center justify-between gap-1 px-4 md:flex-nowrap",
               divider ? "min-h-11 py-1" : "min-h-0 pt-3 pb-0",
-              container && containerLayoutClassName,
+              titleLayout === "reading"
+                ? readingColumnClassName
+                : container && containerLayoutClassName,
             )}
           >
             {/* Left side content */}
@@ -175,6 +183,7 @@ const PageHeader = ({
                     as="h2"
                     type={titleTabs ? undefined : itemType}
                     title={title}
+                    rename={rename}
                     tooltip={titleTooltip}
                     help={help}
                     data-testid="page-header-title"

@@ -118,6 +118,7 @@ import { DeletedMaskCleaner } from "./features/deleted-mask-cleaner";
 import { AuditLogRelay } from "./features/audit-log-relay";
 import { TraceDeleteBatchActionRunner } from "./features/trace-delete-batch-action-runner";
 import { InAppAgentIntegrityRunner } from "./features/in-app-agent-integrity-runner";
+import { HaloAutomationScheduler } from "./features/in-app-agent/automationScheduler";
 import { InAppAgentDlqRetryRunner } from "./features/in-app-agent-dlq-retry-runner";
 import { topicsUpdateQueueProcessor } from "./queues/topicsQueue";
 import { topicsSetupQueueProcessor } from "./queues/topicsSetupQueue";
@@ -502,6 +503,8 @@ if (env.QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED === "true") {
   // Setup ticks get their own queue so they never wait behind a fit.
   WorkerManager.register(QueueName.TopicsSetup, topicsSetupQueueProcessor, {
     concurrency: 5,
+    // BullMQ counts stalls over a job's whole life; a setup clock ticks for up to an hour.
+    maxStalledCount: 3,
   });
   topicsNightlyRefitRunner = new TopicsNightlyRefitRunner();
   topicsNightlyRefitRunner.start();
@@ -894,6 +897,13 @@ export let inAppAgentIntegrityRunner: InAppAgentIntegrityRunner | null = null;
 if (env.LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED !== "false") {
   inAppAgentIntegrityRunner = new InAppAgentIntegrityRunner();
   inAppAgentIntegrityRunner.start();
+}
+
+export let haloAutomationScheduler: HaloAutomationScheduler | null = null;
+
+if (env.LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED === "true") {
+  haloAutomationScheduler = new HaloAutomationScheduler();
+  haloAutomationScheduler.start();
 }
 
 // ClickHouse deleted-mask cleaner for physically applying lightweight delete masks

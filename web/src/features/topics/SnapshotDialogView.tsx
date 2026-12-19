@@ -3,7 +3,7 @@ import { Camera, Clock, Layers, Sparkles } from "@langfuse/icons";
 import { type TopicFacet } from "@langfuse/shared/topics";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { cn } from "@/src/utils/tailwind";
 import { TOPICS_BACKFILL_TRACE_LIMIT } from "./backfill-limit";
 import { TopicInlineSelect } from "./TopicInlineSelect";
@@ -93,6 +93,7 @@ export function SnapshotDialogView({
   facets,
   facetIds,
   onFacetIdsChange,
+  onCreateFacet,
   preview,
   summarize,
   onSummarizeChange,
@@ -131,6 +132,7 @@ export function SnapshotDialogView({
             facets={facets}
             selectedIds={facetIds}
             onChange={onFacetIdsChange}
+            onCreateFacet={onCreateFacet}
           />
           {filterField}
           <div className="-mt-3 flex flex-col gap-4">
@@ -368,6 +370,7 @@ type SnapshotDialogViewProps = {
   facets: TopicFacet[];
   facetIds: string[];
   onFacetIdsChange: (facetIds: string[]) => void;
+  onCreateFacet?: () => void;
   /** Counts for the current filter and window; null while they load. */
   preview: SnapshotPreview | null;
   summarize: SnapshotSummarize;

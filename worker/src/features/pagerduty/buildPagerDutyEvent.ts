@@ -6,7 +6,7 @@ import {
   type PagerDutyLink,
   type PagerDutySeverity,
 } from "@langfuse/shared/pagerduty/server";
-import { type MonitorAlert } from "@langfuse/shared/monitors";
+import { monitorDataTable, type MonitorAlert } from "@langfuse/shared/monitors";
 
 const client = "Langfuse";
 
@@ -111,7 +111,7 @@ function toLinks(alert: MonitorAlert): PagerDutyLink[] {
 
 /** dataLinkText labels the data link by the table it opens. */
 function dataLinkText(view: MonitorAlert["view"]): string {
-  if (view === "observations") return "View observations";
+  if (monitorDataTable(view) === "observations") return "View observations";
   return "View scores";
 }
 

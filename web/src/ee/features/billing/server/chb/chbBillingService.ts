@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
 import { type OrgAuthedContext } from "@/src/server/api/trpc";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { type CancellationFeedback } from "@/src/ee/features/billing/utils/cancellationReasons";
 import { CloudConfigSchema, parseDbOrg } from "@langfuse/shared";
 import {
   getBillableUnitCountsByProjectAndBucket,
@@ -15,6 +16,7 @@ import { type BillingSubscriptionInfo } from "../stripe/stripeBillingService";
 import {
   type ChbApiClient,
   type ChbAttachedPlan,
+  ChbApiError,
   ChbPaymentRequiredError,
 } from "./chbApiClient";
 import { backfillChbProjectEvents } from "./chbProjectEvents";
@@ -27,6 +29,7 @@ import {
   IdempotencyKind,
   makeIdempotencyKey,
 } from "../../utils/stripeIdempotencyKey";
+import { CHB_CHECKOUT_RETURN_QUERY } from "../../constants";
 
 /**
  * ClickHouse Billing implementation of the router-facing billing surface.
@@ -75,6 +78,14 @@ export class ChbBillingService {
 
   private returnUrl(orgId: string) {
     return `${env.NEXTAUTH_URL}/organization/${orgId}/settings/billing`;
+  }
+
+  // The plan is attached by a webhook that lands after the user is back, so
+  // the marker lets the billing page wait for it instead of offering checkout
+  // again.
+  private checkoutReturnUrl(orgId: string) {
+    const { key, value } = CHB_CHECKOUT_RETURN_QUERY;
+    return `${this.returnUrl(orgId)}?${key}=${value}`;
   }
 
   private toBillingPeriod(
@@ -133,6 +144,42 @@ export class ChbBillingService {
     };
   }
 
+  /**
+   * GET /attachedplan for billing-page reads. A 404 means the organization
+   * has none. Other statuses still throw so a CHB outage is not swallowed.
+   * Mutations and the webhook call the client directly so 404 stays an error.
+   */
+  private async getAttachedPlanOrNull(
+    chOrganizationId: string,
+  ): Promise<ChbAttachedPlan | null> {
+    try {
+      return await this.client.getAttachedPlan({
+        chOrganizationId,
+        degradeIncompleteScheduled: true,
+      });
+    } catch (error) {
+      if (error instanceof ChbApiError && error.status === 404) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  private cachedCycleSubscriptionInfo(
+    org: Parameters<typeof getBillingCycleStart>[0],
+  ): BillingSubscriptionInfo {
+    const now = new Date();
+    return {
+      cancellation: null,
+      scheduledChange: null,
+      billingPeriod: {
+        start: getBillingCycleStart(org, now),
+        end: getBillingCycleEnd(org, now),
+      },
+      hasValidPaymentMethod: false,
+    };
+  }
+
   async getSubscriptionInfo(orgId: string): Promise<BillingSubscriptionInfo> {
     const { org, parsedOrg } = await this.getParsedOrg(orgId);
     const chb = parsedOrg.cloudConfig?.clickhouse;
@@ -140,21 +187,13 @@ export class ChbBillingService {
     if (!chb?.attachedPlanId) {
       // No attached plan yet (hobby / pre-checkout) → same cached-cycle fallback the
       // Stripe path uses for orgs without a subscription.
-      const now = new Date();
-      return {
-        cancellation: null,
-        scheduledChange: null,
-        billingPeriod: {
-          start: getBillingCycleStart(org, now),
-          end: getBillingCycleEnd(org, now),
-        },
-        hasValidPaymentMethod: false,
-      };
+      return this.cachedCycleSubscriptionInfo(org);
     }
 
-    const attachedPlan = await this.client.getAttachedPlan({
-      chOrganizationId: chb.organizationId,
-    });
+    const attachedPlan = await this.getAttachedPlanOrNull(chb.organizationId);
+    if (!attachedPlan) {
+      return this.cachedCycleSubscriptionInfo(org);
+    }
 
     return {
       ...this.mapScheduled(attachedPlan),
@@ -190,6 +229,9 @@ export class ChbBillingService {
    * step: a `clickhouse` that is not an object fails CloudConfigSchema, and
    * parseDbOrg nulls the whole cloudConfig rather than just that field, so the
    * damage is silent and not local to the CHB state.
+   *
+   * Raw SQL bypasses Prisma's `@updatedAt`, so the statement sets `updated_at`
+   * itself: incremental warehouse syncs find changed orgs by that column.
    */
   private async claimChOrganizationId(
     orgId: string,
@@ -206,7 +248,8 @@ export class ChbBillingService {
             )
               || jsonb_build_object('organizationId', ${chOrganizationId}::text),
             true
-          )
+          ),
+          updated_at = NOW()
       WHERE id = ${orgId}
         AND COALESCE(
               cloud_config -> 'clickhouse' -> 'organizationId',
@@ -243,10 +286,12 @@ export class ChbBillingService {
       });
     }
     if (parsedOrg.cloudConfig?.clickhouse?.attachedPlanId) {
+      // Reached from a billing page whose session predates the webhook that
+      // attached the plan. The client refreshes its session on this code.
       throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
+        code: "CONFLICT",
         message:
-          "Organization already has an active attached plan; use changePlan instead of checkout",
+          "Your organization already has an active plan. Reload the page to see it, then use Change plan to switch plans.",
       });
     }
 
@@ -295,7 +340,7 @@ export class ChbBillingService {
       name: parsedOrg.name,
       email,
       planCode,
-      returnUrl: this.returnUrl(orgId),
+      returnUrl: this.checkoutReturnUrl(orgId),
       idempotencyKey,
     });
 
@@ -505,8 +550,16 @@ export class ChbBillingService {
     });
   }
 
-  async cancel(orgId: string, opId?: string) {
+  async cancel(orgId: string, opId?: string, feedback?: CancellationFeedback) {
     await this.setCancellation(orgId, "billing_cycle_end", opId);
+    if (feedback) {
+      // ClickHouse billing's API takes no cancellation reason; keep it in the log.
+      logger.info("chbBillingService.cancel:feedback", {
+        orgId,
+        cancellationReason: feedback.reason,
+        hasNote: Boolean(feedback.note),
+      });
+    }
     return { status: "success" } as const;
   }
 
@@ -642,12 +695,11 @@ export class ChbBillingService {
     const { org, parsedOrg } = await this.getParsedOrg(orgId);
     const chb = parsedOrg.cloudConfig?.clickhouse;
 
-    const billingPeriod = chb?.attachedPlanId
-      ? this.toBillingPeriod(
-          await this.client.getAttachedPlan({
-            chOrganizationId: chb.organizationId,
-          }),
-        )
+    const attachedPlan = chb?.attachedPlanId
+      ? await this.getAttachedPlanOrNull(chb.organizationId)
+      : null;
+    const billingPeriod = attachedPlan
+      ? this.toBillingPeriod(attachedPlan)
       : null;
 
     if (!billingPeriod) {

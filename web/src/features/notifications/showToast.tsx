@@ -26,7 +26,6 @@ export const showToast = (
   const show = {
     ERROR: toast.error,
     WARNING: toast.warning,
-    SUCCESS: toast.success,
     INFO: toast.info,
     LOADING: toast.loading,
     MESSAGE: toast.message,
@@ -36,6 +35,7 @@ export const showToast = (
 };
 
 /** Custom rendering must declare metadata too; dismissal does not create a new shown event. */
+/** @internal */
 export const showCustomToast = (
   render: (id: string | number) => ReactNode,
   metadata: ToastMetadata,
@@ -86,6 +86,6 @@ type ToastContentProps = {
 type ToastMetadata =
   | { type: "ERROR" | "WARNING"; analytics: ToastErrorAnalytics }
   | {
-      type: "SUCCESS" | "INFO" | "LOADING" | "MESSAGE" | "CUSTOM";
+      type: "INFO" | "LOADING" | "MESSAGE" | "CUSTOM";
       analytics: { operation: ToastOperation };
     };

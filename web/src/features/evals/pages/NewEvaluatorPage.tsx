@@ -23,7 +23,6 @@ import {
 } from "@/src/features/evals/utils/code-eval-template-utils";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useState } from "react";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 // Multi-step setup process
 // 1. Select Evaluator: /project/:projectId/evals/legacy/new
@@ -258,7 +257,9 @@ export default function NewEvaluatorPage() {
       {
         // Wait until the default-model check finishes before deciding whether
         // to run the evaluator setup or show the default-model form.
-        step === "loading" && <Skeleton className="h-[500px] w-full" />
+        step === "loading" && (
+          <div className="bg-skeleton h-[500px] w-full rounded-md" />
+        )
       }
       {
         // 3. Run Evaluator

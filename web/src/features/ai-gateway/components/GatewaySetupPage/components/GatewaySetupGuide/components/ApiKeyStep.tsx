@@ -21,6 +21,7 @@ export function ApiKeyStep({
       title="Create your own key"
       status={status}
       isCollapsible={false}
+      size="md"
       description="Use it in Claude Code, Codex, OpenCode, or your own apps to send your first request."
     >
       {status === "current" ? (

@@ -16,7 +16,12 @@ import {
   type Operation,
   type TRPCLink,
 } from "@trpc/client";
-import { QueryCache } from "@tanstack/react-query";
+import {
+  QueryCache,
+  type Query,
+  type QueryClientConfig,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { createTRPCNext } from "@trpc/next";
 import { type inferRouterInputs, type inferRouterOutputs } from "@trpc/server";
 import { observable } from "@trpc/server/observable";
@@ -43,6 +48,7 @@ import {
   resolveToastOperation,
 } from "@/src/utils/trpcToastOperation";
 import {
+  isFirefoxTruncatedBodyTypeError,
   isResponseJsonParseFailure,
   isTrpcNonJsonBodyError,
   readAnnotatedResponseStatus,
@@ -50,9 +56,6 @@ import {
   TrpcNonJsonResponseError,
 } from "@/src/utils/trpcResponseParseError";
 import { isTrpcZodValidationError } from "@/src/utils/trpcValidationError";
-
-export { isTrpcZodValidationError } from "@/src/utils/trpcValidationError";
-export { EXPECTED_TRPC_BAD_REQUEST_PATHS } from "@/src/utils/trpcErrorClassification";
 
 setUpSuperjson();
 
@@ -106,6 +109,7 @@ const hasReportedFailedFetchMessage = (error: unknown): boolean => {
   return REPORTED_FAILED_FETCH_MESSAGE.test(error.message);
 };
 
+/** @internal */
 export const isNetworkConnectivityError = (error: unknown): boolean => {
   if (!(error instanceof TRPCClientError)) return false;
 
@@ -165,6 +169,7 @@ export const isNetworkConnectivityError = (error: unknown): boolean => {
  * A 5xx (`INTERNAL_SERVER_ERROR`), a non-Zod `BAD_REQUEST` outside the
  * allowlist, a CONFLICT outside the allowlist, an unrecognized code, or
  * any non-tRPC error is not expected and keeps flowing to Sentry.
+ * @internal
  */
 export const EXPECTED_TRPC_ERROR_CODES = [
   "NOT_FOUND",
@@ -181,14 +186,10 @@ export const EXPECTED_TRPC_ERROR_CODES = [
  * `inAppAgent.decideToolApproval`: the parent run is no longer
  * AWAITING_APPROVAL (already decided, expired, or cancelled). The UI tells
  * the user to reload.
- * `members.create`: a concurrent insert hits the membership unique
- * constraint. `rethrowIfMembershipExists` in `@langfuse/shared` returns
- * 409 with the already-member sentence, and the invite form shows it on
- * the email field. The pre-check for the same state is BAD_REQUEST.
+ * @internal
  */
 export const EXPECTED_TRPC_CONFLICT_PATHS = [
   "inAppAgent.decideToolApproval",
-  "members.create",
 ] as const;
 
 /**
@@ -233,6 +234,7 @@ export const getTrpcErrorPath = (error: unknown): string | undefined => {
  * See {@link EXPECTED_TRPC_ERROR_CODES}, {@link EXPECTED_TRPC_CONFLICT_PATHS},
  * {@link EXPECTED_TRPC_BAD_REQUEST_PATHS}, and
  * {@link EXPECTED_TRPC_PRECONDITION_FAILED_PATHS}.
+ * @internal
  */
 export const isExpectedTrpcClientError = (error: unknown): boolean => {
   const code = getTrpcErrorCode(error);
@@ -288,6 +290,7 @@ const REQUEST_TOO_LARGE_STATUSES = [414, 431];
  * Both `httpLink` and `httpBatchLink` drop `meta.response` when `res.json()`
  * throws, so the safe correlation headers are copied onto that error.
  * Exported for tests.
+ * @internal
  */
 export const fetchWithParseErrorStatus: typeof fetch = async (input, init) => {
   const response = await fetch(input, init);
@@ -302,7 +305,10 @@ export const fetchWithParseErrorStatus: typeof fetch = async (input, init) => {
     try {
       return await originalJson();
     } catch (error) {
-      if (isResponseJsonParseFailure(error)) {
+      if (
+        isResponseJsonParseFailure(error) ||
+        isFirefoxTruncatedBodyTypeError(error)
+      ) {
         throw annotateTrpcParseError(
           new TrpcNonJsonResponseError(response.status, error),
           response,
@@ -346,6 +352,7 @@ const TRPC_GATEWAY_RESPONSE_STATUSES = [502, 503, 504] as const;
  * A gateway non-JSON response (502/503/504) groups by status instead. Those
  * share one stack and, on Safari, one message; the procedure path stays a
  * tag so the group does not split per procedure or collide with app errors.
+ * @internal
  */
 export const getTrpcErrorFingerprint = (error: unknown): string[] => {
   if (isTrpcNonJsonBodyError(error)) {
@@ -385,8 +392,12 @@ export const getTrpcErrorFingerprint = (error: unknown): string[] => {
  * which is why `fetchWithParseErrorStatus` exists.
  *
  * Safari's failure is a DOMException named `SyntaxError`, not a JS
- * `SyntaxError`. {@link isTrpcNonJsonBodyError} accepts that, a real
- * `SyntaxError` (Chrome / Firefox), and {@link TrpcNonJsonResponseError}.
+ * `SyntaxError`. Firefox's truncated-body failure is a TypeError
+ * ("Content-Length header of network response exceeds response Body")
+ * thrown while reading the body, before JSON.parse. {@link isTrpcNonJsonBodyError}
+ * accepts those, a real `SyntaxError` (Chrome / Firefox JSON.parse), and
+ * {@link TrpcNonJsonResponseError}.
+ * @internal
  */
 export const isTrpcResponseParseError = (error: unknown): boolean => {
   if (!isTrpcNonJsonBodyError(error)) return false;
@@ -402,10 +413,14 @@ export const isTrpcResponseParseError = (error: unknown): boolean => {
  * (`MAX_URL_FILTER_QUERY_LENGTH`) but independent of it: this bounds the full
  * tRPC GET URL (path + superjson-serialized input), not the `?filter=` param.
  * Queries whose GET URL would exceed this are sent as POST.
+ * @internal
  */
 export const MAX_TRPC_GET_URL_BYTES = 4_000;
 
-/** Approximate GET URL size for a tRPC query, matching the live httpLink encoding. */
+/**
+ * Approximate GET URL size for a tRPC query, matching the live httpLink encoding.
+ * @internal
+ */
 export const getApproxTrpcGetUrlBytes = (
   path: string,
   input: unknown,
@@ -439,6 +454,7 @@ export const sendAsPostOption = {
   trpc: { context: { sendAsPost: true } },
 } as const;
 
+/** @internal */
 export const shouldSendQueryAsPost = (
   op: Pick<Operation, "type" | "path" | "input" | "context">,
 ): boolean => {
@@ -503,11 +519,7 @@ const shouldShowToast = (error: unknown): boolean => {
   return true;
 };
 
-const handleTrpcError = (
-  error: unknown,
-  operation: ToastOperation,
-  shouldSilenceError = false,
-) => {
+const reportTrpcClientError = (error: unknown, shouldSilenceError = false) => {
   if (error instanceof TRPCClientError) {
     const httpStatus: number =
       typeof error.data?.httpStatus === "number" ? error.data.httpStatus : 500;
@@ -591,6 +603,14 @@ const handleTrpcError = (
     // For non-TRPC errors, still send to Sentry (coerced to a real Error).
     reportError(error, { area: "trpc" });
   }
+};
+
+const handleTrpcError = (
+  error: unknown,
+  operation: ToastOperation,
+  shouldSilenceError = false,
+) => {
+  reportTrpcClientError(error, shouldSilenceError);
 
   if (!shouldSilenceError && shouldShowToast(error)) {
     trpcErrorToast(error, operation);
@@ -616,29 +636,43 @@ export const reportNonTrpcError = (
 };
 
 /**
- * Error handler for `mutateAsync` catch blocks whose mutation defines a local
- * `onError` (which REPLACES the react-query default): nothing classified or
- * captured the failure, so route it through the seam here — with the standard
- * error toast silenced, since the local `onError` owns the UX (form errors,
- * custom toasts). Replaces the `console.error(error)` anti-pattern, which
- * minted unclassified Sentry events via `captureConsoleIntegration`.
- * Non-tRPC errors (thrown by the catch's own post-success work) were never a
- * tRPC failure, so they are reported with the caller's `area` — mirroring
- * `reportNonTrpcError` — instead of the seam's generic `trpc` area.
+ * Error handler for `mutateAsync` catch blocks or local `onError` callbacks
+ * (which REPLACE the react-query default): routes the failure through the tRPC
+ * error seam so Sentry classification and fingerprinting match the default
+ * path. Pass `{ showToast: false }` when an inline surface owns the error UX;
+ * pass `{ showToast: true }` (default) when no inline surface remains visible
+ * (for example, after a dialog, drawer, or popover was dismissed while pending).
+ * Non-tRPC errors are reported with the caller's `area` instead of `"trpc"`.
+ */
+export const reportTrpcError = (
+  error: unknown,
+  area: string,
+  options?: { showToast?: boolean },
+): void => {
+  const showToast = options?.showToast ?? true;
+  if (error instanceof TRPCClientError) {
+    handleTrpcError(
+      error,
+      resolveToastOperation(error, undefined, "mutation.execute"),
+      !showToast,
+    );
+    return;
+  }
+  reportError(error, { area });
+  if (showToast && shouldShowToast(error)) {
+    trpcErrorToast(error, "mutation.execute");
+  }
+};
+
+/**
+ * Convenience wrapper around {@link reportTrpcError} that always suppresses the
+ * standard error toast when an inline surface owns the error UX.
  */
 export const reportTrpcErrorWithoutToast = (
   error: unknown,
   area: string,
 ): void => {
-  if (error instanceof TRPCClientError) {
-    handleTrpcError(
-      error,
-      resolveToastOperation(error, undefined, "mutation.execute"),
-      true,
-    );
-    return;
-  }
-  reportError(error, { area });
+  reportTrpcError(error, area, { showToast: false });
 };
 
 // Reads the `x-build-id` response header (the build id serving this response)
@@ -647,6 +681,7 @@ export const reportTrpcErrorWithoutToast = (
 // and error — so a mismatch is detected on the first response after a deploy,
 // not only when a stale chunk 404s. Exported so tests can inject an observed
 // build id without going through the tRPC link.
+/** @internal */
 export const captureBuildId = (response: unknown) => {
   if (!(response instanceof Response)) return;
   const observed = response.headers.get("x-build-id");
@@ -655,6 +690,7 @@ export const captureBuildId = (response: unknown) => {
 };
 
 // Track the build id serving tRPC responses to compare against the running one.
+/** @internal */
 export const buildIdLink = (): TRPCLink<AppRouter> => () => {
   return ({ next, op }) => {
     return observable((observer) => {
@@ -805,6 +841,50 @@ export const shouldRetryResourceQuery = (
 /** APIError is returned by api.*.*.useQuery */
 export type APIError = TRPCClientErrorLike<AppRouter>;
 
+const isBackgroundRefetchWithData = (
+  query: Query<unknown, unknown, unknown, QueryKey>,
+): boolean =>
+  query.state.data !== undefined && !query.state.fetchMeta?.fetchMore;
+
+/** @internal */
+export const createAppQueryClientConfig = (): QueryClientConfig => ({
+  defaultOptions: {
+    queries: {
+      // react query defaults to `online`, but we want to disable it as it caused issues for some users
+      networkMode: "always",
+      retry: shouldRetryQuery,
+    },
+    mutations: {
+      onError: (error) =>
+        handleTrpcError(
+          error,
+          resolveToastOperation(error, undefined, "mutation.execute"),
+        ),
+      // react query defaults to `online`, but we want to disable it as it caused issues for some users
+      networkMode: "always",
+    },
+  },
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      const isSilenced = shouldSilenceError(query.meta ?? {}, error);
+      reportTrpcClientError(error, isSilenced);
+
+      // Keep background refetches quiet while stale cached data is still on screen.
+      if (isSilenced || isBackgroundRefetchWithData(query)) {
+        return;
+      }
+
+      if (shouldShowToast(error)) {
+        trpcErrorToast(
+          error,
+          resolveToastOperation(error, query.meta, "query.execute"),
+        );
+      }
+    },
+  }),
+  mutationCache: createToastOperationMutationCache(),
+});
+
 /** A set of type-safe react-query hooks for your tRPC API. */
 export const api = createTRPCNext<AppRouter>({
   config() {
@@ -854,34 +934,7 @@ export const api = createTRPCNext<AppRouter>({
           }),
         }),
       ],
-      queryClientConfig: {
-        defaultOptions: {
-          queries: {
-            // react query defaults to `online`, but we want to disable it as it caused issues for some users
-            networkMode: "always",
-            retry: shouldRetryQuery,
-          },
-          mutations: {
-            onError: (error) =>
-              handleTrpcError(
-                error,
-                resolveToastOperation(error, undefined, "mutation.execute"),
-              ),
-            // react query defaults to `online`, but we want to disable it as it caused issues for some users
-            networkMode: "always",
-          },
-        },
-        queryCache: new QueryCache({
-          onError: (error, query) => {
-            handleTrpcError(
-              error,
-              resolveToastOperation(error, query.meta, "query.execute"),
-              shouldSilenceError(query.meta ?? {}, error),
-            );
-          },
-        }),
-        mutationCache: createToastOperationMutationCache(),
-      },
+      queryClientConfig: createAppQueryClientConfig(),
     };
   },
   /**

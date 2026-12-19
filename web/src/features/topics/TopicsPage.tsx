@@ -1,6 +1,11 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
-import { useEffect, useState } from "react";
-import { ChevronLeft } from "@langfuse/icons";
+import {
+  partitionTopicTraceFilters,
+  pickedTopicId,
+} from "./topic-trace-filters";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, Sparkles } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -23,10 +28,20 @@ import {
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
-import { TOPICS_MAX_RULES, type TopicFacet } from "@langfuse/shared/topics";
+import {
+  orderByFacetIds,
+  TOPICS_MAX_RULES,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
+import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
+import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
 import { resolveTopicFacetId } from "./topic-facet-selection";
 import { Spinner } from "@/src/components/layouts/Spinner";
@@ -35,9 +50,9 @@ import {
   TopicsResultsViewSelect,
   useTopicsResultsView,
 } from "./TopicsResultsViewSelect";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
-import { AutomaticProcessingDialogController } from "./AutomaticProcessingDialogController";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
 import { TopicSetupFlowController } from "./TopicSetupFlowController";
 import { TopicSetupNotice } from "./TopicSetupNotice";
@@ -49,6 +64,7 @@ import { TopicSetupProgressView } from "./TopicSetupProgressView";
 import { CurrentTopics, useCurrentTopics } from "./CurrentTopics";
 import { TopicsActionsMenu } from "./TopicsActionsMenu";
 import {
+  NO_WRITE_ACCESS,
   prepareTopicsActions,
   refreshMapDisabledReason,
 } from "./prepare-topics-actions";
@@ -68,11 +84,14 @@ import {
   type TopicRunWithCost,
 } from "./topic-run-labels";
 import {
+  nextQueryAfterTopicMapDelete,
   resolveTopicMapSelection,
   topicMapQuery,
   type TopicAnalysisMap,
+  type TopicDeleteTarget,
   type TopicMapSelection,
 } from "./topic-maps";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import {
   TopicsMapPicker,
@@ -80,11 +99,23 @@ import {
   type UsePreviewTopics,
 } from "./TopicsMapPicker";
 import { TopicMapStrip, topicRuleStatus } from "./TopicMapStrip";
+import { TopicGroupsMenu } from "./TopicGroupsMenu";
+import {
+  prepareTopicDisplay,
+  UNASSIGNED_TOPIC_ID,
+} from "./prepare-topic-display";
+import {
+  prepareTopicGroups,
+  type TopicGroupControls,
+  useTopicGroupView,
+} from "./topic-groups";
 import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
+import { TopicsNoMapsState } from "./TopicsNoMapsState";
 import { TopicAnalysisState } from "./TopicAnalysisState";
 import { TopicSliceDialogController } from "./TopicSliceDialogController";
 import { type TopicsPageState } from "./topicsAnalytics";
-import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 
 const COST_POLL_INTERVAL_MS = 30_000;
 const COST_STALE_TIME_MS = 5 * 60_000;
@@ -201,16 +232,68 @@ function TopicsWorkspaceView({
   modelSettings,
   openSetup,
 }: TopicsWorkspaceViewProps) {
+  const router = useRouter();
+  const utils = api.useUtils();
+  const deleteRule = api.topics.deleteRule.useMutation();
+  const deleteAnalysis = api.topics.deleteAnalysis.useMutation();
+  async function confirmDeleteMap(target: TopicDeleteTarget) {
+    if (target.kind === "rule") {
+      await deleteRule.mutateAsync({ projectId, id: target.id });
+    } else {
+      await deleteAnalysis.mutateAsync({ projectId, id: target.id });
+    }
+    // Remove the deleted item before invalidating the rest so selection unmounts its queries first.
+    utils.topics.maps.setData({ projectId }, (prev) =>
+      prev
+        ? {
+            rules:
+              target.kind === "rule"
+                ? prev.rules.filter((rule) => rule.id !== target.id)
+                : prev.rules,
+            analyses:
+              target.kind === "analysis"
+                ? prev.analyses.filter((analysis) => analysis.id !== target.id)
+                : prev.analyses,
+          }
+        : prev,
+    );
+    const nextQuery = nextQueryAfterTopicMapDelete(router.query, target);
+    if (nextQuery) {
+      await router.replace(
+        { pathname: router.pathname, query: nextQuery },
+        undefined,
+        { shallow: true },
+      );
+    }
+    await utils.topics.maps.invalidate({ projectId });
+    await utils.topics.invalidate();
+  }
   return (
     <ConfigureTopicsDialogController
       projectId={projectId}
       settings={modelSettings.configure.settings}
     >
       {({ openDialog: openConfigure }) => (
-        <AutomaticProcessingDialogController
-          {...modelSettings.automaticProcessing.dialog}
+        <ConfirmationDialogController<TopicDeleteTarget>
+          title={(target) =>
+            target.kind === "rule" ? "Delete live map" : "Delete snapshot"
+          }
+          text={(target) =>
+            target.kind === "rule"
+              ? `This stops live updates and permanently deletes “${target.name}” along with its clustering runs. Existing trace summaries and facets stay intact.`
+              : `This permanently deletes the snapshot “${target.name}” and its clustering runs. Existing trace summaries and facets stay intact.`
+          }
+          confirmationText={(target) => target.name}
+          confirmLabel="Delete"
+          variant="destructive"
+          error={(deleteRule.error ?? deleteAnalysis.error)?.message}
+          onAfterDismiss={() => {
+            deleteRule.reset();
+            deleteAnalysis.reset();
+          }}
+          onConfirm={confirmDeleteMap}
         >
-          {({ openDialog: openAutomaticProcessing }) => (
+          {({ openDialog: openDeleteDialog }) => (
             <TopicsWorkspaceContent
               projectId={projectId}
               facets={facets}
@@ -218,10 +301,10 @@ function TopicsWorkspaceView({
               modelSettings={modelSettings}
               openConfigure={openConfigure}
               openSetup={openSetup}
-              openAutomaticProcessing={openAutomaticProcessing}
+              openDeleteDialog={openDeleteDialog}
             />
           )}
-        </AutomaticProcessingDialogController>
+        </ConfirmationDialogController>
       )}
     </ConfigureTopicsDialogController>
   );
@@ -229,7 +312,7 @@ function TopicsWorkspaceView({
 
 type TopicsWorkspaceContentProps = TopicsWorkspaceViewProps & {
   openConfigure: () => void;
-  openAutomaticProcessing: (initialEnabled: boolean) => void;
+  openDeleteDialog: (target: TopicDeleteTarget) => void;
 };
 
 function TopicsWorkspaceContent({
@@ -239,12 +322,13 @@ function TopicsWorkspaceContent({
   modelSettings,
   openConfigure,
   openSetup,
-  openAutomaticProcessing,
+  openDeleteDialog,
 }: TopicsWorkspaceContentProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const openFeedback = useOpenTopicsFeedback();
   const [resultsView, setResultsView] = useTopicsResultsView();
   const isHandheld = useIsHandheld();
+  const facetUpdates = useTopicFacetUpdates(projectId);
   const [showUnassigned, setShowUnassigned] = useSessionStorage(
     `topics-show-unassigned:${projectId}`,
     true,
@@ -278,6 +362,7 @@ function TopicsWorkspaceContent({
     { projectId, executionId: executionId ?? "", includeCosts: false },
     {
       enabled: executionId !== null,
+      meta: { silentHttpCodes: [404] },
       // The list already has this run, so the panel renders without a loading flash.
       placeholderData: () =>
         executions.data?.find((execution) => execution.id === executionId),
@@ -370,13 +455,14 @@ function TopicsWorkspaceContent({
       ? maps.data?.analyses.find((analysis) => analysis.id === mapSelection.id)
       : undefined;
   const analysisId = mapSelection?.kind === "analysis" ? mapSelection.id : null;
-  const historyRuns =
-    historyOpen && !executionId ? (executions.data ?? []) : [];
+  // Stays filled after closing, so the sheet keeps its list while it animates out.
+  const historyRuns = executionId ? [] : (executions.data ?? []);
   const costFor = useVisibleRunCosts(
     projectId,
     executionId && selectedExecution.data
       ? [selectedExecution.data]
       : historyRuns,
+    historyOpen || executionId !== null,
   );
   // Onboarding has no selection yet; the first rule is the one setup created.
   const setupRuleId = analysisId
@@ -402,13 +488,15 @@ function TopicsWorkspaceContent({
   const setupRetry = api.topics.startRuleSetup.useMutation({
     onSuccess: () => utils.topics.ruleSetupStatus.invalidate({ projectId }),
   });
-  const setupFacets =
-    setup?.facets.map((facet) => ({
-      key: facet.facetId,
-      name: facetName(facet.facetId),
-      complete: facet.complete,
-      requested: facet.requested,
-    })) ?? [];
+  const setupFacets = orderByFacetIds(
+    setup?.facets ?? [],
+    facets.data ?? [],
+  ).map((facet) => ({
+    key: facet.facetId,
+    name: facetName(facet.facetId),
+    complete: facet.complete,
+    requested: facet.requested,
+  }));
   const analysisResults = api.topics.analysisResults.useQuery(
     { projectId, executionId: analysisId ?? "" },
     {
@@ -432,10 +520,11 @@ function TopicsWorkspaceContent({
       shallow: true,
     });
   };
-  const setupBlockedReason = startBlockedReason(
-    running,
-    modelSettings.automaticProcessing.state.status === "on",
-  );
+  // Only live maps analyze new traces, so with none the switch alone summarizes nothing.
+  const analyzingTraces =
+    modelSettings.automaticProcessing.state.status === "on" &&
+    Boolean(maps.data?.rules.length);
+  const setupBlockedReason = startBlockedReason(running, analyzingTraces);
   const awaitingSetupMap =
     selectedRule !== undefined &&
     !selectedRule.lastRefitAt &&
@@ -448,7 +537,7 @@ function TopicsWorkspaceContent({
       Boolean(setup?.active) ||
       Boolean(selectedRule?.refresh?.running) ||
       awaitingSetupMap,
-    pollForSummaries: modelSettings.automaticProcessing.state.status === "on",
+    pollForSummaries: analyzingTraces,
     refreshAfter: Math.max(refreshAfter, refitAfter),
     ruleId: selectedRule?.id,
     enabled: !analysisId,
@@ -461,12 +550,82 @@ function TopicsWorkspaceContent({
       }
     : results;
   const scope = analysisId ? { analysisId } : { ruleId: selectedRule?.id };
+  // Until the maps load, or while another map's results are still shown, filters
+  // stay unscoped so no click writes into a different map's filters. A refetch of
+  // the same map keeps them.
+  const showsOtherMap =
+    !analysisId &&
+    results.data !== undefined &&
+    results.data.fetchedForRuleId !== (selectedRule?.id ?? null);
+  const filterMapId =
+    !maps.data || showsOtherMap
+      ? undefined
+      : (analysisId ?? selectedRule?.id ?? null);
   const traceFilters = useTopicTraceFilters(
     projectId,
     shownResults.data?.facets ?? [],
+    filterMapId,
   );
   const { selectedFacetId } = traceFilters;
   const capture = useTopicsCapture();
+  const groupFacet = shownResults.data?.facets.find(
+    (facet) => facet.facetId === selectedFacetId,
+  );
+  const facetGroups = useMemo(() => {
+    // During a rolling deploy an older server sends no groups.
+    if (!groupFacet?.groups?.length)
+      return { groups: [], unassigned: undefined };
+    const { topics } = prepareTopicDisplay(groupFacet, "treemap");
+    return {
+      groups: prepareTopicGroups(groupFacet, topics),
+      unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
+    };
+  }, [groupFacet]);
+  const groupView = useTopicGroupView({
+    projectId,
+    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    groups: facetGroups.groups,
+  });
+  const groupKind = (groupId: string) =>
+    facetGroups.groups.find((group) => group.id === groupId)?.kind ?? "other";
+  const groupControls: TopicGroupControls = {
+    ...groupView,
+    openGroup: (groupId) => {
+      if (groupId)
+        capture("topics:group_opened", {
+          view: resultsView,
+          groupKind: groupKind(groupId),
+        });
+      groupView.openGroup(groupId);
+      // A topic picked in the scatter's search bar must not outlive a group switch.
+      const { activeFacetFilters, otherFacetFilters, traceFieldFilters } =
+        partitionTopicTraceFilters(
+          traceFilters.filters,
+          groupFacet,
+          shownResults.data?.facets,
+        );
+      if (
+        groupFacet &&
+        pickedTopicId(activeFacetFilters, groupFacet, traceFilters.searchQuery)
+      )
+        traceFilters.setFilters([...otherFacetFilters, ...traceFieldFilters]);
+    },
+    setGroupShown: (groupId, shown) => {
+      capture("topics:group_visibility_changed", {
+        shown,
+        groupKind: groupKind(groupId),
+      });
+      groupView.setGroupShown(groupId, shown);
+    },
+    setLayout: (layout) => {
+      capture("topics:group_layout_changed", { layout });
+      groupView.setLayout(layout);
+    },
+    setGrouped: (grouped) => {
+      capture("topics:group_by_parent_changed", { grouped });
+      groupView.setGrouped(grouped);
+    },
+  };
   const openExecution = (id: string) => {
     router.push(
       {
@@ -490,9 +649,6 @@ function TopicsWorkspaceContent({
     setHistoryOpen(true);
   }
   const automaticProcessing = modelSettings.automaticProcessing;
-  function turnAutomaticProcessingBackOn() {
-    openAutomaticProcessing(true);
-  }
 
   const mapCount =
     (maps.data?.rules.length ?? 0) + (maps.data?.analyses.length ?? 0);
@@ -502,6 +658,16 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
+  const facetKind = (facetId: string) => {
+    const stored = facets.data?.find((facet) => facet.id === facetId);
+    if (!stored) return "";
+    const version = Math.max(0, ...stored.versions.map((v) => v.version));
+    return stored.isBuiltIn ? "built-in" : `custom, v${version}`;
+  };
+  const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
+  const hasCurrentMap = analysisId
+    ? analysisResults.data?.execution.status === "completed"
+    : !results.isPlaceholderData;
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
@@ -509,10 +675,7 @@ function TopicsWorkspaceContent({
     !results.error &&
     !hasStoredSummaries;
   // Without a tracked setup run, automatic processing still shows progress.
-  const waitingForTraces =
-    showLanding &&
-    !showSetupProgress &&
-    modelSettings.automaticProcessing.state.status === "on";
+  const waitingForTraces = showLanding && !showSetupProgress && analyzingTraces;
   // A setup keeps the header while other maps exist, so they stay reachable.
   const setupInline =
     showSetupProgress &&
@@ -535,6 +698,14 @@ function TopicsWorkspaceContent({
     selectedRule.enabled !== false &&
     !selectedRule.lastRefitAt &&
     !shownFacets.some((facet) => facet.map);
+  // Facets and summaries outlive their maps. Once no map is left to show, not
+  // even a run without a rule, the results area offers a new map instead.
+  const showNoMaps =
+    !showOnboarding &&
+    maps.data !== undefined &&
+    mapCount === 0 &&
+    hasStoredSummaries &&
+    !shownFacets.some((facet) => facet.map);
   const landingShown = showLanding && !showSetupProgress && !waitingForTraces;
   const pageResolved =
     maps.data !== undefined &&
@@ -548,9 +719,10 @@ function TopicsWorkspaceContent({
         waitingForTraces,
         landing: showLanding,
         building: showBuilding,
+        noMaps: showNoMaps,
       })
     : null;
-  useTopicsViewCapture(pageState === null ? null : "page", () => {
+  useViewCapture(pageState === null ? null : "page", () => {
     if (pageState)
       capture("topics:page_viewed", { pageState, canWrite, mapCount });
   });
@@ -563,9 +735,22 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
+      onCreateFacet={
+        canWrite
+          ? () =>
+              window.open(
+                topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
+                "_blank",
+                "noopener",
+              )
+          : undefined
+      }
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
+        const storedFacet = facets.data?.find(
+          (facet) => facet.id === headerFacetId,
+        );
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -580,6 +765,19 @@ function TopicsWorkspaceContent({
             Unassigned
           </label>
         );
+        // Grouped facets move the Unassigned switch into the groups menu; the handheld list is never grouped.
+        const viewOptions =
+          facetGroups.groups.length > 0 && groupFacet && !isHandheld ? (
+            <TopicGroupsMenu
+              groups={facetGroups.groups}
+              total={groupFacet.counts.total}
+              controls={groupControls}
+              unassigned={facetGroups.unassigned}
+              showLayout={resultsView === "treemap"}
+            />
+          ) : (
+            unassignedSwitch
+          );
         const viewControls = (
           <>
             {headerFacetId && (
@@ -589,7 +787,72 @@ function TopicsWorkspaceContent({
                   facets={shownFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
+                  activeMenu={
+                    storedFacet
+                      ? {
+                          kind: facetKind(storedFacet.id),
+                          items: [
+                            {
+                              type: "item",
+                              id: "open",
+                              title: storedFacet.isBuiltIn
+                                ? "View facet and label display"
+                                : "Edit facet",
+                              onClick: () => {
+                                router
+                                  .push(
+                                    topicFacetHref(projectId, storedFacet.id),
+                                  )
+                                  .catch(() => undefined);
+                              },
+                            },
+                            ...(storedFacet.isBuiltIn && canWrite
+                              ? [
+                                  {
+                                    type: "item" as const,
+                                    id: "duplicate",
+                                    title: "Duplicate to customize",
+                                    onClick: () => {
+                                      router
+                                        .push(
+                                          `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${storedFacet.id}${selectedRule ? `&rule=${selectedRule.id}` : ""}`,
+                                        )
+                                        .catch(() => undefined);
+                                    },
+                                  },
+                                ]
+                              : []),
+                          ],
+                        }
+                      : undefined
+                  }
+                  onNewFacet={
+                    canWrite
+                      ? () => {
+                          router.push(newFacetHref).catch(() => undefined);
+                        }
+                      : undefined
+                  }
                 />
+                {facetUpdates.backfillStatus && (
+                  <TopicFacetBackfillProgress
+                    {...facetUpdates.backfillStatus}
+                    now={Date.now()}
+                  />
+                )}
+                {canWrite && facetUpdates.offerLabel && (
+                  <Button
+                    ref={facetUpdates.offerRef}
+                    text={facetUpdates.offerLabel}
+                    icon={Sparkles}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      openSliceDialog({ kind: "facet-update" });
+                      facetUpdates.recordDialogOpen();
+                    }}
+                  />
+                )}
               </span>
             )}
             {/* Handheld results pick their visualization from their own Visualize tab. */}
@@ -677,6 +940,15 @@ function TopicsWorkspaceContent({
                 snapshot: actions.newSnapshot,
               }}
               refresh={actions.refreshMap}
+              editRule={(rule) => ({
+                onSelect: () => openSliceDialog({ kind: "rule", rule }),
+                disabledReason: canWrite ? undefined : NO_WRITE_ACCESS,
+              })}
+              viewAnalysis={(analysis) => openExecution(analysis.id)}
+              deleteMap={(target) => ({
+                onSelect: () => openDeleteDialog(target),
+                disabledReason: canWrite ? undefined : NO_WRITE_ACCESS,
+              })}
             />
           ) : null;
         const now = Date.now();
@@ -703,13 +975,14 @@ function TopicsWorkspaceContent({
                   {mapStatus}
                 </span>
               ) : undefined,
-              actionButtonsLeft: showOnboarding ? null : (
-                <div className="flex items-center gap-3">
-                  {mapPicker}
-                  {!hasStrip && viewControls}
-                  {!hasStrip && unassignedSwitch}
-                </div>
-              ),
+              actionButtonsLeft:
+                showOnboarding || showNoMaps ? null : (
+                  <div className="flex items-center gap-3">
+                    {mapPicker}
+                    {!hasStrip && viewControls}
+                    {!hasStrip && viewOptions}
+                  </div>
+                ),
               actionButtonsRight: <TopicsHeaderActions actions={actions} />,
               actionButtonsMenu: ({ closeMenu }) => (
                 <TopicsActionsMenu actions={actions} closeMenu={closeMenu} />
@@ -723,7 +996,7 @@ function TopicsWorkspaceContent({
                   now={now}
                   mapShown={mapShown}
                   controls={viewControls}
-                  options={unassignedSwitch}
+                  options={viewOptions}
                 />
               )}
               <div
@@ -732,24 +1005,26 @@ function TopicsWorkspaceContent({
                   showOnboarding && "p-2",
                 )}
               >
-                {!showOnboarding && (mapPicker || headerFacetId) && (
-                  <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
-                    {mapPicker}
-                    {headerFacetId && (
-                      <TopicsMobileControls
-                        facets={shownFacets}
-                        selectedFacet={headerFacetId}
-                        onSelectFacet={traceFilters.selectFacet}
-                      />
-                    )}
-                  </div>
-                )}
+                {!showOnboarding &&
+                  !showNoMaps &&
+                  (mapPicker || headerFacetId) && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
+                      {mapPicker}
+                      {headerFacetId && (
+                        <TopicsMobileControls
+                          facets={shownFacets}
+                          selectedFacet={headerFacetId}
+                          onSelectFacet={traceFilters.selectFacet}
+                        />
+                      )}
+                    </div>
+                  )}
                 {selectedAnalysis && (
                   <TopicMapStrip.Analysis
                     analysis={selectedAnalysis}
                     onViewRun={() => openExecution(selectedAnalysis.id)}
                     controls={viewControls}
-                    options={unassignedSwitch}
+                    options={viewOptions}
                   />
                 )}
                 <TopicSetupNotice
@@ -759,7 +1034,7 @@ function TopicsWorkspaceContent({
                   onStart={openSetup}
                   startBlockedReason={setupBlockedReason}
                   onKeepOff={automaticProcessing.clearPause}
-                  onTurnBackOn={turnAutomaticProcessingBackOn}
+                  onTurnBackOn={openConfigure}
                   showOnboarding={landingShown}
                 />
                 {waitingForTraces ? (
@@ -797,7 +1072,7 @@ function TopicsWorkspaceContent({
                       </SheetTitle>
                     ) : (
                       <SheetHeader className="border-b px-5 py-4">
-                        <SheetTitle>Run history</SheetTitle>
+                        <SheetTitle>Snapshot history</SheetTitle>
                       </SheetHeader>
                     )}
                     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -873,7 +1148,9 @@ function TopicsWorkspaceContent({
                       onViewRun={() => openExecution(analysisId)}
                     />
                   ) : null}
+                  {showNoMaps ? <TopicsNoMapsState actions={actions} /> : null}
                   {!showOnboarding &&
+                    !showNoMaps &&
                     !showBuilding &&
                     !setupInline &&
                     !analysisState && (
@@ -884,9 +1161,26 @@ function TopicsWorkspaceContent({
                           result={shownResults}
                           selectedFacetId={selectedFacetId}
                           view={resultsView}
-                          traceFilters={traceFilters}
+                          traceFilters={{
+                            ...traceFilters,
+                            checkTopicValues:
+                              hasCurrentMap &&
+                              !shownResults.isLoading &&
+                              !shownResults.error,
+                          }}
                           tracePanelRef={setTracePanel}
-                          showUnassigned={showUnassigned}
+                          // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
+                          // Ungrouped from the groups menu, the menu's Unassigned row still decides.
+                          showUnassigned={
+                            facetGroups.groups.length > 0 && !isHandheld
+                              ? groupView.grouped || groupView.showUnassigned
+                              : showUnassigned
+                          }
+                          groupControls={
+                            facetGroups.groups.length > 0 && groupView.grouped
+                              ? groupControls
+                              : undefined
+                          }
                           mapActions={actions}
                         />
                       </div>
@@ -909,10 +1203,14 @@ function TopicsWorkspaceContent({
   );
 }
 
-/** Batch cost reads for visible runs and refresh active runs as they progress. */
+/**
+ * Batch cost reads for visible runs and refresh active runs as they progress.
+ * While not `enabled`, costs come only from the cache.
+ */
 function useVisibleRunCosts(
   projectId: string,
   runs: (TopicRunWithCost | TopicAnalysisMap)[],
+  enabled = true,
 ) {
   const utils = api.useUtils();
   const queryClient = useQueryClient();
@@ -974,7 +1272,7 @@ function useVisibleRunCosts(
       }
       return { projectId, revisions, estimates };
     },
-    enabled: executionIds.length > 0,
+    enabled: enabled && executionIds.length > 0,
     placeholderData: keepPreviousData,
     staleTime: Object.values(revisions).includes(null)
       ? COST_POLL_INTERVAL_MS
@@ -1066,6 +1364,7 @@ function topicsPageState(shown: {
   waitingForTraces: boolean;
   landing: boolean;
   building: boolean;
+  noMaps: boolean;
 }): TopicsPageState {
   if (shown.snapshot) return "snapshot";
   if (shown.setup === "failed") return "setup_failed";
@@ -1073,6 +1372,7 @@ function topicsPageState(shown: {
   if (shown.waitingForTraces) return "waiting_for_traces";
   if (shown.landing) return "landing";
   if (shown.building) return "building";
+  if (shown.noMaps) return "no_maps";
   return "results";
 }
 

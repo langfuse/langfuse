@@ -158,6 +158,12 @@ export type FieldRegistry = {
   metadataNamespaces?: Readonly<Record<string, string>>;
   /** Keyed option roots (`topics.<facet>:<value>`) mapped to categoryOptions columns. */
   keyedOptionNamespaces?: Readonly<Record<string, string>>;
+  /** Promote observed keys under `keyedOptionNamespaces` into top-level field completions. */
+  promoteKeyedOptionKeys?: boolean;
+  /** Per-column, per-key display/filter value bijections for keyed categoryOptions (e.g. topics.<facet>). */
+  keyedOptionMaps?: Readonly<
+    Record<string, Readonly<Record<string, KeyedFieldOptionMaps>>>
+  >;
   scores: boolean;
   /** Trace-level `traceScores.<name>` paths. Views whose backend has no
    *  trace-score columns (sessions) keep observation scores without them. */
@@ -384,6 +390,8 @@ export function extendFieldRegistryWithColumns(
     metadata: registry.metadata,
     metadataNamespaces: registry.metadataNamespaces,
     keyedOptionNamespaces: registry.keyedOptionNamespaces,
+    promoteKeyedOptionKeys: registry.promoteKeyedOptionKeys,
+    keyedOptionMaps: registry.keyedOptionMaps,
     scores: registry.scores,
     traceScores: registry.traceScores,
     allowFreeText: registry.allowFreeText,
@@ -438,6 +446,8 @@ export function withFieldOptions(
     numericMetadata: registry.numericMetadata,
     metadataNamespaces: registry.metadataNamespaces,
     keyedOptionNamespaces: registry.keyedOptionNamespaces,
+    promoteKeyedOptionKeys: registry.promoteKeyedOptionKeys,
+    keyedOptionMaps: registry.keyedOptionMaps,
     scores: registry.scores,
     traceScores: registry.traceScores,
     allowFreeText: registry.allowFreeText,
@@ -454,6 +464,45 @@ export function withFieldOptions(
     recentSearches: registry.recentSearches,
     aiFilterPrompt: registry.aiFilterPrompt,
     aiContextFields: registry.aiContextFields,
+  });
+}
+
+export type KeyedFieldOptionMaps = {
+  /** Display/query label → canonical FilterState value. */
+  filterValueByDisplayValue: ReadonlyMap<string, string>;
+  /** Canonical FilterState value → display/query label. */
+  displayValueByFilterValue: ReadonlyMap<string, string>;
+};
+
+/** `registry` with per-key labeled options on a keyed categoryOptions column (e.g. `topics`). */
+export function withKeyedFieldOptions(
+  registry: FieldRegistry,
+  column: string,
+  optionsByKey: Readonly<Record<string, readonly SingleValueOption[]>>,
+): FieldRegistry {
+  const columnMaps: Record<string, KeyedFieldOptionMaps> = {};
+  for (const [key, options] of Object.entries(optionsByKey)) {
+    columnMaps[key] = {
+      filterValueByDisplayValue: new Map(
+        options.map((option) => [
+          option.displayValue ?? option.value,
+          option.value,
+        ]),
+      ),
+      displayValueByFilterValue: new Map(
+        options.map((option) => [
+          option.value,
+          option.displayValue ?? option.value,
+        ]),
+      ),
+    };
+  }
+  return createFieldRegistry({
+    ...registry,
+    keyedOptionMaps: {
+      ...registry.keyedOptionMaps,
+      [column]: columnMaps,
+    },
   });
 }
 
@@ -483,7 +532,7 @@ const EVENTS_FIELD_ROWS: Record<string, Omit<FieldDef, "id" | "kind">> = {
   endTime: { aliases: ["endtime", "end_time"], syncMode: "textSearch", label: "End time", description: "Observation end time", nullable: true },
   latency: { aliases: [], syncMode: "textSearch", label: "Latency", description: "Observation latency in seconds", unit: "s", nullable: true },
   timeToFirstToken: { aliases: ["timetofirsttoken", "time_to_first_token", "ttft"], syncMode: "textSearch", label: "Time to first token", description: "Time to first token in seconds", unit: "s", nullable: true },
-  tokensPerSecond: { aliases: ["tokenspersecond", "tokens_per_second", "tps"], syncMode: "textSearch", label: "Tokens per second", description: "Output tokens per second", unit: "tok/s", nullable: true },
+  tokensPerSecond: { aliases: ["tokenspersecond", "tokens_per_second", "tps"], syncMode: "textSearch", label: "Output tokens per second", description: "Output tokens per second", unit: "tok/s", nullable: true },
   inputTokens: { aliases: ["inputtokens", "input_tokens"], syncMode: "textSearch", label: "Input token count", description: "Input token count", nullable: true },
   cachedInputTokens: { aliases: ["cachedinputtokens", "cached_input_tokens", "cachedtokens", "cached_tokens"], syncMode: "textSearch", label: "Cached input token count", description: "Cache-read input token count", nullable: true },
   outputTokens: { aliases: ["outputtokens", "output_tokens"], syncMode: "textSearch", label: "Output token count", description: "Output token count", nullable: true },
@@ -530,6 +579,7 @@ function eventsSourceField(id: string) {
 }
 
 /** The bar's events fields: each row joined with its `eventsPredicateSource` field. */
+/** @internal */
 export const FIELDS: FieldDef[] = Object.entries(EVENTS_FIELD_ROWS).map(
   ([id, row]) => ({
     id,
@@ -604,6 +654,8 @@ export function createFieldRegistry({
   numericMetadata = false,
   metadataNamespaces,
   keyedOptionNamespaces,
+  promoteKeyedOptionKeys,
+  keyedOptionMaps,
   scores,
   traceScores,
   allowFreeText,
@@ -629,6 +681,10 @@ export function createFieldRegistry({
   numericMetadata?: boolean;
   metadataNamespaces?: Readonly<Record<string, string>>;
   keyedOptionNamespaces?: Readonly<Record<string, string>>;
+  promoteKeyedOptionKeys?: boolean;
+  keyedOptionMaps?: Readonly<
+    Record<string, Readonly<Record<string, KeyedFieldOptionMaps>>>
+  >;
   scores: boolean;
   traceScores: boolean;
   allowFreeText: boolean;
@@ -682,6 +738,8 @@ export function createFieldRegistry({
     numericMetadata,
     metadataNamespaces,
     keyedOptionNamespaces,
+    promoteKeyedOptionKeys,
+    keyedOptionMaps,
     scores,
     traceScores,
     defaultTextField,

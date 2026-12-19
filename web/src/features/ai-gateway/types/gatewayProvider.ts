@@ -1,34 +1,16 @@
+import type { GATEWAY_PROVIDER_DESCRIPTORS } from "@/src/features/ai-gateway/constants/gatewayProviders";
 import type { RouterOutputs } from "@/src/utils/api";
 
 export type GatewayConnection =
   RouterOutputs["aiGateway"]["listConnections"]["data"][number];
 
-export type GatewayProvider =
-  | "OPENAI"
-  | "ANTHROPIC"
-  | "BEDROCK"
-  | "OPENROUTER"
-  | "XAI"
-  | "VERCEL"
-  | "AZURE"
-  | "GOOGLE_AI_STUDIO"
-  | "VERTEX";
+export type GatewayProvider = keyof typeof GATEWAY_PROVIDER_DESCRIPTORS;
 
 /**
- * The client-facing API a provider speaks; Bedrock, OpenRouter, Vercel and Azure
- * serve both, xAI and Google AI Studio serve OpenAI formats from their own
- * hosted API, and Vertex AI serves OpenAI Chat Completions.
+ * The two client-facing API protocol families the gateway exposes. Providers
+ * with their own hosts or multi-protocol endpoints route through these.
  */
-export type GatewayApiFamily = Exclude<
-  GatewayProvider,
-  | "BEDROCK"
-  | "OPENROUTER"
-  | "XAI"
-  | "VERCEL"
-  | "AZURE"
-  | "GOOGLE_AI_STUDIO"
-  | "VERTEX"
->;
+export type GatewayApiFamily = "OPENAI" | "ANTHROPIC";
 
 /** Providers whose connections may set a custom base URL and extra headers. */
 export type GatewayCustomEndpointProvider = GatewayApiFamily | "OPENROUTER";

@@ -336,8 +336,9 @@ export const env = createEnv({
     CLICKHOUSE_URL: z.url(),
     CLICKHOUSE_CLUSTER_NAME: z.string().default("default"),
     CLICKHOUSE_DB: z.string().default("default"),
-    CLICKHOUSE_USER: z.string(),
-    CLICKHOUSE_PASSWORD: z.string(),
+    // Required unless CLICKHOUSE_AUTH_MODE is jwt; validated in the shared env.
+    CLICKHOUSE_USER: z.string().optional(),
+    CLICKHOUSE_PASSWORD: z.string().optional(),
     CLICKHOUSE_CLUSTER_ENABLED: z.enum(["true", "false"]).default("true"),
 
     // EE ui customization
@@ -357,6 +358,13 @@ export const env = createEnv({
     // web/src/ee/features/ui-customization/instanceLinks.ts so a bad value
     // disables the instance switcher instead of failing the deployment.
     LANGFUSE_UI_INSTANCE_LINKS: z.string().optional(),
+    // Target of the "Book a call" links, or NONE to hide them.
+    LANGFUSE_UI_BOOK_A_CALL_HREF: z
+      .union([z.literal("NONE"), z.url()])
+      .optional(),
+    // Forces public sharing of traces and sessions off for every organization.
+    // Only takes effect with the self-host-ui-customization entitlement.
+    LANGFUSE_DISABLE_PUBLIC_SHARING: z.enum(["true", "false"]).optional(),
 
     // EE License
     LANGFUSE_EE_LICENSE_KEY: z.string().optional(),
@@ -454,12 +462,14 @@ export const env = createEnv({
     LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS: z.coerce
       .number()
       .default(60),
+    // Explicit operator opt-in for self-hosted Azure managed identity / AKS
+    // workload identity auth in the AI Gateway. Ignored on Langfuse Cloud.
+    LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED: z
+      .enum(["true", "false"])
+      .default("false"),
 
-    API_AUTH_MIGRATION: z
-      .enum(["legacy", "shadow", "enforce"])
-      .default("enforce"),
     API_KEY_PROJECT_ROLES_ENABLE: z.enum(["true", "false"]).default("true"),
-    API_KEY_ORG_ROLES_ENABLE: z.enum(["true", "false"]).default("false"),
+    API_KEY_ORG_ROLES_ENABLE: z.enum(["true", "false"]).default("true"),
 
     // Multimodal media upload to S3
     LANGFUSE_S3_MEDIA_MAX_CONTENT_LENGTH: z.coerce
@@ -485,6 +495,8 @@ export const env = createEnv({
     LANGFUSE_S3_MEDIA_UPLOAD_SSE: z.enum(["AES256", "aws:kms"]).optional(),
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID: z.string().optional(),
 
+    // Older deployments may set this only on the worker.
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED: z.enum(["true", "false"]).optional(),
     // S3 batch export bucket; must match the worker's config so the exports
     // page can mint fresh short-lived download URLs for stored export files
     LANGFUSE_S3_BATCH_EXPORT_BUCKET: z.string().optional(),
@@ -636,8 +648,14 @@ export const env = createEnv({
     LANGFUSE_INIT_PROJECT_ID: z.string().optional(),
     LANGFUSE_INIT_PROJECT_NAME: z.string().optional(),
     LANGFUSE_INIT_PROJECT_RETENTION: z.coerce.number().int().gte(3).optional(),
-    LANGFUSE_INIT_PROJECT_PUBLIC_KEY: z.string().optional(),
-    LANGFUSE_INIT_PROJECT_SECRET_KEY: z.string().optional(),
+    LANGFUSE_INIT_PROJECT_PUBLIC_KEY: z
+      .string()
+      .startsWith("pk-lf-", "Public keys must start with 'pk-lf-'.")
+      .optional(),
+    LANGFUSE_INIT_PROJECT_SECRET_KEY: z
+      .string()
+      .startsWith("sk-lf-", "Secret keys must start with 'sk-lf-'.")
+      .optional(),
     LANGFUSE_INIT_USER_EMAIL: z
       .union([z.email(), z.string().length(0)])
       .optional(),
@@ -807,7 +825,8 @@ export const env = createEnv({
     LANGFUSE_V4_CUTOFF_PUBLIC_API: z.enum(["true", "false"]).default("false"),
     // Comma-separated project ids that skip every cutoff. The same list is the
     // one-week banner extension: November 23 shows only when every actionable
-    // project is on it. Keep in sync with worker/src/env.ts.
+    // project is on it. Keep in sync with worker/src/env.ts and
+    // packages/shared/src/env.ts.
     LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS: z
       .string()
       .optional()
@@ -827,6 +846,13 @@ export const env = createEnv({
       .int()
       .positive()
       .default(150_000),
+    // Most rows a batch export writes; the largest row limit the export menu
+    // offers. The worker reads the same variable and caps every export at it.
+    BATCH_EXPORT_ROW_LIMIT: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(1_500_000),
     // Skill Management limits per skill version, enforced by the server only.
     // Skill versions are sent as JSON through 4.5 MB request bodies on the
     // tRPC, public API, and MCP routes, which bounds the usable byte limit.
@@ -873,7 +899,8 @@ export const env = createEnv({
     // so the background-migrations status endpoint can tell dormant, env-gated
     // rows apart from migrations the worker will actually pick up. The worker
     // owns execution; the web only reads these to decide whether the sidebar
-    // migration indicator should light up.
+    // migration indicator should light up and which rows the background
+    // migrations table shows as dormant.
     LANGFUSE_BACKGROUND_MIGRATION_V4_ENABLE_HISTORIC_BACKFILL: z
       .enum(["true", "false"])
       .default("true"),
@@ -927,7 +954,7 @@ export const env = createEnv({
 
     // NEXT_PUBLIC_CLIENTVAR: z.string().min(1),
     NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: z
-      .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP"])
+      .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP", "IN"])
       .optional(),
     NEXT_PUBLIC_LANGFUSE_BLOB_EXPORT_CUTOFF: z.iso.datetime().optional(),
     NEXT_PUBLIC_LANGFUSE_BLOB_EXPORTER_CUTOFF: z.iso.datetime().optional(),
@@ -1250,6 +1277,8 @@ export const env = createEnv({
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID:
       process.env.LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID,
     // S3 batch export
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED:
+      process.env.LANGFUSE_S3_BATCH_EXPORT_ENABLED,
     LANGFUSE_S3_BATCH_EXPORT_BUCKET:
       process.env.LANGFUSE_S3_BATCH_EXPORT_BUCKET,
     LANGFUSE_S3_BATCH_EXPORT_REGION:
@@ -1294,6 +1323,9 @@ export const env = createEnv({
     LANGFUSE_UI_DEFAULT_BASE_URL_AZURE:
       process.env.LANGFUSE_UI_DEFAULT_BASE_URL_AZURE,
     LANGFUSE_UI_INSTANCE_LINKS: process.env.LANGFUSE_UI_INSTANCE_LINKS,
+    LANGFUSE_UI_BOOK_A_CALL_HREF: process.env.LANGFUSE_UI_BOOK_A_CALL_HREF,
+    LANGFUSE_DISABLE_PUBLIC_SHARING:
+      process.env.LANGFUSE_DISABLE_PUBLIC_SHARING,
     LANGFUSE_UI_VISIBLE_PRODUCT_MODULES:
       process.env.LANGFUSE_UI_VISIBLE_PRODUCT_MODULES,
     LANGFUSE_UI_HIDDEN_PRODUCT_MODULES:
@@ -1339,7 +1371,8 @@ export const env = createEnv({
       process.env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED,
     LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS:
       process.env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS,
-    API_AUTH_MIGRATION: process.env.API_AUTH_MIGRATION,
+    LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED:
+      process.env.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED,
     API_KEY_PROJECT_ROLES_ENABLE: process.env.API_KEY_PROJECT_ROLES_ENABLE,
     API_KEY_ORG_ROLES_ENABLE: process.env.API_KEY_ORG_ROLES_ENABLE,
     LANGFUSE_EXTERNAL_MEDIA_STORAGE_ORGANIZATION_ID_ALLOWLIST:
@@ -1457,6 +1490,7 @@ export const env = createEnv({
       process.env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
     LANGFUSE_MARKDOWN_RENDER_CHARACTER_LIMIT:
       process.env.LANGFUSE_MARKDOWN_RENDER_CHARACTER_LIMIT,
+    BATCH_EXPORT_ROW_LIMIT: process.env.BATCH_EXPORT_ROW_LIMIT,
     LANGFUSE_SKILL_MAX_BYTES: process.env.LANGFUSE_SKILL_MAX_BYTES,
     LANGFUSE_SKILL_MAX_FILES: process.env.LANGFUSE_SKILL_MAX_FILES,
     LANGFUSE_TRUSTED_PROXY_COUNT: process.env.LANGFUSE_TRUSTED_PROXY_COUNT,

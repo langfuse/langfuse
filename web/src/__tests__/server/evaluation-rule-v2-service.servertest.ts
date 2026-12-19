@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, getCodeEvalVariableMapping } from "@langfuse/shared";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -304,6 +304,70 @@ describe("RuleService", () => {
         rule: { name: "Production checkout observations" },
       });
     });
+
+    it("creates a trace rule whose assignments inherit the evaluators' threads mappings, then attaches instead of creating another", async () => {
+      const threadsMapping = [
+        {
+          templateVariable: "output",
+          selectedColumnId: "threads",
+          jsonSelector: "$[0].messages",
+        },
+      ];
+      const [first, second] = await Promise.all([
+        createEvaluator(projectId, undefined, threadsMapping),
+        createEvaluator(projectId, undefined, threadsMapping),
+      ]);
+      const traceService = new RuleService(prisma, async () => undefined, {
+        includeTraceTranscriptRules: true,
+      });
+      const traceInput = {
+        projectId,
+        filter: [
+          {
+            type: "string" as const,
+            column: "traceName",
+            operator: "=" as const,
+            value: "support-chat",
+          },
+        ],
+        sampling: 0.5,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+      };
+
+      const created = await traceService.createOrAttachFromEvaluatorFilters(
+        { ...traceInput, evaluatorId: first.id },
+        null,
+      );
+      expect(created).toMatchObject({
+        action: "created",
+        rule: {
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+          name: expect.any(String),
+        },
+      });
+      await expect(
+        traceService.createOrAttachFromEvaluatorFilters(
+          { ...traceInput, evaluatorId: second.id },
+          null,
+        ),
+      ).resolves.toMatchObject({
+        action: "attached",
+        rule: { id: created.rule.id },
+      });
+
+      await expect(
+        prisma.evaluationRule.count({ where: { projectId } }),
+      ).resolves.toBe(1);
+      await expect(
+        prisma.evaluationRuleEvaluatorAssignment.findMany({
+          where: { evaluationRuleId: created.rule.id },
+          select: { variableMapping: true },
+        }),
+      ).resolves.toEqual([
+        { variableMapping: null },
+        { variableMapping: null },
+      ]);
+    });
   });
 
   describe("list", () => {
@@ -547,7 +611,7 @@ describe("RuleService", () => {
     });
   });
 
-  describe("createTraceTranscriptRule", () => {
+  describe("createTranscriptRule", () => {
     it("stores a threads-mapped trace rule that rule reads do not return", async () => {
       const service = createService();
       const variableMapping = [
@@ -558,11 +622,11 @@ describe("RuleService", () => {
         },
       ];
 
-      const rule = await service.createTraceTranscriptRule(
+      const rule = await service.createTranscriptRule(
         {
           projectId,
           name: "Support conversations",
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           filter: [
             {
               type: "string",
@@ -589,7 +653,7 @@ describe("RuleService", () => {
           },
         }),
       ).resolves.toEqual({
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         assignments: [{ variableMapping }],
       });
       await expect(
@@ -612,11 +676,11 @@ describe("RuleService", () => {
 
       // isExperimentItemRootSpan is a valid trace transcript filter column, so the
       // response must report the stored trace target, not reclassify it to EVENT.
-      const rule = await service.createTraceTranscriptRule(
+      const rule = await service.createTranscriptRule(
         {
           projectId,
           name: "Experiment-root trace rule",
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           filter: [
             {
               type: "boolean",
@@ -634,36 +698,58 @@ describe("RuleService", () => {
         null,
       );
 
-      expect(rule.targetObject).toBe(TopicsTargetObject);
+      expect(rule.targetObject).toBe(EvalTargetObject.TRACE_TRANSCRIPT);
       await expect(
         prisma.evaluationRule.findUniqueOrThrow({
           where: { id: rule.id },
           select: { targetObject: true },
         }),
-      ).resolves.toEqual({ targetObject: TopicsTargetObject });
+      ).resolves.toEqual({ targetObject: EvalTargetObject.TRACE_TRANSCRIPT });
     });
 
-    it("rejects an attempt to change the target of an existing rule", async () => {
-      const service = createService();
-      const rule = await service.create(createInput(), null);
-
-      // A rule's target is immutable across trace_transcript: an update may not
-      // move a rule into or out of it.
-      await expect(
-        service.update({
+    it("rejects a mapping for a code evaluator", async () => {
+      const codeEvaluator = await prisma.evaluator.create({
+        data: {
           projectId,
-          ruleId: rule.id,
-          sampling: 0.5,
-          targetObject: TopicsTargetObject,
-        } as unknown as Parameters<typeof service.update>[0]),
-      ).rejects.toThrow("A trace transcript rule's target cannot be changed");
+          name: `code-evaluator-${randomUUID()}`,
+          type: "CODE",
+          versions: {
+            create: {
+              version: 1,
+              sourceCode: "function evaluate() { return { scores: [] }; }",
+              sourceCodeLanguage: "TYPESCRIPT",
+            },
+          },
+        },
+      });
 
       await expect(
-        prisma.evaluationRule.findUniqueOrThrow({
-          where: { id: rule.id },
-          select: { targetObject: true },
-        }),
-      ).resolves.toEqual({ targetObject: EvalTargetObject.EVENT });
+        createService().createTranscriptRule(
+          {
+            projectId,
+            name: "Support conversations",
+            targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+            filter: [],
+            sampling: 1,
+            enabled: true,
+            evaluatorAssignments: [
+              {
+                evaluatorId: codeEvaluator.id,
+                variableMapping: [
+                  {
+                    templateVariable: "threads",
+                    selectedColumnId: "threads",
+                    jsonSelector: null,
+                  },
+                ],
+              },
+            ],
+          },
+          null,
+        ),
+      ).rejects.toThrow(
+        "Code evaluator mappings are managed by Langfuse and cannot be provided.",
+      );
     });
 
     it("manages a trace rule only through a service that opted into trace rules", async () => {
@@ -678,11 +764,11 @@ describe("RuleService", () => {
           jsonSelector: null,
         },
       ];
-      const rule = await gated.createTraceTranscriptRule(
+      const rule = await gated.createTranscriptRule(
         {
           projectId,
           name: "Support conversations",
-          targetObject: TopicsTargetObject,
+          targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
           filter: [],
           sampling: 1,
           enabled: true,
@@ -696,7 +782,7 @@ describe("RuleService", () => {
         projectId,
         page: 1,
         limit: 50,
-        targetObjects: [TopicsTargetObject],
+        targetObjects: [EvalTargetObject.TRACE_TRANSCRIPT],
       };
 
       // The public API and MCP build the service without the opt-in.
@@ -736,10 +822,10 @@ describe("RuleService", () => {
         sampling: 0.5,
       });
       expect(updated).toMatchObject({
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
         sampling: 0.5,
       });
-      // A second evaluator needs its own threads mapping on a trace rule.
+      // An evaluator mapping observation columns needs a threads override here.
       const second = await createEvaluator();
       await expect(
         gated.attach({
@@ -1496,6 +1582,101 @@ describe("RuleService", () => {
           enabled: false,
         }),
       ).rejects.toThrow("Evaluation rule not found");
+    });
+
+    it.each([
+      [
+        "setEnabled",
+        (service: RuleService, ruleId: string) =>
+          service.setEnabled({ projectId, ruleId, enabled: true }),
+      ],
+      [
+        "setManyEnabled",
+        (service: RuleService, ruleId: string) =>
+          service.setManyEnabled({
+            projectId,
+            ruleIds: [ruleId],
+            enabled: true,
+          }),
+      ],
+      [
+        "update",
+        (service: RuleService, ruleId: string) =>
+          service.update({ projectId, ruleId, enabled: true }),
+      ],
+      [
+        "attach",
+        async (service: RuleService, ruleId: string) =>
+          service.attach({
+            projectId,
+            ruleId,
+            assignment: {
+              evaluatorId: (await createEvaluator()).id,
+              variableMapping: null,
+            },
+            enableRule: true,
+          }),
+      ],
+    ])(
+      "rejects %s re-enabling a rule whose inherited mapping drifted to threads",
+      async (_, enable) => {
+        const evaluator = await createEvaluator();
+        const service = createService();
+        const rule = await service.create(
+          { ...createInput(evaluator.id), enabled: false },
+          null,
+        );
+        await prisma.evaluatorVersion.create({
+          data: {
+            evaluatorId: evaluator.id,
+            version: 2,
+            prompt: "Judge {{output}}",
+            vars: ["output"],
+            variableMapping: [
+              { templateVariable: "output", selectedColumnId: "threads" },
+            ],
+          },
+        });
+
+        await expect(enable(service, rule.id)).rejects.toThrow(
+          `Evaluator "${evaluator.name}" can't run on observation rules: map "output" to observation columns`,
+        );
+        await expect(
+          prisma.evaluationRule.findUniqueOrThrow({ where: { id: rule.id } }),
+        ).resolves.toMatchObject({ status: "INACTIVE" });
+      },
+    );
+
+    it("enables a code evaluator rule whose stored mapping a legacy writer filled in", async () => {
+      const codeEvaluator = await prisma.evaluator.create({
+        data: {
+          projectId,
+          name: `code-evaluator-${randomUUID()}`,
+          type: "CODE",
+          versions: {
+            create: {
+              version: 1,
+              sourceCode: "function evaluate() { return { scores: [] }; }",
+              sourceCodeLanguage: "TYPESCRIPT",
+            },
+          },
+        },
+      });
+      const service = createService();
+      const rule = await service.create(
+        { ...createInput(codeEvaluator.id), enabled: false },
+        null,
+      );
+      await prisma.evaluationRuleEvaluatorAssignment.updateMany({
+        where: { evaluationRuleId: rule.id },
+        data: { variableMapping: getCodeEvalVariableMapping() },
+      });
+
+      await service.setEnabled({ projectId, ruleId: rule.id, enabled: true });
+
+      await expect(
+        prisma.evaluationRule.findUniqueOrThrow({ where: { id: rule.id } }),
+      ).resolves.toMatchObject({ status: "ACTIVE" });
     });
   });
 

@@ -47,14 +47,16 @@ import {
 } from "@langfuse/shared/src/server";
 import {
   createMcpTestSetup,
+  createInAppAgentMcpContext,
+  createUserWithOrgRole,
   createPromptInDb,
+  findCallableTool,
   mockServerContext,
   verifyAuditLog,
   waitFor,
 } from "./mcp-helpers";
-import "@/src/features/mcp/server/bootstrap";
 import { config as mcpRouteConfig } from "@/src/pages/api/public/mcp";
-import { toolRegistry } from "@/src/features/mcp/server/registry";
+import { getEnabledTools, MCP_TOOLS } from "@/src/features/mcp/server/tools";
 import { handleBatchCreateAnnotationQueueItems } from "@/src/features/mcp/server/annotationQueues/tools/batchCreateAnnotationQueueItems";
 import { handleCreateAnnotationQueue } from "@/src/features/mcp/server/annotationQueues/tools/createAnnotationQueue";
 import { handleCreateAnnotationQueueAssignment } from "@/src/features/mcp/server/annotationQueues/tools/createAnnotationQueueAssignment";
@@ -139,7 +141,7 @@ const createProjectUser = async ({
 
 describe("MCP public API tools", () => {
   const getToolNames = async (context = mockServerContext()) =>
-    (await toolRegistry.getToolDefinitions(context)).map((tool) => tool.name);
+    (await getEnabledTools(context)).map((tool) => tool.definition.name);
 
   it("registers public API tools", async () => {
     const toolNames = await getToolNames();
@@ -150,7 +152,7 @@ describe("MCP public API tools", () => {
         "createAnnotationQueue",
         "createComment",
         "listEvaluators",
-        "listManagedEvaluatorTemplates",
+        "listEvaluatorTemplates",
         "getEvaluator",
         "createEvaluator",
         "updateEvaluator",
@@ -171,16 +173,25 @@ describe("MCP public API tools", () => {
     );
   });
 
-  it("exposes the same feature-enabled tools for in-app agent keys, except MCP Apps", async () => {
+  it("keeps widget authoring out of Halo without an authorized key creator", async () => {
     const toolNames = await getToolNames();
     const inAppToolNames = await getToolNames(
       mockServerContext({ inAppAgent: { permissions: "read" } }),
     );
 
-    // The in-app agent renders no MCP Apps, so the apps feature is off for it.
-    expect(toolNames).toContain("renderWidget");
+    // Halo renders renderWidget natively, so it keeps the tool.
+    const authoringTools = [
+      "getDashboardWidgetGuide",
+      "createDashboardWidget",
+      "updateDashboardWidget",
+      "saveDashboardWidget",
+      "convertDashboardPlacement",
+    ];
+    expect(toolNames).toEqual(
+      expect.arrayContaining(["renderWidget", ...authoringTools]),
+    );
     expect(inAppToolNames.sort()).toEqual(
-      toolNames.filter((name) => name !== "renderWidget").sort(),
+      toolNames.filter((name) => !authoringTools.includes(name)).sort(),
     );
   });
 
@@ -195,13 +206,13 @@ describe("MCP public API tools", () => {
     );
 
     await expect(
-      toolRegistry.getEnabledTool("upsertDataset", context),
+      findCallableTool("upsertDataset", context),
     ).resolves.toBeUndefined();
     await expect(
-      toolRegistry.getEnabledTool("createModel", context),
+      findCallableTool("createModel", context),
     ).resolves.toBeUndefined();
     await expect(
-      toolRegistry.getEnabledTool("createDashboardWidget", context),
+      findCallableTool("createDashboardWidget", context),
     ).resolves.toBeUndefined();
   });
 
@@ -214,30 +225,50 @@ describe("MCP public API tools", () => {
     });
 
     await expect(
-      toolRegistry.getEnabledTool("upsertDataset", context),
+      findCallableTool("upsertDataset", context),
     ).resolves.toBeTruthy();
     await expect(
-      toolRegistry.getEnabledTool("createModel", context),
+      findCallableTool("createModel", context),
     ).resolves.toBeUndefined();
     await expect(
-      toolRegistry.getEnabledTool("listDatasets", context),
+      findCallableTool("listDatasets", context),
     ).resolves.toBeTruthy();
   });
 
-  it("resolves the dashboard widget creation override for in-app agent keys", async () => {
-    const context = mockServerContext({
-      inAppAgent: {
-        permissions: "tool-allowlist",
-        allowedToolNames: ["createDashboardWidget"],
-      },
+  it("allows widget creation without preview opt-in but requires Halo approval", async () => {
+    const setup = await createMcpTestSetup();
+    const { userId } = await createUserWithOrgRole({
+      orgId: setup.orgId,
+      role: "ADMIN",
     });
-
-    await expect(
-      toolRegistry.getEnabledTool("createDashboardWidget", context),
-    ).resolves.toBeTruthy();
-    await expect(
-      toolRegistry.getEnabledTool("upsertDataset", context),
-    ).resolves.toBeUndefined();
+    try {
+      const halo = await createInAppAgentMcpContext({
+        ...setup,
+        createdByUserId: userId,
+      });
+      const context = {
+        ...halo.context,
+        inAppAgent: {
+          permissions: "tool-allowlist" as const,
+          allowedToolNames: ["createDashboardWidget" as const],
+        },
+      };
+      await expect(
+        findCallableTool("createDashboardWidget", context),
+      ).resolves.toBeTruthy();
+      await expect(
+        findCallableTool("createDashboardWidget", {
+          ...context,
+          inAppAgent: { permissions: "read" },
+        }),
+      ).resolves.toBeUndefined();
+      await expect(
+        findCallableTool("upsertDataset", context),
+      ).resolves.toBeUndefined();
+    } finally {
+      await prisma.organization.delete({ where: { id: setup.orgId } });
+      await prisma.user.delete({ where: { id: userId } });
+    }
   });
 
   it("marks destructive public API tools", async () => {
@@ -246,16 +277,17 @@ describe("MCP public API tools", () => {
     const destructiveToolNames = toolNames
       .filter(
         (toolName) =>
-          toolRegistry.getTool(toolName)?.definition.annotations
-            ?.destructiveHint,
+          MCP_TOOLS.find((tool) => tool.definition.name === toolName)
+            ?.definition.annotations?.destructiveHint,
       )
       .sort();
     expect(destructiveToolNames).toEqual(
       [
         "addDashboardPlacement",
-        "attachEvaluatorToEvaluationRule",
+        "attachEvaluatorToRule",
         "batchCreateScores",
         "batchUpsertDatasetItems",
+        "convertDashboardPlacement",
         "createChatPrompt",
         "createDashboard",
         "createDashboardWidget",
@@ -265,7 +297,10 @@ describe("MCP public API tools", () => {
         "createScoreConfig",
         "createSkillVersion",
         "createTextPrompt",
-        "deleteAnnotationQueueAssignment",
+        "createTopicFacet",
+        "createLiveTopicMap",
+        "createTopicSnapshot",
+        "deleteQueueAssignment",
         "deleteAnnotationQueueItem",
         "deleteDashboard",
         "deleteDashboardPlacement",
@@ -277,7 +312,10 @@ describe("MCP public API tools", () => {
         "deleteEvaluator",
         "deleteModel",
         "deleteScoreConfig",
-        "detachEvaluatorFromEvaluationRule",
+        "deleteTopicMap",
+        "detachEvaluatorFromRule",
+        "refreshTopicMap",
+        "saveDashboardWidget",
         "setDefaultEvaluationModel",
         "updateAnnotationQueueItem",
         "updateDashboard",
@@ -289,6 +327,8 @@ describe("MCP public API tools", () => {
         "updateScoreConfig",
         "updateSkillLabels",
         "updateSkillTags",
+        "updateTopicFacet",
+        "updateTopicMap",
         "upsertDataset",
         "upsertDatasetItem",
       ].sort(),
@@ -560,6 +600,22 @@ describe("MCP public API tools", () => {
     ).resolves.toEqual({ message: "Model successfully deleted" });
   });
 
+  it("rejects NUL in the dataset ID when upserting a dataset item", async () => {
+    const { context, projectId } = await createMcpTestSetup();
+    const dataset = await prisma.dataset.create({
+      data: { name: uuidv4(), projectId },
+    });
+    const invalidDatasetId = dataset.id + "\u0000";
+    const input = { question: "ping" };
+
+    await expect(
+      handleUpsertDatasetItem({ datasetId: invalidDatasetId, input }, context),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      message: expect.stringContaining("datasetId"),
+    });
+  });
+
   it("covers dataset, dataset item, run item, and run public API routes", async () => {
     const { context, projectId, apiKeyId } = await createMcpTestSetup();
     const datasetName = `mcp-dataset-100% accuracy %20 ${uuidv4()}`;
@@ -598,7 +654,7 @@ describe("MCP public API tools", () => {
       required: ["answer"],
       additionalProperties: false,
     };
-    const upsertDataset = await toolRegistry.getEnabledTool(
+    const upsertDataset = await findCallableTool(
       upsertDatasetTool.name,
       context,
     );
@@ -1077,13 +1133,11 @@ describe("MCP tool schema interoperability", () => {
   };
 
   const getAllToolPatterns = () =>
-    toolRegistry.getFeatures().flatMap((feature) =>
-      feature.tools.flatMap((tool) =>
-        collectPatterns(tool.definition.inputSchema).map((entry) => ({
-          tool: tool.definition.name,
-          ...entry,
-        })),
-      ),
+    MCP_TOOLS.flatMap((tool) =>
+      collectPatterns(tool.definition.inputSchema).map((entry) => ({
+        tool: tool.definition.name,
+        ...entry,
+      })),
     );
 
   it("advertises no pattern that requires the ECMAScript `u` flag", () => {

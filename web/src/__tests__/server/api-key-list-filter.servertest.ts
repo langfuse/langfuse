@@ -15,6 +15,7 @@ import { handleDeleteApiKey as handleDeleteProjectApiKey } from "@/src/ee/featur
 import { handleGetApiKeys as handleGetOrganizationApiKeys } from "@/src/ee/features/admin-api/server/organizations/apiKeys";
 import { handleDeleteApiKey as handleDeleteOrganizationApiKey } from "@/src/ee/features/admin-api/server/organizations/apiKeys/apiKeyById";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
 
 function createMockResponse() {
   const response = {
@@ -117,12 +118,6 @@ describe("public API key list filters", () => {
     const keyCreator = await prisma.user.create({
       data: { email: `apikey-creator-${randomUUID()}@example.com` },
     });
-    const callerKey = await createApiKey(prisma, {
-      tenant: OrganizationId(orgId),
-      scope: OrganizationId(orgId),
-      role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
-      createdBy: UserId(keyCreator.id),
-    });
     const inAppAgentKey = await createApiKey(prisma, {
       tenant: OrganizationId(orgId),
       scope: ProjectId(projectId),
@@ -137,8 +132,7 @@ describe("public API key list filters", () => {
       response,
       projectId,
       inAppAgentKey.id,
-      orgId,
-      callerKey.id,
+      adminContext(),
     );
 
     expect(response.statusCode).toBe(404);

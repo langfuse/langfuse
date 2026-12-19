@@ -16,7 +16,7 @@
 
 import * as React from "react";
 import { ArrowLeft, ArrowRight, Loader2 } from "@langfuse/icons";
-import { type QueryInput } from "@/src/components/design-system/QueryInput/QueryInput";
+import { type QueryInput } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { useStore } from "zustand";
 
 import { type FilterState } from "@langfuse/shared";
@@ -266,11 +266,11 @@ export function SearchBarAiPrompt({
     <div className="relative w-full">
       <div
         className={cn(
-          "border-input bg-background rounded-md border px-2",
-          size === "large" ? "min-h-9 py-1.25" : "py-0.5",
-          "focus-within:ring-ring focus-within:ring-1",
+          "border-input bg-background rounded-sm border px-2",
+          size === "large" ? "min-h-9 py-1.25" : "py-0.25",
+          "focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
           displayedError &&
-            "border-destructive focus-within:ring-destructive/40",
+            "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
         )}
       >
         {/* Refine context: the filters being refined are shown here AND sent to
@@ -300,7 +300,7 @@ export function SearchBarAiPrompt({
             title="Back (Esc)"
             onMouseDown={(event) => event.preventDefault()}
             onClick={onExit}
-            className="text-muted-foreground hover:text-foreground hover:bg-accent -ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+            className="text-muted-foreground hover:text-foreground hover:bg-accent -ml-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm"
           >
             <ArrowLeft size="base" aria-hidden="true" />
           </button>

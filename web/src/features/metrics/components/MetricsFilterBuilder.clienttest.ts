@@ -131,7 +131,7 @@ describe("resolvesToColumn", () => {
     expect(resolves("isRootObservation", "observations", "v1")).toBe(false);
   });
 
-  it("numeric metadata row: resolves only on the v2 observations view", () => {
+  it("numeric metadata row: resolves on v2 views only", () => {
     const numericMetadata: FilterState[number] = {
       column: "metadata",
       type: "numberObject",
@@ -156,7 +156,7 @@ describe("resolvesToColumn", () => {
 
     expect(resolvesNumeric("observations", "v2")).toBe(true);
     expect(resolvesNumeric("observations", "v1")).toBe(false);
-    expect(resolvesNumeric("scores-categorical", "v2")).toBe(false);
+    expect(resolvesNumeric("scores-categorical", "v2")).toBe(true);
   });
 
   it("offers an is-not-empty operator for evaluator IDs", () => {

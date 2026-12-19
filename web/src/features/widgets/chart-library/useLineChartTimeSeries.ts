@@ -22,7 +22,7 @@ import {
 } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 import { prepareVisibleSeries } from "@/src/features/widgets/chart-library/prepareVisibleSeries";
 import { seriesColor } from "@/src/features/widgets/chart-library/seriesColors";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
 
 const defaultConfig: NonNullable<ChartProps["config"]> = {
   metric: {
@@ -111,7 +111,7 @@ export function useLineChartTimeSeries({
       const date = parseChartTimestamp(datum.time_dimension);
       return date ? [date.getTime()] : [];
     });
-    return dates.length ? prepareTimeAxis(dates) : timeAxis;
+    return dates.length > 0 ? prepareTimeAxis(dates) : timeAxis;
   }, [groupedData, timeAxis]);
   const formatValue = useMemo(
     () => (value: number) =>
@@ -138,7 +138,7 @@ export function useLineChartTimeSeries({
         label:
           getPlainTextFromReactNode(config?.[dimension]?.label ?? dimension) ??
           dimension,
-        color: seriesColor(index),
+        color: config?.[dimension]?.color || seriesColor(index),
       })),
     [dimensions, config],
   );

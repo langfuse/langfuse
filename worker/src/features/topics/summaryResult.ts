@@ -8,16 +8,6 @@ export type TopicModelUsage = Pick<
   | "costDetails"
 >;
 
-export function topicSummaryOutputError(output: {
-  summary: string;
-  status: "applicable" | "not_applicable" | "insufficient_input";
-}): string | undefined {
-  const summary = output.summary.trim();
-  // Models sometimes add text to a non-applicable result; callers keep the status and drop the text.
-  if (output.status === "applicable" && (!summary || summary.length > 2000))
-    return "Applicable facet summary must contain a concise summary.";
-}
-
 // Token counts are stored as integers and costs with 12 decimals.
 const COST_UNITS = 1e12;
 
@@ -32,7 +22,7 @@ function mergeDetails(
       (stage.total ??
         Object.values(stage).reduce((sum, value) => sum + value, 0)) * units,
     );
-  if (Object.keys(details).length)
+  if (Object.keys(details).length > 0)
     details.total = (total(summary) + total(embedding)) / units;
   return details;
 }

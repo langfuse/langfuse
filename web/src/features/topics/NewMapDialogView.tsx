@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Clock, Layers, Radio, Sparkles } from "@langfuse/icons";
 import { type TopicFacet } from "@langfuse/shared/topics";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { TOPIC_SETUP_BACKFILL_LIMIT } from "./topic-setup-flow";
 import { TopicSliceFields } from "./TopicSliceFields";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
@@ -15,6 +15,7 @@ export function NewMapDialogView({
   facets,
   facetIds,
   onFacetIdsChange,
+  onCreateFacet,
   disabledReason,
   samplingField,
   costEstimateField,
@@ -51,6 +52,7 @@ export function NewMapDialogView({
             facets={facets}
             selectedIds={facetIds}
             onChange={onFacetIdsChange}
+            onCreateFacet={onCreateFacet}
           />
           {filterField}
           {samplingField}
@@ -102,6 +104,7 @@ type NewMapDialogViewProps = {
   facets: TopicFacet[];
   facetIds: string[];
   onFacetIdsChange: (facetIds: string[]) => void;
+  onCreateFacet?: () => void;
   /** Why no map can be created, e.g. the project's limit. */
   disabledReason?: string;
   /** The share of new matching traces the map analyzes. */

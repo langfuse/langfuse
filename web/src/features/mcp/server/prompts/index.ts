@@ -13,7 +13,7 @@
  * - updatePromptLabels: Update labels on prompt versions (destructive)
  */
 
-import type { McpFeatureModule } from "../registry";
+import type { McpFeatureModule } from "../tools";
 import { getPromptTool, handleGetPrompt } from "./tools/getPrompt";
 import {
   getPromptUnresolvedTool,
@@ -41,6 +41,7 @@ import {
  */
 export const promptsFeature = {
   name: "prompts",
+  toolset: "prompts",
   description:
     "Manage Langfuse prompts - create, retrieve, and update prompt versions",
 

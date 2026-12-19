@@ -1,8 +1,8 @@
 import { EvalTemplateTypeEnum } from "@langfuse/shared";
 
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { RuleEvaluatorCostEstimate } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleEvaluatorCostEstimate";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function ActivationCostEstimateView({
   estimates,
@@ -48,12 +48,16 @@ export function ActivationCostEstimateView({
         <div className="w-48 border-t pt-2 text-right text-sm">
           <div className="flex items-center justify-end gap-1.5">
             <p className="font-mono font-bold whitespace-nowrap tabular-nums">
-              ≈ {usdFormatter(totalCostUsd, 2, 2)}
+              ≈{" "}
+              {formatUsd(totalCostUsd, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </p>
-            <InfoTooltip label="About total estimated LLM costs">
-              Sum of the available weekly LLM cost estimates for attached
-              evaluators.
-            </InfoTooltip>
+            <InfoHint
+              label="About total estimated LLM costs"
+              content="Sum of the available weekly LLM cost estimates for attached evaluators."
+            />
           </div>
           <p className="text-muted-foreground text-xs whitespace-nowrap">
             estimated LLM costs / week

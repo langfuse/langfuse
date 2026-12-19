@@ -1,3 +1,4 @@
+/* eslint-disable @repo/export-rules */
 import {
   getInvalidLlmBaseUrlReason,
   LLMAdapter,
@@ -37,13 +38,13 @@ export function getBaseURLFieldPlacement(
   switch (adapter) {
     case LLMAdapter.OpenAI:
     case LLMAdapter.Anthropic:
-    case LLMAdapter.VertexAI:
     case LLMAdapter.GoogleAIStudio:
       return "advanced";
     case LLMAdapter.Azure:
       return "main";
     case LLMAdapter.TypeSafe:
       return typeSafeUpstreamId === "custom" ? "main" : null;
+    case LLMAdapter.VertexAI:
     case LLMAdapter.Bedrock:
       return null;
   }

@@ -28,7 +28,6 @@ export const [submitFeedbackTool, handleSubmitFeedback] = defineTool({
           scope: {
             projectId: context.projectId,
             orgId: context.orgId,
-            accessLevel: "project",
             plan: context.plan,
             rateLimitOverrides: context.rateLimitOverrides,
             apiKeyId: context.apiKeyId,

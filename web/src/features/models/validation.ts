@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parsePriceInput } from "@/src/features/models/fns/parsePriceInput";
 import {
   duplicateNameIndexes,
+  PricingTierConditionInputSchema,
   PricingTierConditionSchema,
   PricingTierInputSchema,
   type ModelScope,
@@ -55,14 +56,14 @@ export type FormUsageType = z.infer<typeof FormUsageTypeSchema>;
 const FormPricingTierSchema = z.object({
   name: z.string().trim().min(1, "Tier name is required"),
   isDefault: z.boolean(),
-  conditions: z.array(PricingTierConditionSchema),
+  conditions: z.array(PricingTierConditionInputSchema),
   prices: z.record(z.string(), z.string()),
 });
 
 // Use input type for form (allows optional/default fields)
 export type FormPricingTier = z.input<typeof FormPricingTierSchema>;
 
-export const GetModelResultSchema = z.object({
+const GetModelResultSchema = z.object({
   id: z.string(),
   scope: z.enum(["LANGFUSE", "ORGANIZATION", "PROJECT"] satisfies ModelScope[]),
   projectId: z.string().nullable(),
@@ -78,7 +79,13 @@ export const GetModelResultSchema = z.object({
 
 export type GetModelResult = z.infer<typeof GetModelResultSchema>;
 
-export const ModelListItemSchema = GetModelResultSchema.extend({
+export const ModelDefinitionSchema = GetModelResultSchema.extend({
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+});
+export type ModelDefinition = z.infer<typeof ModelDefinitionSchema>;
+
+export const ModelListItemSchema = ModelDefinitionSchema.extend({
   isOverridden: z.boolean(),
 });
 export type ModelListItem = z.infer<typeof ModelListItemSchema>;

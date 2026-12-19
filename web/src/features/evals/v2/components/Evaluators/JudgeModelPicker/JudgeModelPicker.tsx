@@ -1,18 +1,18 @@
 /* eslint-disable no-nested-ternary, @repo/component-file-structure */
 import {
   Check,
-  ExternalLink,
+  SquareArrowOutUpRight,
   Plug,
   Settings2,
   Sparkles,
   TriangleAlert,
 } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Button, type ButtonProps } from "@/src/components/ui/button";
+import { Button } from "@/src/components/ui/button";
 import {
   Command,
   CommandEmpty,
@@ -23,7 +23,7 @@ import {
   CommandSeparator,
 } from "@/src/components/ui/command";
 import { Popover, PopoverContent } from "@/src/components/ui/popover";
-import { selectTriggerClassName } from "@/src/components/ui/select";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import type { JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import { cn } from "@/src/utils/tailwind";
 
@@ -64,15 +64,21 @@ type ProjectDefaultJudgeModelPickerProps = JudgeModelPickerCommonProps & {
   hasModelConfiguration?: boolean;
 };
 
+function ProjectDefaultBadge() {
+  return <Badge color="filled" size="md" text="Project default" />;
+}
+
 export type JudgeModelPickerProps =
   | EvaluatorJudgeModelPickerProps
   | ProjectDefaultJudgeModelPickerProps
   | DecisionJudgeModelPickerProps;
 
 type JudgeModelPickerTriggerProps = Omit<
-  ButtonProps,
-  "children" | "className" | "disabled" | "type" | "variant"
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  "children" | "className" | "disabled" | "type"
 > & {
+  loading?: boolean;
+  loadingText?: ReactNode;
   mode: JudgeModelMode;
   defaultModel?: JudgeModel | null;
   selectedModel: JudgeModel | null;
@@ -93,9 +99,9 @@ export const JudgeModelPickerTrigger = forwardRef<
       selectedModel,
       missingDefaultLabel,
       modelAvailability = "available",
-      // Handled here rather than by `Button`, which swaps its children for the
-      // spinner. That would drop the model label mid-mutation and collapse this
-      // content-width trigger, shifting everything next to it in the header.
+      // The model label stays while loading. Swapping it for the spinner would
+      // collapse this content-width trigger and shift everything next to it in
+      // the header.
       loading,
       loadingText,
       disabled,
@@ -128,18 +134,17 @@ export const JudgeModelPickerTrigger = forwardRef<
     ) : null;
 
     return (
-      <Button
+      <button
         {...buttonProps}
         ref={forwardedRef}
         type="button"
-        variant="outline"
         disabled={disabled || loading}
         // The label stays put while loading, so announce the pending action
         // for anyone who cannot see the spinner.
         aria-label={loading && loadingText ? String(loadingText) : undefined}
         aria-busy={loading || undefined}
         className={cn(
-          selectTriggerClassName,
+          selectTriggerButtonClassName,
           "w-auto max-w-full min-w-0 justify-start",
           borderVariant === "contrast" && "border-border-contrast",
         )}
@@ -149,12 +154,12 @@ export const JudgeModelPickerTrigger = forwardRef<
             <span className="flex min-w-0 items-center gap-2">
               {connectionWarning}
               <span
-                className="truncate"
+                className="self-baseline truncate"
                 title={`${defaultModel.provider} / ${defaultModel.model}`}
               >
                 {defaultModel.provider} / {defaultModel.model}
               </span>
-              <Badge color="filled" text="Project default" />
+              <ProjectDefaultBadge />
             </span>
           ) : (
             <span className="flex items-center gap-1.5">
@@ -167,12 +172,13 @@ export const JudgeModelPickerTrigger = forwardRef<
         ) : (
           <span className="flex min-w-0 items-center gap-2">
             {connectionWarning}
-            <span className="truncate" title={customSelectionLabel}>
+            <span
+              className="self-baseline truncate"
+              title={customSelectionLabel}
+            >
               {customSelectionLabel}
             </span>
-            {customSelectionIsDefault ? (
-              <Badge color="filled" text="Project default" />
-            ) : null}
+            {customSelectionIsDefault ? <ProjectDefaultBadge /> : null}
           </span>
         )}
         {loading ? (
@@ -180,7 +186,7 @@ export const JudgeModelPickerTrigger = forwardRef<
         ) : (
           <DropdownIndicator />
         )}
-      </Button>
+      </button>
     );
   },
 );
@@ -322,7 +328,7 @@ export function JudgeModelPicker(props: JudgeModelPickerProps) {
             >
               <Plug size="base" color="muted" __rawClassName="mr-2" />
               Configure AI providers
-              <ExternalLink
+              <SquareArrowOutUpRight
                 size="base"
                 color="muted"
                 __rawClassName="ml-auto"

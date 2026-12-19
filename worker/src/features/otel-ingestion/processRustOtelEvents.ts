@@ -34,10 +34,9 @@ import {
 import { prisma } from "@langfuse/shared/src/db";
 import { resolveSkillReferences } from "../../services/IngestionService/skillReferences";
 import { env, v4WritesToLegacyTables } from "../../env";
-import { ClickhouseWriter } from "../../services/ClickhouseWriter";
-import { TableName } from "../../services/ClickhouseWriter/types";
 import { fetchEvalRules, type EvalRules } from "../evaluation/fetchEvalRules";
 import { encodeOtelLookups, type OtelLookupResult } from "./encodeOtelLookups";
+import { ClickhouseWriter, TableName } from "../../services/ClickhouseWriter";
 import {
   createEvalSchedulerDeps,
   scheduleEvals,
@@ -60,10 +59,7 @@ type EvalRuleResolution = {
 };
 
 type FinalizedEvent = FinalizedOtelBatch["events"][number];
-/**
- * Processes a native OTEL batch through service lookups, native completion,
- * evaluation scheduling, and the ClickHouse writer.
- */
+
 export async function processRustOtelEvents(params: {
   batch: EarlyOtelBatch;
   context: OtelProcessingContext;
@@ -153,9 +149,10 @@ async function completeOrFinalizeBatch(
       : undefined;
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
+  const encodedLookups = encodeOtelLookups(lookups);
   const completion = await processing.complete(
     mediaResults,
-    encodeOtelLookups(lookups),
+    encodedLookups,
     overflowLimitBytes,
     evaluationFilterColumns,
     traceActivityIds,
@@ -182,7 +179,15 @@ async function uploadOverflowFields(
   projectId: string,
 ): Promise<OtelMediaResolution[]> {
   const overflowResults = new Array<OtelMediaResolution>(requests.length);
+  // Fields from several observations can upload concurrently. Time each
+  // observation from its first field starting to its last field settling.
+  const timings = new Map<number, { startedAt: number; durationMs: number }>();
   await forEachMedia(requests, async (request) => {
+    let timing = timings.get(request.eventIndex);
+    if (!timing) {
+      timing = { startedAt: performance.now(), durationMs: 0 };
+      timings.set(request.eventIndex, timing);
+    }
     let reference: string | undefined;
     let outcome = "failed";
     try {
@@ -233,7 +238,15 @@ async function uploadOverflowFields(
       { field: request.field, outcome },
     );
     overflowResults[request.index] = { index: request.index, reference };
+    timing.durationMs = performance.now() - timing.startedAt;
   });
+  for (const { durationMs } of timings.values()) {
+    recordDistribution(
+      "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
+      durationMs,
+      { implementation: "rust" },
+    );
+  }
   return overflowResults;
 }
 
@@ -310,7 +323,6 @@ async function writeRecordsAndScheduleEvals(
   const filterRows = schedulerDeps
     ? parseEvaluationFilterRows(evaluationFilterRows)
     : [];
-  const writer = ClickhouseWriter.getNativeInstance();
   recordIngestionCounts(records);
   await Promise.all(
     records.map(async (record, index) => {
@@ -340,7 +352,10 @@ async function writeRecordsAndScheduleEvals(
         : undefined;
 
       try {
-        writer.addToQueue(TableName.EventsFull, record.event);
+        ClickhouseWriter.getNativeInstance().addToQueue(
+          TableName.EventsFull,
+          record.event,
+        );
         if (
           traceActivity &&
           matchedRuleIds !== undefined &&

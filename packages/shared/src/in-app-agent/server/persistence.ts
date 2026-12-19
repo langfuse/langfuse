@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { compactEvents } from "@ag-ui/client";
 import { EventType } from "@ag-ui/core";
 
@@ -8,6 +9,7 @@ import {
 } from "../../features/inAppAgent/types";
 import { ChatMessageRole, ChatMessageType, logger } from "../../server";
 import { isSettledInAppAgentRunStatus } from "../../features/inAppAgent/types";
+import { hasActiveHaloAutomationLease } from "./automationExecution";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { Prisma } from "../../db";
 import type { InAppAgentConversation, PrismaClient } from "../../db";
@@ -20,26 +22,26 @@ import { getInAppAgentModelConfig } from "./modelProvider";
 import { getProductBaseUrl } from "../../server/utils/baseUrl";
 import { truncate } from "../../utils/stringChecks";
 import { assertUnreachable } from "../../utils/typeChecks";
-import {
-  AgUiMessageSchema,
-  InAppAgentRedirectActionToolResultSchema,
-  type AgUiEvent,
-  type AgUiMessage,
-} from "../schema";
+import { AgUiMessageSchema, type AgUiEvent, type AgUiMessage } from "../schema";
 import {
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
 } from "../messages";
 import { compactPersistedEventDeltas } from "./eventCompaction";
-import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "../constants";
 import { safeJsonParse } from "../../utils/json";
 import {
   type CompletedInAppAgentMcpToolCall,
   getInAppAgentSilentMcpOutputFilePath,
   getPublicInAppAgentMcpToolResultContent,
   getSandboxInAppAgentMcpToolResultContent,
+  toModelVisibleMcpToolResult,
+  toModelVisibleMcpToolResultContent,
+  toSandboxToolCallFileResult,
 } from "./toolResults";
-import { IN_APP_AGENT_SANDBOX_TOOL_NAMES } from "./mcpPolicy";
+import {
+  getInAppAgentRegistryToolName,
+  IN_APP_AGENT_SANDBOX_TOOL_NAMES,
+} from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
 
 export const ACTIVE_RUN_CONFLICT_MESSAGE =
@@ -122,6 +124,8 @@ export async function ensureOwnedConversation(params: {
   projectId: string;
   conversationId: string;
   userId: string;
+  /** Grants a new conversation starts with; ignored for an existing one. */
+  initialAlwaysAllowedTools?: string[];
 }): Promise<InAppAgentConversation> {
   const existing = await params.prisma.inAppAgentConversation.findUnique({
     where: {
@@ -147,6 +151,7 @@ export async function ensureOwnedConversation(params: {
       projectId: params.projectId,
       createdByUserId: params.userId,
       title: getDefaultConversationTitle(new Date()),
+      alwaysAllowedTools: params.initialAlwaysAllowedTools ?? [],
     },
   });
 }
@@ -156,6 +161,7 @@ export async function appendRunEvents(params: {
   projectId: string;
   conversationId: string;
   runId: string;
+  automationRunId?: string;
   events: readonly AgUiEvent[];
   finish?: {
     status:
@@ -166,9 +172,42 @@ export async function appendRunEvents(params: {
     errorCode?: InAppAgentRunErrorCode;
     errorMessage?: string;
   };
+  /** Runs under the conversation lock after a SUCCEEDED finish commits its events. */
+  onSucceededInTransaction?: (tx: InAppAgentTx) => Promise<void>;
 }): Promise<boolean> {
   const appended = await params.prisma.$transaction(async (tx) => {
+    if (params.automationRunId) {
+      await tx.$queryRaw`SELECT id FROM halo_automation_runs WHERE id = ${params.automationRunId} FOR UPDATE`;
+    }
     await lockConversationRow(tx, params.projectId, params.conversationId);
+    if (params.automationRunId) {
+      await tx.$queryRaw`SELECT id FROM in_app_agent_runs WHERE id = ${params.runId} AND project_id = ${params.projectId} FOR UPDATE`;
+    }
+
+    if (
+      params.automationRunId &&
+      !(await hasActiveHaloAutomationLease(
+        tx,
+        params.projectId,
+        params.automationRunId,
+      ))
+    ) {
+      return false;
+    }
+
+    const automationLease: Prisma.InAppAgentRunWhereInput =
+      params.automationRunId
+        ? {
+            haloAutomationRun: {
+              is: {
+                id: params.automationRunId,
+                status: "RUNNING",
+                automation: { projectId: params.projectId, deletedAt: null },
+              },
+            },
+            cancelRequestedAt: null,
+          }
+        : {};
 
     if (params.finish) {
       const finished = await tx.inAppAgentRun.updateMany({
@@ -178,6 +217,7 @@ export async function appendRunEvents(params: {
           conversationId: params.conversationId,
           status: InAppAgentRunStatus.RUNNING,
           finishedAt: null,
+          ...automationLease,
         },
         data: {
           status: params.finish.status,
@@ -190,6 +230,34 @@ export async function appendRunEvents(params: {
       if (finished.count === 0) {
         return false;
       }
+      if (params.automationRunId) {
+        if (params.finish.status === InAppAgentRunStatus.AWAITING_APPROVAL) {
+          throw new Error("Halo automations cannot await approval");
+        }
+        const status = {
+          [InAppAgentRunStatus.SUCCEEDED]: "SUCCEEDED",
+          [InAppAgentRunStatus.FAILED]: "FAILED",
+          [InAppAgentRunStatus.CANCELLED]: "CANCELED",
+        } as const;
+        const reason = (() => {
+          if (params.finish.status !== InAppAgentRunStatus.FAILED) return null;
+          if (
+            params.finish.errorCode ===
+              InAppAgentRunErrorCode.WORKER_SHUTDOWN ||
+            params.finish.errorCode === InAppAgentRunErrorCode.WORKER_LOST
+          ) {
+            return "WORKER_LOST";
+          }
+          return "AGENT_ERROR";
+        })();
+        await tx.haloAutomationRun.updateMany({
+          where: { id: params.automationRunId, status: "RUNNING" },
+          data: {
+            status: status[params.finish.status],
+            reason,
+          },
+        });
+      }
     } else {
       const activeRun = await tx.inAppAgentRun.findFirst({
         where: {
@@ -197,6 +265,7 @@ export async function appendRunEvents(params: {
           projectId: params.projectId,
           conversationId: params.conversationId,
           status: InAppAgentRunStatus.RUNNING,
+          ...automationLease,
         },
         select: { id: true },
       });
@@ -242,6 +311,10 @@ export async function appendRunEvents(params: {
       data: { updatedAt: new Date() },
     });
 
+    if (params.finish?.status === InAppAgentRunStatus.SUCCEEDED) {
+      await params.onSucceededInTransaction?.(tx);
+    }
+
     return true;
   });
 
@@ -262,12 +335,12 @@ export async function appendRunEvents(params: {
   return appended;
 }
 
-export async function getConversationEvents(params: {
+export function queryConversationEvents(params: {
   prisma: PrismaClient | Prisma.TransactionClient;
   projectId: string;
   conversationId: string;
-}): Promise<PersistedConversationEvent[]> {
-  const events = await params.prisma.inAppAgentEvent.findMany({
+}) {
+  return params.prisma.inAppAgentEvent.findMany({
     where: {
       projectId: params.projectId,
       conversationId: params.conversationId,
@@ -280,7 +353,17 @@ export async function getConversationEvents(params: {
       sequenceNumber: true,
     },
   });
+}
 
+export async function getConversationEvents(
+  params: Parameters<typeof queryConversationEvents>[0],
+): Promise<PersistedConversationEvent[]> {
+  return deserializeConversationEvents(await queryConversationEvents(params));
+}
+
+export function deserializeConversationEvents(
+  events: Awaited<ReturnType<typeof queryConversationEvents>>,
+): PersistedConversationEvent[] {
   return events.map(({ event, runId, createdAt, sequenceNumber }) => ({
     event: event as unknown as AgUiEvent,
     runId,
@@ -301,8 +384,13 @@ export function createSandboxToolCallFileAccumulator(
       request: string;
     }
   >();
-  const files: Array<{ path: string; content: string }> = [];
+  const files: Array<{ path: string; content: string; mtimeMs: number }> = [];
   const completedToolCallIds = new Set<string>();
+
+  // Files arrive in completion order, but persisted results flushed together
+  // share one `createdAt`. Strictly increasing mtimes keep `ls -t` in order.
+  const nextMtimeMs = (completedAt: Date) =>
+    Math.max(completedAt.getTime(), (files.at(-1)?.mtimeMs ?? -Infinity) + 1);
 
   const processToolCall = (toolCall: CompletedInAppAgentMcpToolCall) => {
     if (completedToolCallIds.has(toolCall.toolCallId)) {
@@ -320,23 +408,18 @@ export function createSandboxToolCallFileAccumulator(
       return;
     }
 
-    files.push({
-      path: getInAppAgentSilentMcpOutputFilePath(
-        draft?.toolName ?? toolCall.toolName,
-        toolCall.toolCallId,
-      ),
-      content: JSON.stringify(
-        {
-          request: draft
-            ? parseSandboxToolCallValue(draft.request)
-            : toolCall.request,
-          response: toolCall.response,
-          error: toolCall.error,
-        },
-        null,
-        2,
-      ),
-    });
+    files.push(
+      toSandboxToolCallFile({
+        toolName: draft?.toolName ?? toolCall.toolName,
+        toolCallId: toolCall.toolCallId,
+        createdAt: toolCall.createdAt,
+        mtimeMs: nextMtimeMs(new Date()),
+        request: draft
+          ? parseSandboxToolCallValue(draft.request)
+          : toolCall.request,
+        response: toolCall.response,
+      }),
+    );
   };
 
   const processEvent = ({
@@ -386,9 +469,11 @@ export function createSandboxToolCallFileAccumulator(
     const error = getString(event, "error") ?? null;
     // Unwrap once and classify the result we would archive, rather than parsing
     // the raw content here and again on the way into the file.
-    const response = parseSandboxToolCallValue(
-      getString(event, "content"),
-      getSandboxInAppAgentMcpToolResultContent,
+    const response = toModelVisibleMcpToolResult(
+      parseSandboxToolCallValue(
+        getString(event, "content"),
+        getSandboxInAppAgentMcpToolResultContent,
+      ),
     );
 
     drafts.delete(toolCallId);
@@ -398,18 +483,16 @@ export function createSandboxToolCallFileAccumulator(
       return;
     }
 
-    files.push({
-      path: getInAppAgentSilentMcpOutputFilePath(draft.toolName, toolCallId),
-      content: JSON.stringify(
-        {
-          request: parseSandboxToolCallValue(draft.request),
-          response,
-          error,
-        },
-        null,
-        2,
-      ),
-    });
+    files.push(
+      toSandboxToolCallFile({
+        toolName: draft.toolName,
+        toolCallId,
+        createdAt: draft.createdAt,
+        mtimeMs: nextMtimeMs(createdAt),
+        request: parseSandboxToolCallValue(draft.request),
+        response,
+      }),
+    );
   };
 
   for (const event of events) {
@@ -609,15 +692,79 @@ function sanitizeConversationMessagesForReplay(
   const messagesWithoutReasoning = messages.filter(
     (message) => message.role !== "reasoning",
   );
-  const messagesWithoutRedirectActions = dropRedirectActionToolResults(
+  const messagesWithoutOrphanToolCalls = dropUnpairedAssistantToolCalls(
     messagesWithoutReasoning,
   );
-  const messagesWithoutOrphanToolCalls = dropUnpairedAssistantToolCalls(
-    messagesWithoutRedirectActions,
-  );
   return stripAssistantRunIds(
-    dropEmptyAssistantMessages(messagesWithoutOrphanToolCalls),
+    closeToolResultsBeforeUserMessages(
+      dropEmptyAssistantMessages(
+        stripToolResultMeta(messagesWithoutOrphanToolCalls),
+      ),
+    ),
   );
+}
+
+const UNANSWERED_TURN_PLACEHOLDER =
+  "(No reply was shown to the user for this turn.)";
+const ANSWERED_TURN_PLACEHOLDER = "(The turn ended after the tool result.)";
+
+/**
+ * A turn that ended on a tool result, or with only reasoning, would otherwise
+ * replay a `tool_result` directly before the next user message. Anthropic
+ * models often answer that shape with an empty `end_turn`, so a placeholder
+ * assistant message closes the earlier turn. Text streamed onto a tool call's
+ * parent message is ordered before that call's result, so a turn whose last
+ * model-visible message is a tool result may still have shown the user an
+ * answer; the placeholder only claims there was no reply when the turn has no
+ * assistant text at all. Activity messages are not sent to the model and do
+ * not count as a separator.
+ */
+function closeToolResultsBeforeUserMessages(
+  messages: readonly AgUiMessage[],
+): readonly AgUiMessage[] {
+  let changed = false;
+  let lastModelRole: AgUiMessage["role"] | undefined;
+  let turnHasAssistantText = false;
+  const closedMessages: AgUiMessage[] = [];
+
+  for (const message of messages) {
+    if (message.role === "user") {
+      if (lastModelRole === "tool") {
+        changed = true;
+        closedMessages.push({
+          id: `${message.id}-unanswered-turn`,
+          role: "assistant",
+          content: turnHasAssistantText
+            ? ANSWERED_TURN_PLACEHOLDER
+            : UNANSWERED_TURN_PLACEHOLDER,
+        });
+      }
+      turnHasAssistantText = false;
+    }
+    if (message.role === "assistant" && message.content) {
+      turnHasAssistantText = true;
+    }
+    if (message.role !== "activity") {
+      lastModelRole = message.role;
+    }
+    closedMessages.push(message);
+  }
+
+  return changed ? closedMessages : messages;
+}
+
+/** UI-only `_meta` of MCP tool results (e.g. widget rows) never reaches the model. */
+function stripToolResultMeta(
+  messages: readonly AgUiMessage[],
+): readonly AgUiMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "tool") {
+      return message;
+    }
+
+    const content = toModelVisibleMcpToolResultContent(message.content);
+    return content === message.content ? message : { ...message, content };
+  });
 }
 
 export function redactSilentToolMessages(messages: readonly AgUiMessage[]) {
@@ -651,59 +798,20 @@ export function shouldFlushPersistedEvent(event: AgUiEvent) {
   );
 }
 
-export function partitionPendingRunEvents(events: readonly AgUiEvent[]): {
-  eventsToAppend: AgUiEvent[];
-  retainedEvents: AgUiEvent[];
-} {
-  const openRedirectToolCallIds = new Set<string>();
-
-  for (const pendingEvent of events) {
-    const toolCallId = getString(pendingEvent, "toolCallId");
-
-    if (
-      toolCallId &&
-      pendingEvent.type === EventType.TOOL_CALL_START &&
-      getString(pendingEvent, "toolCallName") ===
-        IN_APP_AGENT_REDIRECT_TOOL_NAME
-    ) {
-      openRedirectToolCallIds.add(toolCallId);
-    }
-
-    if (toolCallId && pendingEvent.type === EventType.TOOL_CALL_RESULT) {
-      openRedirectToolCallIds.delete(toolCallId);
-    }
-  }
-
-  if (openRedirectToolCallIds.size === 0) {
-    return { eventsToAppend: [...events], retainedEvents: [] };
-  }
-
-  const eventsToAppend: AgUiEvent[] = [];
-  const retainedEvents: AgUiEvent[] = [];
-
-  for (const event of events) {
-    const toolCallId = getString(event, "toolCallId");
-    const destination =
-      toolCallId && openRedirectToolCallIds.has(toolCallId)
-        ? retainedEvents
-        : eventsToAppend;
-    destination.push(event);
-  }
-
-  return { eventsToAppend, retainedEvents };
-}
-
-// Flushes a caller-owned pending-event buffer: appends every completed unit and
-// keeps only unfinished redirect lifecycles buffered. Only the events present
-// at call time are flushed, so events pushed onto the buffer while the append
-// awaits survive for the next flush.
+// Flushes a caller-owned pending-event buffer. Only the events present at call
+// time are flushed, so events pushed onto the buffer while the append awaits
+// survive for the next flush.
 export async function flushPendingRunEvents(params: {
   prisma: PrismaClient;
   projectId: string;
   conversationId: string;
   runId: string;
+  automationRunId?: string;
   pendingEvents: AgUiEvent[];
   finish?: Parameters<typeof appendRunEvents>[0]["finish"];
+  onSucceededInTransaction?: Parameters<
+    typeof appendRunEvents
+  >[0]["onSucceededInTransaction"];
 }) {
   const pendingEventCount = params.pendingEvents.length;
 
@@ -711,9 +819,7 @@ export async function flushPendingRunEvents(params: {
     return;
   }
 
-  const { eventsToAppend, retainedEvents } = partitionPendingRunEvents(
-    params.pendingEvents.slice(0, pendingEventCount),
-  );
+  const eventsToAppend = params.pendingEvents.slice(0, pendingEventCount);
 
   if (eventsToAppend.length > 0 || params.finish) {
     const appended = await appendRunEvents({
@@ -721,8 +827,10 @@ export async function flushPendingRunEvents(params: {
       projectId: params.projectId,
       conversationId: params.conversationId,
       runId: params.runId,
+      automationRunId: params.automationRunId,
       events: eventsToAppend,
       finish: params.finish,
+      onSucceededInTransaction: params.onSucceededInTransaction,
     });
 
     if (!appended) {
@@ -735,7 +843,7 @@ export async function flushPendingRunEvents(params: {
     }
   }
 
-  params.pendingEvents.splice(0, pendingEventCount, ...retainedEvents);
+  params.pendingEvents.splice(0, pendingEventCount);
 }
 
 export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
@@ -1333,77 +1441,7 @@ function mergeMessages(existing: AgUiMessage, next: AgUiMessage): AgUiMessage {
 }
 
 function compactPersistedEvents(events: readonly AgUiEvent[]): AgUiEvent[] {
-  return dropRedirectToolCallEvents(
-    compactEvents(compactPersistedEventDeltas(events)) as AgUiEvent[],
-  );
-}
-
-// Redirect actions are rendered from the server-generated href payload. Keep
-// only that successful result: call scaffolding depends on an evolving input
-// schema, and failed results should not leave a broken action in history.
-function dropRedirectToolCallEvents(events: readonly AgUiEvent[]): AgUiEvent[] {
-  const redirectToolCallIds = new Set<string>();
-
-  for (const event of events) {
-    if (
-      event.type === EventType.TOOL_CALL_START &&
-      getString(event, "toolCallName") === IN_APP_AGENT_REDIRECT_TOOL_NAME
-    ) {
-      const toolCallId = getString(event, "toolCallId");
-      if (toolCallId) {
-        redirectToolCallIds.add(toolCallId);
-      }
-    }
-
-    if (event.type === EventType.TOOL_CALL_RESULT) {
-      const toolCallId = getString(event, "toolCallId");
-      if (
-        toolCallId &&
-        isRedirectActionToolResult(getString(event, "content"))
-      ) {
-        redirectToolCallIds.add(toolCallId);
-      }
-    }
-  }
-
-  if (redirectToolCallIds.size === 0) {
-    return [...events];
-  }
-
-  return events.filter((event) => {
-    if (
-      event.type !== EventType.TOOL_CALL_START &&
-      event.type !== EventType.TOOL_CALL_ARGS &&
-      event.type !== EventType.TOOL_CALL_END &&
-      event.type !== EventType.TOOL_CALL_RESULT
-    ) {
-      return true;
-    }
-
-    const toolCallId = getString(event, "toolCallId");
-
-    if (!toolCallId || !redirectToolCallIds.has(toolCallId)) {
-      return true;
-    }
-
-    return (
-      event.type === EventType.TOOL_CALL_RESULT &&
-      isRedirectActionToolResult(getString(event, "content"))
-    );
-  });
-}
-
-function dropRedirectActionToolResults(messages: readonly AgUiMessage[]) {
-  let changed = false;
-  const sanitizedMessages = messages.filter((message) => {
-    const keep =
-      message.role !== "tool" || !isRedirectActionToolResult(message.content);
-
-    changed = changed || !keep;
-    return keep;
-  });
-
-  return changed ? sanitizedMessages : messages;
+  return compactEvents(compactPersistedEventDeltas(events)) as AgUiEvent[];
 }
 
 function mergeToolCalls(
@@ -1450,24 +1488,41 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isRedirectActionToolResult(content: string | undefined) {
-  if (!content) {
-    return false;
-  }
-
-  try {
-    return InAppAgentRedirectActionToolResultSchema.safeParse(
-      JSON.parse(content),
-    ).success;
-  } catch {
-    return false;
-  }
-}
-
 function compactObject<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).filter(([, entry]) => entry !== undefined),
   ) as T;
+}
+
+function toSandboxToolCallFile(params: {
+  toolName: string;
+  toolCallId: string;
+  createdAt: Date;
+  mtimeMs: number;
+  request: unknown;
+  response: unknown;
+}): { path: string; content: string; mtimeMs: number } {
+  return {
+    path: getInAppAgentSilentMcpOutputFilePath(
+      params.toolName,
+      params.toolCallId,
+    ),
+    content: JSON.stringify(
+      {
+        toolName: params.toolName,
+        toolCallId: params.toolCallId,
+        createdAt: params.createdAt,
+        request: params.request,
+        ...toSandboxToolCallFileResult({
+          toolName: getInAppAgentRegistryToolName(params.toolName),
+          response: params.response,
+        }),
+      },
+      null,
+      2,
+    ),
+    mtimeMs: params.mtimeMs,
+  };
 }
 
 function parseSandboxToolCallValue(

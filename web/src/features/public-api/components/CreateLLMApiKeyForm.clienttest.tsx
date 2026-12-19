@@ -1,3 +1,5 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { type ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { LLMAdapter } from "@langfuse/shared";
 
@@ -75,20 +77,18 @@ describe("CreateLLMApiKeyForm", () => {
         owner={{ scope: "project", projectId: "project" }}
         onSuccess={vi.fn()}
         customization={null}
+        prefill={{ adapter: LLMAdapter.VertexAI }}
       />,
-      { wrapper: LayerProvider },
+      { wrapper: OpenDialog },
     );
 
-    fireEvent.click(screen.getByRole("combobox", { name: "LLM adapter" }));
-    fireEvent.click(screen.getByRole("option", { name: LLMAdapter.VertexAI }));
     fireEvent.click(
       screen.getByRole("button", { name: "Show advanced settings" }),
     );
 
-    expect(screen.getByText("Extra Headers")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Add Header" }),
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add Header" }));
+    expect(screen.getByPlaceholderText("Header name")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Header value")).toBeInTheDocument();
     expect(screen.queryByText("API Base URL")).not.toBeInTheDocument();
   });
 
@@ -113,7 +113,7 @@ describe("CreateLLMApiKeyForm", () => {
         mode="update"
         existingKey={existingKey}
       />,
-      { wrapper: LayerProvider },
+      { wrapper: OpenDialog },
     );
 
     fireEvent.click(screen.getByRole("radio", { name: "OpenRouter" }));
@@ -139,7 +139,7 @@ describe("CreateLLMApiKeyForm", () => {
         onSuccess={vi.fn()}
         customization={null}
       />,
-      { wrapper: LayerProvider },
+      { wrapper: OpenDialog },
     );
 
     fireEvent.change(screen.getByRole("textbox", { name: "Provider name" }), {
@@ -158,3 +158,11 @@ describe("CreateLLMApiKeyForm", () => {
     expect(mocks.reportNonTrpcError).not.toHaveBeenCalled();
   });
 });
+
+function OpenDialog({ children }: { children: ReactNode }) {
+  return (
+    <LayerProvider>
+      <DialogPrimitive.Root open>{children}</DialogPrimitive.Root>
+    </LayerProvider>
+  );
+}

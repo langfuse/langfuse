@@ -1,25 +1,25 @@
 import { memo, useMemo, useRef } from "react";
-import {
-  isTextAdapterDecisionModel,
-  TopicsTargetObject,
-} from "@langfuse/shared";
-import { useStore } from "zustand";
+import { EvalTargetObject, isTextAdapterDecisionModel } from "@langfuse/shared";
 import { useShallow } from "zustand/react/shallow";
 
 import { DecisionModelStateEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelStateEditor/DecisionModelStateEditor";
 import { VariableMapping } from "@/src/features/evals/v2/components/VariableMapping/VariableMapping";
 import {
   EvalVariableSourceColumnsProvider,
-  TRACE_TRANSCRIPT_SOURCE_COLUMNS,
+  TRANSCRIPT_SOURCE_COLUMNS,
   useEvalVariableSourceColumns,
 } from "@/src/features/evals/v2/contexts/EvalVariableSourceColumnsProvider";
 import { previewOpenAIDecisionQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import { buildDecisionModelStateFields } from "@/src/features/evals/v2/fns/variableMapping/buildDecisionModelStateFields";
+import { variableFieldsForTarget } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import { buildEvaluatorVariableMappings } from "@/src/features/evals/v2/fns/variableMapping/buildEvaluatorVariableMappings";
 import { useEvaluatorSetupSample } from "@/src/features/evals/v2/hooks/useEvaluatorSetupSample";
-import { useEvaluatorTraceSample } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import {
+  useEvaluatorTraceSample,
+  type TraceTranscriptUnavailableReason,
+} from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 const StableVariableMapping = memo(VariableMapping);
 
@@ -27,21 +27,29 @@ const SOURCE_UNAVAILABLE_MESSAGE =
   "Select a sample observation in the test panel to preview mapped values.";
 const TRACE_SOURCE_UNAVAILABLE_MESSAGE =
   "Select a sample trace in the test panel to preview mapped values.";
-const TRACE_NO_MESSAGES_MESSAGE =
-  "This trace has no messages. Pick another trace in the test panel.";
+const SESSION_SOURCE_UNAVAILABLE_MESSAGE =
+  "Previews of session messages are coming soon.";
+const TRACE_UNAVAILABLE_MESSAGES: Record<
+  TraceTranscriptUnavailableReason,
+  string
+> = {
+  no_messages:
+    "This trace has no messages. Pick another trace in the test panel.",
+  too_large:
+    "This trace exceeds the 1,000,000-character limit. Pick another trace in the test panel.",
+  too_many_observations:
+    "This trace has too many observations to preview. Pick another trace in the test panel.",
+};
 
 export function VariableMappingEditorContainer({
   projectId,
-  store,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
 }) {
-  const resolvedSample = useEvaluatorSetupSample({ projectId, store });
-  const traceSample = useEvaluatorTraceSample({ projectId, store });
+  const resolvedSample = useEvaluatorSetupSample(projectId);
+  const traceSample = useEvaluatorTraceSample(projectId);
   const sourceColumns = useEvalVariableSourceColumns();
-  const state = useStore(
-    store,
+  const state = useEvaluatorSetupStore(
     useShallow((state) => ({
       type: state.type,
       promptMessages: state.promptMessages,
@@ -55,19 +63,27 @@ export function VariableMappingEditorContainer({
       actions: state.actions,
     })),
   );
-  const mappings = useMemo(
-    () =>
-      state.type === "DECISION_MODEL"
-        ? buildDecisionModelStateFields({
-            stateKeys: state.stateKeys,
-            variableFields: state.variableFields,
-          })
-        : buildEvaluatorVariableMappings({
-            promptMessages: state.promptMessages,
-            variableFields: state.variableFields,
-          }),
-    [state.type, state.stateKeys, state.promptMessages, state.variableFields],
-  );
+  const mappings = useMemo(() => {
+    const variableFields = variableFieldsForTarget(
+      state.targetObject,
+      state.variableFields,
+    );
+    return state.type === "DECISION_MODEL"
+      ? buildDecisionModelStateFields({
+          stateKeys: state.stateKeys,
+          variableFields,
+        })
+      : buildEvaluatorVariableMappings({
+          promptMessages: state.promptMessages,
+          variableFields,
+        });
+  }, [
+    state.type,
+    state.stateKeys,
+    state.promptMessages,
+    state.variableFields,
+    state.targetObject,
+  ]);
   const fallbackDecisionModel = useFallbackDecisionModel(
     projectId,
     state.type === "DECISION_MODEL",
@@ -78,20 +94,29 @@ export function VariableMappingEditorContainer({
   if (!state.selectedObservationId) lastCompletedSample.current = null;
   else if (resolvedSample) lastCompletedSample.current = resolvedSample;
 
-  const target =
-    state.targetObject === TopicsTargetObject
-      ? {
-          displayedSample: traceSample.sourceObject,
-          sourceUnavailableMessage: traceSample.hasNoMessages
-            ? TRACE_NO_MESSAGES_MESSAGE
-            : TRACE_SOURCE_UNAVAILABLE_MESSAGE,
-          sourceColumns: TRACE_TRANSCRIPT_SOURCE_COLUMNS,
-        }
-      : {
-          displayedSample: resolvedSample ?? lastCompletedSample.current,
-          sourceUnavailableMessage: SOURCE_UNAVAILABLE_MESSAGE,
-          sourceColumns,
-        };
+  const target = (() => {
+    if (state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
+      return {
+        displayedSample: traceSample.sourceObject,
+        sourceUnavailableMessage: traceSample.unavailableReason
+          ? TRACE_UNAVAILABLE_MESSAGES[traceSample.unavailableReason]
+          : TRACE_SOURCE_UNAVAILABLE_MESSAGE,
+        sourceColumns: TRANSCRIPT_SOURCE_COLUMNS,
+      };
+    }
+    if (state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+      return {
+        displayedSample: null,
+        sourceUnavailableMessage: SESSION_SOURCE_UNAVAILABLE_MESSAGE,
+        sourceColumns: TRANSCRIPT_SOURCE_COLUMNS,
+      };
+    }
+    return {
+      displayedSample: resolvedSample ?? lastCompletedSample.current,
+      sourceUnavailableMessage: SOURCE_UNAVAILABLE_MESSAGE,
+      sourceColumns,
+    };
+  })();
 
   if (state.type === "DECISION_MODEL") {
     const sentQuestions =

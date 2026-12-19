@@ -656,6 +656,10 @@ impl<'de> Visitor<'de> for BytesVisitor {
         Ok(bytes)
     }
 }
+/// Nesting levels a parsed document may have. Deeper text is rejected so that walking the
+/// result cannot exhaust the native stack.
+pub(super) const MAX_DEPTH: usize = 255;
+
 pub fn parse(text: &str) -> Result<Value, serde_json::Error> {
     match serde_json::from_str::<FastValue>(text) {
         Ok(value) => Ok(value.0),
@@ -758,7 +762,7 @@ impl<'de> CompatibilityParser<'de> {
     }
 
     fn parse_value(&mut self, depth: usize) -> Result<Value, serde_json::Error> {
-        if depth >= 128 {
+        if depth >= MAX_DEPTH {
             return Err(de::Error::custom("recursion limit exceeded"));
         }
         let peek = self.peek()?;

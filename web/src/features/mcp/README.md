@@ -13,27 +13,28 @@ A complete list of tools can be seen under [mcp.reference.langfuse.com](https://
 ### Prerequisites
 
 - Langfuse instance running locally
-- Project-scoped API key (Public Key + Secret Key)
+- Project ID and a project-scoped API key's secret key
 - Claude Code or another MCP-compatible client
 
 ### Steps
 
 1. **Get API Keys**
    - Navigate to `http://localhost:3000/project/{project-id}/settings`
-   - Create or copy a project-scoped API key (`pk-lf-...` and `sk-lf-...`)
-   - Note: Organization-level keys are not supported
+   - Create a project-scoped API key and copy its secret key (`sk-lf-...`)
+   - Copy the project ID from the URL or the project settings
+   - Organization keys work too; see [Multi-project access](#multi-project-access)
 
 2. **Encode Credentials**
 
    ```bash
-   echo -n "pk-lf-xxx:sk-lf-xxx" | base64
+   echo -n "{project-id}:sk-lf-xxx" | base64
    ```
 
    Output:
 
    ```
    // Example. Real token will be much longer
-   cGstbGYteHh4OnNrLWxmLXh4eA==
+   e3Byb2plY3QtaWR9OnNrLWxmLXh4eA==
    ```
 
 3. **Add to Claude Code**
@@ -49,15 +50,27 @@ A complete list of tools can be seen under [mcp.reference.langfuse.com](https://
 5. **Verify observation access**
    In Claude Code: `List recent Langfuse observations`
 
+## Dashboard widgets
+
+External project keys can author charts and Markdown without a user feature flag. Reads require `dashboards:read`; writes require `dashboards:CUD`. Halo additionally requires its user's authoring access and approval for mutations.
+
+Read `getDashboardWidgetGuide` before authoring. `createDashboardWidget` accepts `{definition: {schemaVersion: 1, kind, config}}`; `updateDashboardWidget` requires the complete definition, `widgetId`, and `expectedRevision` from the last read. `saveDashboardWidget` supports both operations. Classic request bodies are rejected; refresh the tool schema and express a classic chart as a single-query `multiQuery` widget. The guide contains executable Markdown and named formula-only examples, including bounded filtered queries for populations that cannot use a breakdown.
+
+Widget reads adapt classic records without writing them and retain invalid widgets with an error. Check conversion warnings before saving: legacy row limits and sorting can differ. Saving upgrades a classic widget; classic REST PATCH then returns 409. Public REST write schemas are unchanged.
+
+Managed dashboard examples are read-only definitions from the code catalog. Copy their widget definitions into project-owned widgets before creating an editable dashboard. Existing legacy Home cards remain in place until explicitly converted with `convertDashboardPlacement`. Supply the expected placement from `getDashboard` and its explicit legacy `queryVersion` (`v1` or `v2`) for external calls, plus any required model or score selections. The API key does not identify which legacy read path the user sees; Halo infers it from its actual user. The tool replaces the card atomically with separate charts. New preset placements cannot be created through MCP. The curated catalog follows the deployment’s supported data version. On deployments without metrics tools, the guide explains that analytics results cannot be verified through MCP.
+
 ## Architecture
 
 MCP requests are limited to 4.5 MB and 50,000 object members/array elements combined.
+
+Each feature module (`server/<feature>/index.ts`) lists its tools; `MCP_FEATURES` in `server/tools.ts` lists the features the server offers.
 
 ### Stateless Design
 
 The Langfuse MCP server uses a **stateless per-request architecture**:
 
-1. **Fresh server instance per request:** Each MCP request creates a new server instance
+1. **Fresh server instance per request:** Each MCP request creates a new `McpServer` (`createMcpServer`)
 2. **Context captured in closures:** Authentication context is captured in handler closures
 3. **No session storage:** Server is discarded after request completes
 4. **No state between requests:** Each request is independent
@@ -68,14 +81,18 @@ This design:
 - Prevents state leaks between projects
 - Simplifies authentication (project context derived from API key)
 
+`server/transport.ts` serves both protocol eras through the SDK's `createMcpHandler`: 2026-07-28 requests are answered directly (JSON unless a tool streams), 2025-era requests through its stateless legacy fallback, which always responds with SSE (`text/event-stream`).
+
+Resources are served by the SDK: the bundled Langfuse skills through its Skills extension (`langfuseSkills`: `skills/list`, `skills/get`, and `resources/read` on `skill://langfuse/...`), and the MCP App page `ui://langfuse/widget.html` with `registerAppResource`. The transport counts every `resources/read` (`recordResourceRead`) as `langfuse.mcp.resource_read`, tagged by kind, URI and outcome.
+
 ### Authentication Flow
 
 ```
 1. Client sends request with Authorization header
    ↓
-2. API endpoint validates BasicAuth (PUBLIC_KEY:SECRET_KEY)
+2. API endpoint validates BasicAuth (PROJECT_ID:SECRET_KEY) or Bearer (SECRET_KEY)
    ↓
-3. Verify API key has project-level scope
+3. Verify the API key's secret key was presented
    ↓
 4. Build ServerContext from API key metadata
    ↓
@@ -90,17 +107,31 @@ This design:
 
 ```typescript
 {
-  projectId: "proj-123",      // Auto-injected from API key
+  projectId: "proj-123",      // Auto-injected from API key; absent for organization keys
   orgId: "org-456",           // Auto-injected from API key
   apiKeyId: "key-789",        // For audit logging
-  accessLevel: "project",     // Required for MCP
-  publicKey: "pk-lf-..."      // For reference
+  publicKey: "pk-lf-...",     // For reference
+  auth: { principal, policies } // Authorizes each tool call
 }
 ```
 
+### Tool visibility
+
+`tools/list` offers only the tools the key's role may run: each tool's `action` is checked with `authorizeProject`, the check `tools/call` runs. A read-only key lists no write tools. A key bound to no project lists a tool when its role allows the tool in at least one of its projects. Calling a tool the list hid still returns the 403 that names the missing permission.
+
+Each `tools/list` response records two Datadog distributions: `langfuse.mcp.tools_list.tool_count` (tools listed) and `langfuse.mcp.tools_list.response_bytes` (serialized response size, a proxy for the context a client spends loading every definition).
+
+### Multi-project access
+
+Keys bound to no project, such as organization keys, pass a required `projectId` on every project tool call; `listProjects` lists the projects they can access. Each call is authorized on the project it names.
+
+### Tool Names
+
+Tool names are at most 28 characters. Clients prefix each name with the server name (Claude Code sends `mcp__<server>__<tool>`), and some model APIs reject tool names over 64 characters.
+
 ### Tool Annotations
 
-Tools include hints for clients about their behavior:
+Tools include hints for clients about their behavior, set through the `annotations` option of `defineTool`. It takes the MCP spec's `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and publishes them as given:
 
 - **`readOnlyHint: true`**: Safe operations that don't modify data
 - **`destructiveHint: true`**: Operations that modify data in ways that are non-revertable. If an operation only creates entities, without updating existing, it can omit this.
@@ -123,7 +154,7 @@ Tools that return trace, observation, score or experiment data declare `accessAu
 How a call flows:
 
 1. The model calls `renderWidget` (`server/apps/tools/renderWidget.ts`). The server runs the same query a dashboard tile runs and returns a text summary for the model (`widgetSummary.ts`) plus the widget definition and rows in the result's `_meta.widget`, which hosts keep away from the model.
-2. The tool definition points at `ui://langfuse/widget.html` (`ui` option of `defineTool`). The host reads that resource (`server/apps/resources.ts`) and loads it into a sandboxed iframe.
+2. The tool definition points at `ui://langfuse/widget.html` (`ui` option of `defineTool`). The host reads that resource (`server/apps/resources.ts`, registered with `registerAppResource`) and loads it into a sandboxed iframe.
 3. The view (`views/widget/WidgetApp.tsx`) connects to the host with the `@modelcontextprotocol/ext-apps` SDK, receives the tool result and renders the dashboard's `WidgetChartCard`.
 4. When the host proxies tool calls (`serverTools` capability) and has sent the call's arguments (`toolinput`), a toolbar above the card shows the dashboard's `TimeRangePicker` and a refresh button. Both call `renderWidget` again through the host (`app.callServerTool`) with the original arguments and the chosen window (`timeRange` for a preset, `fromTimestamp`/`toTimestamp` for a calendar range), and render that result in place. Picking another window while a call runs cancels it (an aborted `signal`, which the host is told about). The host sizes the frame to the document, so the view adds height while the picker's popover is open. The model does not see these calls, so the view passes the new text summary to the host with `updateModelContext`, which hosts add to the user's next message.
 
@@ -145,17 +176,17 @@ A host sends a view its tool result once. A view that starts again in the same f
 
 ## Authentication
 
-All clients require BasicAuth authentication using your Langfuse API keys.
+All clients require BasicAuth authentication using your project ID and a Langfuse secret key, or Bearer authentication using the secret key alone.
 
 ### 1. Generate Basic Auth Token
 
-Encode your Langfuse API keys (Public Key:Secret Key) to base64:
+Encode your project ID and secret key (Project ID:Secret Key) to base64:
 
 ```bash
-echo -n "pk-lf-your-public-key:sk-lf-your-secret-key" | base64
+echo -n "your-project-id:sk-lf-your-secret-key" | base64
 ```
 
-This outputs your BasicAuth token (e.g., `cGstbGYt...`).
+This outputs your BasicAuth token (e.g., `eW91ci1w...`).
 
 ### 2. Choose Your Langfuse URL
 

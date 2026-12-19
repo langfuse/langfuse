@@ -1,4 +1,5 @@
 import { ZodError } from "zod";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
   createTraceTranscriptStorage,
   logger,
@@ -7,8 +8,8 @@ import {
   type TraceTranscriptData,
 } from "@langfuse/shared/src/server";
 import {
-  getEnabledTopicsModels,
-  readTopicExecutionSummary,
+  getTopicsModels,
+  readTopicExecution,
   isValidTopicSummary,
   listTopicFacets,
   listTopicRules,
@@ -56,7 +57,7 @@ export type TopicsTraceDeps = {
 const SETTINGS_TTL_MS = 15_000;
 const MAX_SETTINGS_KEYS = 10_000;
 type ProjectSettings = {
-  models: TopicsModels | undefined;
+  models: TopicsModels | null;
   rules: TopicRule[];
   facets: TopicFacet[];
 };
@@ -71,12 +72,12 @@ function projectSettings(projectId: string): Promise<ProjectSettings> {
   if (cached && cached.expiresAt > now) return cached.settings;
   if (settingsCache.size >= MAX_SETTINGS_KEYS) settingsCache.clear();
   const settings = Promise.all([
-    getEnabledTopicsModels([projectId]),
+    getTopicsModels(projectId),
     // A rule paused after its traces were enqueued summarizes nothing more.
     listTopicRules(projectId, { activeOnly: true }),
     listTopicFacets(projectId),
   ]).then(([models, rules, facets]) => ({
-    models: models.get(projectId),
+    models,
     rules,
     facets,
   }));
@@ -103,8 +104,8 @@ async function snapshotFacetIds(
   executionId: string,
   facets: TopicFacet[],
 ): Promise<string[] | null> {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
-  if (execution?.input.operation !== "update" || execution.status === "failed")
+  const execution = await readTopicExecution(projectId, executionId);
+  if (!execution?.input.analysis.summarize || execution.status === "failed")
     return null;
   return execution.input.facets.flatMap(({ facetId, version }) =>
     facets.some(
@@ -141,14 +142,18 @@ function pendingFacetIds(facets: TopicFacet[], rows: TopicSummary[]): string[] {
   return facets.map((facet) => facet.id).filter((id) => !done.has(id));
 }
 
-/** Unreadable objects are retried; a stored object that does not parse never will. */
+/** Unreadable objects are retried; a stored object that does not parse or decrypt never will. */
 async function readInputs(
   event: TopicsTraceEventType,
 ): Promise<TraceTranscriptData | null> {
   try {
     return await inputStorage.get(event.transcriptS3Path);
   } catch (error) {
-    if (error instanceof SyntaxError || error instanceof ZodError) {
+    if (
+      error instanceof SyntaxError ||
+      error instanceof ZodError ||
+      isDecryptionError(error)
+    ) {
       logger.warn("Stored Topics trace input is invalid", {
         projectId: event.projectId,
         traceId: event.traceId,
@@ -170,9 +175,11 @@ function storeSummaries(rows: TopicSummary[]): TopicSummary[] {
     });
   for (const row of valid) {
     writer.addToQueue(TableName.TopicFacetSummaries, topicSummaryRecord(row));
+    // Only projects with Topics enabled emit this, so projectId stays a bounded tag.
     recordIncrement("langfuse.topics.facet_summaries", 1, {
       source: "trace_queue",
       state: row.state,
+      projectId: row.projectId,
     });
   }
   return valid;
@@ -189,7 +196,7 @@ async function assignSummaries(
   rules: TopicRule[],
 ): Promise<void> {
   const writer = ClickhouseWriter.getInstance();
-  const assignedAt = new Date().toISOString();
+  const createdAt = new Date().toISOString();
   for (const row of rows) {
     if (row.state !== "complete" || row.traceId === null) continue;
     const facet = { facetId: row.facetId, version: row.facetVersion };
@@ -215,7 +222,7 @@ async function assignSummaries(
           run,
           ruleId: rule.id,
           origin: "online",
-          assignedAt,
+          createdAt,
         }))
           writer.addToQueue(
             TableName.TopicAssignments,
@@ -251,9 +258,11 @@ async function processEvent(
 ): Promise<TopicsTraceOutcome> {
   const { projectId, traceId } = event;
   const settings = await projectSettings(projectId);
-  const models = settings.models;
-  if (!models) return { outcome: "disabled" };
-  const rules = matchedRules(event, settings);
+  // A snapshot can spend during a user pause, never on behalf of live rules.
+  const { models } = settings;
+  if (!models || models.blockedAt || (!event.batchActionId && !models.enabled))
+    return { outcome: "disabled" };
+  const rules = event.batchActionId ? [] : matchedRules(event, settings);
   const snapshotFacets = event.batchActionId
     ? await snapshotFacetIds(projectId, event.batchActionId, settings.facets)
     : [];
@@ -302,10 +311,16 @@ async function processEvent(
     traceId,
     reason,
     error: failure instanceof Error ? failure.message : String(failure),
+    ...(failure instanceof TopicInputTooLarge && {
+      characters: failure.characters,
+    }),
   });
   if (isRejectedConnection(failure)) {
-    settingsCache.delete(projectId);
-    await pauseForRejectedConnection(projectId, failure);
+    try {
+      await pauseForRejectedConnection(projectId, failure);
+    } finally {
+      settingsCache.delete(projectId);
+    }
     return { outcome: "failed", reason, failedStage };
   }
   if (isRetryableProviderError(failure)) {
@@ -315,7 +330,9 @@ async function processEvent(
     if (retry === "scheduled")
       return { outcome: "retry_scheduled", failedStage };
     // Without a scheduled retry, BullMQ's attempts are the fallback.
-    if (retry === "queue_unavailable") throw failure;
+    if (retry === "queue_unavailable")
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- rethrow stored facet failure for BullMQ
+      throw failure;
     return { outcome: "failed", reason, failedStage };
   }
   if (failure instanceof TopicsProviderUnavailable)
@@ -325,6 +342,7 @@ async function processEvent(
   // Output that fails the facet schema would fail again; retrying only repeats the paid call.
   if (failure instanceof ZodError)
     return { outcome: "failed", reason: "invalid_output", failedStage };
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- rethrow stored facet failure for BullMQ
   throw failure;
 }
 

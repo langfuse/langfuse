@@ -92,11 +92,15 @@ type GatewayApiKeyDialogProps = {
   /** Prefills the form, e.g. with an existing key; saving needs a change. */
   defaultValues?: GatewayApiKeyFormValues;
   disabledFields?: GatewayApiKeyDisabledField[];
+  /** Why a disabled spend budget is locked. */
+  spendBudgetLockedReason?: string;
   canIssueServiceAccountKeys: boolean;
   /** Previews which models the patterns allow; undefined hides the preview. */
   enabledModels: GatewayEnabledModels | undefined;
   /** Why a spend budget cannot be set or changed; undefined when it can. */
   spendBudgetUnavailableReason?: string;
+  /** Links the "model has no price" callout to the Connections & Models overview. */
+  modelsHref?: string;
   errorMessage: string | null;
   isSubmitting: boolean;
   onSubmit: (submission: GatewayApiKeySubmission) => void;
@@ -107,33 +111,31 @@ export function GatewayApiKeyDialog({
   submitLabel,
   defaultValues = emptyValues,
   disabledFields = [],
+  spendBudgetLockedReason = LOCKED_SPEND_BUDGET_REASON,
   canIssueServiceAccountKeys,
   enabledModels,
   spendBudgetUnavailableReason,
+  modelsHref,
   errorMessage,
   isSubmitting,
   onSubmit,
 }: GatewayApiKeyDialogProps) {
   const formId = useId();
   const isExpirationDisabled = disabledFields.includes("expiration");
+  const formSchema = isExpirationDisabled
+    ? gatewayApiKeyFormFieldsSchema
+    : gatewayApiKeyFormSchema;
   const form = useForm<GatewayApiKeyFormValues>({
     // A locked expiration may already lie in the past.
-    resolver: zodResolver(
-      isExpirationDisabled
-        ? gatewayApiKeyFormFieldsSchema
-        : gatewayApiKeyFormSchema,
-    ),
+    resolver: zodResolver(formSchema),
     defaultValues,
     mode: "onChange",
   });
-  const expiryPreset = useWatch({
-    control: form.control,
-    name: "expiryPreset",
-  });
-  const customExpiryError =
-    expiryPreset === "custom"
-      ? form.formState.errors.customExpiry?.message
-      : undefined;
+  const watchedValues = form.watch();
+  const submitDisabledReason = getSubmitDisabledReason(
+    formSchema,
+    watchedValues,
+  );
 
   const handleValidSubmit = (values: GatewayApiKeyFormValues) => {
     const expiresAt = resolveGatewayApiKeyExpiration(
@@ -167,8 +169,8 @@ export function GatewayApiKeyDialog({
           type: "submit",
           form: formId,
           loading: isSubmitting,
-          disabled: !form.formState.isValid || !form.formState.isDirty,
-          disabledReason: customExpiryError,
+          disabled: Boolean(submitDisabledReason) || !form.formState.isDirty,
+          disabledReason: submitDisabledReason,
         },
       ]}
     >
@@ -209,7 +211,9 @@ export function GatewayApiKeyDialog({
             enabledModels={enabledModels}
             isExpirationDisabled={isExpirationDisabled}
             isSpendBudgetDisabled={disabledFields.includes("spendBudget")}
+            spendBudgetLockedReason={spendBudgetLockedReason}
             spendBudgetUnavailableReason={spendBudgetUnavailableReason}
+            modelsHref={modelsHref}
           />
           {errorMessage !== null ? (
             <Banner variant="error" title="Gateway key could not be saved">
@@ -275,21 +279,31 @@ function OptionalSections({
   enabledModels,
   isExpirationDisabled,
   isSpendBudgetDisabled,
+  spendBudgetLockedReason,
   spendBudgetUnavailableReason,
+  modelsHref,
 }: {
   form: UseFormReturn<GatewayApiKeyFormValues>;
   enabledModels: GatewayEnabledModels | undefined;
   isExpirationDisabled: boolean;
   isSpendBudgetDisabled: boolean;
+  spendBudgetLockedReason: string;
   spendBudgetUnavailableReason: string | undefined;
+  modelsHref?: string;
 }) {
   const isLocked = (section: GatewayApiKeySection) =>
     (section === "expiration" && isExpirationDisabled) ||
     (section === "spendBudget" && isSpendBudgetDisabled);
   const sections = useWatch({ control: form.control, name: "sections" });
+  const spendBudgetDisabledReason = isSpendBudgetDisabled
+    ? spendBudgetLockedReason
+    : spendBudgetUnavailableReason;
   const update = { shouldDirty: true, shouldValidate: true } as const;
+  // A locked budget stays offered, disabled, so the reason shows where it would be added.
   const addableSections = gatewayApiKeySections.filter(
-    (section) => !sections.includes(section) && !isLocked(section),
+    (section) =>
+      !sections.includes(section) &&
+      (section === "spendBudget" || !isLocked(section)),
   );
 
   const handleAdd = (section: GatewayApiKeySection) => {
@@ -340,11 +354,8 @@ function OptionalSections({
           <GatewaySpendBudgetField
             subject="key"
             control={form.control}
-            disabledReason={
-              isSpendBudgetDisabled
-                ? LOCKED_SPEND_BUDGET_REASON
-                : spendBudgetUnavailableReason
-            }
+            disabledReason={spendBudgetDisabledReason}
+            modelsHref={modelsHref}
           />
         );
       case "models":
@@ -389,7 +400,7 @@ function OptionalSections({
               label={sectionLabels[section].add}
               disabledReason={
                 section === "spendBudget"
-                  ? spendBudgetUnavailableReason
+                  ? spendBudgetDisabledReason
                   : undefined
               }
               onAdd={() => handleAdd(section)}
@@ -399,4 +410,32 @@ function OptionalSections({
       ) : null}
     </>
   );
+}
+
+function getSubmitDisabledReason(
+  schema: typeof gatewayApiKeyFormFieldsSchema | typeof gatewayApiKeyFormSchema,
+  values: GatewayApiKeyFormValues,
+) {
+  const parsed = schema.safeParse(values);
+  if (parsed.success) return undefined;
+  const issue = parsed.error.issues[0];
+  if (!issue) return "Fix the highlighted fields to continue.";
+  return formatSubmitDisabledReason(issue, values);
+}
+
+function formatSubmitDisabledReason(
+  issue: { path: readonly PropertyKey[]; message: string },
+  values: GatewayApiKeyFormValues,
+) {
+  const [root, nested] = issue.path;
+  if (root === "spendBudget" && nested === "limitUsd") {
+    if (values.spendBudget.limitUsd.trim().length === 0) {
+      return "Enter a spend budget amount.";
+    }
+    return `Spend budget: ${issue.message}`;
+  }
+  if (root === "customExpiry") {
+    return "Choose a future expiration date.";
+  }
+  return issue.message;
 }

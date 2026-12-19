@@ -1,7 +1,6 @@
 import { useRouter } from "next/router";
 
 import Page from "@/src/components/layouts/Page";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { MonitorForm } from "@/src/features/monitors/components/MonitorForm";
 import { MonitorPagePermissions } from "@/src/features/monitors/components/MonitorPagePermissions";
 import { getInitialMonitorTriggerIds } from "@/src/features/monitors/fns/getInitialMonitorTriggerIds";
@@ -58,7 +57,7 @@ export default function NewMonitorPage() {
             initialTriggerIds={initialTriggerIds}
           />
         ) : (
-          <Skeleton className="h-96 w-full" />
+          <div className="bg-skeleton h-96 w-full rounded-md" />
         )}
       </Page>
     </MonitorPagePermissions>

@@ -1,5 +1,5 @@
+import { clsx } from "clsx";
 import React from "react";
-import { cn } from "@/src/utils/tailwind";
 import { KeyRound, Lock, User } from "@langfuse/icons";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -69,7 +69,7 @@ function ResizableSlidingTabs() {
 
 const overflowTabs = [
   { value: "preview", label: "Preview" },
-  { value: "messages", label: "Messages", internal: true },
+  { value: "messages", label: "Messages", releaseStatus: "internal" as const },
   { value: "attributes", label: "Attributes" },
   { value: "scores", label: "Scores" },
   {
@@ -84,7 +84,7 @@ const overflowTriggers = overflowTabs.map((tab) => (
     key={tab.value}
     value={tab.value}
     label={tab.label}
-    internal={tab.internal}
+    releaseStatus={tab.releaseStatus}
     tooltip={tab.tooltip}
   />
 ));
@@ -146,7 +146,7 @@ function OverflowTabsWithTrailing() {
             {overflowTriggers}
           </Tabs.List>
           <span
-            className={cn(
+            className={clsx(
               "text-muted-foreground w-64 shrink-0 px-2 text-xs",
               value === "scores" && "invisible",
             )}
@@ -272,6 +272,41 @@ export const WithIcons = meta.story({
       </>
     ),
   },
+});
+
+/** The count is muted on the active tab and one type step below the label. */
+export const WithCounts = meta.story({
+  parameters: {
+    controls: {
+      disable: true,
+    },
+  },
+  render: () => (
+    <div className="grid gap-6">
+      {(["sm", "md"] as const).map((size) => (
+        <div key={size}>
+          <div className="text-muted-foreground mb-2 text-sm">
+            inset / {size}
+          </div>
+          <Tabs defaultValue="templates">
+            <Tabs.List variant="inset" size={size}>
+              <Tabs.Trigger value="templates" label="Templates" count={13} />
+              <Tabs.Trigger value="widgets" label="Your widgets" count={15} />
+            </Tabs.List>
+          </Tabs>
+        </div>
+      ))}
+      <div>
+        <div className="text-muted-foreground mb-2 text-sm">underline</div>
+        <Tabs defaultValue="templates">
+          <Tabs.List variant="underline">
+            <Tabs.Trigger value="templates" label="Templates" count={13} />
+            <Tabs.Trigger value="widgets" label="Your widgets" count={15} />
+          </Tabs.List>
+        </Tabs>
+      </div>
+    </div>
+  ),
 });
 
 export const Underline = meta.story({

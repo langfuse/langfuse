@@ -21,8 +21,8 @@ import { type OrderByState } from "@langfuse/shared";
 import { type FormatMetricOptions } from "../chart-library/chart-props";
 
 /**
- * Default dimension limit for pivot table data rows
- * This prevents performance issues and maintains readability
+ * Pivot tables nest at most this many breakdown fields.
+ * The dashboard save schema uses the same limit.
  */
 export const MAX_PIVOT_TABLE_DIMENSIONS = 2;
 
@@ -100,33 +100,41 @@ export interface DatabaseRow {
 }
 
 /**
+ * User-facing reason a pivot cannot be drawn, or null when the config is valid.
+ * Callers render this instead of throwing: the invalid config is expected input.
+ */
+export function getPivotTableConfigIssue(
+  config: Pick<PivotTableConfig, "dimensions" | "metrics" | "rowLimit">,
+): string | null {
+  if (config.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS) {
+    return `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`;
+  }
+
+  if (config.metrics.length === 0) {
+    return "At least one metric is required for a pivot table.";
+  }
+
+  if (config.metrics.length > MAX_PIVOT_TABLE_METRICS) {
+    return `A pivot table supports at most ${MAX_PIVOT_TABLE_METRICS} metrics.`;
+  }
+
+  if (config.rowLimit !== undefined && config.rowLimit <= 0) {
+    return "Row limit must be a positive number.";
+  }
+
+  return null;
+}
+
+/**
  * Validates that the provided configuration is valid for pivot table generation
  *
  * @param config - Pivot table configuration to validate
  * @throws Error if configuration is invalid
+ * @internal
  */
 export function validatePivotTableConfig(config: PivotTableConfig): void {
-  if (config.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS) {
-    throw new Error(
-      `Cannot create pivot table with ${config.dimensions.length} dimensions. ` +
-        `Maximum supported dimensions: ${MAX_PIVOT_TABLE_DIMENSIONS}`,
-    );
-  }
-
-  if (config.metrics.length === 0) {
-    throw new Error("At least one metric is required for pivot table");
-  }
-
-  if (config.metrics.length > MAX_PIVOT_TABLE_METRICS) {
-    throw new Error(
-      `Cannot create pivot table with ${config.metrics.length} metrics. ` +
-        `Maximum supported metrics: ${MAX_PIVOT_TABLE_METRICS}`,
-    );
-  }
-
-  if (config.rowLimit !== undefined && config.rowLimit <= 0) {
-    throw new Error("Row limit must be a positive number");
-  }
+  const issue = getPivotTableConfigIssue(config);
+  if (issue) throw new Error(issue);
 }
 
 /**
@@ -137,6 +145,7 @@ export function validatePivotTableConfig(config: PivotTableConfig): void {
  * @param type - Type of row (data, subtotal, total)
  * @param level - Indentation level for the row
  * @returns Unique string identifier for the row
+ * @internal
  */
 export function generateRowId(
   dimensionValues: Record<string, string>,
@@ -157,6 +166,7 @@ export function generateRowId(
  *
  * @param metrics - Array of metric field names
  * @returns Object with all metrics initialized to 0
+ * @internal
  */
 export function createEmptyMetricValues(
   metrics: string[],
@@ -393,6 +403,7 @@ export function extractMetricValues(
  *
  * @param row - Pivot table row to check
  * @returns True if the row contains actual data, false for summary rows
+ * @internal
  */
 export function isDataRow(row: PivotTableRow): boolean {
   return row.type === "data";
@@ -403,6 +414,7 @@ export function isDataRow(row: PivotTableRow): boolean {
  *
  * @param row - Pivot table row to check
  * @returns True if the row is a subtotal, false otherwise
+ * @internal
  */
 export function isSubtotalRow(row: PivotTableRow): boolean {
   return row.type === "subtotal" || row.isSubtotal === true;
@@ -413,6 +425,7 @@ export function isSubtotalRow(row: PivotTableRow): boolean {
  *
  * @param row - Pivot table row to check
  * @returns True if the row is the grand total, false otherwise
+ * @internal
  */
 export function isTotalRow(row: PivotTableRow): boolean {
   return row.type === "total" || row.isTotal === true;
@@ -425,6 +438,7 @@ export function isTotalRow(row: PivotTableRow): boolean {
  * @param data - Array of database rows to group
  * @param dimensionField - Field name to group by
  * @returns Object with dimension values as keys and arrays of rows as values
+ * @internal
  */
 export function groupDataByDimension(
   data: DatabaseRow[],
@@ -566,6 +580,7 @@ function weightedMean(
  * @param data - Array of database rows to calculate subtotals for
  * @param metrics - Array of metric field names to aggregate
  * @returns Object with metric names as keys and calculated totals as values
+ * @internal
  */
 export function calculateSubtotals(
   data: DatabaseRow[],
@@ -621,6 +636,7 @@ export function calculateSubtotals(
  * @param data - Array of database rows to calculate grand totals for
  * @param metrics - Array of metric field names to aggregate
  * @returns Object with metric names as keys and calculated grand totals as values
+ * @internal
  */
 export function calculateGrandTotals(
   data: DatabaseRow[],
@@ -637,6 +653,7 @@ export function calculateGrandTotals(
  * @param subtotalValues - Calculated subtotal values for metrics
  * @param level - Indentation level for the row
  * @returns Formatted pivot table subtotal row
+ * @internal
  */
 export function createSubtotalRow(
   dimensionValue: string,
@@ -663,6 +680,7 @@ export function createSubtotalRow(
  * @param metrics - Array of metric field names
  * @param grandTotalValues - Calculated grand total values for metrics
  * @returns Formatted pivot table grand total row
+ * @internal
  */
 export function createGrandTotalRow(
   metrics: string[],
@@ -769,7 +787,7 @@ export function sortPivotTableRows(
   }
 
   // Sort data rows within each group
-  for (const groupKey in dataRowsByGroup) {
+  for (const groupKey of Object.keys(dataRowsByGroup)) {
     dataRowsByGroup[groupKey].sort((a, b) => {
       const aValue = getSortValue(a);
       const bValue = getSortValue(b);

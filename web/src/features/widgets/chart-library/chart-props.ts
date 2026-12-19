@@ -1,5 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
-import type tailwindColors from "tailwindcss/colors";
+import { type ChartThreshold } from "@langfuse/shared/dashboards";
+
+export type { ChartThreshold };
 
 export interface DataPoint {
   time_dimension: string | undefined;
@@ -28,6 +30,10 @@ export interface DataPoint {
  * number. (LFE-10694, manifesto V2)
  */
 export type MissingBucketValue = "zero" | "gap";
+/** Per-series policies let metrics with different aggregation semantics share a chart. */
+export type MissingBucketPolicy =
+  | MissingBucketValue
+  | Readonly<Record<string, MissingBucketValue>>;
 
 /**
  * Whether a time-series chart shows its legend (always rendered below the
@@ -93,28 +99,6 @@ export type MetricFormatterFunction = (
   options: FormatMetricOptions,
 ) => FormattedMetric;
 
-/** ChartThresholdOperator picks the violation region a chart tints around a threshold. */
-type ChartThresholdOperator = "GT" | "GTE" | "LT" | "LTE" | "EQ" | "NEQ";
-
-/** ChartThresholdColor is one of Tailwind's palette family names. */
-type ChartThresholdColor = {
-  [K in keyof typeof tailwindColors]: (typeof tailwindColors)[K] extends Record<
-    string,
-    string
-  >
-    ? K
-    : never;
-}[keyof typeof tailwindColors] &
-  string;
-
-/** ChartThreshold renders a horizontal reference line plus an operator-derived tinted violation region. */
-export interface ChartThreshold {
-  value: number;
-  operator: ChartThresholdOperator;
-  color: ChartThresholdColor;
-  label?: string;
-}
-
 export interface ChartProps {
   data: DataPoint[];
   config?: {
@@ -151,7 +135,7 @@ export interface ChartProps {
   showDataPointDots?: boolean;
   thresholds?: ChartThreshold[];
   /** See {@link MissingBucketValue}. Defaults to `"gap"`. */
-  missingValue?: MissingBucketValue;
+  missingValue?: MissingBucketPolicy;
   /**
    * Whether a line/area bridges `null` cells instead of breaking. Defaults to
    * `false`: drawing across a no-data bucket fabricates values that were never
@@ -189,4 +173,6 @@ export interface ChartProps {
    * out of scope here. Every vertical bar chart ought to have it.
    */
   zeroBaseline?: boolean;
+  /** A second metric drawn as a line over a bar time series, on the same value axis; `color` defaults to the second series colour. Consumed by BAR_TIME_SERIES. */
+  line?: { label: string; color?: string; data: DataPoint[] };
 }

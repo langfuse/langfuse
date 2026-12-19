@@ -23,7 +23,9 @@
 //! shares a parsed tree through `Rc`, so recursive tool extraction can hold it
 //! while parsing nested strings.
 
-use chrono::{DateTime, Utc};
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
+use base64::Engine as _;
+use chrono::{DateTime, Datelike, Utc};
 use num_bigint::BigUint;
 use num_traits::{Num, ToPrimitive};
 use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -141,8 +143,12 @@ pub(crate) fn retain_evaluation_value(
 ///
 /// Consumes wrappers and reuses their payload allocations.
 pub fn any_value_to_json(value: Value) -> Value {
-    let Value::Object(mut object) = value else {
-        return value;
+    let mut object = match value {
+        Value::Object(object) => object,
+        // Text passes through: the decoder hands on a wrapper too deep to parse as its JSON text.
+        Value::Null | Value::String(_) => return value,
+        // Any other value without a wrapper is read as its JSON text, like an unrecognized wrapper.
+        value => return Value::String(javascript_json_stringify(&value).into()),
     };
 
     if object.is_empty() {
@@ -161,6 +167,11 @@ pub fn any_value_to_json(value: Value) -> Value {
                 if let Some(integer) = parse_int(value) {
                     return integer;
                 }
+            }
+            b"bytesValue" => {
+                return parse_bytes(value).unwrap_or_else(|| {
+                    Value::String(javascript_json_stringify(&Value::Object(object)).into())
+                });
             }
             _ => {}
         }
@@ -189,15 +200,17 @@ pub fn any_value_to_json(value: Value) -> Value {
         return Value::Array(values);
     }
     if let Some(value) = object.get("intValue") {
-        // `convertValueToPlainJavascript` falls back to JSON.stringify of the complete
-        // AnyValue wrapper when the int64 payload is not a supported number/Long shape. Keep
-        // that wrapper instead of returning the invalid inner value, e.g. preserve
-        // `{"intValue":"synthetic"}` as a string.
-        return parse_int(value).unwrap_or_else(|| {
-            Value::String(javascript_json_stringify(&Value::Object(object)).into())
-        });
+        if let Some(parsed) = parse_int(value) {
+            return parsed;
+        }
     }
-    // An unrecognized AnyValue object follows the TypeScript fallback: retain its JSON text.
+    if let Some(value) = object.get("bytesValue") {
+        if let Some(parsed) = parse_bytes(value) {
+            return parsed;
+        }
+    }
+    // An unrecognized AnyValue object (or malformed intValue/bytesValue payload) follows the
+    // TypeScript fallback: retain its JSON text.
     Value::String(javascript_json_stringify(&Value::Object(object)).into())
 }
 
@@ -241,6 +254,7 @@ fn is_any_value(value: &Value) -> bool {
                 "intValue",
                 "arrayValue",
                 "kvlistValue",
+                "bytesValue",
             ]
             .iter()
             .any(|key| object.contains_key(*key))
@@ -407,6 +421,9 @@ impl<'de> Deserialize<'de> for DirectAnyValue {
                         Some(parse_double(&payload))
                     }
                     (r#""intValue""#, Value::Number(_) | Value::String(_)) => parse_int(&payload),
+                    (r#""bytesValue""#, Value::String(_) | Value::Object(_)) => {
+                        parse_bytes(&payload)
+                    }
                     _ => None,
                 };
                 if let Some(value) = scalar {
@@ -488,7 +505,9 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
 }
 
 /// Convert an OTLP nanosecond timestamp to the millisecond precision used by JS `Date`.
-pub fn nano_timestamp_to_iso(value: Option<&Value>) -> Option<String> {
+/// The outer `None` is a missing or unreadable timestamp. The inner `None` is a time outside
+/// years 0000-9999, which ClickHouse cannot store.
+fn nano_timestamp_to_iso(value: Option<&Value>) -> Option<Option<String>> {
     let value = value?;
     let millis = match value {
         Value::String(value) => value.as_utf8()?.parse::<i128>().ok()? / 1_000_000,
@@ -503,25 +522,33 @@ pub fn nano_timestamp_to_iso(value: Option<&Value>) -> Option<String> {
         }
         _ => return None,
     };
-    let millis = i64::try_from(millis).ok()?;
-    DateTime::<Utc>::from_timestamp_millis(millis)
-        .map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    // JS `Date` holds 8.64e15 milliseconds either side of the epoch; more is an invalid date,
+    // which TypeScript reads as a missing timestamp.
+    let millis = i64::try_from(millis)
+        .ok()
+        .filter(|millis| millis.unsigned_abs() <= 8_640_000_000_000_000)?;
+    Some(
+        DateTime::<Utc>::from_timestamp_millis(millis)
+            .filter(|date| (0..=9999).contains(&date.year()))
+            .map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+    )
 }
 
-/// Resolve missing OTLP span endpoints exactly once at the processing boundary.
+/// Resolve missing OTLP span endpoints exactly once at the processing boundary. Returns `None`
+/// when an endpoint lies outside years 0000-9999; the caller drops that span.
 pub fn resolve_timestamps(
     start: Option<&Value>,
     end: Option<&Value>,
     fallback: &str,
-) -> (String, String) {
+) -> Option<(String, String)> {
     let start = nano_timestamp_to_iso(start);
     let end = nano_timestamp_to_iso(end);
-    match (start, end) {
-        (Some(start), Some(end)) => (start, end),
-        (Some(start), None) => (start.clone(), start),
-        (None, Some(end)) => (end.clone(), end),
+    Some(match (start, end) {
+        (Some(start), Some(end)) => (start?, end?),
+        (Some(start), None) => (start.clone()?, start?),
+        (None, Some(end)) => (end.clone()?, end?),
         (None, None) => (fallback.to_owned(), fallback.to_owned()),
-    }
+    })
 }
 
 pub fn value_as_string(value: &Value) -> Option<String> {
@@ -703,6 +730,62 @@ fn parse_int(value: &Value) -> Option<Value> {
         }
     }
     None
+}
+
+fn parse_buffer_byte(value: &Value) -> Option<u8> {
+    let Value::Number(number) = value else {
+        return None;
+    };
+    if let Some(byte) = number.as_u64() {
+        return u8::try_from(byte).ok();
+    }
+    let float = number.as_f64()?;
+    if float.is_finite() && float.fract() == 0.0 && (0.0..=255.0).contains(&float) {
+        Some(float as u8)
+    } else {
+        None
+    }
+}
+
+fn parse_bytes(value: &Value) -> Option<Value> {
+    let bytes = match value {
+        Value::String(text) => {
+            let text = text.as_utf8()?;
+            if text.is_empty() {
+                Vec::new()
+            } else if text.ends_with('=') {
+                STANDARD
+                    .decode(text)
+                    .or_else(|_| URL_SAFE.decode(text))
+                    .ok()?
+            } else {
+                STANDARD_NO_PAD
+                    .decode(text)
+                    .or_else(|_| URL_SAFE_NO_PAD.decode(text))
+                    .ok()?
+            }
+        }
+        Value::Object(object) => {
+            if object.get("type").and_then(Value::as_str) != Some("Buffer") {
+                return None;
+            }
+            let Value::Array(data) = object.get("data")? else {
+                return None;
+            };
+            let mut decoded = Vec::with_capacity(data.len());
+            for entry in data {
+                decoded.push(parse_buffer_byte(entry)?);
+            }
+            decoded
+        }
+        _ => return None,
+    };
+
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => STANDARD.encode(error.into_bytes()),
+    };
+    Some(Value::String(text.into()))
 }
 
 fn number_from_integer_like_f64(value: f64) -> Option<Number> {
@@ -921,6 +1004,16 @@ mod tests {
                         r#"{"arrayValue":{"values":[]}}"#, r#"{"string\u0056alue":"x"}"#,
                         r#"{"arrayValue":{"values":[{"stringValue":{"key":"k","value":1}}]}}"#,
                         r#"{"kvlistValue":{"values":[{"key":"k","value":{"intValue":"1"}}]}}"#,
+                        r#"{"bytesValue":"aGVsbG8="}"#,
+                        r#"{"bytesValue":"aGVsbG8"}"#,
+                        r#"{"bytesValue":""}"#,
+                        r#"{"bytesValue":"gIH/"}"#,
+                        r#"{"bytesValue":"not!base64"}"#,
+                        r#"{"bytesValue":"AB=="}"#,
+                        r#"{"bytesValue":{"type":"Buffer","data":[104,105]}}"#,
+                        r#"{"bytesValue":{"type":"Buffer","data":[128,255]}}"#,
+                        r#"{"bytesValue":{"type":"Buffer","data":[256]}}"#,
+                        r#"{"bytes\u0056alue":"aGk="}"#,
                     ]),
                     0_u8..8,
                 ),
@@ -1028,6 +1121,65 @@ mod tests {
             ),
             json!(r#"{"kvlistValue":{"values":[{"key":"x","value":{"stringValue":"y"}}]}}"#)
         );
+        // Valid UTF-8 bytesValue decodes to text across Node Buffer JSON and base64 forms.
+        assert_eq!(
+            any_value_to_json(json!({
+                "bytesValue": {"type": "Buffer", "data": [104, 101, 108, 108, 111, 32, 99, 97, 102, 195, 169]}
+            })),
+            json!("hello café")
+        );
+        assert_eq!(
+            any_value_to_json(json!({
+                "bytesValue": {"type": "Buffer", "data": [0xef, 0xbb, 0xbf, b'h', b'i']}
+            })),
+            json!("\u{feff}hi")
+        );
+        assert_eq!(
+            any_value_to_json(json!({"bytesValue": {"type": "Buffer", "data": []}})),
+            json!("")
+        );
+        assert_eq!(
+            any_value_to_json(json!({"bytesValue": "aGVsbG8gY2Fmw6k="})),
+            json!("hello café")
+        );
+        assert_eq!(
+            any_value_to_json(json!({"bytesValue": "aGVsbG8"})),
+            json!("hello")
+        );
+        assert_eq!(
+            any_value_to_json(json!({"bytesValue": "Pz4-"})),
+            json!("?>>")
+        );
+        assert_eq!(any_value_to_json(json!({"bytesValue": ""})), json!(""));
+        // Non-UTF-8 bytes fall back to canonical standard base64.
+        assert_eq!(
+            any_value_to_json(
+                json!({"bytesValue": {"type": "Buffer", "data": [0x80, 0x81, 0xff]}})
+            ),
+            json!("gIH/")
+        );
+        assert_eq!(
+            any_value_to_json(json!({"bytesValue": "gIH_"})),
+            json!("gIH/")
+        );
+        // Invalid bytesValue payloads fall back to JSON-stringified wrappers.
+        for invalid in [
+            json!({"bytesValue": "not!base64"}),
+            json!({"bytesValue": "AB=="}),
+            json!({"bytesValue": "AA="}),
+            json!({"bytesValue": "A"}),
+            json!({"bytesValue": "=="}),
+            json!({"bytesValue": "a+b-"}),
+            json!({"bytesValue": {"type": "Buffer", "data": [256]}}),
+            json!({"bytesValue": {"type": "Buffer", "data": [-1]}}),
+            json!({"bytesValue": {"type": "Buffer", "data": [1.5]}}),
+            json!({"bytesValue": {"type": "Other", "data": [104]}}),
+            json!({"bytesValue": 123}),
+            json!({"bytesValue": null}),
+        ] {
+            let expected = json!(invalid.to_json_string());
+            assert_eq!(any_value_to_json(invalid), expected);
+        }
     }
 
     #[test]
@@ -1117,13 +1269,47 @@ mod tests {
         ] {
             assert_eq!(
                 resolve_timestamps(Some(&start), None, "fallback"),
-                (expected.to_owned(), expected.to_owned())
+                Some((expected.to_owned(), expected.to_owned()))
             );
         }
         assert_eq!(
             resolve_timestamps(None, None, "fallback"),
-            ("fallback".to_owned(), "fallback".to_owned())
+            Some(("fallback".to_owned(), "fallback".to_owned()))
         );
+    }
+
+    #[test]
+    fn rejects_timestamps_outside_four_digit_years() {
+        for (start, end, expected) in [
+            // Year 10000, the millisecond before year 0000, microseconds sent as milliseconds.
+            ("253402300800000000000", None, None),
+            ("-62167219200001000000", None, None),
+            ("1750000000123000000000", None, None),
+            // Only the end is out of range.
+            ("1000000000", Some("253402300800000000000"), None),
+            // The first and the last millisecond ClickHouse stores.
+            (
+                "-62167219200000000000",
+                None,
+                Some("0000-01-01T00:00:00.000Z"),
+            ),
+            (
+                "253402300799999000000",
+                None,
+                Some("9999-12-31T23:59:59.999Z"),
+            ),
+            // The last instant of JS `Date` is a date; one millisecond later is a missing timestamp.
+            ("8640000000000000000000", None, None),
+            ("8640000000000001000000", None, Some("fallback")),
+        ] {
+            let end = end.map(|end| json!(end));
+            let resolved = resolve_timestamps(Some(&json!(start)), end.as_ref(), "fallback");
+            assert_eq!(
+                resolved.map(|(start, _)| start).as_deref(),
+                expected,
+                "{start}"
+            );
+        }
     }
 
     #[test]
@@ -1214,19 +1400,41 @@ mod tests {
                 ]),
                 json!({"payload": r#"{"nested":{"stringValue":"keep"}}"#}),
             ),
+            (
+                json!([
+                    {"key": "number", "value": 5},
+                    {"key": "flag", "value": false},
+                    {"key": "list", "value": ["a", 1]},
+                    {"key": "wrapped", "value": {"arrayValue": {"values": [1, null]}}}
+                ]),
+                json!({
+                    "number": "5",
+                    "flag": "false",
+                    "list": r#"["a",1]"#,
+                    "wrapped": ["1", null]
+                }),
+            ),
         ] {
             let expected = expected.as_object().unwrap().clone();
             assert_eq!(attributes_to_map(input), expected);
         }
         for array_value in [json!(null), json!(false), json!(0), json!("")] {
-            let wrapper = json!({"arrayValue": array_value, "bytesValue": "AA=="});
+            let wrapper = json!({"arrayValue": array_value, "unknownValue": "AA=="});
             let expected = json!(wrapper.to_json_string());
             assert_eq!(any_value_to_json(wrapper), expected);
             assert_eq!(
                 any_value_to_json(json!({"arrayValue": array_value, "intValue": "7"})),
                 json!(7)
             );
+            assert_eq!(
+                any_value_to_json(json!({"arrayValue": array_value, "bytesValue": "aGk="})),
+                json!("hi")
+            );
         }
+        assert_eq!(
+            attributes_to_map(json!({"payload": {"bytesValue": "aGk="}})),
+            json!({"payload": "hi"}).as_object().unwrap().clone()
+        );
         assert_eq!(
             any_value_to_json(json!({
                 "arrayValue": {"values": [{}, {"stringValue": "ok"}]}, "intValue": "7"

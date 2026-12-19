@@ -10,7 +10,8 @@ import {
   Wrench,
 } from "@langfuse/icons";
 import {
-  TopicsTargetObject,
+  EvalTargetObject,
+  isTranscriptTargetObject,
   type FilterState,
   type TimeFilter,
   type TracingSearchType,
@@ -25,8 +26,8 @@ import {
   useRowHeightLocalStorage,
 } from "@/src/components/table/data-table-row-height-switch";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
 import {
@@ -53,15 +54,19 @@ import {
   useSampleObservationFilterOptions,
 } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/hooks/useSampleObservationFilterOptions";
 import { EvaluatorSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleDetail/EvaluatorSampleDetail";
+import { EvaluatorSessionSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSessionSampleDetail/EvaluatorSessionSampleDetail";
 import { useReusableRuleFilterPresets } from "@/src/features/evals/v2/hooks/useReusableRuleFilterPresets";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 export type SampleObservation =
   RouterOutputs["events"]["all"]["observations"][number];
 
 const PAGE_SIZE = 25;
+// Trace samples are the distinct traces in one page of matches, which the
+// detail view never extends; 100 is listCursor's maximum.
+const TRACE_DETAIL_PAGE_SIZE = 100;
 
 const EXAMPLES = [
   {
@@ -114,8 +119,7 @@ const EXAMPLES = [
   },
 ] as const;
 
-const TRACE_EXAMPLES = [
-  EXAMPLES.find((example) => example.label === "Experiments")!,
+const TRANSCRIPT_EXAMPLES = [
   {
     label: "Errors",
     icon: CircleAlert,
@@ -178,23 +182,25 @@ export type SampleObservationSelectorBaseProps = {
   mapObservedOptions: MapSampleObservedOptions;
   /** "detail" shows one sample in the trace view instead of the table. */
   samplePresentation?: "table" | "detail";
-  /** Trace targets keep the filter and list no matching observations. */
-  targetObject: RuleTargetObject;
+  /** Transcript targets keep the filter and list no matching observations. */
+  targetObject: EvalTargetObject;
 };
 
-/** First matching observation per trace, in match order. */
-function matchingTraces(observations: SampleObservation[]) {
-  const seen = new Set<string>();
-  return observations.filter((observation) => {
-    if (!observation.traceId || seen.has(observation.traceId)) return false;
-    seen.add(observation.traceId);
-    return true;
-  });
+/** Matches grouped by trace, in the order each trace first matches. */
+function groupByTrace(observations: SampleObservation[]) {
+  const groups = new Map<string, SampleObservation[]>();
+  for (const observation of observations) {
+    if (!observation.traceId) continue;
+    const group = groups.get(observation.traceId);
+    if (group) group.push(observation);
+    else groups.set(observation.traceId, [observation]);
+  }
+  return [...groups.values()];
 }
 
 function selectorLayoutClassName(showTraceDetail: boolean) {
   if (showTraceDetail) {
-    return "flex min-h-0 flex-1 flex-col overflow-hidden";
+    return "flex min-h-0 flex-1 flex-col gap-4 overflow-hidden";
   }
   return "flex shrink-0 flex-col gap-6";
 }
@@ -227,15 +233,15 @@ export function SampleObservationSelectorBase(
     targetObject,
   } = props;
   const showTraceDetail = samplePresentation === "detail";
-  const isTraceTarget = targetObject === TopicsTargetObject;
+  const isTranscriptTarget = isTranscriptTargetObject(targetObject);
   const activeRegistry = registry ?? EVENTS_FIELD_REGISTRY;
   const [filterMode, setFilterMode] =
     useLocalStorage<EvaluatorFilterExperience>(
       EVALUATOR_FILTER_EXPERIENCE_STORAGE_KEY,
       "query",
     );
-  const datasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId },
+  const datasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId, recentFirst: false },
     {
       refetchOnMount: false,
       refetchOnWindowFocus: false,
@@ -245,7 +251,7 @@ export function SampleObservationSelectorBase(
   );
   const datasetOptions = useMemo(() => datasets.data ?? [], [datasets.data]);
   const examples = useMemo(() => {
-    if (isTraceTarget) return TRACE_EXAMPLES;
+    if (isTranscriptTarget) return TRANSCRIPT_EXAMPLES;
     const firstDataset = datasetOptions[0];
     return firstDataset
       ? [
@@ -264,7 +270,7 @@ export function SampleObservationSelectorBase(
           },
         ]
       : EXAMPLES;
-  }, [datasetOptions, isTraceTarget]);
+  }, [datasetOptions, isTranscriptTarget]);
   const setFilters = (
     next: FilterState | ((current: FilterState) => FilterState),
   ) => {
@@ -300,9 +306,15 @@ export function SampleObservationSelectorBase(
     activeRegistry,
     datasetOptions,
     mapObservedOptions,
+    targetObject,
   });
-  const { searchRegistry, observed, builderColumns, queryOnlyColumnIds } =
-    options;
+  const {
+    searchRegistry,
+    observed,
+    builderColumns,
+    builderOperators,
+    queryOnlyColumnIds,
+  } = options;
   const reusableRuleFilters = useReusableRuleFilterPresets(
     projectId,
     searchRegistry,
@@ -344,15 +356,20 @@ export function SampleObservationSelectorBase(
     registry: searchRegistry,
   });
   // listCursor always reads in the events table's stable start_time DESC tuple
-  // order, so it takes no orderBy.
-  const listMatches = !isTraceTarget || showTraceDetail;
+  // order, so it takes no orderBy. Session samples list through their own query.
+  const listMatches =
+    targetObject !== EvalTargetObject.SESSION_TRANSCRIPT &&
+    (!isTranscriptTarget || showTraceDetail);
   const observationQuery = api.events.listCursor.useInfiniteQuery(
     {
       projectId,
       filter: effectiveFilters,
       searchQuery,
       searchType,
-      limit: PAGE_SIZE,
+      limit:
+        showTraceDetail && isTranscriptTarget
+          ? TRACE_DETAIL_PAGE_SIZE
+          : PAGE_SIZE,
     },
     {
       enabled: listMatches,
@@ -456,9 +473,10 @@ export function SampleObservationSelectorBase(
       : undefined;
   const querySettled =
     observationQuery.isSuccess && !observationQuery.isFetching;
-  const detailObservations = isTraceTarget
-    ? matchingTraces(matchingObservations)
-    : matchingObservations;
+  const traceGroups = groupByTrace(matchingObservations);
+  const detailObservations = isTranscriptTarget
+    ? traceGroups.map(([first]) => first)
+    : traceGroups.flat();
   const detailSelectionToReconcile = querySettled
     ? resolveSelection(detailObservations, selectedObservationId)
     : undefined;
@@ -568,6 +586,7 @@ export function SampleObservationSelectorBase(
   const filterModeControl = (
     <EvaluatorFilterModeDropdown
       mode={filterMode}
+      size={showTraceDetail ? "sm" : "default"}
       onChange={(mode) => {
         if (mode === "builder" && searchQuery !== null) {
           search.applyFilters(filterState);
@@ -577,27 +596,58 @@ export function SampleObservationSelectorBase(
     />
   );
 
+  // The approximate observation count does not see a text search.
+  const observationCount = searchQuery ? null : options.approxTotalCount;
+  // Transcript targets show no count.
+  const sampleCount = isTranscriptTarget ? null : observationCount;
+  const sampleCountLabel =
+    sampleCount !== null ? formatCount(sampleCount) : null;
+  const sampleTitle =
+    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? "Matching traces"
+      : targetObject === EvalTargetObject.SESSION_TRANSCRIPT
+        ? "Matching sessions"
+        : "Matching observations";
+  const presetButtons =
+    filterMode === "query"
+      ? examples.map((example) => {
+          const toggle = () => {
+            setFilters((current) =>
+              toggleExampleFilters(current, [...example.filters]),
+            );
+          };
+          return showTraceDetail ? (
+            <TextActionButton
+              key={example.label}
+              text={example.label}
+              icon={example.icon}
+              tone="muted"
+              onClick={toggle}
+            />
+          ) : (
+            <Button
+              key={example.label}
+              type="button"
+              variant="ghost"
+              icon={example.icon}
+              text={example.label}
+              onClick={toggle}
+            />
+          );
+        })
+      : null;
+
   return (
     <div className={selectorLayoutClassName(showTraceDetail)}>
       <section
+        aria-label={showTraceDetail ? filterTitle : undefined}
         className={
           showTraceDetail
-            ? "bg-secondary flex flex-col gap-1 px-4 py-2"
+            ? "bg-card flex shrink-0 flex-col gap-2 rounded-lg border px-2.5 py-2"
             : "flex flex-col gap-2"
         }
       >
-        {showTraceDetail ? (
-          <div className="flex items-center gap-2">
-            <SectionHeader
-              title="Filter"
-              meta={null}
-              description={null}
-              tooltip={filterTooltip}
-              trailing={null}
-            />
-            <div className="ml-auto shrink-0">{filterModeControl}</div>
-          </div>
-        ) : (
+        {showTraceDetail ? null : (
           <SectionHeader
             title={filterTitle}
             meta={null}
@@ -607,87 +657,94 @@ export function SampleObservationSelectorBase(
           />
         )}
         {datasets.isPending ? (
-          <Skeleton className="h-10 w-full" />
+          <div className="bg-skeleton h-10 w-full rounded-md" />
         ) : filterMode === "query" ? (
           <EventsSearchBarRow
             projectId={projectId}
             tableName={tableName}
             store={search.store}
             commit={search.commit}
+            hiddenFilters={search.hiddenFilters}
             observed={observed}
             erroredColumns={options.erroredColumns}
+            retryingColumns={options.retryingColumns}
             registry={searchRegistry}
             onApplyFilters={search.applyFilters}
             onRequestColumns={options.requestColumns}
+            onRetryColumn={options.retryColumn}
             presetSections={reusableRuleFilters.sections}
             onQueryPresetPick={onQueryPresetPick}
             aiDataContext={aiDataContext}
             aiScoreNames={aiScoreNames}
-            className="p-0"
+            spacing="flush"
           />
         ) : (
-          <ObservationFilterBuilder
-            columns={builderColumns}
-            filterState={filterState}
-            onChange={setFilters}
-            queryOnlyColumnIds={queryOnlyColumnIds}
-          />
+          <ScopedPopoverLayer>
+            <ObservationFilterBuilder
+              columns={builderColumns}
+              filterState={filterState}
+              onChange={setFilters}
+              queryOnlyColumnIds={queryOnlyColumnIds}
+              operators={builderOperators}
+            />
+          </ScopedPopoverLayer>
         )}
-        {filterMode === "query" ? (
-          <div
-            className={
-              showTraceDetail ? "flex flex-wrap gap-1" : "flex flex-wrap gap-2"
-            }
-          >
-            {examples.map((example) => (
-              <Button
-                key={example.label}
-                type="button"
-                variant="outline"
-                size="sm"
-                className={
-                  showTraceDetail
-                    ? "gap-1"
-                    : "flex h-8 items-center gap-2 text-sm"
-                }
-                onClick={() => {
-                  setFilters((current) =>
-                    toggleExampleFilters(current, [...example.filters]),
-                  );
-                }}
-              >
-                <example.icon size="base" />
-                <span>{example.label}</span>
-              </Button>
-            ))}
+        {showTraceDetail && (
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+              {presetButtons}
+            </div>
+            <div className="ml-auto shrink-0">{filterModeControl}</div>
           </div>
-        ) : null}
+        )}
+        {!showTraceDetail && presetButtons && (
+          <div className="-ml-3 flex flex-wrap">{presetButtons}</div>
+        )}
       </section>
 
       {showTraceDetail && (
-        <div className="flex min-h-0 flex-1 flex-col border-t">
-          <div
-            ref={
-              detailSelectionToReconcile !== undefined
-                ? (element) => {
-                    // Commit fresh query results through the existing selection owner without a data-sync effect.
-                    if (element) onSelect(detailSelectionToReconcile);
-                  }
-                : undefined
-            }
-            hidden
-          />
-          <EvaluatorSampleDetail
-            projectId={projectId}
-            targetObject={targetObject}
-            observations={detailObservations}
-            selectedObservationId={selectedObservationId}
-            pending={observationsPending}
-            onSelect={onSelect}
-          />
-        </div>
+        <section
+          aria-label={sampleTitle}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {targetObject === EvalTargetObject.SESSION_TRANSCRIPT ? (
+            <EvaluatorSessionSampleDetail
+              projectId={projectId}
+              title={sampleTitle}
+              timeRange={timeRange}
+              filter={previewFilters}
+            />
+          ) : (
+            <>
+              <div
+                ref={
+                  detailSelectionToReconcile !== undefined
+                    ? (element) => {
+                        // Commit fresh query results through the existing selection owner without a data-sync effect.
+                        if (element) onSelect(detailSelectionToReconcile);
+                      }
+                    : undefined
+                }
+                hidden
+              />
+              <EvaluatorSampleDetail
+                projectId={projectId}
+                targetObject={targetObject}
+                title={sampleTitle}
+                count={sampleCountLabel}
+                observations={detailObservations}
+                selectedObservationId={selectedObservationId}
+                pending={observationsPending}
+                onSelect={onSelect}
+                filter={effectiveFilters}
+                searchQuery={searchQuery}
+                searchType={searchType}
+              />
+            </>
+          )}
+        </section>
       )}
-      {!showTraceDetail && !isTraceTarget && (
+      {!showTraceDetail && !isTranscriptTarget && (
         <section className="flex min-h-0 flex-col gap-2">
           <SectionHeader
             title="Matching observations"

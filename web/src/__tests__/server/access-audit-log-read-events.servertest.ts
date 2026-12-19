@@ -63,7 +63,8 @@ import {
   BatchExportQueue,
 } from "@langfuse/shared/src/server";
 import { handleGetScore } from "@/src/features/mcp/server/scores/tools/getScore";
-import type { ServerContext } from "@/src/features/mcp/types";
+import type { AuthorizedServerContext } from "@/src/features/mcp/types";
+import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 import getTraceHandler from "@/src/pages/api/public/traces/[traceId]";
 import getScoresV3Handler from "@/src/pages/api/public/v3/scores";
 import getObservationsV2Handler from "@/src/pages/api/public/v2/observations";
@@ -233,7 +234,7 @@ describe("access events on the MCP getScore tool", () => {
     orgId: string;
     projectId: string;
     publicKey: string;
-  }): Promise<ServerContext> {
+  }): Promise<AuthorizedServerContext> {
     const apiKey = await prisma.apiKey.findFirstOrThrow({
       where: { publicKey: fixture.publicKey },
       select: { id: true },
@@ -242,12 +243,16 @@ describe("access events on the MCP getScore tool", () => {
       projectId: fixture.projectId,
       orgId: fixture.orgId,
       apiKeyId: apiKey.id,
-      accessLevel: "project",
       publicKey: fixture.publicKey,
       plan: "cloud:enterprise",
       rateLimitOverrides: [],
       accessAuditLogEnabled: true,
       auditRequest: { ip: "203.0.113.7", userAgent: "mcp-client" },
+      auth: mockAuthContext({
+        orgId: fixture.orgId,
+        projectId: fixture.projectId,
+        actions: ["scores:read"],
+      }),
     };
   }
 
@@ -291,7 +296,7 @@ describe("access events on the MCP getScore tool", () => {
     });
     const score = createTraceScore({ project_id: fixture.projectId });
     await createScoresCh([score]);
-    const context: ServerContext = {
+    const context: AuthorizedServerContext = {
       ...(await mcpContext(fixture)),
       apiKeyId: apiKey.id,
       publicKey: apiKey.publicKey,

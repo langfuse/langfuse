@@ -11,18 +11,6 @@ import {
 import { getOrganizationFeaturePreviewDefaults } from "./fns/getOrganizationFeaturePreviewDefaults";
 
 describe("parseFlags", () => {
-  it("keeps the unified preview off by default and accepts organization opt-in", () => {
-    const context = { v4BetaEnabled: true };
-    expect(parseFlags([], context).unifiedTraceSessionView).toBe(false);
-    expect(
-      parseFlagsWithOrganizationDefaults(
-        [],
-        ["unifiedTraceSessionView"],
-        context,
-      ).unifiedTraceSessionView,
-    ).toBe(true);
-  });
-
   it.each([
     { flag: "sessionViewV2" as const, expectedView: false },
     { flag: "sessionViewV2Timeline" as const, expectedView: true },
@@ -56,19 +44,6 @@ describe("parseFlags", () => {
     ).toEqual([]);
   });
 
-  it("requires personal trace evals opt-in and ignores organization defaults", () => {
-    const context = {
-      v4BetaEnabled: true,
-    };
-    expect(
-      parseFlagsWithOrganizationDefaults([], ["traceTranscriptEvals"], context)
-        .traceTranscriptEvals,
-    ).toBe(false);
-    expect(
-      parseFlags(["traceTranscriptEvals"], context).traceTranscriptEvals,
-    ).toBe(true);
-  });
-
   it("enables both session previews by default for every user", () => {
     const flags = parseFlags([], {
       v4BetaEnabled: true,
@@ -81,6 +56,8 @@ describe("parseFlags", () => {
   it("ignores legacy session preferences and organization defaults", () => {
     const flags = parseFlagsWithOrganizationDefaults(
       [
+        "unifiedTraceSessionView",
+        "feature-preview:unifiedTraceSessionView:disabled",
         "modernSession",
         "sessionTimeline",
         "feature-preview:modernSession:disabled",

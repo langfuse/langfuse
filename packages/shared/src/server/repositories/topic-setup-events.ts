@@ -1,9 +1,10 @@
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import {
   INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-  PUBLIC_LLM_JUDGE_ENVIRONMENT,
+  PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
 import type { TopicEmbeddingConfig, TopicFacetRef } from "../../topics";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "./clickhouse";
 import { OBSERVATIONS_TO_TRACE_INTERVAL } from "./constants";
 
@@ -20,12 +21,12 @@ type TopicSetupSummarized = {
 
 // A trace counts as summarized once every facet has a stored result; a complete
 // result only with the current embedding, since others cannot be clustered.
-const summarizedTraceIdsSql = (days: TopicSetupDays) => `
+const summarizedTraceIdsSql = (days: TopicSetupDays, sampled: boolean) => `
   SELECT trace_id
   FROM topic_facet_summaries
   WHERE project_id = {projectId: String}
-    AND unit_start_time >= {now: DateTime64(3)} - INTERVAL ${days} DAY
-    AND trace_id != ''
+    AND unit_start_time >= {now: DateTime64(3, 'UTC')} - INTERVAL ${days} DAY
+    AND trace_id != ''${sampled ? " AND unit_hash < {sampleBound: UInt64}" : ""}
     AND (facet_id, facet_version) IN arrayZip({facetIds: Array(String)}, {facetVersions: Array(UInt32)})
     AND (processing_state != 'complete' OR (embedding_model = {embeddingModel: String} AND embedding.size0 = {embeddingDimensions: UInt32}))
   GROUP BY trace_id
@@ -37,6 +38,8 @@ const topicSetupTracesSql = (
   days: TopicSetupDays,
   matching?: TopicSetupMatching,
   summarized?: TopicSetupSummarized,
+  // Keeps traces whose cityHash64(trace_id), unit_hash in summaries, is below {sampleBound}.
+  sampled = false,
 ) => `
   SELECT trace_id, max(event_ts) AS last_ts
   FROM events_core
@@ -45,9 +48,10 @@ const topicSetupTracesSql = (
     AND trace_id != ''
     AND is_deleted = 0
     AND NOT startsWith(environment, {internalEnvironmentPrefix: String})
-    AND environment != {publicLlmJudgeEnvironment: String}
-    ${matching ? `AND trace_id IN (${matching.query})` : ""}
-    ${summarized ? `AND trace_id NOT IN (${summarizedTraceIdsSql(days)})` : ""}
+    AND environment NOT IN {publicInternalEnvironments: Array(String)}
+    ${sampled ? "AND cityHash64(trace_id) < {sampleBound: UInt64}" : ""}
+    ${matching ? `AND trace_id IN (SELECT id FROM (${matching.query})${sampled ? " WHERE cityHash64(id) < {sampleBound: UInt64}" : ""})` : ""}
+    ${summarized ? `AND trace_id NOT IN (${summarizedTraceIdsSql(days, sampled)})` : ""}
   GROUP BY trace_id
   HAVING last_ts < {now: DateTime64(3)} - toIntervalMillisecond({idleMs: UInt32})`;
 
@@ -56,7 +60,7 @@ const topicSetupParams = (projectId: string, idleMs: number, now: Date) => ({
   idleMs,
   now: convertDateToClickhouseDateTime(now),
   internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-  publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
+  publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
 });
 
 // Setup reads must never hang the wizard; a timeout surfaces as a recoverable error.
@@ -79,15 +83,18 @@ export async function getTopicSetupTraceCount(input: {
   matching?: TopicSetupMatching;
   /** Counts only traces not yet summarized for every facet. */
   summarized?: TopicSetupSummarized;
+  /** Counts only traces with `cityHash64(trace_id)` below this UInt64 bound. */
+  sampleBound?: string;
 }): Promise<number> {
   const rows = await queryClickhouse<{ count: string }>({
     query: `
       SELECT count() AS count
-      FROM (${topicSetupTracesSql(input.days, input.matching, input.summarized)})`,
+      FROM (${topicSetupTracesSql(input.days, input.matching, input.summarized, input.sampleBound !== undefined)})`,
     params: {
       ...input.matching?.params,
       ...topicSetupParams(input.projectId, input.idleMs, input.now),
       ...summarizedParams(input.summarized),
+      ...(input.sampleBound ? { sampleBound: input.sampleBound } : {}),
     },
     tags: { route: "topics-setup-counts", projectId: input.projectId },
     preferredClickhouseService: "EventsReadOnly",
@@ -147,7 +154,7 @@ export async function getTopicSetupTraceBounds(input: {
   /** Start of the window the traces were selected from. */
   from: Date;
 }) {
-  if (!input.traceIds.length) return [];
+  if (input.traceIds.length === 0) return [];
   const rows = await queryClickhouse<{
     trace_id: string;
     min_start: string;
@@ -210,7 +217,7 @@ export async function getTopicCostEstimateSample(input: {
       AND trace_id != ''
       AND is_deleted = 0
       AND NOT startsWith(environment, {internalEnvironmentPrefix: String})
-      AND environment != {publicLlmJudgeEnvironment: String}
+      AND environment NOT IN {publicInternalEnvironments: Array(String)}
       ${bucketed ? "AND xxHash32(trace_id) % {modulus: UInt32} = {bucket: UInt32}" : ""}
       ${
         input.matching

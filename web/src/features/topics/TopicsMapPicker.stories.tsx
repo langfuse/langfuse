@@ -28,6 +28,7 @@ const rule = (
   createdAt: hoursAgo(24 * 30),
   updatedAt: hoursAgo(24 * 30),
   lastRefitAt: hoursAgo(3),
+  dailyRefitAt: hoursAgo(3),
   refresh: { availableAt: null, running: false },
   ...overrides,
 });
@@ -176,6 +177,9 @@ function MapSwitcher({
             onSelect: () => onRefresh?.(rule.id),
             disabledReason: refreshDisabledReason,
           })}
+          editRule={() => ({ onSelect: fn() })}
+          viewAnalysis={(analysis) => onViewRun(analysis.id)}
+          deleteMap={() => ({ onSelect: fn() })}
         />
       </div>
       {selectedRule && <TopicMapStrip.Rule rule={selectedRule} now={now} />}
@@ -312,9 +316,9 @@ export const TestKeepsHeightWhilePreviewing = meta.story({
       );
       // Exercise wider font metrics consistently across platforms.
       dialog.style.fontFamily = "monospace";
-      // The selected live map: three top topics, a one-line filter, and Refresh available.
+      // The selected live map: three top topics, a one-line filter, and actions menu.
       await expect(
-        picker.getByRole("button", { name: "Refresh" }),
+        picker.getByRole("button", { name: "Actions for All traces" }),
       ).toBeEnabled();
       const height = dialog.getBoundingClientRect().height;
       await userEvent.hover(
@@ -374,13 +378,20 @@ export const TestRefreshPreviewedMap = meta.story({
     await expect(
       await within(canvasElement.ownerDocument.body).findByRole("tooltip"),
     ).toHaveTextContent("Please confirm with your model provider.");
-    await userEvent.click(picker.getByRole("button", { name: "Refresh" }));
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for Support agent" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await waitFor(() => expect(refreshItem).toBeVisible());
+    await userEvent.click(refreshItem);
     await expect(args.onRefresh).toHaveBeenCalledWith("rule-support");
   },
 });
 
-export const TestPhoneShowsSelectedMapCost = meta.story({
-  name: "(Test) Phone footer keeps the selected map’s cost while browsing",
+const phoneViewport = {
   globals: { viewport: { value: "phone", isRotated: false } },
   parameters: {
     viewport: {
@@ -389,6 +400,11 @@ export const TestPhoneShowsSelectedMapCost = meta.story({
       },
     },
   },
+};
+
+export const TestPhoneShowsSelectedMapCost = meta.story({
+  name: "(Test) Phone footer keeps the selected map’s cost while browsing",
+  ...phoneViewport,
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
     await userEvent.hover(
@@ -396,6 +412,33 @@ export const TestPhoneShowsSelectedMapCost = meta.story({
     );
     await expect(picker.getByText("~$0.32")).toBeVisible();
     await expect(picker.queryByText("~$0.14")).not.toBeInTheDocument();
+  },
+});
+
+export const TestPhoneRowActions = meta.story({
+  name: "(Test) Phone rows carry each map’s actions",
+  ...phoneViewport,
+  args: { onRefresh: fn() },
+  play: async ({ args, canvasElement }) => {
+    const picker = await openPicker(canvasElement);
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for Support agent" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await waitFor(() => expect(refreshItem).toBeVisible());
+    await expect(
+      body.getByRole("menuitem", { name: /^Delete live map/ }),
+    ).toBeVisible();
+    await userEvent.click(refreshItem);
+    await expect(args.onRefresh).toHaveBeenCalledWith("rule-support");
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: "Topic map: All traces",
+      }),
+    ).toBeVisible();
   },
 });
 
@@ -418,15 +461,48 @@ export const TestRefreshCooldown = meta.story({
   },
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
-    // The preview card's top right; phones get a footer entry instead.
-    await expect(
-      picker.getByRole("button", { name: "Refresh" }),
-    ).toBeDisabled();
-    // Touch screens show no tooltip, so the reason must be on screen.
-    await expect(
-      picker.getByText("Refreshed recently. Available again in 10 min.", {
-        selector: "p",
-      }),
-    ).toBeVisible();
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for All traces" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await expect(refreshItem).toHaveAttribute("aria-disabled", "true");
+    // Touch screens show no tooltip, so the reason must be visible inside the menu.
+    await waitFor(() =>
+      expect(
+        body.getByText("Refreshed recently. Available again in 10 min."),
+      ).toBeVisible(),
+    );
+  },
+});
+
+export const TestRefreshWhileTopicsOff = meta.story({
+  name: "(Test) Refresh says why while Topics is off",
+  args: {
+    refreshDisabledReason: refreshMapDisabledReason({
+      canWrite: true,
+      state: { status: "off" },
+      rule: { enabled: true, refresh: { availableAt: null, running: false } },
+      setupActive: false,
+      now,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const picker = await openPicker(canvasElement);
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for All traces" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await expect(refreshItem).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() =>
+      expect(
+        body.getByText("Turn on Topics in Settings to refresh this map."),
+      ).toBeVisible(),
+    );
   },
 });

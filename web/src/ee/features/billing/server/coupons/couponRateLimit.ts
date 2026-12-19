@@ -19,7 +19,6 @@ export async function assertCouponRedemptionRateLimit(
       orgId: org.id,
       plan: getOrganizationPlanServerSide(org.cloudConfig ?? undefined),
       projectId: null,
-      accessLevel: "organization",
       rateLimitOverrides: org.cloudConfig?.rateLimitOverrides ?? [],
       // The scope only keys the rate limit; no API key is involved.
       apiKeyId: "coupon-redemption",

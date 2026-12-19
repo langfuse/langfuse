@@ -1,0 +1,40 @@
+import { InputControl } from "../internal/InputControl/InputControl";
+
+type FilterValueInputProps = {
+  value: string;
+  onChange: (value: string) => void;
+  /** Receives the value when Enter is pressed. */
+  onSubmit: (value: string) => void;
+  placeholder: string;
+  "aria-label"?: string;
+};
+
+/** A typed filter value, in the mono face of the search fields it sits beside. */
+export function FilterValueInput({
+  value,
+  onChange,
+  onSubmit,
+  placeholder,
+  "aria-label": ariaLabel,
+}: FilterValueInputProps) {
+  return (
+    <InputControl contentLayout="none" focusTarget="within">
+      <div className="flex min-w-0 items-center overflow-hidden">
+        <input
+          data-1p-ignore
+          value={value}
+          placeholder={placeholder}
+          aria-label={ariaLabel}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              onSubmit(value);
+            }
+          }}
+          className="placeholder:text-muted-foreground h-full min-w-0 flex-1 border-0 bg-transparent px-3 py-0 font-mono text-xs shadow-none outline-hidden focus:ring-0"
+        />
+      </div>
+    </InputControl>
+  );
+}

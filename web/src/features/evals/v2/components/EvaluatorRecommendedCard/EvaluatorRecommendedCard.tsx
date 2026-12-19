@@ -1,5 +1,7 @@
+import { CircleDot, ListTree } from "@langfuse/icons";
+
 import { EvaluatorGalleryMethodBadge } from "@/src/features/evals/v2/components/EvaluatorGalleryMethodBadge/EvaluatorGalleryMethodBadge";
-import { getGalleryTemplatePresentation } from "@/src/features/evals/v2/fns/templateGallery/galleryTemplatePresentation";
+import { getGalleryTemplatePresentation } from "@/src/features/evals/v2/fns/templateGallery/getGalleryTemplatePresentation";
 import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGallery";
 import { cn } from "@/src/utils/tailwind";
 
@@ -9,25 +11,33 @@ import styles from "./EvaluatorRecommendedCard.module.css";
 type EvaluatorRecommendedCardProps = {
   template: Extract<GalleryTemplate, { source: "managed" }>;
   onSelect: (template: GalleryTemplate) => void;
+  showTarget?: boolean;
 };
 
 export function EvaluatorRecommendedCard({
   template,
   onSelect,
+  showTarget = false,
 }: EvaluatorRecommendedCardProps) {
   const { description, type } = getGalleryTemplatePresentation(template);
+  const isTraceTarget = template.target === "trace";
+  const TargetIcon = isTraceTarget ? ListTree : CircleDot;
+  const targetLabel = isTraceTarget ? "Trace" : "Observation";
+  const targetTooltip = isTraceTarget
+    ? "Evaluates all messages in a trace"
+    : "Evaluates a single observation";
   const handleSelect = () => onSelect(template);
 
   return (
     <button
       type="button"
       onClick={handleSelect}
-      className="h-full w-full cursor-pointer bg-transparent p-0 text-left"
+      className="group/card h-full w-full cursor-pointer bg-transparent p-0 text-left"
     >
       <div
         className={cn(
           styles.card,
-          "group/card bg-popover relative flex h-full flex-col overflow-hidden rounded-lg border text-left",
+          "bg-popover relative flex h-full flex-col overflow-hidden rounded-lg border text-left",
         )}
       >
         <div className="px-3 pt-3">
@@ -50,8 +60,19 @@ export function EvaluatorRecommendedCard({
             {description}
           </p>
         </div>
-        <div className="flex items-center px-3 pb-3">
+        <div className="flex min-w-0 items-center justify-between gap-2 px-3 pb-3">
           <EvaluatorGalleryMethodBadge type={type} />
+          {showTarget ? (
+            <span
+              className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs whitespace-nowrap opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-visible/card:opacity-100"
+              title={targetTooltip}
+            >
+              <TargetIcon size="sm" aria-hidden="true" />
+              <span className="truncate" title={targetTooltip}>
+                {targetLabel}
+              </span>
+            </span>
+          ) : null}
         </div>
       </div>
     </button>

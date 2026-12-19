@@ -25,7 +25,10 @@ import {
 } from "./evaluatorTypes";
 import { EvaluatorService } from "./evaluatorService";
 import { throwIfTraceTranscriptEvalsUnavailable } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { canViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { ruleRouter } from "../rules/ruleRouter";
+import type { RuleVisibility } from "../rules/ruleRepository";
 import { getActivationCostEstimates } from "./activationCostService";
 
 const TestEvaluatorSchema = z.object({
@@ -42,6 +45,17 @@ function serviceForContext(ctx: ProjectAuthedContext) {
   return new EvaluatorService(ctx.prisma, ({ action, evaluatorId }) =>
     auditEvaluator(ctx, action, evaluatorId),
   );
+}
+
+/** Rule assignments that count toward an evaluator's rules and status. */
+function assignmentVisibility(ctx: ProjectAuthedContext): RuleVisibility {
+  return {
+    includeTraceTranscriptRules: true,
+    includeSessionTranscriptRules: canViewSessionEvals(
+      ctx.session,
+      ctx.session.projectId,
+    ),
+  };
 }
 
 function auditEvaluator(
@@ -70,7 +84,7 @@ export const evaluatorRouter = createTRPCRouter({
       return serviceForContext(ctx).list({
         ...input,
         projectId: ctx.session.projectId,
-        includeTraceTranscriptAssignments: true,
+        ruleVisibility: assignmentVisibility(ctx),
       });
     }),
 
@@ -234,6 +248,18 @@ export const evaluatorRouter = createTRPCRouter({
       return service.update(
         { ...input, projectId: ctx.session.projectId },
         ctx.session.user.id,
+        {
+          ruleVisibility: {
+            includeTraceTranscriptRules: canViewTraceTranscriptsEvals(
+              ctx.session,
+              ctx.session.projectId,
+            ),
+            includeSessionTranscriptRules: canViewSessionEvals(
+              ctx.session,
+              ctx.session.projectId,
+            ),
+          },
+        },
       );
     }),
 
@@ -273,10 +299,10 @@ export const evaluatorRouter = createTRPCRouter({
         scope: "evaluator:CUD",
       });
       const service = serviceForContext(ctx);
-      await service.deleteMany({
-        ...input,
-        projectId: ctx.session.projectId,
-      });
+      await service.deleteMany(
+        { ...input, projectId: ctx.session.projectId },
+        { ruleVisibility: assignmentVisibility(ctx) },
+      );
       return { success: true };
     }),
 

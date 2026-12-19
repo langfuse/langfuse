@@ -36,6 +36,10 @@ impl OpenAiEmbeddingsCapture {
         capture
     }
 
+    pub(super) fn accepts_model_parameter(&self, key: &str) -> bool {
+        self.mode == IngestionMode::Full && matches!(key, "dimensions" | "encoding_format")
+    }
+
     pub(super) fn record_response(&mut self, headers: &HeaderMap) {
         self.body = matches!(ResponseBody::from_headers(headers), ResponseBody::Json(_))
             .then(EmbeddingsBody::default);
@@ -280,6 +284,26 @@ fn dimensions(item: &[u8]) -> Option<usize> {
         Value::String(encoded) => Some(STANDARD.decode(encoded).ok()?.len() / 4),
         _ => None,
     }
+}
+
+/// Embeddings have no conversation: all of `input`, a string or a list of strings,
+/// is scanned. Token-id inputs hold no text.
+/// The top-level members guardrails scan.
+/// Where Embeddings requests carry the conversation guardrails scan.
+pub(super) const REQUEST: crate::guardrails::spec::RequestSpec =
+    crate::guardrails::spec::RequestSpec {
+        members: &["input"],
+        last_turn: guardrail_turn,
+    };
+
+pub(super) fn guardrail_turn(
+    members: &crate::guardrails::spec::Members<'_, '_>,
+) -> Result<crate::guardrails::text::LastTurn, crate::guardrails::text::Unreadable> {
+    let mut turn = crate::guardrails::text::LastTurn::default();
+    if let Some(input) = members.get("input")? {
+        turn.push_member("input", input);
+    }
+    Ok(turn)
 }
 
 #[cfg(test)]

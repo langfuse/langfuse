@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import type { FilterState } from "@langfuse/shared";
 import type { TopicFacet } from "@langfuse/shared/topics";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import type { TopicTraceFilterModel } from "./useTopicTraceFilter";
 import { TopicSliceFields } from "./TopicSliceFields";
@@ -19,11 +20,14 @@ export function TopicRuleDialogView({
   filterError,
   facetIds,
   onFacetIdsChange,
+  onCreateFacet,
   paused,
   onPausedChange,
+  topicsOff,
   samplingPercent,
   onSamplingPercentChange,
   dailyTraces,
+  costEstimateField,
   canSave,
   saving,
   saveError,
@@ -56,6 +60,7 @@ export function TopicRuleDialogView({
             facets={facets}
             selectedIds={facetIds}
             onChange={onFacetIdsChange}
+            onCreateFacet={onCreateFacet}
           />
           <TopicTraceFilterSection
             projectId={projectId}
@@ -66,6 +71,7 @@ export function TopicRuleDialogView({
           <TopicSliceFields.LiveUpdates
             on={!paused}
             onChange={(on) => onPausedChange(!on)}
+            topicsOff={topicsOff}
           >
             <TopicSliceFields.Sampling
               value={samplingPercent}
@@ -74,7 +80,8 @@ export function TopicRuleDialogView({
               tooltip="Share of new matching traces this map analyzes."
             />
           </TopicSliceFields.LiveUpdates>
-          {filterError && filter.length ? (
+          {paused ? null : costEstimateField}
+          {filterError && filter.length > 0 ? (
             <TopicsErrorMessage message={filterError} />
           ) : null}
           {saveError ? <TopicsErrorMessage message={saveError} /> : null}
@@ -95,12 +102,16 @@ type TopicRuleDialogViewProps = {
   filterError: string | null;
   facetIds: string[];
   onFacetIdsChange: (facetIds: string[]) => void;
+  onCreateFacet?: () => void;
   paused: boolean;
   onPausedChange: (paused: boolean) => void;
+  /** Project-wide Topics processing is off, so live updates are locked. */
+  topicsOff: boolean;
   samplingPercent: number;
   onSamplingPercentChange: (percent: number) => void;
   /** Matching traces per day over the last week; null while unknown. */
   dailyTraces: number | null;
+  costEstimateField: ReactNode;
   canSave: boolean;
   saving: boolean;
   saveError: string | null;

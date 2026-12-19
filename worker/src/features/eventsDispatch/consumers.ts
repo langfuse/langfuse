@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
+  EvalTargetObject,
   EvalTemplateType,
   JobConfigState,
-  TopicsTargetObject,
-  TRACE_TRANSCRIPT_EVAL_TYPES,
+  TRANSCRIPT_EVAL_TYPES,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -28,6 +28,7 @@ type EventsDispatchEnqueueContext = {
 type EventsDispatchConsumer = {
   name: string;
   evaluatorTypes: readonly EvalTemplateType[];
+  enqueueWhenTranscriptNull: boolean;
   enqueue: (
     reference: TraceTranscriptReference,
     ruleIds: string[],
@@ -38,6 +39,8 @@ type EventsDispatchConsumer = {
 const TOPICS_CONSUMER: EventsDispatchConsumer = {
   name: "topics",
   evaluatorTypes: [EvalTemplateType.FACET],
+  // Marks its facets insufficient_input from the null-transcript envelope.
+  enqueueWhenTranscriptNull: true,
   enqueue: async (reference, ruleIds, { transcriptS3Path, batchActionId }) => {
     const queue = TopicsTraceQueue.getInstance({
       shardingKey: `${reference.projectId}-${reference.traceId}`,
@@ -70,7 +73,8 @@ const CONSUMERS: EventsDispatchConsumer[] = [
   TOPICS_CONSUMER,
   {
     name: TRACE_TRANSCRIPT_EVAL_CONSUMER,
-    evaluatorTypes: TRACE_TRANSCRIPT_EVAL_TYPES,
+    evaluatorTypes: TRANSCRIPT_EVAL_TYPES,
+    enqueueWhenTranscriptNull: false,
     enqueue: enqueueTraceTranscriptEvals,
   },
 ];
@@ -96,7 +100,7 @@ function ruleEvaluatorTypes(
       where: {
         projectId,
         status: JobConfigState.ACTIVE,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       },
       select: {
         id: true,

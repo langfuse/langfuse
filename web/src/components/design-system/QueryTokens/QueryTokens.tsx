@@ -1,17 +1,24 @@
+import { clsx } from "clsx";
 import { type ReactNode } from "react";
-import { ChevronDown } from "@langfuse/icons";
-import { cn } from "@/src/utils/tailwind";
+import { ChevronDown, TriangleAlert } from "@langfuse/icons";
 import { WORD_JOINER, QUERY_LABEL_COLORS } from "./QueryTokens.constants";
 
 const tokenStyles = {
   filter:
-    "inline rounded-sm border border-transparent bg-secondary px-1.5 py-0.5 text-secondary-foreground transition-colors hover:border-border-contrast",
+    "inline rounded-sm border bg-secondary px-1.5 py-0.5 text-secondary-foreground transition-colors hover:border-border-contrast",
   freeText:
-    "mr-1 inline rounded-sm border border-transparent bg-muted/70 px-1.5 py-0.5 text-foreground/90 transition-colors hover:border-border-contrast",
+    "mr-1 inline rounded-sm border bg-muted/70 px-1.5 py-0.5 text-foreground/90 transition-colors hover:border-border-contrast",
   operator: "font-bold uppercase text-qlang-keyword",
   paren: "text-muted-foreground",
   invalid:
-    "mr-1 inline rounded border border-dashed border-destructive/70 bg-destructive/10 px-1.5 py-0.5 text-destructive transition-colors hover:border-destructive",
+    "mr-1 inline rounded border border-dashed bg-destructive/10 px-1.5 py-0.5 text-destructive transition-colors hover:border-destructive",
+};
+const tokenBorderColors = {
+  filter: "border-transparent",
+  freeText: "border-transparent",
+  operator: "",
+  paren: "",
+  invalid: "border-destructive/70",
 };
 const partStyles = {
   field: "text-qlang-field",
@@ -30,24 +37,38 @@ type TokenGroup = {
   }[];
 };
 
-function renderGroups(groups: readonly TokenGroup[], compact: boolean) {
+function renderGroups(
+  groups: readonly TokenGroup[],
+  compact: boolean,
+  warning = false,
+) {
   // Compact parts share the query preview; empty titles suppress native tooltips.
   return groups.map((group, index) => (
     <span
       key={index}
-      className={cn(
-        compact ? "inline-flex min-w-0 items-center whitespace-pre" : undefined,
+      className={clsx(
+        compact && "inline-flex min-w-0 items-center whitespace-pre",
         !compact && group.noWrap && "whitespace-nowrap",
       )}
     >
+      {warning && index === 0 && (
+        <span
+          data-query-warning-icon
+          contentEditable={false}
+          aria-hidden
+          onMouseDown={(event) => event.preventDefault()}
+          className="mr-1 inline-flex cursor-help align-text-bottom select-none"
+        >
+          <TriangleAlert size="sm" __rawClassName="text-dark-yellow" />
+        </span>
+      )}
       {group.parts.map((part, partIndex) => (
         <span
           key={partIndex}
           data-part={part.tone}
           title={compact ? "" : undefined}
-          className={cn(
-            partStyles[part.tone],
-            part.color && QUERY_LABEL_COLORS[part.color],
+          className={clsx(
+            part.color ? QUERY_LABEL_COLORS[part.color] : partStyles[part.tone],
             compact &&
               (part.tone === "value" || part.tone === "number") &&
               "max-w-32 min-w-0 truncate",
@@ -81,6 +102,8 @@ export function QueryTokens({
     error: string | null;
     explanation: { subject: string; predicate: string } | null;
     inactiveReason: string | null;
+    /** The × removes only this value; null means no other values remain. */
+    warning?: { value: string; replacement: string | null };
     kind: "filter" | "freeText" | "operator" | "paren" | "invalid";
     groups?: readonly TokenGroup[];
     /** An interactive value collection over complete source, with optional compaction. */
@@ -120,6 +143,7 @@ export function QueryTokens({
         </span>
       ));
   for (const token of tokens) {
+    const warning = token.warning !== undefined;
     const collection =
       onActivateToken === undefined ? undefined : token.collection;
     if (token.from > cursor)
@@ -130,21 +154,21 @@ export function QueryTokens({
     if (collection !== undefined) {
       tokenContent = (
         <>
-          {renderGroups(collection.groups.slice(0, 1), false)}
+          {renderGroups(collection.groups.slice(0, 1), false, warning)}
           <span
             data-query-source={collection.atom.raw}
             contentEditable={false}
-            className={cn(
+            className={
               collection.compact
                 ? "ml-1 inline-flex h-6 max-w-full items-center align-bottom"
-                : "inline",
-            )}
+                : "inline"
+            }
           >
             <button
               type="button"
               data-query-collection
               disabled={token.error !== null}
-              aria-label={`Edit ${collection.label}${token.inactiveReason === null ? "" : `. Not applied on this view: ${token.inactiveReason}`}`}
+              aria-label={`Edit ${collection.label}${token.inactiveReason === null ? "" : `. Not applied on this view: ${token.inactiveReason}`}${warning ? `. ${token.explanation?.subject} ${token.warning?.value}` : ""}`}
               aria-haspopup="dialog"
               aria-expanded={tokenEditor?.from === token.from}
               aria-controls={
@@ -156,17 +180,17 @@ export function QueryTokens({
               onClick={(event) =>
                 onActivateToken?.(token.id, event.currentTarget)
               }
-              className={cn(
+              className={clsx(
                 "focus-visible:ring-ring max-w-full cursor-pointer text-left transition-colors focus-visible:ring-2 focus-visible:outline-none",
                 collection.compact
-                  ? "border-border-contrast bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5.5 min-w-0 items-center gap-1 rounded-md border px-1.5"
+                  ? "bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5.5 min-w-0 items-center gap-1 rounded-sm border border-transparent px-1.5"
                   : "text-qlang-value hover:bg-accent aria-expanded:bg-accent inline rounded-sm align-baseline wrap-anywhere whitespace-pre-wrap",
               )}
             >
               {collection.compact ? (
                 <>
                   {renderGroups(collection.groups.slice(1, 2), true)}
-                  <span className="bg-background/70 text-muted-foreground shrink-0 rounded-sm px-1 font-sans text-[10px] leading-4">
+                  <span className="text-foreground-secondary shrink-0">
                     +{collection.values.length - 1}
                   </span>
                   <ChevronDown
@@ -184,7 +208,7 @@ export function QueryTokens({
         </>
       );
     } else if (token.groups !== undefined) {
-      tokenContent = renderGroups(token.groups, false);
+      tokenContent = renderGroups(token.groups, false, warning);
     }
     // Non-positioned, short inline boxes keep Chromium's caret visible and
     // prevent Safari from sizing the caret taller than the token text.
@@ -195,19 +219,26 @@ export function QueryTokens({
         data-kind={token.kind}
         data-segment-id={token.id}
         data-deactivated={token.inactiveReason !== null || undefined}
-        className={cn(
-          "ph-no-capture max-w-full",
+        data-warning={warning || undefined}
+        className={clsx(
+          "ph-no-capture max-w-full data-warning:bg-light-yellow data-warning:border-dark-yellow/50",
           collection === undefined
             ? tokenStyles[token.kind]
-            : "inline rounded-sm border border-transparent px-1.5 py-0.5",
+            : "inline rounded-sm border px-1.5 py-0.5",
           collection !== undefined &&
             token.kind === "invalid" &&
-            "border-destructive/70 bg-destructive/10 text-destructive border-dashed",
-          token.inactiveReason !== null &&
-            "line-through decoration-1 opacity-50",
+            "bg-destructive/10 text-destructive border-dashed",
           collection === undefined &&
             token.id === highlightedTokenId &&
             "border-ring",
+          collection !== undefined &&
+            token.kind !== "invalid" &&
+            "border-transparent",
+          (collection === undefined
+            ? token.id !== highlightedTokenId
+            : token.kind === "invalid") && tokenBorderColors[token.kind],
+          token.inactiveReason !== null &&
+            "line-through decoration-1 opacity-50",
         )}
       >
         {tokenContent}

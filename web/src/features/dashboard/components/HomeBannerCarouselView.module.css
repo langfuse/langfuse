@@ -1,0 +1,126 @@
+/* Colours of the banner's decorative illustrations. The raw values have no
+   token. */
+
+/* The treemap's three hues, stronger than the real map so they read at this
+   size. Dark mode mixes the highlight tokens at the same two strengths. */
+.tileVioletBig {
+  background: oklch(0.8 0.13 293 / 0.72);
+}
+
+.tileBlueBig {
+  background: oklch(0.8 0.12 252 / 0.72);
+}
+
+.tileAmberBig {
+  background: oklch(0.82 0.14 70 / 0.72);
+}
+
+.tileVioletSmall {
+  background: oklch(0.8 0.13 293 / 0.4);
+}
+
+.tileBlueSmall {
+  background: oklch(0.8 0.12 252 / 0.4);
+}
+
+.tileAmberSmall {
+  background: oklch(0.82 0.14 70 / 0.4);
+}
+
+.tileRest {
+  background: oklch(0.86 0 0);
+}
+
+:global(.dark) .tileVioletBig {
+  background: color-mix(
+    in oklab,
+    var(--category-violet-highlight) 72%,
+    transparent
+  );
+}
+
+:global(.dark) .tileBlueBig {
+  background: color-mix(
+    in oklab,
+    var(--category-blue-highlight) 72%,
+    transparent
+  );
+}
+
+:global(.dark) .tileAmberBig {
+  background: color-mix(
+    in oklab,
+    var(--category-amber-highlight) 72%,
+    transparent
+  );
+}
+
+:global(.dark) .tileVioletSmall {
+  background: color-mix(
+    in oklab,
+    var(--category-violet-highlight) 40%,
+    transparent
+  );
+}
+
+:global(.dark) .tileBlueSmall {
+  background: color-mix(
+    in oklab,
+    var(--category-blue-highlight) 40%,
+    transparent
+  );
+}
+
+:global(.dark) .tileAmberSmall {
+  background: color-mix(
+    in oklab,
+    var(--category-amber-highlight) 40%,
+    transparent
+  );
+}
+
+:global(.dark) .tileRest {
+  background: color-mix(
+    in oklab,
+    var(--category-neutral-highlight) 40%,
+    transparent
+  );
+}
+
+.terminal {
+  background: #1c1c22;
+  color: #c9cad6;
+  font-size: 9px;
+  line-height: 13px;
+}
+
+.trafficClose {
+  background: #ff5f57;
+}
+
+.trafficMinimize {
+  background: #febc2e;
+}
+
+.trafficZoom {
+  background: #28c840;
+}
+
+.terminalCheck {
+  color: #8b8cf5;
+}
+
+.terminalCursor {
+  background: #c9cad6;
+  vertical-align: -2px;
+}
+
+/* The slide track scrolls sideways. The arrows and the pager show where it is,
+   so it paints no scrollbar. */
+.track {
+  scrollbar-width: none;
+}
+
+.track::-webkit-scrollbar {
+  display: none;
+}

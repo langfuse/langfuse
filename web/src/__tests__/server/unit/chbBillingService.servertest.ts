@@ -29,6 +29,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 
 import {
   type ChbApiClient,
+  ChbApiError,
   ChbPaymentRequiredError,
 } from "@/src/ee/features/billing/server/chb/chbApiClient";
 import { ChbBillingService } from "@/src/ee/features/billing/server/chb/chbBillingService";
@@ -161,6 +162,7 @@ describe("chbBillingService", () => {
 
       expect(clientMock.getAttachedPlan).toHaveBeenCalledWith({
         chOrganizationId: CH_ORG_ID,
+        degradeIncompleteScheduled: true,
       });
       expect(info.billingPeriod).toEqual({
         start: new Date("2026-08-01T00:00:00Z"),
@@ -255,6 +257,23 @@ describe("chbBillingService", () => {
       });
       expect(info.scheduledChange).toBeNull();
     });
+
+    it("treats a CHB 404 as no attached plan instead of failing the billing page", async () => {
+      withOrg(chbConfig());
+      clientMock.getAttachedPlan.mockRejectedValue(
+        new ChbApiError("CHB API GET attachedplan failed with status 404", 404),
+      );
+
+      const info = await service().getSubscriptionInfo(ORG_ID);
+
+      expect(info.cancellation).toBeNull();
+      expect(info.scheduledChange).toBeNull();
+      expect(info.hasValidPaymentMethod).toBe(false);
+      expect(info.billingPeriod?.start.getUTCDate()).toBe(15);
+      expect(info.billingPeriod!.end.getTime()).toBeGreaterThan(
+        info.billingPeriod!.start.getTime(),
+      );
+    });
   });
 
   describe("createCheckoutSession", () => {
@@ -279,7 +298,7 @@ describe("chbBillingService", () => {
         name: "Org",
         email: "user@example.com",
         planCode: "LANGFUSE_PRO",
-        returnUrl: `https://cloud.langfuse.com/organization/${ORG_ID}/settings/billing`,
+        returnUrl: `https://cloud.langfuse.com/organization/${ORG_ID}/settings/billing?checkout=return`,
         idempotencyKey: `chb.checkout.create:orgId=${ORG_ID}:planCode=LANGFUSE_PRO:op=op-checkout`,
       });
       // Claimed with the guarded statement, never a blind read-then-write.
@@ -441,6 +460,19 @@ describe("chbBillingService", () => {
       expect(clientMock.createCheckoutSession).not.toHaveBeenCalled();
     });
 
+    it("answers a conflict for an org whose plan is already attached", async () => {
+      // The billing page still offers checkout while its session predates the
+      // webhook that attached the plan: a stale view, not a server fault.
+      withOrg(chbConfig());
+
+      expect(
+        await trpcCode(
+          service().createCheckoutSession(ORG_ID, productIdFor("LANGFUSE_PRO")),
+        ),
+      ).toBe("CONFLICT");
+      expect(clientMock.createCheckoutSession).not.toHaveBeenCalled();
+    });
+
     it.each([
       ["a stripe customer", { customerId: "cus_1" }],
       ["an active stripe subscription", { activeSubscriptionId: "sub_1" }],
@@ -585,6 +617,20 @@ describe("chbBillingService", () => {
       await expect(
         service().changePlan(ORG_ID, productIdFor("LANGFUSE_PRO_TEAMS")),
       ).rejects.toBe(boom);
+    });
+
+    it("fails a plan change when CHB has no attached plan", async () => {
+      withOrg(chbConfig({ planCode: "LANGFUSE_CORE" }));
+      const missing = new ChbApiError(
+        "CHB API GET attachedplan failed with status 404",
+        404,
+      );
+      clientMock.getAttachedPlan.mockRejectedValue(missing);
+
+      await expect(
+        service().changePlan(ORG_ID, productIdFor("LANGFUSE_PRO_TEAMS")),
+      ).rejects.toBe(missing);
+      expect(clientMock.setScheduledChange).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -866,6 +912,20 @@ describe("chbBillingService", () => {
       const usage = await service().getUsage(ORG_ID);
 
       expect(clientMock.getAttachedPlan).not.toHaveBeenCalled();
+      expect(mocks.billableUnitCounts).not.toHaveBeenCalled();
+      expect(usage.usageCount).toBe(4_200);
+      expect(usage.usageType).toBe("units");
+      expect(usage.billingPeriod.start.getUTCDate()).toBe(15);
+    });
+
+    it("falls back to the cached cycle counter when CHB has no attached plan", async () => {
+      withOrg(chbConfig());
+      clientMock.getAttachedPlan.mockRejectedValue(
+        new ChbApiError("CHB API GET attachedplan failed with status 404", 404),
+      );
+
+      const usage = await service().getUsage(ORG_ID);
+
       expect(mocks.billableUnitCounts).not.toHaveBeenCalled();
       expect(usage.usageCount).toBe(4_200);
       expect(usage.usageType).toBe("units");

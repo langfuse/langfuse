@@ -18,23 +18,13 @@
 // Not reachable on these views, so no case: ARRAY JOIN (`explodeArray`,
 // `pairExpand`), `aggregationFunction` dimensions, `filterSql` raw WHERE parts,
 // the `rootEventCondition` subquery, the events_core -> events_full switch
-// (base table is `scores`) and the ngram/FTS filter branches (relation filters
-// sit on the `events_traces`/`events_observations` aliases). The `*Name`
-// filter fallback (`fooName` -> `name`) renders the `name=` SQL.
+// (base table is `scores`) and the ngram/FTS filter branches (score views
+// filter the joined relations without index prefilters). The `*Name` filter
+// fallback (`fooName` -> `name`) renders the `name=` SQL.
 //
-// Legacy oddities pinned throughout, kept for byte-equality with prod:
-// - FROM aliases `scores AS scores_<view>`, but standard filters and time
-//   buckets qualify `scores.<col>`; segments and dimensions use the alias.
-// - no `is_deleted` predicate anywhere: the column is never written.
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+// Legacy oddity pinned throughout: no `is_deleted` predicate anywhere, the
+// column is never written.
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { env } from "../../../env";
 import {
@@ -45,10 +35,9 @@ import {
 } from "../types";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
-} from "../../../server/repositories/goldenHarness";
+} from "../../../server/repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse.
 vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
@@ -57,17 +46,22 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
       typeof import("../../../server/repositories/clickhouse")
     >();
   const { buildClickhouseMock } =
-    await import("../../../server/repositories/goldenHarness.js");
+    await import("../../../server/repositories/__tests__/goldenHarness.js");
   return buildClickhouseMock(actual);
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", async (importOriginal) => ({
+  SKIP_SCORES_DEDUP_REASON: (
+    await importOriginal<
+      typeof import("../../../server/clickhouse/queryOptions")
+    >()
+  ).SKIP_SCORES_DEDUP_REASON,
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
 
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import { executeQuery } from "./queryExecutor";
 
 const PROJECT = "golden-project";
@@ -91,16 +85,6 @@ const BASE: QueryType = {
 async function golden(overrides: Partial<QueryType>, singleLevel = false) {
   await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel);
   return normalizeCapturedQueries(capturedQueries);
-}
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
 }
 
 // A trace-attributes dimension: joins `events_traces`, forcing two-level.
@@ -133,6 +117,20 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   [
     "string name starts-with",
     { column: "name", type: "string", operator: "starts with", value: "acc" },
+  ],
+  [
+    "string name ends-with",
+    { column: "name", type: "string", operator: "ends with", value: "acy" },
+  ],
+  [
+    "string name is-not-empty",
+    { column: "name", type: "string", operator: "is not empty", value: "" },
+  ],
+  // The `*Name` fallback: an unknown `fooName` column resolves to the `name`
+  // dimension, so it renders the `name=` SQL; pins the branch.
+  [
+    "string scoreName= fallback",
+    { column: "scoreName", type: "string", operator: "=", value: "accuracy" },
   ],
   [
     "stringOptions source any-of",
@@ -186,6 +184,19 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
     },
   ],
   [
+    "string nullIf datasetRunId is-not-empty",
+    {
+      column: "datasetRunId",
+      type: "string",
+      operator: "is not empty",
+      value: "",
+    },
+  ],
+  [
+    "null nullIf datasetRunId is-null",
+    { column: "datasetRunId", type: "null", operator: "is null", value: "" },
+  ],
+  [
     "number value>=",
     { column: "value", type: "number", operator: ">=", value: 0.5 },
   ],
@@ -193,6 +204,15 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   [
     "boolean isEvaluatorTest=",
     { column: "isEvaluatorTest", type: "boolean", operator: "=", value: true },
+  ],
+  [
+    "boolean isEvaluatorTest<>",
+    {
+      column: "isEvaluatorTest",
+      type: "boolean",
+      operator: "<>",
+      value: true,
+    },
   ],
   [
     "datetime timestamp>=",
@@ -206,6 +226,16 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   [
     "null environment is-null",
     { column: "environment", type: "null", operator: "is null", value: "" },
+  ],
+  // `null` on the `tags` array (a trace attribute, so a semi-join) tests
+  // emptiness, since ClickHouse arrays are never NULL.
+  [
+    "null tags is-null",
+    { column: "tags", type: "null", operator: "is null", value: "" },
+  ],
+  [
+    "null tags is-not-null",
+    { column: "tags", type: "null", operator: "is not null", value: "" },
   ],
   [
     "null environment is-not-null",
@@ -236,6 +266,36 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       value: "eu",
     },
   ],
+  // `mapContains(map, k)` and `toFloat64OrNull(map[k]) > v`: a non-numeric
+  // value matches nothing
+  [
+    "numberObject metadata >",
+    {
+      column: "metadata",
+      type: "numberObject",
+      key: "latency_ms",
+      operator: ">",
+      value: 200,
+    },
+  ],
+  ...(
+    [
+      "does not contain",
+      "starts with",
+      "ends with",
+      "is set",
+      "is not set",
+    ] as const
+  ).map((operator): [string, Filter] => [
+    `stringObject metadata ${operator.replaceAll(" ", "-")}`,
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator,
+      value: operator.startsWith("is") ? "" : "eu",
+    },
+  ]),
 ];
 
 // `tags` is an `events_traces` column: filter-only, so each renders the
@@ -277,7 +337,7 @@ const TAG_FILTERS: ReadonlyArray<[string, Filter]> = [
   ],
 ];
 
-describeWithClickhouse("golden: executeQuery v2 scores", () => {
+describeGolden("golden: executeQuery v2 scores", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
 
@@ -288,7 +348,6 @@ describeWithClickhouse("golden: executeQuery v2 scores", () => {
   afterAll(() => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
   });
-  beforeEach(resetCaptures);
 
   describe("views", () => {
     // Alias, segment and FINAL per view: numeric and listable-count segment
@@ -349,8 +408,6 @@ describeWithClickhouse("golden: executeQuery v2 scores", () => {
       ).toMatchSnapshot();
     });
 
-    // Legacy oddity: `stringValue` reads the unqualified `string_value`, unlike
-    // every other dimension; it resolves to the only scores table in FROM.
     it("build view=scores-categorical dim=stringValue", async () => {
       expect(
         await golden({
@@ -450,6 +507,23 @@ describeWithClickhouse("golden: executeQuery v2 scores", () => {
       ).toMatchSnapshot();
     });
 
+    // A score filter next to a semi-join: the scored-ids prefilter carries it.
+    it("build semi-join filters=name,userId", async () => {
+      expect(
+        await golden({
+          filters: [
+            {
+              column: "name",
+              type: "string",
+              operator: "=",
+              value: "accuracy",
+            },
+            { column: "userId", type: "string", operator: "=", value: "u1" },
+          ],
+        }),
+      ).toMatchSnapshot();
+    });
+
     // The semi-join inside the inner WHERE of a two-level query.
     it("build semi-join filter=traceName dim=observationName", async () => {
       expect(
@@ -522,9 +596,9 @@ describeWithClickhouse("golden: executeQuery v2 scores", () => {
       ).toMatchSnapshot();
     });
 
-    // Legacy oddity: the inner select emits two `AS value` columns, the
-    // `value` dimension (`any(scores_numeric.value)`) and the `value` measure
-    // input (`any(value)`). ClickHouse accepts the duplicate; pinned as rendered.
+    // Legacy oddity: the inner select emits two `any(scores.value) AS value`
+    // columns, the `value` dimension and the `value` measure input.
+    // ClickHouse accepts the duplicate; pinned as rendered.
     it("build level=two dim=value measure=value", async () => {
       expect(
         await golden({
@@ -624,8 +698,7 @@ describeWithClickhouse("golden: executeQuery v2 scores", () => {
   });
 
   describe("aggregations", () => {
-    // Legacy oddity: the `value` measure reads the unqualified `value`, and
-    // single-level strips `@@AGG1@@` to `(value)` inside the aggregate.
+    // Single-level drops the `@@AGG1@@` slot: `<aggregation>(scores.value)`.
     it.each(metricAggregations.options)(
       "build level=single measure=value agg=%s",
       async (aggregation) => {
@@ -729,11 +802,53 @@ describeWithClickhouse("golden: executeQuery v2 scores", () => {
       ).toMatchSnapshot();
     });
 
+    it("build join=events_observations filter=null observationName is-null", async () => {
+      expect(
+        await golden({
+          filters: [
+            {
+              column: "observationName",
+              type: "null",
+              operator: "is null",
+              value: "",
+            },
+          ],
+        }),
+      ).toMatchSnapshot();
+    });
+
     it("build filter=string on number value throws", async () => {
       await expect(
         golden({
           filters: [
             { column: "value", type: "string", operator: "=", value: "1" },
+          ],
+        }),
+      ).rejects.toThrowErrorMatchingSnapshot();
+    });
+
+    // Neither a dimension, the time dimension, `metadata` nor `*Name`.
+    it("build filter=invalid column throws", async () => {
+      await expect(
+        golden({
+          filters: [
+            { column: "unknown", type: "string", operator: "=", value: "x" },
+          ],
+        }),
+      ).rejects.toThrowErrorMatchingSnapshot();
+    });
+
+    // Rejected by the zod refine on `stringOptionsFilter`.
+    it("build filter=stringOptions source any-of empty throws", async () => {
+      await expect(
+        golden({
+          filters: [
+            {
+              column: "source",
+              type: "stringOptions",
+              operator: "any of",
+              value: [],
+            },
           ],
         }),
       ).rejects.toThrowErrorMatchingSnapshot();

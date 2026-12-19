@@ -16,15 +16,16 @@ const DatasetCompareFieldsContext = createContext<
 
 interface DatasetCompareFieldsProviderProps {
   children: ReactNode;
-  defaultFields?: DatasetRunField[];
 }
 
 export function DatasetCompareFieldsProvider({
   children,
-  defaultFields = ["output", "scores", "resourceMetrics"],
 }: DatasetCompareFieldsProviderProps) {
-  const [selectedFields, setSelectedFields] =
-    useState<DatasetRunField[]>(defaultFields);
+  const [selectedFields, setSelectedFields] = useState<DatasetRunField[]>([
+    "output",
+    "scores",
+    "resourceMetrics",
+  ]);
 
   const toggleField = (field: DatasetRunField) => {
     setSelectedFields((prev) =>

@@ -316,15 +316,18 @@ export const TraceLogView = ({
   });
 
   // Copy handler
-  const { handleCopyJson: copyJson, isActionLoading: isCopyOrDownloadLoading } =
-    useLogViewDownload({
-      isCacheOnly: isCopyOrDownloadCacheOnly,
-      allObservationsData: allObservationsIO.data,
-      isLoadingAllData: allObservationsIO.isLoading,
-      failedObservationIds: allObservationsIO.failedObservationIds,
-      loadAllData: allObservationsIO.loadAllData,
-      buildDataFromCache: allObservationsIO.buildDataFromCache,
-    });
+  const {
+    handleCopyJson: copyJson,
+    isActionLoading: isCopyOrDownloadLoading,
+    copyStatus,
+  } = useLogViewDownload({
+    isCacheOnly: isCopyOrDownloadCacheOnly,
+    allObservationsData: allObservationsIO.data,
+    isLoadingAllData: allObservationsIO.isLoading,
+    failedObservationIds: allObservationsIO.failedObservationIds,
+    loadAllData: allObservationsIO.loadAllData,
+    buildDataFromCache: allObservationsIO.buildDataFromCache,
+  });
 
   const handleCopyJson = useCallback(() => {
     captureLogView("copy_json", { cacheOnly: isCopyOrDownloadCacheOnly });
@@ -367,6 +370,7 @@ export const TraceLogView = ({
         onToggleExpandAll={handleToggleExpandAll}
         allRowsExpanded={allRowsExpanded}
         onCopyJson={handleCopyJson}
+        copyStatus={copyStatus.kind}
         isCopyOrDownloadLoading={isCopyOrDownloadLoading}
         isCopyOrDownloadCacheOnly={isCopyOrDownloadCacheOnly}
         currentView={currentView}
@@ -417,12 +421,10 @@ export const TraceLogView = ({
           items={flatItems}
           columns={columns}
           getItemKey={(item) => item.node.id}
-          expandable
           renderExpanded={renderExpanded}
           expandedKeys={expandedKeys}
           onExpandedKeysChange={handleExpandedKeysChange}
           virtualized={isVirtualized}
-          overscan={100}
           collapsedRowHeight={COLLAPSED_ROW_HEIGHT}
           expandedRowHeight={EXPANDED_ROW_HEIGHT}
           renderRowPrefix={renderRowPrefix}

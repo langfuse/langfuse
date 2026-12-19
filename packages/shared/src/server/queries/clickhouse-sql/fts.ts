@@ -11,7 +11,6 @@ import {
   hasFtsSearchToken,
 } from "../../utils/searchText";
 
-export { FTS_MATCH_OPERATOR } from "../../../interfaces/filters";
 export { hasFtsSearchToken } from "../../utils/searchText";
 
 type StringOperator = (typeof filterOperators)["string"][number];

@@ -1,6 +1,6 @@
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
-import { logger, recordGauge, redis } from "@langfuse/shared/src/server";
-import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { logger, recordGauge } from "@langfuse/shared/src/server";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   IN_APP_AGENT_UNSETTLED_RUN_STATUSES,
   InAppAgentRunErrorCode,
@@ -8,9 +8,13 @@ import {
 } from "@langfuse/shared/in-app-agent";
 import {
   classifyStaleRun,
+  cleanupRunMcpApiKey,
   cleanupTerminalRunMcpApiKeys,
+  interactiveRunWhere,
   reconcileConversationRuns,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
+import { reconcileHaloAutomationRuns } from "@langfuse/shared/in-app-agent/server/automationExecution";
+import { HALO_AUTOMATION_START_WINDOW_MS } from "@langfuse/shared/in-app-agent/server/automationOccurrences";
 import {
   IN_APP_AGENT_APPROVAL_TTL_MS,
   IN_APP_AGENT_HEARTBEAT_STALE_MS,
@@ -74,8 +78,61 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
   protected async execute(): Promise<number | void> {
     return await this.withLock(async () => {
       await this.reconcileAndReportUnsettledRuns();
+      if (env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED !== "false") {
+        await this.reconcileAutomationRuns();
+        await this.cleanupAutomationMcpApiKeys();
+      }
       await this.reportOrphanedMcpApiKeys();
     });
+  }
+
+  private async reconcileAutomationRuns(): Promise<void> {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS);
+    const candidates = await prisma.haloAutomationRun.findMany({
+      where: {
+        OR: [
+          {
+            status: { in: ["RESERVED", "QUEUED"] },
+            scheduledAt: { lte: cutoff },
+          },
+          {
+            status: { in: ["RESERVED", "QUEUED"] },
+            scheduledAt: null,
+            createdAt: { lte: cutoff },
+          },
+          {
+            status: { in: ["SKIPPED", "CANCELED"] },
+            agentRun: {
+              is: { status: InAppAgentRunStatus.QUEUED, finishedAt: null },
+            },
+          },
+          { status: "RUNNING" },
+        ],
+      },
+      select: { automation: { select: { projectId: true } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: SCAN_LIMIT,
+    });
+    if (candidates.length === SCAN_LIMIT) {
+      logger.warn(`${this.instanceName}: automation scan hit its limit`, {
+        scanLimit: SCAN_LIMIT,
+      });
+    }
+    const projects = new Set(candidates.map((run) => run.automation.projectId));
+    for (const projectId of projects) {
+      try {
+        await this.extendLockOnProgress();
+        await prisma.$transaction((tx) =>
+          reconcileHaloAutomationRuns(tx, projectId, now),
+        );
+      } catch (error) {
+        logger.error(`${this.instanceName}: failed to reconcile automations`, {
+          projectId,
+          error,
+        });
+      }
+    }
   }
 
   private async reconcileAndReportUnsettledRuns(): Promise<void> {
@@ -138,11 +195,10 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
           projectId,
           conversationId,
           deleteApiKey: async (apiKeyId) => {
-            await deleteInAppAgentMcpApiKeyFromDb({
-              prisma,
+            await deleteApiKeys(prisma, {
               id: apiKeyId,
               projectId,
-              redis,
+              isInAppAgentKey: true,
             });
           },
         });
@@ -185,6 +241,45 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
 
     for (const [finding, count] of findings) {
       recordGauge(`${METRIC_PREFIX}.lifecycle_integrity`, count, { finding });
+    }
+  }
+
+  private async cleanupAutomationMcpApiKeys(): Promise<void> {
+    const runs = await prisma.inAppAgentRun.findMany({
+      where: {
+        haloAutomationRun: { isNot: null },
+        finishedAt: { not: null },
+        mcpApiKeyId: { not: null },
+      },
+      select: { id: true, projectId: true, mcpApiKeyId: true },
+      take: SCAN_LIMIT,
+    });
+    for (const run of runs) {
+      if (!run.mcpApiKeyId) continue;
+      try {
+        await this.extendLockOnProgress();
+        await cleanupRunMcpApiKey({
+          prisma,
+          projectId: run.projectId,
+          runId: run.id,
+          apiKeyId: run.mcpApiKeyId,
+          deleteApiKey: async (id) => {
+            await deleteApiKeys(prisma, {
+              id,
+              projectId: run.projectId,
+              isInAppAgentKey: true,
+            });
+          },
+        });
+      } catch (error) {
+        logger.error(
+          `${this.instanceName}: failed to clean automation MCP key`,
+          {
+            runId: run.id,
+            error,
+          },
+        );
+      }
     }
   }
 
@@ -243,6 +338,7 @@ function staleRunWhere(now: number): Prisma.InAppAgentRunWhereInput {
   const approvalCutoff = new Date(now - IN_APP_AGENT_APPROVAL_TTL_MS);
 
   return {
+    AND: interactiveRunWhere,
     OR: [
       {
         status: InAppAgentRunStatus.QUEUED,

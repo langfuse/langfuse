@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary */
 import {
   type default as React,
@@ -168,6 +169,7 @@ export type TextFilterEntry = {
   value: string;
 };
 
+/** @internal */
 export interface CategoricalUIFilter extends BaseUIFilter {
   type: "categorical";
   /** Conditions that must be edited individually in the filter bar. */
@@ -197,7 +199,7 @@ export interface CategoricalUIFilter extends BaseUIFilter {
    * Raw stored exclusions of an active "none of" filter, INCLUDING carried
    * exclusions outside the current (time-scoped, top-N-capped) option list
    * that the checked=kept checkbox display cannot show (LFE-10717).
-   * Display-only — lets the facet header summary report the whole filter
+   * Display-only — lets the facet summary report the whole filter
    * instead of just its visible part.
    */
   excludedValues?: string[];
@@ -221,6 +223,11 @@ export interface CategoricalUIFilter extends BaseUIFilter {
     operator: "contains" | "does not contain",
     value: string,
   ) => void;
+  hasLoadError?: boolean;
+  isRetrying?: boolean;
+  onRetry?: () => void;
+  /** Keeps the facet's values out of session replay. */
+  noCapture?: boolean;
 }
 
 export interface NumericUIFilter extends BaseUIFilter {
@@ -235,6 +242,7 @@ export interface NumericUIFilter extends BaseUIFilter {
   unit?: string;
 }
 
+/** @internal */
 export interface StringUIFilter extends BaseUIFilter {
   type: "string";
   value: string;
@@ -268,6 +276,7 @@ interface KeyValueUIFilter extends BaseUIFilter {
   keyOptions?: string[];
   keyLevels?: KeyScoreLevels;
   availableValues: Record<string, string[]>;
+  displayByKeyValue?: Record<string, Record<string, string>>;
   onChange: (filters: KeyValueFilterEntry[]) => void;
 }
 
@@ -287,6 +296,7 @@ interface BooleanKeyValueUIFilter extends BaseUIFilter {
   onChange: (filters: BooleanKeyValueFilterEntry[]) => void;
 }
 
+/** @internal */
 export interface StringKeyValueUIFilter extends BaseUIFilter {
   type: "stringKeyValue";
   value: StringKeyValueFilterEntry[]; // Array of active filter rows
@@ -318,6 +328,8 @@ const EMPTY_MAP: Map<string, number> = new Map();
  */
 export type FacetOptionValue = SingleValueOption & { type?: string };
 
+export type KeyedFacetOptionValue = string | SingleValueOption;
+
 /**
  * The facet option payload a view hands the sidebar: `filterOptions` per
  * column, plus whatever client-side suggestion source it opted into. Keyed
@@ -326,7 +338,9 @@ export type FacetOptionValue = SingleValueOption & { type?: string };
  */
 export type FacetOptions = Record<
   string,
-  (string | FacetOptionValue)[] | Record<string, string[]> | undefined
+  | (string | FacetOptionValue)[]
+  | Record<string, KeyedFacetOptionValue[]>
+  | undefined
 >;
 
 const mergeUniqueStrings = (...lists: (string[] | undefined)[]): string[] =>
@@ -370,7 +384,7 @@ const resolveKnownKeyOptions = (
   facetKeyOptions: string[] | undefined,
   availableKeys:
     | (string | FacetOptionValue)[]
-    | Record<string, string[]>
+    | Record<string, KeyedFacetOptionValue[]>
     | undefined,
   activeKeys: string[],
 ): string[] | undefined => {
@@ -394,7 +408,7 @@ const resolveKnownKeyOptions = (
 const resolveKeyDetails = (
   availableKeys:
     | (string | FacetOptionValue)[]
-    | Record<string, string[]>
+    | Record<string, KeyedFacetOptionValue[]>
     | undefined,
 ): Record<string, string> | undefined => {
   if (!Array.isArray(availableKeys)) return undefined;
@@ -425,6 +439,85 @@ const resolveKeyedValueOptions = (
     out[key] = values.map((v) => (typeof v === "string" ? v : v.value));
   }
   return Object.keys(out).length > 0 ? out : undefined;
+};
+
+const extractKeyedValuesAndDisplay = (
+  raw: Record<string, KeyedFacetOptionValue[]>,
+): {
+  values: Record<string, string[]>;
+  displayByKeyValue?: Record<string, Record<string, string>>;
+} => {
+  const values: Record<string, string[]> = {};
+  const displayByKeyValue: Record<string, Record<string, string>> = {};
+  for (const [key, list] of Object.entries(raw)) {
+    const keyValues: string[] = [];
+    for (const option of list) {
+      if (typeof option === "string") {
+        keyValues.push(option);
+      } else {
+        keyValues.push(option.value);
+        if (
+          typeof option.displayValue === "string" &&
+          option.displayValue !== option.value
+        ) {
+          if (!displayByKeyValue[key]) {
+            displayByKeyValue[key] = {};
+          }
+          displayByKeyValue[key][option.value] = option.displayValue;
+        }
+      }
+    }
+    values[key] = keyValues;
+  }
+  return {
+    values,
+    ...(Object.keys(displayByKeyValue).length > 0 ? { displayByKeyValue } : {}),
+  };
+};
+
+/**
+ * Resolves legacy display-name filter values to their canonical option values
+ * when a keyed facet carries explicit `{ value, displayValue }` mappings, so
+ * pre-existing URLs and saved views highlight the canonical option once instead
+ * of duplicating it beside the raw display name.
+ */
+const resolveLegacyKeyValueEntries = (
+  activeFilters: KeyValueFilterEntry[],
+  availableValues: Record<string, string[]>,
+  displayByKeyValue?: Record<string, Record<string, string>>,
+): KeyValueFilterEntry[] => {
+  if (!displayByKeyValue) return activeFilters;
+  return activeFilters.map((filter) => {
+    const keyDisplay = displayByKeyValue[filter.key];
+    if (!keyDisplay) return filter;
+    const knownValues = new Set(availableValues[filter.key] ?? []);
+    const valuesByDisplay = new Map<string, string[]>();
+    for (const [value, display] of Object.entries(keyDisplay)) {
+      const existing = valuesByDisplay.get(display);
+      if (existing) existing.push(value);
+      else valuesByDisplay.set(display, [value]);
+    }
+    const resolved: string[] = [];
+    const seen = new Set<string>();
+    const add = (value: string) => {
+      if (seen.has(value)) return;
+      seen.add(value);
+      resolved.push(value);
+    };
+    for (const entry of filter.value) {
+      if (knownValues.has(entry)) {
+        add(entry);
+        continue;
+      }
+      const canonical = valuesByDisplay.get(entry);
+      if (canonical) {
+        for (const value of canonical) add(value);
+      } else {
+        add(entry);
+      }
+    }
+    return { ...filter, value: resolved };
+  });
 };
 
 const mergeAvailableValuesWithActiveFilters = (
@@ -501,6 +594,17 @@ type BaseUseSidebarFilterStateOptions = {
    * columns that are not server-enumerated (e.g. metadata).
    */
   loadingColumns?: ReadonlySet<string>;
+  /** Columns whose filter-option load failed (renders inline error state). */
+  erroredColumns?: ReadonlySet<string>;
+  /** Columns currently refetching after an error. */
+  retryingColumns?: ReadonlySet<string>;
+  /** Retry loading options for one errored column. */
+  onRetryColumn?: (column: string) => void;
+  /**
+   * Facet columns that hold a value outside the filter state. They open once,
+   * like a facet whose filter was just applied.
+   */
+  externallyActiveColumns?: readonly string[];
   /**
    * Whether this sidebar is rendered on a v4 (fast-mode / events-table) surface.
    * Drives the `isV4` dimension on the `filters:*` analytics events so we can
@@ -766,9 +870,12 @@ export function useSidebarFilterStateCore(
     () => new Set(config.facets.map((facet) => facet.column)),
     [config.facets],
   );
-  const newlyActiveFacetColumns = explicitFilterState
-    .map((filter) => filter.column)
-    .filter((column) => facetColumnSet.has(column) && !seededSet.has(column));
+  const newlyActiveFacetColumns = [
+    ...explicitFilterState
+      .map((filter) => filter.column)
+      .filter((column) => facetColumnSet.has(column)),
+    ...(hookOptions.externallyActiveColumns ?? []),
+  ].filter((column) => !seededSet.has(column));
   if (newlyActiveFacetColumns.length > 0) {
     // setState-during-render (not an effect): React discards this render and
     // re-renders synchronously with the updated state before painting. The
@@ -1038,7 +1145,12 @@ export type SidebarFilterStateCore = ReturnType<
 
 export type SidebarFilterPresentationOptions = Pick<
   BaseUseSidebarFilterStateOptions,
-  "loading" | "loadingColumns" | "isV4"
+  | "loading"
+  | "loadingColumns"
+  | "erroredColumns"
+  | "retryingColumns"
+  | "onRetryColumn"
+  | "isV4"
 >;
 
 /**
@@ -1051,7 +1163,13 @@ export function useSidebarFilterPresentation(
   options: FacetOptions,
   presentationOptions: SidebarFilterPresentationOptions = {},
 ) {
-  const { loading, loadingColumns } = presentationOptions;
+  const {
+    loading,
+    loadingColumns,
+    erroredColumns,
+    retryingColumns,
+    onRetryColumn,
+  } = presentationOptions;
   const [draftResetKey, setDraftResetKey] = useState(0);
   const isV4Surface = presentationOptions.isV4 ?? false;
   const capture = usePostHogClientCapture();
@@ -1366,9 +1484,19 @@ export function useSidebarFilterPresentation(
     const filterByColumn = new Map(filterState.map((f) => [f.column, f]));
     const expandedSet = new Set(expandedState);
 
+    const isFacetRetrying = (facetColumn: string): boolean =>
+      options[facetColumn] === undefined &&
+      Boolean(retryingColumns?.has(facetColumn));
+
+    const hasFacetLoadError = (facetColumn: string): boolean =>
+      options[facetColumn] === undefined &&
+      (Boolean(erroredColumns?.has(facetColumn)) ||
+        isFacetRetrying(facetColumn));
+
     // Helper to determine if a filter should show loading state
     // Only filters that depend on options from the query should show loading
     const shouldShowLoading = (facetColumn: string): boolean => {
+      if (hasFacetLoadError(facetColumn)) return false;
       // Lazy filter-options: a precise per-facet set is supplied, so a facet
       // shows a skeleton iff its own column is still in flight. This avoids the
       // coarse-flag false positive where a never-enumerated facet (metadata,
@@ -1522,21 +1650,29 @@ export function useSidebarFilterPresentation(
 
           // Get available values from options
           const availableValues = options[facet.column] ?? {};
-          const mergedAvailableValues =
+          const extracted =
             typeof availableValues === "object" &&
             !Array.isArray(availableValues)
-              ? mergeAvailableValuesWithActiveFilters(
-                  availableValues as Record<string, string[]>,
-                  activeFilters,
+              ? extractKeyedValuesAndDisplay(
+                  availableValues as Record<string, KeyedFacetOptionValue[]>,
                 )
-              : ({} as Record<string, string[]>);
+              : { values: {} as Record<string, string[]> };
+          const resolvedActiveFilters = resolveLegacyKeyValueEntries(
+            activeFilters,
+            extracted.values,
+            extracted.displayByKeyValue,
+          );
+          const mergedAvailableValues = mergeAvailableValuesWithActiveFilters(
+            extracted.values,
+            resolvedActiveFilters,
+          );
 
           // Extract key options from availableValues if not defined in facet
           const keyOptions =
             facet.keyOptions ??
             mergeUniqueStrings(
               Object.keys(mergedAvailableValues),
-              activeFilters.map((filter) => filter.key),
+              resolvedActiveFilters.map((filter) => filter.key),
             );
 
           return {
@@ -1546,10 +1682,11 @@ export function useSidebarFilterPresentation(
             tooltip: facet.tooltip,
             help: facet.help,
 
-            value: activeFilters,
+            value: resolvedActiveFilters,
             keyOptions,
             keyLevels: resolveKeyScoreLevels(facet.column, options),
             availableValues: mergedAvailableValues,
+            displayByKeyValue: extracted.displayByKeyValue,
             loading: shouldShowLoading(facet.column),
             expanded: expandedSet.has(facet.column),
             isActive,
@@ -2035,7 +2172,7 @@ export function useSidebarFilterPresentation(
           },
           onReset: resetCategoricalFilter,
           // The operator is exposed for every checkbox facet so the "none of"
-          // display logic (pinning excluded rows) works on stringOptions too;
+          // display logic (listing excluded rows) works on stringOptions too;
           // the SOME/ALL/NONE toggle itself is gated on onOperatorChange below.
           operator: currentOperator,
           excludedValues:
@@ -2058,6 +2195,11 @@ export function useSidebarFilterPresentation(
             !isArrayOptions && !textFilterDisabled
               ? (op, val) => removeTextFilter(facet.column, op, val)
               : undefined,
+          hasLoadError: hasFacetLoadError(facet.column),
+          isRetrying: isFacetRetrying(facet.column),
+          onRetry: onRetryColumn
+            ? () => onRetryColumn(facet.column)
+            : undefined,
         };
       })
       .filter((f): f is UIFilter => f !== null);
@@ -2066,6 +2208,9 @@ export function useSidebarFilterPresentation(
     options,
     loading,
     loadingColumns,
+    erroredColumns,
+    retryingColumns,
+    onRetryColumn,
     filterState,
     explicitFilterState,
     updateFilter,

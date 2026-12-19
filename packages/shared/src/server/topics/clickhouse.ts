@@ -1,4 +1,7 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
+import type { ClickHouseSettings } from "@clickhouse/client";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   convertDateToClickhouseDateTime,
 } from "../clickhouse/client";
@@ -6,8 +9,11 @@ import { buildClickHouseLogComment } from "../clickhouse/queryTags";
 import { OBSERVATIONS_TO_TRACE_INTERVAL_DAYS } from "../repositories/constants";
 import { env } from "../../env";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
 } from "../repositories/clickhouse";
 import type {
@@ -18,7 +24,12 @@ import type {
   TopicSummary,
   TopicTimeRange,
 } from "../../topics";
-import { topicSourceSchema, topicTimeRangeSchema } from "../../topics";
+import {
+  TOPICS_MAX_TIME_RANGE_MS,
+  topicSourceSchema,
+  topicTimeRangeSchema,
+} from "../../topics";
+import { parseTimeWindow } from "../../query-ast/timeWindow";
 import { Decimal } from "decimal.js";
 import { logger } from "../logger";
 import { traceException } from "../instrumentation";
@@ -29,14 +40,34 @@ import { finished } from "node:stream/promises";
 import {
   INTERNAL_EVAL_ENVIRONMENT_PREFIX,
   isInternalEvalEnvironment,
-  PUBLIC_LLM_JUDGE_ENVIRONMENT,
+  PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
+import {
+  expressionBuilder,
+  type Expression,
+  type ExpressionBuilder,
+  type SelectQueryBuilder,
+} from "kysely";
+import { getClickhouseKysely } from "../query-ast/dialect";
+import { queryClickhouseAst } from "../query-ast/exec";
+import {
+  arraySize,
+  column,
+  count,
+  limitBy,
+  literal,
+  startsWith,
+  toUnixTimestamp64Milli,
+  typedValue,
+  within,
+  withoutDedup,
+} from "../query-ast/extensions";
 
 const sourceKeySql =
   "project_id, facet_id, facet_version, trace_id, if(trace_id = '', session_id, '')";
 
 export const unitTimeFilterSql =
-  "unit_start_time >= {from:DateTime64(3)} AND unit_start_time < {to:DateTime64(3)}";
+  "unit_start_time >= {from:DateTime64(3, 'UTC')} AND unit_start_time < {to:DateTime64(3, 'UTC')}";
 
 const summaryVersionKeySql =
   "facet_id, facet_version, trace_id, if(trace_id = '', session_id, ''), unit_start_time, created_at";
@@ -52,8 +83,8 @@ export function latestSummaryFilterSql(
   return `(${summaryVersionKeySql}) IN (
     SELECT ${summaryVersionKeySql} FROM topic_facet_summaries
     WHERE project_id = {projectId:String}
-      AND unit_start_time >= {from:DateTime64(3)} - INTERVAL 2 DAY
-      AND unit_start_time < {to:DateTime64(3)} + INTERVAL 2 DAY
+      AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+      AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
       AND (${summarySourceKeySql}) IN (
         SELECT ${summarySourceKeySql} FROM topic_facet_summaries
         WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${scopeSql}
@@ -105,7 +136,7 @@ async function insertTopicRows<T extends { projectId: string }>(
   let values: Record<string, unknown>[] = [];
   let bytes = 0;
   const flush = async () => {
-    if (!values.length) return;
+    if (values.length === 0) return;
     await clickhouseClient().insert({
       table,
       format: "JSONEachRow",
@@ -144,6 +175,30 @@ const numberMap = (values: Record<string, number | string>) =>
     Object.entries(values).map(([key, value]) => [key, Number(value)]),
   );
 
+/** The latest row of each topic version in `ids` created in the window; callers add the select. */
+function latestTopicVersions(ids: string[], timeRange: TopicTimeRange) {
+  const { from, to } = topicTimeRangeSchema.parse(timeRange);
+  return getClickhouseKysely()
+    .selectFrom("topics as t")
+    .$call(
+      withoutDedup(
+        ["topics"],
+        "LIMIT 1 BY project_id, id over created_at desc keeps each id's newest version in the window",
+      ),
+    )
+    .where("t.id", "in", ids)
+    .where("t.created_at", ">=", from)
+    .where("t.created_at", "<", to)
+    .orderBy("t.created_at", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [eb.ref("t.project_id"), eb.ref("t.id")],
+      }),
+    );
+}
+
+/** The latest version of each topic version id created in the window, in batches; ids without one are left out. */
 export async function getTopicDefinitions(
   projectId: string,
   topicVersionIds: string[],
@@ -151,49 +206,56 @@ export async function getTopicDefinitions(
 ): Promise<TopicDefinition[]> {
   const definitions: TopicDefinition[] = [];
   for (const ids of chunk([...new Set(topicVersionIds)], LOOKUP_BATCH_SIZE)) {
-    const rows = await queryClickhouse<
-      Omit<
-        TopicDefinition,
-        "createdAt" | "metadata" | "representativeSummaries" | "costDetails"
-      > & {
-        createdAtMs: string;
-        metadataJson: string;
-        costDetails: Record<string, string | number>;
-        representativeSummaries: {
-          facet_id: string;
-          facet_version: number;
-          trace_id: string;
-          session_id: string;
-        }[];
-      }
-    >({
-      query: `SELECT project_id AS projectId, id AS topicVersionId,
-        stable_id AS topicId, created_by_run_id AS createdByRunId,
-        toUnixTimestamp64Milli(created_at) AS createdAtMs, name, description,
-        centroid, radius, labels, representative_summaries AS representativeSummaries,
-        metadata AS metadataJson, cost_details AS costDetails
-        FROM topics
-        WHERE project_id = {projectId:String} AND id IN {ids:Array(String)}
-          AND created_at >= {from:DateTime64(3)} AND created_at < {to:DateTime64(3)}
-        ORDER BY created_at DESC LIMIT 1 BY project_id, id`,
-      params: { projectId, ids, ...timeRangeParams(timeRange) },
-      tags: { route: "topics-definitions", projectId },
+    const query = latestTopicVersions(ids, timeRange).select((eb) => [
+      "t.project_id as projectId",
+      "t.id as topicVersionId",
+      "t.stable_id as topicId",
+      "t.created_by_run_id as createdByRunId",
+      toUnixTimestamp64Milli(eb.ref("t.created_at")).as("createdAtMs"),
+      "t.name as name",
+      "t.description as description",
+      "t.centroid as centroid",
+      "t.radius as radius",
+      "t.labels as labels",
+      "t.representative_summaries as representativeSummaries",
+      "t.metadata as metadataJson",
+      "t.cost_details as costDetails",
+      "t.parent_stable_id as parentStableId",
+      "t.type as type",
+    ]);
+    const rows = await queryClickhouseAst(query, {
+      projectId,
+      tags: { route: "topics-definitions" },
     });
     definitions.push(
-      ...rows.map(({ createdAtMs, metadataJson, costDetails, ...row }) => ({
-        ...row,
-        ...(Object.keys(costDetails).length > 0 && {
-          costDetails: numberMap(costDetails),
+      ...rows.map(
+        ({
+          createdAtMs,
+          metadataJson,
+          costDetails,
+          parentStableId,
+          type,
+          ...row
+        }) => ({
+          ...row,
+          // Defaults stay absent, so a flat map reads exactly as it was written.
+          ...(parentStableId && { parentTopicId: parentStableId }),
+          ...(type === "parent" && { type: "parent" as const }),
+          ...(Object.keys(costDetails).length > 0 && {
+            costDetails: numberMap(costDetails),
+          }),
+          createdAt: new Date(createdAtMs).toISOString(),
+          representativeSummaries: row.representativeSummaries.map(
+            (source) => ({
+              facetId: source.facet_id,
+              facetVersion: source.facet_version,
+              traceId: source.trace_id || null,
+              sessionId: source.session_id || null,
+            }),
+          ),
+          metadata: JSON.parse(metadataJson) as Record<string, unknown>,
         }),
-        createdAt: new Date(Number(createdAtMs)).toISOString(),
-        representativeSummaries: row.representativeSummaries.map((source) => ({
-          facetId: source.facet_id,
-          facetVersion: source.facet_version,
-          traceId: source.trace_id || null,
-          sessionId: source.session_id || null,
-        })),
-        metadata: JSON.parse(metadataJson) as Record<string, unknown>,
-      })),
+      ),
     );
   }
   return definitions;
@@ -206,19 +268,35 @@ export async function getTopicNames(
   timeRange: TopicTimeRange,
 ) {
   const names: { topicVersionId: string; topicId: string; name: string }[] = [];
-  for (const ids of chunk([...new Set(topicVersionIds)], LOOKUP_BATCH_SIZE))
+  for (const ids of chunk([...new Set(topicVersionIds)], LOOKUP_BATCH_SIZE)) {
+    const query = latestTopicVersions(ids, timeRange).select([
+      "t.id as topicVersionId",
+      "t.stable_id as topicId",
+      "t.name as name",
+    ]);
     names.push(
-      ...(await queryClickhouse<(typeof names)[number]>({
-        query: `SELECT id AS topicVersionId, stable_id AS topicId, name
-          FROM topics
-          WHERE project_id = {projectId:String} AND id IN {ids:Array(String)}
-            AND created_at >= {from:DateTime64(3)} AND created_at < {to:DateTime64(3)}
-          ORDER BY created_at DESC LIMIT 1 BY project_id, id`,
-        params: { projectId, ids, ...timeRangeParams(timeRange) },
-        tags: { route: "topics-names", projectId },
+      ...(await queryClickhouseAst(query, {
+        projectId,
+        tags: { route: "topics-names" },
       })),
     );
+  }
   return names;
+}
+
+/** Runs that created a version of the topic; a snapshot's topics are created by its own run. */
+export async function getTopicCreatorRunIds(
+  projectId: string,
+  topicStableId: string,
+): Promise<string[]> {
+  const rows = await queryClickhouse<{ runId: string }>({
+    query: `SELECT DISTINCT created_by_run_id AS runId
+      FROM topics
+      WHERE project_id = {projectId:String} AND stable_id = {topicStableId:String}`,
+    params: { projectId, topicStableId },
+    tags: { route: "topics-creator-runs", projectId },
+  });
+  return rows.map(({ runId }) => runId);
 }
 
 /** Keep prices representable by ClickHouse Decimal(18,12) at its stored precision. */
@@ -295,6 +373,8 @@ function encodeTopicDefinition(row: TopicDefinition): Buffer {
     scaled.writeBigInt64LE(BigInt(new Decimal(cost).mul(1e12).toFixed(0)));
     parts.push(scaled);
   }
+  string(row.parentTopicId ?? "");
+  string(row.type === "parent" ? "parent" : "leaf");
   return Buffer.concat(parts);
 }
 
@@ -308,7 +388,7 @@ export async function writeTopicDefinitions(
       !row.topicId ||
       !row.createdByRunId ||
       !Number.isFinite(Date.parse(row.createdAt)) ||
-      !row.centroid.length ||
+      row.centroid.length === 0 ||
       !Number.isFinite(row.radius) ||
       row.radius < 0
     )
@@ -319,11 +399,12 @@ export async function writeTopicDefinitions(
   let values: Buffer[] = [];
   let bytes = 0;
   const flush = async () => {
-    if (!values.length) return;
+    if (values.length === 0) return;
     const result = await clickhouseClient().exec({
       query: `INSERT INTO topics (project_id, id, stable_id, created_by_run_id,
         created_at, name, description, centroid, radius, labels,
-        representative_summaries, metadata, cost_details) FORMAT RowBinary`,
+        representative_summaries, metadata, cost_details, parent_stable_id,
+        type) FORMAT RowBinary`,
       values: Readable.from(values),
       clickhouse_settings: {
         async_insert: 1,
@@ -359,26 +440,26 @@ const summaryColumns = `project_id AS projectId, facet_id AS facetId,
   trace_id AS traceId, session_id AS sessionId, trigger_type AS triggerType,
   rule_ids AS ruleIds, execution_id AS executionId, environment, trace_name AS traceName,
   toUnixTimestamp64Milli(unit_start_time) AS unitStartTimeMs,
-  processing_state AS state, summary, embedding,
+  processing_state AS state, summary, labels, embedding,
   transcript_id AS transcriptId, transcript_version AS transcriptVersion, transcript_bytes AS transcriptBytes,
   summary_model AS summaryModel, embedding_model AS embeddingModel,
   provided_usage_details AS providedUsageDetails, usage_details AS usageDetails,
   provided_cost_details AS providedCostDetails, cost_details AS costDetails,
-  toUnixTimestamp64Milli(created_at) AS processedAtMs, metadata AS metadataJson`;
+  toUnixTimestamp64Milli(created_at) AS createdAtMs, metadata AS metadataJson`;
 
 type SummaryRow = Omit<
   TopicSummary,
-  "metadata" | "unitStartTime" | "processedAt" | "executionId"
+  "metadata" | "unitStartTime" | "createdAt" | "executionId"
 > & {
   metadataJson: string;
   unitStartTimeMs: string;
-  processedAtMs: string;
+  createdAtMs: string;
   executionId: string;
 };
 function summarySourceAndTimestamps(
   row: Pick<
     SummaryRow,
-    "traceId" | "sessionId" | "unitStartTimeMs" | "processedAtMs"
+    "traceId" | "sessionId" | "unitStartTimeMs" | "createdAtMs"
   >,
 ) {
   return {
@@ -387,14 +468,26 @@ function summarySourceAndTimestamps(
       sessionId: row.sessionId || null,
     }),
     unitStartTime: new Date(Number(row.unitStartTimeMs)).toISOString(),
-    processedAt: new Date(Number(row.processedAtMs)).toISOString(),
+    createdAt: new Date(Number(row.createdAtMs)).toISOString(),
   };
 }
 
+/** A summary read for a fit; its vector stays at the stored 4 bytes per value. */
+export type TopicClusteringSummary = Omit<TopicSummary, "embedding"> & {
+  embedding: Float32Array;
+};
+
+/** Stored vectors are BFloat16, so float32 carries them exactly. */
+const clusteringSummaryResult = (row: SummaryRow): TopicClusteringSummary => ({
+  ...summaryResult(row),
+  embedding: Float32Array.from(row.embedding),
+});
+
 function summaryResult(row: SummaryRow): TopicSummary {
-  const { metadataJson, unitStartTimeMs, processedAtMs, ...rest } = row;
+  const { metadataJson, unitStartTimeMs, createdAtMs, ...rest } = row;
   return {
     ...rest,
+    labels: row.labels ?? [],
     ...summarySourceAndTimestamps(row),
     executionId: row.executionId || null,
     providedUsageDetails: numberMap(row.providedUsageDetails),
@@ -427,14 +520,15 @@ export async function getLatestFacetSummaries(
         | "sessionId"
         | "state"
         | "summary"
+        | "labels"
         | "environment"
-      > & { unitStartTimeMs: string; processedAtMs: string }
+      > & { unitStartTimeMs: string; createdAtMs: string }
     >({
       query: `SELECT project_id AS projectId, facet_id AS facetId,
       facet_version AS facetVersion, trace_id AS traceId, session_id AS sessionId,
-      processing_state AS state, summary, environment,
+      processing_state AS state, summary, labels, environment,
       toUnixTimestamp64Milli(unit_start_time) AS unitStartTimeMs,
-      toUnixTimestamp64Milli(created_at) AS processedAtMs
+      toUnixTimestamp64Milli(created_at) AS createdAtMs
       FROM topic_facet_summaries
       WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${scopeSql}
         ${facetVersion ? "" : `AND ${latestSummaryFilterSql(scopeSql, summarySourceKeySql)}`}
@@ -463,6 +557,7 @@ export async function getLatestFacetSummaries(
       facetVersion: row.facetVersion,
       state: row.state,
       summary: row.summary,
+      labels: row.labels ?? [],
       ...summarySourceAndTimestamps(row),
     }));
 }
@@ -527,7 +622,7 @@ function clusteringSummariesSql(
       ) WHERE processing_state = 'complete' AND embedding_model = {embeddingModel:String}
         AND dimensions = {embeddingDimensions:UInt32}
         AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
-        AND environment != {publicLlmJudgeEnvironment:String}${cohortFilterSql(cohort)}
+        AND environment NOT IN {publicInternalEnvironments:Array(String)}${cohortFilterSql(cohort)}
       ${cohortSampleSql(cohort)}
     )`;
 }
@@ -543,7 +638,7 @@ export async function getTopicClusteringSummaries(
   timeRange: TopicTimeRange,
   limits: { maxRows: number; maxBytes: number },
   cohort?: TopicClusteringCohort,
-): Promise<TopicSummary[]> {
+): Promise<TopicClusteringSummary[]> {
   const capacityError = () => new Error(TOPIC_CLUSTERING_CAPACITY_ERROR);
   if (
     !Number.isSafeInteger(limits.maxRows) ||
@@ -562,11 +657,11 @@ export async function getTopicClusteringSummaries(
   );
   if (
     count > limits.maxRows ||
-    count * embeddingConfig.embeddingDimensions * 8 > limits.maxBytes
+    count * embeddingConfig.embeddingDimensions * 4 > limits.maxBytes
   )
     throw capacityError();
 
-  const summaries: TopicSummary[] = [];
+  const summaries: TopicClusteringSummary[] = [];
   let bytes = 0;
   try {
     for await (const row of queryClickhouseStream<SummaryRow>({
@@ -580,7 +675,7 @@ export async function getTopicClusteringSummaries(
         ...embeddingConfig,
         ...timeRangeParams(timeRange),
         internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-        publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
+        publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
         maximumRows: limits.maxRows + 1,
       },
       tags: { route: "topics-clustering-summaries", projectId },
@@ -590,12 +685,12 @@ export async function getTopicClusteringSummaries(
       },
     })) {
       const { embedding, ...fields } = row;
-      // Budget decoded doubles and UTF-16 text separately from transport bytes.
+      // Budget float32 vectors and UTF-16 text separately from transport bytes.
       // Object headers, parsed metadata, and numerical-fit copies need extra RAM.
-      bytes += embedding.length * 8 + JSON.stringify(fields).length * 2 + 256;
+      bytes += embedding.length * 4 + JSON.stringify(fields).length * 2 + 256;
       if (summaries.length >= limits.maxRows || bytes > limits.maxBytes)
         throw capacityError();
-      summaries.push(summaryResult(row));
+      summaries.push(clusteringSummaryResult(row));
     }
   } catch (error) {
     if (
@@ -611,12 +706,12 @@ export async function getTopicClusteringSummaries(
 const SAMPLED_SUMMARIES_TIMEOUT_SECONDS = 60;
 
 // How far back from the window's end each step reaches; the last step reaches the window's start.
-const SAMPLED_SUMMARIES_STEP_DAYS = [7, 30];
+const SAMPLED_SUMMARIES_STEP_DAYS = [7, 14, 30];
 
 /**
  * A stable sample of compatible summaries, up to the limits: units whose unit_hash
  * falls below a bound, so overlapping windows pick the same units. The sample
- * comes from the last 7 days when they hold enough units, else from the window.
+ * comes from the shortest step (7, then 14 days) that holds enough units, else from the window.
  */
 export async function getSampledTopicClusteringSummaries(
   projectId: string,
@@ -625,9 +720,12 @@ export async function getSampledTopicClusteringSummaries(
   timeRange: TopicTimeRange,
   limits: { maxRows: number; maxBytes: number },
   traces?: (window: TopicTimeRange) => Promise<TopicCohortTraces>,
-): Promise<{ summaries: TopicSummary[]; timeRange: TopicTimeRange }> {
+): Promise<{
+  summaries: TopicClusteringSummary[];
+  timeRange: TopicTimeRange;
+}> {
   // Vector bytes plus a 2 KB allowance for text; reading enforces the real size.
-  const rowBytes = embeddingConfig.embeddingDimensions * 8 + 2048;
+  const rowBytes = embeddingConfig.embeddingDimensions * 4 + 2048;
   const limit = Math.min(
     limits.maxRows,
     Math.floor(limits.maxBytes / rowBytes),
@@ -673,7 +771,7 @@ export async function getSampledTopicClusteringSummaries(
       ...embeddingConfig,
       ...timeRangeParams(window),
       internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-      publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
+      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
       limit,
     };
     const [counted] = await queryClickhouse<{ count: string }>({
@@ -704,7 +802,7 @@ export async function getSampledTopicClusteringSummaries(
     sampleSql,
   )}
     ORDER BY unit_hash, trace_id LIMIT {limit:UInt64}`;
-  const summaries: TopicSummary[] = [];
+  const summaries: TopicClusteringSummary[] = [];
   let bytes = 0;
   for await (const row of queryClickhouseStream<SummaryRow>({
     query: `SELECT ${summaryColumns} FROM topic_facet_summaries
@@ -718,9 +816,9 @@ export async function getSampledTopicClusteringSummaries(
     ...options,
   })) {
     const { embedding, ...fields } = row;
-    bytes += embedding.length * 8 + JSON.stringify(fields).length * 2 + 256;
+    bytes += embedding.length * 4 + JSON.stringify(fields).length * 2 + 256;
     if (bytes > limits.maxBytes) break;
-    summaries.push(summaryResult(row));
+    summaries.push(clusteringSummaryResult(row));
   }
   return { summaries, timeRange: window };
 }
@@ -730,14 +828,28 @@ export async function hasTopicEmbeddings(
   projectId: string,
   embeddingConfig: { embeddingModel: string; embeddingDimensions: number },
 ): Promise<boolean> {
-  const rows = await queryClickhouse<{ found: number }>({
-    query: `SELECT 1 AS found FROM topic_facet_summaries
-      WHERE project_id = {projectId:String} AND processing_state = 'complete'
-        AND embedding_model = {embeddingModel:String}
-        AND embedding.size0 = {embeddingDimensions:UInt32}
-      LIMIT 1`,
-    params: { projectId, ...embeddingConfig },
-    tags: { route: "topics-has-embeddings", projectId },
+  const query = getClickhouseKysely()
+    .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "existence check: any stored version of a complete summary answers it",
+      ),
+    )
+    .select(literal(1).as("found"))
+    .where("s.processing_state", "=", literal("complete"))
+    .where("s.embedding_model", "=", embeddingConfig.embeddingModel)
+    .where((eb) =>
+      eb(
+        arraySize(eb.ref("s.embedding")),
+        "=",
+        typedValue<number>(embeddingConfig.embeddingDimensions, "UInt32"),
+      ),
+    )
+    .limit(literal(1));
+  const rows = await queryClickhouseAst(query, {
+    projectId,
+    tags: { route: "topics-has-embeddings" },
   });
   return rows.length > 0;
 }
@@ -761,7 +873,7 @@ export async function hasCompatibleTopicSummaries(
         AND embedding_model = {embeddingModel:String}
         AND embedding.size0 = {embeddingDimensions:UInt32}
         AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
-        AND environment != {publicLlmJudgeEnvironment:String}
+        AND environment NOT IN {publicInternalEnvironments:Array(String)}
       LIMIT 1`,
     params: {
       projectId,
@@ -770,12 +882,40 @@ export async function hasCompatibleTopicSummaries(
       facetVersion: facet.version,
       ...embeddingConfig,
       internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-      publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
+      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
     },
     tags: { route: "topics-has-compatible-summaries", projectId },
     clickhouseSettings: { max_threads: 1 },
   });
   return rows.length > 0;
+}
+
+/**
+ * Drops internal eval environments as a `$call` step:
+ *
+ *     WHERE NOT startsWith(environment, 'langfuse')
+ *       AND environment NOT IN ('llm-as-a-judge', 'topics-internal')
+ */
+export function excludeInternalEvalEnvironments<DB, TB extends keyof DB>(
+  environment: (eb: ExpressionBuilder<DB, TB>) => Expression<string>,
+) {
+  return <O>(
+    qb: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> => {
+    const eb = expressionBuilder(qb);
+    const column = environment(eb);
+    return qb
+      .where(
+        eb.not(startsWith(column, literal(INTERNAL_EVAL_ENVIRONMENT_PREFIX))),
+      )
+      .where(
+        eb(
+          column,
+          "not in",
+          PUBLIC_INTERNAL_EVAL_ENVIRONMENTS.map((e) => literal(e)),
+        ),
+      );
+  };
 }
 
 /** Project onboarding readiness, cached for 30 minutes when ready and 30 seconds when empty. */
@@ -794,19 +934,22 @@ export async function hasStoredTopicSummaries(
       error,
     });
   }
-  const rows = await queryClickhouse<{ found: number }>({
-    query: `SELECT 1 AS found FROM topic_facet_summaries
-      WHERE project_id = {projectId:String}
-        AND unit_type = 'trace' AND processing_state = 'complete'
-        AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
-        AND environment != {publicLlmJudgeEnvironment:String}
-      LIMIT 1`,
-    params: {
-      projectId,
-      internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-      publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
-    },
-    tags: { route: "topics-has-summaries", projectId },
+  const query = getClickhouseKysely()
+    .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "existence check: any stored version of a complete summary answers it",
+      ),
+    )
+    .select(literal(1).as("found"))
+    .where("s.unit_type", "=", literal("trace"))
+    .where("s.processing_state", "=", literal("complete"))
+    .$call(excludeInternalEvalEnvironments((eb) => eb.ref("s.environment")))
+    .limit(literal(1));
+  const rows = await queryClickhouseAst(query, {
+    projectId,
+    tags: { route: "topics-has-summaries" },
     clickhouseSettings: { max_threads: 1 },
   });
   const hasSummaries = rows.length > 0;
@@ -912,9 +1055,9 @@ export async function getTopicSummaryCounts(
   facets: TopicFacetRef[],
   embeddingConfig: TopicEmbeddingConfig,
   timeRange: TopicTimeRange,
-  cohort?: TopicClusteringCohort,
+  cohort?: TopicClusteringCohort & { clickhouseSettings?: ClickHouseSettings },
 ): Promise<{ facetId: string; facetVersion: number; count: number }[]> {
-  if (!facets.length) return [];
+  if (facets.length === 0) return [];
   const scopeSql = `unit_type = 'trace'
     AND (facet_id, facet_version) IN arrayZip({facetIds:Array(String)}, {facetVersions:Array(UInt32)})`;
   const rows = await queryClickhouse<{
@@ -933,7 +1076,7 @@ export async function getTopicSummaryCounts(
       ) WHERE processing_state = 'complete' AND embedding_model = {embeddingModel:String}
         AND dimensions = {embeddingDimensions:UInt32}
         AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
-        AND environment != {publicLlmJudgeEnvironment:String}${cohortFilterSql(cohort)}
+        AND environment NOT IN {publicInternalEnvironments:Array(String)}${cohortFilterSql(cohort)}
       ${cohortSampleSql(cohort, "facet_id, facet_version")}
     )
     GROUP BY facet_id, facet_version`,
@@ -945,7 +1088,7 @@ export async function getTopicSummaryCounts(
       facetVersions: facets.map(({ version }) => version),
       ...embeddingConfig,
       internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-      publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
+      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
     },
     tags: { route: "topics-summary-counts", projectId },
     // A cohort scans events, so keep it off the primary like the other preview reads.
@@ -957,6 +1100,7 @@ export async function getTopicSummaryCounts(
             request_timeout: (COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS + 15) * 1000,
           },
           clickhouseSettings: {
+            ...cohort.clickhouseSettings,
             max_execution_time: COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS,
             timeout_overflow_mode: "throw" as const,
           },
@@ -974,6 +1118,92 @@ export async function getTopicSummaryCounts(
   }));
 }
 
+// Estimates hash at most this many traces, so their sets stay small at any cohort size.
+const TRACE_HASH_SAMPLE = 100_000;
+
+/** About `fraction` of traces have `cityHash64(trace_id) < bound`; small cohorts are counted whole. */
+export function topicTraceHashSample(cohortSize: number) {
+  const size = Math.round(cohortSize);
+  if (size <= TRACE_HASH_SAMPLE) return { fraction: 1, bound: null };
+  // k = sample / size * 2^64, as for clustering samples.
+  return {
+    fraction: TRACE_HASH_SAMPLE / size,
+    bound: ((BigInt(TRACE_HASH_SAMPLE) * 2n ** 64n) / BigInt(size)).toString(),
+  };
+}
+
+/**
+ * Cohort traces with a complete, compatible summary per facet version, scaled up
+ * from a trace hash sample. Unlike getTopicSummaryCounts, it does not resolve each
+ * trace's latest result. `cohort.query` selects one trace ID column, `id`.
+ */
+export async function estimateTopicSummaryCounts(input: {
+  projectId: string;
+  facets: TopicFacetRef[];
+  embeddingConfig: TopicEmbeddingConfig;
+  timeRange: TopicTimeRange;
+  cohort: TopicCohortTraces & { size: number };
+  clickhouseSettings?: ClickHouseSettings;
+}): Promise<{ facetId: string; facetVersion: number; count: number }[]> {
+  const { projectId, facets, cohort } = input;
+  if (facets.length === 0) return [];
+  const sample = topicTraceHashSample(cohort.size);
+  const bound = (column: string, keyword = "AND") =>
+    sample.bound ? `${keyword} ${column} < {sampleBound:UInt64}` : "";
+  const rows = await queryClickhouse<{
+    facetId: string;
+    facetVersion: number;
+    count: string;
+  }>({
+    query: `SELECT facet_id AS facetId, facet_version AS facetVersion, uniqExact(unit_hash) AS count
+      FROM topic_facet_summaries
+      WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND unit_type = 'trace'
+        AND (facet_id, facet_version) IN arrayZip({facetIds:Array(String)}, {facetVersions:Array(UInt32)})
+        AND processing_state = 'complete' AND embedding_model = {embeddingModel:String}
+        AND embedding.size0 = {embeddingDimensions:UInt32}
+        AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
+        AND environment NOT IN {publicInternalEnvironments:Array(String)}
+        ${bound("unit_hash")}
+        AND unit_hash IN (SELECT cityHash64(id) FROM (${cohort.query}) ${bound("cityHash64(id)", "WHERE")})
+      GROUP BY facet_id, facet_version`,
+    params: {
+      projectId,
+      ...cohort.params,
+      ...timeRangeParams(input.timeRange),
+      facetIds: facets.map(({ facetId }) => facetId),
+      facetVersions: facets.map(({ version }) => version),
+      ...input.embeddingConfig,
+      internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
+      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
+      ...(sample.bound ? { sampleBound: sample.bound } : {}),
+    },
+    tags: { route: "topics-summary-estimate", projectId },
+    preferredClickhouseService: "EventsReadOnly",
+    clickhouseConfigs: {
+      request_timeout: (COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS + 15) * 1000,
+    },
+    clickhouseSettings: {
+      max_threads: 2,
+      max_memory_usage: String(512 * 1024 ** 2),
+      ...input.clickhouseSettings,
+      max_execution_time: COHORT_SUMMARY_COUNT_TIMEOUT_SECONDS,
+      timeout_overflow_mode: "throw",
+    },
+  });
+  return facets.map(({ facetId, version }) => {
+    const count = Number(
+      rows.find(
+        (row) => row.facetId === facetId && row.facetVersion === version,
+      )?.count ?? 0,
+    );
+    return {
+      facetId,
+      facetVersion: version,
+      count: Math.min(cohort.size, Math.round(count / sample.fraction)),
+    };
+  });
+}
+
 /**
  * Approximate distinct traces per facet with a complete summary at the facet
  * version and embedding, for setup's reuse and fit-size decisions. Unlike
@@ -987,7 +1217,7 @@ export async function getTopicSetupSummaryCounts(
   timeRange: TopicTimeRange,
   traces?: TopicCohortTraces,
 ): Promise<{ facetId: string; count: number }[]> {
-  if (!facets.length) return [];
+  if (facets.length === 0) return [];
   const rows = await queryClickhouse<{ facetId: string; count: string }>({
     query: `SELECT facet_id AS facetId, uniqCombined(trace_id) AS count
       FROM topic_facet_summaries
@@ -998,7 +1228,7 @@ export async function getTopicSetupSummaryCounts(
         AND embedding_model = {embeddingModel:String}
         AND embedding.size0 = {embeddingDimensions:UInt32}
         AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
-        AND environment != {publicLlmJudgeEnvironment:String}${cohortFilterSql(traces && { traces })}
+        AND environment NOT IN {publicInternalEnvironments:Array(String)}${cohortFilterSql(traces && { traces })}
       GROUP BY facet_id`,
     params: {
       ...traces?.params,
@@ -1008,7 +1238,7 @@ export async function getTopicSetupSummaryCounts(
       facetVersions: facets.map(({ version }) => version),
       ...embeddingConfig,
       internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-      publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
+      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
     },
     tags: { route: "topics-setup-summary-counts", projectId },
   });
@@ -1030,7 +1260,7 @@ export async function countTopicTraceSummaries(
   since: Date,
   from: Date,
 ): Promise<{ facetId: string; settled: number; complete: number }[]> {
-  if (!facets.length || !traceIds.length)
+  if (facets.length === 0 || traceIds.length === 0)
     return facets.map(({ facetId }) => ({ facetId, settled: 0, complete: 0 }));
   const rows = await queryClickhouse<{
     facetId: string;
@@ -1044,10 +1274,10 @@ export async function countTopicTraceSummaries(
           AND embedding.size0 = {embeddingDimensions:UInt32}) AS complete
       FROM topic_facet_summaries
       WHERE project_id = {projectId:String}
-        AND unit_start_time >= {from:DateTime64(3)}
+        AND unit_start_time >= {from:DateTime64(3, 'UTC')}
         AND trace_id IN {traceIds:Array(String)}
         AND (facet_id, facet_version) IN arrayZip({facetIds:Array(String)}, {facetVersions:Array(UInt32)})
-        AND created_at >= {since:DateTime64(3)}
+        AND created_at >= {since:DateTime64(3, 'UTC')}
       GROUP BY facet_id`,
     params: {
       projectId,
@@ -1059,6 +1289,8 @@ export async function countTopicTraceSummaries(
       ...embeddingConfig,
     },
     tags: { route: "topics-setup-progress", projectId },
+    // Polled by setup and backfill ticks; a slow read fails the tick instead of holding the worker.
+    clickhouseSettings: { max_execution_time: 10 },
   });
   return facets.map(({ facetId }) => {
     const row = rows.find((item) => item.facetId === facetId);
@@ -1081,7 +1313,7 @@ export function isValidTopicSummary(row: TopicSummary): boolean {
 }
 
 export async function writeTopicSummaries(rows: TopicSummary[]): Promise<void> {
-  if (!rows.length) return;
+  if (rows.length === 0) return;
   if (!rows.every(isValidTopicSummary))
     throw new Error("Invalid Topics summary result.");
   await insertTopicRows("topic_facet_summaries", rows, topicSummaryRecord);
@@ -1090,7 +1322,7 @@ export async function writeTopicSummaries(rows: TopicSummary[]): Promise<void> {
 export async function writeTopicAssignments(
   rows: TopicAssignment[],
 ): Promise<void> {
-  if (!rows.length) return;
+  if (rows.length === 0) return;
   for (const row of rows) {
     if (
       !topicSourceSchema.safeParse(row).success ||
@@ -1127,6 +1359,7 @@ export function topicSummaryRecord(row: TopicSummary) {
     ),
     processing_state: row.state,
     summary: row.summary,
+    labels: row.labels ?? [],
     embedding: row.embedding,
     transcript_id: row.transcriptId,
     transcript_version: row.transcriptVersion,
@@ -1137,7 +1370,7 @@ export function topicSummaryRecord(row: TopicSummary) {
     usage_details: row.usageDetails,
     provided_cost_details: row.providedCostDetails,
     cost_details: row.costDetails,
-    created_at: convertDateToClickhouseDateTime(new Date(row.processedAt)),
+    created_at: convertDateToClickhouseDateTime(new Date(row.createdAt)),
     metadata: JSON.stringify(row.metadata),
   };
 }
@@ -1171,7 +1404,7 @@ export function topicAssignmentRecord(row: TopicAssignment) {
     runner_up_distance: row.runnerUpDistance,
     origin: row.origin,
     coordinates: row.coordinates ?? [],
-    created_at: convertDateToClickhouseDateTime(new Date(row.assignedAt)),
+    created_at: convertDateToClickhouseDateTime(new Date(row.createdAt)),
   };
 }
 
@@ -1190,11 +1423,11 @@ const assignmentColumns = `project_id AS projectId, facet_id AS facetId,
       clustering_run_id AS runId, rule_id AS ruleId,
       topic_stable_id AS topicId, topic_id AS topicVersionId, distance,
       runner_up_distance AS runnerUpDistance, origin,
-      toUnixTimestamp64Milli(created_at) AS assignedAtMs`;
+      toUnixTimestamp64Milli(created_at) AS createdAtMs`;
 type AssignmentRow = Omit<
   TopicAssignment,
   | "unitStartTime"
-  | "assignedAt"
+  | "createdAt"
   | "summaryProcessedAt"
   | "runId"
   | "ruleId"
@@ -1202,7 +1435,7 @@ type AssignmentRow = Omit<
 > & {
   unitStartTimeMs: string;
   summaryProcessedAtMs: string;
-  assignedAtMs: string;
+  createdAtMs: string;
   runId: string;
   ruleId: string;
   coordinates: number[];
@@ -1210,7 +1443,7 @@ type AssignmentRow = Omit<
 function assignmentResult({
   unitStartTimeMs,
   summaryProcessedAtMs,
-  assignedAtMs,
+  createdAtMs,
   ...row
 }: AssignmentRow): TopicAssignment {
   return {
@@ -1229,7 +1462,7 @@ function assignmentResult({
         : null,
     unitStartTime: new Date(Number(unitStartTimeMs)).toISOString(),
     summaryProcessedAt: new Date(Number(summaryProcessedAtMs)).toISOString(),
-    assignedAt: new Date(Number(assignedAtMs)).toISOString(),
+    createdAt: new Date(Number(createdAtMs)).toISOString(),
   };
 }
 
@@ -1298,6 +1531,31 @@ export async function readTopicMapAssignments(
   return rows.map(assignmentResult);
 }
 
+/** Distinct sources with an initial assignment in a run; retried writes cannot inflate it. */
+export async function countTopicAssignmentSources(
+  projectId: string,
+  facet: TopicFacetRef,
+  runId: string,
+  timeRange: TopicTimeRange,
+): Promise<number> {
+  const [row] = await queryClickhouse<{ sources: string }>({
+    query: `SELECT uniqExact(trace_id, if(trace_id = '', session_id, '')) AS sources
+      FROM topic_assignments
+      WHERE project_id = {projectId:String} AND ${unitTimeFilterSql}
+        AND facet_id = {facetId:String} AND facet_version = {facetVersion:UInt32}
+        AND clustering_run_id = {runId:String} AND origin = 'initial'`,
+    params: {
+      projectId,
+      ...timeRangeParams(timeRange),
+      facetId: facet.facetId,
+      facetVersion: facet.version,
+      runId,
+    },
+    tags: { route: "topics-assignment-coverage", projectId },
+  });
+  return Number(row?.sources ?? 0);
+}
+
 export async function readTopicAssignments(
   projectId: string,
   facet: TopicFacetRef,
@@ -1338,7 +1596,7 @@ export async function readLatestTopicAssignments(
   timeRange: TopicTimeRange,
   traceIds?: string[],
 ): Promise<TopicAssignment[]> {
-  if (!publishedRunIds.length) return [];
+  if (publishedRunIds.length === 0) return [];
   const rows = await queryClickhouse<AssignmentRow>({
     query: `SELECT ${assignmentColumns} FROM topic_assignments
       WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND facet_id = {facetId:String}
@@ -1411,8 +1669,8 @@ export async function readCurrentTraceTopics(
 }
 
 /**
- * `e.trace_id [NOT] IN (…)` for traces whose current topic in one facet is one of the
- * stable topic ids. Parameters carry `prefix` so several filters fit one events query.
+ * `<traceIdColumn> [NOT] IN (…)` for traces whose current topic in one facet is one of the
+ * stable topic ids. Parameters carry `prefix` so several filters fit one query.
  */
 export function currentTopicTraceIdsCondition(
   prefix: string,
@@ -1423,6 +1681,8 @@ export function currentTopicTraceIdsCondition(
     publishedRunIds,
     timeRange,
     negated,
+    traceIdColumn = "e.trace_id",
+    requireLatestSummary = false,
   }: {
     projectId: string;
     facetId: string;
@@ -1430,27 +1690,55 @@ export function currentTopicTraceIdsCondition(
     publishedRunIds: string[];
     timeRange: TopicTimeRange;
     negated: boolean;
+    traceIdColumn?: string;
+    requireLatestSummary?: boolean;
   },
 ) {
   // Only traces that ever had one of the topics can currently have it; deduping just those
   // keeps memory proportional to the match instead of every assigned trace in the window.
-  const sql = `SELECT trace_id FROM (${currentTraceAssignmentsSql(
-    `facet_id = {facetId:String} AND trace_id != '' AND trace_id IN (
-      SELECT trace_id FROM topic_assignments
+  const candidateTraceIdsSql = `SELECT trace_id FROM topic_assignments
       WHERE project_id = {projectId:String} AND ${unitTimeFilterSql}
-        AND facet_id = {facetId:String} AND clustering_run_id IN {publishedRunIds:Array(String)}
-        AND topic_stable_id IN {topicIds:Array(String)}
-    )`,
-  )}) WHERE topic_stable_id IN {topicIds:Array(String)}`;
+        AND facet_id = {facetId:String} AND trace_id != ''
+        AND clustering_run_id IN {publishedRunIds:Array(String)}
+        AND topic_stable_id IN {topicIds:Array(String)}`;
+  const latestSummarySql = requireLatestSummary
+    ? ` AND (trace_id, facet_version, unit_start_time, summary_processed_at) IN (
+        SELECT trace_id, facet_version, unit_start_time, created_at
+        FROM (
+          SELECT trace_id, facet_version, unit_start_time, created_at, processing_state
+          FROM topic_facet_summaries
+          WHERE project_id = {projectId:String}
+            AND unit_start_time >= {from:DateTime64(3, 'UTC')} - INTERVAL 2 DAY
+            AND unit_start_time < {to:DateTime64(3, 'UTC')} + INTERVAL 2 DAY
+            AND unit_type = 'trace'
+            AND facet_id = {facetId:String}
+            AND trace_id IN (${candidateTraceIdsSql})
+            AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
+            AND environment NOT IN {publicInternalEnvironments:Array(String)}
+          ORDER BY facet_version DESC, created_at DESC
+          LIMIT 1 BY facet_id, trace_id
+        )
+        WHERE processing_state = 'complete'
+      )`
+    : "";
+  const sql = `SELECT trace_id FROM (${currentTraceAssignmentsSql(
+    `facet_id = {facetId:String} AND trace_id != '' AND trace_id IN (${candidateTraceIdsSql})`,
+  )}) WHERE topic_stable_id IN {topicIds:Array(String)}${latestSummarySql}`;
   const params: Record<string, unknown> = {
     projectId,
     ...timeRangeParams(timeRange),
     facetId,
     topicIds,
     publishedRunIds,
+    ...(requireLatestSummary
+      ? {
+          internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
+          publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
+        }
+      : {}),
   };
   return {
-    query: `e.trace_id ${negated ? "NOT IN" : "IN"} (${sql.replace(
+    query: `${traceIdColumn} ${negated ? "NOT IN" : "IN"} (${sql.replace(
       /\{(\w+):/g,
       `{${prefix}_$1:`,
     )})`,
@@ -1465,11 +1753,12 @@ export function currentTopicTraceIdsCondition(
 
 // A trace's current topic per map: its newest assignment from each rule's published run.
 function currentTraceAssignmentsSql(scopeSql: string) {
-  return `SELECT trace_id, facet_id, topic_stable_id, topic_id, clustering_run_id
+  return `SELECT trace_id, facet_id, facet_version, unit_start_time, summary_processed_at,
+      topic_stable_id, topic_id, clustering_run_id
     FROM topic_assignments
     WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${scopeSql}
       AND clustering_run_id IN {publishedRunIds:Array(String)}
-    ORDER BY created_at DESC, origin DESC
+    ORDER BY facet_version DESC, created_at DESC, origin DESC
     LIMIT 1 BY facet_id, clustering_run_id, trace_id`;
 }
 
@@ -1479,24 +1768,30 @@ export async function getTopicTraceUnitTimeRange(
   traceIds: string[],
   timeRange: TopicTimeRange,
 ): Promise<TopicTimeRange | null> {
-  const [row] = await queryClickhouse<{
-    found: string;
-    fromMs: string;
-    toMs: string;
-  }>({
-    query: `SELECT count() AS found,
-      toUnixTimestamp64Milli(min(unit_start_time)) AS fromMs,
-      toUnixTimestamp64Milli(max(unit_start_time)) AS toMs
-      FROM topic_facet_summaries
-      WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND trace_id IN {traceIds:Array(String)}`,
-    params: { projectId, ...timeRangeParams(timeRange), traceIds },
-    tags: { route: "topics-trace-unit-time", projectId },
+  const window = parseTimeWindow(timeRange, {
+    maxSpanMs: TOPICS_MAX_TIME_RANGE_MS,
   });
-  if (!row || Number(row.found) === 0) return null;
-  return {
-    from: new Date(Number(row.fromMs)),
-    to: new Date(Number(row.toMs) + 1),
-  };
+  const query = getClickhouseKysely()
+    .selectFrom("topic_facet_summaries as s")
+    .$call(
+      withoutDedup(
+        ["topic_facet_summaries"],
+        "bounds a later lookup: an old version can only widen the min and max of unit_start_time",
+      ),
+    )
+    .select((eb) => [
+      count().as("found"),
+      toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
+      toUnixTimestamp64Milli(eb.fn.max("s.unit_start_time")).as("toMs"),
+    ])
+    .$call(within(column("s.unit_start_time"), window))
+    .where("s.trace_id", "in", traceIds);
+  const [row] = await queryClickhouseAst(query, {
+    projectId,
+    tags: { route: "topics-trace-unit-time" },
+  });
+  if (!row || row.found === 0) return null;
+  return { from: new Date(row.fromMs), to: new Date(row.toMs + 1) };
 }
 
 // Deletes do not propagate through the materialized view, so its target table is listed too.
@@ -1555,7 +1850,7 @@ export async function deleteTopicResultsOlderThan(
       ] as const
     ).map(async (table) => {
       const where =
-        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3)}";
+        "project_id = {projectId: String} AND unit_start_time < {cutoff: DateTime64(3, 'UTC')}";
       const tags = { route: "topics-retention", projectId };
       const rows = await queryClickhouse<{ 1: number }>({
         query: `SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`,

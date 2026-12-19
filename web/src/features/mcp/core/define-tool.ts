@@ -14,10 +14,12 @@ import {
 import { recordMcpAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
 import type {
   Tool,
+  ToolAnnotations,
   ServerContext as McpRequestContext,
 } from "@modelcontextprotocol/server";
-import type { ApiAction } from "@/src/features/public-api/server/enforceAuth";
-import type { ServerContext } from "../types";
+import type { ProjectAction } from "@langfuse/shared/rbac";
+import type { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import type { AuthorizedServerContext, ServerContext } from "../types";
 import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
 
 /**
@@ -25,7 +27,7 @@ import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
  */
 export type ToolHandler<TInput> = (
   input: TInput,
-  context: ServerContext,
+  context: AuthorizedServerContext,
   /** The SDK's context of the tools/call request; absent in direct calls. */
   mcpRequest?: McpRequestContext,
 ) => Promise<unknown>;
@@ -61,16 +63,16 @@ export interface DefineToolOptions<TInput, TName extends string = string> {
   handler: ToolHandler<TInput>;
 
   /** Action the caller must hold to run this tool. */
-  action: ApiAction;
+  action: McpToolAction;
 
-  /** Hint: This tool only reads data, does not modify anything */
-  readOnlyHint?: boolean;
+  /** Other actions required in the same project, both for discovery and calls. */
+  additionalActions?: readonly ProjectAction[];
 
-  /** Hint: This tool has destructive effects (delete, overwrite) */
-  destructiveHint?: boolean;
-
-  /** Hint: This tool is expensive to run (slow, rate-limited) */
-  expensiveHint?: boolean;
+  /**
+   * MCP tool annotations (a display title and behavior hints such as
+   * `readOnlyHint`), published as given in `tools/list`.
+   */
+  annotations?: ToolAnnotations;
 
   /** Renders results with an MCP App UI resource in hosts that support it. */
   ui?: McpAppToolUi;
@@ -91,7 +93,7 @@ interface DefineAuditedToolOptions<
   /** Handler that reports what its response contains through `audit`. */
   handler: (
     input: TInput,
-    context: ServerContext,
+    context: AuthorizedServerContext,
     audit: AccessAuditRecorder,
   ) => Promise<unknown>;
 }
@@ -102,13 +104,12 @@ interface DefineAuditedToolOptions<
 export interface ToolDefinition<TName extends string = string> {
   name: TName;
   description: string;
-  action: ApiAction;
+  action: McpToolAction;
+  additionalActions?: readonly ProjectAction[];
+  /** Server-only gate for discovery and call resolution. */
+  isAvailable?: (context: ServerContext) => boolean;
   inputSchema: Tool["inputSchema"];
-  annotations?: {
-    readOnlyHint?: boolean;
-    destructiveHint?: boolean;
-    expensiveHint?: boolean;
-  };
+  annotations?: ToolAnnotations;
   _meta?: ReturnType<typeof toMcpAppToolMeta>;
 }
 
@@ -178,17 +179,16 @@ export function defineTool<TInput, const TName extends string>(
     name,
     description,
     action,
+    additionalActions,
     baseSchema,
     inputSchema,
-    readOnlyHint,
-    destructiveHint,
-    expensiveHint,
+    annotations,
     ui,
   } = options;
 
   // Convert base Zod schema to JSON Schema using Zod v4's native method
   const jsonSchema = z.toJSONSchema(baseSchema, {
-    target: "draft-7", // MCP uses JSON Schema draft-7
+    target: "draft-2020-12", // MCP's default JSON Schema dialect
     unrepresentable: "any", // Fallback for unsupported types
   });
 
@@ -218,22 +218,15 @@ export function defineTool<TInput, const TName extends string>(
     name,
     description,
     action,
+    ...(additionalActions ? { additionalActions } : {}),
     inputSchema: jsonSchemaObject,
+    ...(annotations ? { annotations } : {}),
     ...(ui ? { _meta: toMcpAppToolMeta(ui) } : {}),
   };
 
-  // Add annotations if provided
-  if (readOnlyHint || destructiveHint || expensiveHint) {
-    toolDefinition.annotations = {
-      readOnlyHint,
-      destructiveHint,
-      expensiveHint,
-    };
-  }
-
   const wrappedHandler: ToolHandler<TInput> = async (
     rawInput: unknown,
-    context: ServerContext,
+    context: AuthorizedServerContext,
     mcpRequest?: McpRequestContext,
   ) => {
     // Validate input with the full schema (including refinements)
@@ -254,3 +247,6 @@ export function defineTool<TInput, const TName extends string>(
 
   return [toolDefinition, wrappedHandler];
 }
+
+/** McpToolAction is the action an MCP tool requires: a project action, or none for tools that skip authz. */
+type McpToolAction = ProjectAction | typeof __dangerouslySkipAuthz;

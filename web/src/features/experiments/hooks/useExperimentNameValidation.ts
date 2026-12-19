@@ -7,16 +7,18 @@ type ExperimentNameValidationProps = {
   projectId: string;
   datasetId: string;
   form: UseFormReturn<any>;
+  enabled?: boolean;
 };
 
 export function useExperimentNameValidation({
   projectId,
   datasetId,
   form,
+  enabled = true,
 }: ExperimentNameValidationProps) {
   const runNamesByDatasetId = api.datasets.baseRunDataByDatasetId.useQuery(
     { projectId, datasetId },
-    { enabled: Boolean(datasetId) },
+    { enabled: enabled && Boolean(datasetId) },
   );
 
   const allExperimentNames = useMemo(() => {
@@ -32,5 +34,6 @@ export function useExperimentNameValidation({
     allNames: allExperimentNames,
     form,
     errorMessage: "Experiment name already exists for this dataset.",
+    enabled,
   });
 }

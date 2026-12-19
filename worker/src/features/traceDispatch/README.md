@@ -78,6 +78,7 @@ The gate and the tuning constants live in [eventsDispatch/config.ts](../eventsDi
 - `LANGFUSE_EVENTS_DISPATCH_ENABLED` turns on recording at ingestion, the dispatcher and the consumer.
 - `QUEUE_CONSUMER_EVENTS_DISPATCH_QUEUE_IS_ENABLED` (default on; worker-cpu only on Langfuse Cloud) consumes `events-dispatch-queue`, one job at a time, and runs the dispatcher. Its ClickHouse read settings (60 s limit, 2 threads, block size 512), pending-bytes cap and upload concurrency are constants in `eventsDispatch.ts`.
 - `LANGFUSE_EVENTS_DISPATCH_MAX_BATCH_SIZE` (default 120, at most 1,000) caps traces per events-dispatch job.
+- `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` (default 1,000,000, positive integer) caps the UTF-16 length of the stored V1 trace transcript JSON envelope; set on both worker and web.
 - A project's `tracing_readiness_settings.trace_idle_ms` overrides the default idle time (10 minutes, 2 in DEV). Saving refreshes its cache; failed reads fall back to the default.
 
 Rule sampling is deterministic by trace ID. Consumers recheck active Topics settings and the rule's sample before reading ClickHouse.
@@ -162,7 +163,7 @@ gap. Compatible optional fields may be added to V1 when absent values are safe f
 old readers. A breaking change adds `versions/v2.ts`, its adapters and a read
 dispatch on `schemaVersion`; existing objects are never rewritten.
 
-Serialize the full envelope once. Skip the entire upload if `json.length` exceeds 1,000,000; do not truncate. This measures UTF-16 code units, not UTF-8 bytes, and does not bound assembly or serialization memory. Size skips emit an info log with identifiers, actual length and limit. StorageService owns upload retries and logs: SlowDown at warning level, other failures including request timeouts at error level. Exhausted failures count the trace as failed in `langfuse.events_dispatch.trace_outcomes`.
+Serialize the full envelope once. Skip the entire upload if `json.length` exceeds `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` (default 1,000,000); do not truncate. This measures UTF-16 code units, not UTF-8 bytes, and does not bound assembly or serialization memory. Size skips emit a warn log with identifiers, actual length and limit. StorageService owns upload retries and logs: SlowDown at warning level, other failures including request timeouts at error level. Exhausted failures count the trace as failed in `langfuse.events_dispatch.trace_outcomes`.
 
 Configure the event upload bucket to expire transcripts under `<prefix>events-dispatch/trace-transcript/` after three days. Use a bucket lifecycle rule, the transcript cleaner below, or both. The cleaner deletes without a version ID, so on a bucket with versioning or soft delete it only hides objects; there, a lifecycle rule that expires noncurrent versions is still required. A rule for `evals/` alone does not cover this path. During rollout, check size-skip logs, S3 failures and Topics latency. Consumers that require files must schedule only after a successful PUT.
 
@@ -172,7 +173,7 @@ Like temporary span-eval inputs, these objects have no ingestion deletion refere
 
 The reader groups rows by project and trace. It assembles a trace when the pair changes and flushes the last trace only after successful end of stream. A stream error discards the partial final trace while draining already accepted work. Completion covers that query window, not future arrivals. Preserve exact tenant and trace boundaries when changing the reader.
 
-Events dispatch assembles each trace with `assembleTranscriptContext`; the [shared transcript README](../../../../packages/shared/src/server/transcript/README.md) owns transcript semantics. It supplies both the conversation transcript and execution issues for storage. The per-trace Topics job reads the stored transcript and applies [its own model projection](../../../../packages/shared/src/server/transcript/topics-model-input.ts). Topics uses local token counts to enforce its [model input budgets](../topics/README.md).
+Events dispatch assembles each trace with `assembleTranscriptContext`; the [shared transcript README](../../../../packages/shared/src/server/transcript/README.md) owns transcript semantics. It supplies both the conversation transcript and execution issues for storage. The per-trace Topics job reads the stored transcript and applies [its own model projection](../../../../packages/shared/src/server/topics/render/model-input.ts). Topics uses local token counts to enforce its [model input budgets](../topics/README.md).
 
 ## Capacity measurements
 

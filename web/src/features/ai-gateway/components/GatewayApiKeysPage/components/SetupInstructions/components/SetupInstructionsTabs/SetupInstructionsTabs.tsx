@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Braces, SquareTerminal, type IconComponent } from "@langfuse/icons";
 import { SiClaude, SiGithubcopilot, SiOpenai } from "@langfuse/icons/si";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import type { AgentSetupInstructions } from "@/src/features/ai-gateway/types/agentSetupInstructions";
 import { AgentInstructionsPanel } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/components/AgentInstructionsPanel";
@@ -86,8 +86,7 @@ export function SetupInstructionsTabs({
           Call the gateway from your code or connect an AI tool to it. Each tab
           has the steps for one tool.{" "}
           {activeEntry ? (
-            <Button
-              variant="text"
+            <InlineButton
               text={
                 activeEntry.id === "api"
                   ? "How to call the gateway API"
