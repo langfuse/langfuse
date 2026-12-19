@@ -1701,8 +1701,10 @@ export function CreateLLMApiKeyForm({
                 {hasAdvancedSettings(currentAdapter) &&
                   showAdvancedSettings && (
                     <div className="space-y-4 border-t pt-4">
-                      {/* baseURL: TypeSafe sets it through the upstream cards */}
-                      {currentAdapter !== LLMAdapter.TypeSafe && (
+                      {getBaseURLFieldPlacement(
+                        currentAdapter,
+                        currentTypeSafeUpstream.id,
+                      ) === "advanced" && (
                         <FormField
                           control={form.control}
                           name="baseURL"
@@ -1813,6 +1815,7 @@ export function CreateLLMApiKeyForm({
                         LLMAdapter.OpenAI,
                         LLMAdapter.Anthropic,
                         LLMAdapter.TypeSafe,
+                        LLMAdapter.VertexAI,
                       ].includes(currentAdapter) && renderExtraHeadersField()}
 
                       {/* With default models */}

@@ -1,6 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { type ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { LLMAdapter } from "@langfuse/shared";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { type RouterOutputs } from "@/src/utils/api";
@@ -68,6 +69,27 @@ describe("CreateLLMApiKeyForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.testProject.mockResolvedValue({ success: true });
+  });
+
+  it("shows extra headers for a Vertex AI connection", () => {
+    render(
+      <CreateLLMApiKeyForm
+        owner={{ scope: "project", projectId: "project" }}
+        onSuccess={vi.fn()}
+        customization={null}
+        prefill={{ adapter: LLMAdapter.VertexAI }}
+      />,
+      { wrapper: OpenDialog },
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show advanced settings" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Header" }));
+    expect(screen.getByPlaceholderText("Header name")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Header value")).toBeInTheDocument();
+    expect(screen.queryByText("API Base URL")).not.toBeInTheDocument();
   });
 
   it("restores a TypeSafe connection's custom base URL after switching upstreams", () => {
