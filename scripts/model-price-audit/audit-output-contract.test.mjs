@@ -277,6 +277,21 @@ test("rejects lookalike TypeSafe source hosts", () => {
   assert.match(result.stderr, /not on an approved official domain for jev/);
 });
 
+test("accepts platform.openai.com as an official OpenAI pricing source", () => {
+  const model = "gpt-6.3-astra";
+  const { result } = runContract({
+    basePrices: [pricingEntry(model)],
+    output: structuredOutput([
+      auditRow({
+        model,
+        officialSources: ["https://platform.openai.com/docs/pricing"],
+      }),
+    ]),
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("rejects automated pricing-entry removal", () => {
   const model = "gpt-4o";
   const { result } = runContract({
