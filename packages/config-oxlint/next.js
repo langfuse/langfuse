@@ -187,6 +187,7 @@ export default {
         "default-case-last": "warn",
         "no-unneeded-ternary": "warn",
         "no-useless-rename": "warn",
+        "no-return-assign": "warn",
         "no-nested-ternary": "warn",
         "unicorn/throw-new-error": "warn",
         "prefer-promise-reject-errors": "warn",
