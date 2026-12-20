@@ -5567,15 +5567,14 @@ paths:
             for key-presence operators).
 
 
-            String equality is case-sensitive. String search operators use
+            String equality is case-sensitive. String search operators are
 
-            case-insensitive SQL pattern matching: `%` matches any sequence and
+            case-insensitive and match the value literally: `%`, `_`, `*` and
 
-            `_` matches a single character. A backslash escapes these
-            characters;
+            `\` have no special meaning. A backslash still needs JSON escaping
+            in
 
-            JSON-escape the backslash in the filter value. Asterisks are
-            literal.
+            the filter value, e.g. `"value": "100%\\x"` searches for `100%\x`.
 
             For config, an empty search value is treated as `is set`.
 
@@ -5730,15 +5729,14 @@ paths:
             for key-presence operators).
 
 
-            String equality is case-sensitive. String search operators use
+            String equality is case-sensitive. String search operators are
 
-            case-insensitive SQL pattern matching: `%` matches any sequence and
+            case-insensitive and match the value literally: `%`, `_`, `*` and
 
-            `_` matches a single character. A backslash escapes these
-            characters;
+            `\` have no special meaning. A backslash still needs JSON escaping
+            in
 
-            JSON-escape the backslash in the filter value. Asterisks are
-            literal.
+            the filter value, e.g. `"value": "100%\\x"` searches for `100%\x`.
 
             For config, an empty search value is treated as `is set`.
 
