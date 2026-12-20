@@ -16,6 +16,16 @@ describe("parseAuthorizationHeader", () => {
     );
   });
 
+  it("keeps colons in the secret key", () => {
+    expect(
+      parseAuthorizationHeader(basicHeader("pk-lf-1", "sk-lf-a:b:c")),
+    ).toEqual({
+      kind: "basic",
+      publicKey: "pk-lf-1",
+      secretKey: "sk-lf-a:b:c",
+    });
+  });
+
   it("reads a Bearer token", () => {
     expect(parseAuthorizationHeader("Bearer sk-secret")).toEqual({
       kind: "bearer",
