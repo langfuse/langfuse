@@ -135,7 +135,7 @@ We built a monorepo using [pnpm](https://pnpm.io/motivation) and [turbo](https:/
 Requirements
 
 - Node.js 26 as specified in the [.nvmrc](.nvmrc)
-- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`. `pnpm install` also provisions the Bun version pinned in `devEngines.runtime` for web, shared and worker type checks.
+- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`. The web, shared and worker type checks use `pnpm dlx` to download and cache Bun 1.5.0 on first use. On x64, Bun requires [SSE4.2](https://bun.com/docs/installation#cpu-requirements).
 - [Rust via rustup](https://rust-lang.org/tools/install/) and a native compiler/linker, for the AI gateway (which starts with `pnpm dev`, see [gateway setup](ai-gateway/README.md#run-locally)) and for the worker's native addon (compiled during the worker build, see [packages/native/README.md](packages/native/README.md)). Each crate pins its own toolchain in `rust-toolchain.toml`; rustup installs it on first use.
 - Docker to run the database locally
 - Clickhouse client

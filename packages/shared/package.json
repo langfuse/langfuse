@@ -290,7 +290,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "dotenv -e ../../.env -- bun --no-env-file check --no-script --incremental --tsBuildInfoFile .tsbuildinfo -p tsconfig.json",
+    "typecheck": "dotenv -e ../../.env -- pnpm dlx bun@1.5.0 --no-env-file check --no-script --incremental -p tsconfig.typecheck.json",
     "dev": "tsc --watch",
     "lint": "oxlint --max-warnings 0",
     "lint:fix": "oxlint --fix .",
