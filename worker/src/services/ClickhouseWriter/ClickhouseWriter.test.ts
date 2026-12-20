@@ -1257,6 +1257,53 @@ describe("ClickhouseWriter", () => {
       );
     });
 
+    it("writes the whole events_full batch when one event has oversized metadata", async () => {
+      const maxRowLength = 1024 * 1024;
+      const acceptedRows: any[] = [];
+      vi.spyOn(clickhouseClientMock, "insert").mockImplementation(
+        async ({ values }) => {
+          if (
+            values.some((row: any) => JSON.stringify(row).length > maxRowLength)
+          ) {
+            throw new Error(
+              `Size of JSON object at position 0 is extremely large. Expected not greater than ${maxRowLength} bytes`,
+            );
+          }
+          acceptedRows.push(...values);
+        },
+      );
+      const metadataNames = ["before", "large", "after"];
+      const otherProjectEvent = {
+        id: "healthy",
+        project_id: "project-2",
+        metadata_names: ["key"],
+        metadata_values: ["value"],
+      };
+
+      writer.addToQueue(TableName.EventsFull, {
+        id: "oversized",
+        project_id: "project-1",
+        metadata_names: metadataNames,
+        metadata_values: ["first", "c".repeat(2 * maxRowLength), "last"],
+      } as any);
+      writer.addToQueue(TableName.EventsFull, { ...otherProjectEvent } as any);
+      await vi.advanceTimersByTimeAsync(
+        writer.writeInterval * (writer.maxAttempts + 1),
+      );
+
+      expect(acceptedRows.map((row) => row.id)).toEqual([
+        "oversized",
+        "healthy",
+      ]);
+      expect(acceptedRows[0].metadata_names).toEqual(metadataNames);
+      expect(acceptedRows[0].metadata_values).toEqual([
+        "first",
+        expect.stringMatching(/^c+\[TRUNCATED: Field exceeded size limit\]$/),
+        "last",
+      ]);
+      expect(acceptedRows[1]).toEqual(otherProjectEvent);
+    });
+
     it("should handle string length errors with batch splitting", async () => {
       const mockInsert = vi
         .spyOn(clickhouseClientMock, "insert")
