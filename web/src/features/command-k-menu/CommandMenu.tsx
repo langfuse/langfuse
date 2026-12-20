@@ -1418,7 +1418,7 @@ function useEntityGroups(
     {
       projectId,
       limit: ENTITY_LIMIT,
-      search: debouncedSearch.trim() || undefined,
+      search: getEvaluatorServerSearch(debouncedSearch),
     },
     {
       enabled: open && evaluatorsUrl !== null,
@@ -1604,6 +1604,24 @@ export function toEntityGroup(
       url: `${baseUrl}/${encodeURIComponent(row[pathKey])}`,
     })),
   };
+}
+
+/**
+ * Server search for evaluators. Terms the evaluator keywords already match
+ * client-side must not narrow the server query, or "eval" / "evaluator" would
+ * filter out evaluator names that do not contain those words.
+ */
+export function getEvaluatorServerSearch(search: string): string | undefined {
+  const keywordText = ENTITY_GROUPS.evaluator.keywords.join(" ").toLowerCase();
+  return search
+    .toLowerCase()
+    .split(" ")
+    .filter((term) => term.length > 0 && !keywordText.includes(term))
+    .reduce<string | undefined>(
+      (longest, term) =>
+        longest === undefined || term.length > longest.length ? term : longest,
+      undefined,
+    );
 }
 
 /** Every space-separated search term appears in the text, ignoring case. */
