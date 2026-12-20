@@ -258,10 +258,10 @@ describe("sentinel redirect /project/~/", () => {
 
     const result = await getServerSideProps(
       makeCtx({ path: ["traces"] }, "/project/~/traces", {
-        host: "langfuse.example.com",
+        host: "us.cloud.langfuse.com",
         proto: "http",
         cookie: {
-          origin: "https://langfuse.example.com",
+          origin: "https://us.cloud.langfuse.com",
           projectId: "proj-last",
         },
       }),
@@ -272,6 +272,23 @@ describe("sentinel redirect /project/~/", () => {
         destination: `/auth/sign-in?callbackUrl=${encodeURIComponent("/project/~/traces")}`,
         permanent: false,
       },
+    });
+  });
+
+  it.each([
+    "https://us.cloud.langfuse.com:444",
+    "https://eu.cloud.langfuse.com/path",
+    "https://notlangfuse.com",
+    "not an origin",
+  ])("ignores a non-sibling cookie origin %s", async (origin) => {
+    getServerAuthSessionMock.mockResolvedValue(makeSession(["proj-first"]));
+    const result = await getServerSideProps(
+      makeCtx({ path: ["traces"] }, "/project/~/traces", {
+        cookie: { origin, projectId: "proj-last" },
+      }),
+    );
+    expect(result).toEqual({
+      redirect: { destination: "/project/proj-first/traces", permanent: false },
     });
   });
 

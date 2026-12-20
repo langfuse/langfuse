@@ -8,6 +8,7 @@ import {
 import { getServerAuthSession } from "@/src/server/auth";
 import { type Session } from "next-auth";
 import {
+  getCookieOptions,
   getRequestOrigin,
   readProjectCookie,
   type ProjectCookie,
@@ -51,12 +52,7 @@ const parseSentinelRequest = (
 /** crossRegionRedirect bounces to the cookie's origin when it is a sibling region the session lives on. */
 const crossRegionRedirect = (req: SentinelContext) => {
   const { cookie, origin, resolvedUrl } = req;
-  if (
-    cookie &&
-    origin &&
-    cookie.origin !== origin &&
-    isSiblingRegionOrigin(cookie.origin, origin)
-  ) {
+  if (cookie && origin && isSiblingRegionOrigin(cookie.origin, origin)) {
     return redirect(`${cookie.origin}${resolvedUrl}`);
   }
 };
@@ -99,24 +95,25 @@ const redirect = (destination: string): GetServerSidePropsResult<never> => ({
   redirect: { destination, permanent: false },
 });
 
-/** isSiblingRegionOrigin returns true when two origins are different hosts under the same registrable domain. */
-const isSiblingRegionOrigin = (originA: string, originB: string): boolean => {
-  const hostname = (origin: string): string | null => {
-    try {
-      return new URL(origin).hostname;
-    } catch {
-      return null;
-    }
-  };
-  const hostnameA = hostname(originA);
-  const hostnameB = hostname(originB);
-  return (
-    hostnameA !== null &&
-    hostnameB !== null &&
-    hostnameA !== hostnameB &&
-    hostnameA.split(".").slice(-2).join(".") ===
-      hostnameB.split(".").slice(-2).join(".")
-  );
+const isSiblingRegionOrigin = (cookieOrigin: string, origin: string): boolean => {
+  const domain = getCookieOptions().domain?.replace(/^\./, "").toLowerCase();
+  if (!domain) return false;
+  const inDomain = (host: string) =>
+    host === domain || host.endsWith(`.${domain}`);
+  try {
+    const target = new URL(cookieOrigin);
+    const current = new URL(origin);
+    return (
+      target.origin === cookieOrigin &&
+      (target.protocol === "https:" || target.protocol === "http:") &&
+      target.protocol === current.protocol &&
+      target.hostname !== current.hostname &&
+      inDomain(target.hostname) &&
+      inDomain(current.hostname)
+    );
+  } catch {
+    return false;
+  }
 };
 
 /** sentinelPathPrefix is the route prefix stripped to recover the trailing path and query. */
