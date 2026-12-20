@@ -4,6 +4,7 @@ import { getModelsLastUsedAtFromEvents } from "@langfuse/shared/src/server";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
+import { MODEL_LAST_USED_WINDOW_DAYS } from "@/src/features/models/modelLastUsed";
 import {
   deleteModelDefinition,
   getModelDefinition,
@@ -67,15 +68,13 @@ export const modelRouter = createTRPCRouter({
         const rows = await getModelsLastUsedAtFromEvents({
           projectId,
           modelIds,
+          since: new Date(
+            Date.now() - MODEL_LAST_USED_WINDOW_DAYS * 86_400_000,
+          ),
         });
 
-        return rows.reduce(
-          (acc, { modelId, lastUsedAt }) => {
-            acc[modelId] = lastUsedAt;
-
-            return acc;
-          },
-          {} as Record<string, Date>,
+        return Object.fromEntries(
+          rows.map(({ modelId, lastUsedAt }) => [modelId, lastUsedAt]),
         );
       }
 

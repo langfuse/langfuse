@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 import { prisma } from "@langfuse/shared/src/db";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
-import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
+import {
+  createOrgProjectAndApiKey,
+  createEvent,
+  createEventsCh,
+} from "@langfuse/shared/src/server";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const createCaller = async () => {
@@ -37,6 +42,49 @@ const createCaller = async () => {
 };
 
 describe("models tRPC router", () => {
+  it("reports recent generations in this project in events-only mode", async () => {
+    const { projectId, caller } = await createCaller();
+    const modelId = randomUUID();
+    const staleId = randomUUID();
+    const now = Date.now();
+    const latest = new Date(now - 60_000);
+    const event = (overrides: Parameters<typeof createEvent>[0]) => {
+      const id = randomUUID();
+      return createEvent({
+        id,
+        span_id: id,
+        trace_id: randomUUID(),
+        project_id: projectId,
+        model_id: modelId,
+        type: "GENERATION",
+        start_time: now,
+        ...overrides,
+      });
+    };
+
+    await createEventsCh([
+      event({ start_time: now - 120_000 }),
+      event({ start_time: latest }),
+      event({ type: "SPAN" }),
+      event({ is_deleted: 1 }),
+      event({ project_id: randomUUID() }),
+      event({ model_id: randomUUID() }),
+      event({ model_id: staleId, start_time: now - 8 * 86_400_000 }),
+    ]);
+
+    const mode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    try {
+      Object.assign(env, { LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only" });
+      const result = await caller.models.lastUsedByModelIds({
+        projectId,
+        modelIds: [modelId, staleId],
+      });
+      expect(result).toEqual({ [modelId]: latest });
+    } finally {
+      Object.assign(env, { LANGFUSE_MIGRATION_V4_WRITE_MODE: mode });
+    }
+  });
+
   // The public API and the shared pricing-tier schema accept any string as a
   // usage key, so rows written through them must stay readable here.
   it("lists and reads models whose usage keys contain dots", async () => {

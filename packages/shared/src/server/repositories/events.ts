@@ -4818,6 +4818,7 @@ export const getGatewayApiKeysLastUsedAtFromEvents = async (params: {
 export const getModelsLastUsedAtFromEvents = async (params: {
   projectId: string;
   modelIds: string[];
+  since: Date;
 }) => {
   if (params.modelIds.length === 0) return [];
 
@@ -4827,6 +4828,7 @@ export const getModelsLastUsedAtFromEvents = async (params: {
       eb.ref("e.model_id").as("model_id"),
       eb.fn.max("e.start_time").as("last_used_at"),
     ])
+    .where("e.start_time", ">=", params.since)
     .where("e.type", "=", literal("GENERATION"))
     .where("e.model_id", "in", params.modelIds)
     .where("e.is_deleted", "=", 0)
@@ -4837,10 +4839,15 @@ export const getModelsLastUsedAtFromEvents = async (params: {
     preferredClickhouseService: "EventsReadOnly",
   });
 
-  return rows.map((row) => ({
-    modelId: row.model_id,
-    lastUsedAt: parseClickhouseUTCDateTimeFormat(row.last_used_at),
-  }));
+  return rows.flatMap((row) => {
+    if (!row.model_id) return [];
+    return [
+      {
+        modelId: row.model_id,
+        lastUsedAt: parseClickhouseUTCDateTimeFormat(row.last_used_at),
+      },
+    ];
+  });
 };
 
 const GATEWAY_GUARDRAIL_TIME_BUCKETS = {
