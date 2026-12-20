@@ -78,6 +78,28 @@ describe("mixed normalized I/O", () => {
     ]);
   });
 
+  it("keeps explicit metadata ahead of incidental fields on role-less text", () => {
+    const result = normalizeSpanIO({
+      input: {
+        content: "Hello",
+        source: "raw",
+        providerOptions: { source: "options", tag: "kept" },
+        providerMetadata: { source: "explicit" },
+      },
+      output: { role: "assistant", content: "Hi", source: "raw" },
+      metadata: undefined,
+    });
+
+    expect(result.messages[0]?.parts).toEqual([
+      {
+        type: "text",
+        text: "Hello",
+        providerMetadata: { source: "explicit", tag: "kept" },
+      },
+    ]);
+    expect(result.messages[1]?.parts).toEqual([{ type: "text", text: "Hi" }]);
+  });
+
   it("prefers root messages over nested params messages", () => {
     const params = { messages: [{ role: "user", content: "Nested" }] };
     const result = normalizeSpanIO({

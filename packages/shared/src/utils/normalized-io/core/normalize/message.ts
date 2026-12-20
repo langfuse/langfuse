@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-length-as-boolean */
+import { registeredProviders } from "../../conventions";
 import type {
   MessageEnvelopeContext,
   PartHandlerContext,
@@ -169,8 +170,10 @@ const MESSAGE_CONSUMED_KEYS: ReadonlySet<string> = new Set([
   "id",
   "type",
   "content",
-  "tool_calls",
-  "toolCalls",
+  ...registeredProviders.flatMap((provider) => [
+    ...(provider.messageLikeKeys ?? []),
+    ...(provider.citationKeys ?? []),
+  ]),
   "stop_reason",
   "finish_reason",
   "finishReason",
@@ -182,20 +185,14 @@ const MESSAGE_CONSUMED_KEYS: ReadonlySet<string> = new Set([
 function preserveRolelessTextRemainder(
   value: Record<string, unknown>,
   parts: NormalizedMessagePart[],
-  parserContext: ParserContext,
 ): void {
   if (typeof value.content !== "string") return;
-  if (normalizeRole(value) !== undefined) return;
   const [textPart] = parts;
   if (parts.length !== 1 || textPart?.type !== "text") return;
 
-  const consumedKeys = new Set(MESSAGE_CONSUMED_KEYS);
-  for (const provider of providersInOrder(parserContext.preferredProvider)) {
-    for (const key of provider.messageLikeKeys ?? []) consumedKeys.add(key);
-  }
   const providerMetadata = remainingProviderMetadata(
     [value],
-    consumedKeys,
+    MESSAGE_CONSUMED_KEYS,
     {
       ...asRecord(value.providerOptions),
       ...asRecord(value.providerMetadata),
@@ -271,7 +268,7 @@ export function normalizeMessage(
 
   const parts = normalizeMessageContent(value, nestedContent, parserContext);
   applySiblingFields(value, parts, parserContext);
-  preserveRolelessTextRemainder(value, parts, parserContext);
+  if (recognizedRole === undefined) preserveRolelessTextRemainder(value, parts);
   role = coerceRole(role, value, parts);
 
   // Last resort for non-message payloads (function-span args/results, plain
