@@ -70,7 +70,8 @@ export interface DefineToolOptions<TInput, TName extends string = string> {
 
   /**
    * MCP tool annotations (a display title and behavior hints such as
-   * `readOnlyHint`), published as given in `tools/list`.
+   * `readOnlyHint`). `openWorldHint` defaults to false: every tool works on
+   * the project's own data.
    */
   annotations?: ToolAnnotations;
 
@@ -220,7 +221,7 @@ export function defineTool<TInput, const TName extends string>(
     action,
     ...(additionalActions ? { additionalActions } : {}),
     inputSchema: jsonSchemaObject,
-    ...(annotations ? { annotations } : {}),
+    annotations: { openWorldHint: false, ...annotations },
     ...(ui ? { _meta: toMcpAppToolMeta(ui) } : {}),
   };
 

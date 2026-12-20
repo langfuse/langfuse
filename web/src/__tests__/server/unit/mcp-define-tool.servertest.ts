@@ -149,6 +149,21 @@ describe("defineTool", () => {
     expect(tool.inputSchema.type).toBe("object");
   });
 
+  it("declares a closed world when a tool sets no openWorldHint", () => {
+    const schema = z.object({});
+
+    const [tool] = defineTool({
+      name: "defaultAnnotationsTool",
+      description: "",
+      action: __dangerouslySkipAuthz,
+      baseSchema: schema,
+      inputSchema: schema,
+      handler: async (input) => input,
+    });
+
+    expect(tool.annotations).toEqual({ openWorldHint: false });
+  });
+
   it("publishes annotations as given, including hints set to false", () => {
     const schema = z.object({});
     const annotations = {

@@ -131,7 +131,7 @@ Tool names are at most 28 characters. Clients prefix each name with the server n
 
 ### Tool Annotations
 
-Tools include hints for clients about their behavior, set through the `annotations` option of `defineTool`. It takes the MCP spec's `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and publishes them as given:
+Tools include hints for clients about their behavior, set through the `annotations` option of `defineTool`. It takes the MCP spec's `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and publishes them, with `openWorldHint` defaulting to `false` because every tool operates on the project's own data:
 
 - **`readOnlyHint: true`**: Safe operations that don't modify data
 - **`destructiveHint: true`**: Operations that modify data in ways that are non-revertable. If an operation only creates entities, without updating existing, it can omit this.
