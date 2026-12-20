@@ -101,6 +101,21 @@ export function truncateOversizedRecord<
     record.metadata = truncatedMetadata;
   }
 
+  // Event metadata is stored as parallel name and value arrays, so positions must not shift
+  if ("metadata_values" in record && record.metadata_values) {
+    const metadataNames = record.metadata_names;
+    record.metadata_values = record.metadata_values.map((value, index) => {
+      if (!value || value.length <= maxFieldSize) return value;
+      logger.info(
+        `Truncated oversized metadata for record ${record.id} of type ${tableName} and key ${metadataNames[index]}`,
+        {
+          projectId: record.project_id,
+        },
+      );
+      return truncateField(value) || "";
+    });
+  }
+
   return record;
 }
 
