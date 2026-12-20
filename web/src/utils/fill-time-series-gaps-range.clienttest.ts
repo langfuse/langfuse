@@ -9,8 +9,7 @@ describe("fillTimeSeriesGaps", () => {
       [
         {
           timestamp: new Date(2026, 0, 1, 12),
-          avg1: 0.5 as number | null,
-          avg2: null as number | null,
+          avg1: 0.5,
           count: 2,
         },
       ],
@@ -21,5 +20,24 @@ describe("fillTimeSeriesGaps", () => {
 
     expect(result).toHaveLength(4);
     expect(result.map((row) => row.avg1)).toEqual([0.5, null, null, null]);
+    expect(result.map((row) => row.count)).toEqual([2, null, null, null]);
+  });
+
+  it("stops weekly buckets at the Monday containing the range end", () => {
+    const result = fillTimeSeriesGaps(
+      [
+        { timestamp: new Date(2026, 0, 5), count: 2 },
+        { timestamp: new Date(2026, 0, 26), count: 9 },
+      ],
+      new Date(2026, 0, 6),
+      new Date(2026, 0, 21),
+      { count: 7, unit: "day" },
+    );
+
+    expect(result).toEqual([
+      { timestamp: new Date(2026, 0, 5), count: 2 },
+      { timestamp: new Date(2026, 0, 12), count: null },
+      { timestamp: new Date(2026, 0, 19), count: null },
+    ]);
   });
 });
