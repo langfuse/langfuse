@@ -67,7 +67,8 @@ vi.mock("@/src/components/layouts/Page", () => ({
 }));
 vi.mock("@/src/features/scores/lib/keyboardShortcuts", () => ({
   hasModifier: () => false,
-  isCompleteShortcut: () => false,
+  isCompleteShortcut: (event: KeyboardEvent) =>
+    event.key === "Enter" && (event.ctrlKey || event.metaKey),
   isInteractiveTarget: () => false,
   isOpenDialogPresent: () => false,
   isTypingTarget: () => false,
@@ -283,23 +284,31 @@ it.each(["success", "failure"])(
   },
 );
 
-it("blocks completion when queue settings fail to load", async () => {
+it("waits for recovered settings before mounting the form or allowing completion", async () => {
   queueFields.hasInitialData = false;
-  refreshQueue.mockRejectedValueOnce(new Error("Queue unavailable"));
+  refreshQueue.mockRejectedValue(new Error("Queue unavailable"));
   render(
     <AnnotationQueuesItem projectId="project" annotationQueueId="first" />,
   );
-  expect(await screen.findByText("first-observation")).toBeVisible();
-  expect(
-    await screen.findByRole("button", { name: /Mark Completed/ }),
-  ).toBeDisabled();
-  refreshQueue.mockResolvedValueOnce({
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not load the scoring settings",
+  );
+  expect(screen.queryByLabelText("Queue fields")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Mark Completed/ })).toBeDisabled();
+  fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+  expect(complete).not.toHaveBeenCalled();
+
+  refreshQueue.mockResolvedValue({
     name: "Review queue",
     scoreConfigs: [{ id: "recovered", name: "Recovered field" }],
   });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Recovered field")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Mark Completed/ })).toBeEnabled();
+  fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
 });
 
 it.each(["refresh", "advance", "navigation"])(
