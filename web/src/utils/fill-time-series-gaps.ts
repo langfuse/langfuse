@@ -123,14 +123,11 @@ function fillGapsInSingleUnitData<
     return filledData;
   }
 
-  // Find the last timestamp in the actual data
-  const lastDataTimestamp = Math.max(
-    ...data.map((d) => toStartOfInterval(d.timestamp).getTime()),
-  );
+  const normalizedTo = toStartOfInterval(toDate);
 
   let currentTime = normalizedFrom;
 
-  while (currentTime.getTime() <= lastDataTimestamp) {
+  while (currentTime.getTime() <= normalizedTo.getTime()) {
     const timestamp = currentTime.getTime();
     const existingData = dataMap.get(timestamp);
 
