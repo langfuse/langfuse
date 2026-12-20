@@ -255,6 +255,29 @@ export const executeWebhook = async (
   }
 };
 
+const WEBHOOK_RESPONSE_BODY_MAX_BYTES = 64 * 1024;
+
+async function readResponseBodyWithinLimit(
+  response: Response,
+  maxBytes: number,
+): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let byteLength = 0;
+  while (byteLength < maxBytes) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const remaining = maxBytes - byteLength;
+    const chunk =
+      value.byteLength > remaining ? value.subarray(0, remaining) : value;
+    chunks.push(chunk);
+    byteLength += chunk.byteLength;
+  }
+  if (byteLength >= maxBytes) await reader.cancel();
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 /**
  * Shared HTTP execution logic for webhook and GitHub dispatch actions
  * Handles: fetch with timeout, retry logic, status validation, execution tracking
@@ -355,11 +378,14 @@ async function executeHttpAction({
           }
 
           httpStatus = res.status;
-          responseBody = await res.text();
+          responseBody = await readResponseBodyWithinLimit(
+            res,
+            WEBHOOK_RESPONSE_BODY_MAX_BYTES,
+          );
 
           if (!res.ok) {
             logger.warn(
-              `Webhook does not return 2xx status: failed with status ${res.status} for url ${urlForLog(url)} and project ${projectId}. Body: ${responseBody}`,
+              `Webhook does not return 2xx status: failed with status ${res.status} for url ${urlForLog(url)} and project ${projectId}. Body: ${responseBody.substring(0, 1000)}`,
             );
             throw new Error(
               `Webhook does not return 2xx status: failed with status ${res.status} for url ${urlForLog(url)} and project ${projectId}`,
