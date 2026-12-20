@@ -15,6 +15,9 @@ import {
   requireCreateRole,
   toScimUser,
 } from "@/src/ee/features/scim/server/scimUserPayload";
+
+const SCIM_USERS_MAX_RESULTS = 100;
+
 export async function handleScimUsersCollection(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -28,9 +31,18 @@ export async function handleScimUsersCollection(
     try {
       const { filter, startIndex = 1, count = 100 } = req.query;
 
-      // Parse startIndex and count to integers
-      const parsedStartIndex = parseInt(startIndex as string, 10) || 1;
-      const parsedCount = parseInt(count as string, 10) || 100;
+      // RFC 7644 3.4.2.4: startIndex is 1-based (values below 1 mean 1) and
+      // a count of 0 or less returns no resources while still reporting
+      // totalResults.
+      const parsedStartIndex = Math.max(
+        parseInt(String(startIndex), 10) || 1,
+        1,
+      );
+      const rawCount = parseInt(String(count), 10);
+      const parsedCount = Math.min(
+        Math.max(Number.isNaN(rawCount) ? SCIM_USERS_MAX_RESULTS : rawCount, 0),
+        SCIM_USERS_MAX_RESULTS,
+      );
 
       let whereClause = {};
       if (filter && typeof filter === "string") {
