@@ -26,3 +26,12 @@ describe("skill tool names", () => {
     },
   );
 });
+
+describe("Gemini CLI activate_skill", () => {
+  it("loads the skill named by the name argument", () => {
+    expect(isSkillLoadTool("activate_skill")).toBe(true);
+    expect(
+      getSkillLoadRequestsFromArguments("activate_skill", { name: "pdf" }, []),
+    ).toMatchObject([{ skillName: "pdf", filePath: "SKILL.md" }]);
+  });
+});
