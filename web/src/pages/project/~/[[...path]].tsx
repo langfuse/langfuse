@@ -55,7 +55,7 @@ const crossRegionRedirect = (req: SentinelContext) => {
     cookie &&
     origin &&
     cookie.origin !== origin &&
-    sameRegistrableDomain(cookie.origin, origin)
+    isSiblingRegionOrigin(cookie.origin, origin)
   ) {
     return redirect(`${cookie.origin}${resolvedUrl}`);
   }
@@ -99,18 +99,24 @@ const redirect = (destination: string): GetServerSidePropsResult<never> => ({
   redirect: { destination, permanent: false },
 });
 
-/** sameRegistrableDomain returns true when two origins share the last-two-label registrable domain. */
-const sameRegistrableDomain = (originA: string, originB: string): boolean => {
-  const registrableDomain = (origin: string): string | null => {
+/** isSiblingRegionOrigin returns true when two origins are different hosts under the same registrable domain. */
+const isSiblingRegionOrigin = (originA: string, originB: string): boolean => {
+  const hostname = (origin: string): string | null => {
     try {
-      return new URL(origin).hostname.split(".").slice(-2).join(".");
+      return new URL(origin).hostname;
     } catch {
       return null;
     }
   };
-  const domainA = registrableDomain(originA);
-  const domainB = registrableDomain(originB);
-  return domainA !== null && domainA === domainB;
+  const hostnameA = hostname(originA);
+  const hostnameB = hostname(originB);
+  return (
+    hostnameA !== null &&
+    hostnameB !== null &&
+    hostnameA !== hostnameB &&
+    hostnameA.split(".").slice(-2).join(".") ===
+      hostnameB.split(".").slice(-2).join(".")
+  );
 };
 
 /** sentinelPathPrefix is the route prefix stripped to recover the trailing path and query. */

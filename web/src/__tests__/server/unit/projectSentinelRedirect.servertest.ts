@@ -253,6 +253,28 @@ describe("sentinel redirect /project/~/", () => {
     expect(getServerAuthSessionMock).not.toHaveBeenCalled();
   });
 
+  it("same host, different scheme cookie: does not bounce before sign-in", async () => {
+    getServerAuthSessionMock.mockResolvedValue(null);
+
+    const result = await getServerSideProps(
+      makeCtx({ path: ["traces"] }, "/project/~/traces", {
+        host: "langfuse.example.com",
+        proto: "http",
+        cookie: {
+          origin: "https://langfuse.example.com",
+          projectId: "proj-last",
+        },
+      }),
+    );
+
+    expect(result).toEqual({
+      redirect: {
+        destination: `/auth/sign-in?callbackUrl=${encodeURIComponent("/project/~/traces")}`,
+        permanent: false,
+      },
+    });
+  });
+
   it("cross-origin cookie, different parent domain: falls back to first project", async () => {
     getServerAuthSessionMock.mockResolvedValue(makeSession(["proj-first"]));
 
