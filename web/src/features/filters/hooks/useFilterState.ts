@@ -88,12 +88,12 @@ const getCommaArrayParam = (table: TableName) => ({
 
         if (DEBUG_QUERY_STATE)
           console.log("values", [column, type, key, operator, value]);
-        const decodedValue =
-          value !== undefined ? decodeFilterPart(value) : undefined;
+        const decodedValue = decodeFilterPart(value);
+        const decodedKey = decodeFilterPart(key);
         const normalizedKey =
           type === "positionInTrace"
-            ? normalizeLegacySessionPositionInTraceKey(decodeFilterPart(key))
-            : decodeFilterPart(key);
+            ? normalizeLegacySessionPositionInTraceKey(decodedKey)
+            : decodedKey;
         const parsedValue = (() => {
           if (decodedValue === undefined || type === undefined) {
             return undefined;
@@ -325,7 +325,6 @@ function getColumnName(table: TableName, id: string): string | undefined {
   return tableCols[table]?.find((col) => col.id === id)?.name;
 }
 
-/** decodeFilterPart percent-decodes a filter key or value, keeping parts of older raw links as written */
 function decodeFilterPart(part: string | undefined): string | undefined {
   if (part === undefined) return undefined;
   try {
