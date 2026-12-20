@@ -35,13 +35,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  cut-release:
-    name: Cut release (${{ github.ref_name }})
+  prepare:
+    name: Prepare release (${{ github.ref_name }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: oss-release
     permissions:
       contents: read
+    outputs:
+      base_sha: ${{ steps.release.outputs.base_sha }}
+      candidate_sha: ${{ steps.release.outputs.candidate_sha }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      next_version: ${{ steps.release.outputs.next_version }}
+      artifact_id: ${{ steps.bundle.outputs.artifact-id }}
     steps:
       - name: Verify release branch
         env:
@@ -133,8 +138,6 @@ jobs:
           esac
 
           base_sha="$(git rev-parse HEAD)"
-          current_version="$(node -p "require('./package.json').version")"
-
           git config user.name "langfuse-bot"
           git config user.email "langfuse-bot@langfuse.com"
 
@@ -152,12 +155,81 @@ jobs:
           pnpm exec release-it "${release_args[@]}"
 
           next_version="$(node -p "require('./package.json').version")"
+          if [[ "${INPUT_DRY_RUN}" != "true" ]]; then
+            git bundle create "$RUNNER_TEMP/release.bundle" "refs/tags/v${next_version}" "^${base_sha}"
+          fi
           {
             echo "base_sha=${base_sha}"
-            echo "current_version=${current_version}"
+            echo "candidate_sha=$(git rev-parse HEAD)"
             echo "next_version=${next_version}"
             echo "tag_name=v${next_version}"
           } >> "${GITHUB_OUTPUT}"
+
+      - name: Save unpublished release commit and tag
+        id: bundle
+        if: inputs.dry_run == false
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release.bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  fips:
+    needs: prepare
+    if: github.ref == 'refs/heads/main' && !inputs.dry_run
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_tests-fips.yml
+    with:
+      release: true
+      base_sha: ${{ needs.prepare.outputs.base_sha }}
+      artifact_id: ${{ needs.prepare.outputs.artifact_id }}
+      candidate_sha: ${{ needs.prepare.outputs.candidate_sha }}
+      tag_name: ${{ needs.prepare.outputs.tag_name }}
+    secrets:
+      DOCKERHUB_USERNAME_READ: ${{ secrets.DOCKERHUB_USERNAME_READ }}
+      DOCKERHUB_TOKEN_READ: ${{ secrets.DOCKERHUB_TOKEN_READ }}
+
+  cut-release:
+    name: Cut release (${{ github.ref_name }})
+    needs: [prepare, fips]
+    # v3 uses Alpine and has no UBI FIPS toolchain. Dry runs only check token minting.
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (inputs.dry_run || github.ref == 'refs/heads/v3' || needs.fips.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: oss-release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release base
+        if: inputs.dry_run == false
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download release candidate
+        if: inputs.dry_run == false
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/candidate
+
+      - name: Verify release commit and tag
+        if: inputs.dry_run == false
+        env:
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          CANDIDATE_SHA: ${{ needs.prepare.outputs.candidate_sha }}
+        run: |
+          source ./scripts/release-preflight.sh
+          import_release_candidate "$RUNNER_TEMP/candidate/release.bundle" "$TAG_NAME" "$CANDIDATE_SHA"
+          git config user.name "langfuse-bot"
+          git config user.email "langfuse-bot@langfuse.com"
 
       - name: Create release GitHub App token
         id: release-token
@@ -172,9 +244,9 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          TAG_NAME: ${{ steps.release.outputs.tag_name }}
-          NEXT_VERSION: ${{ steps.release.outputs.next_version }}
-          BASE_SHA: ${{ steps.release.outputs.base_sha }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          NEXT_VERSION: ${{ needs.prepare.outputs.next_version }}
+          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
         run: |
           set -euo pipefail
           gh auth setup-git
@@ -187,8 +259,8 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          TAG_NAME: ${{ steps.release.outputs.tag_name }}
-          NEXT_VERSION: ${{ steps.release.outputs.next_version }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          NEXT_VERSION: ${{ needs.prepare.outputs.next_version }}
         run: |
           set -euo pipefail
           release_args=(
@@ -206,7 +278,7 @@ jobs:
           gh "${release_args[@]}"
 
   notify-slack-on-failure:
-    needs: cut-release
+    needs: [prepare, fips, cut-release]
     if: failure()
     runs-on: ubuntu-latest
     permissions:

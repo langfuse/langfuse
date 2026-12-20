@@ -180,6 +180,9 @@ dispatch_release_workflow() {
 
   echo
   log "Workflow run: ${run_url}"
+  if [[ "$branch" == "main" && "$ARG_DRY_RUN" == "false" ]]; then
+    log "The release candidate must pass both FIPS jobs before approval opens."
+  fi
   log "🚨 Request approval from another maintainer on the run above so the release can proceed."
   open_url_in_browser "$run_url"
 }

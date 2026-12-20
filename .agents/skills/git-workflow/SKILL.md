@@ -65,6 +65,7 @@ Read [protected branches and PR approval](references/protected-branches.md) befo
 ## Release
 
 - `pnpm run release` runs `release.sh`, which runs local preflight checks (`release-preflight.sh`: allowed branch `main` or `v3`, clean working tree, synced with `origin`, and interactive confirmation of unpromoted Postgres/ClickHouse migrations on `main`) and dispatches `cut-release.yml` to run `release-it` in CI.
+- For a real `main` release, wait for both FIPS jobs on the unpublished versioned commit before requesting `oss-release` approval. If `main` advances, pull and run `pnpm run release` again. The new candidate must pass its own tests. The hourly `fips.yml` check and manual runs are independent of release approval.
 - `main` is the current line and the only branch that ships to Langfuse
   Cloud. `v3` is the OSS maintenance line: a release from it produces a tag,
   GitHub release, and Docker images, but never a Cloud deploy.

@@ -17,6 +17,11 @@ set -euo pipefail
 
 readonly SUITE="${1:?usage: fips-tests.sh web|worker [vitest filters...]}"
 shift
+# A local filter can match only one of the shared and worker suites. Full
+# runs must fail if Vitest discovers no tests in any required suite.
+if (( $# > 0 )); then
+  set -- --passWithNoTests "$@"
+fi
 readonly SRC_DIR="${FIPS_SOURCE_DIR:-/src}"
 readonly WORK_DIR="/work"
 
@@ -68,8 +73,8 @@ case "$SUITE" in
     pnpm --filter=worker... run build
     endgroup
 
-    NODE_ENV="test" pnpm --filter @langfuse/shared run test --passWithNoTests "$@"
-    pnpm --filter=worker run test:exclude-llm-connections --passWithNoTests "$@"
+    NODE_ENV="test" pnpm --filter @langfuse/shared run test "$@"
+    pnpm --filter=worker run test:exclude-llm-connections "$@"
     ;;
 
   web)
@@ -111,7 +116,7 @@ case "$SUITE" in
       vitest run --project server --project server-isolated \
       --project server-shared-source --project server-unit \
       --project server-unit-isolated --project server-shared-source-unit \
-      --maxWorkers="${VITEST_MAX_WORKERS:-8}" --passWithNoTests "$@"
+      --maxWorkers="${VITEST_MAX_WORKERS:-8}" "$@"
     ;;
 
   *)

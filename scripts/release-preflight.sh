@@ -197,6 +197,18 @@ verify_no_new_migrations_since_ref() {
   fi
 }
 
+# The release commit and its tag only exist locally until both FIPS suites
+# pass. Each runner starts at the same base and imports the same Git objects.
+import_release_candidate() {
+  local bundle="$1" tag_name="$2" candidate_sha="$3"
+  local tag_ref="refs/tags/${tag_name}"
+  git fetch --no-tags "$bundle" "${tag_ref}:${tag_ref}"
+  if [[ "$(git rev-parse "${tag_ref}^{commit}")" != "$candidate_sha" ]] ||
+    [[ "$(git show -s --format=%P "$candidate_sha")" != "$(git rev-parse HEAD)" ]]; then
+    fail "Release candidate does not match the prepared commit and base."
+  fi
+}
+
 push_release_with_rebase_retry() {
   local target_branch="$1"
   local tag_name="$2"
@@ -204,9 +216,12 @@ push_release_with_rebase_retry() {
   local base_sha="$4"
   local max_attempts="${5:-3}"
 
-  local attempt remote_sha
+  # Publish the candidate without checking out its scripts in the job that
+  # holds the release token. Only the v3 maintenance line can rebase.
+  local attempt remote_sha candidate_sha
   for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
-    if git push --atomic origin "HEAD:refs/heads/${target_branch}" "refs/tags/${tag_name}"; then
+    candidate_sha="$(git rev-parse "refs/tags/${tag_name}^{commit}")"
+    if git push --atomic origin "${candidate_sha}:refs/heads/${target_branch}" "refs/tags/${tag_name}"; then
       return 0
     fi
 
@@ -220,14 +235,14 @@ push_release_with_rebase_retry() {
       fail "Push failed even though 'origin/${target_branch}' did not advance (${remote_sha})."
     fi
 
-    log "'origin/${target_branch}' advanced (${base_sha:0:10} -> ${remote_sha:0:10}) during release; checking migrations and rebasing release commit (attempt ${attempt}/${max_attempts})."
-
     verify_no_release_since_ref "${base_sha}" "origin/${target_branch}"
     if [[ "${target_branch}" == "main" ]]; then
       verify_no_new_migrations_since_ref "${base_sha}" "origin/${target_branch}"
+      fail "main advanced after FIPS testing. Re-run 'pnpm run release' on the new main to test the new candidate."
     fi
 
-    if ! git -c core.hooksPath=/dev/null rebase --onto "origin/${target_branch}" "${base_sha}"; then
+    log "Rebasing the maintenance release onto origin/${target_branch} (attempt ${attempt}/${max_attempts})."
+    if ! git -c core.hooksPath=/dev/null rebase --onto "origin/${target_branch}" "${base_sha}" "${candidate_sha}"; then
       git rebase --abort || true
       fail "Could not cleanly rebase release commit onto 'origin/${target_branch}' (${remote_sha}). Re-run 'pnpm run release'."
     fi
