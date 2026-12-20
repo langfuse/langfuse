@@ -290,7 +290,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "typecheck": "dotenv -e ../../.env -- tsc --noEmit --incremental --tsBuildInfoFile .tsbuildinfo",
+    "typecheck": "dotenv -e ../../.env -- bun --no-env-file check --no-script --incremental --tsBuildInfoFile .tsbuildinfo -p tsconfig.json",
     "dev": "tsc --watch",
     "lint": "oxlint --max-warnings 0",
     "lint:fix": "oxlint --fix .",

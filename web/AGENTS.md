@@ -257,7 +257,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Dev: `pnpm --filter web run dev`
 - Lint: `pnpm --filter web run lint`
 - Lint fix: `pnpm --filter web run lint:fix`
-- Typecheck: `pnpm --filter web run typecheck`
+- `pnpm --filter web run typecheck` uses the workspace-pinned Bun checker.
 - Server tests: `pnpm --filter web run test <args>`
 - In-source tests: `pnpm --filter web run test:in-source <args>`
 - Client tests: `pnpm --filter web run test-client <args>`

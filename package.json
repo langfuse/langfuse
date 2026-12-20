@@ -12,6 +12,11 @@
     "packageManager": {
       "name": "pnpm",
       "version": "12.23.0"
+    },
+    "runtime": {
+      "name": "bun",
+      "version": "1.5.0",
+      "onFail": "download"
     }
   },
   "scripts": {

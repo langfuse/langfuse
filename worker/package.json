@@ -20,7 +20,7 @@
     "start": "dotenv -e ../.env -- node dist/index.js",
     "build": "tsc",
     "build:test": "tsc",
-    "typecheck": "dotenv -e ../.env -- tsc --noEmit --skipLibCheck --incremental false",
+    "typecheck": "dotenv -e ../.env -- bun --no-env-file check --no-script --incremental=false -p tsconfig.json",
     "dev": "dotenv -e ../.env -- tsx watch --clear-screen=false --include '../packages/shared/dist/*'  src/index.ts",
     "lint": "oxlint --max-warnings 0",
     "lint:fix": "oxlint --fix .",
