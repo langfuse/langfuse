@@ -135,7 +135,7 @@ We built a monorepo using [pnpm](https://pnpm.io/motivation) and [turbo](https:/
 Requirements
 
 - Node.js 26 as specified in the [.nvmrc](.nvmrc)
-- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`. `pnpm install` also provisions the Bun version pinned in `devEngines.runtime` for web, shared and worker type checks.
+- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`. `pnpm install` also provisions the Bun version pinned in `devEngines.runtime` for type checks and selected unit tests.
 - [Rust via rustup](https://rust-lang.org/tools/install/) and a native compiler/linker, for the AI gateway (which starts with `pnpm dev`, see [gateway setup](ai-gateway/README.md#run-locally)) and for the worker's native addon (compiled during the worker build, see [packages/native/README.md](packages/native/README.md)). Each crate pins its own toolchain in `rust-toolchain.toml`; rustup installs it on first use.
 - Docker to run the database locally
 - Clickhouse client
@@ -414,7 +414,24 @@ On the main branch, we adhere to the best practices of [conventional commits](ht
 ## Running Unit Tests
 
 All tests run in the CI and must pass before merging.
-All tests run against a running langfuse instance and **write/delete real data from the database**.
+Run the service-independent unit tests with Bun after installing dependencies.
+
+```bash
+pnpm run test:unit
+pnpm --filter @langfuse/shared run test:unit -t "provider convention registry"
+```
+
+The root command builds shared for the worker and runs the shared utility
+and interface tests, worker ChatML adapters, web JSON viewer utilities and
+sandbox contracts. No running Langfuse instance or database is required.
+
+Unfiltered shared and worker `test` and web `test-client` run these suites
+with Bun, then run the remaining files with Vitest. Passing a filename or
+flags to those commands uses Vitest for the full selection. Keep the existing
+`vitest` imports so both runners and TypeScript can use the same files.
+Only add service-independent suites to [the Bun selection](scripts/run-unit-tests.mjs).
+
+Integration tests **write and delete real data**. Set up a test database first.
 
 ### Test Database Setup
 
@@ -436,7 +453,7 @@ Tests automatically create the PostgreSQL test database if it doesn't exist and 
 
 ### Tests in the `web` package (public API)
 
-We're using Vitest in the `web` package. There are two types of unit tests:
+The `web` package has two main test commands.
 
 - `test` (server tests)
 - `test-client`
@@ -462,7 +479,7 @@ pnpm run test:watch
 
 ### Tests in the `worker` package
 
-For the `worker` package, we're also using Vitest to run unit tests.
+Run a specific worker test with Vitest.
 
 ```sh
 pnpm --filter worker run test FILE_YOU_WANT_TO_TEST.ts -t "test name"
