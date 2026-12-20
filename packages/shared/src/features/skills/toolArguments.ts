@@ -87,6 +87,11 @@ export function getSkillLoadRequestsFromArguments(
   ) {
     const path = args.path ?? args.file_path;
     if (typeof path !== "string") return [];
+    // The skill URI scheme identifies a skill without a catalog or skills directory.
+    if (path.startsWith(SKILL_URI_SCHEME)) {
+      const resource = getSkillResourceFromUri(path, availableNames);
+      return resource ? [{ ...resource, version: args.version }] : [];
+    }
     const resource = getSkillResourceFromPath(path, availableNames);
     if (!resource || !isSkillDirectoryPath(path, resource.skillName)) return [];
     return [{ ...resource, version: args.version }];
@@ -196,6 +201,44 @@ function isSkillDirectoryPath(path: string, skillName: string): boolean {
     !segments.includes("..") &&
     segments[segments.indexOf(skillName) - 1] === "skills"
   );
+}
+
+const SKILL_URI_SCHEME = "skill://";
+
+/**
+ * Resolves `skill://<name>[/<path>]` and namespaced `skill://<namespace>/<name>[/<path>]` reads.
+ *
+ * The catalog disambiguates namespaced URIs when it lists `<namespace>/<name>` or `<name>`;
+ * otherwise the first segment is the skill name and the rest is the file path.
+ */
+function getSkillResourceFromUri(
+  uri: string,
+  availableNames: readonly string[],
+): SkillLoadRequest | undefined {
+  const rest = uri.slice(SKILL_URI_SCHEME.length).replace(/\/+$/, "");
+  const segments = rest.split("/");
+  if (
+    !rest ||
+    segments.some((segment) => !segment || segment === "." || segment === "..")
+  ) {
+    return;
+  }
+  const [first, second] = segments;
+  const qualified = first + "/" + second;
+  const namespaced =
+    segments.length >= 2 &&
+    (availableNames.includes(qualified) ||
+      (!availableNames.includes(first) && availableNames.includes(second)));
+  const fileSegments = segments.slice(namespaced ? 2 : 1);
+  return {
+    skillName: namespaced
+      ? availableNames.includes(second)
+        ? second
+        : qualified
+      : first,
+    filePath: fileSegments.length === 0 ? "SKILL.md" : fileSegments.join("/"),
+    sourcePath: uri,
+  };
 }
 
 function getSkillResourceFromPath(

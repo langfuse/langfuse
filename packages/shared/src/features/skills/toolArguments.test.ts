@@ -26,3 +26,42 @@ describe("skill tool names", () => {
     },
   );
 });
+
+describe("skill URI reads", () => {
+  it.each([
+    { catalog: [], path: "skill://pdf", expected: ["pdf", "SKILL.md"] },
+    { catalog: [], path: "skill://pdf/", expected: ["pdf", "SKILL.md"] },
+    {
+      catalog: [],
+      path: "skill://pdf/references/tables.md",
+      expected: ["pdf", "references/tables.md"],
+    },
+    {
+      catalog: ["pdf"],
+      path: "skill://org/pdf/SKILL.md",
+      expected: ["pdf", "SKILL.md"],
+    },
+    {
+      catalog: ["org/pdf"],
+      path: "skill://org/pdf/references/tables.md",
+      expected: ["org/pdf", "references/tables.md"],
+    },
+    {
+      catalog: [],
+      path: "skill://org/pdf/SKILL.md",
+      expected: ["org", "pdf/SKILL.md"],
+    },
+    { catalog: [], path: "skill://", expected: undefined },
+    { catalog: [], path: "skill:///", expected: undefined },
+    { catalog: [], path: "skill://pdf/../secret.md", expected: undefined },
+  ])("reads $path with catalog $catalog", ({ catalog, path, expected }) => {
+    const requests = getSkillLoadRequestsFromArguments(
+      "Read",
+      { file_path: path },
+      catalog,
+    );
+    expect(
+      requests.map(({ skillName, filePath }) => [skillName, filePath]),
+    ).toEqual(expected ? [expected] : []);
+  });
+});
