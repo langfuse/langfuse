@@ -1,5 +1,6 @@
 import { isReportsEnabled } from "@/src/features/feature-flags/utils";
 import {
+  ForbiddenError,
   InvalidRequestError,
   LangfuseConflictError,
   LangfuseNotFoundError,
@@ -23,6 +24,8 @@ import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
 import {
   deleteReport,
   readLatestDraft,
+  shareReport,
+  unshareReport,
   validateReport,
 } from "../services/reportService";
 import {
@@ -36,6 +39,7 @@ import {
   resolveReportEntityLinks,
 } from "../services/reportEntityLinksService";
 
+import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
 import {
   readReport,
   readReportBlock,
@@ -62,6 +66,9 @@ const project = protectedProjectProcedureWithoutTracing
     const result = await next();
     if (result.ok) return result;
     const cause = result.error.cause;
+    if (cause instanceof ForbiddenError) {
+      throw new TRPCError({ code: "FORBIDDEN", message: cause.message, cause });
+    }
     if (cause instanceof LangfuseNotFoundError) {
       throw new TRPCError({ code: "NOT_FOUND", message: cause.message, cause });
     }
@@ -126,25 +133,58 @@ function getProjectPlan(
   );
 }
 
+function maskOwnerEmail<T extends { owner: { email: string | null } | null }>(
+  report: T,
+  canReadProjectMembers: boolean,
+): T {
+  if (canReadProjectMembers || !report.owner) return report;
+  return { ...report, owner: { ...report.owner, email: null } };
+}
+
 export const reportRouter = createTRPCRouter({
-  list: read.query(({ ctx, input }) =>
-    ctx.prisma.report.findMany({
-      where: { projectId: input.projectId, ownerId: ctx.session.user.id },
+  list: read.query(async ({ ctx, input }) => {
+    const canReadProjectMembers = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "projectMembers:read",
+    });
+    const reports = await ctx.prisma.report.findMany({
+      where: buildReadableReportWhere(input.projectId, ctx.session.user.id),
       select: {
         id: true,
         title: true,
+        visibility: true,
+        ownerId: true,
+        owner: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+          },
+        },
         createdAt: true,
         updatedAt: true,
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-    }),
-  ),
+    });
+    // Owner email follows projectMembers:read, the same scope as the members list.
+    return reports.map((report) =>
+      maskOwnerEmail(report, canReadProjectMembers),
+    );
+  }),
   view: read.input(viewInput).query(async ({ ctx, input }) => {
     const appOrigin = getReportAppOrigin();
-    const { documentBlocks, ...report } = await readReport(ctx.prisma, {
-      ...input,
-      ownerId: ctx.session.user.id,
+    const canReadProjectMembers = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "projectMembers:read",
     });
+    const { documentBlocks, ...rawReport } = await readReport(ctx.prisma, {
+      ...input,
+      viewerId: ctx.session.user.id,
+    });
+    const report = maskOwnerEmail(rawReport, canReadProjectMembers);
     if (!documentBlocks) {
       return {
         ...report,
@@ -190,15 +230,17 @@ export const reportRouter = createTRPCRouter({
       resolvedEntities,
     };
   }),
-  history: read
-    .input(ref)
-    .query(({ ctx, input }) =>
-      readReportHistory(ctx.prisma, { ...input, ownerId: ctx.session.user.id }),
-    ),
+  history: read.input(ref).query(({ ctx, input }) =>
+    readReportHistory(ctx.prisma, {
+      ...input,
+      viewerId: ctx.session.user.id,
+    }),
+  ),
   draft: read.input(ref).query(async ({ ctx, input }) => {
     const { documents, version, ...draft } = await readLatestDraft({
       ...input,
-      ownerId: ctx.session.user.id,
+      access: "readable",
+      viewerId: ctx.session.user.id,
     });
     return {
       ...draft,
@@ -212,8 +254,35 @@ export const reportRouter = createTRPCRouter({
   validate: read
     .input(ref)
     .mutation(({ ctx, input }) =>
-      validateReport({ ...input, ownerId: ctx.session.user.id }),
+      validateReport({ ...input, viewerId: ctx.session.user.id }),
     ),
+  share: read.input(ref).mutation(({ ctx, input }) => {
+    throwIfNoProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "reports:CUD",
+    });
+    return shareReport({
+      projectId: input.projectId,
+      reportId: input.reportId,
+      userId: ctx.session.user.id,
+      actor: { session: ctx.session },
+    });
+  }),
+  unshare: read.input(ref).mutation(({ ctx, input }) => {
+    const canUnshareAny = hasProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "reports:unshare",
+    });
+    return unshareReport({
+      projectId: input.projectId,
+      reportId: input.reportId,
+      userId: ctx.session.user.id,
+      canUnshareAny,
+      actor: { session: ctx.session },
+    });
+  }),
   delete: write.input(ref).mutation(({ ctx, input }) =>
     deleteReport({
       ...input,
@@ -230,7 +299,7 @@ export const reportRouter = createTRPCRouter({
     requireLiveReportAccess(ctx.session.user.v4BetaEnabled);
     const block = await readReportBlock(ctx.prisma, {
       ...input,
-      ownerId: ctx.session.user.id,
+      viewerId: ctx.session.user.id,
     });
     if (block.schema !== "chart@1") throw new TRPCError({ code: "NOT_FOUND" });
     return queryReportChart(
@@ -251,7 +320,7 @@ export const reportRouter = createTRPCRouter({
       requireLiveReportAccess(ctx.session.user.v4BetaEnabled);
       const block = await readReportBlock(ctx.prisma, {
         ...input,
-        ownerId: ctx.session.user.id,
+        viewerId: ctx.session.user.id,
       });
       if (block.schema !== "table@1" || !("source" in block.props))
         throw new TRPCError({ code: "NOT_FOUND" });

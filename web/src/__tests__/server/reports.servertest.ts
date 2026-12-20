@@ -104,6 +104,7 @@ it("stores only changed documents and deletion markers", async () => {
   const latest = await readLatestDraft({
     projectId,
     reportId,
+    access: "owner",
     ownerId: user.id,
   });
   expect(
@@ -495,6 +496,212 @@ it("opens an empty Inbox without exposing hidden documents and fails validation"
   await expect(caller.validate(ref)).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
+});
+
+it("shares and unshares reports with project members, enforces RBAC, and deletes orphaned reports on unshare", async () => {
+  const { org, project } = await createOrgProjectAndApiKey();
+  orgIds.push(org.id);
+
+  const createCallerForRole = async (
+    role: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" | "NONE",
+    existingUser?: { id: string; email: string | null; name: string | null },
+  ) => {
+    const user =
+      existingUser ??
+      (await prisma.user.create({
+        data: {
+          email: `report-${role.toLowerCase()}-${randomUUID()}@langfuse.com`,
+          name: `User ${role}`,
+        },
+      }));
+    if (!existingUser) userIds.push(user.id);
+    const session = createSession({
+      user: { id: user.id, email: user.email, name: user.name },
+      organizations: [
+        {
+          id: org.id,
+          name: org.name,
+          role: "MEMBER",
+          projects: [{ id: project.id, name: project.name, role }],
+        },
+      ],
+    });
+    session.user.featureFlags.reports = true;
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({ session, headers: {} }),
+      prisma,
+    }).reports;
+    return { user, session, caller };
+  };
+
+  const creator = await createCallerForRole("MEMBER");
+  const teammate = await createCallerForRole("MEMBER");
+  const viewer = await createCallerForRole("VIEWER");
+  const admin = await createCallerForRole("ADMIN");
+  const noAccess = await createCallerForRole("NONE");
+
+  const { reportId } = await saveDraft({
+    projectId: project.id,
+    ownerId: creator.user.id,
+    title: "Team report",
+    draft,
+    actor: {
+      session: {
+        ...creator.session,
+        orgId: org.id,
+        projectId: project.id,
+      },
+    },
+  });
+  const ref = { projectId: project.id, reportId };
+
+  // Private by default: only creator sees it; teammate/admin get NOT_FOUND; NONE gets FORBIDDEN.
+  await expect(
+    teammate.caller.list({ projectId: project.id }),
+  ).resolves.toEqual([]);
+  await expect(teammate.caller.view(ref)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  await expect(admin.caller.unshare(ref)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  await expect(
+    noAccess.caller.list({ projectId: project.id }),
+  ).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+
+  // Creator shares without needing prior validation.
+  await expect(creator.caller.share(ref)).resolves.toEqual({
+    reportId,
+    visibility: "PROJECT",
+  });
+
+  // Teammate and viewer can now list, view, and read history, while NONE is still forbidden.
+  // VIEWER lacks projectMembers:read so owner email is masked, whereas MEMBER sees it.
+  const listed = await viewer.caller.list({ projectId: project.id });
+  expect(listed).toEqual([
+    expect.objectContaining({
+      id: reportId,
+      title: "Team report",
+      visibility: "PROJECT",
+      ownerId: creator.user.id,
+      owner: expect.objectContaining({
+        id: creator.user.id,
+        name: "User MEMBER",
+        email: null,
+      }),
+    }),
+  ]);
+  await expect(viewer.caller.view(ref)).resolves.toMatchObject({
+    title: "Team report",
+    visibility: "PROJECT",
+    isOwner: false,
+    isOrphaned: false,
+    owner: expect.objectContaining({
+      name: "User MEMBER",
+      email: null,
+    }),
+  });
+  await expect(
+    teammate.caller.list({ projectId: project.id }),
+  ).resolves.toEqual([
+    expect.objectContaining({
+      id: reportId,
+      owner: expect.objectContaining({
+        email: creator.user.email,
+      }),
+    }),
+  ]);
+  await expect(teammate.caller.view(ref)).resolves.toMatchObject({
+    owner: expect.objectContaining({
+      email: creator.user.email,
+    }),
+  });
+  await expect(viewer.caller.history(ref)).resolves.toHaveLength(1);
+  await expect(noAccess.caller.view(ref)).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+
+  // Non-owner MEMBER cannot share or unshare; viewer cannot share.
+  await expect(teammate.caller.share(ref)).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  await expect(teammate.caller.unshare(ref)).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  await expect(viewer.caller.share(ref)).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+
+  // Creator with revoked reports:CUD (downgraded to VIEWER) cannot share, but report stays shared
+  // and creator can still unshare their own report.
+  const downgradedCreator = await createCallerForRole("VIEWER", creator.user);
+  await expect(downgradedCreator.caller.share(ref)).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  await expect(downgradedCreator.caller.unshare(ref)).resolves.toEqual({
+    reportId,
+    outcome: "unshared",
+    visibility: "PRIVATE",
+  });
+  await expect(viewer.caller.view(ref)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+
+  // Re-share as creator, then admin with reports:unshare can unshare someone else's report.
+  await creator.caller.share(ref);
+  await expect(admin.caller.unshare(ref)).resolves.toEqual({
+    reportId,
+    outcome: "unshared",
+    visibility: "PRIVATE",
+  });
+  await expect(admin.caller.view(ref)).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+
+  // Re-share, create a second private report, then delete creator:
+  // private report is deleted, shared report stays visible (orphaned), and admin unsharing deletes it.
+  await creator.caller.share(ref);
+  const { reportId: privateReportId } = await saveDraft({
+    projectId: project.id,
+    ownerId: creator.user.id,
+    title: "Private report",
+    draft,
+    actor: {
+      session: {
+        ...creator.session,
+        orgId: org.id,
+        projectId: project.id,
+      },
+    },
+  });
+  const creatorAppCaller = appRouter.createCaller({
+    ...createInnerTRPCContext({ session: creator.session, headers: {} }),
+    prisma,
+  });
+  await creatorAppCaller.userAccount.delete();
+  const creatorIndex = userIds.indexOf(creator.user.id);
+  if (creatorIndex !== -1) userIds.splice(creatorIndex, 1);
+
+  await expect(
+    prisma.report.findUnique({ where: { id: privateReportId } }),
+  ).resolves.toBeNull();
+
+  await expect(admin.caller.view(ref)).resolves.toMatchObject({
+    title: "Team report",
+    visibility: "PROJECT",
+    isOwner: false,
+    isOrphaned: true,
+    owner: null,
+  });
+  await expect(admin.caller.unshare(ref)).resolves.toEqual({
+    reportId,
+    outcome: "deleted",
+  });
+  await expect(
+    prisma.report.findUnique({ where: { id: reportId } }),
+  ).resolves.toBeNull();
 });
 
 it("validates cross-document links and rejects dangling document references", async () => {

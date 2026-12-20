@@ -14,7 +14,7 @@ export type AgentRecipe =
   | "latency"
   | "latencySeries"
   | "tools";
-/** Recipes that count recorded agent starts, not every named observation. */
+/** Recipes that require navigable traces. */
 export const AGENT_RUN_RECIPES: ReadonlySet<AgentRecipe> = new Set([
   "runs",
   "runsByLevel",

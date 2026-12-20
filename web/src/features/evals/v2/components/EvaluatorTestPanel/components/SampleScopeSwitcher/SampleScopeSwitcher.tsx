@@ -1,19 +1,23 @@
-import { EvalTargetObject, isTraceTranscriptEvalType } from "@langfuse/shared";
+import { EvalTargetObject, isTranscriptEvalType } from "@langfuse/shared";
 
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 export function SampleScopeSwitcher({
+  projectId,
   onTargetObjectChange,
 }: {
+  projectId: string;
   onTargetObjectChange: (targetObject: EvaluatorTargetObject) => void;
 }) {
   const targetObject = useEvaluatorSetupStore((state) => state.targetObject);
   const traceAvailable = useEvaluatorSetupStore((state) =>
-    isTraceTranscriptEvalType(state.type),
+    isTranscriptEvalType(state.type),
   );
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
 
   return (
     <div className="flex min-w-0 flex-1 items-baseline gap-3">
@@ -23,8 +27,9 @@ export function SampleScopeSwitcher({
           value={targetObject}
           onValueChange={(value) =>
             onTargetObjectChange(
-              value === EvalTargetObject.TRACE_TRANSCRIPT
-                ? EvalTargetObject.TRACE_TRANSCRIPT
+              value === EvalTargetObject.TRACE_TRANSCRIPT ||
+                value === EvalTargetObject.SESSION_TRANSCRIPT
+                ? value
                 : EvalTargetObject.EVENT,
             )
           }
@@ -53,6 +58,14 @@ export function SampleScopeSwitcher({
                 <FeatureReleaseStatus status="coming-soon" />
               </Tabs.Trigger>
             )}
+            {traceAvailable && sessionEvalsAvailable ? (
+              <Tabs.Trigger
+                value={EvalTargetObject.SESSION_TRANSCRIPT}
+                label="Sessions"
+                tooltip="Evaluate all the messages within a session as one transcript."
+                releaseStatus="beta"
+              />
+            ) : null}
           </Tabs.List>
         </Tabs>
       </div>

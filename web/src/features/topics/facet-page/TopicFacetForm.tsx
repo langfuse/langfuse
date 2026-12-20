@@ -9,6 +9,7 @@ import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import { InAppAgentTopicFacetComposer } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetComposer";
+import { InAppAgentTopicFacetImproveButton } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetImproveButton";
 import { type HaloComposerState } from "@/src/features/in-app-agent/lib/useHaloComposer";
 import { TopicFacetLabelTable } from "./TopicFacetLabelTable";
 import { type FacetDraft } from "./topic-facet-draft";
@@ -24,6 +25,11 @@ type TopicFacetFormProps = {
   isNew: boolean;
   /** Shows the Halo prompt field, disabled with AI features off; left out when the assistant is unavailable. */
   halo?: HaloComposerState;
+  /** Shows Improve with Halo beside the instructions title of an existing facet. */
+  improveWithHalo?: {
+    halo: HaloComposerState;
+    facet: { id: string; name: string; version: number };
+  };
   copyFrom?: {
     facets: CopyFromFacet[];
     copiedFrom: string | null;
@@ -57,6 +63,7 @@ export function TopicFacetForm({
   editable,
   isNew,
   halo,
+  improveWithHalo,
   copyFrom,
   labelError,
   nameError,
@@ -129,7 +136,13 @@ export function TopicFacetForm({
                   )}
                 </DropdownMenu>
               </div>
-            ) : undefined
+            ) : (
+              improveWithHalo && (
+                <div className="flex flex-1 justify-end">
+                  <InAppAgentTopicFacetImproveButton {...improveWithHalo} />
+                </div>
+              )
+            )
           }
         >
           <div className="flex flex-col gap-2 pt-2">

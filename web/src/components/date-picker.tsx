@@ -307,7 +307,7 @@ export function TimeRangePicker({
       }
       return (
         <div className="flex items-center gap-2">
-          <span className="bg-muted h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
+          <span className="bg-muted group-hover/button:bg-border-contrast h-5 w-10 rounded-xs px-1.5 text-center text-xs leading-5">
             {setting?.abbreviation || namedRangeValue}
           </span>
           <span>{setting?.label || namedRangeValue}</span>

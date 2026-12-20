@@ -114,6 +114,7 @@ export const CodeBlocks = meta.story({
     jsonl: codeBlocksDocument.map((block) => JSON.stringify(block)).join("\n"),
     renderBlock: () => null,
     links: defaultLinks,
+    headingIdsByPath: new Map(),
     cta: defaultCta,
     promptContext: defaultPromptContext,
   },

@@ -1,3 +1,4 @@
+import { isSerializedData } from "@/src/features/form-validation/validationIssues";
 import { getTrpcErrorCode } from "@/src/utils/api";
 import {
   isTrpcNonJsonBodyError,
@@ -13,8 +14,8 @@ const GENERIC_FORBIDDEN_MESSAGES = new Set([
 
 /**
  * Returns a user-facing error message for an inline action failure, falling
- * back when the error has no message, carries only a bare tRPC error code, or
- * came from a non-JSON transport failure.
+ * back when the error has no message, carries only a bare tRPC error code or
+ * serialized data, or came from a non-JSON transport failure.
  */
 export function formatActionError(
   error: unknown,
@@ -31,7 +32,7 @@ export function formatActionError(
   const validationDescription = formatTrpcZodValidationDescription(error);
   if (validationDescription) return validationDescription;
   const message = error.message.trim();
-  if (!message) return fallback;
+  if (!message || isSerializedData(message)) return fallback;
   const trpcCode = getTrpcErrorCode(error);
   if (
     options?.forbiddenMessage &&

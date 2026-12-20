@@ -35,7 +35,7 @@ export function useAgentRunSummary({
   const [attempt, setAttempt] = useState(0);
   const base: RouterInputs["events"]["countAll"] = {
     projectId,
-    agentScope: { name, requireRun: true },
+    agentScope: { name, selection: "runs" },
     filter: [...filters, ...agentTimeFilter(range), ...AGENT_TRACE_ID_FILTER],
     searchQuery,
     searchType,
@@ -52,10 +52,10 @@ export function useAgentRunSummary({
     orderBy: null,
   });
   const prefix = queryId ?? "agents:summary:" + hashKey([projectId, name]);
-  const recorded = useScheduledDashboardExecuteQuery(
+  const runs = useScheduledDashboardExecuteQuery(
     { projectId, version: "v2", query },
     {
-      queryId: prefix + ":recorded",
+      queryId: prefix + ":runs",
       enabled,
       refreshKey: attempt,
       retry: 1,
@@ -71,12 +71,12 @@ export function useAgentRunSummary({
   );
   return {
     data:
-      recorded.isSuccess && recorded.data
-        ? { total: Number(recorded.data[0]?.totalCount ?? 0) }
+      runs.isSuccess && runs.data
+        ? { total: Number(runs.data[0]?.totalCount ?? 0) }
         : undefined,
-    isPending: recorded.isPending,
-    isFetching: recorded.fetchStatus === "fetching",
-    isError: recorded.isError,
+    isPending: runs.isPending,
+    isFetching: runs.fetchStatus === "fetching",
+    isError: runs.isError,
     retry: () => setAttempt((value) => value + 1),
   };
 }

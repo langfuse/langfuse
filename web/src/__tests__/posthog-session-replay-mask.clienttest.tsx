@@ -39,28 +39,41 @@ vi.mock("posthog-js/react", () => ({
   PostHogProvider: vi.fn(),
 }));
 
-vi.mock("@/src/features/agents/hooks/useAgentRecentCalls", () => ({
-  useAgentRecentCalls: () => ({
-    isPending: false,
-    isError: false,
-    data: {
-      inspectedTraceCount: 1,
-      skippedTraceCount: 0,
-      traces: [
-        {
-          traceId: "trace-1",
-          paths: [
-            {
-              agents: [agentSentinel, "recorded-planner"],
-              observationId: "obs-1",
-              startTime: "2026-12-01T00:00:00.000Z",
-            },
-          ],
-        },
-      ],
-    },
-  }),
-}));
+const inspection = {
+  denied: false,
+  hasMore: false,
+  progress: null,
+  more: vi.fn(),
+  retry: vi.fn(),
+  loading: false,
+  failed: false,
+  data: {
+    inspectedTraceCount: 1,
+    capped: false,
+    paused: false,
+    batches: 1,
+    observationCount: 2,
+    calls: [
+      { from: agentSentinel, to: "recorded-planner", count: 1, examples: [] },
+    ],
+    skipped: { large: 0, incomplete: 0, bytes: 0, timeout: 0, request: 0 },
+    skippedTraceCount: 0,
+    traces: [
+      {
+        traceId: "trace-1",
+        pairs: [],
+        entries: [],
+        paths: [
+          {
+            agents: [agentSentinel, "recorded-planner"],
+            observationId: "obs-1",
+            startTime: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      },
+    ],
+  },
+};
 
 describe("PostHog session replay privacy", () => {
   beforeEach(() => {
@@ -241,6 +254,7 @@ describe("PostHog session replay privacy", () => {
           onSubmit={vi.fn()}
         />
         <AgentTopPaths
+          inspection={inspection}
           projectId="project-a"
           range={range}
           hrefOf={(agent) => agentHref("project-a", agent, range)}

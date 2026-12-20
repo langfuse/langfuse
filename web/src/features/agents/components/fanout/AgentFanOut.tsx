@@ -54,6 +54,10 @@ const formatCount = (value: number) =>
     maximumFractionDigits: value >= 10_000 ? 0 : 1,
   });
 
+function columnLabel(count: number, unit: FanOutMeasure) {
+  return formatCount(count) + " " + (count === 1 ? unit.slice(0, -1) : unit);
+}
+
 function bandHint(opensTrace: boolean, opensTraces: boolean) {
   if (opensTrace) return "Click to open a trace";
   return opensTraces ? "Click to open traces" : undefined;
@@ -189,7 +193,7 @@ export function AgentFanOut({
     const textWidths = data.steps.map((step, column) =>
       Math.max(
         measure(step, STEP_TEXT),
-        measure(formatCount(sums[column]) + " " + unit, MONO_TEXT),
+        measure(columnLabel(sums[column], unit), MONO_TEXT),
         ...data.nodes
           .filter((node) => node.column === column)
           .map((node) => labels.get(node.id) ?? 0),
@@ -557,7 +561,7 @@ export function AgentFanOut({
                     y={TOTAL_BASELINE}
                     className={MONO_TEXT + " fill-muted-foreground"}
                   >
-                    {formatCount(column.total)} {unit}
+                    {columnLabel(column.total, unit)}
                   </text>
                 </g>
               ))}

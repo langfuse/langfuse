@@ -54,6 +54,7 @@ import {
   useSampleObservationFilterOptions,
 } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/hooks/useSampleObservationFilterOptions";
 import { EvaluatorSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleDetail/EvaluatorSampleDetail";
+import { EvaluatorSessionSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSessionSampleDetail/EvaluatorSessionSampleDetail";
 import { useReusableRuleFilterPresets } from "@/src/features/evals/v2/hooks/useReusableRuleFilterPresets";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -355,8 +356,10 @@ export function SampleObservationSelectorBase(
     registry: searchRegistry,
   });
   // listCursor always reads in the events table's stable start_time DESC tuple
-  // order, so it takes no orderBy.
-  const listMatches = !isTranscriptTarget || showTraceDetail;
+  // order, so it takes no orderBy. Session samples list through their own query.
+  const listMatches =
+    targetObject !== EvalTargetObject.SESSION_TRANSCRIPT &&
+    (!isTranscriptTarget || showTraceDetail);
   const observationQuery = api.events.listCursor.useInfiniteQuery(
     {
       projectId,
@@ -704,30 +707,41 @@ export function SampleObservationSelectorBase(
           aria-label={sampleTitle}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div
-            ref={
-              detailSelectionToReconcile !== undefined
-                ? (element) => {
-                    // Commit fresh query results through the existing selection owner without a data-sync effect.
-                    if (element) onSelect(detailSelectionToReconcile);
-                  }
-                : undefined
-            }
-            hidden
-          />
-          <EvaluatorSampleDetail
-            projectId={projectId}
-            targetObject={targetObject}
-            title={sampleTitle}
-            count={sampleCountLabel}
-            observations={detailObservations}
-            selectedObservationId={selectedObservationId}
-            pending={observationsPending}
-            onSelect={onSelect}
-            filter={effectiveFilters}
-            searchQuery={searchQuery}
-            searchType={searchType}
-          />
+          {targetObject === EvalTargetObject.SESSION_TRANSCRIPT ? (
+            <EvaluatorSessionSampleDetail
+              projectId={projectId}
+              title={sampleTitle}
+              timeRange={timeRange}
+              filter={previewFilters}
+            />
+          ) : (
+            <>
+              <div
+                ref={
+                  detailSelectionToReconcile !== undefined
+                    ? (element) => {
+                        // Commit fresh query results through the existing selection owner without a data-sync effect.
+                        if (element) onSelect(detailSelectionToReconcile);
+                      }
+                    : undefined
+                }
+                hidden
+              />
+              <EvaluatorSampleDetail
+                projectId={projectId}
+                targetObject={targetObject}
+                title={sampleTitle}
+                count={sampleCountLabel}
+                observations={detailObservations}
+                selectedObservationId={selectedObservationId}
+                pending={observationsPending}
+                onSelect={onSelect}
+                filter={effectiveFilters}
+                searchQuery={searchQuery}
+                searchType={searchType}
+              />
+            </>
+          )}
         </section>
       )}
       {!showTraceDetail && !isTranscriptTarget && (

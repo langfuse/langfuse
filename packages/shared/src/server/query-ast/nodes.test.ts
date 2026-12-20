@@ -396,38 +396,44 @@ describe("tenancy injection", () => {
     );
   });
 
-  it("rejects a RIGHT or FULL join scoped only in ON", () => {
-    // The joined table's unmatched rows survive the join, and nothing outside
-    // the ON clause filters them: the FROM is a subquery. A caller-written ON
-    // scope is rejected like an injected one.
+  it("scopes a RIGHT join's table in WHERE when the caller scoped it only in ON", () => {
+    // A right join keeps the joined table's rows that fail its ON, so the
+    // caller's ON scope filters nothing; it stays, and the pass adds the WHERE
+    // scope that does filter the table.
     const db = getClickhouseKysely();
-    const from = () =>
-      db
-        .selectFrom("traces")
-        .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
-        .select(["id", "project_id"])
-        .as("s");
-    const right = db
-      .selectFrom(from())
-      .rightJoin("events as e", (join) => join.onRef("e.trace_id", "=", "s.id"))
-      .select("e.span_id");
-    const full = db
-      .selectFrom(from())
+    const qb = db
+      .selectFrom(
+        db
+          .selectFrom("traces")
+          .$call(withoutDedup(["traces"], TEST_FIXTURE_REASON))
+          .select(["id", "project_id"])
+          .as("s"),
+      )
       .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
-      .fullJoin("scores", (join) => join.onRef("scores.trace_id", "=", "s.id"))
+      .rightJoin("scores", (join) =>
+        join
+          .onRef("scores.trace_id", "=", "s.id")
+          .on("scores.project_id", "=", projectId),
+      )
       .select("scores.value");
 
-    expect(() => tenancyOnly(right)).toThrow(UnscopedRelationError);
-    expect(() => tenancyOnly(full)).toThrow(UnscopedRelationError);
-    const scopedInOn = db
-      .selectFrom(from())
-      .rightJoin("events as e", (join) =>
-        join
-          .onRef("e.trace_id", "=", "s.id")
-          .on("e.project_id", "=", projectId),
-      )
-      .select("e.span_id");
-    expect(() => tenancyOnly(scopedInOn)).toThrow(UnscopedRelationError);
+    expect(compileClickhouseQuery(qb, projectId).sql).toMatchInlineSnapshot(
+      `"select scores.value from (select id, project_id from traces where traces.project_id = {p1:String}) as s right join scores on scores.trace_id = s.id and scores.project_id = {p1:String} where scores.project_id = {p1:String}"`,
+    );
+  });
+
+  it("leaves an inner join's ON alone when the caller's WHERE scopes its table", () => {
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces", "scores"], TEST_FIXTURE_REASON))
+      .innerJoin("scores as s", (join) => join.onRef("s.trace_id", "=", "t.id"))
+      .where("s.project_id", "=", projectId)
+      .select("s.value");
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toMatchInlineSnapshot(
+      `"select s.value from traces as t inner join scores as s on s.trace_id = t.id where t.project_id = {p1:String} and s.project_id = {p1:String}"`,
+    );
   });
 
   it("accepts a RIGHT join whose joined table WHERE scopes", () => {

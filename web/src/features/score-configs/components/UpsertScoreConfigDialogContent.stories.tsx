@@ -1,4 +1,5 @@
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
+import { TRPCClientError } from "@trpc/client";
 import { type ComponentProps } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
@@ -16,7 +17,6 @@ const defaultArgs = {
   },
   onSubmit: fn().mockResolvedValue(undefined),
   onFormSuccess: fn(),
-  isSubmitting: false,
 } satisfies ComponentProps<typeof UpsertScoreConfigDialogContent>;
 
 const meta = preview.meta({
@@ -43,13 +43,6 @@ export const Edit = meta.story({
       maxValue: 1,
       description: "How well the answer addresses the question.",
     },
-  },
-});
-
-export const Submitting = meta.story({
-  args: {
-    ...defaultArgs,
-    isSubmitting: true,
   },
 });
 
@@ -95,5 +88,83 @@ export const SubmitsConfig = meta.story({
       }),
     );
     await expect(args.onFormSuccess).toHaveBeenCalledOnce();
+  },
+});
+
+export const ValidatesBeforeSubmitting = meta.story({
+  name: "(Test) Validates before submitting",
+  args: defaultArgs,
+  play: async ({ args, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(body.getByRole("button", { name: "Submit" }));
+
+    await expect(
+      await body.findByText("This field is required."),
+    ).toBeVisible();
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+  },
+});
+
+// The issue list a tRPC procedure returns when its input schema rejects the request.
+const serverIssues = JSON.stringify([
+  {
+    origin: "string",
+    code: "too_big",
+    maximum: 80,
+    inclusive: true,
+    path: ["name"],
+    message: "Too big: expected string to have <=80 characters",
+  },
+  {
+    expected: "string",
+    code: "invalid_type",
+    path: ["projectId"],
+    message: "Invalid input: expected string, received undefined",
+  },
+]);
+
+const submitRejectedByServer =
+  fn<ComponentProps<typeof UpsertScoreConfigDialogContent>["onSubmit"]>();
+
+export const ShowsServerValidationErrors = meta.story({
+  name: "(Test) Shows server validation errors inline",
+  args: { ...defaultArgs, onSubmit: submitRejectedByServer },
+  play: async ({ args, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    submitRejectedByServer.mockRejectedValueOnce(
+      new TRPCClientError(serverIssues, {
+        result: {
+          error: {
+            message: serverIssues,
+            code: -32600,
+            data: { code: "BAD_REQUEST", httpStatus: 400 },
+          },
+        },
+      }),
+    );
+
+    await userEvent.type(
+      body.getByRole("textbox", { name: "Name" }),
+      "Answer quality",
+    );
+    await userEvent.click(body.getByRole("button", { name: "Submit" }));
+
+    await expect(
+      await body.findByText("Enter at most 80 characters."),
+    ).toBeVisible();
+    await expect(body.getByRole("alert")).toHaveTextContent(
+      "Project ID: This field is required.",
+    );
+    await expect(body.queryByText(/too_big/)).toBeNull();
+    await expect(args.onFormSuccess).not.toHaveBeenCalled();
+
+    await userEvent.clear(body.getByRole("textbox", { name: "Name" }));
+    await userEvent.click(body.getByRole("button", { name: "Submit" }));
+
+    await expect(
+      await body.findByText("This field is required."),
+    ).toBeVisible();
+    await expect(body.getByRole("alert")).toBeEmptyDOMElement();
   },
 });
