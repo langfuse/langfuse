@@ -25,7 +25,9 @@ export function MediaFileCard({
   onClick,
 }: MediaFileCardProps) {
   const mediaType = contentType.split("/")[0] ?? "";
-  const MediaIcon = MEDIA_TYPE_ICON[mediaType];
+  const MediaIcon = Object.hasOwn(MEDIA_TYPE_ICON, mediaType)
+    ? MEDIA_TYPE_ICON[mediaType]
+    : undefined;
   const Icon = MediaIcon ?? File;
   const isPreviewable = MediaIcon !== undefined;
   const mappedFileLabel = getMappedMediaLabel(contentType);
