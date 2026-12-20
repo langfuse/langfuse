@@ -210,6 +210,7 @@ function AnnotationQueueRunContent({
     configs,
     queueData,
     isLoading: queueConfigsLoading,
+    isUnavailable: queueConfigsUnavailable,
   } = useAnnotationQueueData({
     annotationQueueId,
     projectId,
@@ -288,7 +289,12 @@ function AnnotationQueueRunContent({
       // open drawer/dialog so it never steals that surface's own submit.
       if (isCompleteShortcut(event)) {
         if (isOpenDialogPresent()) return;
-        if (isPending && !isTransitioning && !objectData.isError) {
+        if (
+          isPending &&
+          !isTransitioning &&
+          !objectData.isError &&
+          !queueConfigsUnavailable
+        ) {
           event.preventDefault();
           // An out-of-range numeric score is vetoed on blur (no mutation fires),
           // so completing now would silently drop it. Scan *all* numeric score
@@ -379,6 +385,7 @@ function AnnotationQueueRunContent({
     objectData.isError,
     objectData.isLoading,
     queueConfigsLoading,
+    queueConfigsUnavailable,
     handleComplete,
     handleNavigateNext,
     handleNavigateBack,
@@ -479,6 +486,22 @@ function AnnotationQueueRunContent({
           </Button>
         </div>
       )}
+      {queueConfigsUnavailable && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-3 border-t px-3 py-2 text-sm"
+        >
+          <p>Could not load the scoring settings of this queue.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={queueData.isFetching}
+            onClick={() => queueData.refetch()}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
       <div className="grid w-full shrink-0 grid-cols-1 justify-end gap-2 py-2 sm:grid-cols-[auto_min-content]">
         {!isSingleItem && (
           <div className="flex max-h-10 flex-row items-center gap-2">
@@ -572,7 +595,10 @@ function AnnotationQueueRunContent({
                       shortcutPulse === "complete" && "ring-primary/40 ring-2",
                     )}
                     disabled={
-                      isTransitioning || !hasAccess || objectData.isError
+                      isTransitioning ||
+                      !hasAccess ||
+                      objectData.isError ||
+                      queueConfigsUnavailable
                     }
                   >
                     <span>Mark Completed</span>

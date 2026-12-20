@@ -45,7 +45,10 @@ const {
   complete: vi.fn(),
   refreshItems: vi.fn(),
   refreshQueue: vi.fn(),
-  queueFields: { configs: [] as { id: string; name: string }[] },
+  queueFields: {
+    configs: [] as { id: string; name: string }[],
+    hasInitialData: true,
+  },
   items: new Map<string, Record<string, unknown>>(),
 }));
 
@@ -100,10 +103,12 @@ vi.mock("@/src/utils/api", async () => {
             useQuery({
               queryKey: ["annotation-queues", input.projectId, input.queueId],
               queryFn: () => refreshQueue(input),
-              initialData: {
-                name: "Review queue",
-                scoreConfigs: [...queueFields.configs],
-              },
+              initialData: queueFields.hasInitialData
+                ? {
+                    name: "Review queue",
+                    scoreConfigs: [...queueFields.configs],
+                  }
+                : undefined,
               ...options,
             }),
         },
@@ -183,6 +188,7 @@ beforeEach(() => {
   refreshItems.mockReset();
   refreshQueue.mockReset();
   queueFields.configs = [];
+  queueFields.hasInitialData = true;
   refreshQueue.mockImplementation(() =>
     Promise.resolve({
       name: "Review queue",
@@ -276,6 +282,25 @@ it.each(["success", "failure"])(
     expect(input).toHaveValue("Unsent review");
   },
 );
+
+it("blocks completion when queue settings fail to load", async () => {
+  queueFields.hasInitialData = false;
+  refreshQueue.mockRejectedValueOnce(new Error("Queue unavailable"));
+  render(
+    <AnnotationQueuesItem projectId="project" annotationQueueId="first" />,
+  );
+  expect(await screen.findByText("first-observation")).toBeVisible();
+  expect(
+    await screen.findByRole("button", { name: /Mark Completed/ }),
+  ).toBeDisabled();
+  refreshQueue.mockResolvedValueOnce({
+    name: "Review queue",
+    scoreConfigs: [{ id: "recovered", name: "Recovered field" }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Recovered field")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Mark Completed/ })).toBeEnabled();
+});
 
 it.each(["refresh", "advance", "navigation"])(
   "retains completion and retries a failed %s without completing twice",
