@@ -12,8 +12,17 @@ import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 /** Header cost: short, with the exact value on hover. */
-export const formatMetricCost = (cost: number) =>
-  formatUsd(cost, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+export const formatMetricCost = (cost: number) => {
+  // Sub-cent costs are normal for cheap models; rounding them to $0.00 reads as unpriced
+  const magnitude = Math.abs(cost);
+  if (magnitude > 0 && magnitude < 0.01) {
+    return formatUsd(cost, { style: "adaptive" });
+  }
+  return formatUsd(cost, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 3,
+  });
+};
 
 /** Header tokens, e.g. "21k tokens". */
 export const formatMetricTokens = (tokens: number) =>
