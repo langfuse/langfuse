@@ -261,6 +261,15 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   rates). Left in `vertexAIModels` — the Vertex AI lifecycle page is
   unreachable (see "Official Model Lifecycle Sources"), so its Vertex
   retirement status is unresolved pending other official evidence.
+- **`gemini-helium`** — GA Gemini 4-family flagship text/multimodal model
+  (1M context, 64K max output; Text/Image/Audio/Video/Documents input
+  modalities), confirmed on the AI Studio models catalog and surfaced by the
+  Gemini deprecations page. Unlike Argon/Carbon/Neon/Hydrogen it has a
+  published Flex tier (`service_tier in ["flex"]`, 0.5x Standard) on
+  `aistudio.google.com/docs/pricing`, in addition to the usual Standard and
+  Priority (1.8x) tiers; implicit caching only, 5%-of-input cache-read ratio
+  like Argon/Carbon. No Vertex AI model page was found for it, so it is only
+  in `googleAIStudioModels`, not `vertexAIModels`.
 - **Auto-routed IDs** — The deprecations page lists `gemini-3.5-flash` and
   `gemini-3.7-flash` with shutdown date `N/A`; requests auto-route to
   `gemini-3.6-flash` and `gemini-3.8-flash`, and neither ID has its own pricing
@@ -313,12 +322,14 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   should become selectable as unresolved.
 - **`jev-1.16.0` introductory pricing** — TypeSafe's own docs list a temporary,
   lower introductory price for this version distinct from the uniform `jev`
-  family rate already in the pricing file, with no announced end date at
-  fetch time. The schema has no date- or version-conditional pricing tier
-  (see `schema-and-tiers.md`) and the match-precedence rules do not support a
-  second overlapping `jev` entry, so this cannot be represented without
-  mispricing other `jev` versions once the introductory window ends. Leave
-  the single `jev` entry at the family rate and report the gap.
+  family rate already in the pricing file, confirmed ending December 31, 2026
+  (UTC), reverting to the standard $0.042/MTok family rate on January 1, 2027.
+  The schema has no date- or version-conditional pricing tier (see
+  `schema-and-tiers.md`) and the match-precedence rules do not support a
+  second overlapping `jev` entry, so the lower introductory price cannot be
+  represented without mispricing other `jev` versions; the single `jev` entry
+  stays at the family rate, which overcharges `jev-1.16.0` until the window
+  ends and needs no further action once it does. Report the gap until then.
 
 ## Known Gaps
 

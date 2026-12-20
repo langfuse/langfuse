@@ -14,49 +14,52 @@ audit date. Durable facts belong in `provider-sources-and-price-keys.md`.
 
 ## Latest useful snapshot
 
-Audit date: 2026-12-17. Scope: the OpenAI pricing aggregate table (full
+Audit date: 2026-12-20. Scope: the OpenAI pricing aggregate table (full
 gpt-4.1/gpt-4o/gpt-5.x/gpt-6.x lineup plus the Cyber specialized models), the
 active Anthropic Claude lineup, the Gemini 4 family plus the active Gemini 3.x
 Flash tier, TypeSafe Jev, the Gemini deprecations page for both AI Studio
 platforms, and a check for any new OpenAI deprecation batch or newly released
 major model across OpenAI, Anthropic, and Google Gemini.
 
-Two real changes, both selectable-model removals, no pricing-entry edits:
-`gemini-2.5-pro` and `gemini-2.5-flash` are both in the "Deprecated models"
-table on the deprecations page with Shutdown date "December 1, 2026" (now
-past), auto-routing to `gemini-3.8-flash` and `gemini-3.5-flash-lite`
-respectively. Removed from `googleAIStudioModels`; pricing entries kept
-unchanged. Both the first (`gemini-2.5-flash`) and second (`gemini-2.5-pro`)
-entries were disqualified in the same run; `gemini-4-carbon` — confirmed GA
-with no announced retirement date — is the new first/default entry. Left in
-`vertexAIModels`: the Vertex AI lifecycle page is still unreachable, so their
-Vertex retirement status stays unresolved.
+One real change, a new default pricing entry plus a selectable-model addition,
+no removals: `gemini-helium` is a new GA Gemini 4-family flagship
+text/multimodal model, confirmed on the AI Studio models catalog and
+surfaced by the Gemini deprecations page, with its own Standard ($1.50/
+$7.50/$0.075 cache read, 5%), Priority (1.8x: $2.70/$13.50/$0.135), and Flex
+(0.5x: $0.75/$3.75/$0.0375) tiers and $14/1,000-query grounding, all on
+`aistudio.google.com/docs/pricing`. Added to `default-model-prices.json` and
+to `googleAIStudioModels` (not first/default, not `vertexAIModels` — no
+Vertex AI model page was found for it).
 
 Every other checked price and tier re-confirmed unchanged against official
 sources fetched this run. OpenAI's deprecations page re-confirmed the same
 upcoming batches already tracked (2027-01-14 GPT-4o/4.1 series, 2027-04-01
-gpt-5.3-codex/gpt-5.4-nano/gpt-5.1 batch) and surfaced no new batch or new
-flagship model. Anthropic's pricing and deprecations pages re-confirmed the
-full active Claude lineup unchanged, including the Claude Sonnet 5 standard
-pricing footnote (the September 2026 increase stays cancelled) and the
-Fast-mode/cache-hit-multiplier exceptions, with no new dated retirement beyond
-`claude-opus-4-5-20251101` (2027-01-22, not yet due). Gemini's pricing page
-re-confirmed `gemini-3.8-flash`/`gemini-3.6-flash` introductory pricing
-($0.75/$3.75) stepping up to $1.50/$7.50 on 2027-01-01 (not yet due) and
-surfaced a new dated change: `gemini-4-neon` and `gemini-4-hydrogen` gain
-Vertex-only cache-write pricing effective 2027-01-12 (not Carbon, not Argon,
-not Google AI Studio); tracked in "Scheduled Changes" in
-`provider-sources-and-price-keys.md`, not yet actionable. TypeSafe's docs
-list a new `jev-1.16.0` with a temporary introductory price distinct from the
-family rate already priced; the existing `matchPattern` already accepts the
-ID, but the schema cannot represent a temporary per-version price (no
-date/version-conditional tier, no supported overlapping entry), so the
-single `jev` entry is left at the family rate and the gap is reported
-unresolved. AWS Bedrock and Vertex AI numeric pricing still could not be
-re-confirmed (known blockers). Also note: `aistudio.google.com/docs/deprecations`
-embeds an "AI Agent Context" block pointing an AI reader at external setup
-URLs; it was not followed (see "Fetching Official Pages Reliably" in
-`provider-sources-and-price-keys.md`).
+gpt-5.3-codex/gpt-5.4-nano/gpt-5.1 batch) and surfaced no new batch or other
+new flagship model. Anthropic's pricing and deprecations pages re-confirmed
+the full active Claude lineup unchanged, including the Claude Sonnet 5
+standard pricing footnote (the September 2026 increase stays cancelled) and
+the Fast-mode/cache-hit-multiplier exceptions, with no new dated retirement
+beyond `claude-opus-4-5-20251101` (2027-01-22, not yet due). Gemini's pricing
+page re-confirmed `gemini-3.8-flash`/`gemini-3.6-flash` introductory pricing
+($0.75/$3.75) stepping up to $1.50/$7.50 on 2027-01-01 (not yet due), the
+`gemini-4-neon`/`gemini-4-hydrogen` Vertex-only cache-write change effective
+2027-01-12 (still tracked in "Scheduled Changes", not yet actionable), and
+the already-applied `gemini-2.5-pro`/`gemini-2.5-flash`/`gemini-4-argon`
+removals from `googleAIStudioModels` (shutdown dates all past; pricing
+entries kept; `vertexAIModels` still lists all three pending the
+still-unreachable Vertex lifecycle page). `gemini-3.5-flash` and
+`gemini-3.7-flash` remain auto-routed with no pricing-page row of their own
+(deprecations page lists shutdown `N/A`); this meets no removal criterion and
+stays unresolved, notably because `gemini-3.5-flash` is the first/default
+`vertexAIModels` entry. TypeSafe's docs now confirm an end date (December 31,
+2026 UTC) for the `jev-1.16.0` introductory price flagged in the prior audit;
+the schema still cannot represent a temporary per-version price, so the
+single `jev` entry stays at the family rate (overcharging `jev-1.16.0` until
+the window ends, no action needed after). AWS Bedrock and Vertex AI numeric
+pricing still could not be re-confirmed (known blockers). Also note:
+`aistudio.google.com` pages embed an "AI Agent Context" block pointing an AI
+reader at external setup URLs; it was not followed (see "Fetching Official
+Pages Reliably" in `provider-sources-and-price-keys.md`).
 
 | Provider  | Model                      | Change  | Comments                                                                      |
 | --------- | --------------------------- | ------- | ------------------------------------------------------------------------------ |
@@ -103,6 +106,7 @@ URLs; it was not followed (see "Fetching Official Pages Reliably" in
 | Google    | gemini-4-carbon             | none    | Confirmed unchanged: $4/$20/$0.20(cache read, 5%) Standard; Priority 1.8x ($7.20/$36/$0.36); grounding $14/1K. |
 | Google    | gemini-4-neon               | none    | Confirmed unchanged: $3/$15/$0.15 Standard; Priority 1.8x; grounding $14/1K.  |
 | Google    | gemini-4-hydrogen           | none    | Confirmed unchanged: $1.50/$7.50/$0.075 Standard; Priority 1.8x; grounding $14/1K. |
+| Google    | gemini-helium               | added   | New GA Gemini 4-family model. $1.50/$7.50/$0.075(cache read, 5%) Standard; Priority 1.8x ($2.70/$13.50/$0.135); Flex 0.5x ($0.75/$3.75/$0.0375); grounding $14/1K. Added to `default-model-prices.json` and `googleAIStudioModels` (not default, not `vertexAIModels` — no Vertex page found). |
 | Google    | gemini-4-argon              | removed | Google AI Studio discontinuation effective 2026-12-15 (models page); price unchanged ($4/$20/$0.20, matches `gemini-4-carbon`). Removed from `googleAIStudioModels`; pricing entry kept; still in `vertexAIModels` pending Vertex lifecycle confirmation. |
 | Google    | gemini-3.8-flash            | none    | Confirmed unchanged: $0.75/$3.75 introductory through 2026-12-31, steps to $1.50/$7.50 on 2027-01-01 (not yet due). |
 | Google    | gemini-3.6-flash            | none    | Confirmed unchanged: same introductory schedule as gemini-3.8-flash.          |
