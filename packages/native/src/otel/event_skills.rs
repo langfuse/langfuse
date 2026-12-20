@@ -74,6 +74,14 @@ pub fn extract_skills(
         return (available, Vec::new());
     }
 
+    // Generic file reads only match names from the skills catalog, so spans
+    // without a catalog can skip parsing the tool arguments.
+    if available.is_empty()
+        && tool_rule.is_some_and(|rule| matches!(rule.skill_name, SkillNameSource::FromPath))
+    {
+        return (Vec::new(), Vec::new());
+    }
+
     let Some(input) = input else {
         return (Vec::new(), Vec::new());
     };
@@ -377,6 +385,31 @@ mod tests {
                 .map(|resource| (resource.skill_name.as_str(), resource.file_path.as_str()))
                 .collect::<Vec<_>>();
             assert_eq!(loaded, [("pdf", file_path)], "{tool_name}");
+        }
+    }
+
+    #[test]
+    fn lowercase_read_loads_skill_file_only_with_catalog() {
+        let input = json!({"path": "/home/user/.agents/skills/pdf/SKILL.md"});
+        for (catalog, expected) in [
+            (json!([{"name": "pdf"}]), vec![("pdf", "SKILL.md")]),
+            (json!([]), vec![]),
+        ] {
+            let attributes = json!({SKILLS_AVAILABLE_ATTRIBUTE: catalog});
+            let (_, loaded) = extract_skills(
+                attributes.as_object().unwrap(),
+                &JsonObject::new(),
+                "TOOL",
+                "read",
+                Some(&input),
+                Some(&json!("ok")),
+                false,
+            );
+            let loaded = loaded
+                .iter()
+                .map(|resource| (resource.skill_name.as_str(), resource.file_path.as_str()))
+                .collect::<Vec<_>>();
+            assert_eq!(loaded, expected, "{catalog}");
         }
     }
 

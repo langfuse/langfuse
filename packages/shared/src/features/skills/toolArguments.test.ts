@@ -25,4 +25,31 @@ describe("skill tool names", () => {
       ).toMatchObject([expected]);
     },
   );
+
+  it.each([
+    {
+      availableNames: ["pdf"],
+      expected: [{ skillName: "pdf", filePath: "SKILL.md" }],
+    },
+    { availableNames: [], expected: [] },
+  ])(
+    "loads a skill file read by lowercase read only with catalog $availableNames",
+    ({ availableNames, expected }) => {
+      expect(isSkillLoadTool("read")).toBe(true);
+      expect(
+        getSkillLoadRequestsFromArguments(
+          "read",
+          { path: "/home/user/.agents/skills/pdf/SKILL.md" },
+          availableNames,
+        ),
+      ).toMatchObject(expected);
+      expect(
+        getSkillLoadRequestsFromArguments(
+          "read",
+          { path: "/home/user/.agents/skills/pdf/SKILL.md" },
+          availableNames,
+        ),
+      ).toHaveLength(expected.length);
+    },
+  );
 });
