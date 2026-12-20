@@ -67,7 +67,8 @@
     "dev": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["db:generate"]
+      // Finish the initial emit before Next.js, the worker or tsc --watch starts.
+      "dependsOn": ["db:generate", "@langfuse/shared#build"]
     },
     "dev:worker": {
       "cache": false,
@@ -233,7 +234,11 @@
       "persistent": true,
       // The worker loads the Rust addon at startup, so it must be compiled
       // before tsx starts the process.
-      "dependsOn": ["db:generate", "@langfuse/native#build"]
+      "dependsOn": [
+        "db:generate",
+        "@langfuse/shared#build",
+        "@langfuse/native#build"
+      ]
     },
     // `napi build` compiles a host-specific binary. Replaying it is safe only
     // because CI's turbo cache prefix includes runner OS and arch, Docker
