@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { EvalTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, type ProjectScope } from "@langfuse/shared";
+import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { prisma, type Role } from "@langfuse/shared/src/db";
 import {
   createEvent,
@@ -14,6 +15,7 @@ import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type * as EvaluatorValidationModule from "@/src/features/evals/v2/server/evaluators/evaluatorValidation";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import type { Policy } from "@/src/features/rbac/types";
 
 const mocks = vi.hoisted(() => ({
   getEvaluatorDefinitionPreflightError: vi.fn(async () => null),
@@ -53,7 +55,12 @@ function createCallerWithProjectRole(
   {
     v4BetaEnabled = false,
     sessionEvals = false,
-  }: { v4BetaEnabled?: boolean; sessionEvals?: boolean } = {},
+    deniedScopes = [],
+  }: {
+    v4BetaEnabled?: boolean;
+    sessionEvals?: boolean;
+    deniedScopes?: ProjectScope[];
+  } = {},
 ) {
   const roleSession = createSession({
     user: {
@@ -82,7 +89,21 @@ function createCallerWithProjectRole(
     ],
     environment: { selfHostedInstancePlan: "cloud:hobby" },
   });
-  const ctx = createInnerTRPCContext({ session: roleSession, headers: {} });
+  const deny: Policy = {
+    id: "deny",
+    tenantId: OrganizationId(firstOrg.id),
+    roleId: SystemRoleId(role),
+    effect: "DENY",
+    actions: deniedScopes,
+    resources: [ProjectId(firstProject.id)],
+  };
+  const ctx = createInnerTRPCContext({
+    session: {
+      ...roleSession,
+      policies: roleSession.policies.map((policies) => [...policies, deny]),
+    },
+    headers: {},
+  });
   return appRouter.createCaller({ ...ctx, prisma });
 }
 
@@ -283,6 +304,39 @@ describe("evalsV2 tRPC", () => {
         message: "Observation not found",
       });
     }
+  });
+
+  it("tests evaluators on a session only with session evals and session read access", async () => {
+    const input = {
+      projectId,
+      evaluatorId: randomUUID(),
+      definition: {
+        ...definition,
+        variableMapping: [
+          { templateVariable: "output", selectedColumnId: "threads" },
+        ],
+      },
+      sessionId: randomUUID(),
+      timestamp: new Date(),
+    };
+
+    await expect(
+      createCallerWithProjectRole("MEMBER").evalsV2.test(input),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      createCallerWithProjectRole("MEMBER", {
+        sessionEvals: true,
+        deniedScopes: ["sessions:read"],
+      }).evalsV2.test(input),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      createCallerWithProjectRole("MEMBER", {
+        sessionEvals: true,
+      }).evalsV2.test(input),
+    ).resolves.toMatchObject({
+      success: false,
+      error: "This session has no messages to evaluate.",
+    });
   });
 
   it("supports the evaluator management flow", async () => {

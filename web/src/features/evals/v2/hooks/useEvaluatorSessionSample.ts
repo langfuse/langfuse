@@ -14,8 +14,8 @@ import { api } from "@/src/utils/api";
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 /**
- * The transcript of the session the test panel shows while the setup targets
- * sessions, keyed like the eval reads it. Reads the panel's session list with
+ * The session the test panel shows while the setup targets sessions, and its
+ * transcript keyed like the eval reads it. Reads the panel's session list with
  * the same session window and filter, so both resolve to the same session.
  */
 export function useEvaluatorSessionSample({
@@ -65,7 +65,9 @@ export function useEvaluatorSessionSample({
   );
 
   return {
+    session: selectedSession,
     sourceObject,
     unavailableReason: query.data?.unavailableReason ?? null,
+    error: sessionSamples.error?.message ?? query.error?.message ?? null,
   };
 }

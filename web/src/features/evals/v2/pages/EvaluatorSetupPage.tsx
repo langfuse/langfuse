@@ -890,23 +890,30 @@ export function EvaluatorSetupPage(
         state.variableFields,
       ),
     });
-    const selectedObservation = state.selectedObservation;
-    if (!definition || !selectedObservation?.traceId) return;
-    const isTraceTest =
-      state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+    const sample = (() => {
+      if (state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+        const session = state.selectedSession;
+        return session
+          ? { sessionId: session.sessionId, timestamp: session.timestamp }
+          : null;
+      }
+      const observation = state.selectedObservation;
+      if (!observation?.traceId) return null;
+      return {
+        ...(state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+          ? {}
+          : { observationId: observation.id }),
+        traceId: observation.traceId,
+        startTime: observation.startTime,
+      };
+    })();
+    if (!definition || !sample) return;
     capture("evaluators:test", {
       evaluatorType: state.type,
       targetObject: state.targetObject,
       isEditing: Boolean(initialEvaluator),
     });
-    testEvaluator.mutate({
-      projectId,
-      evaluatorId,
-      definition,
-      ...(isTraceTest ? {} : { observationId: selectedObservation.id }),
-      traceId: selectedObservation.traceId,
-      startTime: selectedObservation.startTime,
-    });
+    testEvaluator.mutate({ projectId, evaluatorId, definition, ...sample });
   };
 
   const reactivationDisabledReason = (() => {
@@ -1022,6 +1029,7 @@ export function EvaluatorSetupPage(
   const evaluatorTestPanel = (
     <EvaluatorTestPanelContainer
       projectId={projectId}
+      sessionWindow={sessionSampleWindow}
       sampleSelector={
         <SampleObservationSelectorContainer
           projectId={projectId}
