@@ -14,8 +14,7 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import { deleteApiKeys } from "@/src/features/apiKeys/server/apiKeyService";
-import { withPrisma } from "@/src/features/context/withPrisma";
+import { deleteApiKey } from "@/src/features/apiKeys/server/apiKeyService";
 
 export const projectApiKeysRouter = createTRPCRouter({
   byProjectId: protectedProjectProcedure
@@ -171,24 +170,10 @@ export const projectApiKeysRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      throwIfNoProjectAccess({
-        session: ctx.session,
-        projectId: input.projectId,
-        scope: "apiKeys:CUD",
+      await deleteApiKey({
+        ctx,
+        input: { projectId: input.projectId, id: input.id },
       });
-      const [deleted] = await deleteApiKeys({
-        ctx: withPrisma(ctx.session, ctx.prisma),
-        input: {
-          id: input.id,
-          isInAppAgentKey: false,
-          projectId: input.projectId,
-        },
-      });
-
-      if (!deleted) {
-        throw new LangfuseNotFoundError("API key not found");
-      }
-
       return true;
     }),
 });
