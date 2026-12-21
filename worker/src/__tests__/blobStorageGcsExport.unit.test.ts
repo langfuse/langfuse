@@ -69,6 +69,7 @@ const makeJob = (): Job<any> =>
   }) as unknown as Job<any>;
 
 const gcsRow = (bucketName: string, secretAccessKey: string | null = null) => ({
+  id: "integration-1",
   projectId: "project-1",
   project: { orgId: "org-1" },
   type: "GOOGLE_CLOUD_STORAGE",
@@ -147,7 +148,7 @@ describe("handleBlobStorageIntegrationProjectJob — GOOGLE_CLOUD_STORAGE", () =
       }),
     );
     expect(prisma.blobStorageIntegration.updateMany).toHaveBeenCalledWith({
-      where: { projectId: "project-1", enabled: true },
+      where: { id: "integration-1", enabled: true },
       data: { enabled: false },
     });
   });
@@ -189,7 +190,7 @@ describe("handleBlobStorageIntegrationProjectJob — GOOGLE_CLOUD_STORAGE", () =
       }),
     );
     expect(prisma.blobStorageIntegration.updateMany).toHaveBeenCalledWith({
-      where: { projectId: "project-1", enabled: true },
+      where: { id: "integration-1", enabled: true },
       data: { enabled: false },
     });
   });

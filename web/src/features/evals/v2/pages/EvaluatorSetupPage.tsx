@@ -46,6 +46,7 @@ import {
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
+import { toSessionSampleWindow } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
 import {
@@ -416,6 +417,12 @@ export function EvaluatorSetupPage(
   const absoluteTimeRange = useMemo(
     () => toAbsoluteTimeRange(timeRange),
     [timeRange],
+  );
+  // One window for the test panel and Map variables, so both read the same
+  // session list even when the range has no end.
+  const sessionSampleWindow = useMemo(
+    () => toSessionSampleWindow(absoluteTimeRange),
+    [absoluteTimeRange],
   );
   const [, setObservationParam] = useQueryParam("observation", StringParam);
   const sampleTracePeekNavigation = useSampleTracePeekNavigation(projectId);
@@ -921,6 +928,7 @@ export function EvaluatorSetupPage(
       {({ openDialog }) => (
         <EvaluatorSetupEditor
           projectId={projectId}
+          sessionWindow={sessionSampleWindow}
           isEditing={Boolean(initialEvaluator)}
           defaultModel={projectDefaultModel.defaultModel}
           providerGroups={projectDefaultModel.providerGroups}
@@ -1032,6 +1040,7 @@ export function EvaluatorSetupPage(
         <SessionSampleSelectorContainer
           projectId={projectId}
           timeRange={absoluteTimeRange}
+          sessionWindow={sessionSampleWindow}
         />
       }
       heading={

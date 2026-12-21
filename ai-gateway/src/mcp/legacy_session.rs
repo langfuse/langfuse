@@ -18,6 +18,7 @@ use crate::{
     correlation::RequestCorrelation,
     http::InferenceHttpError,
     inference::{InferenceService, MemoryReservation},
+    observability::Wait,
     resolution::{
         McpAuthType, McpCredentialStatus, McpRemoteServerTarget, McpResolvedContext,
         McpServerTarget,
@@ -243,7 +244,8 @@ pub(crate) async fn handle_mcp_delete(
     let execution_limits = inference.mcp_execution_limits();
     let upstream_headers =
         build_upstream_delete_headers(request.headers(), &parsed, remote, inference.hop_token());
-    let upstream_response = match send_upstream(
+    let send_started = Instant::now();
+    let send_result = send_upstream(
         inference,
         reqwest::Method::DELETE,
         upstream_url,
@@ -251,8 +253,11 @@ pub(crate) async fn handle_mcp_delete(
         None,
         execution_limits.max_execution_time,
     )
-    .await
-    {
+    .await;
+    correlation
+        .observation()
+        .record_wait(Wait::ProviderHeaders, send_started.elapsed());
+    let upstream_response = match send_result {
         Ok(response) => response,
         Err((status, code, message)) => return mcp_http_error(status, code, message, correlation),
     };
@@ -300,19 +305,24 @@ async fn finish_delete_response(
             status.is_success(),
         ),
     );
-    let body_bytes = match read_bounded_upstream_body(
+    let read_started = Instant::now();
+    let read_result = read_bounded_upstream_body(
         upstream_response,
         remaining_budget(ctx.started, ctx.execution_limits),
         &mut reservation,
     )
-    .await
-    {
+    .await;
+    correlation
+        .observation()
+        .record_wait(Wait::ProviderHeaders, read_started.elapsed());
+    let body_bytes = match read_result {
         Ok(bytes) => bytes,
         Err(error) => {
             let (err_status, code, message) = error.details();
             return mcp_http_error(err_status, code, message, correlation);
         }
     };
+    crate::providers::record_provider_status(correlation.observation(), status);
     buffered_mcp_response(
         status,
         body_bytes,
