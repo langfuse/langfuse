@@ -17,7 +17,7 @@ import { ControlledInAppAgentWindow } from "../ControlledInAppAgentWindow";
 import { InAppAgentInternalSessionMenu } from "../InAppAgentInternalSessionMenu";
 import { useInAppAiAgent } from "../InAppAiAgentProvider";
 
-export function ConnectedHaloWorkspace() {
+export function ConnectedHaloOverviewPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
   const { project, organization } = useQueryProjectOrOrganization();
