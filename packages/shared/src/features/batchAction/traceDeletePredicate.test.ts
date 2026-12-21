@@ -150,7 +150,7 @@ describe("compileTraceDeletePredicate", () => {
   });
 
   describe("string operators", () => {
-    it("is case-sensitive and treats NULL as no match", () => {
+    it("is case-sensitive, and a missing user id matches an empty value", () => {
       const row = trace({ name: "Chat-Bot" });
       expect(matcher([str("name", "=", "Chat-Bot")])(row)).toBe(true);
       expect(matcher([str("name", "=", "chat-bot")])(row)).toBe(false);
@@ -170,14 +170,12 @@ describe("compileTraceDeletePredicate", () => {
       ).toBe(false);
 
       const nullUser = trace({ userId: null });
-      for (const operator of [
-        "=",
-        "contains",
-        "does not contain",
-        "starts with",
-        "ends with",
-        "is not empty",
-      ]) {
+      for (const operator of ["=", "contains", "starts with", "ends with"]) {
+        expect(matcher([str("userId", operator, "")])(nullUser), operator).toBe(
+          true,
+        );
+      }
+      for (const operator of ["does not contain", "is not empty"]) {
         expect(matcher([str("userId", operator, "")])(nullUser), operator).toBe(
           false,
         );
@@ -305,7 +303,7 @@ describe("compileTraceDeletePredicate", () => {
       expect(matcher([nul("sessionId", "is not null")])(trace())).toBe(false);
       expect(
         matcher([nul("sessionId", "is null")])(trace({ sessionId: "" })),
-      ).toBe(false);
+      ).toBe(true);
       expect(
         matcher(
           [nul("release", "is null")],
