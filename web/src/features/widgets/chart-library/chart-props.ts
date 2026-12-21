@@ -153,6 +153,8 @@ export interface ChartProps {
   hideXAxisLabels?: boolean;
   /** compactYAxis shrinks the y-axis gutter to fit short tick labels. Consumed by LINE_TIME_SERIES. */
   compactYAxis?: boolean;
+  /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. Consumed by LINE_TIME_SERIES. */
+  yBounds?: { min?: number; max?: number };
   /**
    * Give each bar of a categorical (entity) axis its own palette colour, plus a
    * legend below the plot that names it. Off by default: a dashboard bar chart
