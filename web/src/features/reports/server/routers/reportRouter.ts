@@ -15,12 +15,19 @@ import {
   hasProjectAccess,
   throwIfNoProjectAccess,
 } from "@/src/features/rbac/utils/checkProjectAccess";
+import { Prisma } from "@langfuse/shared/src/db";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
+import { visibleDocuments } from "../../fns/visibleDocuments";
 import {
   createTRPCRouter,
   protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
-import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
+import {
+  ReportDocumentIdSchema,
+  ReportLayoutSchema,
+  ReportVersionSchema,
+} from "../../schema";
+import { extractReportPreview } from "../fns/extractReportPreview";
 import {
   deleteReport,
   readLatestDraft,
@@ -165,13 +172,88 @@ export const reportRouter = createTRPCRouter({
         },
         createdAt: true,
         updatedAt: true,
+        versions: {
+          orderBy: { version: "desc" },
+          take: 1,
+          select: {
+            version: true,
+            layout: true,
+          },
+        },
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     });
+
+    const layoutMetaByReportId = new Map<
+      string,
+      {
+        layoutKind: "default" | "inbox";
+        documentCount: number;
+        primaryDocumentId: string | null;
+      }
+    >();
+    const primaryDocumentPairs: Prisma.Sql[] = [];
+
+    for (const report of reports) {
+      const latestVersion = report.versions[0];
+      const parsedLayout = latestVersion
+        ? ReportLayoutSchema.safeParse(latestVersion.layout)
+        : null;
+      const layout = parsedLayout?.success
+        ? parsedLayout.data
+        : ({ kind: "default" } as const);
+      const visible = visibleDocuments(layout);
+      const primaryDocumentId = visible[0] ?? null;
+
+      layoutMetaByReportId.set(report.id, {
+        layoutKind: layout.kind,
+        documentCount: visible.length,
+        primaryDocumentId,
+      });
+
+      if (primaryDocumentId) {
+        primaryDocumentPairs.push(
+          Prisma.sql`(${report.id}, ${primaryDocumentId})`,
+        );
+      }
+    }
+
+    const primaryBlocksByReportId = new Map<string, unknown>();
+    if (primaryDocumentPairs.length > 0) {
+      const primaryDocs = await ctx.prisma.$queryRaw<
+        Array<{ reportId: string; blocks: unknown; deleted: boolean }>
+      >`
+        SELECT DISTINCT ON (report_id)
+          report_id AS "reportId",
+          blocks,
+          deleted
+        FROM report_version_documents
+        WHERE (report_id, document_id) IN (${Prisma.join(primaryDocumentPairs)})
+        ORDER BY report_id, report_version DESC
+      `;
+      for (const doc of primaryDocs) {
+        if (!doc.deleted) {
+          primaryBlocksByReportId.set(doc.reportId, doc.blocks);
+        }
+      }
+    }
+
     // Owner email follows projectMembers:read, the same scope as the members list.
-    return reports.map((report) =>
-      maskOwnerEmail(report, canReadProjectMembers),
-    );
+    return reports.map(({ versions: _versions, ...report }) => {
+      const meta = layoutMetaByReportId.get(report.id) ?? {
+        layoutKind: "default" as const,
+        documentCount: 0,
+        primaryDocumentId: null,
+      };
+      return {
+        ...maskOwnerEmail(report, canReadProjectMembers),
+        preview: extractReportPreview({
+          blocks: primaryBlocksByReportId.get(report.id) ?? null,
+          layoutKind: meta.layoutKind,
+          documentCount: meta.documentCount,
+        }),
+      };
+    });
   }),
   view: read.input(viewInput).query(async ({ ctx, input }) => {
     const appOrigin = getReportAppOrigin();
