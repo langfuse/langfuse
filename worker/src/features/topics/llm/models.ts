@@ -838,7 +838,8 @@ export async function embedTopicSummaries(
     );
   const usageDetails: Record<string, number> = {};
   if (Number.isSafeInteger(result.tokens) && result.tokens >= 0) {
-    usageDetails.input = usageDetails.total = result.tokens;
+    usageDetails.input = result.tokens;
+    usageDetails.total = result.tokens;
   } else {
     logger.warn("Topics embedding response omitted token usage", {
       model: model.model,
