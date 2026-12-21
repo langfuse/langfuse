@@ -44,6 +44,26 @@ const rolePresentation = {
   }
 >;
 
+function SessionTimelineLoadingMessage({
+  role,
+}: {
+  role: "user" | "assistant";
+}) {
+  const presentation = rolePresentation[role];
+  return (
+    <div className={cn("flex w-full", presentation.wrapper)}>
+      <div
+        data-session-message-bubble=""
+        data-session-message-role={role}
+        className={cn(
+          "bg-skeleton max-w-[min(85%,48rem)] rounded-2xl",
+          role === "user" ? "h-20 w-3/5" : "h-24 w-4/5",
+        )}
+      />
+    </div>
+  );
+}
+
 export function SessionTimelineContentMessage({
   role,
   parts,
@@ -242,3 +262,5 @@ export function SessionTimelineContentMessage({
     </div>
   );
 }
+
+SessionTimelineContentMessage.Loading = SessionTimelineLoadingMessage;

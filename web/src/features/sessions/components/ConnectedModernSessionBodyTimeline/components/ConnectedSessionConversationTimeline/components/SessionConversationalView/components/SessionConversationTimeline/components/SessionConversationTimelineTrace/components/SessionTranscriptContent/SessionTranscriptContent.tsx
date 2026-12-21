@@ -20,6 +20,20 @@ import { SessionToolTooltip } from "@/src/features/sessions/components/Connected
 import { getSessionToolStatus } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/getSessionToolStatus";
 import { SessionToolStatusCountBadge } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionToolStatusCountBadge/SessionToolStatusCountBadge";
 
+/** Space before a full message that follows another full message. */
+const sessionFullMessageGapClassName = "mt-4";
+
+function SessionTranscriptLoading() {
+  return (
+    <div role="status" aria-label="Loading messages">
+      <SessionTimelineContentMessage.Loading role="user" />
+      <div className={sessionFullMessageGapClassName}>
+        <SessionTimelineContentMessage.Loading role="assistant" />
+      </div>
+    </div>
+  );
+}
+
 export function SessionTranscriptContent({
   result,
   onOpenObservation,
@@ -80,6 +94,8 @@ export function SessionTranscriptContent({
   );
 }
 
+SessionTranscriptContent.Loading = SessionTranscriptLoading;
+
 type DisplayMessage = NormalizedMessage & {
   timing: { startTime: Date; endTime: Date | null } | null;
   observationId: string | null;
@@ -137,7 +153,8 @@ function SessionTranscriptThread({
           (() => {
             const previousIsCompact = displayGroups[index - 1]!.isCompact;
             if (isCompact && previousIsCompact) return "mt-1";
-            if (!isCompact && !previousIsCompact) return "mt-4";
+            if (!isCompact && !previousIsCompact)
+              return sessionFullMessageGapClassName;
             return "mt-6";
           })(),
       )}
