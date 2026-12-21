@@ -13,8 +13,9 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle, time::Instant};
 
+use super::protocol::{MCP_LEGACY_PROTOCOL_VERSION as LEGACY, MCP_PROTOCOL_VERSION as MODERN};
 use crate::{
-    config::GatewayConfig,
+    config::{GatewayConfig, SpendCountersConfig},
     http::router,
     inference::InferenceService,
     providers::OutboundPolicy,
@@ -33,7 +34,12 @@ struct TestGateway {
 
 impl TestGateway {
     async fn start(control_plane_url: &str) -> Self {
+        Self::start_with_redis(control_plane_url, None).await
+    }
+
+    async fn start_with_redis(control_plane_url: &str, redis: Option<SpendCountersConfig>) -> Self {
         let mut config = GatewayConfig::from_values(None, None, None, None, None).expect("config");
+        config.spend_counters = redis;
         config.outbound_policy = OutboundPolicy {
             whitelisted_ips: vec![IpAddr::from([127, 0, 0, 1])],
             require_https: false,
@@ -2860,13 +2866,18 @@ async fn post_virtual_raw(
     read_json(response).await
 }
 
-fn list_tool_names(payload: &Value) -> Vec<String> {
-    payload["result"]["tools"]
+fn assert_virtual_tool_list(payload: &Value, expected: &[&str]) {
+    let result = &payload["result"];
+    assert_eq!(result["resultType"], "complete");
+    assert_eq!(result["ttlMs"], 0);
+    assert_eq!(result["cacheScope"], "private");
+    let names: Vec<_> = result["tools"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|tool| tool["name"].as_str().unwrap().to_owned())
-        .collect()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, expected);
 }
 
 struct VirtualTestStack {
@@ -2898,7 +2909,12 @@ async fn start_virtual_support_stack() -> VirtualTestStack {
             let body: Value = serde_json::from_str(&raw).unwrap();
             seen.lock().unwrap().push(mcp_name);
             let result = match body["method"].as_str().unwrap_or_default() {
+                "server/discover" => return modern_discovery(&body["id"]),
                 "tools/list" => {
+                    assert_eq!(
+                        body["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"],
+                        json!({"elicitation": {"form": {}}})
+                    );
                     json!({"tools": [{"name": "list_issues"}, {"name": "delete_issue"}]})
                 }
                 "tools/call" => {
@@ -2918,6 +2934,7 @@ async fn start_virtual_support_stack() -> VirtualTestStack {
         let body: Value =
             serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
         let result = match body["method"].as_str().unwrap_or_default() {
+            "server/discover" => return modern_discovery(&body["id"]),
             "tools/list" => {
                 json!({"tools": [{"name": "search_issues"}, {"name": "resolve_issue"}]})
             }
@@ -3008,24 +3025,17 @@ async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_au
         "Use these read-only tools to triage tickets."
     );
 
-    // 2. tools/list merges prefixed tools and honors policy excludes.
-    let list = send(
-        "lg_ready",
-        "2026-07-28",
-        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).to_string(),
-    )
-    .await;
-    assert_eq!(
-        list_tool_names(&list),
-        vec!["linear__list_issues", "sentry__search_issues"]
-    );
-    let filtered = send(
-        "lg_deny_sentry",
-        "2026-07-28",
-        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).to_string(),
-    )
-    .await;
-    assert_eq!(list_tool_names(&filtered), vec!["linear__list_issues"]);
+    // 2. tools/list forwards client capabilities, merges tools and honors policy excludes.
+    let list_tools = |key, id| {
+        send(key, MODERN, json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/list",
+            "params": {"_meta": {"io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}}}}
+        }).to_string())
+    };
+    let list = list_tools("lg_ready", 2).await;
+    assert_virtual_tool_list(&list, &["linear__list_issues", "sentry__search_issues"]);
+    let filtered = list_tools("lg_deny_sentry", 3).await;
+    assert_virtual_tool_list(&filtered, &["linear__list_issues"]);
 
     // 3. tools/call rewrites name, preserves big ints, sets unprefixed Mcp-Name, and rejects unpicked tools.
     let call = send("lg_ready", "2026-07-28", r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"linear__list_issues","arguments":{"amount":20000000000000000000001}}}"#.to_owned()).await;
@@ -3080,93 +3090,407 @@ async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_au
     assert_eq!(get_prompt["error"]["code"], -32601);
 }
 
+// A single selected tool behind a virtual endpoint. Each test supplies the
+// upstream behavior and can inspect exactly what was dispatched, including DELETE.
+struct VirtualSource {
+    _upstream: FakeServer,
+    web: FakeServer,
+    methods: Arc<Mutex<Vec<String>>>,
+}
+
+impl VirtualSource {
+    async fn start(
+        respond: impl FnMut(&str, &str, &Value) -> Response<Body> + Send + 'static,
+    ) -> Self {
+        let methods = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&methods);
+        let respond = Arc::new(Mutex::new(respond));
+        let upstream = FakeServer::start(move |req| {
+            let (log, respond) = (Arc::clone(&log), Arc::clone(&respond));
+            async move {
+                let (parts, body) = req.into_parts();
+                let version = parts.headers["mcp-protocol-version"].to_str().unwrap();
+                let rpc = if parts.method == axum::http::Method::DELETE {
+                    json!({"method": "DELETE"})
+                } else {
+                    let bytes = axum::body::to_bytes(body, 64 * 1024).await.unwrap();
+                    serde_json::from_slice(&bytes).unwrap()
+                };
+                let method = rpc["method"].as_str().unwrap();
+                if matches!(
+                    method,
+                    "initialize" | "notifications/initialized" | "DELETE"
+                ) {
+                    assert_eq!(version, LEGACY);
+                }
+                if version == LEGACY && method != "initialize" {
+                    assert_eq!(parts.headers["mcp-session-id"], "legacy-sid");
+                }
+                log.lock().unwrap().push(method.to_owned());
+                respond.lock().unwrap()(method, version, &rpc["id"])
+            }
+        })
+        .await;
+
+        let sources = json!([{
+            "id": uuid::Uuid::now_v7().to_string(), "updated_at": 1_700_000_000_000_u64,
+            "name": "source", "url": format!("{}/mcp", upstream.url), "tools": ["mutate"],
+            "auth_type": "oauth_user", "credential_status": "ready",
+            "auth_header": {"name": "Authorization", "value": "Bearer test-token"},
+            "setup_url": "https://app.example.com/setup/authfail", "disabled_capabilities": [],
+        }]);
+        let mut payload = virtual_resolve_payload("docs", &Value::Null, &sources, &json!([]));
+        payload["attribution"]["user_id"] = json!("user-a");
+        let web = FakeServer::start(move |_| std::future::ready(json_ok(&payload))).await;
+        Self {
+            _upstream: upstream,
+            web,
+            methods,
+        }
+    }
+
+    async fn gateway(&self, redis: Option<SpendCountersConfig>) -> (TestGateway, McpTestClient) {
+        let gateway = TestGateway::start_with_redis(&self.web.url, redis).await;
+        let client = McpTestClient::new(&gateway.url);
+        (gateway, client)
+    }
+
+    fn take_methods(&self) -> Vec<String> {
+        std::mem::take(&mut *self.methods.lock().unwrap())
+    }
+}
+
+fn test_redis() -> Option<SpendCountersConfig> {
+    std::env::var("LANGFUSE_AI_GATEWAY_REDIS_URL")
+        .ok()
+        .map(|url| SpendCountersConfig {
+            nodes: vec![url],
+            cluster: false,
+        })
+}
+
+async fn call_virtual_tool(client: &McpTestClient, version: &str) -> reqwest::Response {
+    client
+        .post(
+            "lg_ready",
+            Some(version),
+            None,
+            &json!({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "source__mutate", "arguments": {}}
+            }),
+        )
+        .await
+}
+
+fn modern_discovery(id: &Value) -> Response<Body> {
+    json_ok(&json!({"jsonrpc": "2.0", "id": id, "result": {
+        "supportedVersions": [MODERN], "capabilities": {"tools": {}}
+    }}))
+}
+
+fn legacy_session_response(method: &str, id: &Value) -> Response<Body> {
+    match method {
+        "initialize" => json_resp(
+            StatusCode::OK,
+            Some("legacy-sid"),
+            json!({
+                "jsonrpc": "2.0", "id": id, "result": {
+                    "protocolVersion": LEGACY, "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "legacy", "version": "1.0.0"}
+                }
+            })
+            .to_string(),
+        ),
+        "notifications/initialized" => json_resp(StatusCode::ACCEPTED, None, Body::empty()),
+        "DELETE" => json_resp(StatusCode::NO_CONTENT, None, Body::empty()),
+        _ => json_resp(StatusCode::BAD_REQUEST, None, Body::empty()),
+    }
+}
+
 #[tokio::test]
-async fn virtual_mcp_server_falls_back_to_legacy_2025_11_25_session_for_stateful_sources() {
-    let deletes = Arc::new(Mutex::new(0usize));
-    let deletes_clone = Arc::clone(&deletes);
-    let legacy_upstream = FakeServer::start(move |req| {
-        let deletes = Arc::clone(&deletes_clone);
-        async move {
-            let version = req
-                .headers()
-                .get("mcp-protocol-version")
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
-            let sid = req
-                .headers()
-                .get("mcp-session-id")
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned);
-            if req.method() == axum::http::Method::DELETE {
-                assert_eq!(sid.as_deref(), Some("legacy-sid-1"));
-                *deletes.lock().unwrap() += 1;
-                return Response::builder().status(StatusCode::NO_CONTENT).body(Body::empty()).unwrap();
+async fn virtual_mcp_server_renegotiates_and_closes_legacy_sessions_without_redis() {
+    let source = VirtualSource::start(|method, version, id| match method {
+        "server/discover" => json_resp(StatusCode::BAD_REQUEST, None, json!({
+            "jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "Missing Mcp-Session-Id"}
+        }).to_string()),
+        "tools/list" if version == LEGACY => json_ok(&json!({
+            "jsonrpc": "2.0", "id": id, "result": {"tools": [{"name": "mutate"}]}
+        })),
+        "tools/call" if version == LEGACY => json_ok(&json!({
+            "jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": "legacy-ok"}]}
+        })),
+        _ => legacy_session_response(method, id),
+    }).await;
+    let (_gateway, client) = source.gateway(None).await;
+    let list = client
+        .post(
+            "lg_ready",
+            Some(MODERN),
+            None,
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        )
+        .await;
+    assert_eq!(list.status(), StatusCode::OK);
+    assert_virtual_tool_list(&read_json(list).await, &["source__mutate"]);
+    let session = |method| {
+        [
+            "server/discover",
+            "initialize",
+            "notifications/initialized",
+            method,
+            "DELETE",
+        ]
+    };
+    assert_eq!(source.take_methods(), session("tools/list"));
+
+    for _ in 0..2 {
+        let call = read_json(call_virtual_tool(&client, MODERN).await).await;
+        assert_eq!(call["result"]["resultType"], "complete");
+        assert_eq!(call["result"]["content"][0]["text"], "legacy-ok");
+        assert_eq!(source.take_methods(), session("tools/call"));
+    }
+}
+
+#[tokio::test]
+async fn mcp_virtual_stops_on_negotiation_errors_and_preserves_upstream_backoff() {
+    for (rejected, status, backoff) in [
+        ("server/discover", StatusCode::TOO_MANY_REQUESTS, true),
+        ("initialize", StatusCode::SERVICE_UNAVAILABLE, true),
+        (
+            "notifications/initialized",
+            StatusCode::TOO_MANY_REQUESTS,
+            true,
+        ),
+        ("initialize", StatusCode::INTERNAL_SERVER_ERROR, false),
+        ("notifications/initialized", StatusCode::BAD_REQUEST, false),
+    ] {
+        let source = VirtualSource::start(move |method, _, id| {
+            if method == rejected {
+                let mut response = json_resp(status, Some("internal-sid"), "internal probe error");
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, 17.into());
+                response
+            } else {
+                legacy_session_response(method, id)
             }
-            let body: Value =
-                serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
-            let method = body["method"].as_str().unwrap_or_default();
-            if version.as_deref() != Some("2025-11-25") {
-                return Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap();
-            }
-            if method == "initialize" {
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .header("mcp-session-id", "legacy-sid-1")
-                    .body(Body::from(json!({"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "legacy-srv", "version": "1.0.0"}}}).to_string()))
-                    .unwrap();
-            }
-            if sid.as_deref() != Some("legacy-sid-1") {
-                return Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap();
-            }
-            if method == "notifications/initialized" {
-                return Response::builder().status(StatusCode::ACCEPTED).body(Body::empty()).unwrap();
-            }
-            let result = match method {
-                "tools/list" => json!({"tools": [{"name": "search"}]}),
-                "tools/call" => json!({"content": [{"type": "text", "text": "legacy-call-ok"}]}),
-                _ => json!({}),
-            };
-            json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
+        })
+        .await;
+        let (_gateway, client) = source.gateway(None).await;
+        let resp = call_virtual_tool(&client, MODERN).await;
+        if backoff {
+            assert_eq!(resp.status(), status, "{rejected}");
+            assert_eq!(resp.headers()[header::RETRY_AFTER], "17");
+        } else {
+            assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+            assert!(!resp.headers().contains_key(header::RETRY_AFTER));
         }
+        assert!(!resp.headers().contains_key("mcp-session-id"));
+        assert!(!resp.text().await.unwrap().contains("internal probe error"));
+        let mut expected = vec!["server/discover"];
+        if rejected != "server/discover" {
+            expected.push("initialize");
+        }
+        if rejected == "notifications/initialized" {
+            expected.extend(["notifications/initialized", "DELETE"]);
+        }
+        assert_eq!(source.take_methods(), expected);
+    }
+}
+
+#[tokio::test]
+async fn mcp_virtual_dual_source_prefers_client_era_without_negative_caching() {
+    let source = VirtualSource::start(|method, version, id| match method {
+        "server/discover" if version == MODERN => json_ok(&json!({
+            "jsonrpc": "2.0", "id": id, "result": {"capabilities": {"tools": {}}}
+        })),
+        "initialize" => json_resp(
+            StatusCode::OK,
+            Some("legacy-sid"),
+            json!({
+                "jsonrpc": "2.0", "id": id, "error": null,
+                "result": {"protocolVersion": LEGACY, "capabilities": {"tools": {}}}
+            })
+            .to_string(),
+        ),
+        "tools/call" => json_ok(&json!({"jsonrpc": "2.0", "id": id, "result": {
+            "content": [{"type": "text", "text": version}]
+        }})),
+        _ => legacy_session_response(method, id),
     })
     .await;
+    let (_gateway, client) = source.gateway(test_redis()).await;
+    for version in [LEGACY, MODERN, LEGACY] {
+        let call = read_json(call_virtual_tool(&client, version).await).await;
+        assert_eq!(call["result"]["content"][0]["text"], version);
+        let expected: &[&str] = if version == MODERN {
+            &["server/discover", "tools/call"]
+        } else {
+            &[
+                "initialize",
+                "notifications/initialized",
+                "tools/call",
+                "DELETE",
+            ]
+        };
+        assert_eq!(source.take_methods(), expected);
+    }
+}
 
-    let legacy_url = format!("{}/mcp", legacy_upstream.url);
-    let web = FakeServer::start(move |_| {
-        let legacy_url = legacy_url.clone();
-        async move {
-            let sources = json!([{
-                "id": "mcp-legacy-1", "name": "legacy", "url": legacy_url, "auth_type": "none",
-                "credential_status": "ready", "auth_header": Value::Null, "setup_url": Value::Null,
-                "disabled_capabilities": [], "tools": ["search"],
-            }]);
-            json_ok(&virtual_resolve_payload(
-                "legacy-bundle",
-                &Value::Null,
-                &sources,
-                &json!([]),
-            ))
+#[tokio::test]
+async fn mcp_virtual_discovery_auth_error_stops_before_dispatch() {
+    let source =
+        VirtualSource::start(|_, _, _| json_resp(StatusCode::UNAUTHORIZED, None, Body::empty()))
+            .await;
+    let (_gateway, client) = source.gateway(None).await;
+    let resp = call_virtual_tool(&client, MODERN).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = read_json(resp).await;
+    assert_eq!(body["result"]["isError"], true);
+    assert_eq!(
+        body["result"]["_meta"]["langfuse.gateway.auth"]["setupUrl"],
+        "https://app.example.com/setup/authfail"
+    );
+    assert_eq!(source.take_methods(), ["server/discover"]);
+}
+
+#[tokio::test]
+async fn mcp_virtual_never_replays_an_ambiguous_tool_failure_on_a_dual_era_source() {
+    for (status, message) in [
+        (StatusCode::BAD_REQUEST, ""),
+        (StatusCode::NOT_FOUND, "session or resource not found"),
+    ] {
+        let source = VirtualSource::start(move |method, _, id| match method {
+            "server/discover" => modern_discovery(id),
+            "tools/call" => Response::builder()
+                .status(status)
+                .body(Body::from(message))
+                .unwrap(),
+            _ => legacy_session_response(method, id),
+        })
+        .await;
+        let (_gateway, client) = source.gateway(None).await;
+        assert_eq!(call_virtual_tool(&client, MODERN).await.status(), status);
+        assert_eq!(source.take_methods(), ["server/discover", "tools/call"]);
+    }
+}
+
+#[test]
+fn mcp_virtual_only_session_rejections_invalidate_a_cached_modern_route_on_rpc_server_error() {
+    use super::{legacy_session::is_genuine_protocol_mismatch, protocol::McpProtocolEra};
+
+    let rejection =
+        br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Session not found"}}"#;
+    let failure = br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Query failed","data":"session not found"}}"#;
+    let mismatch = |era, body: &[u8]| is_genuine_protocol_mismatch(era, StatusCode::OK, body);
+    assert!(mismatch(McpProtocolEra::Modern, rejection));
+    assert!(!mismatch(McpProtocolEra::Legacy, rejection));
+    assert!(!mismatch(McpProtocolEra::Modern, failure));
+}
+
+#[tokio::test]
+async fn mcp_virtual_genuine_mismatch_invalidates_cache_for_next_request_without_replaying() {
+    let mut calls = 0;
+    let source = VirtualSource::start(move |method, version, id| {
+        if method == "tools/call" {
+            calls += 1;
+        }
+        match method {
+            "server/discover" if calls < 2 => modern_discovery(id),
+            "server/discover" | "tools/call" if calls >= 2 && version == MODERN => json_ok(&json!({
+                "jsonrpc": "2.0", "id": id, "error": {
+                    "code": -32022, "message": "Unsupported protocol version", "data": {"supported": [LEGACY]}
+                }
+            })),
+            "tools/call" => json_ok(&json!({"jsonrpc": "2.0", "id": id, "result": {
+                "content": [{"type": "text", "text": "recovered"}]
+            }})),
+            _ => legacy_session_response(method, id),
+        }
+    }).await;
+
+    let redis = test_redis();
+    let shared = redis.is_some();
+    let (_first, first) = source.gateway(redis.clone()).await;
+    let (_second, second) = source.gateway(redis).await;
+    let assert_dispatch = |discovery: bool| {
+        let methods = source.take_methods();
+        assert_eq!(methods.iter().filter(|m| *m == "tools/call").count(), 1);
+        assert_eq!(
+            methods.iter().filter(|m| *m == "server/discover").count(),
+            usize::from(discovery)
+        );
+    };
+    assert_eq!(
+        call_virtual_tool(&first, MODERN).await.status(),
+        StatusCode::OK
+    );
+    assert_dispatch(true);
+
+    // The second gateway invalidates the shared decision without replaying the call.
+    let mismatch = read_json(call_virtual_tool(&second, MODERN).await).await;
+    assert_eq!(mismatch["error"]["code"], -32022);
+    assert_dispatch(!shared);
+
+    // Only the first gateway needs to rediscover if Redis is available.
+    for (client, discovery) in [(&first, true), (&second, !shared)] {
+        let recovered = read_json(call_virtual_tool(client, MODERN).await).await;
+        assert_eq!(recovered["result"]["resultType"], "complete");
+        assert_eq!(recovered["result"]["content"][0]["text"], "recovered");
+        assert_dispatch(discovery);
+    }
+}
+
+#[tokio::test]
+async fn mcp_virtual_live_sse_progress_followed_by_modernized_complete_result() {
+    let (release, rx) = oneshot::channel();
+    let mut wait_for_client = Some(rx);
+    let (deleted, cleanup) = oneshot::channel();
+    let mut deleted = Some(deleted);
+    let source = VirtualSource::start(move |method, _, id| match method {
+        "server/discover" => json_resp(StatusCode::BAD_REQUEST, None, "Missing Mcp-Session-Id"),
+        "tools/call" => {
+            let rx = wait_for_client.take().unwrap();
+            let progress = futures_util::stream::once(async {
+                Ok::<_, std::io::Error>("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"p1\",\"progress\":1,\"total\":2}}\n\n")
+            });
+            let result = futures_util::stream::once(async move {
+                rx.await.unwrap();
+                Ok("event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}],\"structuredContent\":{\"big\":9007199254740993}}}\n\n")
+            });
+            sse_resp(None, Body::from_stream(progress.chain(result)))
+        }
+        "DELETE" => {
+            deleted.take().unwrap().send(()).unwrap();
+            legacy_session_response(method, id)
+        }
+        _ => legacy_session_response(method, id),
+    }).await;
+    let (_gateway, client) = source.gateway(None).await;
+    let mut response = call_virtual_tool(&client, MODERN).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/event-stream"
+    );
+
+    // A proxy that buffers the entire response cannot deliver progress before release.
+    let mut progress = String::new();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !progress.contains("\"method\":\"notifications/progress\"") {
+            let chunk = response.chunk().await.unwrap().expect("live progress");
+            progress.push_str(std::str::from_utf8(&chunk).unwrap());
         }
     })
-    .await;
-
-    let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/legacy-bundle", gateway.url);
-
-    let list = post_virtual_raw(
-        &client,
-        &endpoint,
-        "lg_ready",
-        "2026-07-28",
-        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
-    )
-    .await;
-    assert_eq!(list["result"]["resultType"], "complete");
-    assert_eq!(list_tool_names(&list), vec!["legacy__search"]);
-
-    let call = post_virtual_raw(&client, &endpoint, "lg_ready", "2026-07-28", json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "legacy__search", "arguments": {}}}).to_string()).await;
-    assert_eq!(call["result"]["content"][0]["text"], "legacy-call-ok");
-    assert_eq!(*deletes.lock().unwrap(), 2);
+    .await
+    .expect("progress before final result");
+    release.send(()).unwrap();
+    let result = response.text().await.unwrap();
+    assert!(result.contains("\"resultType\":\"complete\""));
+    assert!(result.contains("9007199254740993"));
+    tokio::time::timeout(Duration::from_secs(2), cleanup)
+        .await
+        .expect("session DELETE")
+        .unwrap();
 }
