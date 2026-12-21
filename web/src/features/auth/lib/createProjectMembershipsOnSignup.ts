@@ -95,13 +95,16 @@ export async function createProjectMembershipsOnSignup(
     const defaultOrgRoleByOrgId = new Map<string, Role>(
       defaultOrgIds.map((orgId) => [orgId, defaultOrgRole]),
     );
-    const joinedRealOrganizationViaInvitation = user.email
+    const { joinedRealOrganizationViaInvitation, invitedOrgIds } = user.email
       ? await processMembershipInvitations(
           user.email,
           user.id,
           defaultOrgRoleByOrgId,
         )
-      : false;
+      : {
+          joinedRealOrganizationViaInvitation: false,
+          invitedOrgIds: new Set<string>(),
+        };
 
     // Langfuse Cloud: provide view-only access to the demo project, none access to the demo org
     const demoProject =
@@ -176,15 +179,15 @@ export async function createProjectMembershipsOnSignup(
         }));
       orgMembershipMap.set(project.orgId, orgMembership);
 
-      // Skip writing a lower default project override when the user's org role
-      // (e.g. from an explicit ADMIN/OWNER invitation) already grants higher
-      // access on the project.
+      // Skip writing a lower default project override when an explicit
+      // invitation already granted a higher org role on the project.
       const orgRank = ORG_ROLE_RANK[orgMembership.role];
-      const orgRoleExceedsDefaultProject =
+      const invitedOrgRoleExceedsDefaultProject =
+        invitedOrgIds.has(project.orgId) &&
         orgRank !== undefined &&
         defaultProjectRank !== undefined &&
         orgRank > defaultProjectRank;
-      if (hasProjectRolesEntitlement && !orgRoleExceedsDefaultProject) {
+      if (hasProjectRolesEntitlement && !invitedOrgRoleExceedsDefaultProject) {
         await findOrCreateProjectMembership(prisma, {
           orgId: project.orgId,
           userId: user.id,
@@ -306,7 +309,12 @@ async function processMembershipInvitations(
       email: normalizedEmail,
     },
   });
-  if (invitationsForUser.length === 0) return false;
+  if (invitationsForUser.length === 0) {
+    return {
+      joinedRealOrganizationViaInvitation: false,
+      invitedOrgIds: new Set<string>(),
+    };
+  }
 
   // Claim each invitation by deleting it inside the transaction before
   // creating its membership, so a concurrently revoked or already-accepted
@@ -335,7 +343,12 @@ async function processMembershipInvitations(
     }
     return claimed;
   });
-  if (acceptedInvitations.length === 0) return false;
+  if (acceptedInvitations.length === 0) {
+    return {
+      joinedRealOrganizationViaInvitation: false,
+      invitedOrgIds: new Set<string>(),
+    };
+  }
 
   const joinedRealOrganizationViaInvitation = acceptedInvitations.some(
     (invitation) => {
@@ -370,7 +383,12 @@ async function processMembershipInvitations(
     ),
   );
 
-  return joinedRealOrganizationViaInvitation;
+  return {
+    joinedRealOrganizationViaInvitation,
+    invitedOrgIds: new Set(
+      acceptedInvitations.map((invitation) => invitation.orgId),
+    ),
+  };
 }
 
 /** acceptInvitation creates an invitation's org and project memberships with their role assignments. */
