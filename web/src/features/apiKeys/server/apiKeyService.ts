@@ -1,5 +1,4 @@
-import { LangfuseNotFoundError } from "@langfuse/shared";
-import { logger } from "@langfuse/shared/src/server";
+import { InternalServerError, LangfuseNotFoundError } from "@langfuse/shared";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
@@ -89,13 +88,8 @@ async function auditDeletes(
 ) {
   for (const apiKey of apiKeys) {
     const orgId = owningOrgId(apiKey);
-    if (!orgId) {
-      logger.error("Deleted an api key without an owner, skipping audit", {
-        apiKeyId: apiKey.id,
-        publicKey: apiKey.publicKey,
-      });
-      continue;
-    }
+    // rolls the delete back rather than delete a key without an audit record
+    if (!orgId) throw new InternalServerError("API key has no organization");
     await auditLog({
       ctx,
       input: {
