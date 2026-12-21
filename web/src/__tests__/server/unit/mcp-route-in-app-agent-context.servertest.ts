@@ -75,7 +75,10 @@ describe("MCP route in-app-agent context", () => {
       permissions: "automation" as const,
       automationId: "auto-1",
       owner: { id: "owner-1", v4BetaEnabled: true },
-      allowedToolNames: new Set(["saveDashboardWidget", "patchReportDraft"]),
+      allowedToolNames: new Set([
+        "saveDashboardWidget",
+        "patchReportDraft",
+      ] as const),
       assertToolAccess: async () => undefined,
     };
 

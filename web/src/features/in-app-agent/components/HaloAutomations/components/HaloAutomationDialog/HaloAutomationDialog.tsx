@@ -474,8 +474,8 @@ function HaloAutomationApprovedToolsPicker({
           confirmation. Read-only tools are always available.
         </p>
         {unavailableSelected.length > 0 && (
-          <div className="border-warning/40 bg-warning/10 space-y-1.5 rounded border p-2 text-xs">
-            <p className="font-medium">
+          <div className="border-destructive/40 bg-destructive/10 space-y-1.5 rounded border p-2 text-xs">
+            <p className="font-bold">
               Remove tools you no longer have permission to grant before saving:
             </p>
             <ul className="space-y-1">
@@ -522,7 +522,7 @@ function HaloAutomationApprovedToolsPicker({
               ) : (
                 groupedTools.map((group) => (
                   <div key={group.domain} className="space-y-1.5">
-                    <p className="text-muted-foreground text-xs font-semibold">
+                    <p className="text-muted-foreground text-xs font-bold">
                       {group.domain}
                     </p>
                     <ul className="space-y-1">
@@ -545,7 +545,9 @@ function HaloAutomationApprovedToolsPicker({
                               htmlFor={checkboxId}
                               className="flex min-w-0 flex-1 cursor-pointer items-baseline justify-between gap-2"
                             >
-                              <span className="truncate">{tool.label}</span>
+                              <span className="truncate" title={tool.label}>
+                                {tool.label}
+                              </span>
                               <span className="text-muted-foreground shrink-0 font-mono text-xs">
                                 {tool.name}
                               </span>

@@ -1,13 +1,16 @@
 import { prisma } from "@langfuse/shared/src/db";
-import { IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES } from "@langfuse/shared/in-app-agent";
+import {
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  type InAppAgentLangfuseMcpToolName,
+} from "@langfuse/shared/in-app-agent";
 import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { authorize } from "@/src/features/rbac/authorize";
-import type { McpToolName, ServerContext } from "@/src/features/mcp/types";
+import type { ServerContext } from "@/src/features/mcp/types";
 
 export function isInAppAgentToolAllowed(
   agent: NonNullable<ServerContext["inAppAgent"]>,
-  toolName: McpToolName,
+  toolName: InAppAgentLangfuseMcpToolName,
 ): boolean {
   if (agent.permissions === "tool-allowlist") {
     return agent.allowedToolNames.includes(toolName);
@@ -19,7 +22,7 @@ export function isInAppAgentToolAllowed(
 }
 
 function hasApprovedDashboardWriteTool(
-  allowedToolNames: ReadonlySet<McpToolName>,
+  allowedToolNames: ReadonlySet<string>,
 ): boolean {
   for (const name of allowedToolNames) {
     const policy =
@@ -37,8 +40,8 @@ function hasApprovedDashboardWriteTool(
 export async function getDashboardUser(
   context: ServerContext,
   action: "dashboards:read" | "dashboards:CUD" = "dashboards:CUD",
-  toolName?: McpToolName,
-) {
+  toolName?: InAppAgentLangfuseMcpToolName,
+): Promise<{ id: string; v4BetaEnabled: boolean } | undefined> {
   if (!context.inAppAgent) return undefined;
   const projectId = context.projectId;
   if (!projectId) return undefined;
