@@ -1031,16 +1031,22 @@ function missingValueRewrite(
   typed: string,
   grouped: boolean,
   tokenSpan: { from: number; to: number },
+  negated: boolean,
 ): CompletionOption[] {
   if (grouped || field.nullable !== true || !typedMeansMissing(typed))
     return [];
+  // tokenSpan covers a leading `-`, so a negated token rewrites to has:
+  // (the value is present) instead of splicing the dash into -has:.
+  const absent = !negated;
   return [
     {
-      id: `presence:empty:${field.id}`,
+      id: `presence:${absent ? "empty" : "present"}:${field.id}`,
       kind: "pattern",
-      label: `is empty (-has:${field.id})`,
-      detail: `${field.label} is missing`,
-      insert: `-has:${field.id}`,
+      label: absent
+        ? `is empty (-has:${field.id})`
+        : `is set (has:${field.id})`,
+      detail: absent ? `${field.label} is missing` : `${field.label} is set`,
+      insert: absent ? `-has:${field.id}` : `has:${field.id}`,
       replaceSpan: tokenSpan,
     },
   ];
@@ -1049,14 +1055,15 @@ function missingValueRewrite(
 function withMissingValue(
   sections: CompletionSection[],
   missing: CompletionOption[],
-  typed: string,
 ): CompletionSection[] {
   if (missing.length === 0) return sections;
   const presence = section(SECTION_PRESENCE, missing);
-  // The words "null" and "empty" are the empty check, so offer that first.
-  return typed.trim().length > 0
-    ? [...presence, ...sections]
-    : [...sections, ...presence];
+  // Lead only when nothing else matches. A matching value stays first so
+  // Enter does not rewrite `traceName:emp` into -has:traceName.
+  const hasValue = sections.some((item) =>
+    item.options.some((option) => option.kind === "value"),
+  );
+  return hasValue ? [...sections, ...presence] : [...presence, ...sections];
 }
 
 /** Sections for the caret-in-value context, or null when free-form entry. */
@@ -1330,7 +1337,13 @@ function valueStageSections(input: ValueStageInput): {
         };
       }
       if (f.kind === "number") {
-        const missing = missingValueRewrite(f, typed, input.grouped, tokenSpan);
+        const missing = missingValueRewrite(
+          f,
+          typed,
+          input.grouped,
+          tokenSpan,
+          negated,
+        );
         if (typed.length > 0) {
           return missing.length > 0
             ? { sections: section(SECTION_PRESENCE, missing), loading: false }
@@ -1344,13 +1357,18 @@ function valueStageSections(input: ValueStageInput): {
               numberOperatorOptions(f.id, f.unit, example),
             ),
             missing,
-            typed,
           ),
           loading: false,
         };
       }
       if (f.kind === "datetime") {
-        const missing = missingValueRewrite(f, typed, input.grouped, tokenSpan);
+        const missing = missingValueRewrite(
+          f,
+          typed,
+          input.grouped,
+          tokenSpan,
+          negated,
+        );
         if (typed.length > 0) {
           return missing.length > 0
             ? { sections: section(SECTION_PRESENCE, missing), loading: false }
@@ -1360,7 +1378,6 @@ function valueStageSections(input: ValueStageInput): {
           sections: withMissingValue(
             section(SECTION_COMPARE_OPS, datetimeOperatorOptions(f.id)),
             missing,
-            typed,
           ),
           loading: false,
         };
@@ -1371,7 +1388,13 @@ function valueStageSections(input: ValueStageInput): {
       if (f.syncMode === "textSearch" && !f.suggestObservedValues) {
         // No enumerable values. Once a value is typed, offer glob/exact
         // refinements that wrap it (bare value already means contains).
-        const missing = missingValueRewrite(f, typed, input.grouped, tokenSpan);
+        const missing = missingValueRewrite(
+          f,
+          typed,
+          input.grouped,
+          tokenSpan,
+          negated,
+        );
         if (typed.length === 0) return null;
         // input:/output: are full-text scopes too, so also offer switching the
         // whole token to the other scope. NOT when negated: tokenSpan covers the
@@ -1393,7 +1416,6 @@ function valueStageSections(input: ValueStageInput): {
               ...section(SECTION_SEARCH_IN, scopeSwitches),
             ],
             missing,
-            typed,
           ),
           loading: false,
         };
@@ -1425,14 +1447,21 @@ function valueStageSections(input: ValueStageInput): {
         new Set(observedList.map((option) => option.value)),
         input.grouped,
       );
-      const missing = missingValueRewrite(f, typed, input.grouped, tokenSpan);
+      const missing = missingValueRewrite(
+        f,
+        typed,
+        input.grouped,
+        tokenSpan,
+        negated,
+      );
       if (columnIsPending && known.length === 0) {
-        // "null" / "empty" can rewrite before facet values arrive. An empty
-        // value still waits on the list, which is the loading row.
+        // "null" / "empty" can rewrite before facet values arrive. Keep the
+        // column request so the real values load beside that rewrite.
         if (missing.length > 0 && typed.trim().length > 0) {
           return {
             sections: section(SECTION_PRESENCE, missing),
-            loading: false,
+            loading: true,
+            requestColumns: [f.id],
           };
         }
         return { sections: [], loading: true, requestColumns: [f.id] };
@@ -1469,7 +1498,7 @@ function valueStageSections(input: ValueStageInput): {
       ];
       if (values.length + ops.length + missing.length === 0) return null;
       return {
-        sections: withMissingValue(valueSections, missing, typed),
+        sections: withMissingValue(valueSections, missing),
         loading: false,
         ...(columnIsPending ? { requestColumns: [f.id] } : {}),
       };
@@ -2327,7 +2356,7 @@ function planUnscopedInputCompletions(
       from: segFrom,
       to: segTo,
       loading: true,
-      sections: [],
+      sections: staged.sections,
       ...(staged.requestColumns
         ? { requestColumns: staged.requestColumns }
         : {}),

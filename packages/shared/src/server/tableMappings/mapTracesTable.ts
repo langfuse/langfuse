@@ -38,7 +38,7 @@ export const tracesTableUiColumnDefinitions: UiColumnMappings = [
     queryPrefix: "t",
     // traces.name is a non-nullable String, so a missing name is stored as ''.
     // The v4 trace name is NULL in that case. Both render as "Unknown".
-    emptyEqualsNull: true,
+    nullEmptyEqualsNull: true,
   },
   {
     // Alias for name - allows traceName filter (used in evals) to work on traces table
@@ -50,7 +50,7 @@ export const tracesTableUiColumnDefinitions: UiColumnMappings = [
     clickhouseSelect: "name",
     queryPrefix: "t",
     // Same column as name: '' and NULL are both a missing trace name.
-    emptyEqualsNull: true,
+    nullEmptyEqualsNull: true,
   },
   {
     uiTableName: "Timestamp",
@@ -66,7 +66,7 @@ export const tracesTableUiColumnDefinitions: UiColumnMappings = [
     clickhouseSelect: "user_id",
     queryPrefix: "t",
     // A missing user id is stored as either '' or NULL.
-    emptyEqualsNull: true,
+    nullEmptyEqualsNull: true,
   },
   {
     uiTableName: "Session ID",
@@ -75,7 +75,7 @@ export const tracesTableUiColumnDefinitions: UiColumnMappings = [
     clickhouseSelect: "session_id",
     queryPrefix: "t",
     // A missing session id is stored as either '' or NULL.
-    emptyEqualsNull: true,
+    nullEmptyEqualsNull: true,
   },
   {
     uiTableName: "Metadata",
@@ -103,7 +103,7 @@ export const tracesTableUiColumnDefinitions: UiColumnMappings = [
     clickhouseSelect: "version",
     queryPrefix: "t",
     // A missing version is stored as either '' or NULL.
-    emptyEqualsNull: true,
+    nullEmptyEqualsNull: true,
   },
   {
     uiTableName: "Release",
@@ -112,7 +112,7 @@ export const tracesTableUiColumnDefinitions: UiColumnMappings = [
     clickhouseSelect: "release",
     queryPrefix: "t",
     // A missing release is stored as either '' or NULL.
-    emptyEqualsNull: true,
+    nullEmptyEqualsNull: true,
   },
   {
     uiTableName: "Environment",

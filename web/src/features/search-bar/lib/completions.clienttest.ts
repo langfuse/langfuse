@@ -396,6 +396,38 @@ describe("planInputCompletions", () => {
       ),
     ).toBe(true);
 
+    const prefix = plan("traceName:emp", "traceName:emp".length, {
+      observed: { ...observed, traceName: [{ value: "employee-signup" }] },
+    });
+    const prefixLabels = flattenOptions(prefix).map((item) => item.label);
+    expect(prefixLabels[0]).toBe("employee-signup");
+    expect(prefixLabels.indexOf(emptyLabel)).toBeGreaterThan(0);
+
+    const negated = plan("-traceName:null", "-traceName:null".length, {
+      observed,
+    });
+    const present = flattenOptions(negated).find(
+      (item) => item.kind === "pattern" && item.label.startsWith("is set"),
+    );
+    expect(present).toMatchObject({ kind: "pattern", insert: "has:traceName" });
+    if (present && present.kind === "pattern" && negated) {
+      expect(applyPick(present, "-traceName:null", negated).next).toBe(
+        "has:traceName ",
+      );
+    }
+
+    const pending = plan("userId:nul", "userId:nul".length, {
+      observed: OBSERVED,
+    });
+    expect(pending?.loading).toBe(true);
+    expect(pending?.requestColumns).toEqual(["userId"]);
+    expect(
+      flattenOptions(pending).some(
+        (item) =>
+          item.kind === "pattern" && item.label === "is empty (-has:userId)",
+      ),
+    ).toBe(true);
+
     const level = plan("level:null", "level:null".length);
     expect(
       flattenOptions(level).some(

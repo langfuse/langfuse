@@ -208,7 +208,8 @@ const getMetricsFilterColumnSpecs = ({
           type: "string",
           internal: "internalValue",
           options: evaluatorOptions,
-          nullable: true,
+          // v1 observations have no evaluator dimension. v2 lowers '' to null.
+          ...(viewVersion === "v2" ? { nullable: true as const } : {}),
         },
         customSelect: true,
       },

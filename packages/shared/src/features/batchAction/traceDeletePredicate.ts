@@ -51,6 +51,8 @@ export type TraceDeletePredicateColumn = UiColumnMatchable &
   Readonly<{
     kind: TraceDeletePredicateColumnKind;
     emptyEqualsNull?: boolean;
+    /** '' matches is null / is not null. String operators still treat '' as a value. */
+    nullEmptyEqualsNull?: boolean;
   }>;
 
 /**
@@ -71,38 +73,38 @@ export const TRACE_DELETE_PREDICATE_COLUMNS: Record<
       uiTableName: "Name",
       uiTableId: "name",
       kind: "string",
-      emptyEqualsNull: true,
+      nullEmptyEqualsNull: true,
     },
     {
       uiTableName: "Trace Name",
       uiTableId: "traceName",
       kind: "string",
-      emptyEqualsNull: true,
+      nullEmptyEqualsNull: true,
     },
     { uiTableName: "Timestamp", uiTableId: "timestamp", kind: "datetime" },
     {
       uiTableName: "User ID",
       uiTableId: "userId",
       kind: "nullableString",
-      emptyEqualsNull: true,
+      nullEmptyEqualsNull: true,
     },
     {
       uiTableName: "Session ID",
       uiTableId: "sessionId",
       kind: "nullableString",
-      emptyEqualsNull: true,
+      nullEmptyEqualsNull: true,
     },
     {
       uiTableName: "Version",
       uiTableId: "version",
       kind: "nullableString",
-      emptyEqualsNull: true,
+      nullEmptyEqualsNull: true,
     },
     {
       uiTableName: "Release",
       uiTableId: "release",
       kind: "nullableString",
-      emptyEqualsNull: true,
+      nullEmptyEqualsNull: true,
     },
     { uiTableName: "Environment", uiTableId: "environment", kind: "string" },
     { uiTableName: "Tags", uiTableId: "tags", kind: "stringArray" },
@@ -264,9 +266,10 @@ const compileNull = (
   column: TraceDeletePredicateColumn,
   operator: string,
 ): ((v: SqlString) => boolean) | null => {
-  const isNull = column.emptyEqualsNull
-    ? (v: SqlString) => v === null || v === ""
-    : (v: SqlString) => v === null;
+  const isNull =
+    column.emptyEqualsNull || column.nullEmptyEqualsNull
+      ? (v: SqlString) => v === null || v === ""
+      : (v: SqlString) => v === null;
   if (operator === "is null") return isNull;
   if (operator === "is not null") return (v) => !isNull(v);
   return null;

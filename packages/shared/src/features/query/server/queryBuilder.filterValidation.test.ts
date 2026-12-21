@@ -369,6 +369,19 @@ describe("queryBuilder filter type validation", () => {
     expect(evaluatorIdQuery.query).toContain(
       "coalesce(nullIf(e.evaluator_id, ''), e.evaluation_rule_id)",
     );
+    const missingEvaluator = await buildQueryWithFilter(
+      {
+        column: "evaluatorId",
+        operator: "is null",
+        value: "",
+        type: "null",
+      },
+      { view: "observations" },
+      "v2",
+    );
+    expect(missingEvaluator.query).toContain(
+      "(coalesce(nullIf(e.evaluator_id, ''), e.evaluation_rule_id) = '' or coalesce(nullIf(e.evaluator_id, ''), e.evaluation_rule_id) is null)",
+    );
     expect(evaluatorTestQuery.query).toContain("e.evaluator_execution_is_test");
     expect(evaluatorIdQuery.query).toContain("!= ''");
     expect(evaluatorTestQuery.query).toContain(":Boolean}");
@@ -777,6 +790,18 @@ describe("v1 missing string filters", () => {
     });
     expect(scores.query).toContain(
       "(observations.name = '' OR observations.name IS NULL)",
+    );
+
+    const tools = await buildQueryWithFilter(isNull("toolNames"));
+    expect(tools.query).toContain(
+      "empty(mapKeys(observations.tool_definitions))",
+    );
+
+    const evaluator = await buildQueryWithFilter(isNull("evaluatorId"), {
+      view: "scores-numeric",
+    });
+    expect(evaluator.query).toContain(
+      "(scores_numeric.evaluator_id = '' OR scores_numeric.evaluator_id IS NULL)",
     );
   });
 });

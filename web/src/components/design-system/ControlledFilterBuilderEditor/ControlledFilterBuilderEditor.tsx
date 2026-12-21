@@ -19,6 +19,8 @@ import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 
+export { filterMatchesColumn } from "./fns/filterMatchesColumn.pure";
+
 type Option = {
   value: string;
   label: string;

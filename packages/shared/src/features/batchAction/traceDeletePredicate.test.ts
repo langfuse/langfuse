@@ -112,6 +112,10 @@ describe("compileTraceDeletePredicate", () => {
               server?.emptyEqualsNull ?? false,
               `${source} ${identifier} emptyEqualsNull`,
             ).toBe(column.emptyEqualsNull ?? false);
+            expect(
+              server?.nullEmptyEqualsNull ?? false,
+              `${source} ${identifier} nullEmptyEqualsNull`,
+            ).toBe(column.nullEmptyEqualsNull ?? false);
           }
         }
       },
@@ -150,7 +154,7 @@ describe("compileTraceDeletePredicate", () => {
   });
 
   describe("string operators", () => {
-    it("is case-sensitive, and a missing user id matches an empty value", () => {
+    it("is case-sensitive and treats a null user id as no string match", () => {
       const row = trace({ name: "Chat-Bot" });
       expect(matcher([str("name", "=", "Chat-Bot")])(row)).toBe(true);
       expect(matcher([str("name", "=", "chat-bot")])(row)).toBe(false);
@@ -170,16 +174,31 @@ describe("compileTraceDeletePredicate", () => {
       ).toBe(false);
 
       const nullUser = trace({ userId: null });
-      for (const operator of ["=", "contains", "starts with", "ends with"]) {
-        expect(matcher([str("userId", operator, "")])(nullUser), operator).toBe(
-          true,
-        );
-      }
-      for (const operator of ["does not contain", "is not empty"]) {
+      for (const operator of [
+        "=",
+        "contains",
+        "does not contain",
+        "starts with",
+        "ends with",
+        "is not empty",
+      ]) {
         expect(matcher([str("userId", operator, "")])(nullUser), operator).toBe(
           false,
         );
       }
+      expect(
+        matcher([str("name", "does not contain", "x")])(trace({ name: "" })),
+      ).toBe(true);
+      expect(
+        matcher([
+          {
+            column: "userId",
+            type: "stringOptions",
+            operator: "none of",
+            value: ["someone"],
+          },
+        ])(trace({ userId: "" })),
+      ).toBe(true);
     });
 
     it("reads a null API value of a non-nullable column as ''", () => {

@@ -399,7 +399,8 @@ export const eventsTracesView = {
 
 const createEvaluatorDimensions = (tableAlias: string) => ({
   evaluatorId: {
-    sql: `coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id)`,
+    // evaluation_rule_id is a non-nullable String, so a missing id is ''.
+    sql: `nullIf(coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id), '')`,
     alias: "evaluatorId",
     type: "string",
     description:
@@ -480,6 +481,7 @@ export const observationsView = {
       alias: "version",
       type: "string",
       description: "Version of the observation.",
+      emptyEqualsNull: true,
     },
     tags: {
       sql: "traces.tags",
@@ -494,6 +496,7 @@ export const observationsView = {
       alias: "providedModelName",
       type: "string",
       description: "Name of the model used for the observation.",
+      emptyEqualsNull: true,
     },
     promptName: {
       sql: "observations.prompt_name",
@@ -970,6 +973,8 @@ const createScoreSpecificDimensions = (tableAlias: string, isV2 = false) => ({
     description: "Identifier of the evaluator that produced the score.",
     highCardinality: true,
     uiHidden: true,
+    // scores.evaluator_id is a non-nullable String, so a missing id is ''.
+    emptyEqualsNull: true,
   },
   ruleId: {
     sql: `${tableAlias}.evaluation_rule_id`,
@@ -1151,6 +1156,7 @@ function scoresCategoricalViewBase<Ver extends ViewVersion>(version: Ver) {
         alias: "stringValue",
         type: "string",
         description: "Value of the score.",
+        emptyEqualsNull: true,
       },
     },
     measures: {

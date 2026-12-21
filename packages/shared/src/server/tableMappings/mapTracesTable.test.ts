@@ -24,4 +24,36 @@ describe("traces null filters", () => {
     // environment is a non-null String defaulting to "default", not a missing value.
     expect(nullSql("environment")).toBe("t.environment is null");
   });
+
+  it("keeps empty strings in does not contain and none of", () => {
+    const [excluded] = createFilterFromFilterState(
+      [
+        {
+          column: "name",
+          type: "string",
+          operator: "does not contain",
+          value: "x",
+        },
+      ],
+      tracesTableUiColumnDefinitions,
+    );
+    const excludedSql = excluded.apply().query;
+    expect(excludedSql).toContain("position(t.name,");
+    expect(excludedSql).not.toContain("!= ''");
+
+    const [noneOf] = createFilterFromFilterState(
+      [
+        {
+          column: "userId",
+          type: "stringOptions",
+          operator: "none of",
+          value: ["someone"],
+        },
+      ],
+      tracesTableUiColumnDefinitions,
+    );
+    const noneOfSql = noneOf.apply().query;
+    expect(noneOfSql).toContain("t.user_id NOT IN");
+    expect(noneOfSql).not.toContain("!= ''");
+  });
 });
