@@ -271,7 +271,7 @@ export function isBooleanOperatorToken(
   return word;
 }
 
-function groupedValueSeparator(raw: string): "or" | "and" | null {
+export function groupedValueSeparator(raw: string): "or" | "and" | null {
   const word = booleanKeyword(raw);
   return word === "or" || word === "and" ? word : null;
 }
