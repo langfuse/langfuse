@@ -45,7 +45,6 @@ jobs:
       base_sha: ${{ steps.release.outputs.base_sha }}
       candidate_sha: ${{ steps.release.outputs.candidate_sha }}
       tag_name: ${{ steps.release.outputs.tag_name }}
-      next_version: ${{ steps.release.outputs.next_version }}
       artifact_id: ${{ steps.bundle.outputs.artifact-id }}
     steps:
       - name: Verify release branch
@@ -154,15 +153,14 @@ jobs:
 
           pnpm exec release-it "${release_args[@]}"
 
-          next_version="$(node -p "require('./package.json').version")"
+          tag_name="v$(node -p "require('./package.json').version")"
           if [[ "${INPUT_DRY_RUN}" != "true" ]]; then
-            git bundle create "$RUNNER_TEMP/release.bundle" "refs/tags/v${next_version}" "^${base_sha}"
+            git bundle create "$RUNNER_TEMP/release.bundle" "refs/tags/${tag_name}" "^${base_sha}"
           fi
           {
             echo "base_sha=${base_sha}"
             echo "candidate_sha=$(git rev-parse HEAD)"
-            echo "next_version=${next_version}"
-            echo "tag_name=v${next_version}"
+            echo "tag_name=${tag_name}"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Save unpublished release commit and tag
@@ -204,6 +202,9 @@ jobs:
     environment: oss-release
     permissions:
       contents: read
+    env:
+      TARGET_BRANCH: ${{ github.ref_name }}
+      TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
     steps:
       - name: Checkout release base
         if: inputs.dry_run == false
@@ -224,7 +225,6 @@ jobs:
       - name: Verify release commit and tag
         if: inputs.dry_run == false
         env:
-          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
           CANDIDATE_SHA: ${{ needs.prepare.outputs.candidate_sha }}
         run: |
           source ./scripts/release-preflight.sh
@@ -244,24 +244,18 @@ jobs:
         if: inputs.dry_run == false
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
-          TARGET_BRANCH: ${{ github.ref_name }}
-          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
-          NEXT_VERSION: ${{ needs.prepare.outputs.next_version }}
           BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
         run: |
           set -euo pipefail
           gh auth setup-git
           LOG_PREFIX="cut-release"
           source ./scripts/release-preflight.sh
-          push_release_with_rebase_retry "${TARGET_BRANCH}" "${TAG_NAME}" "${NEXT_VERSION}" "${BASE_SHA}"
+          push_release_with_rebase_retry "${TARGET_BRANCH}" "${TAG_NAME}" "${BASE_SHA}"
 
       - name: Create GitHub release
         if: inputs.dry_run == false
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
-          TARGET_BRANCH: ${{ github.ref_name }}
-          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
-          NEXT_VERSION: ${{ needs.prepare.outputs.next_version }}
         run: |
           set -euo pipefail
           release_args=(
@@ -270,7 +264,7 @@ jobs:
             --title "${TAG_NAME}"
             --generate-notes
           )
-          if [[ "${NEXT_VERSION}" == *-* ]]; then
+          if [[ "${TAG_NAME}" == *-* ]]; then
             release_args+=(--prerelease --latest=false)
           elif [[ "${TARGET_BRANCH}" != "main" ]]; then
             release_args+=(--latest=false)

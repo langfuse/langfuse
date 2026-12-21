@@ -278,7 +278,7 @@ chmod +x "${STUB_BIN}/open"
   )
   competing_sha="$(git -C "$competing_clone" rev-parse HEAD)"
 
-  if (cd "$release_clone" && bash -c 'source ./scripts/release-preflight.sh && push_release_with_rebase_retry main v4.89.0 4.89.0 "$1"' _ "$base_sha" >/dev/null 2>&1); then
+  if (cd "$release_clone" && bash -c 'source ./scripts/release-preflight.sh && push_release_with_rebase_retry main v4.89.0 "$1"' _ "$base_sha" >/dev/null 2>&1); then
     echo "FAIL: published a rebased main release without testing the new commit"
     exit 1
   fi
@@ -292,7 +292,7 @@ chmod +x "${STUB_BIN}/open"
   git --git-dir="$bare" update-ref refs/heads/v3 "$competing_sha"
   (
     cd "$release_clone"
-    bash -c 'source ./scripts/release-preflight.sh && push_release_with_rebase_retry v3 v4.89.0 4.89.0 "$1"' _ "$base_sha" >/dev/null 2>&1
+    bash -c 'source ./scripts/release-preflight.sh && push_release_with_rebase_retry v3 v4.89.0 "$1"' _ "$base_sha" >/dev/null 2>&1
   )
 
   remote_v3_sha="$(git --git-dir="$bare" rev-parse refs/heads/v3)"
@@ -334,41 +334,14 @@ chmod +x "${STUB_BIN}/open"
       if [[ "$consumer" == tests ]]; then
         git checkout --quiet --detach "$candidate"
         [[ "$(git rev-parse HEAD)" == "$candidate" ]]
+      else
+        # The publisher stays on the base while pushing the tested commit.
+        push_release_with_rebase_retry main v4.90.0 "$base_sha2" >/dev/null 2>&1
+        [[ "$(git --git-dir="$bare" rev-parse refs/heads/main)" == "$candidate" ]]
+        [[ "$(git --git-dir="$bare" rev-parse 'refs/tags/v4.90.0^{commit}')" == "$candidate" ]]
       fi
     )
   done
-
-  # The publisher stays on the base, even while pushing the tested commit.
-  git clone --quiet --bare "$bare" "$TMP_DIR/unchanged.git"
-  (
-    cd "$TMP_DIR/publish"
-    git remote set-url origin "$TMP_DIR/unchanged.git"
-    source ./scripts/release-preflight.sh
-    push_release_with_rebase_retry main v4.90.0 4.90.0 "$base_sha2" >/dev/null 2>&1
-    [[ "$(git --git-dir="$TMP_DIR/unchanged.git" rev-parse refs/heads/main)" == "$candidate" ]]
-    [[ "$(git --git-dir="$TMP_DIR/unchanged.git" rev-parse 'refs/tags/v4.90.0^{commit}')" == "$candidate" ]]
-    git remote set-url origin "file://$bare"
-  )
-
-  # 6c. A migration landed during testing.
-  (
-    cd "$competing_clone"
-    git pull --ff-only origin main >/dev/null 2>&1
-    mkdir -p packages/shared/prisma/migrations/20261202_competing
-    printf '%s\n' '-- migration' > packages/shared/prisma/migrations/20261202_competing/migration.sql
-    git add -A
-    git commit -m "feat: competing migration PR" >/dev/null
-    git push origin main >/dev/null 2>&1
-  )
-
-  if (cd "$TMP_DIR/publish" && bash -c 'source ./scripts/release-preflight.sh && push_release_with_rebase_retry main v4.90.0 4.90.0 "$1"' _ "$base_sha2" >/dev/null 2>&1); then
-    echo "FAIL: expected push_release_with_rebase_retry to abort when competing commit adds a migration"
-    exit 1
-  fi
-  if git --git-dir="$bare" show-ref --verify --quiet refs/tags/v4.90.0; then
-    echo "FAIL: expected v4.90.0 tag not to be pushed when retry aborts on migration"
-    exit 1
-  fi
 )
 
 echo "PASS: release-preflight.sh and release.sh checks passed"

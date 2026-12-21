@@ -212,9 +212,8 @@ import_release_candidate() {
 push_release_with_rebase_retry() {
   local target_branch="$1"
   local tag_name="$2"
-  local next_version="$3"
-  local base_sha="$4"
-  local max_attempts="${5:-3}"
+  local base_sha="$3"
+  local max_attempts="${4:-3}"
 
   # Publish the candidate without checking out its scripts in the job that
   # holds the release token. Only the v3 maintenance line can rebase.
@@ -247,7 +246,7 @@ push_release_with_rebase_retry() {
       fail "Could not cleanly rebase release commit onto 'origin/${target_branch}' (${remote_sha}). Re-run 'pnpm run release'."
     fi
 
-    git tag -f -a "${tag_name}" -m "Release ${next_version}" HEAD
+    git tag -f -a "${tag_name}" -m "Release ${tag_name#v}" HEAD
     base_sha="${remote_sha}"
   done
 }
