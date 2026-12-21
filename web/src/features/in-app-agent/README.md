@@ -128,6 +128,7 @@ flowchart TB
 - `InAppAgentWindow` receives an execution-UI value derived from that session.
 - Display pacing remains in `useSmoothStreamingMessages`; canonical AG-UI
   messages are never rewritten for animation.
+- Follow-ups queued during a turn are `CUSTOM` events in the conversation's event log. The worker starts the oldest pending one in the transaction that marks the previous run succeeded, so the queue drains without an open tab. A turn parked on a tool approval can't be queued behind.
 - Messages and their display state always come from the same source. The
   provider selects both together, so a live transcript can never be folded
   against persisted display state or the reverse.
@@ -217,6 +218,8 @@ Runtime HTTP surface:
 - `POST /sandbox`
 
 `POST /sandbox` is the narrow control surface for the current tool set: `read`, `write`, `edit`, and `bash`. Before each request, the provider rebuilds `tool_calls/` from persisted non-sandbox tool calls so the runtime always sees the same readonly context regardless of provider.
+
+Each `tool_calls/<toolName>_<toolCallId>.json` file holds `toolName`, `toolCallId`, `createdAt`, `request` and `response`, built by `createSandboxToolCallFileAccumulator`. `response` is plain JSON that jq can query: an all-text MCP result is replaced by its parsed text (keeping `isError` next to it); UI-only `_meta` is dropped, as everywhere the model reads tool results. For `getObservation` and `listObservations`, which return observation IO as raw strings, `input`, `output` and `metadata` strings that encode a JSON object or array are parsed too; other tools keep stored JSON strings as strings. Failed calls get no file. Only these sandbox files are reshaped; the MCP server, the model-facing tool output and persisted events keep the raw shape.
 
 ## Sandbox Persistence And Cleanup
 

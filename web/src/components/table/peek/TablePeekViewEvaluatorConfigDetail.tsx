@@ -180,7 +180,7 @@ const PeekViewEvaluatorConfigDetail = ({
           projectId={projectId}
           evalConfig={evalConfig}
           blockedAt={evalConfig.blockedAt}
-          allowReactivation={!readOnly}
+          allowReactivation={!readOnly && !legacyEditingDisabled}
         />
       )}
 
@@ -230,6 +230,7 @@ const PeekViewEvaluatorConfigDetail = ({
               onFormSuccess={() => {
                 setIsEditMode(false);
                 utils.evals.invalidate();
+                // oxlint-disable-next-line typescript/no-deprecated -- Legacy evaluator update confirmation toast.
                 showSuccessToast({
                   operation: "evaluator.update",
                   title: "Running Evaluator updated",

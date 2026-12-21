@@ -11,9 +11,12 @@ import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayP
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
-import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
+import { getClientGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getClientGatewayBaseUrl";
 import type { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
-import { useGatewayMcpUserCredentialControl } from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
+import {
+  useGatewayMcpUserCredentialControl,
+  useGatewayMcpVirtualUserCredentials,
+} from "@/src/features/ai-gateway/hooks/useGatewayMcpUserCredentialControl";
 import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayMcpServers } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayMcpServers";
 import type { GatewayMcpServerRow } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -39,6 +42,7 @@ export function ConnectedGatewayMcpServersTable({
   table,
 }: ConnectedGatewayMcpServersTableProps) {
   const router = useRouter();
+  const isVirtual = table.type === "VIRTUAL";
   const invalidateMcpServers = useInvalidateGatewayMcpServers(organizationId);
   const deleteMutation = api.aiGateway.mcp.delete.useMutation({
     onError: (error) =>
@@ -49,20 +53,20 @@ export function ConnectedGatewayMcpServersTable({
   const totalCount = table.servers.data?.totalCount ?? null;
   const { selectColumn, multiSelect } =
     useGatewayOrgTableMultiSelect<GatewayMcpServerRow>({
-      tableName: "gateway-mcp-servers",
+      tableName: isVirtual
+        ? "gateway-mcp-virtual-servers"
+        : "gateway-mcp-servers",
       rows,
       totalCount,
       pagination: table.pagination.state,
       selectionStore: table.selectionStore,
     });
 
-  const resolvedGatewayBaseUrl =
-    table.servers.data?.gatewayBaseUrl ??
-    (typeof window !== "undefined"
-      ? getGatewayBaseUrl(new URL(window.location.origin))
-      : "https://gateway.cloud.langfuse.com/v1");
+  const resolvedGatewayBaseUrl = getClientGatewayBaseUrl(
+    table.servers.data?.gatewayBaseUrl,
+  );
 
-  const tableData = toAsyncTableData(table.servers);
+  const tableData = toAsyncTableData(table.servers, isVirtual);
 
   const handleRowClick = (row: GatewayMcpServerRow) => {
     router.push(buildGatewayMcpServerPath(organizationId, row.id));
@@ -117,8 +121,10 @@ export function ConnectedGatewayMcpServersTable({
       {({ openDialog: openConnectDialog }) => (
         <ConfirmationDialogController<GatewayMcpServerRow>
           title={(server) => `Delete ${server.name}`}
-          text={(server) => formatDeleteGatewayMcpServerText(server.name)}
-          confirmLabel="Delete server"
+          text={(server) =>
+            formatDeleteGatewayMcpServerText(server.name, table.type)
+          }
+          confirmLabel={isVirtual ? "Delete virtual server" : "Delete server"}
           variant="destructive"
           noCapture
           loading={deleteMutation.isPending}
@@ -132,6 +138,7 @@ export function ConnectedGatewayMcpServersTable({
         >
           {({ openDialog: openDeleteDialog }) => (
             <GatewayMcpServersTable
+              serverType={table.type}
               canManage={canManage}
               canConnect={canConnect}
               data={tableData}
@@ -168,9 +175,14 @@ function ConnectedServerConnectDialog({
   gatewayBaseUrl: string;
   canConnect: boolean;
 }) {
+  const isVirtual = server.type === "VIRTUAL";
   const userCredential = useGatewayMcpUserCredentialControl({
     organizationId,
-    server,
+    server: isVirtual ? null : server,
+  });
+  const virtualUserCredentials = useGatewayMcpVirtualUserCredentials({
+    organizationId,
+    server: isVirtual ? server : null,
   });
 
   return (
@@ -182,21 +194,29 @@ function ConnectedServerConnectDialog({
           ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.apiKeys)
           : undefined
       }
-      userCredential={userCredential}
+      userCredential={isVirtual ? undefined : userCredential}
+      virtualUserCredentials={isVirtual ? virtualUserCredentials : undefined}
     />
   );
 }
 
-function toAsyncTableData(query: {
-  isError: boolean;
-  error: { message: string } | null;
-  isPending: boolean;
-  data?: { servers: GatewayMcpServerRow[] };
-}): AsyncTableData<GatewayMcpServerRow[]> {
+function toAsyncTableData(
+  query: {
+    isError: boolean;
+    error: { message: string } | null;
+    isPending: boolean;
+    data?: { servers: GatewayMcpServerRow[] };
+  },
+  isVirtual: boolean,
+): AsyncTableData<GatewayMcpServerRow[]> {
   if (query.isError) {
     return {
       status: "error",
-      error: query.error?.message ?? "Could not load MCP servers.",
+      error:
+        query.error?.message ??
+        (isVirtual
+          ? "Could not load virtual servers."
+          : "Could not load MCP servers."),
     };
   }
   if (query.isPending || !query.data) return { status: "loading" };

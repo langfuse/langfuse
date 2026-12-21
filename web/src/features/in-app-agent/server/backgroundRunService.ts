@@ -20,6 +20,7 @@ import {
   InAppAgentRunStatusSchema,
   parseInAppAgentApprovalDecisionEvent,
   parseInAppAgentInterruptEvent,
+  getPendingInAppAgentQueuedMessages,
   isInAppAgentAutoModeTool,
   validateInAppAgentToolInputs,
   type AgUiContext,
@@ -48,8 +49,10 @@ import {
   classifyStaleRun,
   createQueuedRun,
   decideToolApproval,
+  queueMessageBehindActiveRun,
   reconcileConversationRuns,
   recordImmediateCancelOutcomes,
+  removeQueuedMessage,
   requestRunCancellation,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 
@@ -141,12 +144,62 @@ export async function getBackgroundConversationSnapshot(params: {
           .map((run) => run.id),
       ),
     ),
+    queuedMessages: getPendingInAppAgentQueuedMessages(
+      events.map(({ event }) => event),
+    ).map(({ id, content }) => ({ id, content })),
     state: {
       type: "existingConversation" as const,
       projectId: params.projectId,
       conversationId: params.conversationId,
     },
   };
+}
+
+/**
+ * Queue a follow-up behind the conversation's active run. The worker starts it
+ * when that run succeeds. Returns `queued: false` when no run is active, so the
+ * caller sends it as a normal turn instead.
+ */
+export async function queueBackgroundMessage(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  conversationId: string;
+  userId: string;
+  message: string;
+  context: AgUiContext;
+  isV4Enabled: boolean;
+}): Promise<{ queued: boolean }> {
+  await getOwnedConversationOrThrow(params);
+  await reconcileConversationRuns(params);
+
+  const context = await resolveInAppAgentRunContext({
+    context: params.context,
+    projectId: params.projectId,
+    isV4Enabled: params.isV4Enabled,
+  });
+
+  const queued = await queueMessageBehindActiveRun({
+    prisma: params.prisma,
+    projectId: params.projectId,
+    conversationId: params.conversationId,
+    message: {
+      id: createInAppAgentMessageId(),
+      content: params.message,
+      context,
+    },
+  });
+  return { queued };
+}
+
+export async function removeBackgroundQueuedMessage(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  conversationId: string;
+  userId: string;
+  messageId: string;
+}) {
+  await getOwnedConversationOrThrow(params);
+  return removeQueuedMessage(params);
 }
 
 export type ConversationLatestRunSummary = {

@@ -28,6 +28,7 @@ export function RetryBackgroundMigrationPopoverController({
     api.backgroundMigrations.retry.useMutation({
       onSuccess: () => {
         utils.backgroundMigrations.invalidate();
+        // oxlint-disable-next-line typescript/no-deprecated -- Async worker migration retry scheduled as popover closes.
         showSuccessToast({
           operation: "background_migration.retry",
           title: "Migration scheduled for retry",

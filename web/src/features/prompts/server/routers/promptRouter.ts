@@ -53,7 +53,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 import { TRPCError } from "@trpc/server";
-import { promptExportLimitMessage } from "@/src/features/prompts/fns/promptExportLimit";
+import { promptExportLimitMessage } from "@/src/features/prompts/fns/promptExportLimitMessage";
 import { promptChangeEventSourcing } from "@/src/features/prompts/server/promptChangeEventSourcing";
 
 const buildPathPrefixFilter = (pathPrefix?: string): Prisma.Sql => {

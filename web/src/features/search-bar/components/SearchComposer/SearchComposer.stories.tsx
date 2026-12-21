@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from "react";
 import { expect, fn, mocked, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import { SearchComposer } from "./SearchComposer";
-import { WORD_JOINER } from "@/src/components/design-system/QueryTokens/QueryTokens.constants";
+import { WORD_JOINER } from "@/src/components/design-system/QueryTokens/QueryTokens.constants.pure";
 import { SearchBarStoreProvider } from "../../store/SearchBarStoreProvider";
 import { createSearchBarStore } from "../../store/searchBarStore";
 

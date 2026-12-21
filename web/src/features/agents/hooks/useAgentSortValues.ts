@@ -46,7 +46,7 @@ export function useAgentSortValues(
     const latest = await utils.events.all.fetch(
       {
         projectId,
-        agentScope: { name, requireRun: true },
+        agentScope: { name, selection: "runs" },
         filter: [...agentTimeFilter(range), ...AGENT_TRACE_ID_FILTER],
         searchQuery: null,
         searchType: ["id", "content"],

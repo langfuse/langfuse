@@ -66,13 +66,13 @@ import {
   getCachedInputCost,
   getCachedInputMetric,
 } from "@langfuse/shared";
-import { formatIntervalSeconds } from "@/src/utils/dates";
 import { buildEventsTableTracePath } from "@/src/features/events/lib/eventsTablePaths";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
-import { createItemBadgeTableColumn } from "@/src/components/design-system/table/columns/createItemBadgeTableColumn";
+import { createLangfuseEntityBadgeTableColumn } from "@/src/components/design-system/table/columns/createLangfuseEntityBadgeTableColumn.pure";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
@@ -187,6 +187,11 @@ import { useEffectiveRefreshInterval } from "@/src/components/table/hooks/useEff
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
+import {
+  formatQueuedEvaluationMessage,
+  QueuedEvaluationStatus,
+} from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { AddObservationsToDatasetDialog } from "@/src/features/batch-actions/components/AddObservationsToDatasetDialog/AddObservationsToDatasetDialog";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import {
@@ -253,9 +258,9 @@ export type EventsTableRow = {
 
   // Usage and cost
   usage: {
-    inputUsage: number;
-    outputUsage: number;
-    totalUsage: number;
+    inputUsage?: number;
+    outputUsage?: number;
+    totalUsage?: number;
   };
   usageDetails: Record<string, number>;
   totalCost?: number;
@@ -436,6 +441,7 @@ export default function ObservationsEventsTable({
 
   const { selectAll, setSelectAll } = useSelectAll(projectId, "observations");
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   const [showAddToDatasetDialog, setShowAddToDatasetDialog] = useState(false);
 
   const [paginationState, setPaginationState] = usePaginationState(
@@ -752,10 +758,13 @@ export default function ObservationsEventsTable({
     externalFilterState ?? filterCore.filterState,
     canViewAgents,
   );
-  const effectiveAgentScope = agentScopeFromSelection(
-    agentScope?.name ?? legacyAgentSelection.agentName,
-    agentScope?.requireRun === true || legacyAgentSelection.requireRun === true,
-  );
+  const effectiveAgentScope = agentScope?.selection
+    ? agentScope
+    : agentScopeFromSelection(
+        agentScope?.name ?? legacyAgentSelection.agentName,
+        agentScope?.requireRun === true ||
+          legacyAgentSelection.requireRun === true,
+      );
 
   // Embed scoping (user detail tabs, prompt linked generations): these
   // conditions bound the row query, so they refine the facet counts too.
@@ -842,11 +851,13 @@ export default function ObservationsEventsTable({
     requestColumns,
   } = useEventsFilterOptions({
     projectId,
-    agentScope: effectiveAgentScope,
+    agentScope: effectiveAgentScope?.selection
+      ? { name: effectiveAgentScope.name }
+      : effectiveAgentScope,
     startTimeFilter: facetStartTimeFilter,
     refiningFilter: facetRefiningFilter,
-    // "Total ≈ X" rides the facet scan (uniq(span_id) over facetRefiningFilter); skip for embedded/preview tables.
-    includeApproxCount: !limitRows,
+    // The name-only facet scan cannot count derived rows. Their list already fetches an exact count.
+    includeApproxCount: !limitRows && !effectiveAgentScope?.selection,
     lazy: true,
     silence422: true,
   });
@@ -1502,7 +1513,7 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       enableSorting,
     }),
-    createItemBadgeTableColumn<EventsTableRow>({
+    createLangfuseEntityBadgeTableColumn<EventsTableRow>({
       accessorKey: "type",
       header: getEventsColumnName("type"),
       size: 50,
@@ -2124,6 +2135,8 @@ export default function ObservationsEventsTable({
     const result =
       observations.status === "success" && observations.rows
         ? observations.rows.map((observation) => {
+            // An inferred row links to evidence, but its supporting span only measures itself.
+            const measured = observation.isInferred ? undefined : observation;
             return {
               id: observation.id,
               traceId: observation.traceId ?? undefined,
@@ -2131,26 +2144,31 @@ export default function ObservationsEventsTable({
               spanId: observation.id, // span_id maps to id
               parentSpanId: observation.parentObservationId ?? undefined,
               startTime: observation.startTime,
-              endTime: observation.endTime ?? undefined,
-              timeToFirstToken: observation.timeToFirstToken ?? undefined,
+              endTime: measured?.endTime ?? undefined,
+              timeToFirstToken: measured?.timeToFirstToken ?? undefined,
               scores: observation.scores ?? {},
-              latency: observation.latency ?? undefined,
-              totalCost: observation.totalCost ?? undefined,
+              latency: measured?.latency ?? undefined,
+              totalCost: measured?.totalCost ?? undefined,
               cost: {
-                inputCost: observation.inputCost ?? undefined,
-                outputCost: observation.outputCost ?? undefined,
+                inputCost: measured?.inputCost ?? undefined,
+                outputCost: measured?.outputCost ?? undefined,
               },
-              name: observation.name ?? undefined,
+              name: observation.isInferred
+                ? "Inferred · " +
+                  (observation.traceName ||
+                    observation.name ||
+                    observation.traceId)
+                : (observation.name ?? undefined),
               version: observation.version ?? "",
               release: observation.release ?? "",
-              providedModelName: observation.model ?? "",
-              modelId: observation.internalModelId ?? undefined,
-              level: observation.level,
-              statusMessage: observation.statusMessage ?? undefined,
+              providedModelName: measured?.model ?? "",
+              modelId: measured?.internalModelId ?? undefined,
+              level: measured?.level,
+              statusMessage: measured?.statusMessage ?? undefined,
               usage: {
-                inputUsage: observation.inputUsage,
-                outputUsage: observation.outputUsage,
-                totalUsage: observation.totalUsage,
+                inputUsage: measured?.inputUsage,
+                outputUsage: measured?.outputUsage,
+                totalUsage: measured?.totalUsage,
               },
               promptId: observation.promptId ?? undefined,
               promptName: observation.promptName ?? undefined,
@@ -2158,10 +2176,9 @@ export default function ObservationsEventsTable({
               traceTags: observation.traceTags ?? undefined,
               traceName: observation.traceName ?? undefined,
               timestamp: observation.startTime ?? undefined,
-              usageDetails: observation.usageDetails ?? {},
-              costDetails: observation.costDetails ?? {},
-              usagePricingTierName:
-                observation.usagePricingTierName ?? undefined,
+              usageDetails: measured?.usageDetails ?? {},
+              costDetails: measured?.costDetails ?? {},
+              usagePricingTierName: measured?.usagePricingTierName ?? undefined,
               environment: observation.environment ?? undefined,
               // I/O data comes from joined data already
               input: observation.input
@@ -2177,9 +2194,9 @@ export default function ObservationsEventsTable({
               metadata: observation.metadata,
               userId: observation.userId ?? undefined,
               sessionId: observation.sessionId ?? undefined,
-              completionStartTime: observation.completionStartTime ?? undefined,
-              toolDefinitions: observation.toolDefinitionsCount ?? undefined,
-              toolCalls: observation.toolCallsCount ?? undefined,
+              completionStartTime: measured?.completionStartTime ?? undefined,
+              toolDefinitions: measured?.toolDefinitionsCount ?? undefined,
+              toolCalls: measured?.toolCallsCount ?? undefined,
             };
           })
         : [];
@@ -2557,6 +2574,17 @@ export default function ObservationsEventsTable({
                       key="batchExport"
                     />
                   ) : null,
+                  queuedEvaluation.status.kind === "started" ? (
+                    <QueuedEvaluationStatus
+                      key="queued-evaluation-status"
+                      ref={queuedEvaluation.setStatusRef}
+                      projectId={projectId}
+                      label={queuedEvaluation.status.label}
+                      onDismiss={queuedEvaluation.dismiss}
+                      onPauseReset={queuedEvaluation.onPauseReset}
+                      onResumeReset={queuedEvaluation.onResumeReset}
+                    />
+                  ) : null,
                   !chartActive &&
                   !effectiveAgentScope &&
                   (selectedObservationIds.length > 0 || selectAll) ? (
@@ -2721,6 +2749,8 @@ export default function ObservationsEventsTable({
               // re-renders on the new row array by itself.
               <DataTable
                 tableName="observations"
+                // The strip above carries the section line.
+                topRule={showPulseStrip ? "hairline" : undefined}
                 columns={columns}
                 peekView={peekConfig}
                 isFetching={isFetching}
@@ -2763,8 +2793,13 @@ export default function ObservationsEventsTable({
                         hasNextPage: hasMore,
                         hideTotalCount: !effectiveAgentScope,
                         canJumpPages: false,
-                        // Approx observation count ("Total ≈ X"), rides the filter-options scan (async).
-                        approxTotalCount,
+                        resultCountLabel:
+                          effectiveAgentScope?.selection && totalCount !== null
+                            ? `Total ${formatNumber(totalCount, { minimumFractionDigits: 0 })}`
+                            : undefined,
+                        approxTotalCount: effectiveAgentScope?.selection
+                          ? undefined
+                          : approxTotalCount,
                         isApproxTotalCountLoading,
                         approxTotalCountIsPartialScope:
                           approxTotalCountIsPartial,
@@ -2867,9 +2902,15 @@ export default function ObservationsEventsTable({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
-          onSuccess={() => {
+          onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
+          onSuccess={(summary) => {
             setSelectedRows({});
             setSelectAll(false);
+            if (summary) {
+              queuedEvaluation.markStarted({
+                label: formatQueuedEvaluationMessage(summary),
+              });
+            }
           }}
           exampleObservation={exampleObservation}
         />

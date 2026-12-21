@@ -46,7 +46,7 @@ import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import {
   WORD_JOINER,
   QUERY_LABEL_COLORS,
-} from "../../QueryTokens/QueryTokens.constants";
+} from "../../QueryTokens/QueryTokens.constants.pure";
 import { QueryTokens } from "../../QueryTokens/QueryTokens";
 import {
   textFromRoot,
@@ -444,7 +444,7 @@ function QueryInputSurface({
           // Side padding matches the gap above and below a chip, so the first chip sits evenly.
           size === "large"
             ? "min-h-9 px-1.75 py-1.25"
-            : "min-h-8 px-1.25 py-0.75",
+            : "min-h-7 px-0.75 py-0.25",
           { "pr-20": trailing === "button", "pr-8": trailing === "icon" },
           tone === "muted" && "bg-muted/30",
         )}
@@ -567,7 +567,11 @@ function QueryInputLocked({
   return (
     <div
       ref={blockRef}
-      className="relative min-w-0 self-stretch pr-2"
+      // The divider takes the last pixel, so the chip sits as far from it as from the surface's edge.
+      className={clsx(
+        "relative min-w-0 self-stretch",
+        size === "large" ? "pr-2" : "pr-1",
+      )}
       onMouseDown={onMouseDown}
     >
       <QueryInputText>
@@ -588,7 +592,7 @@ function QueryInputLocked({
                   <span
                     {...getTriggerProps()}
                     tabIndex={0}
-                    className="focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+                    className="focus-visible:ring-ring rounded-xs focus-visible:ring-2 focus-visible:outline-none"
                   >
                     {countToken(
                       shown === "first"
@@ -627,7 +631,7 @@ function QueryInputLocked({
         aria-hidden="true"
         className={clsx(
           "bg-input absolute right-0 w-px",
-          size === "large" ? "-inset-y-1.25" : "-inset-y-0.75",
+          size === "large" ? "-inset-y-1.25" : "-inset-y-0.25",
         )}
       />
     </div>
@@ -663,7 +667,13 @@ function QueryInputEditor({
   /** Tokens shown before the query. They are not part of it and cannot be edited or removed. */
   locked?: { value: string; tokens: readonly QueryToken[] };
   placeholder: string;
-  action?: { label: string; title: string; onClick: () => void };
+  action?: { label: string; title: string } & (
+    | { onClick: () => void }
+    | {
+        /** Shows the button disabled, inside what this returns, e.g. a hint that says why. */
+        renderDisabled: (button: React.ReactNode) => React.ReactNode;
+      }
+  );
   /** Invoked before completion callbacks; it need not update React state synchronously. */
   onValueChange: (value: string) => void;
   onCommit: (value: string, reason: "enter" | "blur") => string | null;
@@ -1889,7 +1899,8 @@ function QueryInputEditor({
                   // Mirror the surface's right reservation exactly: the "Ask AI"
                   // button (right-20) is hidden while diagnostics show, when the
                   // error icon takes over the top-right corner (right-8).
-                  locked === undefined && "left-2.75",
+                  locked === undefined &&
+                    (size === "large" ? "left-2.75" : "left-2.5"),
                   locked === undefined &&
                     (action !== undefined && !showGlobalDiagnostics
                       ? "right-20"
@@ -1998,30 +2009,14 @@ function QueryInputEditor({
             autocomplete navigation. Hidden while the error icon occupies the
             corner. bg-background keeps it legible; onMouseDown preventDefault so a
             click doesn't blur the editor first. */}
-          {action !== undefined && !showGlobalDiagnostics && (
-            <button
-              type="button"
-              data-testid="search-bar-ask-ai"
-              aria-label={action.title}
-              title={action.title}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => {
-                event.stopPropagation();
-                action.onClick();
-              }}
-              className={clsx(
-                "absolute right-2 z-20 inline-flex items-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5",
-                size === "large" ? "top-1.25" : "top-0.75",
-                "bg-background text-muted-foreground font-sans text-xs",
-                "hover:text-foreground transition-colors",
-                // Keyboard focus of an outline Button.
-                "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3 focus-visible:outline-hidden",
-              )}
-            >
-              <WandSparkles size="base" aria-hidden="true" />
-              <span>{action.label}</span>
-            </button>
-          )}
+          {action !== undefined &&
+            (!showGlobalDiagnostics || "renderDisabled" in action) && (
+              <QueryInputAction
+                action={action}
+                size={size}
+                hidden={showGlobalDiagnostics}
+              />
+            )}
           {/* Bar-local overlay stacking ladder: token text (base) < remove-X
             (z-20). The autocomplete and token tooltip both render through app
             overlay layers so they escape clipped table, panel, and dialog
@@ -2089,6 +2084,69 @@ function QueryInputEditor({
             deactivatedNote={tooltipDeactivatedNote}
           />
         )}
+    </div>
+  );
+}
+
+function QueryInputAction({
+  action,
+  size,
+  hidden,
+}: {
+  action: NonNullable<React.ComponentProps<typeof QueryInputEditor>["action"]>;
+  size: React.ComponentProps<typeof QueryInputEditor>["size"];
+  /**
+   * The error icon has the corner. A disabled action stays mounted, since what
+   * the caller rendered around it may own an open dialog.
+   */
+  hidden: boolean;
+}) {
+  const onClick = "onClick" in action ? action.onClick : undefined;
+  const button = (
+    <button
+      type="button"
+      data-testid="search-bar-ask-ai"
+      aria-label={action.title}
+      title={action.title}
+      disabled={onClick === undefined}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick?.();
+      }}
+      className={clsx(
+        onClick !== undefined && "absolute right-2 z-20",
+        onClick !== undefined && (size === "large" ? "top-1.25" : "top-0.25"),
+        "inline-flex items-center gap-1.5 rounded-sm border border-transparent px-1.5 py-0.5",
+        "bg-background text-muted-foreground font-sans text-xs",
+        "hover:text-foreground transition-colors disabled:opacity-50",
+        // Keyboard focus of an outline Button.
+        "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3 focus-visible:outline-hidden",
+      )}
+    >
+      <WandSparkles size="base" aria-hidden="true" />
+      <span>{action.label}</span>
+    </button>
+  );
+  if ("onClick" in action) return button;
+  // The wrapper takes the corner, so the button keeps its place and size.
+  return (
+    <div
+      // A press here leaves focus in the editor, as the enabled button does.
+      // Presses inside a portal the caller renders bubble here too; those keep
+      // their default.
+      onMouseDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) {
+          event.preventDefault();
+        }
+      }}
+      className={clsx(
+        "absolute right-2 z-20",
+        hidden ? "hidden" : "flex",
+        size === "large" ? "top-1.25" : "top-0.25",
+      )}
+    >
+      {action.renderDisabled(button)}
     </div>
   );
 }

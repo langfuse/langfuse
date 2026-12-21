@@ -81,7 +81,7 @@ overrides:
   '@ai-sdk/provider-utils-v6': npm:@ai-sdk/provider-utils@4.0.33
   '@scalar/agent-chat@0.12.28>ai': 6.0.230
   '@ai-sdk/vue@3.0.33>ai': 6.0.230
-  fflate@0.8.1: 0.8.3
+  fflate@0.8.1: 0.8.4
   '@tailwindcss/typography>postcss-selector-parser': 6.1.5
   hono: 4.13.24
   express-rate-limit: 8.7.2
@@ -93,6 +93,7 @@ overrides:
   next-auth>nodemailer: ^10.4.1
   '@prisma/config>effect': 3.22.1
   semver@7: 7.8.6
+  lowlight>highlight.js: 11.13.0
 
 packageExtensionsChecksum: sha256-YfSEJ77WsZ6FPVANv4xDoUXzC+mXPU4dyuunI90Kblw=
 
@@ -628,6 +629,9 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.3
         version: 1.2.3
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
       '@modelcontextprotocol/ext-apps':
         specifier: 2.0.4
         version: 2.0.4(@modelcontextprotocol/client@2.4.0)(@modelcontextprotocol/core@2.4.0)(@modelcontextprotocol/server@2.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.6)
@@ -845,11 +849,11 @@ importers:
         specifier: ^1.0.16
         version: 1.0.16
       fflate:
-        specifier: 0.8.3
-        version: 0.8.3
+        specifier: 0.8.4
+        version: 0.8.4
       highlight.js:
-        specifier: ^11.12.0
-        version: 11.12.0
+        specifier: ^11.13.0
+        version: 11.13.0
       https-proxy-agent:
         specifier: ^7.0.6
         version: 7.0.6(supports-color@8.1.1)
@@ -995,9 +999,6 @@ importers:
       '@langfuse/core':
         specifier: 6.1.0
         version: 6.1.0(@opentelemetry/api@1.9.1)
-      '@modelcontextprotocol/client':
-        specifier: 2.4.0
-        version: 2.4.0
       '@modelcontextprotocol/core':
         specifier: 2.4.0
         version: 2.4.0
@@ -8978,8 +8979,8 @@ packages:
   fflate@0.4.9:
     resolution: {integrity: sha512-zdxgIEddhfsyCaWpJ2SdXEP8ZMrKJ6+5jl4OupODcywU0IhRk6gdXuVGcPICyfx2H97hVK7xmJtRLPjkxAX8Vw==}
 
-  fflate@0.8.3:
-    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   figures@6.1.0:
     resolution: {integrity: sha512-d+l3qxjSesT4V7v2fh+QnmFnUWv9lSpjarhShNTgBOfA0ttejbQUAlHLitbjkoRiDulW0OPoQPYIGhIC8ohejg==}
@@ -9329,13 +9330,9 @@ packages:
     resolution: {integrity: sha512-g+HZqgfbpXdCkme/Cd/mZkV0aV3BZZZSugecH03kl38m/Kmdx8jKjBikpDj2cr+Iynv4KpYEviojNdTJActJAg==}
     engines: {node: '>=16.0.0'}
 
-  highlight.js@11.11.2:
-    resolution: {integrity: sha512-oaXMACAU0kzOMXBjWpNcX+vlwSBCIAiZ9BHa7gA15NOTtT2L/l8OSZDuqS2XppOhZBPJ7hm4o8ep2kyuip2uEQ==}
-    engines: {node: '>=12.0.0'}
-
-  highlight.js@11.12.0:
-    resolution: {integrity: sha512-nbfWpyRMcMrPMmDwJB+dhX/eiaPKtc2RB+0QZskqJ3WjRA/FDS0e9hZrx8EC/lbEv8gXy98FcDbNa/dspAaJMg==}
-    engines: {node: '>=12.0.0'}
+  highlight.js@11.13.0:
+    resolution: {integrity: sha512-eyn4tCkC3kKevzvqd8cCxa2q32BRvWj9unB3+4X+2O1JYYuet+bOcKi5eSmnj/T4efffovvinVoYZa0qO/PgQw==}
+    engines: {node: '>=20.0.0'}
 
   hono-openapi@1.6.0:
     resolution: {integrity: sha512-KeJlG8IcpLk0jDFFbHUBrTs4v4fom1dCYpD5O3gPwJ1Sga63e6NOtT5Gmm0oVfNOLtwwHXcHBpk91MksLm0qZw==}
@@ -17282,7 +17279,7 @@ snapshots:
   '@scalar/code-highlight@0.4.5(supports-color@8.1.1)':
     dependencies:
       hast-util-to-text: 4.0.2
-      highlight.js: 11.12.0
+      highlight.js: 11.13.0
       lowlight: 3.3.0
       rehype-external-links: 3.0.0
       rehype-format: 5.0.1
@@ -17659,7 +17656,7 @@ snapshots:
     dependencies:
       '@smithy/core': 3.39.0
       '@smithy/types': 4.20.0
-      fflate: 0.8.3
+      fflate: 0.8.4
       tslib: 2.8.1
 
   '@smithy/node-http-handler@4.14.2':
@@ -20571,7 +20568,7 @@ snapshots:
 
   fflate@0.4.9: {}
 
-  fflate@0.8.3: {}
+  fflate@0.8.4: {}
 
   figures@6.1.0:
     dependencies:
@@ -21039,9 +21036,7 @@ snapshots:
 
   helmet@7.1.0: {}
 
-  highlight.js@11.11.2: {}
-
-  highlight.js@11.12.0: {}
+  highlight.js@11.13.0: {}
 
   hono-openapi@1.6.0(effect@3.22.1)(hono@4.13.24)(zod-to-json-schema@3.25.2(zod@4.6.6))(zod@4.6.6):
     dependencies:
@@ -21761,7 +21756,7 @@ snapshots:
     dependencies:
       '@types/hast': 3.0.4
       devlop: 1.1.0
-      highlight.js: 11.11.2
+      highlight.js: 11.13.0
 
   lru-cache@11.5.3: {}
 

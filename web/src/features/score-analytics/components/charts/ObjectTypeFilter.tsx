@@ -23,7 +23,7 @@ interface ObjectTypeFilterProps {
 export function ObjectTypeFilter({ value, onChange }: ObjectTypeFilterProps) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="h-8 w-full" aria-label="Object type">
+      <SelectTrigger className="h-7 w-full" aria-label="Object type">
         <SelectValue placeholder="Object type" />
       </SelectTrigger>
       <SelectContent>

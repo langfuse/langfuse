@@ -1,4 +1,5 @@
 import { agentAvatarSrc } from "../marks/agentAvatars";
+import { AgentAvatarTurning } from "./AgentAvatarTurning";
 
 const SIZES = {
   20: "size-5",
@@ -9,7 +10,10 @@ const SIZES = {
   56: "size-14",
 } as const;
 
-/** An agent's gradient avatar, picked from its name; dimmed set in dark mode. */
+/** The smallest avatar on which the head's turn shows. */
+const TURNS_FROM = 36;
+
+/** An agent's gradient avatar, picked from its name; dimmed set in dark mode. Large ones turn to face you on hover. */
 export function AgentAvatar({
   name,
   size = 20,
@@ -17,6 +21,12 @@ export function AgentAvatar({
   name: string;
   size?: keyof typeof SIZES;
 }) {
+  if (size >= TURNS_FROM)
+    return (
+      <span className={"flex shrink-0 " + SIZES[size]}>
+        <AgentAvatarTurning name={name} />
+      </span>
+    );
   return (
     <span className={"flex shrink-0 " + SIZES[size]}>
       <img

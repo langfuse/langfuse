@@ -7,6 +7,10 @@ export type AIFeaturesDataUseSegment =
 
 const AI_FEATURES_DOCS_URL = "https://langfuse.com/security/ai-features";
 
+/** True on Langfuse Cloud only: a self-hosted instance picks its own provider. */
+export const AI_FEATURES_CLOUD_DATA_USE =
+  "Data stays within your Langfuse AWS region. It is never used to train AI models and not shared with third parties.";
+
 /**
  * What turning AI features on means for an organization's data, as content
  * segments the caller renders. `short` is the one-sentence form.
@@ -28,7 +32,7 @@ export function useAIFeaturesDataUseText({
           },
           {
             type: "link",
-            label: "Learn more in the docs.",
+            label: "Learn more",
             href: AI_FEATURES_DOCS_URL,
           },
         ]

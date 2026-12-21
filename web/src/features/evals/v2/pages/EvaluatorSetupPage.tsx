@@ -8,6 +8,7 @@ import { TRPCClientError } from "@trpc/client";
 import { History, Trash2 } from "@langfuse/icons";
 import {
   isEvaluatorBlockReasonRecoverableByDefinitionUpdate,
+  isTranscriptTargetObject,
   type EvaluatorBlockReason,
   EvalTargetObject,
   type EvalTemplateType,
@@ -32,6 +33,7 @@ import { EvaluatorSetupFooter } from "@/src/features/evals/v2/components/Evaluat
 import { SampleObservationSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleObservationSelectorContainer/SampleObservationSelectorContainer";
 import { EvaluatorTestPanelContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/EvaluatorTestPanelContainer/EvaluatorTestPanelContainer";
 import { TraceSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TraceSampleSelectorContainer/TraceSampleSelectorContainer";
+import { SessionSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SessionSampleSelectorContainer/SessionSampleSelectorContainer";
 import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleScopeSwitcher/SampleScopeSwitcher";
 import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
@@ -40,7 +42,7 @@ import {
   type RuleNeedingOverride,
   rulesNeedingOverride,
   variableFieldsForTarget,
-} from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+} from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
@@ -223,6 +225,10 @@ export function EvaluatorSetupPage(
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   const initialEvaluator =
     props.mode === "edit" ? props.initialEvaluator : null;
   const initialDraft = props.mode === "create" ? props.initialDraft : null;
@@ -401,9 +407,7 @@ export function EvaluatorSetupPage(
     sampleFilter: FilterState;
     hasCompletedTestCall: boolean;
     testRunCostUsd: number | null;
-    targetObject:
-      | typeof EvalTargetObject.EVENT
-      | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+    targetObject: EvaluatorTargetObject;
     rulesNeedingOverride: RuleNeedingOverride[];
   } | null>(null);
   const { timeRange, setTimeRange } = useTableDateRange(projectId);
@@ -483,6 +487,7 @@ export function EvaluatorSetupPage(
         evaluatorCount: 1,
         isAllMatching: false,
       });
+      // oxlint-disable-next-line typescript/no-deprecated -- Destructive exit navigates back to the evaluators list.
       showSuccessToast({
         operation: "evaluator.delete",
         title: "Evaluator deleted",
@@ -693,11 +698,11 @@ export function EvaluatorSetupPage(
       });
       if (!definition) return;
       const { name, description } = metadata;
-      const isTraceTranscript =
-        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
-      const sampleFilter = isTraceTranscript
-        ? state.traceSampleFilter
-        : state.sampleFilter;
+      const sampleFilter = {
+        [EvalTargetObject.EVENT]: state.sampleFilter,
+        [EvalTargetObject.TRACE_TRANSCRIPT]: state.traceSampleFilter,
+        [EvalTargetObject.SESSION_TRANSCRIPT]: state.sessionSampleFilter,
+      }[state.targetObject];
       const defaultVariableMapping = prepareModernRuleVariableMapping(
         definition.type === "CODE" ? undefined : definition.variableMapping,
         state.type,
@@ -714,9 +719,7 @@ export function EvaluatorSetupPage(
           sampleFilter,
           hasCompletedTestCall,
           testRunCostUsd: lastTestRunCostUsd,
-          targetObject: isTraceTranscript
-            ? EvalTargetObject.TRACE_TRANSCRIPT
-            : EvalTargetObject.EVENT,
+          targetObject: state.targetObject,
           rulesNeedingOverride: overrideRules,
         });
       };
@@ -774,12 +777,12 @@ export function EvaluatorSetupPage(
           }
         };
         const overrideRules = await findRulesNeedingOverride();
-        // Evaluators opened on Trace messages already have trace rules.
-        const switchedToTraceMessages =
-          isTraceTranscript &&
-          props.initialTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
+        // Evaluators opened on a transcript target already have rules for it.
+        const switchedToTranscript =
+          isTranscriptTargetObject(state.targetObject) &&
+          props.initialTargetObject !== state.targetObject;
         const needsSavedDialog =
-          overrideRules.length > 0 || switchedToTraceMessages;
+          overrideRules.length > 0 || switchedToTranscript;
         if (shouldOfferRuleAttachment(evaluator) && needsSavedDialog) {
           offerRuleAttachment(evaluator, overrideRules);
           return;
@@ -940,7 +943,7 @@ export function EvaluatorSetupPage(
           onStepOpenChange={setStepOpen}
           nameAIAssistance={
             !nameAIAssistanceAvailable
-              ? { state: "unavailable" }
+              ? unavailableAIAssistance
               : suggestName.isPending
                 ? { state: "generating" }
                 : {
@@ -958,7 +961,7 @@ export function EvaluatorSetupPage(
           }
           descriptionAIAssistance={
             !nameAIAssistanceAvailable
-              ? { state: "unavailable" }
+              ? unavailableAIAssistance
               : suggestDescription.isPending
                 ? { state: "generating" }
                 : {
@@ -1025,8 +1028,17 @@ export function EvaluatorSetupPage(
           onOpenTrace={openSampleTrace}
         />
       }
+      sessionSampleSelector={
+        <SessionSampleSelectorContainer
+          projectId={projectId}
+          timeRange={absoluteTimeRange}
+        />
+      }
       heading={
-        <SampleScopeSwitcher onTargetObjectChange={changeSampleTarget} />
+        <SampleScopeSwitcher
+          projectId={projectId}
+          onTargetObjectChange={changeSampleTarget}
+        />
       }
       testResult={testResult}
       testPending={testEvaluator.isPending}

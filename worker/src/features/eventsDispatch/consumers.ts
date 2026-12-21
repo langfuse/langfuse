@@ -3,7 +3,7 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   JobConfigState,
-  TRACE_TRANSCRIPT_EVAL_TYPES,
+  TRANSCRIPT_EVAL_TYPES,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -73,7 +73,7 @@ const CONSUMERS: EventsDispatchConsumer[] = [
   TOPICS_CONSUMER,
   {
     name: TRACE_TRANSCRIPT_EVAL_CONSUMER,
-    evaluatorTypes: TRACE_TRANSCRIPT_EVAL_TYPES,
+    evaluatorTypes: TRANSCRIPT_EVAL_TYPES,
     enqueueWhenTranscriptNull: false,
     enqueue: enqueueTraceTranscriptEvals,
   },

@@ -1,4 +1,4 @@
-import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import type {
   GatewayCachedRateLimitPolicy,
   GatewayRateLimitModelScope,
@@ -30,7 +30,7 @@ export function resolveGatewayRateLimits(
   for (const policy of params.policies) {
     if (
       policy.modelPatterns.length > 0 &&
-      !matchesGatewayModelPatterns(policy.modelPatterns, params.policySlug)
+      !matchesGatewayPatterns(policy.modelPatterns, params.policySlug)
     ) {
       continue;
     }

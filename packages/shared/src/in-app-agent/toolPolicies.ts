@@ -13,6 +13,8 @@ export type InAppAgentMcpToolPolicy = {
   /** A mutating tool the in-app agent key may call without a write approval. */
   allowWithoutWriteApproval?: true;
   scope: ProjectScope;
+  /** Required in the same project as the primary scope. */
+  additionalScopes?: readonly ProjectScope[];
   /**
    * When the model sees the tool's definition:
    * - `deferred`: stays out of the context until native tool search returns it.
@@ -21,6 +23,13 @@ export type InAppAgentMcpToolPolicy = {
    */
   loading: "eager" | "deferred";
 };
+
+const topicsWrite = {
+  approval: "ask",
+  scope: "topics:CUD",
+  additionalScopes: ["topics:read"],
+  loading: "deferred",
+} as const;
 
 // Exhaustive approval policy for Langfuse MCP tools. Keys use the unprefixed
 // MCP registry names and are the source of truth for the tool-name type below.
@@ -146,6 +155,17 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
   listTopicMaps:                { approval: "none",   scope: "topics:read",                    loading: "deferred"                                  },
   listTopicSummaries:           { approval: "none",   scope: "topics:read",                    loading: "deferred"                                  },
   listTopicAssignments:         { approval: "none",   scope: "topics:read",                    loading: "deferred"                                  },
+  getTopicFacet:                { approval: "none",   scope: "topics:read",                    loading: "deferred"                                  },
+  getTopicMap:                  { approval: "none",   scope: "topics:read",                    loading: "deferred"                                  },
+  previewTopicMap:              { approval: "none",   scope: "topics:read",                    loading: "deferred", additionalScopes: ["traces:read"] },
+  testTopicFacet:               { ...topicsWrite, additionalScopes: [...topicsWrite.additionalScopes, "traces:read"] },
+  createTopicFacet: topicsWrite,
+  updateTopicFacet: topicsWrite,
+  createLiveTopicMap: topicsWrite,
+  createTopicSnapshot: topicsWrite,
+  updateTopicMap: topicsWrite,
+  refreshTopicMap: topicsWrite,
+  deleteTopicMap: { ...topicsWrite, approval: "always" },
   getV4MigrationData:           { approval: "none",   scope: "project:read",                   loading: "deferred"                                  },
 } satisfies Record<string, InAppAgentMcpToolPolicy>;
 

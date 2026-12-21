@@ -29,6 +29,7 @@ import { MAX_EXPORT_LIVE_BLOCKS } from "../exportLimits";
 import { type ReportExportSnapshot } from "../fns/buildReportMarkdownExport";
 import { type ReportExportDocument } from "../fns/serializeReportDocumentToMarkdown";
 import { queryReportChart, queryReportTable } from "./reportBlockService";
+import { buildReadableReportWhere } from "../fns/buildReadableReportWhere";
 import { readRevisionDocuments } from "./reportDocuments";
 import { getReportAppOrigin } from "./reportEntityLinksService";
 
@@ -311,13 +312,13 @@ async function loadReportRevision({
   db,
   projectId,
   reportId,
-  ownerId,
+  viewerId,
   revision,
 }: {
   db: typeof prisma;
   projectId: string;
   reportId: string;
-  ownerId: string;
+  viewerId: string;
   revision: number | undefined;
 }): Promise<{
   title: string;
@@ -328,8 +329,7 @@ async function loadReportRevision({
   const report = await db.report.findFirst({
     where: {
       id: reportId,
-      projectId,
-      ownerId,
+      ...buildReadableReportWhere(projectId, viewerId),
     },
     select: {
       title: true,
@@ -531,7 +531,7 @@ export async function resolveReportExportSnapshot({
   db,
   projectId,
   reportId,
-  ownerId,
+  viewerId,
   revision,
   target,
   plan,
@@ -542,7 +542,7 @@ export async function resolveReportExportSnapshot({
   db: typeof prisma;
   projectId: string;
   reportId: string;
-  ownerId: string;
+  viewerId: string;
   revision: number | undefined;
   target: ReportExportTarget;
   plan: Plan | null;
@@ -561,7 +561,7 @@ export async function resolveReportExportSnapshot({
     db,
     projectId,
     reportId,
-    ownerId,
+    viewerId,
     revision,
   });
   const exportDocuments = await loadSelectedExportDocuments({

@@ -6,12 +6,12 @@ import Page from "@/src/components/layouts/Page";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
+import { useIsMobile } from "@/src/hooks/use-mobile";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
   TIME_RANGES,
   rangeToString,
-  toAbsoluteTimeRange,
   type AbsoluteTimeRange,
   type TimeRange,
 } from "@/src/utils/date-range-utils";
@@ -20,7 +20,13 @@ import {
   useDashboardQueryScheduler,
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { useAgentAccess } from "./hooks/useAgentAccess";
+import {
+  type AgentDiscovery,
+  useAgentDiscovery,
+} from "./hooks/useAgentDiscovery";
+import { AGENT_SWITCH_KEYS } from "./lib/agentViewSwitches";
 import { agentNameSnapshotScope } from "./lib/nameSnapshot";
+import { resolvePeriodRange } from "./lib/periodRange";
 import { AgentGallery } from "./components/AgentGallery";
 import { AgentDetail } from "./components/AgentDetail";
 import { AgentSplitView } from "./components/AgentSplitView";
@@ -62,6 +68,21 @@ export default function AgentsPage() {
   );
 }
 
+/** Stands in for a period without bounds, whose names are never read. */
+const NO_PERIOD: AbsoluteTimeRange = { from: new Date(0), to: new Date(0) };
+
+/** A relative selection resolves once per period, shared by every request. */
+function usePeriodRange(period: string, timeRange: TimeRange) {
+  const [resolved, setResolved] = useState(() => ({
+    period,
+    range: resolvePeriodRange(period, timeRange),
+  }));
+  if (resolved.period === period) return resolved.range;
+  const next = { period, range: resolvePeriodRange(period, timeRange) };
+  setResolved(next);
+  return next.range;
+}
+
 function AgentsWorkspace({
   projectId,
   name,
@@ -78,14 +99,18 @@ function AgentsWorkspace({
     persistAsDefault: false,
   });
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
-  const [listEmpty, setListEmpty] = useState(false);
+  // Phone widths fold the title row's actions into a menu, so the search stays on the page there.
+  const isMobile = useIsMobile();
+  const [sortSlot, setSortSlot] = useState<HTMLElement | null>(null);
+  const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
   // The card gallery stays reachable for comparison while the list layout is reviewed.
   const query = useRouter().query;
   const cards = query.layout === "cards" && name === undefined;
   const all = name === undefined && !cards;
+  const titleRowSearch = all && !isMobile;
   // An agent's page has no heading of its own, so the top bar names the way back.
   const backParams = new URLSearchParams();
-  for (const key of ["dateRange", "view"]) {
+  for (const key of ["dateRange", ...AGENT_SWITCH_KEYS]) {
     const value = query[key];
     if (typeof value === "string") backParams.set(key, value);
   }
@@ -108,6 +133,18 @@ function AgentsWorkspace({
     setNavigation(CLEAR_AGENT_SELECTION);
   };
   const rangeToken = rangeToString(timeRange);
+  const period =
+    projectId + ":" + (cards ? "cards" : "list") + ":" + rangeToken;
+  const range = usePeriodRange(period, timeRange);
+  const scope = agentNameSnapshotScope(userId, projectId, rangeToken);
+  const discovery = useAgentDiscovery(projectId, scope, range ?? NO_PERIOD, {
+    enabled: all && range !== null,
+  });
+  // The switcher lays out a list: it waits for the first names and stays away when there are none.
+  const showSwitcher =
+    all &&
+    (discovery.names.length > 0 ||
+      (!discovery.isPending && discovery.failed > 0));
   const preset = DASHBOARD_AGGREGATION_OPTIONS.find(
     (option) => "range" in timeRange && option === timeRange.range,
   );
@@ -125,7 +162,15 @@ function AgentsWorkspace({
         hideTitleRow: name !== undefined,
         breadcrumb,
         titleBadges: <FeatureReleaseStatus status="internal" />,
-        actionButtonsLeft: all && !listEmpty ? <AgentViewToggle /> : undefined,
+        actionButtonsLeft:
+          isMobile && showSwitcher ? <AgentViewToggle /> : undefined,
+        actionButtonsRight: titleRowSearch ? (
+          <div className="flex items-center gap-2">
+            <div ref={setSortSlot} className="empty:hidden" />
+            {showSwitcher && <AgentViewToggle />}
+            <div ref={setSearchSlot} className="w-68 empty:hidden" />
+          </div>
+        ) : undefined,
       }}
     >
       <PageHeaderControlsPortal>
@@ -137,19 +182,22 @@ function AgentsWorkspace({
         />
       </PageHeaderControlsPortal>
       <AgentPeriod
-        key={projectId + ":" + (cards ? "cards" : "list") + ":" + rangeToken}
+        key={period}
         projectId={projectId}
         name={name}
         cards={cards}
-        scope={agentNameSnapshotScope(userId, projectId, rangeToken)}
-        timeRange={timeRange}
+        scope={scope}
+        range={range}
+        discovery={discovery}
+        searchOnPage={isMobile}
+        sortSlot={sortSlot}
+        searchSlot={searchSlot}
         changePeriod={
           canExpandPeriod
             ? () => changeTimeRange({ range: "last30Days" })
             : undefined
         }
         onDateRangeChange={zoomTimeRange}
-        onListEmptyChange={setListEmpty}
       />
     </Page>
   );
@@ -160,22 +208,27 @@ function AgentPeriod({
   name,
   cards,
   scope,
-  timeRange,
+  range,
+  discovery,
+  searchOnPage,
+  sortSlot,
+  searchSlot,
   changePeriod,
   onDateRangeChange,
-  onListEmptyChange,
 }: {
   projectId: string;
   name: string | undefined;
   cards: boolean;
   scope: string;
-  timeRange: TimeRange;
+  range: AbsoluteTimeRange | null;
+  /** The list's names, read by the page so its header can follow them. */
+  discovery: AgentDiscovery;
+  searchOnPage: boolean;
+  sortSlot: HTMLElement | null;
+  searchSlot: HTMLElement | null;
   changePeriod?: () => void;
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
-  onListEmptyChange: (empty: boolean) => void;
 }) {
-  // A relative selection resolves once per mounted period, shared by every request.
-  const [range] = useState(() => toAbsoluteTimeRange(timeRange));
   const scheduler = useDashboardQueryScheduler({ maxConcurrent: 3 });
   if (!range)
     return (
@@ -191,10 +244,12 @@ function AgentPeriod({
   ) : (
     <AgentSplitView
       projectId={projectId}
-      scope={scope}
+      discovery={discovery}
       range={range}
       changePeriod={changePeriod}
-      onEmptyChange={onListEmptyChange}
+      searchOnPage={searchOnPage}
+      sortSlot={sortSlot}
+      searchSlot={searchSlot}
     />
   );
   return (

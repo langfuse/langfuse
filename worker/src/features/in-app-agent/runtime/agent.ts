@@ -12,6 +12,7 @@ import { RequestContext } from "@mastra/core/request-context";
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type {
+  ProcessInputArgs,
   ProcessInputStepArgs,
   ProcessLLMRequestArgs,
   Processor,
@@ -30,9 +31,11 @@ import {
   type InAppAgentMcpToolPolicy,
 } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
+import { IN_APP_AGENT_SANDBOX_COMMANDS } from "@langfuse/shared/in-app-agent/server/sandboxEnvironment";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
 import {
   createManualToolApprovalRunInput,
+  getApprovalDecisionToolCallIds,
   type ManualToolApprovalResumeData,
 } from "./human-in-the-loop";
 import {
@@ -52,6 +55,7 @@ import {
   createProductUrlTool,
   getToolCallId,
   hasCallableExecute,
+  LANGFUSE_MCP_TOOLSET_NAME,
   withModelHiddenMcpResultMeta,
   withOptionalSilentMcpOutput,
 } from "./tools";
@@ -91,6 +95,8 @@ import {
 import { resolveRuntimeSkillSource } from "./skills";
 
 const ASSISTANT_TITLE = "Langfuse Halo";
+// Agent filters match traced runs by this exact name, so keep it stable.
+const TRACED_AGENT_NAME = "halo";
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
 const LANGFUSE_DOCS_MCP_URL = "https://langfuse.com/api/mcp";
 const IN_APP_AGENT_MCP_USER_AGENT = "langfuse-in-app-agent";
@@ -163,12 +169,12 @@ function formatSandboxContext(sandbox?: InAppAgentSandbox): string {
   }
 
   return `<sandbox_filesystem>
-The sandbox provides read, write, edit, and bash tools for the current task.
-The sandbox has no egress network connection, so the Langfuse CLI, Langfuse SDKs, and other application-specific CLIs or SDKs cannot act on the user's project or environment from there.
-Use the sandbox to inspect and edit files supplied for this task, write ad-hoc scripts, and efficiently process or prepare data locally.
-You may also process or transform data fetched through MCP tools in the sandbox; langfuse_batch saves large results under /workspace/batch, ready for bash and jq.
-When working in the sandbox, assume this layout:
-- "/workspace" is the current working directory for normal file operations and shell commands.
+The read, write, edit, and bash tools work in /workspace, for local scripts and data processing.
+bash is GNU bash with coreutils, ${IN_APP_AGENT_SANDBOX_COMMANDS.join(", ")}. python3 has only the standard library.
+Search with rg: grep and awk are BusyBox, so grep -P and other GNU-only flags fail.
+No network: no curl, pip install, or npm install, and Langfuse CLIs and SDKs cannot reach the user's project.
+Successful MCP results are saved as tool_calls/<toolName>_<toolCallId>.json with toolName, toolCallId, createdAt, request, and parsed response, e.g. jq '.response | keys' tool_calls/langfuse_listObservations_*.json. Read one only if a result points there or you need to process it. langfuse_batch writes large results to /workspace/batch.
+A sandbox reset keeps only tool_calls/, which is rebuilt before every call; re-create other files.
 </sandbox_filesystem>`;
 }
 
@@ -206,6 +212,40 @@ class UserContextProcessor implements Processor {
         ...prompt.slice(insertionIndex),
       ],
     };
+  }
+}
+
+/**
+ * Replayed tool results arrive as the JSON text the run's events stored. The
+ * model saw the value itself, so a result that parses goes back to its value:
+ * an object stays structured and a string loses its quotes. Results fed in
+ * for an approval decision were text for the model, so they stay as they are.
+ */
+class ReplayedToolResultProcessor implements Processor {
+  readonly id = "replayed-tool-results";
+
+  constructor(private readonly textResultToolCallIds: Set<string>) {}
+
+  processInput({ messageList }: ProcessInputArgs) {
+    for (const message of messageList.get.all.db()) {
+      if (message.role !== "assistant") continue;
+      for (const part of message.content.parts) {
+        if (
+          part.type !== "tool-invocation" ||
+          part.toolInvocation.state !== "result" ||
+          typeof part.toolInvocation.result !== "string" ||
+          this.textResultToolCallIds.has(part.toolInvocation.toolCallId)
+        ) {
+          continue;
+        }
+        try {
+          part.toolInvocation.result = JSON.parse(part.toolInvocation.result);
+        } catch {
+          // Plain text, such as a silent-output pointer.
+        }
+      }
+    }
+    return messageList;
   }
 }
 
@@ -322,6 +362,7 @@ export async function createAgUiStream(params: {
       ? { ...params.options.langfuseTracing, prompt }
       : undefined,
     model: params.options.model.modelId,
+    agentName: TRACED_AGENT_NAME,
   });
   const recordInstrumentation = (
     operation: string,
@@ -706,7 +747,6 @@ export async function createAgUiStream(params: {
               ? runInput.toolCallApproval.toolCallId
               : undefined;
           const pendingSyntheticEvents = [...runInput.syntheticEvents];
-          currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
 
           // Drop a one-off override after its call; standing grants remain in the policy.
           const oneOffApprovedToolNames =
@@ -776,7 +816,6 @@ export async function createAgUiStream(params: {
 
             cleanupAdapter = currentAdapter.cleanup;
             interruptAdapter = currentAdapter.interrupt;
-            currentAdapter.setDeveloperGuidance(runInput.developerGuidance);
           }
 
           const handleAdapterError = (error: unknown) => {
@@ -1034,7 +1073,7 @@ export async function createAgUiStream(params: {
 // and `cache_control`, so these tools must never carry a cache marker.
 function withDeferredLoading<TTool extends object>(
   tools: Record<string, TTool>,
-  shouldDefer: (toolName: string) => boolean = () => true,
+  shouldDefer: (toolName: string) => boolean,
 ): Record<string, TTool> {
   return Object.fromEntries(
     Object.entries(tools).map(([toolName, tool]) => {
@@ -1280,13 +1319,13 @@ async function createMastraAdapter(params: {
     const toolSearchTool = getInAppAgentToolSearchTool(params.options.model);
     const deferMcpTools = <TTool extends object>(
       mcpTools: Record<string, TTool>,
-      shouldDefer?: (toolName: string) => boolean,
+      shouldDefer: (toolName: string) => boolean,
     ) =>
       toolSearchTool ? withDeferredLoading(mcpTools, shouldDefer) : mcpTools;
     const langfuseTools = withModelHiddenMcpResultMeta(
       withLangfuseMcpRateLimitWait({
         tools: prefixToolsetTools(
-          "langfuse",
+          LANGFUSE_MCP_TOOLSET_NAME,
           filterInAppAgentAvailableLangfuseMcpTools({
             tools: toolsets.langfuse,
             policy: params.options.langfuseMcp.toolPolicy,
@@ -1329,16 +1368,13 @@ async function createMastraAdapter(params: {
               }),
               isDeferredLangfuseMcpTool,
             ),
-            ...deferMcpTools(
-              withOptionalSilentMcpOutput({
-                tools: prefixToolsetTools(
-                  "langfuseDocs",
-                  toolsets.langfuseDocs,
-                ),
-                sandbox: params.options.sandbox,
-                onToolCallCompleted: params.options.onMcpToolCallCompleted,
-              }),
-            ),
+            // The docs tools stay loaded: tool search matches keywords, so
+            // a general Langfuse question could otherwise miss them.
+            ...withOptionalSilentMcpOutput({
+              tools: prefixToolsetTools("langfuseDocs", toolsets.langfuseDocs),
+              sandbox: params.options.sandbox,
+              onToolCallCompleted: params.options.onMcpToolCallCompleted,
+            }),
             [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
               projectId: params.options.productUrl.projectId,
               isV4Enabled: params.options.productUrl.isV4Enabled,
@@ -1397,12 +1433,6 @@ async function createMastraAdapter(params: {
       params.options.model,
     );
 
-    // @ag-ui/mastra currently forwards only assistant, user, and tool
-    // messages. Keep approval outcomes as developer messages in the AG-UI
-    // transcript, while mirroring them through Mastra's model-facing
-    // instruction channel so the model receives the same higher-priority
-    // guidance on resumed runs.
-    let developerGuidance: string | undefined;
     const toolInputRetry = createToolInputRetry();
     const model = withModelTracing(languageModel, {
       onStart: params.onModelCallStart,
@@ -1419,10 +1449,9 @@ async function createMastraAdapter(params: {
     const agent = new Agent({
       id: "langfuse-in-app-assistant",
       name: ASSISTANT_TITLE,
-      instructions: () =>
-        [params.instructions, CONTEXT_TOOL_INSTRUCTION, developerGuidance]
-          .filter(Boolean)
-          .join("\n\n"),
+      instructions: [params.instructions, CONTEXT_TOOL_INSTRUCTION]
+        .filter(Boolean)
+        .join("\n\n"),
       model,
       tools,
       workspace,
@@ -1440,6 +1469,9 @@ async function createMastraAdapter(params: {
             }
           },
         },
+        new ReplayedToolResultProcessor(
+          getApprovalDecisionToolCallIds(params.input),
+        ),
         new UserContextProcessor(params.runContext.userContext),
         new EnsureFinalResponseProcessor(IN_APP_AGENT_MAX_STEPS, () => {
           params.stepLimitState.wrapUp = true;
@@ -1479,9 +1511,6 @@ async function createMastraAdapter(params: {
 
     return {
       adapter,
-      setDeveloperGuidance: (guidance: string | undefined) => {
-        developerGuidance = guidance;
-      },
       executeToolCall: async (
         approvalRequest: InAppAgentToolApprovalRequest,
         resumeData: ManualToolApprovalResumeData,

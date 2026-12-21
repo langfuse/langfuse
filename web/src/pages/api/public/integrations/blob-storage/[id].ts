@@ -38,7 +38,7 @@ async function handleDeleteBlobStorageIntegration(
     },
   });
 
-  if (!integration || integration.project.orgId !== scope.orgId) {
+  if (!integration?.project || integration.project.orgId !== scope.orgId) {
     throw new LangfuseNotFoundError("Blob storage integration not found");
   }
 
@@ -50,8 +50,8 @@ async function handleDeleteBlobStorageIntegration(
       {
         action: "delete",
         resourceType: "blobStorageIntegration",
-        resourceId: integration.projectId,
-        projectId: integration.projectId,
+        resourceId: id,
+        projectId: id,
         orgId: scope.orgId,
         apiKeyId: scope.apiKeyId,
         before: toBlobStorageIntegrationAuditSnapshot(deleted),
@@ -88,13 +88,13 @@ async function handleGetBlobStorageIntegrationStatus(
     },
   });
 
-  if (!integration || integration.project.orgId !== scope.orgId) {
+  if (!integration?.project || integration.project.orgId !== scope.orgId) {
     throw new LangfuseNotFoundError("Blob storage integration not found");
   }
 
   const responseData: BlobStorageIntegrationStatusResponseType = {
-    id: integration.projectId,
-    projectId: integration.projectId,
+    id,
+    projectId: id,
     syncStatus: deriveSyncStatus(integration),
     enabled: integration.enabled,
     lastSyncAt: integration.lastSyncAt,

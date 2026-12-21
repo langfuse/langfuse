@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/router";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { Card } from "@/src/components/design-system/Card/Card";
@@ -7,20 +8,21 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
-import { agentTimeFilter } from "../hooks/useAgentDiscovery";
+import {
+  type AgentDiscovery,
+  agentTimeFilter,
+} from "../hooks/useAgentDiscovery";
 import {
   useAgentInventory,
   type ListedAgent,
 } from "../hooks/useAgentInventory";
-import {
-  orderByAgentCount,
-  useAgentListCounts,
-} from "../hooks/useAgentListCounts";
+import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
+import { useAgentListCounts } from "../hooks/useAgentListCounts";
+import { useHeldAgentOrder } from "../hooks/useHeldAgentOrder";
 import { useAgentSortValues } from "../hooks/useAgentSortValues";
 import { agentHref } from "../lib/agentLinks";
 import {
-  AGENT_PLUS_WIDTH,
-  AGENT_TABLE_WIDTH,
+  AGENT_VIEW_KEY,
   type AgentSort,
   agentBoxedOf,
   agentSortOf,
@@ -30,6 +32,7 @@ import { isCappedFacetValue } from "../lib/discovery";
 import { AgentCalls } from "./AgentCalls";
 import { AgentTopPaths } from "./AgentTopPaths";
 import { AgentSortMenu } from "./AgentSortMenu";
+import { AgentCardsSkeleton } from "./AgentCardsSkeleton";
 import { AgentGalleryPreview } from "./AgentGalleryPreview";
 import { AgentsEmptyState } from "./AgentsEmptyState";
 import { AgentNameConfirmationCard } from "./AgentNameConfirmationCard";
@@ -47,14 +50,8 @@ function nameLookupMessage(partial: boolean, limited: boolean) {
 const VIEW_LOOKS = {
   cards: "soft-lighter",
   list: "side",
-  table: "table",
-  tableplus: "plus",
+  table: "plus",
 } as const;
-
-const LOOK_WIDTHS: Partial<Record<string, string>> = {
-  table: AGENT_TABLE_WIDTH,
-  plus: AGENT_PLUS_WIDTH,
-};
 
 /** The list in the picked order; a value still loading, or missing for an agent, keeps the trace order. */
 function orderAgents<Agent extends { name: string }>(
@@ -72,23 +69,34 @@ function orderAgents<Agent extends { name: string }>(
 
 export function AgentSplitView({
   projectId,
-  scope,
+  discovery,
   range,
   changePeriod,
-  onEmptyChange,
+  searchOnPage,
+  sortSlot,
+  searchSlot,
 }: {
   projectId: string;
-  scope: string;
+  discovery: AgentDiscovery;
   range: AbsoluteTimeRange;
   changePeriod?: () => void;
-  /** Tells the page header when there are no agents to lay out. */
-  onEmptyChange?: (empty: boolean) => void;
+  /** Whether the search and the table's sort sit above the list instead of in the title row. */
+  searchOnPage: boolean;
+  /** The spots in the page's title row that hold the table's sort and the search. */
+  sortSlot: HTMLElement | null;
+  searchSlot: HTMLElement | null;
 }) {
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(PAGE_SIZE);
   const [pointed, setPointed] = useState<string | null>(null);
-  const inventory = useAgentInventory(projectId, scope, range, search, shown);
-  const { discovery, confirmations } = inventory;
+  const inventory = useAgentInventory(
+    projectId,
+    discovery,
+    range,
+    search,
+    shown,
+  );
+  const { confirmations } = inventory;
 
   const confirmationRow = (agent: ListedAgent) => {
     if (isCappedFacetValue(agent.name) && !agent.confirmed) {
@@ -135,42 +143,40 @@ export function AgentSplitView({
   const agents = page.filter(openable);
   const unresolved = page.filter((agent) => !openable(agent));
   const router = useRouter();
-  const measure = router.query.count === "runs" ? "runs" : "traces";
+  const measure = router.query.count === "traces" ? "traces" : "runs";
   const data = typeof router.query.data === "string" ? router.query.data : "";
   const view = agentViewOf(router.query);
   const boxed = agentBoxedOf(router.query);
   const gallery = VIEW_LOOKS[view];
   const keepSwitches = (href: string) =>
     href +
-    (view === "cards" ? "" : "&view=" + view) +
+    (view === "cards" ? "" : "&" + AGENT_VIEW_KEY + "=" + view) +
     (boxed ? "&surface=boxes" : "") +
     (typeof router.query.sort === "string"
       ? "&sort=" + encodeURIComponent(router.query.sort)
       : "") +
     (data ? "&data=" + encodeURIComponent(data) : "") +
-    (measure === "runs" ? "&count=runs" : "");
+    (measure === "traces" ? "&count=traces" : "");
   const counts = useAgentListCounts(
     projectId,
     agents.map((agent) => agent.name),
     range,
     measure,
   );
-  // Sorting is the table+ view's; cost and last run are read for the listed agents once picked.
-  const sort = view === "tableplus" ? agentSortOf(router.query) : "traces";
+  // Sorting is the table's; cost and last run are read for the listed agents once picked.
+  const sort = view === "table" ? agentSortOf(router.query) : "traces";
   const sortValues = useAgentSortValues(
     projectId,
     agents.map((agent) => agent.name),
     range,
     sort === "cost" || sort === "lastRun" ? sort : null,
   );
-  const empty =
+  const noNames =
     !discovery.accessDenied &&
-    !discovery.isPending &&
     !discovery.failed &&
     discovery.names.length === 0;
-  useEffect(() => {
-    onEmptyChange?.(empty);
-  }, [empty, onEmptyChange]);
+  const empty = noNames && !discovery.isPending;
+  const sorted = useHeldAgentOrder(agents, counts);
   const observed = api.events.countAll.useQuery(
     {
       projectId,
@@ -179,41 +185,60 @@ export function AgentSplitView({
       searchType: [],
       orderBy: null,
     },
-    { enabled: empty, retry: 1, refetchOnWindowFocus: false },
+    // Read alongside the names, so an empty project waits for one round trip.
+    { enabled: noNames, retry: 1, refetchOnWindowFocus: false },
   );
+  // The empty state has two forms, so it waits for the read that picks one.
+  const loadingAgents =
+    (discovery.isPending && discovery.names.length === 0) ||
+    (empty && observed.isPending);
 
+  // Keep the active batch alive while switching between Sankey and Top paths.
+  const showCalls = gallery === "side" && (loadingAgents || agents.length > 0);
+  const paths = view === "table" && !loadingAgents && agents.length > 0;
+  const inspection = useAgentRecentCalls(
+    projectId,
+    range,
+    !discovery.accessDenied &&
+      !(noNames && discovery.knownEmpty) &&
+      (showCalls || paths),
+  );
   if (discovery.accessDenied)
     return (
       <p role="alert" className="p-6 text-sm">
         You no longer have access to Agents in this project.
       </p>
     );
-  if (empty)
+  // A project last seen without agents skips the placeholder for the cards.
+  if (noNames && (discovery.knownEmpty || !loadingAgents))
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
-        <AgentsEmptyState
-          emptyPeriod={observed.data?.totalCount === 0}
-          changePeriod={changePeriod}
-        />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-3">
+        {!loadingAgents && (
+          <AgentsEmptyState
+            emptyPeriod={observed.data?.totalCount === 0}
+            changePeriod={changePeriod}
+            flush
+          />
+        )}
       </div>
     );
 
-  const sorted = orderByAgentCount(agents, counts.data);
   const countOf = (agent: string) => {
     const count = counts.data.get(agent);
-    return count === undefined
-      ? "—"
-      : formatNumber(count, { notation: "compact" });
+    const unit = count === 1 ? measure.slice(0, -1) : measure;
+    const value =
+      count === undefined ? "—" : formatNumber(count, { notation: "compact" });
+    return value + " " + unit;
   };
-  const loadingAgents = discovery.isPending && discovery.names.length === 0;
   const noMatch =
     search !== "" &&
     inventory.matching.length === 0 &&
     discovery.names.length > 0 &&
     !inventory.incomplete;
   const more = inventory.matching.length - shown;
-  const calls = (loadingAgents || agents.length > 0) && (
+  const calls = showCalls && (
     <AgentCalls
+      inspection={inspection}
       projectId={projectId}
       range={range}
       hrefOf={(agent) => keepSwitches(agentHref(projectId, agent, range))}
@@ -221,11 +246,6 @@ export function AgentSplitView({
       fill={gallery === "side"}
     />
   );
-  const paths =
-    gallery !== "side" &&
-    gallery !== "plus" &&
-    !loadingAgents &&
-    agents.length > 0;
   const galleryItems = !loadingAgents && agents.length > 0 && (
     <AgentGalleryPreview
       look={gallery}
@@ -254,24 +274,13 @@ export function AgentSplitView({
       aria-label="Find a discovered agent"
     />
   );
-  // The search stays put while the list scrolls with the page under it.
-  const listColumn = (
-    <>
-      <div
-        className={
-          boxed
-            ? "pb-3"
-            : "bg-background z-10 -mx-2 px-2 pb-3 @5xl:sticky @5xl:top-0"
-        }
-      >
-        {searchInput}
-      </div>
-      {galleryItems}
-    </>
-  );
 
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
+      {sortSlot &&
+        view === "table" &&
+        createPortal(<AgentSortMenu measure={measure} />, sortSlot)}
+      {searchSlot && createPortal(searchInput, searchSlot)}
       {discovery.failed > 0 && (
         <div
           role="status"
@@ -293,16 +302,10 @@ export function AgentSplitView({
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
-            {gallery !== "side" && (
-              <div className="@container">
-                <div
-                  className={
-                    "flex items-center gap-2 " + (LOOK_WIDTHS[gallery] ?? "")
-                  }
-                >
-                  <div className="min-w-0 flex-1">{searchInput}</div>
-                  {gallery === "plus" && <AgentSortMenu />}
-                </div>
+            {searchOnPage && (
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">{searchInput}</div>
+                {view === "table" && <AgentSortMenu measure={measure} />}
               </div>
             )}
             {counts.isError && (
@@ -319,13 +322,16 @@ export function AgentSplitView({
                 />
               </div>
             )}
-            {loadingAgents && (
-              <SkeletonGroup className="flex flex-col gap-2 pt-1">
-                {Array.from({ length: 6 }, (_, index) => (
-                  <div key={index} className="bg-skeleton h-6 rounded" />
-                ))}
-              </SkeletonGroup>
-            )}
+            {loadingAgents &&
+              (view === "cards" ? (
+                <AgentCardsSkeleton />
+              ) : (
+                <SkeletonGroup className="flex flex-col gap-2 pt-1">
+                  {Array.from({ length: 6 }, (_, index) => (
+                    <div key={index} className="bg-skeleton h-6 rounded" />
+                  ))}
+                </SkeletonGroup>
+              ))}
             {(inventory.partial.length > 0 || inventory.limited) && (
               <div
                 role="status"
@@ -361,10 +367,10 @@ export function AgentSplitView({
                   <div className="flex flex-col @5xl:w-80 @5xl:shrink-0 @5xl:self-start">
                     {boxed ? (
                       <Card>
-                        <div className="flex flex-col p-3">{listColumn}</div>
+                        <div className="flex flex-col p-3">{galleryItems}</div>
                       </Card>
                     ) : (
-                      <div className="flex flex-col">{listColumn}</div>
+                      <div className="flex flex-col">{galleryItems}</div>
                     )}
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col @5xl:sticky @5xl:top-0 @5xl:min-h-0">
@@ -373,19 +379,15 @@ export function AgentSplitView({
                 </div>
               </div>
             )}
-            {gallery === "plus" && (
-              <div className="@container">
-                <div className={AGENT_PLUS_WIDTH}>{galleryItems}</div>
-              </div>
-            )}
+            {view === "cards" && galleryItems}
             {paths && (
               <AgentTopPaths
+                inspection={inspection}
                 projectId={projectId}
                 range={range}
                 hrefOf={(agent) =>
                   keepSwitches(agentHref(projectId, agent, range))
                 }
-                fill={gallery === "table"}
               >
                 {galleryItems}
               </AgentTopPaths>
@@ -401,7 +403,7 @@ export function AgentSplitView({
               </p>
             )}
             {more > 0 && (
-              <div className="flex justify-center">
+              <div className="flex">
                 <Button
                   text={"Show more (" + more + ")"}
                   variant="outline"

@@ -412,6 +412,8 @@ export const datasetRouter = createTRPCRouter({
     .input(
       z.object({
         projectId: z.string(),
+        // The command menu takes the first matches; full selectors don't need a sort.
+        recentFirst: z.boolean().default(true),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -424,7 +426,7 @@ export const datasetRouter = createTRPCRouter({
       return ctx.prisma.dataset.findMany({
         where: { projectId: input.projectId },
         select: { id: true, name: true },
-        orderBy: { updatedAt: "desc" },
+        orderBy: input.recentFirst ? { updatedAt: "desc" } : undefined,
       });
     }),
   allDatasets: protectedProjectProcedure

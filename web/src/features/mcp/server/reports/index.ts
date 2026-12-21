@@ -1,10 +1,13 @@
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "@/src/env.mjs";
+import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
 import {
   getFeaturePreviewOptOutFlag,
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
+import { authorize } from "@/src/features/rbac/authorize";
 import type { ServerContext } from "../../types";
 import type { McpFeatureModule } from "../tools";
 import { getReportTool, handleGetReport } from "./tools/getReport";
@@ -35,7 +38,7 @@ async function canUseReports(context: ServerContext) {
     select: { email: true, featureFlags: true },
   });
   if (!user) return false;
-  return (
+  const hasFeatureFlag =
     user.featureFlags.includes("reports") &&
     !user.featureFlags.includes(getFeaturePreviewOptOutFlag("reports")) &&
     hasInternalAccess({
@@ -45,8 +48,15 @@ async function canUseReports(context: ServerContext) {
     }) &&
     !user.featureFlags.includes(
       getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-    )
-  );
+    );
+  if (!hasFeatureFlag || !context.orgId || !context.projectId) return false;
+
+  return authorize(
+    { policies: [await getPoliciesForUser(prisma, principal.userId)] },
+    OrganizationId(context.orgId),
+    "reports:read",
+    ProjectId(context.projectId),
+  ).success;
 }
 
 export const reportsFeature = {

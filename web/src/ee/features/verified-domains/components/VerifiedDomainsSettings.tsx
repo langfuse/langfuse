@@ -91,6 +91,7 @@ function ConnectedAddDomainDialogController({
   const createMutation = api.verifiedDomain.create.useMutation({
     onSuccess: () => {
       utils.verifiedDomain.list.invalidate({ orgId });
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy domain add toast with DNS verification next step.
       showSuccessToast({
         operation: "verified_domain.add",
         title: "Domain added",

@@ -1,17 +1,12 @@
 import preview from "../../../../../.storybook/preview";
 
 import { Table } from "@/src/components/design-system/table/Table";
-import {
-  createActorTableColumn,
-  type TableActor,
-} from "./createActorTableColumn";
+import { createActorTableColumn } from "./createActorTableColumn";
 
-type Row = { actor: TableActor | null };
-
-const rows: Row[] = [
+const rows = [
   {
     actor: {
-      type: "USER",
+      type: "USER" as const,
       body: {
         id: "user-1",
         name: "Ada Lovelace",
@@ -22,12 +17,14 @@ const rows: Row[] = [
   },
   {
     actor: {
-      type: "API_KEY",
+      type: "API_KEY" as const,
       body: { id: "api-key-1", publicKey: "pk-example" },
     },
   },
   { actor: null },
 ];
+
+type Row = (typeof rows)[number];
 
 function ActorTableColumnStory({ variant }: { variant: "avatar" | "text" }) {
   return (

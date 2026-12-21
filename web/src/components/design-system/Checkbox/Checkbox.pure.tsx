@@ -8,7 +8,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 const TICK_STROKE_WIDTH = (2 * 14) / 24;
 
 const checkboxVariants = cva(
-  "group/checkbox border-control-border ring-offset-background focus-visible:ring-ring enabled:hover:border-control-fill data-[state=checked]:bg-control-fill data-[state=checked]:border-control-fill data-[state=checked]:text-primary-foreground data-[state=indeterminate]:bg-control-fill data-[state=indeterminate]:border-control-fill data-[state=indeterminate]:text-primary-foreground peer shrink-0 rounded-sm border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "group/checkbox border-control-border ring-offset-background focus-visible:ring-ring enabled:hover:border-control-fill data-[state=checked]:bg-control-fill data-[state=checked]:border-control-fill data-[state=checked]:text-primary-foreground data-[state=indeterminate]:bg-control-fill data-[state=indeterminate]:border-control-fill data-[state=indeterminate]:text-primary-foreground peer shrink-0 rounded-xs border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       size: {

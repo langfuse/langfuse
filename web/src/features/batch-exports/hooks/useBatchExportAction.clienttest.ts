@@ -221,7 +221,7 @@ describe("useBatchExportAction", () => {
     expect(result.current.feedback).toEqual({
       kind: "error",
       message:
-        "query.filter: The 'Position in trace' filter is not supported for exports. Remove it and export again.",
+        "Query filter: The 'Position in trace' filter is not supported for exports. Remove it and export again.",
       exportsHref: undefined,
     });
 
@@ -239,7 +239,7 @@ describe("useBatchExportAction", () => {
 
     expect(result.current.feedback).toEqual({
       kind: "error",
-      message: "name: Name is required",
+      message: "Name is required",
       exportsHref: undefined,
     });
   });

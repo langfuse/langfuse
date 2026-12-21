@@ -17,7 +17,7 @@ const { createDataset, updateDataset, push } = vi.hoisted(() => ({
 vi.mock("@/src/utils/api", () => ({
   api: {
     datasets: {
-      allDatasetMeta: { useQuery: () => ({ data: [] }) },
+      allNamesAndIds: { useQuery: () => ({ data: [] }) },
       createDataset: { useMutation: () => ({ mutateAsync: createDataset }) },
       updateDataset: { useMutation: () => ({ mutateAsync: updateDataset }) },
     },

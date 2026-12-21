@@ -74,6 +74,11 @@ import { useExperimentsTableData } from "../../hooks/useExperimentsTableData";
 import { type ExperimentsTableRow, type ExperimentsTableProps } from "./types";
 import { useExperimentFilterOptions } from "../../hooks/useExperimentFilterOptions";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
+import {
+  formatQueuedEvaluationMessage,
+  QueuedEvaluationStatus,
+} from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
+import { useExperimentLaunchStatus } from "@/src/features/experiments/hooks/useExperimentLaunchStatus";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ExperimentChartsLayout } from "../ExperimentChartsLayout";
 import { metricOptionsFromScoreColumns } from "../../fns/metricOptionsFromScoreColumns";
@@ -134,6 +139,7 @@ function ExperimentsMultiSelectActionMenu({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const [showRunEvaluationDialog, setShowRunEvaluationDialog] = useState(false);
+  const queuedEvaluation = useExperimentLaunchStatus(projectId);
   // Page-scoped and in table order, so the first id is the topmost selected
   // row — the compare baseline.
   const selectedExperimentIds = useStore(
@@ -212,7 +218,9 @@ function ExperimentsMultiSelectActionMenu({
     );
   };
 
-  if (selectedExperimentIds.length === 0) return null;
+  const hasQueuedEvaluation = queuedEvaluation.status.kind === "started";
+
+  if (selectedExperimentIds.length === 0 && !hasQueuedEvaluation) return null;
 
   // Build table actions - Compare is disabled (not hidden) when >MAX_SELECTED_EXPERIMENTS rows selected
   const tooManySelected =
@@ -252,20 +260,32 @@ function ExperimentsMultiSelectActionMenu({
 
   return (
     <>
-      <TableActionMenu
-        projectId={projectId}
-        actions={tableActions}
-        tableName={BatchExportTableName.Sessions}
-        selectedCount={selectedExperimentIds.length}
-        onClearSelection={clearSelection}
-        onCustomAction={(actionId) => {
-          if (actionId === ActionId.ExperimentCompare) {
-            handleCompareSelected();
-          } else if (actionId === ActionId.ObservationBatchEvaluation) {
-            setShowRunEvaluationDialog(true);
-          }
-        }}
-      />
+      {queuedEvaluation.status.kind === "started" ? (
+        <QueuedEvaluationStatus
+          ref={queuedEvaluation.setStatusRef}
+          projectId={projectId}
+          label={queuedEvaluation.status.label}
+          onDismiss={queuedEvaluation.dismiss}
+          onPauseReset={queuedEvaluation.onPauseReset}
+          onResumeReset={queuedEvaluation.onResumeReset}
+        />
+      ) : null}
+      {selectedExperimentIds.length > 0 ? (
+        <TableActionMenu
+          projectId={projectId}
+          actions={tableActions}
+          tableName={BatchExportTableName.Sessions}
+          selectedCount={selectedExperimentIds.length}
+          onClearSelection={clearSelection}
+          onCustomAction={(actionId) => {
+            if (actionId === ActionId.ExperimentCompare) {
+              handleCompareSelected();
+            } else if (actionId === ActionId.ObservationBatchEvaluation) {
+              setShowRunEvaluationDialog(true);
+            }
+          }}
+        />
+      ) : null}
       {showRunEvaluationDialog && (
         <RunEvaluationDialog
           projectId={projectId}
@@ -276,7 +296,15 @@ function ExperimentsMultiSelectActionMenu({
           onClose={() => {
             setShowRunEvaluationDialog(false);
           }}
-          onSuccess={clearSelection}
+          onCloseAutoFocus={queuedEvaluation.onDialogCloseAutoFocus}
+          onSuccess={(summary) => {
+            clearSelection();
+            if (summary) {
+              queuedEvaluation.markStarted({
+                label: formatQueuedEvaluationMessage(summary),
+              });
+            }
+          }}
           sourceTable="experiments"
         />
       )}

@@ -157,7 +157,7 @@ export function ShellSidebar({
             data-mobile-open={isMobileOpen}
             style={railStyle}
             className={cn(
-              "bg-sidebar text-sidebar-foreground border-sidebar-border top-banner-offset fixed bottom-0 left-0 flex flex-col border-r",
+              "bg-sidebar text-sidebar-foreground border-sidebar-border top-banner-offset border-section fixed bottom-0 left-0 flex flex-col border-r",
               motion.surface,
             )}
           >

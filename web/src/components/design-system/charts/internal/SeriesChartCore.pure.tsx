@@ -10,6 +10,10 @@ import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart.pure";
 import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine.pure";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import {
+  getValueDomain,
+  type ValueBounds,
+} from "@/src/components/design-system/charts/internal/fns/getValueDomain.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
@@ -73,6 +77,8 @@ type CommonLineChartProps = {
   legend?: LineChartLegend;
   /** compactYAxis shrinks the y-axis gutter to fit short tick labels. */
   compactYAxis?: boolean;
+  /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. */
+  yBounds?: ValueBounds;
 };
 
 type LineChartProps = CommonLineChartProps &
@@ -434,6 +440,7 @@ function LineChartContent(
     measuredPlot,
     maxYTicks,
     plotForTicks,
+    yBounds,
   } = props;
   const [hoveredIndex, setHoveredIndex] = useState<number>();
   const [hoveredSeriesId, setHoveredSeriesId] = useState<string>();
@@ -479,22 +486,13 @@ function LineChartContent(
           }),
         );
     values.push(...thresholds.map((threshold) => threshold.value));
-    let min = Math.min(...values);
-    let max = Math.max(...values);
-    if (!Number.isFinite(min) || !Number.isFinite(max)) {
-      min = 0;
-      max = 1;
-    } else if (min === max) {
-      const padding = Math.max(Math.abs(min) * 0.1, 1);
-      min -= padding;
-      max += padding;
-    }
-    if (areaVariant) {
-      min = Math.min(0, min);
-      max = Math.max(0, max);
-    } else if (min < 0) max = Math.max(0, max);
     return scaleLinear()
-      .domain([min, max])
+      .domain(
+        getValueDomain(values, {
+          includeZero: areaVariant === true,
+          bounds: yBounds,
+        }),
+      )
       .nice(maxYTicks)
       .range([
         measuredPlot.top + plotHeight - yRangePadding,
@@ -510,6 +508,7 @@ function LineChartContent(
     plotHeight,
     series,
     thresholds,
+    yBounds,
     yRangePadding,
   ]);
 
