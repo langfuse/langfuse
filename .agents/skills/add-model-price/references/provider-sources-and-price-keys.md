@@ -164,20 +164,18 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   serves Fable 5.2, Mythos 5.2, Opus 5.6, and Sonnet 5.6 (absent from the
   `bedrock-mantle` supported-models table entirely). Every current Claude
   `matchPattern` should accept both forms (bare `anthropic.<id>` and optional
-  `(eu\.|us\.|apac\.|au\.|jp\.|global\.)?anthropic\.<id>(-v1(:0)?)?`) unless a
-  model is confirmed absent from one endpoint. The `bedrock-runtime` "API
-  model IDs" table's per-model `global`/`us`/`eu`/`jp`/`au` columns give the
-  actual CRIS prefixes each model takes, and they are not uniform across
-  generations: Opus 5.5 and Sonnet 5.5 take all five; Opus 5.6 and Sonnet 5.6
-  take only `global` and `us`. Check this table per model instead of reusing
-  the broadest previously-seen prefix set.
+  `(eu\.|us\.|apac\.|au\.|jp\.|in\.|ca\.|global\.)?anthropic\.<id>(-v1(:0)?)?`)
+  unless a model is confirmed absent from one endpoint. Use the full standard
+  CRIS prefix set rather than restricting to launch-day prefixes, because AWS
+  rolls out additional regional prefixes (`eu.`, `jp.`, `au.`, `apac.`, `in.`,
+  `ca.`) over time.
 - **Regional/CRIS 10% premium (not modeled as separate entries)** — The
   pricing page's "Regional and multi-region endpoint pricing" note says Claude
   4.5-and-later models carry a 10% premium on non-`global` Bedrock endpoints,
   but Langfuse intentionally keeps default model names consistent without
   adding `-bedrock-regional` or other regional-suffix entries. Fold all
-  officially-supported Bedrock prefixes for a model into its single base entry
-  at the standard/global rate; regional surcharges are tracked separately
+  Bedrock CRIS prefixes for a model into its single base entry at the
+  standard/global rate; regional surcharges are tracked separately
   (LFE-17091). Leave the existing `claude-opus-5-bedrock-regional` and
   `claude-opus-5-5-bedrock-regional` entries as-is for now, and do not copy
   that pattern to other models.
