@@ -2,14 +2,14 @@ import preview from "../../../../../.storybook/preview";
 
 import { DataTable } from "@/src/components/table/data-table";
 import type { AsyncTableData } from "@/src/components/table/types";
-import { createItemBadgeTableColumn } from "./createItemBadgeTableColumn";
+import { createLangfuseEntityBadgeTableColumn } from "./createLangfuseEntityBadgeTableColumn.pure";
 
 type Row = {
   type: "GENERATION" | null;
 };
 
 const columns = [
-  createItemBadgeTableColumn<Row>({
+  createLangfuseEntityBadgeTableColumn<Row>({
     id: "type",
     accessorFn: (row) => row.type,
     header: "Item Badge",

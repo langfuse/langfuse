@@ -590,6 +590,10 @@ jobs:
 
   tests-storybook:
     runs-on: blacksmith-8vcpu-ubuntu-2404
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     needs:
       - pre-job
     # pre-job only runs on push events; everywhere else it resolves as skipped
@@ -640,7 +644,7 @@ jobs:
       - name: Install playwright
         run: bash scripts/ci/install-playwright.sh
       - name: run Storybook tests
-        run: pnpm --filter web run test-storybook
+        run: pnpm --filter web run test-storybook --shard=${{ matrix.shard }}/3
 
   build-storybook:
     # Kept apart from tests-storybook so the static build and the Vitest

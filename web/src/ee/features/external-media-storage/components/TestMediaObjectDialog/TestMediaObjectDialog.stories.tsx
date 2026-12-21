@@ -62,8 +62,10 @@ export const TestsAndPreviewsImage = meta.story({
       "s3://media-bucket/images/example.png",
     );
     await waitFor(() => expect(body.getByText("Preview")).toBeInTheDocument());
-    await expect(
-      body.getByRole("img", { name: "Preview example.png" }),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        body.getByRole("img", { name: "Preview example.png" }),
+      ).toBeVisible(),
+    );
   },
 });

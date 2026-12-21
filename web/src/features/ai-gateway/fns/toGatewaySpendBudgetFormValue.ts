@@ -1,4 +1,3 @@
-/* eslint-disable @repo/export-rules */
 import { DEFAULT_GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS } from "@/src/features/ai-gateway/constants/gatewaySpendBudgetAlertThresholds";
 import { createDefaultGatewaySpendBudget } from "@/src/features/ai-gateway/fns/spendLimits/createDefaultGatewaySpendBudget";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
@@ -16,19 +15,6 @@ export function toGatewaySpendBudgetFormValue(
     alertThresholds: normalizeGatewaySpendBudgetAlertThresholds(
       spendLimit.alertThresholds ??
         DEFAULT_GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
-    ),
-  };
-}
-
-/** A checked form value as the budget the API takes. */
-export function toGatewaySpendLimit(
-  value: GatewaySpendBudgetFormValue,
-): GatewaySpendLimit {
-  return {
-    interval: value.interval,
-    limitUsd: Number(value.limitUsd.trim()),
-    alertThresholds: normalizeGatewaySpendBudgetAlertThresholds(
-      value.alertThresholds,
     ),
   };
 }
