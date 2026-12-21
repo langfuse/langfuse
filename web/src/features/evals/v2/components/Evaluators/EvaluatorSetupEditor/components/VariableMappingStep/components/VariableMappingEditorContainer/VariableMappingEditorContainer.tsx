@@ -21,6 +21,7 @@ import {
 } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 const StableVariableMapping = memo(VariableMapping);
 
@@ -57,12 +58,14 @@ const TRACE_UNAVAILABLE_MESSAGES: Record<
 
 export function VariableMappingEditorContainer({
   projectId,
+  timeRange,
 }: {
   projectId: string;
+  timeRange: AbsoluteTimeRange | null;
 }) {
   const resolvedSample = useEvaluatorSetupSample(projectId);
   const traceSample = useEvaluatorTraceSample(projectId);
-  const sessionSample = useEvaluatorSessionSample(projectId);
+  const sessionSample = useEvaluatorSessionSample({ projectId, timeRange });
   const sourceColumns = useEvalVariableSourceColumns();
   const state = useEvaluatorSetupStore(
     useShallow((state) => ({

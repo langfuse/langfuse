@@ -12,15 +12,29 @@ export type SessionSample =
 
 const SESSION_SAMPLE_LIMIT = 10;
 
+/** The user's picked session while it still matches, otherwise the newest match. */
+export function selectSessionSample(
+  sessions: SessionSample[],
+  pickedSessionId: string | null,
+) {
+  return (
+    sessions.find((session) => session.sessionId === pickedSessionId) ??
+    sessions[0] ??
+    null
+  );
+}
+
 /** The newest sessions matching the filter within the last 30 days of the time range. */
 export function useEvaluatorSessionSamples({
   projectId,
   timeRange,
   filter,
+  enabled,
 }: {
   projectId: string;
   timeRange: AbsoluteTimeRange | null;
   filter: FilterState;
+  enabled?: boolean;
 }) {
   // All time has no end, so "now" is fixed once per range to keep the query key stable.
   const sessionWindow = useMemo(() => {
@@ -42,6 +56,7 @@ export function useEvaluatorSessionSamples({
       limit: SESSION_SAMPLE_LIMIT,
     },
     {
+      enabled,
       // The sample shows every error inline. A 400 is a rejected filter or an exceeded query limit, so retrying can't help.
       meta: { silentAllErrors: true },
       retry: (failureCount, error) =>

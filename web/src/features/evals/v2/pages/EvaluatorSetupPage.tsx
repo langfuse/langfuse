@@ -921,6 +921,7 @@ export function EvaluatorSetupPage(
       {({ openDialog }) => (
         <EvaluatorSetupEditor
           projectId={projectId}
+          timeRange={absoluteTimeRange}
           isEditing={Boolean(initialEvaluator)}
           defaultModel={projectDefaultModel.defaultModel}
           providerGroups={projectDefaultModel.providerGroups}

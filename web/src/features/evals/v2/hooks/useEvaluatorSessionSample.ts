@@ -5,16 +5,42 @@ import {
   toEvalVariables,
 } from "@langfuse/shared";
 
+import {
+  selectSessionSample,
+  useEvaluatorSessionSamples,
+} from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api } from "@/src/utils/api";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
-/** The transcript of the selected session while the setup targets sessions, keyed like the eval reads it. */
-export function useEvaluatorSessionSample(projectId: string) {
-  const selectedSession = useEvaluatorSetupStore(
-    (state) => state.selectedSession,
+/**
+ * The transcript of the session the test panel shows while the setup targets
+ * sessions, keyed like the eval reads it. Reads the panel's session list with
+ * the same time range and filter, so both resolve to the same session.
+ */
+export function useEvaluatorSessionSample({
+  projectId,
+  timeRange,
+}: {
+  projectId: string;
+  timeRange: AbsoluteTimeRange | null;
+}) {
+  const pickedSessionId = useEvaluatorSetupStore(
+    (state) => state.selectedSession?.sessionId ?? null,
   );
+  const filter = useEvaluatorSetupStore((state) => state.sessionSampleFilter);
   const isSessionTarget = useEvaluatorSetupStore(
     (state) => state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT,
+  );
+  const sessionSamples = useEvaluatorSessionSamples({
+    projectId,
+    timeRange,
+    filter,
+    enabled: isSessionTarget,
+  });
+  const selectedSession = selectSessionSample(
+    sessionSamples.data ?? [],
+    pickedSessionId,
   );
   const query = api.events.transcriptBySessionId.useQuery(
     {

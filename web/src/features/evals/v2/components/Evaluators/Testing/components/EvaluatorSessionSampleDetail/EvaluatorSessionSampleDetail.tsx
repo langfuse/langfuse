@@ -8,6 +8,7 @@ import { InlineErrorState } from "@/src/components/design-system/InlineErrorStat
 import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { SampleHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleHeader/SampleHeader";
 import {
+  selectSessionSample,
   useEvaluatorSessionSamples,
   type SessionSample,
 } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
@@ -81,10 +82,7 @@ export function EvaluatorSessionSampleDetail({
   }, [entries, setDetailPageList]);
 
   const sessions = sessionSamples.data ?? [];
-  const selected =
-    sessions.find((session) => session.sessionId === pickedSessionId) ??
-    sessions[0] ??
-    null;
+  const selected = selectSessionSample(sessions, pickedSessionId);
   const timestamp = selected
     ? buildLocalIsoDatePresentation({ date: selected.timestamp })
     : null;
