@@ -252,8 +252,8 @@ the same PR.
 - Lint fix: `pnpm --filter @langfuse/shared run lint:fix`
 - Tests: `pnpm --filter @langfuse/shared run test`; Topics queue integration
   coverage requires Redis configured through the shared environment.
-- Typecheck: `pnpm --filter @langfuse/shared run typecheck`
-- Build: `pnpm --filter @langfuse/shared run build`
+- `pnpm --filter @langfuse/shared run typecheck` uses Bun incrementally.
+- `pnpm --filter @langfuse/shared run build` uses `tsc` to refresh JavaScript and declarations.
 - Prisma generate: `pnpm --filter @langfuse/shared run db:generate`
 - Prisma migrate (dev): `pnpm --filter @langfuse/shared run db:migrate`
 - ClickHouse reset: `pnpm --filter @langfuse/shared run ch:reset` drops all
