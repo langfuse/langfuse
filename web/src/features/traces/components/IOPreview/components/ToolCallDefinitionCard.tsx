@@ -15,40 +15,21 @@ export interface ToolDefinition {
   parameters?: Record<string, unknown>;
 }
 
-/**
- * Where a tool deferred to provider tool search stands: loaded into the
- * model's context, never loaded, or unknown because the search result
- * was not recorded.
- */
-export type DeferredToolStatus = "loaded" | "not-loaded" | "unknown";
-
 // ToolCallDefinitionCard props
 export interface ToolCallDefinitionCardProps {
   /** Rendered in order and numbered from 1. */
   tools: ToolDefinition[];
   toolCallsByName?: Map<string, ToolCallInvocation[]>;
-  /** Status of each deferred tool; tools missing here were not deferred. */
-  deferredToolStatus?: ReadonlyMap<string, DeferredToolStatus>;
+  /** Deferred tools that tool search did not load into the model's context. */
+  deferredToolNames?: ReadonlySet<string>;
+  /** The search result was not recorded, so a deferred tool may have loaded. */
+  deferredMayHaveLoaded?: boolean;
 }
 
-const DEFERRED_TOOL_BADGES = {
-  loaded: {
-    color: "filled",
-    text: "Loaded by tool search",
-    title: "Deferred tool that tool search loaded into the model's context",
-  },
-  "not-loaded": {
-    color: "outline",
-    text: "Deferred",
-    title: "Deferred to tool search and never loaded into the model's context",
-  },
-  unknown: {
-    color: "outline",
-    text: "Deferred",
-    title:
-      "Deferred to tool search. The search result was not recorded, so it may have been loaded.",
-  },
-} as const;
+const DEFERRED_TOOL_HINT =
+  "Provided to the model as a deferred tool, but tool search did not load it into context";
+const DEFERRED_TOOL_UNKNOWN_HINT =
+  "Provided to the model as a deferred tool. The tool search result was not recorded, so it may have been loaded into context";
 
 function parseToolCallArguments(argumentsValue: unknown): unknown {
   if (typeof argumentsValue !== "string") {
@@ -121,12 +102,13 @@ function ToolDefinitionRow({
   onToggle,
   toolCalls,
   rowNumber,
-  deferredStatus,
+  deferredHint,
   currentView,
   setCurrentView,
 }: {
   tool: ToolDefinition;
-  deferredStatus: DeferredToolStatus | undefined;
+  /** Tooltip of the Deferred tag; no tag when undefined. */
+  deferredHint: string | undefined;
   isExpanded: boolean;
   onToggle: () => void;
   toolCalls: ToolCallInvocation[];
@@ -157,8 +139,15 @@ function ToolDefinitionRow({
           <span className="mr-1">{rowNumber}.</span>
           {tool.name}
         </span>
-        {deferredStatus && (
-          <Badge size="sm" {...DEFERRED_TOOL_BADGES[deferredStatus]} />
+        {deferredHint && (
+          <span className="ml-auto shrink-0">
+            <Badge
+              size="sm"
+              color="outline"
+              text="Deferred"
+              title={deferredHint}
+            />
+          </span>
         )}
       </button>
 
@@ -234,8 +223,12 @@ function ToolDefinitionRow({
 export function ToolCallDefinitionCard({
   tools,
   toolCallsByName,
-  deferredToolStatus,
+  deferredToolNames,
+  deferredMayHaveLoaded = false,
 }: ToolCallDefinitionCardProps) {
+  const deferredHint = deferredMayHaveLoaded
+    ? DEFERRED_TOOL_UNKNOWN_HINT
+    : DEFERRED_TOOL_HINT;
   const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
   const [currentView, setCurrentView] = useLocalStorage<"formatted" | "json">(
     "toolCallPillViewPreference",
@@ -259,7 +252,9 @@ export function ToolCallDefinitionCard({
             }
             toolCalls={toolCallsByName?.get(tool.name) ?? []}
             rowNumber={index + 1}
-            deferredStatus={deferredToolStatus?.get(tool.name)}
+            deferredHint={
+              deferredToolNames?.has(tool.name) ? deferredHint : undefined
+            }
             currentView={currentView}
             setCurrentView={setCurrentView}
           />

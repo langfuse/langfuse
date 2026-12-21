@@ -24,11 +24,16 @@ import {
 import { useCollapseSystemPromptPreference } from "@/src/hooks/useCollapsibleSystemPrompt";
 
 const TOOLS_COLLAPSED_KEY = "toolsSectionCollapsed";
+const SECTION_COLLAPSED_KEYS = [TOOLS_COLLAPSED_KEY, "skillsSectionCollapsed"];
 
 const meta = preview.meta({
   component: IOPreviewPretty,
   beforeEach: () => {
-    const previousCollapsed = sessionStorage.getItem(TOOLS_COLLAPSED_KEY);
+    const previousCollapsed = new Map(
+      SECTION_COLLAPSED_KEYS.map(
+        (key) => [key, sessionStorage.getItem(key)] as const,
+      ),
+    );
     const storage = window.localStorage;
     const preferences = new Map(
       ["collapseSystemPrompt", "traceSystemPrompt:collapsed"].map(
@@ -36,16 +41,15 @@ const meta = preview.meta({
       ),
     );
     for (const key of preferences.keys()) storage.removeItem(key);
-    sessionStorage.removeItem(TOOLS_COLLAPSED_KEY);
+    for (const key of previousCollapsed.keys()) sessionStorage.removeItem(key);
     return () => {
       for (const [key, value] of preferences) {
         if (value === null) storage.removeItem(key);
         else storage.setItem(key, value);
       }
-      if (previousCollapsed === null) {
-        sessionStorage.removeItem(TOOLS_COLLAPSED_KEY);
-      } else {
-        sessionStorage.setItem(TOOLS_COLLAPSED_KEY, previousCollapsed);
+      for (const [key, value] of previousCollapsed) {
+        if (value === null) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, value);
       }
     };
   },
@@ -417,10 +421,11 @@ export const RequestedSkills = meta.story({
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Expand Skills" }),
+    );
     await expect(
-      (await canvas.findByText("Requested", { exact: true })).closest(
-        '[role="tab"]',
-      ),
+      canvas.getByText("Requested", { exact: true }).closest('[role="tab"]'),
     ).toHaveAttribute("aria-selected", "true");
     await userEvent.click(
       canvas.getByRole("button", { name: "2 available skills show" }),
@@ -481,6 +486,9 @@ export const LoadedSkills = meta.story({
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Expand Skills" }),
+    );
     const summary = canvas.getByRole("button", {
       name: "3 loaded skills show",
     });
@@ -820,17 +828,13 @@ export const ToolSearchContext = meta.story({
     await expect(
       canvas.getByRole("tab", { name: /^Called\s*2$/ }),
     ).toHaveAttribute("aria-selected", "true");
-    await expect(
-      canvas.getByRole("button", { name: /getTrace\s*Loaded by tool search$/ }),
-    ).toBeVisible();
     await userEvent.click(
       canvas.getByRole("tab", { name: /^Not called\s*5$/ }),
     );
+    // listTraces was loaded by tool search, so only three tools stay deferred.
     await expect(
-      canvas.getByRole("button", {
-        name: /listTraces\s*Loaded by tool search$/,
-      }),
-    ).toBeVisible();
+      canvas.getAllByTitle(/did not load it into context/),
+    ).toHaveLength(3);
     await expect(
       canvas.getByRole("button", { name: /deleteDataset\s*Deferred$/ }),
     ).toBeVisible();
@@ -903,11 +907,7 @@ export const ToolSearchResultNotRecorded = meta.story({
     await userEvent.click(
       canvas.getByRole("tab", { name: /^Not called\s*6$/ }),
     );
-    await expect(
-      canvas.getByRole("button", {
-        name: /getPrompt\s*Loaded by tool search$/,
-      }),
-    ).toBeVisible();
+    // getPrompt was called earlier, so it is in context and has no tag;
     // getTrace, listTraces, deleteDataset and listDatasets may have loaded.
     await expect(
       canvas.getAllByTitle(/search result was not recorded/),
