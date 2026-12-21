@@ -1,5 +1,4 @@
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import { env } from "@/src/env.mjs";
 import type { Session } from "next-auth";
 import type { Role } from "@langfuse/shared";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
@@ -182,11 +181,6 @@ it.each<{
 );
 
 it("shows the AI Gateway pages among the organization routes", () => {
-  const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-  Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "DEV" });
-  onTestFinished(() => {
-    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion });
-  });
   const session = createSession({
     user: { featureFlags: testFeatureFlags({}) },
     organizations: [
@@ -232,79 +226,6 @@ it("shows the AI Gateway pages among the organization routes", () => {
     "Settings",
   ]);
 });
-
-it.each([
-  {
-    label: "Cloud EU",
-    cloudRegion: "EU",
-    previewPrUrl: undefined,
-    visible: false,
-  },
-  {
-    label: "Self-hosted prod",
-    cloudRegion: undefined,
-    previewPrUrl: undefined,
-    visible: false,
-  },
-  {
-    label: "Cloud STAGING",
-    cloudRegion: "STAGING",
-    previewPrUrl: undefined,
-    visible: true,
-  },
-  {
-    label: "Preview deployment",
-    cloudRegion: undefined,
-    previewPrUrl: "https://github.com/langfuse/langfuse/pull/123",
-    visible: true,
-  },
-])(
-  "shows MCP Gateway sidebar route in $label: $visible",
-  ({ cloudRegion, previewPrUrl, visible }) => {
-    const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-    const originalPreview = env.NEXT_PUBLIC_PREVIEW_PR_URL;
-    Object.assign(env, {
-      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: cloudRegion,
-      NEXT_PUBLIC_PREVIEW_PR_URL: previewPrUrl,
-    });
-    onTestFinished(() => {
-      Object.assign(env, {
-        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion,
-        NEXT_PUBLIC_PREVIEW_PR_URL: originalPreview,
-      });
-    });
-
-    const route = ROUTES.find((item) => item.title === "MCP Gateway")!;
-    const session = createSession({
-      user: { featureFlags: testFeatureFlags({}) },
-      organizations: [
-        {
-          id: "org-1",
-          role: "OWNER",
-          featureFlags: testFeatureFlags({ aiGateway: true }),
-        },
-      ],
-      environment: { aiGatewayDeployed: true },
-    });
-    const organization = session.user.organizations[0]!;
-    const context: NavigationFilterContext = {
-      routerProjectId: undefined,
-      routerOrganizationId: "org-1",
-      session,
-      enableExperimentalFeatures: false,
-      internalFeaturesEnabled: false,
-      entitlements: [],
-      uiCustomization: null,
-      isLangfuseCloud: Boolean(cloudRegion),
-      hasActiveCloudIncident: false,
-      forceV3Experience: false,
-    };
-
-    expect(applyNavigationFilters([route], context, organization)).toEqual(
-      visible ? [route] : [],
-    );
-  },
-);
 
 it.each([
   { role: "OWNER", visible: true },
