@@ -88,7 +88,7 @@ async function auditDeletes(
   after: unknown,
 ) {
   for (const apiKey of apiKeys) {
-    const orgId = apiKey.orgId ?? apiKey.project?.orgId;
+    const orgId = owningOrgId(apiKey);
     if (!orgId) {
       logger.error("Deleted an api key without an owner, skipping audit", {
         apiKeyId: apiKey.id,
@@ -108,6 +108,17 @@ async function auditDeletes(
         projectId: apiKey.projectId ?? undefined,
       },
     });
+  }
+}
+
+/** owningOrgId is the organization of an org or user key, or of a project key's project */
+function owningOrgId(apiKey: FoundApiKey) {
+  switch (apiKey.scope) {
+    case "PROJECT":
+      return apiKey.project?.orgId;
+    case "USER":
+    case "ORGANIZATION":
+      return apiKey.orgId;
   }
 }
 
