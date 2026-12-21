@@ -62,9 +62,9 @@ export const AddsCategories = meta.story({
     await userEvent.click(categoricalOption);
     await userEvent.click(body.getByRole("button", { name: "Add category" }));
 
-    await expect(
-      body.getByRole("button", { name: "Add category" }),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(body.getByRole("button", { name: "Add category" })).toBeVisible(),
+    );
     await expect(body.getAllByRole("textbox")).toHaveLength(6);
   },
 });
@@ -150,9 +150,9 @@ export const ShowsServerValidationErrors = meta.story({
     );
     await userEvent.click(body.getByRole("button", { name: "Submit" }));
 
-    await expect(
-      await body.findByText("Enter at most 80 characters."),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(body.getByText("Enter at most 80 characters.")).toBeVisible(),
+    );
     await expect(body.getByRole("alert")).toHaveTextContent(
       "Project ID: This field is required.",
     );
@@ -162,9 +162,9 @@ export const ShowsServerValidationErrors = meta.story({
     await userEvent.clear(body.getByRole("textbox", { name: "Name" }));
     await userEvent.click(body.getByRole("button", { name: "Submit" }));
 
-    await expect(
-      await body.findByText("This field is required."),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(body.getByText("This field is required.")).toBeVisible(),
+    );
     await expect(body.getByRole("alert")).toBeEmptyDOMElement();
   },
 });
