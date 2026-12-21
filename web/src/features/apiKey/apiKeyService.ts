@@ -29,10 +29,13 @@ export async function deleteApiKey({
     if (!apiKey) throw new LangfuseNotFoundError("API key not found");
     const decision = authorizeDelete(txCtx, apiKey);
     if (!decision.success) throw decision.error;
-    const [deleted] = await deleteApiKeys(txCtx, {
-      id,
-      isInAppAgentKey: false,
-      ...owner,
+    const [deleted] = await deleteApiKeys({
+      ctx: txCtx,
+      input: {
+        id,
+        isInAppAgentKey: false,
+        ...owner,
+      },
     });
     if (!deleted) throw new LangfuseNotFoundError("API key not found");
     const { fastHashedSecretKey: _fastHashedSecretKey, ...deletedKey } =
@@ -115,12 +118,15 @@ function ownerlessKeyError(apiKey: DeletableApiKey) {
 }
 
 /** deleteApiKeys deletes the api keys and audits each delete as the caller */
-export async function deleteApiKeys(
-  ctx: ServerContext,
-  params: apiKeyRepository.DeleteApiKeysParams,
-) {
+export async function deleteApiKeys({
+  ctx,
+  input,
+}: {
+  ctx: ServerContext;
+  input: apiKeyRepository.DeleteApiKeysParams;
+}) {
   return withTransaction(ctx, async (txCtx, tx) => {
-    const apiKeys = await apiKeyRepository.deleteApiKeys(tx, params);
+    const apiKeys = await apiKeyRepository.deleteApiKeys(tx, input);
     for (const apiKey of apiKeys) {
       const orgId = apiKey.orgId ?? apiKey.project?.orgId;
       if (!orgId) {
@@ -137,7 +143,7 @@ export async function deleteApiKeys(
           resourceId: apiKey.id,
           action: "delete",
           before: apiKey,
-          after: deletionReason(params),
+          after: deletionReason(input),
           orgId,
           projectId: apiKey.projectId ?? undefined,
         },

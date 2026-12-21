@@ -158,9 +158,12 @@ export const membersRouter = createTRPCRouter({
           orgId: input.orgId,
           userId: orgMembership.userId,
         });
-        await deleteApiKeys(txCtx, {
-          userId: orgMembership.userId,
-          orgId: input.orgId,
+        await deleteApiKeys({
+          ctx: txCtx,
+          input: {
+            userId: orgMembership.userId,
+            orgId: input.orgId,
+          },
         });
         await deleteSessionViewsWithoutProjectAccess(tx, {
           userId: orgMembership.userId,
