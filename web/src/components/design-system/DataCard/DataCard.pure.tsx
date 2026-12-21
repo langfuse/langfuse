@@ -141,6 +141,8 @@ export function DataCard({
     />
   ));
   const isToggle = tabs?.variant === "toggle";
+  const hasHeaderControls =
+    (filter?.items.length ?? 0) > 0 || isToggle || controls.length > 0;
   const actionBar = actions && (
     <DataCardActionBar actions={actions} noCapture={actions.noCapture} />
   );
@@ -226,7 +228,15 @@ export function DataCard({
               )}
             </div>
           ))}
-          {!actions?.inline && actionBar}
+          {!actions?.inline &&
+            actionBar &&
+            (hasHeaderControls ? (
+              actionBar
+            ) : (
+              <div className="group-focus-within:bg-background group-hover:bg-background has-aria-expanded:bg-background absolute top-2 right-3 flex rounded-sm pointer-coarse:static [@media(hover:none)]:static">
+                {actionBar}
+              </div>
+            ))}
         </div>
       </div>
       {description && (

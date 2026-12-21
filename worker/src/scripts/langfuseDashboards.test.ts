@@ -82,6 +82,25 @@ describe("langfuse template dashboards", () => {
     }
   });
 
+  it("fills all twelve columns of every managed dashboard row", () => {
+    for (const dashboard of [
+      ...langfuseDashboards.dashboards,
+      { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
+    ]) {
+      for (const isV4 of [false, true]) {
+        const rowWidths = new Map<number, number>();
+        for (const { y, x_size } of selectCuratedDashboard(dashboard, isV4)
+          .definition.widgets) {
+          rowWidths.set(y, (rowWidths.get(y) ?? 0) + x_size);
+        }
+        expect(
+          [...rowWidths].filter(([, width]) => width !== 12),
+          `${dashboard.name} ${isV4 ? "v4" : "v3"}`,
+        ).toEqual([]);
+      }
+    }
+  });
+
   it("includes Usage Management billable-units cards in a 4+8 row on v4 only", () => {
     const rawUsage = langfuseDashboards.dashboards.find((dashboard) =>
       dashboard.name.includes("Usage"),
@@ -125,14 +144,14 @@ describe("langfuse template dashboards", () => {
         name: "Total billable units",
         x: 0,
         x_size: 4,
-        y_size: 6,
+        y_size: 4,
         dimensions: [],
       },
       {
         name: "Billable units by type",
         x: 4,
         x_size: 8,
-        y_size: 6,
+        y_size: 4,
         dimensions: [{ field: "unitType" }],
       },
     ]);
