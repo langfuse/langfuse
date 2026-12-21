@@ -362,7 +362,7 @@ export function ReportDocument({
     }
     const target = Array.from(
       rootRef.current.querySelectorAll<HTMLElement>(
-        "h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]",
+        "section[id],h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]",
       ),
     ).find((element) => element.id === targetId);
     target?.scrollIntoView();
@@ -436,15 +436,10 @@ function DocumentBlock({
       ? value.props.children
       : undefined;
   const sectionId = tocIdsByPath.get(blockPath) ?? id;
-  const scrollToBlock = (element: HTMLElement | null) => {
-    if (sectionId && window.location.hash === `#${sectionId}`)
-      element?.scrollIntoView();
-  };
   if (row)
     return (
       <section
         id={sectionId}
-        ref={scrollToBlock}
         className="flex min-w-0 scroll-mt-20 flex-wrap items-stretch gap-4"
       >
         {row.map((child, index) => (
@@ -472,7 +467,6 @@ function DocumentBlock({
   return (
     <section
       id={sectionId}
-      ref={scrollToBlock}
       data-heading-start={
         parsed.success &&
         parsed.data.schema === "text@1" &&
