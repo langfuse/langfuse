@@ -5,7 +5,7 @@ import { Card } from "@/src/components/ui/card";
 import { type RouterOutputs } from "@/src/utils/api";
 import Link from "next/link";
 import React, { useEffect, useCallback, useRef } from "react";
-import { ItemBadge } from "@/src/components/ItemBadge";
+import { LangfuseEntityBadge } from "@/src/components/design-system/LangfuseEntityBadge/LangfuseEntityBadge.pure";
 import { useSessionDetailStore } from "@/src/features/sessions/SessionDetailStoreProvider";
 import { SessionTraceActionButtons } from "@/src/features/sessions/SessionTraceActionButtons";
 
@@ -76,7 +76,7 @@ const TraceRow = React.memo(
                   }
                 }}
               >
-                <ItemBadge type="TRACE" isSmall />
+                <LangfuseEntityBadge type="TRACE" isSmall />
                 {/* min-w-0 + wrap-break-word: an unbroken long trace name
                     must wrap inside the panel, not escape the card */}
                 <div className="flex min-w-0 flex-col">

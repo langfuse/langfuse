@@ -1,9 +1,10 @@
 import { expect } from "storybook/test";
-import preview from "../../.storybook/preview";
-import { ItemBadge, type LangfuseItemType } from "./ItemBadge";
+import preview from "../../../../.storybook/preview";
+import { LangfuseEntityBadge } from "./LangfuseEntityBadge.pure";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 
 const meta = preview.meta({
-  component: ItemBadge,
+  component: LangfuseEntityBadge,
 });
 
 const TYPES: LangfuseItemType[] = [
@@ -46,12 +47,21 @@ export const VariantMatrix = meta.story({
           <span className="text-muted-foreground text-xs">{caption}</span>
           <div className="flex flex-wrap items-center gap-2">
             {TYPES.map((type) => (
-              <ItemBadge key={type} type={type} showLabel={showLabel} />
+              <LangfuseEntityBadge
+                key={type}
+                type={type}
+                showLabel={showLabel}
+              />
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {TYPES.map((type) => (
-              <ItemBadge key={type} type={type} showLabel={showLabel} isSmall />
+              <LangfuseEntityBadge
+                key={type}
+                type={type}
+                showLabel={showLabel}
+                isSmall
+              />
             ))}
           </div>
         </div>
@@ -67,16 +77,16 @@ export const IconOnlyIsSquare = meta.story({
     <div className="flex items-center gap-2">
       {TYPES.map((type) => (
         <span key={type} data-testid="icon-only">
-          <ItemBadge type={type} />
+          <LangfuseEntityBadge type={type} />
         </span>
       ))}
       {TYPES.map((type) => (
         <span key={`${type}-small`} data-testid="icon-only-small">
-          <ItemBadge type={type} isSmall />
+          <LangfuseEntityBadge type={type} isSmall />
         </span>
       ))}
       <span data-testid="labelled">
-        <ItemBadge type="GENERATION" showLabel />
+        <LangfuseEntityBadge type="GENERATION" showLabel />
       </span>
     </div>
   ),

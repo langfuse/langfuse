@@ -283,9 +283,31 @@ function createManualToolCallParentMessageId(
 }
 
 function createManualToolResultMessageId(
-  approvalRequest: InAppAgentToolApprovalRequest,
+  approvalRequest: Pick<InAppAgentToolApprovalRequest, "toolCallId">,
 ) {
   return `${approvalRequest.toolCallId}-approval-tool-result`;
+}
+
+/**
+ * Tool calls whose result an approval decision fed to the model as text:
+ * earlier ones replayed in the input, plus the one this run resumes.
+ */
+export function getApprovalDecisionToolCallIds(
+  input: AgUiRunAgentInput,
+): Set<string> {
+  const toolCallIds = new Set<string>();
+  for (const message of input.messages) {
+    if (
+      message.role === "tool" &&
+      message.id === createManualToolResultMessageId(message)
+    ) {
+      toolCallIds.add(message.toolCallId);
+    }
+  }
+  const resumedToolCallId =
+    getResumeForwardedProps(input)?.command.resume.approvalRequest.toolCallId;
+  if (resumedToolCallId) toolCallIds.add(resumedToolCallId);
+  return toolCallIds;
 }
 
 function serializeToolCallArgs(args: unknown) {

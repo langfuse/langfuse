@@ -10,7 +10,7 @@ import {
   getGenerationLikeTypes,
 } from "@langfuse/shared";
 
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 
 import { cn } from "@/src/utils/tailwind";
 import {
