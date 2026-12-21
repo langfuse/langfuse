@@ -1,14 +1,50 @@
-export type UiColumnMappings = readonly UiColumnMapping[];
+import type { EventsScalarFieldId } from "../server/repositories/events-predicate-fields";
 
-export type UiColumnMapping = Readonly<{
+export type UiColumnMatchable = Readonly<{
   uiTableName: string;
   uiTableId: string;
-  clickhouseTableName: string;
-  clickhouseSelect: string;
-  clickhouseTypeOverwrite?: string;
-  queryPrefix?: string;
-  emptyEqualsNull?: boolean;
+  aliases?: readonly string[];
 }>;
+
+export type UiColumnMappings = readonly UiColumnMapping[];
+
+export type UiColumnMapping = UiColumnMatchable &
+  Readonly<{
+    clickhouseTableName: string;
+    clickhouseSelect: string;
+    clickhouseTypeOverwrite?: string;
+    queryPrefix?: string;
+    emptyEqualsNull?: boolean;
+    /**
+     * Field id of the events predicate whose lowering this column reads; its
+     * null filter takes the field's emptiness rule.
+     */
+    eventsFieldId?: EventsScalarFieldId;
+  }>;
+
+export const matchesUiColumnMapping = (
+  columnDef: UiColumnMatchable,
+  column: string | undefined,
+): boolean => {
+  if (column === undefined) {
+    return false;
+  }
+
+  return (
+    columnDef.uiTableId === column ||
+    columnDef.uiTableName === column ||
+    columnDef.aliases?.includes(column) === true
+  );
+};
+
+export const findUiColumnMapping = <T extends UiColumnMatchable>(
+  columnDefs: readonly T[],
+  column: string | undefined,
+): T | undefined => {
+  return columnDefs.find((columnDef) =>
+    matchesUiColumnMapping(columnDef, column),
+  );
+};
 
 export type SingleValueOption = {
   value: string;
@@ -23,6 +59,12 @@ export type MultiValueOption = {
 
 export type OptionsDefinition = SingleValueOption | MultiValueOption;
 
+/**
+ * A Postgres enum type. Comparing the column itself, rather than `col::text`,
+ * lets the planner use the column's statistics.
+ */
+export type PostgresEnum = { typeName: string; values: readonly string[] };
+
 export type ColumnDefinition =
   | {
       name: string;
@@ -35,6 +77,8 @@ export type ColumnDefinition =
       step?: number;
       /** Minimum value for number inputs. */
       min?: number;
+      /** Optional suggestions whose values are persisted while displayValue is rendered. */
+      options?: Array<SingleValueOption>;
     }
   | {
       name: string;
@@ -52,6 +96,8 @@ export type ColumnDefinition =
       internal: string;
       nullable?: boolean;
       aliases?: string[]; // Used for backward compatibility with legacy column names, e.g. "traces.name" → "traces.traceName"
+      /** Set when `internal` is a Postgres enum column; option filters then compare it as the enum. */
+      postgresEnum?: PostgresEnum;
     }
   | {
       name: string;
@@ -65,9 +111,11 @@ export type ColumnDefinition =
   | {
       name: string;
       id: string;
-      type: "stringObject" | "numberObject";
+      type: "stringObject" | "numberObject" | "booleanObject";
       internal: string;
       keyOptions?: Array<string>;
+      /** A metadata column whose rows also offer numeric comparisons (`numberObject`). */
+      numericValues?: boolean;
       nullable?: boolean;
       aliases?: string[];
     }
@@ -92,8 +140,8 @@ export const tableNames = [
   "sessions",
   "prompts",
   "users",
-  "job_configurations",
   "job_executions",
+  "evaluation_rules",
   "dataset_items",
   "annotation_queue_assignments",
   "dataset_item_events",

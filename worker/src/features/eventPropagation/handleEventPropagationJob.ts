@@ -1,5 +1,7 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   getCurrentSpan,
   logger,
@@ -11,9 +13,47 @@ import {
 } from "@langfuse/shared/src/server";
 import { Job } from "bullmq";
 import { env } from "../../env";
+import { clickhouseComputesEventBytes } from "../../services/ClickhouseWriter/eventByteAccounting";
 
 const LAST_PROCESSED_PARTITION_KEY =
   "langfuse:event-propagation:last-processed-partition";
+
+const LAST_RUN_STARTED_AT_KEY =
+  "langfuse:event-propagation:last-run-started-at";
+
+/**
+ * Record (in Redis) that a propagation run just started. Written at the top of
+ * every job invocation — including the no-op "nothing to process" path — and
+ * refreshed per-chunk as the experiment backfill progresses (both run under the
+ * same global-concurrency-1 slot), so its freshness reflects "the slot is still
+ * being worked / the queue is still being drained", independent of whether the
+ * cursor advanced. The health check uses staleness of this value to detect a
+ * wedged global-concurrency slot. Stored as epoch millis.
+ */
+export const updateLastRunStartedAt = async (): Promise<void> => {
+  try {
+    await redis!.set(LAST_RUN_STARTED_AT_KEY, Date.now().toString());
+  } catch (error) {
+    // Don't throw - a failed heartbeat write must not fail the job itself.
+    logger.error("[DUAL WRITE] Failed to update last run started at", error);
+  }
+};
+
+/**
+ * Read the last-run-started-at heartbeat (epoch millis) from Redis.
+ * Returns null if the job has never run yet or if Redis is unavailable.
+ */
+export const getLastRunStartedAt = async (): Promise<number | null> => {
+  try {
+    const value = await redis!.get(LAST_RUN_STARTED_AT_KEY);
+    if (value === null) return null;
+    const parsed = Number(value);
+    return Number.isNaN(parsed) ? null : parsed;
+  } catch (error) {
+    logger.error("[DUAL WRITE] Failed to get last run started at", error);
+    return null;
+  }
+};
 
 /**
  * Get the last processed partition timestamp from Redis.
@@ -32,7 +72,7 @@ export const getLastProcessedPartition = async (): Promise<string | null> => {
  * Update the last processed partition timestamp in Redis.
  * This is called after successfully processing a partition.
  */
-export const updateLastProcessedPartition = async (
+const updateLastProcessedPartition = async (
   partition: string,
 ): Promise<void> => {
   try {
@@ -58,17 +98,15 @@ export const updateLastProcessedPartition = async (
 export const handleEventPropagationJob = async (
   job: Job<TQueueJobTypes[QueueName.EventPropagationQueue]>,
 ) => {
+  const computeEventBytesInClickhouse = clickhouseComputesEventBytes();
   getCurrentSpan()?.setAttribute(
     "messaging.bullmq.job.input.jobId",
     job.data.id,
   );
 
-  if (env.LANGFUSE_EXPERIMENT_EARLY_EXIT_EVENT_BATCH_JOB === "true") {
-    logger.info(
-      "[DUAL WRITE] Early exit for event propagation job due to experiment flag",
-    );
-    return;
-  }
+  // Heartbeat: record that a run started so the health check can detect a wedged
+  // (never-invoked) job even when the cursor legitimately has nothing to advance.
+  await updateLastRunStartedAt();
 
   try {
     // Step 1: Get the last processed partition from Redis and find the next one to process
@@ -96,16 +134,13 @@ export const handleEventPropagationJob = async (
         SELECT DISTINCT partition
         FROM system.parts
         WHERE table = 'observations_batch_staging'
+          AND database = currentDatabase()
           AND active = 1
           AND toDateTime(partition) < now() - INTERVAL ${env.LANGFUSE_EXPERIMENT_EVENT_PROPAGATION_PARTITION_DELAY_MINUTES} MINUTE
           ${lastProcessedPartition ? `AND partition > {lastProcessedPartition: String}` : ""}
         ORDER BY partition ASC
       `,
       params: lastProcessedPartition ? { lastProcessedPartition } : undefined,
-      tags: {
-        feature: "ingestion",
-        operation_name: "getNextPartition",
-      },
     });
 
     recordGauge(
@@ -137,7 +172,7 @@ export const handleEventPropagationJob = async (
           select
             groupUniqArray(project_id) as project_ids,
             groupUniqArray(trace_id) as trace_ids,
-            min(start_time) as min_start_time,
+            minIf(start_time, start_time > now() - interval 1 day) as min_start_time,
             max(start_time) as max_start_time
           from observations_batch_staging
           where _partition_value = tuple('${partitionToProcess}')
@@ -171,7 +206,7 @@ export const handleEventPropagationJob = async (
               t.timestamp >= greatest((select min(min_start_time) - interval 1 day from batch_stats), now() - interval 7 day)
             )
             and t.timestamp <= (select max(max_start_time) + interval 1 day from batch_stats)
-          order by t.event_ts desc
+          order by t.project_id, t.id, t.event_ts desc
           limit 1 by t.project_id, t.id
         )
 
@@ -218,11 +253,14 @@ export const handleEventPropagationJob = async (
           metadata_values,
           source,
           blob_storage_file_path,
-          event_bytes,
+          ${computeEventBytesInClickhouse ? "" : "event_bytes,"}
           created_at,
           updated_at,
           event_ts,
-          is_deleted
+          is_deleted,
+          ingestion_api_key,
+          ingestion_sdk_name,
+          ingestion_sdk_version
         )
         SELECT
           obs.project_id,
@@ -274,11 +312,14 @@ export const handleEventPropagationJob = async (
           mapValues(mapConcat(obs.metadata, coalesce(t.metadata, map()))) AS metadata_values,
           multiIf(mapContains(obs.metadata, 'resourceAttributes'), 'otel-dual-write', 'ingestion-api-dual-write') AS source,
           '' AS blob_storage_file_path,
-          byteSize(*) AS event_bytes,
+          ${computeEventBytesInClickhouse ? "" : "byteSize(*) AS event_bytes,"}
           obs.created_at,
           obs.updated_at,
           obs.event_ts,
-          obs.is_deleted
+          obs.is_deleted,
+          obs.ingestion_api_key AS ingestion_api_key,
+          obs.ingestion_sdk_name AS ingestion_sdk_name,
+          obs.ingestion_sdk_version AS ingestion_sdk_version
         FROM observations_batch_staging obs FINAL
         LEFT JOIN relevant_traces t
         ON (
@@ -292,17 +333,29 @@ export const handleEventPropagationJob = async (
         )
         WHERE obs._partition_value = tuple('${partitionToProcess}')
       `,
-      tags: {
-        feature: "ingestion",
-        partition: partitionToProcess,
-        operation_name: "propagateObservationsToEvents",
-      },
       clickhouseConfigs: {
-        request_timeout: 600000, // 10 minutes timeout
+        request_timeout: 1_800_000, // 30 minutes timeout
       },
       clickhouseSettings: {
         parallel_view_processing: 1,
-        max_insert_threads: "8",
+        max_insert_threads: String(
+          env.LANGFUSE_EVENT_PROPAGATION_MAX_INSERT_THREADS,
+        ),
+        ...(env.LANGFUSE_EVENT_PROPAGATION_MAX_BLOCK_SIZE !== undefined && {
+          max_block_size: String(env.LANGFUSE_EVENT_PROPAGATION_MAX_BLOCK_SIZE),
+        }),
+        ...(env.LANGFUSE_EVENT_PROPAGATION_MIN_INSERT_BLOCK_SIZE_ROWS !==
+          undefined && {
+          min_insert_block_size_rows: String(
+            env.LANGFUSE_EVENT_PROPAGATION_MIN_INSERT_BLOCK_SIZE_ROWS,
+          ),
+        }),
+        ...(env.LANGFUSE_EVENT_PROPAGATION_MIN_INSERT_BLOCK_SIZE_BYTES !==
+          undefined && {
+          min_insert_block_size_bytes: String(
+            env.LANGFUSE_EVENT_PROPAGATION_MIN_INSERT_BLOCK_SIZE_BYTES,
+          ),
+        }),
         type_json_skip_duplicated_paths: true,
       },
     });

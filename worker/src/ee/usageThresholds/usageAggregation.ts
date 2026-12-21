@@ -1,17 +1,19 @@
 import { prisma } from "@langfuse/shared/src/db";
 import {
-  getTraceCountsByProjectAndDay,
-  getObservationCountsByProjectAndDay,
-  getScoreCountsByProjectAndDay,
+  getBillableUnitCountsForAllProjectsInRange,
   getBillingCycleStart,
   startOfDayUTC,
   endOfDayUTC,
   getDaysToLookBack,
   recordIncrement,
+  instrumentAsync,
 } from "@langfuse/shared/src/server";
 
 import { parseDbOrg, type ParsedOrganization } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
+import { backOff } from "exponential-backoff";
+
+import { env } from "../../env";
 
 import {
   processThresholds,
@@ -19,6 +21,23 @@ import {
   type OrgUpdateData,
 } from "./thresholdProcessing";
 import { bulkUpdateOrganizationsRawSQL } from "./bulkUpdates";
+
+const DAILY_QUERY_MAX_ATTEMPTS = 3;
+
+async function withRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  return backOff(fn, {
+    numOfAttempts: DAILY_QUERY_MAX_ATTEMPTS,
+    startingDelay: 500,
+    timeMultiple: 2,
+    retry: (error: Error, attemptNumber: number) => {
+      logger.warn(
+        `[FREE TIER USAGE THRESHOLDS] ${label} failed (attempt ${attemptNumber}/${DAILY_QUERY_MAX_ATTEMPTS}): ${error.message}`,
+        { error: error.message, attemptNumber },
+      );
+      return attemptNumber < DAILY_QUERY_MAX_ATTEMPTS;
+    },
+  });
+}
 
 /**
  * Map of projectId to orgId
@@ -28,15 +47,10 @@ interface ProjectToOrgMap {
 }
 
 /**
- * Usage counts aggregated at org level
+ * Billable units aggregated at org level
  */
 interface UsageByOrg {
-  [orgId: string]: {
-    traces: number;
-    observations: number;
-    scores: number;
-    total: number;
-  };
+  [orgId: string]: number;
 }
 
 /**
@@ -76,18 +90,15 @@ async function fetchAllOrgsWithBillingInfo(): Promise<ParsedOrganization[]> {
 }
 
 /**
- * Aggregate project-level counts to org-level counts
+ * Aggregate project-level billable unit counts to org-level totals
  */
 function aggregateByOrg(
-  traceCounts: Array<{ count: number; projectId: string; date: string }>,
-  obsCounts: Array<{ count: number; projectId: string; date: string }>,
-  scoreCounts: Array<{ count: number; projectId: string; date: string }>,
+  unitCounts: Array<{ count: number; projectId: string }>,
   projectToOrgMap: ProjectToOrgMap,
 ): UsageByOrg {
   const orgCounts: UsageByOrg = {};
 
-  // Aggregate traces
-  for (const row of traceCounts) {
+  for (const row of unitCounts) {
     const orgId = projectToOrgMap[row.projectId];
     if (!orgId) {
       logger.warn(
@@ -96,48 +107,7 @@ function aggregateByOrg(
       continue;
     }
 
-    if (!orgCounts[orgId]) {
-      orgCounts[orgId] = { traces: 0, observations: 0, scores: 0, total: 0 };
-    }
-    orgCounts[orgId].traces += row.count;
-  }
-
-  // Aggregate observations
-  for (const row of obsCounts) {
-    const orgId = projectToOrgMap[row.projectId];
-    if (!orgId) {
-      logger.warn(
-        `[FREE TIER USAGE THRESHOLDS] aggregateByOrg: Project ${row.projectId} not found in projectToOrgMap`,
-      );
-      continue;
-    }
-
-    if (!orgCounts[orgId]) {
-      orgCounts[orgId] = { traces: 0, observations: 0, scores: 0, total: 0 };
-    }
-    orgCounts[orgId].observations += row.count;
-  }
-
-  // Aggregate scores
-  for (const row of scoreCounts) {
-    const orgId = projectToOrgMap[row.projectId];
-    if (!orgId) {
-      logger.warn(
-        `[FREE TIER USAGE THRESHOLDS] aggregateByOrg: Project ${row.projectId} not found in projectToOrgMap`,
-      );
-      continue;
-    }
-
-    if (!orgCounts[orgId]) {
-      orgCounts[orgId] = { traces: 0, observations: 0, scores: 0, total: 0 };
-    }
-    orgCounts[orgId].scores += row.count;
-  }
-
-  // Calculate totals
-  for (const orgId of Object.keys(orgCounts)) {
-    const counts = orgCounts[orgId];
-    counts.total = counts.traces + counts.observations + counts.scores;
+    orgCounts[orgId] = (orgCounts[orgId] ?? 0) + row.count;
   }
 
   return orgCounts;
@@ -160,7 +130,8 @@ export type UsageAggregationStats = {
  * 1. Setup: Fetch project→org map, all orgs, calculate billing starts
  * 2. Process day-by-day backwards from referenceDate (0 to 31 days ago)
  * 3. For each day:
- *    - Fetch counts from Clickhouse (3 queries for ALL projects)
+ *    - Fetch billable units ingested that day from the billable_events
+ *      ledger (1 query for ALL projects)
  *    - Aggregate to org level
  *    - Accumulate into running totals
  *    - Process orgs whose billing cycle starts on THIS day
@@ -173,6 +144,14 @@ export async function processUsageAggregationForAllOrgs(
   referenceDate: Date = new Date(),
   onProgress?: (progress: number) => void | Promise<void>,
 ): Promise<UsageAggregationStats> {
+  // The billing ledger is filled from events_full, which legacy mode never
+  // writes. Counting an empty ledger would clear every org's usage and blocks.
+  if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
+    throw new Error(
+      "Free-tier usage thresholds do not support LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy",
+    );
+  }
+
   // Normalize referenceDate to UTC end of day
   const normalizedReferenceDate = endOfDayUTC(referenceDate);
 
@@ -202,7 +181,7 @@ export async function processUsageAggregationForAllOrgs(
   // Initialize usage state for all orgs
   const usageByOrgMap: UsageByOrg = {};
   for (const org of allOrgs) {
-    usageByOrgMap[org.id] = { traces: 0, observations: 0, scores: 0, total: 0 };
+    usageByOrgMap[org.id] = 0;
   }
 
   // Initialize statistics tracking
@@ -230,102 +209,114 @@ export async function processUsageAggregationForAllOrgs(
     const dayEnd =
       daysAgo === 0 ? normalizedReferenceDate : endOfDayUTC(dayDate);
 
-    // Fetch counts from Clickhouse (3 queries for ALL projects)
-    const [traceCounts, obsCounts, scoreCounts] = await Promise.all([
-      getTraceCountsByProjectAndDay({ startDate: dayStart, endDate: dayEnd }),
-      getObservationCountsByProjectAndDay({
-        startDate: dayStart,
-        endDate: dayEnd,
-      }),
-      getScoreCountsByProjectAndDay({ startDate: dayStart, endDate: dayEnd }),
-    ]);
-
-    // Aggregate to org level
-    const orgDailyCounts = aggregateByOrg(
-      traceCounts,
-      obsCounts,
-      scoreCounts,
-      projectToOrgMap,
-    );
-
-    // Accumulate for all orgs and previous days
-    for (const [orgId, counts] of Object.entries(orgDailyCounts)) {
-      const state = usageByOrgMap[orgId];
-      if (state) {
-        state.traces += counts.traces;
-        state.observations += counts.observations;
-        state.scores += counts.scores;
-        state.total += counts.total;
-      }
-    }
-
-    // Process orgs with billing cycle starting THIS day
     const dayDateString = dayStart.toISOString().split("T")[0];
-    const orgsToProcess = orgsByBillingStartMap.get(dayDateString) || [];
 
-    // Collect updates instead of executing immediately
-    const updatesToProcess: OrgUpdateData[] = [];
+    await instrumentAsync(
+      { name: "cloud-free-tier-usage-threshold-day" },
+      async (span) => {
+        span.setAttribute(
+          "langfuse.free_tier.dayStart",
+          dayStart.toISOString(),
+        );
+        span.setAttribute("langfuse.free_tier.dayEnd", dayEnd.toISOString());
+        span.setAttribute("langfuse.free_tier.dayDate", dayDateString);
+        span.setAttribute("langfuse.free_tier.daysAgo", daysAgo);
 
-    for (const org of orgsToProcess) {
-      const state = usageByOrgMap[org.id];
-      if (state) {
-        const result: ThresholdProcessingResult = await processThresholds(
-          org,
-          state.total,
+        // Billable units ingested this day, for ALL projects. The query gets
+        // an extended timeout and automatic retries — a single re-run is cheap
+        // compared to failing the whole job.
+        const unitCounts = await withRetry(
+          "getBillableUnitCountsForAllProjectsInRange",
+          () =>
+            getBillableUnitCountsForAllProjectsInRange({
+              from: dayStart,
+              to: dayEnd,
+            }),
         );
 
-        // Collect the update data for bulk processing
-        updatesToProcess.push(result.updateData);
+        // Aggregate to org level
+        const orgDailyCounts = aggregateByOrg(unitCounts, projectToOrgMap);
 
-        // Track statistics with increments
-        recordIncrement("langfuse.queue.usage_threshold_queue.total_orgs", 1, {
-          unit: "organizations",
-        });
-
-        if (result.actionTaken === "PAID_PLAN") {
-          recordIncrement(
-            "langfuse.queue.usage_threshold_queue.paid_plan_orgs",
-            1,
-            {
-              unit: "organizations",
-            },
-          );
-        } else {
-          // Count as free tier if not paid plan
-          recordIncrement(
-            "langfuse.queue.usage_threshold_queue.free_tier_orgs",
-            1,
-            {
-              unit: "organizations",
-            },
-          );
+        // Accumulate for all orgs and previous days
+        for (const [orgId, count] of Object.entries(orgDailyCounts)) {
+          if (orgId in usageByOrgMap) {
+            usageByOrgMap[orgId] += count;
+          }
         }
-      }
-    }
 
-    // Execute bulk update after processing all orgs for this day
-    if (updatesToProcess.length > 0) {
-      const bulkResult = await bulkUpdateOrganizationsRawSQL(updatesToProcess);
+        // Process orgs with billing cycle starting THIS day
+        const orgsToProcess = orgsByBillingStartMap.get(dayDateString) || [];
 
-      logger.info(
-        `[FREE TIER USAGE THRESHOLDS] Day ${dayDateString}: Bulk updated ${bulkResult.successCount} orgs, ${bulkResult.failedCount} failed`,
-      );
+        // Collect updates instead of executing immediately
+        const updatesToProcess: OrgUpdateData[] = [];
 
-      // Track bulk update statistics
-      stats.totalOrgsProcessed += updatesToProcess.length;
-      stats.totalOrgsUpdatedSuccessfully += bulkResult.successCount;
-      stats.totalOrgsFailed += bulkResult.failedCount;
-      stats.failedOrgIds.push(...bulkResult.failedOrgIds);
+        for (const org of orgsToProcess) {
+          const usage = usageByOrgMap[org.id];
+          if (usage !== undefined) {
+            const result: ThresholdProcessingResult = await processThresholds(
+              org,
+              usage,
+            );
 
-      // Track bulk update failures metric
-      if (bulkResult.failedCount > 0) {
-        recordIncrement(
-          "langfuse.queue.usage_threshold_queue.bulk_update_failures",
-          bulkResult.failedCount,
-          { unit: "organizations" },
-        );
-      }
-    }
+            // Collect the update data for bulk processing
+            updatesToProcess.push(result.updateData);
+
+            // Track statistics with increments
+            recordIncrement(
+              "langfuse.queue.usage_threshold_queue.total_orgs",
+              1,
+              {
+                unit: "organizations",
+              },
+            );
+
+            if (result.actionTaken === "PAID_PLAN") {
+              recordIncrement(
+                "langfuse.queue.usage_threshold_queue.paid_plan_orgs",
+                1,
+                {
+                  unit: "organizations",
+                },
+              );
+            } else {
+              // Count as free tier if not paid plan
+              recordIncrement(
+                "langfuse.queue.usage_threshold_queue.free_tier_orgs",
+                1,
+                {
+                  unit: "organizations",
+                },
+              );
+            }
+          }
+        }
+
+        // Execute bulk update after processing all orgs for this day
+        if (updatesToProcess.length > 0) {
+          const bulkResult =
+            await bulkUpdateOrganizationsRawSQL(updatesToProcess);
+
+          logger.info(
+            `[FREE TIER USAGE THRESHOLDS] Day ${dayDateString}: Bulk updated ${bulkResult.successCount} orgs, ${bulkResult.failedCount} failed`,
+          );
+
+          // Track bulk update statistics
+          stats.totalOrgsProcessed += updatesToProcess.length;
+          stats.totalOrgsUpdatedSuccessfully += bulkResult.successCount;
+          stats.totalOrgsFailed += bulkResult.failedCount;
+          stats.failedOrgIds.push(...bulkResult.failedOrgIds);
+
+          // Track bulk update failures metric
+          if (bulkResult.failedCount > 0) {
+            recordIncrement(
+              "langfuse.queue.usage_threshold_queue.bulk_update_failures",
+              bulkResult.failedCount,
+              { unit: "organizations" },
+            );
+          }
+        }
+      },
+    );
 
     // Update progress
     if (onProgress) {
@@ -337,5 +328,5 @@ export async function processUsageAggregationForAllOrgs(
   return stats;
 }
 
-// Export helper functions for testing
-export { buildProjectToOrgMap, fetchAllOrgsWithBillingInfo, aggregateByOrg };
+/** @internal */
+export { buildProjectToOrgMap, aggregateByOrg };

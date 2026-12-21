@@ -6,29 +6,55 @@
  */
 
 import { z } from "zod";
-import { wrapErrorHandling } from "./error-formatting";
-import type { ServerContext } from "../types";
+import {
+  collectAccessRead,
+  type AccessAuditMeta,
+  type AccessAuditRecorder,
+} from "@/src/features/audit-logs/server/auditedQuery";
+import { recordMcpAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
+import type {
+  Tool,
+  ToolAnnotations,
+  ServerContext as McpRequestContext,
+} from "@modelcontextprotocol/server";
+import type { ProjectAction } from "@langfuse/shared/rbac";
+import type { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import type { AuthorizedServerContext, ServerContext } from "../types";
+import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
 
 /**
  * Tool handler function type
  */
 export type ToolHandler<TInput> = (
   input: TInput,
-  context: ServerContext,
+  context: AuthorizedServerContext,
+  /** The SDK's context of the tools/call request; absent in direct calls. */
+  mcpRequest?: McpRequestContext,
 ) => Promise<unknown>;
+
+type StringKeys<T> = {
+  [K in keyof T]-?: T[K] extends string ? K : never;
+}[keyof T] &
+  string;
+
+/** The read a tool performs, recorded as an audit access event. */
+type ToolAccessAudit<TInput> = Omit<AccessAuditMeta, "idKey"> & {
+  /** The input field that names the one resource a `read` opens. */
+  idKey?: StringKeys<TInput>;
+};
 
 /**
  * Tool definition options
  */
-export interface DefineToolOptions<TInput> {
+export interface DefineToolOptions<TInput, TName extends string = string> {
   /** Tool name (must be unique across all tools) */
-  name: string;
+  name: TName;
 
   /** Description for LLM to understand when to use this tool */
   description: string;
 
-  /** Base Zod schema (without refinements) - used for JSON Schema generation */
-  baseSchema: z.ZodType<TInput>;
+  /** Base Zod schema (without refinements) - used only for JSON Schema generation */
+  baseSchema: z.ZodType<unknown>;
 
   /** Full Zod schema with refinements - used for runtime validation */
   inputSchema: z.ZodType<TInput>;
@@ -36,33 +62,83 @@ export interface DefineToolOptions<TInput> {
   /** Handler function that executes the tool logic */
   handler: ToolHandler<TInput>;
 
-  /** Hint: This tool only reads data, does not modify anything */
-  readOnlyHint?: boolean;
+  /** Action the caller must hold to run this tool. */
+  action: McpToolAction;
 
-  /** Hint: This tool has destructive effects (delete, overwrite) */
-  destructiveHint?: boolean;
+  /** Other actions required in the same project, both for discovery and calls. */
+  additionalActions?: readonly ProjectAction[];
 
-  /** Hint: This tool is expensive to run (slow, rate-limited) */
-  expensiveHint?: boolean;
+  /**
+   * MCP tool annotations (a display title and behavior hints such as
+   * `readOnlyHint`), published as given in `tools/list`.
+   */
+  annotations?: ToolAnnotations;
+
+  /** Renders results with an MCP App UI resource in hosts that support it. */
+  ui?: McpAppToolUi;
+}
+
+/** Options of a tool whose reads are recorded as audit access events. */
+interface DefineAuditedToolOptions<
+  TInput,
+  TName extends string = string,
+> extends Omit<DefineToolOptions<TInput, TName>, "handler"> {
+  /**
+   * Records every successful call as an audit access event with
+   * `surface = mcp`, the tool name as route and the validated input as
+   * params, before the result is returned: a failed write fails the call.
+   */
+  accessAudit: ToolAccessAudit<TInput>;
+
+  /** Handler that reports what its response contains through `audit`. */
+  handler: (
+    input: TInput,
+    context: AuthorizedServerContext,
+    audit: AccessAuditRecorder,
+  ) => Promise<unknown>;
 }
 
 /**
  * MCP Tool definition
  */
-export interface ToolDefinition {
-  name: string;
+export interface ToolDefinition<TName extends string = string> {
+  name: TName;
   description: string;
-  inputSchema: {
-    type: "object";
-    properties: Record<string, unknown>;
-    required?: string[];
-    additionalProperties?: boolean;
-  };
-  annotations?: {
-    readOnlyHint?: boolean;
-    destructiveHint?: boolean;
-    expensiveHint?: boolean;
-  };
+  action: McpToolAction;
+  additionalActions?: readonly ProjectAction[];
+  /** Server-only gate for discovery and call resolution. */
+  isAvailable?: (context: ServerContext) => boolean;
+  inputSchema: Tool["inputSchema"];
+  annotations?: ToolAnnotations;
+  _meta?: ReturnType<typeof toMcpAppToolMeta>;
+}
+
+type JsonSchemaObject = Record<string, unknown>;
+
+function isObjectJsonSchema(
+  schema: JsonSchemaObject,
+): schema is Tool["inputSchema"] {
+  return schema.type === "object";
+}
+
+function hasJsonSchemaUnion(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+
+  if (Array.isArray(value)) {
+    return value.some(hasJsonSchemaUnion);
+  }
+
+  const schema = value as Record<string, unknown>;
+
+  if (
+    Array.isArray(schema.oneOf) ||
+    Array.isArray(schema.anyOf) ||
+    Array.isArray(schema.allOf)
+  ) {
+    return true;
+  }
+
+  return Object.values(schema).some(hasJsonSchemaUnion);
 }
 
 /**
@@ -88,23 +164,31 @@ export interface ToolDefinition {
  *   readOnly: true,
  * });
  */
-export function defineTool<TInput>(
-  options: DefineToolOptions<TInput>,
-): [ToolDefinition, ToolHandler<TInput>] {
+export function defineTool<TInput, const TName extends string>(
+  options: DefineAuditedToolOptions<TInput, TName>,
+): [ToolDefinition<TName>, ToolHandler<TInput>];
+export function defineTool<TInput, const TName extends string>(
+  options: DefineToolOptions<TInput, TName>,
+): [ToolDefinition<TName>, ToolHandler<TInput>];
+export function defineTool<TInput, const TName extends string>(
+  options:
+    | DefineAuditedToolOptions<TInput, TName>
+    | DefineToolOptions<TInput, TName>,
+): [ToolDefinition<TName>, ToolHandler<TInput>] {
   const {
     name,
     description,
+    action,
+    additionalActions,
     baseSchema,
     inputSchema,
-    handler,
-    readOnlyHint,
-    destructiveHint,
-    expensiveHint,
+    annotations,
+    ui,
   } = options;
 
   // Convert base Zod schema to JSON Schema using Zod v4's native method
   const jsonSchema = z.toJSONSchema(baseSchema, {
-    target: "draft-7", // MCP uses JSON Schema draft-7
+    target: "draft-2020-12", // MCP's default JSON Schema dialect
     unrepresentable: "any", // Fallback for unsupported types
   });
 
@@ -114,42 +198,55 @@ export function defineTool<TInput>(
     );
   }
 
-  // Validate that we got a usable schema (object or union of objects)
-  const hasObjectType = (jsonSchema as { type?: string }).type === "object";
-  const hasUnionType =
-    "oneOf" in jsonSchema ||
-    "anyOf" in jsonSchema ||
-    "discriminator" in jsonSchema;
-  if (!hasObjectType && !hasUnionType) {
+  if (hasJsonSchemaUnion(jsonSchema)) {
     throw new Error(
-      `Failed to convert Zod schema to JSON Schema for tool: ${name}. Expected object or union schema, got: ${JSON.stringify(jsonSchema).slice(0, 100)}`,
+      `Failed to convert Zod schema to JSON Schema for tool: ${name}. Union and intersection schemas are not supported for MCP tool inputs; use a plain object schema instead.`,
+    );
+  }
+
+  const jsonSchemaObject = jsonSchema as JsonSchemaObject;
+
+  // Validate that we got a usable plain object schema.
+  if (!isObjectJsonSchema(jsonSchemaObject)) {
+    throw new Error(
+      `Failed to convert Zod schema to JSON Schema for tool: ${name}. Expected object schema, got: ${JSON.stringify(jsonSchema).slice(0, 100)}`,
     );
   }
 
   // Build tool definition
-  const toolDefinition: ToolDefinition = {
+  const toolDefinition: ToolDefinition<TName> = {
     name,
     description,
-    inputSchema: jsonSchema as ToolDefinition["inputSchema"],
+    action,
+    ...(additionalActions ? { additionalActions } : {}),
+    inputSchema: jsonSchemaObject,
+    ...(annotations ? { annotations } : {}),
+    ...(ui ? { _meta: toMcpAppToolMeta(ui) } : {}),
   };
 
-  // Add annotations if provided
-  if (readOnlyHint || destructiveHint || expensiveHint) {
-    toolDefinition.annotations = {
-      readOnlyHint,
-      destructiveHint,
-      expensiveHint,
-    };
-  }
+  const wrappedHandler: ToolHandler<TInput> = async (
+    rawInput: unknown,
+    context: AuthorizedServerContext,
+    mcpRequest?: McpRequestContext,
+  ) => {
+    // Validate input with the full schema (including refinements)
+    const validatedInput = inputSchema.parse(rawInput);
 
-  // Wrap handler with validation and error handling
-  const wrappedHandler: ToolHandler<TInput> = wrapErrorHandling(
-    async (rawInput: unknown, context: ServerContext) => {
-      // Validate input with the full schema (including refinements)
-      const validatedInput = inputSchema.parse(rawInput);
-      return await handler(validatedInput, context);
-    },
-  );
+    if (!("accessAudit" in options)) {
+      return await options.handler(validatedInput, context, mcpRequest);
+    }
+
+    const { audit, toRead } = collectAccessRead(options.accessAudit);
+    const result = await options.handler(validatedInput, context, audit);
+    await recordMcpAccess(
+      context,
+      toRead(name, validatedInput as Record<string, unknown>),
+    );
+    return result;
+  };
 
   return [toolDefinition, wrappedHandler];
 }
+
+/** McpToolAction is the action an MCP tool requires: a project action, or none for tools that skip authz. */
+type McpToolAction = ProjectAction | typeof __dangerouslySkipAuthz;

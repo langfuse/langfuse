@@ -1,13 +1,24 @@
-import { LocalIsoDate } from "@/src/components/LocalIsoDate";
-import Link from "next/link";
+import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
+import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 import { useState } from "react";
-import { Button } from "@/src/components/ui/button";
-import { ExperimentComparisonSelector } from "./ExperimentComparisonSelector";
-import { ExperimentBaselineControls } from "./ExperimentBaselineControls";
+import Link from "next/link";
+import { ExperimentMetadataSection } from "./ExperimentMetadataSection";
+import { ExperimentOverviewField } from "./ExperimentOverviewField";
+import { ExperimentOverviewSectionHeading } from "./ExperimentOverviewSectionHeading";
+
+const isSafeHttpUrl = (value: string | undefined) => {
+  if (!value) return false;
+
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
 
 type ExperimentOverviewPanelProps = {
   projectId: string;
-  hasBaseline: boolean;
   experiment?: {
     id: string;
     name: string;
@@ -18,27 +29,36 @@ type ExperimentOverviewPanelProps = {
     metadata: Record<string, string>;
     startTime: Date;
   };
-  // Comparison selector props
-  comparisonIds: string[];
-  onComparisonIdsChange: (ids: string[]) => void;
-  // Baseline controls props
-  onBaselineChange: (id: string) => void;
-  onBaselineClear: () => void;
 };
 
 export function ExperimentOverviewPanel({
   projectId,
-  hasBaseline,
   experiment,
-  comparisonIds,
-  onComparisonIdsChange,
-  onBaselineChange,
-  onBaselineClear,
 }: ExperimentOverviewPanelProps) {
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
 
-  const provider = experiment?.metadata?.provider;
-  const model = experiment?.metadata?.model;
+  const metadata = experiment?.metadata ?? {};
+  const preparedStartTime = buildLocalIsoDatePresentation({
+    date: experiment?.startTime,
+  });
+  const provider = metadata.provider;
+  const model = metadata.model;
+  const pullRequestUrl = metadata["langfuse.pr_url"];
+  const githubJobUrl = metadata["langfuse.github_job_url"];
+  const safePullRequestUrl = isSafeHttpUrl(pullRequestUrl)
+    ? pullRequestUrl
+    : undefined;
+  const safeGithubJobUrl = isSafeHttpUrl(githubJobUrl)
+    ? githubJobUrl
+    : undefined;
+  const additionalMetadata = { ...metadata };
+  if (provider || model) {
+    delete additionalMetadata.provider;
+    delete additionalMetadata.model;
+  }
+  if (safePullRequestUrl) delete additionalMetadata["langfuse.pr_url"];
+  if (safeGithubJobUrl) delete additionalMetadata["langfuse.github_job_url"];
+  const hasAdditionalMetadata = Object.keys(additionalMetadata).length > 0;
 
   // Get the first prompt name and version from the prompts array
   const [promptName, promptVersion] =
@@ -56,110 +76,114 @@ export function ExperimentOverviewPanel({
 
   return (
     <div className="space-y-4">
-      {hasBaseline && experiment ? (
+      <h3 className="text-lg font-bold">Baseline details</h3>
+
+      {experiment ? (
         <>
-          <h3 className="text-lg font-semibold">Experiment Details</h3>
+          <div>
+            <ExperimentOverviewSectionHeading>
+              Overview
+            </ExperimentOverviewSectionHeading>
+            <div className="space-y-3 text-sm">
+              <ExperimentOverviewField label="Name">
+                <div className="font-bold">{experiment.name}</div>
+              </ExperimentOverviewField>
 
-          <div className="space-y-3 text-sm">
-            {/* Name */}
-            <div>
-              <div className="text-muted-foreground text-xs">Name</div>
-              <div className="font-medium">{experiment.name}</div>
-            </div>
+              {experiment.description && (
+                <ExperimentOverviewField label="Description">
+                  <div className="break-words">{displayDescription}</div>
+                  {isLongDescription && (
+                    <div>
+                      <ExpandToggle
+                        variant="underline"
+                        expanded={isDescriptionExpanded}
+                        onExpandedChange={setIsDescriptionExpanded}
+                      />
+                    </div>
+                  )}
+                </ExperimentOverviewField>
+              )}
 
-            {/* Description */}
-            {experiment.description && (
-              <div>
-                <div className="text-muted-foreground text-xs">Description</div>
-                <div className="break-words">{displayDescription}</div>
-                {isLongDescription && (
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="h-auto p-0 text-xs"
-                    onClick={() =>
-                      setIsDescriptionExpanded(!isDescriptionExpanded)
-                    }
-                  >
-                    {isDescriptionExpanded ? "Show less" : "Show more"}
-                  </Button>
-                )}
-              </div>
-            )}
-
-            {/* Dataset */}
-            <div>
-              <div className="text-muted-foreground text-xs">Dataset</div>
-              <Link
-                href={`/project/${projectId}/datasets/${encodeURIComponent(experiment.datasetId)}`}
-                className="text-primary hover:underline"
-              >
-                {experiment.datasetName || experiment.datasetId}
-              </Link>
-            </div>
-
-            {/* Prompt */}
-            {promptName && (
-              <div>
-                <div className="text-muted-foreground text-xs">Prompt</div>
+              <ExperimentOverviewField label="Dataset">
                 <Link
-                  href={`/project/${projectId}/prompts/${encodeURIComponent(promptName)}${promptVersion !== null ? `?version=${promptVersion}` : ""}`}
+                  href={`/project/${projectId}/datasets/${encodeURIComponent(experiment.datasetId)}`}
                   className="text-primary hover:underline"
                 >
-                  {promptName}
-                  {promptVersion !== null && (
-                    <span className="text-muted-foreground ml-1">
-                      (v{promptVersion})
-                    </span>
-                  )}
+                  {experiment.datasetName || experiment.datasetId}
                 </Link>
-              </div>
-            )}
+              </ExperimentOverviewField>
 
-            {/* Model Configuration */}
-            {(provider || model) && (
-              <div>
-                <div className="text-muted-foreground text-xs">Model</div>
-                <div>
-                  {provider && model
-                    ? `${provider}/${model}`
-                    : provider || model}
-                </div>
-              </div>
-            )}
+              {promptName && (
+                <ExperimentOverviewField label="Prompt">
+                  <Link
+                    href={`/project/${projectId}/prompts/${encodeURIComponent(promptName)}${promptVersion !== null ? `?version=${promptVersion}` : ""}`}
+                    className="text-primary hover:underline"
+                  >
+                    {promptName}
+                    {promptVersion !== null && (
+                      <span className="text-muted-foreground ml-1">
+                        (v{promptVersion})
+                      </span>
+                    )}
+                  </Link>
+                </ExperimentOverviewField>
+              )}
 
-            {/* Start Time */}
-            <div>
-              <div className="text-muted-foreground text-xs">Start Time</div>
-              <LocalIsoDate date={experiment.startTime} />
+              {(provider || model) && (
+                <ExperimentOverviewField label="Model">
+                  <div>
+                    {provider && model
+                      ? `${provider}/${model}`
+                      : provider || model}
+                  </div>
+                </ExperimentOverviewField>
+              )}
+
+              <ExperimentOverviewField label="Start Time">
+                {preparedStartTime ? (
+                  <span title={preparedStartTime.title}>
+                    {preparedStartTime.display}
+                  </span>
+                ) : null}
+              </ExperimentOverviewField>
+
+              {safePullRequestUrl && (
+                <ExperimentOverviewField label="Pull Request URL">
+                  <a
+                    href={safePullRequestUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary break-all hover:underline"
+                  >
+                    {safePullRequestUrl}
+                  </a>
+                </ExperimentOverviewField>
+              )}
+
+              {safeGithubJobUrl && (
+                <ExperimentOverviewField label="GitHub Job URL">
+                  <a
+                    href={safeGithubJobUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary break-all hover:underline"
+                  >
+                    {safeGithubJobUrl}
+                  </a>
+                </ExperimentOverviewField>
+              )}
             </div>
           </div>
+
+          {hasAdditionalMetadata && (
+            <ExperimentMetadataSection metadata={additionalMetadata} />
+          )}
         </>
-      ) : null}
-
-      {/* Baseline Controls */}
-      <div className={hasBaseline ? "border-t pt-4" : undefined}>
-        <h4 className="mb-2 text-sm font-medium">Baseline</h4>
-        <ExperimentBaselineControls
-          projectId={projectId}
-          baselineId={experiment?.id}
-          baselineName={experiment?.name}
-          onBaselineChange={onBaselineChange}
-          onBaselineClear={onBaselineClear}
-          canClearBaseline={comparisonIds.length > 0}
-        />
-      </div>
-
-      {/* Comparison Selector */}
-      <div className="border-t pt-4">
-        <h4 className="mb-2 text-sm font-medium">Compare with</h4>
-        <ExperimentComparisonSelector
-          projectId={projectId}
-          baselineExperimentId={experiment?.id}
-          selectedIds={comparisonIds}
-          onSelectedIdsChange={onComparisonIdsChange}
-        />
-      </div>
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          Select a baseline to view its details.
+        </p>
+      )}
     </div>
   );
 }

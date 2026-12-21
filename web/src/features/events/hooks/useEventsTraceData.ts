@@ -1,27 +1,44 @@
-import { useMemo } from "react";
-import { api } from "@/src/utils/api";
+/* eslint-disable @repo/no-length-as-boolean */
+import { useCallback, useMemo } from "react";
+import { keepPreviousData } from "@tanstack/react-query";
+import {
+  api,
+  sendAsPostOption,
+  shouldRetryResourceQuery,
+} from "@/src/utils/api";
+import { useLatched } from "@/src/hooks/useLatched";
 import {
   adaptEventsToTraceFormat,
   type AdaptedTraceData,
+  type EventsTraceObservation,
 } from "@/src/features/events/lib/eventsToTraceAdapter";
 import {
   filterAndValidateDbScoreList,
-  AGGREGATABLE_SCORE_TYPES,
+  ScoreDataTypeArray,
   ScoreDataTypeEnum,
   type ScoreDomain,
 } from "@langfuse/shared";
-import type { FullEventsObservations } from "@langfuse/shared/src/server";
 import {
   type WithStringifiedMetadata,
   toDomainArrayWithStringifiedMetadata,
 } from "@/src/utils/clientSideDomainTypes";
 import { partition } from "lodash";
+import { isTooLargeQueryError } from "@/src/features/traces/fns/isTooLargeQueryError";
+
+export interface RootIOStatus {
+  isError: boolean;
+  isTooLarge: boolean;
+  isRetrying: boolean;
+  refetch: () => void;
+}
 
 interface UseEventsTraceDataProps {
   projectId: string;
   traceId: string;
   timestamp?: Date;
   enabled?: boolean;
+  /** Silence global 404 error toasts when the caller renders an inline not-found state. */
+  silenceNotFound?: boolean;
 }
 
 interface UseEventsTraceDataResult {
@@ -33,8 +50,18 @@ interface UseEventsTraceDataResult {
       })
     | undefined;
   isLoading: boolean;
+  isFetching: boolean;
   error: unknown;
-  cutoffObservationsAfterMaxCount: boolean;
+  /**
+   * The observation cap this trace was loaded under, set ONLY when the trace hit
+   * it (so the list is missing its chronological tail). The number comes from the
+   * server response — never a client-side copy of the constant.
+   */
+  truncatedAtObservations: number | undefined;
+  /** `data` is the previously loaded trace, kept on screen while this one loads. */
+  isPlaceholderData: boolean;
+  rootIOStatus: RootIOStatus;
+  refetch: () => void;
 }
 
 /**
@@ -51,7 +78,8 @@ interface UseEventsTraceDataResult {
 export function useEventsTraceData(
   props: UseEventsTraceDataProps,
 ): UseEventsTraceDataResult {
-  const { projectId, traceId, enabled = true } = props;
+  const { projectId, traceId, enabled = true, silenceNotFound = false } = props;
+  const notFoundMeta = silenceNotFound ? { silentHttpCodes: [404] } : undefined;
 
   // Step 1: Fetch all observations for this trace (without I/O for performance)
   const eventsQuery = api.events.byTraceId.useQuery(
@@ -62,23 +90,34 @@ export function useEventsTraceData(
     },
     {
       enabled: enabled && !!traceId,
-      retry(failureCount, error) {
-        if (error.data?.code === "UNAUTHORIZED") return false;
-        return failureCount < 3;
-      },
+      retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000, // 1 minute
+      placeholderData: keepPreviousData,
+      meta: notFoundMeta,
     },
   );
 
   // Step 2: Find root observation and calculate time range for batchIO
   const observations = eventsQuery.data?.observations as
-    | FullEventsObservations
+    | EventsTraceObservation[]
     | undefined;
 
   const rootObservation = useMemo(() => {
     if (!observations?.length) return null;
     return observations.find((o) => !o.parentObservationId);
   }, [observations]);
+
+  // Prefer the root observation when present, otherwise fall back to the earliest one.
+  const primaryObservation = useMemo(() => {
+    if (!observations?.length) return null;
+    if (rootObservation) return rootObservation;
+    // Fallback to earliest observation
+    return (
+      [...observations].sort(
+        (a, b) => a.startTime.getTime() - b.startTime.getTime(),
+      )[0] ?? null
+    );
+  }, [observations, rootObservation]);
 
   const timeRange = useMemo(() => {
     if (!observations?.length) return null;
@@ -89,21 +128,30 @@ export function useEventsTraceData(
     };
   }, [observations]);
 
-  // Step 3: Fetch I/O for root observation (for trace-level I/O display)
+  // Step 3: Fetch I/O for the primary trace observation.
   const rootIOQuery = api.events.batchIO.useQuery(
     {
       projectId,
-      observations: rootObservation
-        ? [{ id: rootObservation.id, traceId }]
+      traceId,
+      observations: primaryObservation
+        ? [{ id: primaryObservation.id, traceId }]
         : [],
       minStartTime: timeRange?.min ?? new Date(),
       maxStartTime: timeRange?.max ?? new Date(),
       truncated: false,
     },
     {
+      ...sendAsPostOption,
+      // Not while the observations are the previous trace's: the request would
+      // pair its root with the new trace id.
       enabled:
-        enabled && !!rootObservation && !!timeRange && !!eventsQuery.data,
+        enabled &&
+        !!primaryObservation &&
+        !!timeRange &&
+        !!eventsQuery.data &&
+        !eventsQuery.isPlaceholderData,
       staleTime: 60 * 1000,
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -112,7 +160,10 @@ export function useEventsTraceData(
     { traceId, projectId, timestamp: props.timestamp },
     {
       enabled: enabled && !!traceId,
+      retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
+      placeholderData: keepPreviousData,
+      meta: notFoundMeta,
     },
   );
 
@@ -123,7 +174,7 @@ export function useEventsTraceData(
     // Validate and partition scores
     const validatedScores = filterAndValidateDbScoreList({
       scores: scoresQuery.data ?? [],
-      dataTypes: [...AGGREGATABLE_SCORE_TYPES, ScoreDataTypeEnum.CORRECTION],
+      dataTypes: [...ScoreDataTypeArray],
       onParseError: (e) => {
         console.error("[useEventsTraceData] Score validation error:", e);
       },
@@ -159,13 +210,74 @@ export function useEventsTraceData(
     };
   }, [observations, traceId, rootIOQuery.data, scoresQuery.data]);
 
-  const cutoffObservationsAfterMaxCount =
-    eventsQuery.data?.cutoffObservationsAfterMaxCount ?? false;
+  // After a trace switch the two queries resolve independently, so the previous
+  // trace stays whole (observations, I/O, scores) until both carry the new one.
+  const isPlaceholderData =
+    !eventsQuery.isError &&
+    (eventsQuery.isPlaceholderData || scoresQuery.isPlaceholderData);
+  const live = useMemo(
+    () => ({
+      data: transformed ?? undefined,
+      truncatedAtObservations: eventsQuery.data?.cutoffObservationsAfterMaxCount
+        ? eventsQuery.data.maxObservationsPerTrace
+        : undefined,
+    }),
+    [transformed, eventsQuery.data],
+  );
+  const shown = useLatched(live, isPlaceholderData);
+
+  const { refetch: refetchEvents } = eventsQuery;
+  const { refetch: refetchScores } = scoresQuery;
+  const { refetch: refetchRootIOQuery } = rootIOQuery;
+  const refetchRootIO = useCallback(() => {
+    refetchRootIOQuery?.();
+  }, [refetchRootIOQuery]);
+  const refetch = useCallback(() => {
+    refetchEvents();
+    refetchScores();
+    refetchRootIO();
+  }, [refetchEvents, refetchScores, refetchRootIO]);
+
+  const rootIOKey = primaryObservation
+    ? `${traceId}:${primaryObservation.id}`
+    : null;
+  const rawRootIOError = Boolean(rootIOQuery.isError && !rootIOQuery.data?.[0]);
+  const isRootIOFetching = Boolean(rootIOQuery.isFetching);
+  // Hold the error across an in-place retry: TanStack Query v5 resets an errored
+  // query with no data back to `pending` (`isError: false`) while refetching.
+  const latchedRootIOErrorKey = useLatched(
+    rawRootIOError ? rootIOKey : null,
+    isRootIOFetching,
+  );
+  const isRetryingRootIO = Boolean(
+    isRootIOFetching &&
+    rootIOKey !== null &&
+    latchedRootIOErrorKey === rootIOKey,
+  );
+  const isRootIOError = rawRootIOError || isRetryingRootIO;
+  const isRootIOTooLarge = Boolean(
+    rawRootIOError &&
+    isTooLargeQueryError(rootIOQuery.error, { requireSizeMessage: true }),
+  );
+  const rootIOStatus = useMemo<RootIOStatus>(
+    () => ({
+      isError: isRootIOError,
+      isTooLarge: isRootIOTooLarge,
+      isRetrying: isRetryingRootIO,
+      refetch: refetchRootIO,
+    }),
+    [isRootIOError, isRootIOTooLarge, isRetryingRootIO, refetchRootIO],
+  );
 
   return {
-    data: transformed ?? undefined,
-    isLoading: eventsQuery.isLoading || scoresQuery.isLoading,
-    error: eventsQuery.error || scoresQuery.error,
-    cutoffObservationsAfterMaxCount,
+    data: shown.data,
+    isLoading:
+      eventsQuery.isLoading || (!eventsQuery.isError && scoresQuery.isLoading),
+    isFetching: eventsQuery.isFetching,
+    error: eventsQuery.error,
+    truncatedAtObservations: shown.truncatedAtObservations,
+    isPlaceholderData,
+    rootIOStatus,
+    refetch,
   };
 }

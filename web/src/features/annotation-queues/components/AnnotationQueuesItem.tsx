@@ -1,18 +1,14 @@
-import { Tabs, TabsList, TabsTrigger } from "@/src/components/ui/tabs";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
-import useSessionStorage from "@/src/components/useSessionStorage";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/SupportOrUpgradePage";
+import { useRouter } from "next/router";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { AnnotationQueueItemPage } from "@/src/features/annotation-queues/components/AnnotationQueueItemPage";
+import {
+  AnnotationQueueItemNav,
+  annotationQueueItemListKey,
+} from "@/src/features/annotation-queues/components/AnnotationQueueItemNav";
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { api } from "@/src/utils/api";
-import { AnnotationQueueObjectType } from "@langfuse/shared";
-import { Goal, Network } from "lucide-react";
-import Page from "@/src/components/layouts/page";
+import Page from "@/src/components/layouts/Page";
 
 export const AnnotationQueuesItem = ({
   annotationQueueId,
@@ -23,6 +19,8 @@ export const AnnotationQueuesItem = ({
   projectId: string;
   itemId?: string;
 }) => {
+  const router = useRouter();
+  const { detailPagelists } = useDetailPageLists();
   const hasAccess = useHasProjectAccess({
     projectId,
     scope: "annotationQueues:read",
@@ -34,6 +32,7 @@ export const AnnotationQueuesItem = ({
       projectId,
     },
     {
+      enabled: Boolean(projectId) && Boolean(annotationQueueId),
       trpc: {
         context: {
           skipBatch: true,
@@ -43,30 +42,10 @@ export const AnnotationQueuesItem = ({
     },
   );
 
-  const currentItemType = api.annotationQueueItems.typeById.useQuery(
-    {
-      projectId,
-      itemId: itemId as string,
-      queueId: annotationQueueId,
-    },
-    { enabled: !!itemId },
-  );
-
-  const [view, setView] = useSessionStorage<"hideTree" | "showTree">(
-    `annotationQueueView-${projectId}`,
-    "hideTree",
-  );
-
-  const isSessionItem =
-    !!currentItemType.data &&
-    currentItemType.data === AnnotationQueueObjectType.SESSION;
-  const isDetailedViewDisabled = isSessionItem;
-
-  if (!hasAccess) return <SupportOrUpgradePage />;
+  if (!hasAccess) return <RoleLockedPage />;
 
   return (
     <Page
-      withPadding
       headerProps={{
         title: itemId
           ? `${queue.data?.name}: ${itemId}`
@@ -82,57 +61,23 @@ export const AnnotationQueuesItem = ({
             href: `/project/${projectId}/annotation-queues/${annotationQueueId}`,
           },
         ],
-        actionButtonsRight: (
-          <TooltipProvider>
-            <Tabs
-              value={isDetailedViewDisabled ? "hideTree" : view}
-              onValueChange={(view: string) => {
-                if (!isDetailedViewDisabled) {
-                  setView(view as "hideTree" | "showTree");
-                }
-              }}
-            >
-              <TabsList>
-                <TabsTrigger value="hideTree">
-                  <Goal className="mr-1 h-4 w-4"></Goal>
-                  Focused
-                </TabsTrigger>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span>
-                      <TabsTrigger
-                        value="showTree"
-                        disabled={isDetailedViewDisabled}
-                        className={
-                          isDetailedViewDisabled
-                            ? "cursor-not-allowed opacity-50"
-                            : ""
-                        }
-                      >
-                        <Network className="mr-1 h-4 w-4"></Network>
-                        Detailed
-                      </TabsTrigger>
-                    </span>
-                  </TooltipTrigger>
-                  {isDetailedViewDisabled && (
-                    <TooltipContent>
-                      <p>
-                        Detailed view is only available for traces and
-                        observations
-                      </p>
-                    </TooltipContent>
-                  )}
-                </Tooltip>
-              </TabsList>
-            </Tabs>
-          </TooltipProvider>
-        ),
+        actionButtonsRight:
+          itemId &&
+          router.query.singleItem === "true" &&
+          (detailPagelists[annotationQueueItemListKey(annotationQueueId)]
+            ?.length ?? 0) > 1 ? (
+            <AnnotationQueueItemNav
+              projectId={projectId}
+              queueId={annotationQueueId}
+              itemId={itemId}
+            />
+          ) : undefined,
       }}
     >
       <AnnotationQueueItemPage
+        key={JSON.stringify([projectId, annotationQueueId])}
         projectId={projectId}
         annotationQueueId={annotationQueueId}
-        view={view}
         queryItemId={itemId}
       />
     </Page>

@@ -28,6 +28,12 @@ export type PlaceholderMessageFillIn = {
   isUsed: boolean;
 };
 
+export type PlaygroundSourcePrompt = {
+  name: string;
+  version: number;
+  initialMessagesFingerprint: string;
+};
+
 export type PlaygroundCache = {
   messages: (ChatMessage | PlaceholderMessage)[];
   modelParams?: Partial<UIModelParams> &
@@ -37,6 +43,7 @@ export type PlaygroundCache = {
   messagePlaceholders?: PlaceholderMessageFillIn[];
   tools?: PlaygroundTool[];
   structuredOutputSchema?: PlaygroundSchema | null;
+  sourcePrompt?: PlaygroundSourcePrompt | null;
 } | null;
 
 // Multi-window types and interfaces
@@ -54,6 +61,7 @@ export interface PlaygroundHandle {
   getIsStreaming: () => boolean;
   /** Getter for whether a model is configured */
   hasModelConfigured: () => boolean;
+  hasContent: () => boolean;
 }
 
 /**
@@ -75,6 +83,8 @@ export interface WindowCoordinationReturn {
   isExecutingAll: boolean;
   /** Whether any window has a model configured */
   hasAnyModelConfigured: boolean;
+  /** Whether any window has message content to run */
+  hasAnyContent: boolean;
 }
 
 /**

@@ -1,8 +1,11 @@
-import { createTransport } from "nodemailer";
-import { parseConnectionUrl } from "nodemailer/lib/shared/index.js";
 import { render } from "@react-email/render";
+import { createMailTransport } from "../transport";
 import { UsageThresholdWarningEmailTemplate } from "./UsageThresholdWarningEmailTemplate";
 import { logger } from "../../../logger";
+import {
+  type UsageThresholdPlan,
+  usageThresholdPlanName,
+} from "../usageThresholdPlan";
 import { z } from "zod";
 
 export interface UsageThresholdWarningEmailProps {
@@ -21,6 +24,7 @@ export interface UsageThresholdWarningEmailProps {
   billingUrl: string;
   receiverEmail: string;
   resetDate: string; // ISO date string for when usage resets
+  plan?: UsageThresholdPlan;
 }
 
 export const sendUsageThresholdWarningEmail = async ({
@@ -31,6 +35,7 @@ export const sendUsageThresholdWarningEmail = async ({
   billingUrl,
   receiverEmail,
   resetDate,
+  plan = "free-tier",
 }: UsageThresholdWarningEmailProps) => {
   if (!env.EMAIL_FROM_ADDRESS || !env.SMTP_CONNECTION_URL) {
     logger.error(
@@ -40,9 +45,9 @@ export const sendUsageThresholdWarningEmail = async ({
   }
 
   try {
-    const mailer = createTransport(parseConnectionUrl(env.SMTP_CONNECTION_URL));
+    const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
 
-    const emailSubject = `Langfuse Free Tier: ${organizationName} usage reached ${limit.toLocaleString()} events`;
+    const emailSubject = `Langfuse ${usageThresholdPlanName[plan]}: ${organizationName} usage reached ${currentUsage.toLocaleString()} events`;
     const emailHtml = await render(
       UsageThresholdWarningEmailTemplate({
         organizationName,
@@ -51,6 +56,7 @@ export const sendUsageThresholdWarningEmail = async ({
         billingUrl,
         receiverEmail,
         resetDate,
+        plan,
       }),
     );
 
@@ -68,7 +74,7 @@ export const sendUsageThresholdWarningEmail = async ({
     // Add BCC if configured (optional, for CRM integration)
     if (env.CLOUD_CRM_EMAIL) {
       // Validate email format to prevent email header injection
-      const emailSchema = z.string().email();
+      const emailSchema = z.email();
       const validationResult = emailSchema.safeParse(env.CLOUD_CRM_EMAIL);
 
       if (validationResult.success) {

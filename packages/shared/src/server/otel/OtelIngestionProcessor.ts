@@ -1,8 +1,12 @@
+/* oxlint-disable prefer-promise-reject-errors, radix -- baseline before rule enablement */
+/* eslint-disable no-nested-ternary */
 import { randomUUID } from "crypto";
-
+import { extractSkillsFromObservation } from "../ingestion/extractSkillsBackend";
 import {
   ForbiddenError,
   ObservationLevel,
+  type ObservationLevelType,
+  ObservationType,
   ObservationTypeDomain,
 } from "../../";
 import {
@@ -18,16 +22,99 @@ import {
   instrumentSync,
   recordDistribution,
   UsageDetails,
-  extractToolsFromObservation,
-  convertDefinitionsToMap,
-  convertCallsToArrays,
+  normalizeToolsForObservation,
+  normalizeToolMetadataForObservation,
+  normalizeEnvironment,
+  DEFAULT_TRACE_ENVIRONMENT,
+  sanitizeSdkMetricTagValue,
+  normalizeIngestionSdkName,
+  isStructuredMetadataSdkVersion,
+  type IngestionSdkCanonicalName,
 } from "../";
+import { LangfuseInternalTraceEnvironment } from "../llm/types";
 
 import { LangfuseOtelSpanAttributes } from "./attributes";
-import { ObservationTypeMapperRegistry } from "./ObservationTypeMapper";
+import {
+  isClaudeManagedAgentSessionCreation,
+  isClaudePlatformRequestSpan,
+  isClaudeManagedAgentSpan,
+  ObservationTypeMapperRegistry,
+} from "./ObservationTypeMapper";
 import { env } from "../../env";
 import { OtelIngestionQueue } from "../redis/otelIngestionQueue";
-import { isValidDateString, flattenJsonToPathArrays } from "./utils";
+import {
+  readDateString,
+  flattenJsonToPathArrays,
+  hasUnstorableYear,
+} from "./utils";
+import { stringDateTime } from "../ingestion/types";
+import {
+  CLICKHOUSE_DATETIME_STRING,
+  convertDateToClickhouseDateTime,
+} from "../clickhouse/client";
+import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
+import { defineOwnValue } from "../../utils/objects";
+import { stringifyWithSizeHint } from "../utils/stringifyWithSizeHint";
+
+const STANDARD_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const URL_SAFE_BASE64_RE = /^[A-Za-z0-9\-_]+={0,2}$/;
+const UTF8_BYTES_VALUE_DECODER = new TextDecoder("utf-8", {
+  fatal: true,
+  ignoreBOM: true,
+});
+
+export const AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME = "langfuse-ai-gateway";
+
+const AI_GATEWAY_INGESTION_API_KEY_PREFIX = "gateway:";
+
+export { AI_GATEWAY_KEY_ID_METADATA_KEY } from "../../features/ai-gateway/constants";
+
+/** Metadata key under which the AI gateway marks costs it calculated from model pricing. */
+export const AI_GATEWAY_COST_SOURCE_METADATA_KEY =
+  "langfuse.gateway.cost.source";
+export const AI_GATEWAY_COST_SOURCE_CALCULATED = "calculated";
+
+/**
+ * The ingestion API key Web records for an upload authorized by a gateway
+ * ingestion grant. Unlike the instrumentation scope name, an OTLP sender cannot
+ * choose it, so it is the marker for behavior that trusts the gateway.
+ */
+export const aiGatewayIngestionApiKey = (grantId: string) =>
+  `${AI_GATEWAY_INGESTION_API_KEY_PREFIX}${grantId}`;
+
+export const isAiGatewayIngestionApiKey = (
+  ingestionApiKey: string | null | undefined,
+): boolean =>
+  ingestionApiKey?.startsWith(AI_GATEWAY_INGESTION_API_KEY_PREFIX) ?? false;
+
+// Foreign level vocabularies observed from OTel senders (OTel severity
+// names, python logging, loguru, console) mapped onto the Langfuse enum.
+//  The classic ingestion API keeps its strict enum; only the
+// OTel adapter translates. Unknown values return undefined so the caller's
+// status-derived fallback applies instead of masking it with DEFAULT.
+const OBSERVATION_LEVEL_ALIASES: Record<string, ObservationLevelType> = {
+  DEBUG: ObservationLevel.DEBUG,
+  TRACE: ObservationLevel.DEBUG,
+  VERBOSE: ObservationLevel.DEBUG,
+  DEFAULT: ObservationLevel.DEFAULT,
+  INFO: ObservationLevel.DEFAULT,
+  LOG: ObservationLevel.DEFAULT,
+  NOTICE: ObservationLevel.DEFAULT,
+  OK: ObservationLevel.DEFAULT,
+  SUCCESS: ObservationLevel.DEFAULT,
+  WARNING: ObservationLevel.WARNING,
+  WARN: ObservationLevel.WARNING,
+  ERROR: ObservationLevel.ERROR,
+  FATAL: ObservationLevel.ERROR,
+  CRITICAL: ObservationLevel.ERROR,
+};
+
+function parseObservationLevel(
+  value: unknown,
+): ObservationLevelType | undefined {
+  if (typeof value !== "string") return undefined;
+  return OBSERVATION_LEVEL_ALIASES[value.trim().toUpperCase()];
+}
 
 // Type definitions for internal processor state
 interface TraceState {
@@ -36,13 +123,112 @@ interface TraceState {
 }
 
 export interface OtelIngestionProcessorConfig {
+  /** Byte length of the worker batch after masking, before media extraction. */
+  postMaskingBytes?: number;
   projectId: string;
-  publicKey?: string;
+  publicKey: string;
   orgId?: string;
   propagatedHeaders?: Record<string, string>;
-  sdkName?: string;
-  sdkVersion?: string;
+  sdkName: string;
+  sdkVersion: string;
   ingestionVersion?: string;
+  /**
+   * Marks Langfuse-internal telemetry (e.g. LLM-as-a-judge /
+   * prompt-experiment executions). Propagated through the ingestion queue so
+   * the consumer parses these events with the internal ingestion schema,
+   * preserving the reserved "langfuse-" environment prefix that the public
+   * schema strips.
+   */
+  isLangfuseInternal?: boolean;
+  /**
+   * S3 key of the raw OTLP payload this batch was replayed from. Only set on
+   * the queue-consumer side; included in conversion failure logs so a single
+   * log line points at the replayable payload.
+   */
+  fileKey?: string;
+  /**
+   * ISO time given to every span of the batch that has neither a start nor an
+   * end time. Defaults to the time the span is converted.
+   */
+  fallbackTime?: string;
+}
+
+interface MetadataDropContext {
+  domain: string;
+  attributeKey: string;
+  dropScope: object;
+}
+
+// OTel `telemetry.sdk.language` values emitted by the Langfuse SDK runtimes.
+const OTEL_SDK_LANGUAGE_TO_SDK_NAME = new Map<
+  string,
+  IngestionSdkCanonicalName
+>([
+  ["python", "python"],
+  ["nodejs", "javascript"],
+  ["webjs", "javascript"],
+]);
+
+const DANGEROUS_OTEL_PATH_SEGMENTS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+const CANONICAL_ARRAY_INDEX = /^(0|[1-9]\d*)$/;
+type ReconstructedAttributeDropReason =
+  | "reconstruction_array_index_exceeded"
+  | "reconstruction_budget_exceeded"
+  | "reconstruction_path_depth_exceeded";
+
+const getOtelArrayIndex = (segment: string): number | undefined => {
+  if (!CANONICAL_ARRAY_INDEX.test(segment)) return undefined;
+  const index = Number(segment);
+  return Number.isSafeInteger(index) ? index : undefined;
+};
+
+/**
+ * Tracks the total number of array slots that dotted attribute paths would
+ * materialize. A path is reserved transactionally: when it would exceed the
+ * limit, none of its array lengths are committed.
+ *
+ * Multiple attributes can point into the same array, so only growth beyond
+ * that array's previously reserved length consumes budget. For example,
+ * `0.role` and `0.content` together reserve one slot, while `9999.content`
+ * reserves 10,000 slots even though it is only one attribute.
+ */
+class ArraySlotBudget {
+  private usedSlots = 0;
+  private readonly lengthsByPath = new Map<string, number>();
+
+  constructor(private readonly maxSlots: number) {}
+
+  tryReserve(pathParts: readonly string[]): boolean {
+    const pendingLengths = new Map<string, number>();
+    let additionalSlots = 0;
+
+    for (let index = 0; index < pathParts.length; index++) {
+      const segment = pathParts[index];
+      const arrayIndex = getOtelArrayIndex(segment);
+      if (arrayIndex === undefined) continue;
+
+      const arrayPath = pathParts.slice(0, index).join(".");
+      const previousLength =
+        pendingLengths.get(arrayPath) ?? this.lengthsByPath.get(arrayPath) ?? 0;
+      const requiredLength = arrayIndex + 1;
+      if (requiredLength > previousLength) {
+        additionalSlots += requiredLength - previousLength;
+        pendingLengths.set(arrayPath, requiredLength);
+      }
+    }
+
+    if (this.usedSlots + additionalSlots > this.maxSlots) return false;
+
+    this.usedSlots += additionalSlots;
+    pendingLengths.forEach((length, path) =>
+      this.lengthsByPath.set(path, length),
+    );
+    return true;
+  }
 }
 
 interface CreateTraceEventParams {
@@ -51,9 +237,11 @@ interface CreateTraceEventParams {
   attributes: Record<string, unknown>;
   resourceAttributes: Record<string, unknown>;
   resourceAttributeMetadata: Record<string, unknown>;
+  spanAttributeMetadata: Record<string, unknown>;
   scopeSpan: any;
   scopeAttributes: Record<string, unknown>;
   isLangfuseSDKSpans: boolean;
+  decodeMetadataValues: boolean;
   isRootSpan: boolean;
   hasTraceUpdates: boolean;
   parentObservationId: string | null;
@@ -142,8 +330,22 @@ const LIVEKIT_DEBUG_SPAN_NAMES = new Set([
 export class OtelIngestionProcessor {
   private static readonly OTEL_CONVERSION_FAILURE_METRIC =
     "langfuse.ingestion.otel.conversion_failure";
+  private static readonly OTEL_ARRAY_ATTRIBUTE_DROPPED_METRIC =
+    "langfuse.ingestion.otel.array_attribute_dropped";
+
+  // Flattened OTel message attributes can create deeply nested objects and
+  // sparse arrays, so bound both forms of structural expansion.
+  private static readonly MAX_OTEL_RECONSTRUCTED_ARRAY_SLOTS = 10_001;
+  private static readonly MAX_OTEL_RECONSTRUCTED_PATH_DEPTH = 64;
+
+  private static readonly ARRAY_ATTRIBUTE_DROP_WARN_CAP = 10;
 
   private seenTraces: Set<string> = new Set();
+  private reportedMetadataDrops = new WeakMap<object, Set<string>>();
+  private arrayAttributeDropWarnCounts = new Map<
+    ReconstructedAttributeDropReason,
+    number
+  >();
   private isInitialized = false;
   private traceEventCounts = {
     shallow: 0,
@@ -151,12 +353,16 @@ export class OtelIngestionProcessor {
     traceUpdated: 0,
   };
   private readonly projectId: string;
-  private readonly publicKey?: string;
+  private readonly publicKey: string;
   private readonly orgId?: string;
   private readonly propagatedHeaders?: Record<string, string>;
-  private readonly sdkName?: string;
-  private readonly sdkVersion?: string;
+  private readonly sdkName: string;
+  private readonly sdkVersion: string;
   private readonly ingestionVersion?: string;
+  private readonly isLangfuseInternal?: boolean;
+  private readonly fileKey?: string;
+  private readonly fallbackTime?: string;
+  private readonly postMaskingBytes?: number;
 
   constructor(config: OtelIngestionProcessorConfig) {
     this.projectId = config.projectId;
@@ -164,8 +370,16 @@ export class OtelIngestionProcessor {
     this.orgId = config.orgId;
     this.propagatedHeaders = config.propagatedHeaders;
     this.sdkName = config.sdkName;
+    // Langfuse SDK version from x-langfuse-sdk-version. This is persisted as
+    // ingestionSdkVersion attribution on emitted events.
     this.sdkVersion = config.sdkVersion;
+    // Ingestion protocol version from x-langfuse-ingestion-version. This is
+    // only used as a write-path hint, not as SDK attribution.
     this.ingestionVersion = config.ingestionVersion;
+    this.isLangfuseInternal = config.isLangfuseInternal;
+    this.fileKey = config.fileKey;
+    this.fallbackTime = config.fallbackTime;
+    this.postMaskingBytes = config.postMaskingBytes;
   }
 
   /**
@@ -180,13 +394,19 @@ export class OtelIngestionProcessor {
    * Uploads a batch of resourceSpans to blob storage and adds a job to process them
    * into the otel-ingestion-queue.
    */
-  async publishToOtelIngestionQueue(resourceSpans: ResourceSpan[]) {
+  async publishToOtelIngestionQueue(
+    resourceSpans: ResourceSpan[],
+    decodedBodyBytes?: number,
+  ) {
     const fileKey = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}otel/${this.projectId}/${this.getCurrentTimePath()}/${randomUUID()}.json`;
 
-    // Upload to S3
     await getS3EventStorageClient(
       env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
-    ).uploadJson(fileKey, resourceSpans as Record<string, unknown>[]);
+    ).uploadJson(
+      fileKey,
+      resourceSpans as Record<string, unknown>[],
+      decodedBodyBytes,
+    );
 
     // Add queue job
     const queue = OtelIngestionQueue.getInstance({
@@ -206,7 +426,6 @@ export class OtelIngestionProcessor {
               validKey: true,
               scope: {
                 projectId: this.projectId,
-                accessLevel: "project" as const,
                 orgId: this.orgId,
               },
             },
@@ -214,6 +433,7 @@ export class OtelIngestionProcessor {
             sdkName: this.sdkName,
             sdkVersion: this.sdkVersion,
             ingestionVersion: this.ingestionVersion,
+            ...(this.isLangfuseInternal ? { isLangfuseInternal: true } : {}),
           },
         })
       : Promise.reject("Failed to instantiate otel ingestion queue");
@@ -241,7 +461,7 @@ export class OtelIngestionProcessor {
           return [];
         }
 
-        return resourceSpans
+        const events = resourceSpans
           .filter((r) => Boolean(r))
           .flatMap((resourceSpan) => {
             const resourceAttributes =
@@ -254,27 +474,41 @@ export class OtelIngestionProcessor {
                 const spanAttributes = this.extractSpanAttributes(span);
                 const traceId = this.parseId(span.traceId);
                 const spanId = this.parseId(span.spanId);
-                const parentSpanId = span?.parentSpanId
-                  ? this.parseId(span.parentSpanId)
-                  : null;
-                const name = this.extractName(span.name, spanAttributes);
-                const { startTimeISO, endTimeISO } =
-                  OtelIngestionProcessor.resolveSpanTimestamps({
+                // An id that decodes to nothing, such as an empty byte array,
+                // means the span has no parent.
+                const parentSpanId =
+                  (span?.parentSpanId ? this.parseId(span.parentSpanId) : "") ||
+                  null;
+                const timestamps = OtelIngestionProcessor.resolveSpanTimestamps(
+                  {
                     startTimeUnixNano: span.startTimeUnixNano,
                     endTimeUnixNano: span.endTimeUnixNano,
-                  });
+                    fallbackTime: this.fallbackTime,
+                  },
+                );
+                if (!timestamps) continue;
+                const { startTimeISO, endTimeISO } = timestamps;
 
                 const isLangfuseSDKSpans =
                   scopeSpan.scope?.name?.startsWith("langfuse-sdk") ?? false;
+
+                const decodeMetadataValues = this.shouldDecodeMetadataValues(
+                  scopeSpan,
+                  resourceAttributes,
+                );
 
                 // Extract metadata from different sources
                 const spanMetadata = this.extractMetadata(
                   spanAttributes,
                   "observation",
+                  span,
+                  decodeMetadataValues,
                 );
                 const traceMetadata = this.extractMetadata(
                   spanAttributes,
                   "trace",
+                  span,
+                  decodeMetadataValues,
                 );
 
                 const { input, output, filteredAttributes } =
@@ -301,14 +535,19 @@ export class OtelIngestionProcessor {
                   ...spanMetadata,
                   ...traceMetadata,
                 };
+                const normalizedTools = normalizeToolsForObservation(
+                  input,
+                  output,
+                  metadata,
+                );
 
                 // Extract instrumentation metadata
                 const serviceName = resourceAttributes?.["service.name"] as
                   | string
                   | undefined;
-                const serviceVersion = resourceAttributes?.[
-                  "service.version"
-                ] as string | undefined;
+                const serviceVersion = (this.coerceScalarAttributeToString(
+                  resourceAttributes?.["service.version"],
+                ) ?? undefined) as string | undefined;
                 const telemetrySdkLanguage = resourceAttributes?.[
                   "telemetry.sdk.language"
                 ] as string | undefined;
@@ -321,7 +560,10 @@ export class OtelIngestionProcessor {
                 const scopeName = scopeSpan?.scope?.name;
                 const scopeVersion = scopeSpan?.scope?.version;
 
-                const stringifiedSpan = JSON.stringify(span);
+                const stringifiedSpan = stringifyWithSizeHint(
+                  span,
+                  this.postMaskingBytes,
+                );
                 const eventBytes = Buffer.byteLength(stringifiedSpan, "utf8");
 
                 recordDistribution(
@@ -333,14 +575,51 @@ export class OtelIngestionProcessor {
                   },
                 );
 
-                const experimentFields =
-                  this.extractExperimentFields(spanAttributes);
+                this.logOversizedSpan(span, spanAttributes, {
+                  spanId,
+                  traceId,
+                  eventBytes,
+                });
+
+                const experimentFields = this.extractExperimentFields(
+                  spanAttributes,
+                  span,
+                );
+                const evaluationFields =
+                  this.extractEvaluationFields(spanAttributes);
+
+                const spanContext = {
+                  spanId,
+                  traceId,
+                  source: "event" as const,
+                };
+
+                const observationType =
+                  observationTypeMapper.mapToObservationType(
+                    spanAttributes,
+                    resourceAttributes,
+                    scopeSpan?.scope,
+                    span.name,
+                  );
+                // AI SDK agent spans carry aggregate usage duplicating their
+                // child model-call spans — skip model/usage/cost for them.
+                // Also Claude Managed Agent create_session spans have a model logged
+                // but no usage
+                const skipModelUsageAndCost = this.shouldSkipModelUsageAndCost(
+                  spanAttributes,
+                  observationType,
+                  scopeName,
+                  span.name,
+                );
 
                 const usageDetails = UsageDetails.safeParse(
-                  this.extractUsageDetails(
-                    spanAttributes,
-                    scopeSpan?.scope?.name ?? "",
-                  ),
+                  skipModelUsageAndCost
+                    ? {}
+                    : this.extractUsageDetails(
+                        spanAttributes,
+                        scopeSpan?.scope?.name ?? "",
+                        spanContext,
+                      ),
                 );
                 if (!usageDetails.success) {
                   logger.warn(
@@ -348,23 +627,42 @@ export class OtelIngestionProcessor {
                   );
                 }
 
-                let toolDefinitions = undefined;
-                let toolCalls = undefined;
-                let toolCallNames = undefined;
+                const toolDefinitions =
+                  Object.keys(normalizedTools.toolDefinitions).length > 0
+                    ? normalizedTools.toolDefinitions
+                    : undefined;
+                const toolCalls =
+                  normalizedTools.toolCalls.length > 0
+                    ? normalizedTools.toolCalls
+                    : undefined;
+                const toolCallNames =
+                  normalizedTools.toolCallNames.length > 0
+                    ? normalizedTools.toolCallNames
+                    : undefined;
 
-                const { toolDefinitions: rawToolDefinitions, toolArguments } =
-                  extractToolsFromObservation(input, output);
+                // Prompts can only be linked to GENERATION observations
+                const canLinkPrompt =
+                  observationType === ObservationType.GENERATION;
 
-                if (rawToolDefinitions.length > 0) {
-                  toolDefinitions = convertDefinitionsToMap(rawToolDefinitions);
-                }
+                const name = this.extractName(
+                  span.name,
+                  spanAttributes,
+                  observationType,
+                  scopeSpan.scope?.name,
+                );
 
-                if (toolArguments.length > 0) {
-                  const { tool_calls, tool_call_names } =
-                    convertCallsToArrays(toolArguments);
-                  toolCalls = tool_calls;
-                  toolCallNames = tool_call_names;
-                }
+                const level =
+                  parseObservationLevel(
+                    spanAttributes[
+                      LangfuseOtelSpanAttributes.OBSERVATION_LEVEL
+                    ],
+                  ) ??
+                  (span.status?.code === 2
+                    ? ObservationLevel.ERROR
+                    : scopeSpan?.scope?.name === "livekit-agents" &&
+                        LIVEKIT_DEBUG_SPAN_NAMES.has(span.name)
+                      ? ObservationLevel.DEBUG
+                      : ObservationLevel.DEFAULT);
 
                 events.push({
                   projectId: this.projectId,
@@ -373,34 +671,20 @@ export class OtelIngestionProcessor {
                   parentSpanId,
 
                   name,
-                  type: observationTypeMapper.mapToObservationType(
-                    spanAttributes,
-                    resourceAttributes,
-                    scopeSpan?.scope,
-                    span.name,
-                  ),
+                  type: observationType,
                   environment: this.extractEnvironment(
                     spanAttributes,
                     resourceAttributes,
                   ),
-                  version:
-                    spanAttributes?.[LangfuseOtelSpanAttributes.VERSION] ??
-                    resourceAttributes?.["service.version"] ??
-                    null,
+                  version: this.extractVersion(
+                    spanAttributes,
+                    resourceAttributes,
+                  ),
 
                   startTimeISO,
                   endTimeISO,
 
-                  level:
-                    spanAttributes[
-                      LangfuseOtelSpanAttributes.OBSERVATION_LEVEL
-                    ] ??
-                    (span.status?.code === 2
-                      ? ObservationLevel.ERROR
-                      : scopeSpan?.scope?.name === "livekit-agents" &&
-                          LIVEKIT_DEBUG_SPAN_NAMES.has(span.name)
-                        ? ObservationLevel.DEBUG
-                        : ObservationLevel.DEFAULT),
+                  level,
                   statusMessage:
                     spanAttributes[
                       LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE
@@ -408,27 +692,38 @@ export class OtelIngestionProcessor {
                     span.status?.message ??
                     null,
 
-                  promptName:
-                    spanAttributes?.[
-                      LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
-                    ] ??
-                    spanAttributes["langfuse.prompt.name"] ??
-                    this.parseLangfusePromptFromAISDK(spanAttributes)?.name ??
-                    null,
-                  promptVersion:
-                    spanAttributes?.[
-                      LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION
-                    ] ??
-                    spanAttributes["langfuse.prompt.version"] ??
-                    this.parseLangfusePromptFromAISDK(spanAttributes)
-                      ?.version ??
-                    null,
+                  ...extractSkillsFromObservation({
+                    skillsAvailable:
+                      spanAttributes[
+                        LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE
+                      ],
+                    observationType,
+                    name,
+                    input,
+                    output,
+                    isError: level === ObservationLevel.ERROR,
+                    metadata,
+                    projectId: this.projectId,
+                  }),
+                  promptName: canLinkPrompt
+                    ? (spanAttributes?.[
+                        LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME
+                      ] ??
+                      spanAttributes["langfuse.prompt.name"] ??
+                      this.parseLangfusePromptFromAISDK(spanAttributes)?.name ??
+                      null)
+                    : null,
+                  promptVersion: canLinkPrompt
+                    ? this.extractPromptVersion(spanAttributes)
+                    : null,
 
                   modelParameters: this.extractModelParameters(
                     spanAttributes,
                     scopeSpan?.scope?.name ?? "",
                   ),
-                  modelName: this.extractModelName(spanAttributes),
+                  modelName: skipModelUsageAndCost
+                    ? undefined
+                    : this.extractModelName(spanAttributes),
                   completionStartTime: this.extractCompletionStartTime(
                     spanAttributes,
                     startTimeISO,
@@ -438,31 +733,43 @@ export class OtelIngestionProcessor {
                   providedUsageDetails: usageDetails.success
                     ? usageDetails.data
                     : undefined,
-                  providedCostDetails: this.extractCostDetails(spanAttributes),
+                  providedCostDetails: skipModelUsageAndCost
+                    ? {}
+                    : this.extractCostDetails(spanAttributes, spanContext),
 
                   // Properties
-                  tags: this.extractTags(spanAttributes),
+                  tags: this.extractTags(spanAttributes, decodeMetadataValues),
                   public: this.extractPublic(spanAttributes),
+                  isAppRoot: this.extractIsAppRoot(spanAttributes),
                   traceName:
                     spanAttributes?.[LangfuseOtelSpanAttributes.TRACE_NAME] ??
                     null,
-                  userId: this.extractUserId(spanAttributes),
-                  sessionId: this.extractSessionId(spanAttributes),
-                  release:
-                    (spanAttributes?.[
-                      LangfuseOtelSpanAttributes.RELEASE
-                    ] as string) ??
-                    resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-                    null,
+                  userId: this.extractUserId(
+                    spanAttributes,
+                    decodeMetadataValues,
+                    resourceAttributes,
+                  ),
+                  sessionId: this.extractSessionId(
+                    spanAttributes,
+                    decodeMetadataValues,
+                    scopeSpan.scope?.name,
+                  ),
+                  release: this.extractRelease(
+                    spanAttributes,
+                    resourceAttributes,
+                  ),
 
-                  input,
-                  output,
+                  input: normalizedTools.input,
+                  output: normalizedTools.output,
 
                   // Metadata
-                  metadata,
+                  metadata: normalizedTools.metadata,
 
                   // Instrumentation metadata
                   source: "otel",
+                  ingestionApiKey: this.publicKey,
+                  ingestionSdkName: this.sdkName,
+                  ingestionSdkVersion: this.sdkVersion,
                   serviceName,
                   serviceVersion,
                   scopeName,
@@ -478,6 +785,9 @@ export class OtelIngestionProcessor {
                   // Experiment fields
                   ...experimentFields,
 
+                  // Evaluator execution fields
+                  ...evaluationFields,
+
                   // Tool calling
                   toolDefinitions,
                   toolCalls,
@@ -488,8 +798,13 @@ export class OtelIngestionProcessor {
 
             return events;
           });
+
+        return events;
       } catch (error) {
-        logger.error("Error processing OTEL spans to events:", error);
+        logger.error("Error processing OTEL spans to events:", {
+          error,
+          ...this.getConversionFailureLogContext(resourceSpans),
+        });
         traceException(error, span);
         throw error;
       }
@@ -566,7 +881,10 @@ export class OtelIngestionProcessor {
           }
 
           // Log error but don't throw to avoid breaking the ingestion pipeline
-          logger.error("Error processing OTEL spans:", error);
+          logger.error("Error processing OTEL spans:", {
+            error,
+            ...this.getConversionFailureLogContext(resourceSpans),
+          });
           traceException(error, span);
 
           return [];
@@ -679,7 +997,7 @@ export class OtelIngestionProcessor {
    * Check if a value is meaningful (not null, undefined, empty string, or empty object/array)
    */
   private hasMeaningfulValue(value: unknown): boolean {
-    if (value === null || value === undefined || value === "") {
+    if (isNullOrUndefined(value) || value === "") {
       return false;
     }
     if (Array.isArray(value)) {
@@ -736,19 +1054,28 @@ export class OtelIngestionProcessor {
       ? this.parseId(span.parentSpanId?.data ?? span.parentSpanId)
       : null;
 
+    const decodeMetadataValues = this.shouldDecodeMetadataValues(
+      scopeSpan,
+      resourceAttributes,
+    );
     const spanAttributeMetadata = this.extractMetadata(
       attributes,
       "observation",
+      span,
+      decodeMetadataValues,
     );
     const resourceAttributeMetadata = this.extractMetadata(
       resourceAttributes,
       "trace",
+      resourceAttributes,
     );
-    const { startTimeISO, endTimeISO } =
-      OtelIngestionProcessor.resolveSpanTimestamps({
-        startTimeUnixNano: span.startTimeUnixNano,
-        endTimeUnixNano: span.endTimeUnixNano,
-      });
+    const timestamps = OtelIngestionProcessor.resolveSpanTimestamps({
+      startTimeUnixNano: span.startTimeUnixNano,
+      endTimeUnixNano: span.endTimeUnixNano,
+      fallbackTime: this.fallbackTime,
+    });
+    if (!timestamps) return events;
+    const { startTimeISO, endTimeISO } = timestamps;
 
     const isRootSpan =
       !parentObservationId ||
@@ -764,9 +1091,11 @@ export class OtelIngestionProcessor {
         attributes,
         resourceAttributes,
         resourceAttributeMetadata,
+        spanAttributeMetadata,
         scopeSpan,
         scopeAttributes,
         isLangfuseSDKSpans,
+        decodeMetadataValues,
         isRootSpan,
         hasTraceUpdates,
         parentObservationId,
@@ -805,9 +1134,11 @@ export class OtelIngestionProcessor {
       attributes,
       resourceAttributes,
       resourceAttributeMetadata,
+      spanAttributeMetadata,
       scopeSpan,
       scopeAttributes,
       isLangfuseSDKSpans,
+      decodeMetadataValues,
       isRootSpan,
       hasTraceUpdates,
       span,
@@ -839,8 +1170,13 @@ export class OtelIngestionProcessor {
           this.extractName(span.name, attributes),
         metadata: {
           ...resourceAttributeMetadata,
-          ...this.extractMetadata(attributes, "trace"),
-          ...this.extractMetadata(attributes, "observation"),
+          ...this.extractMetadata(
+            attributes,
+            "trace",
+            span,
+            decodeMetadataValues,
+          ),
+          ...spanAttributeMetadata,
           ...(isLangfuseSDKSpans ? {} : { attributes: filteredAttributes }),
           resourceAttributes,
           scope: {
@@ -848,18 +1184,24 @@ export class OtelIngestionProcessor {
             attributes: scopeAttributes,
           },
         } as Record<string, string | Record<string, string | number>>,
-        version:
-          (attributes?.[LangfuseOtelSpanAttributes.VERSION] as string) ??
-          resourceAttributes?.["service.version"] ??
-          null,
-        release:
-          (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
-          resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-          null,
-        userId: this.extractUserId(attributes),
-        sessionId: this.extractSessionId(attributes),
+        version: this.extractVersion(attributes, resourceAttributes) as
+          | string
+          | null,
+        release: this.extractRelease(attributes, resourceAttributes) as
+          | string
+          | null,
+        userId: this.extractUserId(
+          attributes,
+          decodeMetadataValues,
+          resourceAttributes,
+        ),
+        sessionId: this.extractSessionId(
+          attributes,
+          decodeMetadataValues,
+          instrumentationScopeName,
+        ),
         public: this.extractPublic(attributes),
-        tags: this.extractTags(attributes),
+        tags: this.extractTags(attributes, decodeMetadataValues),
         environment: this.extractEnvironment(attributes, resourceAttributes),
         input,
         output,
@@ -872,7 +1214,12 @@ export class OtelIngestionProcessor {
         name: attributes[LangfuseOtelSpanAttributes.TRACE_NAME] as string,
         metadata: {
           ...resourceAttributeMetadata,
-          ...this.extractMetadata(attributes, "trace"),
+          ...this.extractMetadata(
+            attributes,
+            "trace",
+            span,
+            decodeMetadataValues,
+          ),
           // removed to not remove trace metadata->attributes through subsequent observations
           // ...(isLangfuseSDKSpans
           //   ? {}
@@ -883,18 +1230,22 @@ export class OtelIngestionProcessor {
             attributes: scopeAttributes,
           },
         } as Record<string, string | Record<string, string | number>>,
-        version:
-          (attributes?.[LangfuseOtelSpanAttributes.VERSION] as string) ??
-          resourceAttributes?.["service.version"] ??
-          null,
-        release:
-          (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
-          resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-          null,
-        userId: this.extractUserId(attributes),
-        sessionId: this.extractSessionId(attributes),
+        version: this.extractVersion(attributes, resourceAttributes) as
+          | string
+          | null,
+        release: this.extractRelease(attributes, resourceAttributes) as
+          | string
+          | null,
+        // Child updates must not replace an explicit trace user with a fallback.
+        userId: this.extractExplicitUserId(attributes, decodeMetadataValues),
+        /** CMA session inference belongs to root traces and individual observations. */
+        sessionId: this.extractSessionId(
+          attributes,
+          decodeMetadataValues,
+          undefined,
+        ),
         public: this.extractPublic(attributes),
-        tags: this.extractTags(attributes),
+        tags: this.extractTags(attributes, decodeMetadataValues),
         environment: this.extractEnvironment(attributes, resourceAttributes),
         input: attributes[LangfuseOtelSpanAttributes.TRACE_INPUT],
         output: attributes[LangfuseOtelSpanAttributes.TRACE_OUTPUT],
@@ -928,6 +1279,12 @@ export class OtelIngestionProcessor {
     return value === true || value === "true";
   }
 
+  private extractIsAppRoot(attributes?: Record<string, unknown>): boolean {
+    const value = attributes?.[LangfuseOtelSpanAttributes.IS_APP_ROOT];
+
+    return value === true || value === "true";
+  }
+
   private createObservationEvent(
     params: CreateObservationEventParams,
   ): IngestionEventType {
@@ -955,64 +1312,24 @@ export class OtelIngestionProcessor {
       instrumentationScopeName,
     });
 
-    const observation = {
-      id: this.parseId(span.spanId?.data ?? span.spanId),
+    const observationSpanId = this.tryParseSpanId(span);
+    const observationContext = {
+      spanId: observationSpanId,
       traceId,
-      parentObservationId,
-      name: this.extractName(span.name, attributes),
-      startTime: startTimeISO,
-      endTime: endTimeISO,
-      environment: this.extractEnvironment(attributes, resourceAttributes),
-      completionStartTime: this.extractCompletionStartTime(
-        attributes,
-        startTimeISO,
-      ),
-      metadata: {
-        ...resourceAttributeMetadata,
-        ...spanAttributeMetadata,
-        ...(isLangfuseSDKSpans ? {} : { attributes: filteredAttributes }),
-        resourceAttributes,
-        scope: { ...scopeSpan.scope, attributes: scopeAttributes },
-      },
-      level:
-        attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL] ??
-        (span.status?.code === 2
-          ? ObservationLevel.ERROR
-          : scopeSpan?.scope?.name === "livekit-agents" &&
-              LIVEKIT_DEBUG_SPAN_NAMES.has(span.name)
-            ? ObservationLevel.DEBUG
-            : ObservationLevel.DEFAULT),
-      statusMessage:
-        attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE] ??
-        span.status?.message ??
-        null,
-      version:
-        attributes[LangfuseOtelSpanAttributes.VERSION] ??
-        resourceAttributes?.["service.version"] ??
-        null,
-      modelParameters: this.extractModelParameters(
-        attributes,
-        instrumentationScopeName,
-      ) as any,
-      model: this.extractModelName(attributes),
-      promptName:
-        attributes?.[LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME] ??
-        attributes["langfuse.prompt.name"] ??
-        this.parseLangfusePromptFromAISDK(attributes)?.name ??
-        null,
-      promptVersion:
-        attributes?.[LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION] ??
-        attributes["langfuse.prompt.version"] ??
-        this.parseLangfusePromptFromAISDK(attributes)?.version ??
-        null,
-      usageDetails: this.extractUsageDetails(
-        attributes,
-        instrumentationScopeName,
-      ),
-      costDetails: this.extractCostDetails(attributes),
-      input,
-      output,
+      source: "ingestion" as const,
     };
+
+    const metadata = {
+      ...resourceAttributeMetadata,
+      ...spanAttributeMetadata,
+      ...(isLangfuseSDKSpans ? {} : { attributes: filteredAttributes }),
+      resourceAttributes,
+      scope: { ...scopeSpan.scope, attributes: scopeAttributes },
+    };
+    const normalizedToolMetadata = normalizeToolMetadataForObservation(
+      input,
+      metadata,
+    );
 
     const mappedObservationType = observationTypeMapper.mapToObservationType(
       attributes,
@@ -1020,6 +1337,91 @@ export class OtelIngestionProcessor {
       scopeSpan?.scope,
       span.name,
     );
+    const skipModelUsageAndCost = this.shouldSkipModelUsageAndCost(
+      attributes,
+      mappedObservationType,
+      instrumentationScopeName,
+      span.name,
+    );
+    // Prompts can only be linked to GENERATION observations
+    const canLinkPrompt = mappedObservationType === ObservationType.GENERATION;
+
+    const name = this.extractName(
+      span.name,
+      attributes,
+      mappedObservationType,
+      instrumentationScopeName,
+    );
+    const level =
+      parseObservationLevel(
+        attributes[LangfuseOtelSpanAttributes.OBSERVATION_LEVEL],
+      ) ??
+      (span.status?.code === 2
+        ? ObservationLevel.ERROR
+        : scopeSpan?.scope?.name === "livekit-agents" &&
+            LIVEKIT_DEBUG_SPAN_NAMES.has(span.name)
+          ? ObservationLevel.DEBUG
+          : ObservationLevel.DEFAULT);
+
+    const observation = {
+      id: this.parseId(span.spanId?.data ?? span.spanId),
+      traceId,
+      parentObservationId,
+      name,
+      startTime: startTimeISO,
+      endTime: endTimeISO,
+      environment: this.extractEnvironment(attributes, resourceAttributes),
+      completionStartTime: OtelIngestionProcessor.toIsoDateTime(
+        this.extractCompletionStartTime(attributes, startTimeISO),
+      ),
+      metadata: normalizedToolMetadata.metadata,
+      level,
+      statusMessage:
+        attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE] ??
+        span.status?.message ??
+        null,
+      version: this.extractVersion(attributes, resourceAttributes),
+      modelParameters: this.extractModelParameters(
+        attributes,
+        instrumentationScopeName,
+      ) as any,
+      model: skipModelUsageAndCost
+        ? undefined
+        : this.extractModelName(attributes),
+      ...extractSkillsFromObservation({
+        skillsAvailable:
+          attributes[LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE],
+        observationType: mappedObservationType,
+        name,
+        input,
+        output,
+        isError: level === ObservationLevel.ERROR,
+        metadata,
+        projectId: this.projectId,
+      }),
+      promptName: canLinkPrompt
+        ? (attributes?.[LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_NAME] ??
+          attributes["langfuse.prompt.name"] ??
+          this.parseLangfusePromptFromAISDK(attributes)?.name ??
+          null)
+        : null,
+      promptVersion: canLinkPrompt
+        ? this.extractPromptVersion(attributes)
+        : null,
+      usageDetails: skipModelUsageAndCost
+        ? {}
+        : this.extractUsageDetails(
+            attributes,
+            instrumentationScopeName,
+            observationContext,
+          ),
+      costDetails: skipModelUsageAndCost
+        ? {}
+        : this.extractCostDetails(attributes, observationContext),
+      input: normalizedToolMetadata.input,
+      output,
+    };
+
     const observationType =
       mappedObservationType && typeof mappedObservationType === "string"
         ? mappedObservationType.toLowerCase()
@@ -1084,7 +1486,8 @@ export class OtelIngestionProcessor {
   ): Record<string, unknown> {
     return (
       resourceSpan?.resource?.attributes?.reduce((acc: any, attr: any) => {
-        acc[attr.key] = this.convertValueToPlainJavascript(attr.value);
+        const value = this.convertValueToPlainJavascript(attr.value);
+        if (value !== undefined) acc[attr.key] = value;
         return acc;
       }, {}) ?? {}
     );
@@ -1093,7 +1496,8 @@ export class OtelIngestionProcessor {
   private extractScopeAttributes(scopeSpan: any): Record<string, unknown> {
     return (
       scopeSpan?.scope?.attributes?.reduce((acc: any, attr: any) => {
-        acc[attr.key] = this.convertValueToPlainJavascript(attr.value);
+        const value = this.convertValueToPlainJavascript(attr.value);
+        if (value !== undefined) acc[attr.key] = value;
         return acc;
       }, {}) ?? {}
     );
@@ -1102,46 +1506,342 @@ export class OtelIngestionProcessor {
   private extractSpanAttributes(span: any): Record<string, unknown> {
     return (
       span?.attributes?.reduce((acc: any, attr: any) => {
-        acc[attr.key] = this.convertValueToPlainJavascript(attr.value);
+        const value = this.convertValueToPlainJavascript(attr.value);
+        if (value !== undefined) acc[attr.key] = value;
         return acc;
       }, {}) ?? {}
     );
   }
 
-  private convertValueToPlainJavascript(value: Record<string, any>): any {
+  private static isPlainObject(
+    value: unknown,
+  ): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  }
+
+  private tryParseSpanId(span: any): string {
+    try {
+      if (span?.spanId != null) {
+        return this.parseId(span.spanId?.data ?? span.spanId);
+      }
+    } catch {
+      // Intentionally swallowed — return "unknown" below
+    }
+    return "unknown";
+  }
+
+  /**
+   * Parses a JSON-encoded attribute expected to be a plain object.
+   * Returns the parsed object on success, {} if present but wrong type (logged),
+   * null if absent or unparsable (signals caller to try fallback paths).
+   */
+  private parseJsonObjectAttribute(
+    attributes: Record<string, unknown>,
+    key: string,
+    context: { spanId: string; traceId: string; source: string },
+  ): Record<string, unknown> | null {
+    const raw = attributes[key];
+    if (!raw) return null;
+
+    const logContext = {
+      spanId: context.spanId,
+      traceId: context.traceId,
+      projectId: this.projectId,
+      attribute: key,
+      source: context.source,
+    };
+    const metricTags = {
+      attribute: key,
+      project_id: this.projectId,
+      source: context.source,
+    };
+
+    if (typeof raw !== "string") {
+      logger.warn("OTEL parseJsonObjectAttribute: non-string value", {
+        ...logContext,
+        reason: "non_string",
+        valueType: typeof raw,
+      });
+      recordIncrement("langfuse.ingestion.otel.bad_json_attribute", 1, {
+        ...metricTags,
+        reason: "non_string",
+      });
+      return {};
+    }
+
+    try {
+      const parsed = JSON.parse(raw);
+      if (!OtelIngestionProcessor.isPlainObject(parsed)) {
+        logger.warn("OTEL parseJsonObjectAttribute: non-object parsed value", {
+          ...logContext,
+          reason: "not_plain_object",
+          parsedType: typeof parsed,
+        });
+        recordIncrement("langfuse.ingestion.otel.bad_json_attribute", 1, {
+          ...metricTags,
+          reason: "not_plain_object",
+        });
+        return {};
+      }
+      return parsed;
+    } catch {
+      logger.warn("OTEL parseJsonObjectAttribute: invalid JSON", {
+        ...logContext,
+        reason: "invalid_json",
+      });
+      recordIncrement("langfuse.ingestion.otel.bad_json_attribute", 1, {
+        ...metricTags,
+        reason: "invalid_json",
+      });
+      return null;
+    }
+  }
+
+  /**
+   * Logs details about spans that exceed the size threshold.
+   * Does NOT reject — just logs for observability.
+   */
+  private logOversizedSpan(
+    span: any,
+    spanAttributes: Record<string, unknown>,
+    context: { spanId: string; traceId: string; eventBytes: number },
+  ): void {
+    const maxBytes = env.LANGFUSE_OTEL_MAX_SPAN_BYTES;
+    if (context.eventBytes <= maxBytes) return;
+
+    const fieldThreshold = 1_000_000; // 1MB
+    const largeFields: Record<string, number> = {};
+
+    // Check extracted span attributes
+    for (const [key, value] of Object.entries(spanAttributes)) {
+      if (typeof value === "string") {
+        const bytes = Buffer.byteLength(value, "utf8");
+        if (bytes > fieldThreshold) {
+          largeFields[key] = bytes;
+        }
+      }
+    }
+
+    // Check span events (gen_ai.user.message, gen_ai.choice, etc.)
+    // Prompts and completions following OTel GenAI semantic conventions
+    // live in span.events[], not in span attributes.
+    for (const event of span?.events ?? []) {
+      for (const attr of event?.attributes ?? []) {
+        const val = attr?.value?.stringValue;
+        if (typeof val === "string") {
+          const bytes = Buffer.byteLength(val, "utf8");
+          if (bytes > fieldThreshold) {
+            const fieldKey = `events[${event.name ?? "?"}].${attr.key}`;
+            largeFields[fieldKey] = bytes;
+          }
+        }
+      }
+    }
+
+    // The `langfuse.ingestion.otel.oversized_span` metric below carries the
+    // aggregate signal; keep the detailed line at debug to avoid drowning
+    // warn-level log volume with a per-span customer-data condition.
+    logger.debug("OTEL oversized span detected", {
+      spanId: context.spanId,
+      traceId: context.traceId,
+      projectId: this.projectId,
+      eventBytes: context.eventBytes,
+      maxBytes,
+      largeFields,
+    });
+    recordIncrement("langfuse.ingestion.otel.oversized_span", 1, {
+      project_id: this.projectId,
+    });
+  }
+
+  // Empty AnyValues are omitted from attribute maps; array callers preserve
+  // their positions as null instead.
+  private convertValueToPlainJavascript(
+    value: Record<string, any> | null | undefined,
+  ): any {
+    if (
+      value == null ||
+      (OtelIngestionProcessor.isPlainObject(value) &&
+        Object.keys(value).length === 0)
+    ) {
+      return undefined;
+    }
     if (value.stringValue !== undefined) {
       return value.stringValue;
     }
     if (value.doubleValue !== undefined) {
+      // OTLP/JSON encodes regular doubles as JSON numbers, but the special
+      // values "NaN", "Infinity" and "-Infinity" are encoded as strings.
+      // Coerce numeric strings; keep non-finite values as their string form so
+      // we never emit NaN/Infinity into metadata (which is not valid JSON and
+      // fails ingestion validation).
+      if (typeof value.doubleValue === "string") {
+        const parsed = Number(value.doubleValue);
+        return Number.isFinite(parsed) ? parsed : value.doubleValue;
+      }
       return value.doubleValue;
     }
     if (value.boolValue !== undefined) {
       return value.boolValue;
     }
-    if (value.arrayValue && value.arrayValue.values !== undefined) {
-      return value.arrayValue.values.map((v: any) =>
-        this.convertValueToPlainJavascript(v),
+    if (value.arrayValue) {
+      return (value.arrayValue.values ?? []).map(
+        (v: any) => this.convertValueToPlainJavascript(v) ?? null,
       );
     }
-    if (value.intValue && value.intValue.high === 0) {
-      return value.intValue.low;
+    if (value.intValue !== undefined) {
+      const parsedInt = this.convertOtelIntValue(value.intValue);
+      if (parsedInt !== undefined) {
+        return parsedInt;
+      }
     }
-    if (value.intValue && typeof value.intValue === "number") {
-      return value.intValue;
-    }
-    if (
-      value.intValue &&
-      value.intValue.high === -1 &&
-      value.intValue.low === -1
-    ) {
-      return -1;
-    }
-    if (value.intValue && value.intValue.high !== 0) {
-      return value.intValue.high * Math.pow(2, 32) + value.intValue.low;
+    if (value.bytesValue !== undefined) {
+      const parsedBytes = this.convertOtelBytesValue(value.bytesValue);
+      if (parsedBytes !== undefined) {
+        return parsedBytes;
+      }
     }
     return JSON.stringify(value);
   }
 
+  /**
+   * Converts an OTLP `bytesValue` into a UTF-8 string when the payload is valid
+   * UTF-8, or a canonical standard base64 string for arbitrary binary bytes.
+   *
+   * Protobuf exports reach the worker as Node's JSON-serialized `Buffer`
+   * (`{ type: "Buffer", data: number[] }`) or an in-memory `Uint8Array`, while
+   * OTLP/JSON exports encode `bytesValue` as a base64 string.
+   *
+   * Returns `undefined` for unrecognized or malformed payloads so the caller
+   * falls back to stringifying the wrapper.
+   */
+  private convertOtelBytesValue(bytesValue: unknown): string | undefined {
+    let bytes: Uint8Array | undefined;
+
+    if (bytesValue instanceof Uint8Array) {
+      bytes = bytesValue;
+    } else if (typeof bytesValue === "string") {
+      bytes = this.decodeOtelBase64Bytes(bytesValue);
+    } else if (
+      OtelIngestionProcessor.isPlainObject(bytesValue) &&
+      bytesValue.type === "Buffer" &&
+      Array.isArray(bytesValue.data)
+    ) {
+      const data = bytesValue.data;
+      const decoded = new Uint8Array(data.length);
+      for (let i = 0; i < data.length; i++) {
+        const entry = data[i];
+        if (
+          typeof entry !== "number" ||
+          !Number.isInteger(entry) ||
+          entry < 0 ||
+          entry > 255
+        ) {
+          return undefined;
+        }
+        decoded[i] = entry;
+      }
+      bytes = decoded;
+    }
+
+    if (!bytes) {
+      return undefined;
+    }
+
+    try {
+      return UTF8_BYTES_VALUE_DECODER.decode(bytes);
+    } catch {
+      return Buffer.from(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      ).toString("base64");
+    }
+  }
+
+  private decodeOtelBase64Bytes(input: string): Uint8Array | undefined {
+    if (input.length === 0) {
+      return new Uint8Array(0);
+    }
+    const isStandard = STANDARD_BASE64_RE.test(input);
+    const isUrlSafe = !isStandard && URL_SAFE_BASE64_RE.test(input);
+    if (!isStandard && !isUrlSafe) {
+      return undefined;
+    }
+    const hasPadding = input.endsWith("=");
+    if (hasPadding && input.length % 4 !== 0) {
+      return undefined;
+    }
+    const normalized = isUrlSafe
+      ? input.replace(/-/g, "+").replace(/_/g, "/")
+      : input;
+    const inputPadLen = normalized.endsWith("==") ? 2 : hasPadding ? 1 : 0;
+    const unpadded =
+      inputPadLen > 0 ? normalized.slice(0, -inputPadLen) : normalized;
+    if (unpadded.length % 4 === 1) {
+      return undefined;
+    }
+    const expectedPadLen = (4 - (unpadded.length % 4)) % 4;
+    if (hasPadding && inputPadLen !== expectedPadLen) {
+      return undefined;
+    }
+    const canonical =
+      expectedPadLen === 0
+        ? unpadded
+        : `${unpadded}${"=".repeat(expectedPadLen)}`;
+    const decoded = Buffer.from(canonical, "base64");
+    if (decoded.toString("base64") !== canonical) {
+      return undefined;
+    }
+    return decoded;
+  }
+
+  /**
+   * Converts an OTLP int64 attribute value into a plain number.
+   *
+   * The same logical value reaches us in different shapes depending on the
+   * transport:
+   *  - protobuf (`application/x-protobuf`) is decoded into a Long-like object
+   *    `{ low, high, unsigned }`.
+   *  - OTLP/JSON (`application/json`) encodes int64 fields as decimal strings
+   *    (e.g. `"7"`) per the spec, since JSON numbers cannot safely represent
+   *    the full int64 range.
+   *  - some encoders send a plain JavaScript number.
+   *
+   * Returns `undefined` for values we cannot parse so the caller can fall back
+   * to a safe representation instead of emitting `NaN`.
+   */
+  private convertOtelIntValue(intValue: any): number | undefined {
+    if (typeof intValue === "number") {
+      return intValue;
+    }
+    if (typeof intValue === "string") {
+      const parsed = Number(intValue);
+      return Number.isNaN(parsed) ? undefined : parsed;
+    }
+    if (intValue && typeof intValue === "object") {
+      if (intValue.high === 0) {
+        return intValue.low;
+      }
+      if (intValue.high === -1 && intValue.low === -1) {
+        return -1;
+      }
+      if (typeof intValue.high === "number") {
+        return intValue.high * 2 ** 32 + intValue.low;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Rebuilds observation input/output from flattened adapter attributes.
+   *
+   * TraceLoop and OpenInference encode structured messages in attribute names;
+   * for example, `gen_ai.prompt.0.content` becomes `[{ content: value }]`.
+   * Paths retain the legacy insertion-order conflict policy. Generated objects
+   * have no prototype, arrays only accept bounded numeric indices, and the
+   * writer never descends into an object supplied as an attribute value.
+   */
   private convertKeyPathToNestedObject(
     input: Record<string, unknown>,
     prefix: string,
@@ -1150,55 +1850,172 @@ export class OtelIngestionProcessor {
       return input[prefix];
     }
 
-    const keys = Object.keys(input).map((key) => key.replace(`${prefix}.`, ""));
-    const useArray = keys.some((key) => key.match(/^\d+\./));
-
-    // Helper function to set a value at a nested path
-    const setNestedValue = (obj: any, path: string[], value: unknown): void => {
-      let current = obj;
-      for (let i = 0; i < path.length - 1; i++) {
-        const key = path[i];
-        if (!(key in current)) {
-          // Check if next key is a number to decide if we need an array or object
-          current[key] = /^\d+$/.test(path[i + 1]) ? [] : {};
-        }
-        current = current[key];
+    type ReconstructedContainer = Record<string, unknown> | unknown[];
+    const droppedAttributeCounts = new Map<
+      ReconstructedAttributeDropReason,
+      number
+    >();
+    const recordDrop = (reason: ReconstructedAttributeDropReason): void => {
+      droppedAttributeCounts.set(
+        reason,
+        (droppedAttributeCounts.get(reason) ?? 0) + 1,
+      );
+    };
+    const parsePath = (
+      key: string,
+      recordLimitDrop: boolean,
+    ): string[] | undefined => {
+      const segments = key.split(".");
+      if (
+        segments.length >
+        OtelIngestionProcessor.MAX_OTEL_RECONSTRUCTED_PATH_DEPTH
+      ) {
+        if (recordLimitDrop) recordDrop("reconstruction_path_depth_exceeded");
+        return undefined;
       }
-      current[path[path.length - 1]] = value;
+
+      for (const segment of segments) {
+        if (segment.length === 0 || DANGEROUS_OTEL_PATH_SEGMENTS.has(segment)) {
+          return undefined;
+        }
+
+        if (CANONICAL_ARRAY_INDEX.test(segment)) {
+          const index = getOtelArrayIndex(segment);
+          if (
+            index === undefined ||
+            index >= OtelIngestionProcessor.MAX_OTEL_RECONSTRUCTED_ARRAY_SLOTS
+          ) {
+            if (recordLimitDrop) {
+              recordDrop("reconstruction_array_index_exceeded");
+            }
+            return undefined;
+          }
+        }
+      }
+      return segments;
     };
 
-    if (useArray) {
-      const result: any[] = [];
-      for (const key of keys) {
-        const pathParts = key.split(".");
-        const index = parseInt(pathParts[0], 10);
-        if (!result[index]) {
-          result[index] = {};
+    const prefixWithDot = `${prefix}.`;
+    const createdContainers = new WeakSet<object>();
+    const arraySlotBudget = new ArraySlotBudget(
+      OtelIngestionProcessor.MAX_OTEL_RECONSTRUCTED_ARRAY_SLOTS,
+    );
+    const rootArraySlotBudget = new ArraySlotBudget(
+      OtelIngestionProcessor.MAX_OTEL_RECONSTRUCTED_ARRAY_SLOTS,
+    );
+
+    const inputKeys = Object.keys(input);
+    const useArray = inputKeys.some((inputKey) => {
+      if (!inputKey.startsWith(prefixWithDot)) return false;
+      const path = parsePath(inputKey.slice(prefixWithDot.length), false);
+      if (path === undefined || !rootArraySlotBudget.tryReserve(path)) {
+        return false;
+      }
+      return path.length > 1 && getOtelArrayIndex(path[0]) !== undefined;
+    });
+    const result: ReconstructedContainer = useArray ? [] : Object.create(null);
+    createdContainers.add(result);
+
+    const isWritableKey = (
+      container: ReconstructedContainer,
+      key: string,
+    ): boolean => {
+      if (!Array.isArray(container)) return true;
+      const index = getOtelArrayIndex(key);
+      return (
+        index !== undefined &&
+        index < OtelIngestionProcessor.MAX_OTEL_RECONSTRUCTED_ARRAY_SLOTS
+      );
+    };
+
+    const applyPath = (
+      root: ReconstructedContainer,
+      path: readonly string[],
+      value: unknown,
+      commit: boolean,
+    ): boolean => {
+      let current = root;
+      for (let index = 0; index < path.length - 1; index++) {
+        const key = path[index];
+        if (!isWritableKey(current, key)) return false;
+
+        if (!Object.hasOwn(current, key)) {
+          if (!commit) return true;
+          const child: ReconstructedContainer =
+            getOtelArrayIndex(path[index + 1]) !== undefined
+              ? []
+              : Object.create(null);
+          createdContainers.add(child);
+          defineOwnValue(current, key, child);
+          current = child;
+          continue;
         }
-        if (pathParts.length === 2) {
-          // Simple case: 0.content -> result[0].content
-          result[index][pathParts[1]] = input[`${prefix}.${key}`];
-        } else {
-          // Nested case: 0.message.content -> result[0].message.content
-          setNestedValue(
-            result[index],
-            pathParts.slice(1),
-            input[`${prefix}.${key}`],
-          );
+
+        const next = Reflect.get(current, key);
+        if (
+          typeof next !== "object" ||
+          next === null ||
+          !createdContainers.has(next)
+        ) {
+          return false;
+        }
+        current = next as ReconstructedContainer;
+      }
+      const finalKey = path[path.length - 1];
+      if (!isWritableKey(current, finalKey)) return false;
+      if (Object.hasOwn(current, finalKey)) {
+        const existing = Reflect.get(current, finalKey);
+        if (
+          typeof existing === "object" &&
+          existing !== null &&
+          createdContainers.has(existing)
+        ) {
+          return false;
         }
       }
-      return result;
-    } else {
-      const result: Record<string, unknown> = {};
-      for (const key of keys) {
-        const pathParts = key.split(".");
-        if (pathParts.length === 1) {
-          result[key] = input[`${prefix}.${key}`];
-        } else {
-          setNestedValue(result, pathParts, input[`${prefix}.${key}`]);
-        }
+      if (commit) defineOwnValue(current, finalKey, value);
+      return true;
+    };
+
+    for (const inputKey of inputKeys) {
+      if (!inputKey.startsWith(prefixWithDot)) continue;
+      const path = parsePath(inputKey.slice(prefixWithDot.length), true);
+      if (!path) continue;
+      const value = input[inputKey];
+      if (!applyPath(result, path, value, false)) continue;
+      if (!arraySlotBudget.tryReserve(path)) {
+        recordDrop("reconstruction_budget_exceeded");
+        continue;
       }
-      return result;
+      applyPath(result, path, value, true);
+    }
+    for (const [reason, droppedAttributeCount] of droppedAttributeCounts) {
+      this.recordArrayAttributesDropped(prefix, reason, droppedAttributeCount);
+    }
+    return result;
+  }
+
+  private recordArrayAttributesDropped(
+    prefix: string,
+    reason: ReconstructedAttributeDropReason,
+    droppedAttributeCount: number,
+  ): void {
+    if (droppedAttributeCount === 0) return;
+
+    recordIncrement(
+      OtelIngestionProcessor.OTEL_ARRAY_ATTRIBUTE_DROPPED_METRIC,
+      droppedAttributeCount,
+      { reason, prefix },
+    );
+    const warningCount = this.arrayAttributeDropWarnCounts.get(reason) ?? 0;
+    if (warningCount < OtelIngestionProcessor.ARRAY_ATTRIBUTE_DROP_WARN_CAP) {
+      this.arrayAttributeDropWarnCounts.set(reason, warningCount + 1);
+      logger.warn("OTEL array attribute dropped", {
+        projectId: this.projectId,
+        prefix,
+        reason,
+        droppedAttributeCount,
+      });
     }
   }
 
@@ -1223,6 +2040,7 @@ export class OtelIngestionProcessor {
       LangfuseOtelSpanAttributes.TRACE_OUTPUT,
       LangfuseOtelSpanAttributes.OBSERVATION_INPUT,
       LangfuseOtelSpanAttributes.OBSERVATION_OUTPUT,
+      LangfuseOtelSpanAttributes.OBSERVATION_SKILLS_AVAILABLE,
       // Vercel AI SDK
       "ai.prompt.messages",
       "ai.prompt",
@@ -1243,13 +2061,22 @@ export class OtelIngestionProcessor {
       "prompt",
       "all_messages_events",
       "events",
-      // LiveKit
+      // LiveKit (livekit-agents >= 1.8 marks content attributes with `lk.pii.`)
       "lk.input_text",
       "lk.user_transcript",
       "lk.chat_ctx",
       "lk.user_input",
       "lk.function_tool.output",
       "lk.response.text",
+      "lk.pii.input_text",
+      "lk.pii.user_transcript",
+      "lk.pii.chat_ctx",
+      "lk.pii.user_input",
+      "lk.pii.instructions",
+      "lk.pii.function_tool.arguments",
+      "lk.pii.function_tool.output",
+      "lk.pii.response.text",
+      "lk.pii.response.function_calls",
       // MLFlow
       "mlflow.spanInputs",
       "mlflow.spanOutputs",
@@ -1272,15 +2099,35 @@ export class OtelIngestionProcessor {
       "gen_ai.output.messages",
       "gen_ai.tool.call.arguments",
       "gen_ai.tool.call.result",
+      // Claude Managed Agents
+      "anthropic.tool_result.content",
       // Genkit
       "genkit:input",
       "genkit:output",
+      // Flue (@flue/opentelemetry)
+      "flue.turn.input",
+      "flue.turn.output",
+      "flue.tool.arguments",
+      "flue.tool.result",
+      "flue.task.prompt",
+      "flue.task.result",
+      "flue.operation.result",
+      "flue.workflow.payload",
+      "flue.workflow.result",
     ];
 
     // Delete simple keys
     potentialInputOutputKeys.forEach((key) => {
       delete rawFilteredAttributes[key];
     });
+
+    // Gateway observation attributes are represented by canonical fields.
+    // Keep unknown attributes available for diagnostics.
+    if (instrumentationScopeName === AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME) {
+      for (const key of Object.values(LangfuseOtelSpanAttributes)) {
+        delete rawFilteredAttributes[key];
+      }
+    }
 
     // Delete gen_ai.prompt.*, gen_ai.completion.*, llm.input_messages.*, llm.output_messages.*,
     // and metadata blob keys (already extracted into top-level metadata by extractMetadata())
@@ -1380,7 +2227,69 @@ export class OtelIngestionProcessor {
                         : undefined;
       }
 
+      const genAiInputOutput =
+        this.extractOpenTelemetryGenAiInputAndOutput(attributes);
+      if (isNullOrUndefined(input)) {
+        input = genAiInputOutput?.input;
+      }
+      if (isNullOrUndefined(output)) {
+        output = genAiInputOutput?.output;
+      }
+
       return { input, output, filteredAttributes };
+    }
+
+    // Flue (https://flueframework.com)
+    // The @flue/opentelemetry adapter emits content under flue.* attributes that
+    // differ by span type (model turn, tool call, delegated task, workflow,
+    // operation). Gate on the instrumentation scope (like the Genkit and Vercel
+    // AI SDK handlers above) so a foreign span that happens to carry a flue.*
+    // attribute is never affected.
+    if (instrumentationScopeName === "@flue/opentelemetry") {
+      const flueInput =
+        attributes["flue.turn.input"] ??
+        attributes["flue.tool.arguments"] ??
+        attributes["flue.task.prompt"] ??
+        attributes["flue.workflow.payload"];
+      const flueOutput =
+        attributes["flue.turn.output"] ??
+        attributes["flue.tool.result"] ??
+        attributes["flue.task.result"] ??
+        attributes["flue.operation.result"] ??
+        attributes["flue.workflow.result"];
+
+      if (flueInput != null || flueOutput != null) {
+        return {
+          input: this.parseJsonPayload(flueInput) ?? flueInput ?? null,
+          output: this.parseJsonPayload(flueOutput) ?? flueOutput ?? null,
+          filteredAttributes,
+        };
+      }
+    }
+
+    // OpenTelemetry GenAI semconv v1.37+ records prompts and completions on a
+    // gen_ai.client.inference.operation.details span event instead of span
+    // attributes (https://opentelemetry.io/docs/specs/semconv/gen-ai/gen-ai-events/)
+    const operationDetailsEvents = events.filter(
+      (event: Record<string, unknown>) =>
+        event.name === "gen_ai.client.inference.operation.details",
+    );
+    for (const event of operationDetailsEvents) {
+      const eventAttributes: Record<string, unknown> =
+        event.attributes?.reduce(
+          (acc: Record<string, unknown>, attr: any) => {
+            const value = this.convertValueToPlainJavascript(attr.value);
+            if (value !== undefined) acc[attr.key] = value;
+            return acc;
+          },
+          {} as Record<string, unknown>,
+        ) ?? {};
+
+      const genAiInputOutput =
+        this.extractOpenTelemetryGenAiInputAndOutput(eventAttributes);
+      if (genAiInputOutput) {
+        return { ...genAiInputOutput, filteredAttributes };
+      }
     }
 
     const inputEvents = events.filter(
@@ -1401,9 +2310,8 @@ export class OtelIngestionProcessor {
           ? inputEvents.map((event: any) => {
               const eventAttributes =
                 event.attributes?.reduce((acc: any, attr: any) => {
-                  acc[attr.key] = this.convertValueToPlainJavascript(
-                    attr.value,
-                  );
+                  const value = this.convertValueToPlainJavascript(attr.value);
+                  if (value !== undefined) acc[attr.key] = value;
                   return acc;
                 }, {}) ?? {};
 
@@ -1419,9 +2327,8 @@ export class OtelIngestionProcessor {
           ? outputEvents.map((event: any) => {
               const eventAttributes =
                 event.attributes?.reduce((acc: any, attr: any) => {
-                  acc[attr.key] = this.convertValueToPlainJavascript(
-                    attr.value,
-                  );
+                  const value = this.convertValueToPlainJavascript(attr.value);
+                  if (value !== undefined) acc[attr.key] = value;
                   return acc;
                 }, {}) ?? {};
 
@@ -1453,12 +2360,14 @@ export class OtelIngestionProcessor {
     if (input || output) {
       input =
         input?.reduce((acc: any, attr: any) => {
-          acc[attr.key] = this.convertValueToPlainJavascript(attr.value);
+          const value = this.convertValueToPlainJavascript(attr.value);
+          if (value !== undefined) acc[attr.key] = value;
           return acc;
         }, {}) ?? {};
       output =
         output?.reduce((acc: any, attr: any) => {
-          acc[attr.key] = this.convertValueToPlainJavascript(attr.value);
+          const value = this.convertValueToPlainJavascript(attr.value);
+          if (value !== undefined) acc[attr.key] = value;
           return acc;
         }, {}) ?? {};
 
@@ -1502,34 +2411,63 @@ export class OtelIngestionProcessor {
       return { input, output, filteredAttributes };
     }
 
-    // LiveKit
+    // LiveKit. livekit-agents >= 1.8 marks content attributes with a `pii`
+    // segment (`lk.pii.<name>`); older versions use the bare `lk.<name>`.
+    const livekitInstructions = attributes["lk.pii.instructions"] || undefined;
+    // the agent may speak first, in which case user_input is empty
+    const livekitUserInput =
+      attributes["lk.user_input"] ||
+      attributes["lk.pii.user_input"] ||
+      undefined;
     input =
       attributes["lk.input_text"] ??
+      attributes["lk.pii.input_text"] ??
       attributes["lk.user_transcript"] ??
-      attributes["lk.chat_ctx"];
+      attributes["lk.pii.user_transcript"] ??
+      attributes["lk.chat_ctx"] ??
+      attributes["lk.pii.chat_ctx"] ??
+      // agent_turn spans carry the system instructions and the user message
+      // separately; combine whatever is present into a chat-style input
+      (livekitInstructions
+        ? [
+            { role: "system", content: livekitInstructions },
+            ...(livekitUserInput
+              ? [{ role: "user", content: livekitUserInput }]
+              : []),
+          ]
+        : livekitUserInput) ??
+      attributes["lk.pii.function_tool.arguments"];
+    const livekitFunctionCalls = attributes["lk.pii.response.function_calls"];
     output =
-      attributes["lk.function_tool.output"] || attributes["lk.response.text"];
+      attributes["lk.function_tool.output"] ||
+      attributes["lk.pii.function_tool.output"] ||
+      attributes["lk.response.text"] ||
+      attributes["lk.pii.response.text"] ||
+      // a turn that only produced tool calls has no response text
+      (livekitFunctionCalls && livekitFunctionCalls !== "[]"
+        ? livekitFunctionCalls
+        : undefined);
     if (input || output) {
       return { input, output, filteredAttributes };
     }
 
     // Logfire uses single `events` array for GenAI events
-    const eventsArray = attributes["events"];
-    if (typeof eventsArray === "string" || Array.isArray(eventsArray)) {
-      let events = eventsArray as any[];
-      if (typeof eventsArray === "string") {
-        try {
-          events = JSON.parse(eventsArray);
-        } catch {
-          events = [];
-        }
+    // Any span can carry an attribute named `events`, so a value that is not
+    // an array of events falls through to the next convention.
+    let logfireEvents: unknown = attributes["events"];
+    if (typeof logfireEvents === "string") {
+      try {
+        logfireEvents = JSON.parse(logfireEvents);
+      } catch {
+        logfireEvents = undefined;
       }
-
-      const choiceEvent = events.find(
-        (event) => event["event.name"] === "gen_ai.choice",
-      );
-      const inputEvents = events.filter(
-        (event) => event["event.name"] !== "gen_ai.choice",
+    }
+    if (Array.isArray(logfireEvents)) {
+      const isChoiceEvent = (event: any) =>
+        event?.["event.name"] === "gen_ai.choice";
+      const choiceEvent = logfireEvents.find(isChoiceEvent);
+      const inputEvents = logfireEvents.filter(
+        (event) => !isChoiceEvent(event),
       );
 
       if (choiceEvent || inputEvents.length > 0) {
@@ -1643,102 +2581,44 @@ export class OtelIngestionProcessor {
       };
     }
 
+    const genAiInputOutput =
+      this.extractOpenTelemetryGenAiInputAndOutput(attributes);
+    if (genAiInputOutput) {
+      return { ...genAiInputOutput, filteredAttributes };
+    }
+
+    return { input: null, output: null, filteredAttributes };
+  }
+
+  private extractOpenTelemetryGenAiInputAndOutput(
+    attributes: Record<string, unknown>,
+  ): { input: unknown; output: unknown } | null {
     // OpenTelemetry messages (https://opentelemetry.io/docs/specs/semconv/gen-ai/gen-ai-spans)
-    input = attributes["gen_ai.input.messages"];
-    output = attributes["gen_ai.output.messages"];
+    let input = attributes["gen_ai.input.messages"];
+    let output = attributes["gen_ai.output.messages"];
+
     if (input && attributes["gen_ai.system_instructions"]) {
       input = this.prependSystemInstructions(
         input,
         attributes["gen_ai.system_instructions"],
       );
     }
+
     if (input || output) {
-      return {
-        input: this.appendOtelToolDefinitionsToInput(input, attributes),
-        output,
-        filteredAttributes,
-      };
+      return { input, output };
     }
 
     // OpenTelemetry tools (https://opentelemetry.io/docs/specs/semconv/gen-ai/gen-ai-spans)
     input = attributes["gen_ai.tool.call.arguments"];
-    output = attributes["gen_ai.tool.call.result"];
+    output =
+      attributes["gen_ai.tool.call.result"] ??
+      attributes["anthropic.tool_result.content"];
+
     if (input || output) {
-      return { input, output, filteredAttributes };
+      return { input, output };
     }
 
-    return { input: null, output: null, filteredAttributes };
-  }
-
-  private appendOtelToolDefinitionsToInput(
-    input: unknown,
-    attributes: Record<string, unknown>,
-  ): unknown {
-    const toolDefinitions = this.extractOtelToolDefinitions(attributes);
-
-    if (!toolDefinitions || input == null) {
-      return input;
-    }
-
-    const mergeToolDefinitions = (value: unknown): unknown => {
-      if (Array.isArray(value)) {
-        return { messages: value, tools: toolDefinitions };
-      }
-
-      if (typeof value !== "object" || value == null) {
-        return null;
-      }
-
-      const inputObject = value as Record<string, unknown>;
-
-      if (inputObject.tools != null) {
-        return inputObject;
-      }
-
-      return {
-        ...inputObject,
-        tools: toolDefinitions,
-      };
-    };
-
-    if (typeof input === "string") {
-      try {
-        const parsedInput = JSON.parse(input);
-        const mergedInput = mergeToolDefinitions(parsedInput);
-        return mergedInput == null ? input : JSON.stringify(mergedInput);
-      } catch {
-        return input;
-      }
-    }
-
-    return mergeToolDefinitions(input) ?? input;
-  }
-
-  private extractOtelToolDefinitions(
-    attributes: Record<string, unknown>,
-  ): unknown[] | null {
-    const parseJsonString = (value: unknown): unknown => {
-      if (typeof value !== "string") {
-        return value;
-      }
-
-      try {
-        return JSON.parse(value);
-      } catch {
-        return value;
-      }
-    };
-
-    const modelRequestParameters = parseJsonString(
-      attributes["model_request_parameters"],
-    ) as Record<string, unknown> | null;
-
-    const toolDefinitions = parseJsonString(
-      attributes["gen_ai.tool.definitions"] ??
-        modelRequestParameters?.function_tools,
-    );
-
-    return Array.isArray(toolDefinitions) ? toolDefinitions : null;
+    return null;
   }
 
   /**
@@ -1800,19 +2680,68 @@ export class OtelIngestionProcessor {
 
     for (const key of environmentAttributeKeys) {
       if (attributes[key]) {
-        return attributes[key] as string;
+        return normalizeEnvironment(attributes[key], {
+          isLangfuseInternal: this.isLangfuseInternal,
+        });
       }
       if (resourceAttributes[key]) {
-        return resourceAttributes[key] as string;
+        return normalizeEnvironment(resourceAttributes[key], {
+          isLangfuseInternal: this.isLangfuseInternal,
+        });
       }
     }
 
-    return "default";
+    const openRouterEnvironment =
+      this.extractOpenRouterFailedRequestEnvironment(
+        attributes,
+        resourceAttributes,
+      );
+    if (openRouterEnvironment) {
+      return normalizeEnvironment(openRouterEnvironment);
+    }
+
+    return DEFAULT_TRACE_ENVIRONMENT;
+  }
+
+  private extractOpenRouterFailedRequestEnvironment(
+    attributes: Record<string, unknown>,
+    resourceAttributes: Record<string, unknown>,
+  ): LangfuseInternalTraceEnvironment | undefined {
+    if (
+      resourceAttributes["service.name"] !== "openrouter" ||
+      attributes["openrouter.source"] !== "openrouter"
+    ) {
+      return undefined;
+    }
+
+    const completion = this.parseJsonPayload(attributes["gen_ai.completion"]);
+    if (
+      !OtelIngestionProcessor.isPlainObject(completion) ||
+      completion.completion !== null ||
+      !OtelIngestionProcessor.isPlainObject(completion.rawRequest) ||
+      !OtelIngestionProcessor.isPlainObject(completion.rawRequest.trace)
+    ) {
+      return undefined;
+    }
+
+    // OpenRouter Broadcast can omit custom trace metadata when a request fails,
+    // but echoes the original request here. Recover any reserved Langfuse
+    // internal environment marker so failed internal calls (e.g. judge evals or
+    // Topics) cannot be scheduled as fresh customer traces.
+    const rawEnvironment = completion.rawRequest.trace.environment;
+    return typeof rawEnvironment === "string" &&
+      (Object.values(LangfuseInternalTraceEnvironment) as string[]).includes(
+        rawEnvironment,
+      )
+      ? (rawEnvironment as LangfuseInternalTraceEnvironment)
+      : undefined;
   }
 
   private extractName(
     spanName: string,
     attributes: Record<string, unknown>,
+    observationType?: ObservationType,
+    instrumentationScopeName?: string,
   ): string {
     // GenAI tool name (standard OTel GenAI attribute)
     if ("gen_ai.tool.name" in attributes && attributes["gen_ai.tool.name"]) {
@@ -1852,71 +2781,95 @@ export class OtelIngestionProcessor {
       return prefix + attributes[operationIdAttribute];
     }
 
+    const claudeManagedAgentName = this.getClaudeManagedAgentName(
+      spanName,
+      attributes,
+      observationType,
+      instrumentationScopeName,
+    );
+    if (claudeManagedAgentName) {
+      return claudeManagedAgentName;
+    }
+
     return spanName;
+  }
+
+  private getClaudeManagedAgentName(
+    spanName: string,
+    attributes: Record<string, unknown>,
+    observationType?: ObservationType,
+    instrumentationScopeName?: string,
+  ): string | undefined {
+    // Only replace the generic session-turn name in Claude Managed Agents (CMA) traces.
+    // The Claude Platform scope alone is also used by regular API calls.
+    const sessionId = attributes["anthropic.session.id"];
+    const isClaudeManagedAgent =
+      spanName === "anthropic.session.turn" &&
+      observationType === ObservationType.AGENT &&
+      instrumentationScopeName === "com.anthropic.claude-platform" &&
+      attributes["gen_ai.operation.name"] === "invoke_agent" &&
+      typeof sessionId === "string" &&
+      sessionId.trim().length > 0;
+
+    const agentName = attributes["gen_ai.agent.name"];
+    if (
+      isClaudeManagedAgent &&
+      typeof agentName === "string" &&
+      agentName.trim().length > 0
+    ) {
+      return agentName;
+    }
+
+    return undefined;
   }
 
   private extractMetadata(
     attributes: Record<string, unknown>,
     domain: "trace" | "observation",
+    dropScope: object,
+    decodeValues = false,
   ): Record<string, unknown> {
-    let topLevelMetadata: Record<string, unknown> = {};
-
     const metadataKeyPrefix =
       domain === "observation"
         ? LangfuseOtelSpanAttributes.OBSERVATION_METADATA
         : LangfuseOtelSpanAttributes.TRACE_METADATA;
 
-    const langfuseMetadataAttribute =
-      attributes[metadataKeyPrefix] || attributes["langfuse.metadata"];
-
-    if (langfuseMetadataAttribute) {
-      try {
-        if (typeof langfuseMetadataAttribute === "string") {
-          topLevelMetadata = JSON.parse(langfuseMetadataAttribute as string);
-        } else if (typeof langfuseMetadataAttribute === "object") {
-          topLevelMetadata = langfuseMetadataAttribute as Record<
-            string,
-            unknown
-          >;
-        }
-      } catch {
-        // Continue with nested metadata extraction
-      }
+    // A falsy-present primary key dies at the `||` fallback below and never
+    // reaches the parser: count it here, emission-only. Falsy compat values
+    // survive the fallback and are counted by the parser itself.
+    const primaryValue = attributes[metadataKeyPrefix];
+    if (primaryValue !== undefined && primaryValue !== null && !primaryValue) {
+      const isString = typeof primaryValue === "string";
+      this.recordMetadataDropped(
+        isString ? "parse_failure" : "primitive",
+        { domain, attributeKey: metadataKeyPrefix, dropScope },
+        isString ? this.classifyParseFailure(primaryValue) : undefined,
+      );
     }
 
-    const langfuseMetadata: Record<string, unknown> = {};
-
-    for (const [key, value] of Object.entries(attributes)) {
-      for (const prefix of [
+    const topLevelMetadata = this.parseMetadataAttribute(
+      primaryValue || attributes["langfuse.metadata"],
+      {
+        domain,
+        attributeKey: primaryValue ? metadataKeyPrefix : "langfuse.metadata",
+        dropScope,
+      },
+    );
+    const langfuseMetadata = this.extractPrefixedMetadataAttributes({
+      attributes,
+      prefixes: [
         metadataKeyPrefix,
         "langfuse.metadata",
         "ai.telemetry.metadata",
-      ]) {
-        if (
-          key.startsWith(`${prefix}.`) &&
-          // Filter out the Vercel AI SDK trace attribute keys
-          ![
-            "ai.telemetry.metadata.userId",
-            "ai.telemetry.metadata.sessionId",
-            "ai.telemetry.metadata.tags",
-            "ai.telemetry.metadata.langfusePrompt",
-          ].includes(key)
-        ) {
-          const newKey = key.replace(`${prefix}.`, "");
-          langfuseMetadata[newKey] = value;
-        }
-      }
-    }
-
-    // Vercel AI SDK
-    const tools =
-      "ai.prompt.tools" in attributes
-        ? attributes["ai.prompt.tools"]
-        : undefined;
-
-    if (tools) {
-      langfuseMetadata["tools"] = tools;
-    }
+      ],
+      excludedKeys: new Set([
+        "ai.telemetry.metadata.userId",
+        "ai.telemetry.metadata.sessionId",
+        "ai.telemetry.metadata.tags",
+        "ai.telemetry.metadata.langfusePrompt",
+      ]),
+      decodedPrefix: decodeValues ? metadataKeyPrefix : undefined,
+    });
 
     return {
       ...topLevelMetadata,
@@ -1926,41 +2879,113 @@ export class OtelIngestionProcessor {
 
   private extractUserId(
     attributes: Record<string, unknown>,
+    decodeMetadataValues: boolean,
+    resourceAttributes: Record<string, unknown>,
   ): string | undefined {
-    const userIdKeys = [
-      "langfuse.user.id",
-      "user.id",
-      `${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_user_id`,
-      `${LangfuseOtelSpanAttributes.TRACE_METADATA}.langfuse_user_id`,
-      `ai.telemetry.metadata.userId`,
-    ];
+    // Explicit identifiers in either scope take precedence over usernames.
+    return (
+      this.extractExplicitUserId(attributes, decodeMetadataValues) ??
+      this.extractStringAttribute(
+        resourceAttributes,
+        ["langfuse.user.id", "user.id"],
+        decodeMetadataValues,
+      ) ??
+      this.extractStringAttribute(
+        attributes,
+        ["user.name"],
+        decodeMetadataValues,
+      ) ??
+      this.extractStringAttribute(
+        resourceAttributes,
+        ["user.name"],
+        decodeMetadataValues,
+      )
+    );
+  }
 
-    for (const key of userIdKeys) {
-      if (attributes[key]) {
-        return typeof attributes[key] === "string"
-          ? (attributes[key] as string)
-          : JSON.stringify(attributes[key]);
-      }
-    }
+  private extractExplicitUserId(
+    attributes: Record<string, unknown>,
+    decodeMetadataValues: boolean,
+  ): string | undefined {
+    return this.extractStringAttribute(
+      attributes,
+      [
+        "langfuse.user.id",
+        "user.id",
+        `${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_user_id`,
+        `${LangfuseOtelSpanAttributes.TRACE_METADATA}.langfuse_user_id`,
+        `ai.telemetry.metadata.userId`,
+      ],
+      decodeMetadataValues,
+    );
   }
 
   private extractSessionId(
     attributes: Record<string, unknown>,
+    decodeMetadataValues: boolean,
+    instrumentationScopeName: string | undefined,
   ): string | undefined {
-    const userIdKeys = [
-      "langfuse.session.id",
-      "session.id",
-      "gen_ai.conversation.id",
-      `${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_session_id`,
-      `${LangfuseOtelSpanAttributes.TRACE_METADATA}.langfuse_session_id`,
-      `ai.telemetry.metadata.sessionId`,
-    ];
+    const sessionIdKeys = ["langfuse.session.id", "session.id"];
 
-    for (const key of userIdKeys) {
-      if (attributes[key]) {
-        return typeof attributes[key] === "string"
-          ? (attributes[key] as string)
-          : JSON.stringify(attributes[key]);
+    /** Claude Managed Agents sessions span multiple threads; conversation IDs identify individual threads. */
+    if (isClaudeManagedAgentSpan(attributes, instrumentationScopeName)) {
+      sessionIdKeys.push("anthropic.session.id");
+    }
+
+    return this.extractStringAttribute(
+      attributes,
+      [
+        ...sessionIdKeys,
+        "gen_ai.conversation.id",
+        `${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_session_id`,
+        `${LangfuseOtelSpanAttributes.TRACE_METADATA}.langfuse_session_id`,
+        `ai.telemetry.metadata.sessionId`,
+      ],
+      decodeMetadataValues,
+    );
+  }
+
+  /**
+   * readAttribute decodes the langfuse_* compat keys read from metadata, which
+   * structured-metadata SDK majors JSON-encode like every per-key value.
+   */
+  private readAttribute(
+    attributes: Record<string, unknown>,
+    key: string,
+    decodeMetadataValues: boolean,
+  ): unknown {
+    const value = attributes[key];
+    if (
+      !decodeMetadataValues ||
+      typeof value !== "string" ||
+      !(
+        key.startsWith(`${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.`) ||
+        key.startsWith(`${LangfuseOtelSpanAttributes.TRACE_METADATA}.`)
+      )
+    ) {
+      return value;
+    }
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+
+  /**
+   * extractStringAttribute keeps a decoded value only when it is a string, so
+   * an encoded number keeps its exact digits instead of a lossy JS number.
+   */
+  private extractStringAttribute(
+    attributes: Record<string, unknown>,
+    keys: string[],
+    decodeMetadataValues: boolean,
+  ): string | undefined {
+    for (const key of keys) {
+      const decoded = this.readAttribute(attributes, key, decodeMetadataValues);
+      const value = typeof decoded === "string" ? decoded : attributes[key];
+      if (value) {
+        return typeof value === "string" ? value : JSON.stringify(value);
       }
     }
   }
@@ -1969,18 +2994,23 @@ export class OtelIngestionProcessor {
     attributes: Record<string, unknown>,
     instrumentationScopeName: string,
   ): Record<string, unknown> {
+    let explicitModelParameters: Record<string, unknown> | undefined;
     if (attributes[LangfuseOtelSpanAttributes.OBSERVATION_MODEL_PARAMETERS]) {
       try {
-        return this.sanitizeModelParams(
+        explicitModelParameters = this.sanitizeModelParams(
           JSON.parse(
             attributes[
               LangfuseOtelSpanAttributes.OBSERVATION_MODEL_PARAMETERS
             ] as string,
           ),
-        );
+        ) as Record<string, unknown>;
       } catch {
         // Fallthrough
       }
+    }
+
+    if (explicitModelParameters && instrumentationScopeName !== "ai") {
+      return explicitModelParameters;
     }
 
     // Genkit
@@ -1996,6 +3026,13 @@ export class OtelIngestionProcessor {
 
     // Vercel AI SDK
     if (instrumentationScopeName === "ai") {
+      const providerMetadata = this.parseJsonPayload(
+        attributes["ai.response.providerMetadata"],
+      );
+      const responseServiceTier =
+        providerMetadata?.openai?.serviceTier ??
+        this.getGoogleServiceTier(providerMetadata);
+
       return {
         maxSteps:
           "ai.settings.maxSteps" in attributes
@@ -2033,8 +3070,17 @@ export class OtelIngestionProcessor {
           "gen_ai.request.temperature" in attributes
             ? (attributes["gen_ai.request.temperature"]?.toString() ?? null)
             : null,
+        service_tier:
+          typeof responseServiceTier === "string"
+            ? responseServiceTier
+            : "gen_ai.request.service_tier" in attributes
+              ? (attributes["gen_ai.request.service_tier"]?.toString() ?? null)
+              : null,
+        ...explicitModelParameters,
       };
     }
+
+    if (explicitModelParameters) return explicitModelParameters;
 
     if (attributes["llm.invocation_parameters"]) {
       try {
@@ -2056,19 +3102,40 @@ export class OtelIngestionProcessor {
       }
     }
 
-    const modelParameters = Object.keys(attributes).filter((key) =>
-      key.startsWith("gen_ai.request."),
+    const modelParameterPrefixes = [
+      "gen_ai.request.",
+      "llm.invocation_parameters.",
+    ];
+    const modelParameters = modelParameterPrefixes.flatMap((prefix) =>
+      Object.keys(attributes)
+        .filter((key) => key.startsWith(prefix))
+        .map((key) => ({ key, prefix })),
     );
 
     return this.sanitizeModelParams(
-      modelParameters.reduce((acc: any, key) => {
-        const modelParamKey = key.replace("gen_ai.request.", "");
+      modelParameters.reduce((acc: any, { key, prefix }) => {
+        const modelParamKey = key.replace(prefix, "");
         if (modelParamKey !== "model") {
           acc[modelParamKey] = attributes[key];
         }
         return acc;
       }, {}),
     );
+  }
+
+  private getGoogleServiceTier(providerMetadata: any): string | undefined {
+    // The AI SDK writes Vertex metadata under `googleVertex` and `vertex`
+    // (older versions used `google`), and Gemini API metadata under `google`.
+    // The Gemini API reports the tier as `serviceTier` ("flex"); Vertex AI
+    // reports it as `usageMetadata.trafficType` ("ON_DEMAND_FLEX"). Pricing
+    // tier conditions list both spellings.
+    const google =
+      providerMetadata?.googleVertex ??
+      providerMetadata?.vertex ??
+      providerMetadata?.google;
+    const tier = google?.serviceTier ?? google?.usageMetadata?.trafficType;
+
+    return typeof tier === "string" ? tier : undefined;
   }
 
   private sanitizeModelParams<T>(params: T): Record<string, string> | T {
@@ -2086,11 +3153,42 @@ export class OtelIngestionProcessor {
     return params;
   }
 
+  /**
+   * The Vercel AI SDK OTel integration (@ai-sdk/otel) emits `invoke_agent`
+   * and `agent_step` spans carrying aggregate usage from child model calls.
+   * Skip their model/usage/cost to avoid double counting. Other AGENT spans
+   * are unaffected unless they have one of these operation names.
+   *
+   * CMA session creation only configures a model and must not trigger enrichment.
+   * The Claude Platform request span repeats the usage of its model_request child.
+   */
+  private shouldSkipModelUsageAndCost(
+    attributes: Record<string, unknown>,
+    observationType: ObservationType,
+    scopeName: string | undefined,
+    spanName: string,
+  ): boolean {
+    const operationName = attributes["gen_ai.operation.name"];
+    if (operationName === "invoke_agent" || operationName === "agent_step") {
+      return true;
+    }
+
+    if (isClaudePlatformRequestSpan(scopeName, spanName)) {
+      return true;
+    }
+
+    return (
+      observationType === ObservationType.SPAN &&
+      isClaudeManagedAgentSessionCreation(attributes, scopeName, spanName)
+    );
+  }
+
   private extractModelName(
     attributes: Record<string, unknown>,
   ): string | undefined {
     const modelNameKeys = [
       LangfuseOtelSpanAttributes.OBSERVATION_MODEL,
+      "litellm.provider.model",
       "gen_ai.response.model",
       "ai.model.id",
       "gen_ai.request.model",
@@ -2116,18 +3214,14 @@ export class OtelIngestionProcessor {
   private extractUsageDetails(
     attributes: Record<string, unknown>,
     instrumentationScopeName: string,
+    context: { spanId: string; traceId: string; source: string },
   ): Record<string, unknown> {
-    if (attributes[LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS]) {
-      try {
-        return JSON.parse(
-          attributes[
-            LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS
-          ] as string,
-        );
-      } catch {
-        // Fallthrough
-      }
-    }
+    const fromAttribute = this.parseJsonObjectAttribute(
+      attributes,
+      LangfuseOtelSpanAttributes.OBSERVATION_USAGE_DETAILS,
+      context,
+    );
+    if (fromAttribute !== null) return fromAttribute;
 
     // Genkit
     if (instrumentationScopeName === "genkit-tracer") {
@@ -2142,9 +3236,23 @@ export class OtelIngestionProcessor {
           totalTokens: total,
         } = usage;
 
+        // OpenAI-compatible plugins count thoughts inside outputTokens, Gemini
+        // plugins beside them. A total that differs from input + output shows
+        // the latter; without all three counts, output is read as inclusive.
+        const thoughtsCountedApart =
+          typeof input === "number" &&
+          typeof output === "number" &&
+          typeof total === "number" &&
+          total !== 0 &&
+          input + output !== total;
+
         const usageDetails: Record<string, number> = {};
         if (input) usageDetails.input = input;
-        if (output) usageDetails.output = Math.max(output - (thoughts ?? 0), 0);
+        if (output)
+          usageDetails.output = Math.max(
+            output - (thoughtsCountedApart ? 0 : (thoughts ?? 0)),
+            0,
+          );
         if (total) usageDetails.total = total;
         if (thoughts) usageDetails.output_reasoning = thoughts;
 
@@ -2184,6 +3292,7 @@ export class OtelIngestionProcessor {
         };
 
         const providerMetadata = attributes["ai.response.providerMetadata"];
+        let inputExcludesCacheTokens = false;
 
         // Try reading token details from ai.usage
         if (
@@ -2214,14 +3323,22 @@ export class OtelIngestionProcessor {
           if ("openai" in parsed) {
             const openaiMetadata = parsed["openai"] as Record<string, number>;
 
-            usageDetails["input_cached_tokens"] ??=
-              openaiMetadata["cachedPromptTokens"];
-            usageDetails["accepted_prediction_tokens"] ??=
-              openaiMetadata["acceptedPredictionTokens"];
-            usageDetails["rejected_prediction_tokens"] ??=
-              openaiMetadata["rejectedPredictionTokens"];
-            usageDetails["output_reasoning_tokens"] ??=
-              openaiMetadata["reasoningTokens"];
+            if (isNullOrUndefined(usageDetails["input_cached_tokens"])) {
+              usageDetails["input_cached_tokens"] =
+                openaiMetadata["cachedPromptTokens"];
+            }
+            if (isNullOrUndefined(usageDetails["accepted_prediction_tokens"])) {
+              usageDetails["accepted_prediction_tokens"] =
+                openaiMetadata["acceptedPredictionTokens"];
+            }
+            if (isNullOrUndefined(usageDetails["rejected_prediction_tokens"])) {
+              usageDetails["rejected_prediction_tokens"] =
+                openaiMetadata["rejectedPredictionTokens"];
+            }
+            if (isNullOrUndefined(usageDetails["output_reasoning_tokens"])) {
+              usageDetails["output_reasoning_tokens"] =
+                openaiMetadata["reasoningTokens"];
+            }
           }
 
           // "ai.response.providerMetadata": {"anthropic":{"usage":{"input_tokens":7,"cache_creation_input_tokens":2089,"cache_read_input_tokens":16399,"cache_creation":{"ephemeral_5m_input_tokens":2089,"ephemeral_1h_input_tokens":0},"output_tokens":445,"service_tier":"standard"},"cacheCreationInputTokens":2089,"stopSequence":null,"container":null,"contextManagement":null}}
@@ -2231,12 +3348,22 @@ export class OtelIngestionProcessor {
               unknown
             >;
 
-            usageDetails["input_cache_creation"] ??= (
-              anthropicMetadata as Record<string, number>
-            )["cache_creation_input_tokens"];
-            usageDetails["input_cached_tokens"] ??= (
-              anthropicMetadata as Record<string, number>
-            )["cache_read_input_tokens"];
+            // Anthropic's own input_tokens leaves cache reads and writes out,
+            // so a reported input equal to it has no cache tokens to subtract.
+            inputExcludesCacheTokens =
+              typeof anthropicMetadata["input_tokens"] === "number" &&
+              anthropicMetadata["input_tokens"] === usageDetails["input"];
+
+            if (isNullOrUndefined(usageDetails["input_cache_creation"])) {
+              usageDetails["input_cache_creation"] = (
+                anthropicMetadata as Record<string, number>
+              )["cache_creation_input_tokens"];
+            }
+            if (isNullOrUndefined(usageDetails["input_cached_tokens"])) {
+              usageDetails["input_cached_tokens"] = (
+                anthropicMetadata as Record<string, number>
+              )["cache_read_input_tokens"];
+            }
 
             // Extract cache creation duration breakdown (5m and 1h TTLs)
             if (
@@ -2250,14 +3377,22 @@ export class OtelIngestionProcessor {
               if (
                 typeof cacheCreation["ephemeral_5m_input_tokens"] === "number"
               ) {
-                usageDetails["input_cache_creation_5m"] ??=
-                  cacheCreation["ephemeral_5m_input_tokens"];
+                if (
+                  isNullOrUndefined(usageDetails["input_cache_creation_5m"])
+                ) {
+                  usageDetails["input_cache_creation_5m"] =
+                    cacheCreation["ephemeral_5m_input_tokens"];
+                }
               }
               if (
                 typeof cacheCreation["ephemeral_1h_input_tokens"] === "number"
               ) {
-                usageDetails["input_cache_creation_1h"] ??=
-                  cacheCreation["ephemeral_1h_input_tokens"];
+                if (
+                  isNullOrUndefined(usageDetails["input_cache_creation_1h"])
+                ) {
+                  usageDetails["input_cache_creation_1h"] =
+                    cacheCreation["ephemeral_1h_input_tokens"];
+                }
               }
 
               // Subtract duration-specific counts from total to avoid double counting
@@ -2279,16 +3414,22 @@ export class OtelIngestionProcessor {
               const usage = bedrockMetadata["usage"] as Record<string, number>;
 
               if (usage["cacheReadInputTokens"] !== undefined) {
-                usageDetails["input_cache_read"] ??=
-                  usage["cacheReadInputTokens"];
+                if (isNullOrUndefined(usageDetails["input_cache_read"])) {
+                  usageDetails["input_cache_read"] =
+                    usage["cacheReadInputTokens"];
+                }
               }
               if (usage["cacheWriteInputTokens"] !== undefined) {
-                usageDetails["input_cache_write"] ??=
-                  usage["cacheWriteInputTokens"];
+                if (isNullOrUndefined(usageDetails["input_cache_write"])) {
+                  usageDetails["input_cache_write"] =
+                    usage["cacheWriteInputTokens"];
+                }
               }
               if (usage["cacheCreationInputTokens"] !== undefined) {
-                usageDetails["input_cache_creation"] ??=
-                  usage["cacheCreationInputTokens"];
+                if (isNullOrUndefined(usageDetails["input_cache_creation"])) {
+                  usageDetails["input_cache_creation"] =
+                    usage["cacheCreationInputTokens"];
+                }
               }
             }
           }
@@ -2296,12 +3437,14 @@ export class OtelIngestionProcessor {
 
         // Subtract cached token count from total input and output
         usageDetails["input"] = Math.max(
-          (usageDetails["input"] ?? 0) -
-            (usageDetails["input_cached_tokens"] ?? 0) -
-            (usageDetails["input_cache_creation"] ?? 0) -
-            (usageDetails["input_cache_creation_5m"] ?? 0) -
-            (usageDetails["input_cache_creation_1h"] ?? 0) -
-            (usageDetails["input_cache_read"] ?? 0),
+          inputExcludesCacheTokens
+            ? (usageDetails["input"] ?? 0)
+            : (usageDetails["input"] ?? 0) -
+                (usageDetails["input_cached_tokens"] ?? 0) -
+                (usageDetails["input_cache_creation"] ?? 0) -
+                (usageDetails["input_cache_creation_5m"] ?? 0) -
+                (usageDetails["input_cache_creation_1h"] ?? 0) -
+                (usageDetails["input_cache_read"] ?? 0),
           0,
         );
 
@@ -2318,98 +3461,314 @@ export class OtelIngestionProcessor {
     }
 
     if (instrumentationScopeName === "pydantic-ai") {
-      const inputTokens = attributes["gen_ai.usage.input_tokens"];
-      const outputTokens = attributes["gen_ai.usage.output_tokens"];
-      const cacheReadTokens =
-        attributes["gen_ai.usage.cache_read_tokens"] ??
-        attributes["gen_ai.usage.details.cache_read_input_tokens"];
-      const cacheWriteTokens =
-        attributes["gen_ai.usage.cache_write_tokens"] ??
-        attributes["gen_ai.usage.details.cache_creation_input_tokens"];
-
-      return {
-        input: inputTokens,
-        output: outputTokens,
-        input_cache_read: cacheReadTokens,
-        input_cache_creation: cacheWriteTokens,
-      };
+      const usageDetails = this.extractGenericGenAiUsageDetails(attributes);
+      if (Object.keys(usageDetails).length > 0) return usageDetails;
     }
 
+    if (
+      instrumentationScopeName === "gcp.vertex.agent" &&
+      "gcp.vertex.agent.llm_response" in attributes
+    ) {
+      const usageDetails: Record<string, number | undefined> =
+        this.extractGenericGenAiUsageDetails(attributes);
+
+      // prompt tokens include cached tokens, so the blob cache-read count is subtracted from input
+      if (usageDetails["input_cached_tokens"] === undefined) {
+        const llmResponse = this.parseJsonPayload(
+          attributes["gcp.vertex.agent.llm_response"],
+        );
+        const cachedTokens =
+          llmResponse?.usage_metadata?.cached_content_token_count;
+
+        if (
+          typeof cachedTokens === "number" &&
+          !Number.isNaN(cachedTokens) &&
+          cachedTokens > 0
+        ) {
+          usageDetails["input_cached_tokens"] = cachedTokens;
+          if (usageDetails["input"] !== undefined) {
+            usageDetails["input"] = Math.max(
+              usageDetails["input"] - cachedTokens,
+              0,
+            );
+          }
+        }
+      }
+
+      return usageDetails;
+    }
+
+    return this.extractGenericGenAiUsageDetails(attributes);
+  }
+
+  private extractGenericGenAiUsageDetails(
+    attributes: Record<string, unknown>,
+  ): Record<string, number> {
     const usageDetails = Object.keys(attributes).filter(
       (key) =>
         (key.startsWith("gen_ai.usage.") && key !== "gen_ai.usage.cost") ||
-        key.startsWith("llm.token_count"),
+        key.startsWith("llm.token_count."),
     );
 
-    const usageDetailKeyMapping: Record<string, string> = {
-      prompt_tokens: "input",
-      completion_tokens: "output",
-      total_tokens: "total",
-      input_tokens: "input",
-      output_tokens: "output",
-      prompt: "input",
-      completion: "output",
-    };
+    if (usageDetails.length === 0) return {};
 
-    return usageDetails.reduce((acc: any, key) => {
-      const usageDetailKey = key
-        .replace("gen_ai.usage.", "")
-        .replace("llm.token_count.", "");
-      const mappedUsageDetailKey =
-        usageDetailKeyMapping[usageDetailKey] ?? usageDetailKey;
-      const value = Number(attributes[key]);
-      if (!Number.isNaN(value)) {
-        acc[mappedUsageDetailKey] = value;
+    const rawUsageDetails = usageDetails.reduce(
+      (acc: Record<string, number>, key) => {
+        const usageDetailKey = key
+          .replace("gen_ai.usage.", "")
+          .replace("llm.token_count.", "");
+        const value = Number(attributes[key]);
+
+        if (!Number.isNaN(value)) {
+          acc[usageDetailKey] = value;
+        }
+
+        return acc;
+      },
+      {},
+    );
+
+    // Claude Platform reports the cache-write TTL split outside gen_ai.usage.*.
+    for (const ttl of ["5m", "1h"]) {
+      const usageDetailKey = `cache_creation.${ttl}_input_tokens`;
+      const attribute =
+        attributes[
+          `anthropic.usage.cache_creation.ephemeral_${ttl}_input_tokens`
+        ];
+      const value = Number(attribute);
+      if (
+        rawUsageDetails[usageDetailKey] === undefined &&
+        attribute !== undefined &&
+        !Number.isNaN(value)
+      ) {
+        rawUsageDetails[usageDetailKey] = value;
       }
-      return acc;
-    }, {});
+    }
+
+    const inputTokens =
+      rawUsageDetails["prompt_tokens"] ??
+      rawUsageDetails["input_tokens"] ??
+      rawUsageDetails["prompt"];
+    const outputTokens =
+      rawUsageDetails["completion_tokens"] ??
+      rawUsageDetails["output_tokens"] ??
+      rawUsageDetails["completion"];
+    const totalTokens =
+      rawUsageDetails["total_tokens"] ?? rawUsageDetails["total"];
+    const cacheReadTokens =
+      rawUsageDetails["cache_read.input_tokens"] ??
+      rawUsageDetails["cache_read_input_tokens"] ??
+      rawUsageDetails["cache_read_tokens"] ??
+      rawUsageDetails["details.cache_read_tokens"] ??
+      rawUsageDetails["details.cache_read_input_tokens"] ??
+      rawUsageDetails["prompt_details.cache_read"] ??
+      rawUsageDetails["input_cached_tokens"];
+    const cacheCreationTokens =
+      rawUsageDetails["cache_creation.input_tokens"] ??
+      rawUsageDetails["cache_write.input_tokens"] ??
+      rawUsageDetails["cache_creation_input_tokens"] ??
+      rawUsageDetails["cache_write_tokens"] ??
+      rawUsageDetails["details.cache_write_tokens"] ??
+      rawUsageDetails["details.cache_creation_input_tokens"] ??
+      rawUsageDetails["prompt_details.cache_write"] ??
+      rawUsageDetails["input_cache_creation"];
+    // TTL breakdown of the cache-write total; only the unattributed remainder
+    // stays in input_cache_creation so each write is counted and priced once.
+    const cacheCreation5mTokens =
+      rawUsageDetails["cache_creation.5m_input_tokens"];
+    const cacheCreation1hTokens =
+      rawUsageDetails["cache_creation.1h_input_tokens"];
+    const hasCacheCreationBreakdown =
+      cacheCreation5mTokens !== undefined ||
+      cacheCreation1hTokens !== undefined;
+    const cacheCreationBreakdownTokens =
+      (cacheCreation5mTokens ?? 0) + (cacheCreation1hTokens ?? 0);
+    const cacheCreationRemainderTokens =
+      cacheCreationTokens !== undefined && hasCacheCreationBreakdown
+        ? Math.max(cacheCreationTokens - cacheCreationBreakdownTokens, 0)
+        : cacheCreationTokens;
+    // Reasoning/audio details are included in the emitted output token count
+    // and are therefore subtracted from output below to avoid double counting.
+    const outputReasoningTokens =
+      rawUsageDetails["reasoning.output_tokens"] ??
+      rawUsageDetails["reasoning_tokens"] ??
+      rawUsageDetails["details.reasoning_tokens"] ??
+      rawUsageDetails["completion_details.reasoning"];
+    const outputAudioTokens = rawUsageDetails["completion_details.audio"];
+    // Some emitters (e.g. OpenLLMetry-JS Gemini) report output_tokens
+    // exclusively of reasoning_tokens while setting total_tokens to their sum.
+    const reasoningCountedApart =
+      outputReasoningTokens !== undefined &&
+      outputReasoningTokens > 0 &&
+      inputTokens !== undefined &&
+      outputTokens !== undefined &&
+      totalTokens !== undefined &&
+      Number.isFinite(totalTokens) &&
+      inputTokens + outputTokens + outputReasoningTokens === totalTokens;
+
+    const normalizedUsageDetails = Object.entries(rawUsageDetails).reduce(
+      (acc: Record<string, number>, [key, value]) => {
+        if (
+          [
+            "prompt_tokens",
+            "input_tokens",
+            "prompt",
+            "completion_tokens",
+            "output_tokens",
+            "completion",
+            "total_tokens",
+            "total",
+            "cache_read.input_tokens",
+            "cache_read_input_tokens",
+            "cache_read_tokens",
+            "details.cache_read_tokens",
+            "details.cache_read_input_tokens",
+            "prompt_details.cache_read",
+            "input_cached_tokens",
+            "cache_creation.input_tokens",
+            "cache_write.input_tokens",
+            "cache_creation_input_tokens",
+            "cache_write_tokens",
+            "details.cache_write_tokens",
+            "details.cache_creation_input_tokens",
+            "prompt_details.cache_write",
+            "input_cache_creation",
+            "cache_creation.5m_input_tokens",
+            "cache_creation.1h_input_tokens",
+            "reasoning.output_tokens",
+            "reasoning_tokens",
+            "details.reasoning_tokens",
+            "completion_details.reasoning",
+            "completion_details.audio",
+          ].includes(key)
+        ) {
+          return acc;
+        }
+
+        const normalizedKey = key.startsWith("details.")
+          ? key.replace("details.", "")
+          : key;
+
+        acc[normalizedKey] = value;
+        return acc;
+      },
+      {},
+    );
+
+    if (inputTokens !== undefined) {
+      normalizedUsageDetails.input = Math.max(
+        inputTokens -
+          (cacheReadTokens ?? 0) -
+          (cacheCreationRemainderTokens ?? 0) -
+          cacheCreationBreakdownTokens,
+        0,
+      );
+    }
+
+    if (outputTokens !== undefined) {
+      normalizedUsageDetails.output = Math.max(
+        outputTokens -
+          (reasoningCountedApart ? 0 : (outputReasoningTokens ?? 0)) -
+          (outputAudioTokens ?? 0),
+        0,
+      );
+    }
+
+    if (totalTokens !== undefined) {
+      normalizedUsageDetails.total = totalTokens;
+    }
+
+    if (cacheReadTokens !== undefined) {
+      normalizedUsageDetails.input_cached_tokens = cacheReadTokens;
+    }
+
+    if (cacheCreationRemainderTokens !== undefined) {
+      normalizedUsageDetails.input_cache_creation =
+        cacheCreationRemainderTokens;
+    }
+
+    if (cacheCreation5mTokens !== undefined) {
+      normalizedUsageDetails.input_cache_creation_5m = cacheCreation5mTokens;
+    }
+
+    if (cacheCreation1hTokens !== undefined) {
+      normalizedUsageDetails.input_cache_creation_1h = cacheCreation1hTokens;
+    }
+
+    if (outputReasoningTokens !== undefined) {
+      normalizedUsageDetails.output_reasoning_tokens = outputReasoningTokens;
+    }
+
+    if (outputAudioTokens !== undefined) {
+      normalizedUsageDetails.output_audio_tokens = outputAudioTokens;
+    }
+
+    return normalizedUsageDetails;
   }
 
   private extractCostDetails(
     attributes: Record<string, unknown>,
-  ): Record<string, unknown> {
-    if (attributes[LangfuseOtelSpanAttributes.OBSERVATION_COST_DETAILS]) {
-      try {
-        return JSON.parse(
-          attributes[
-            LangfuseOtelSpanAttributes.OBSERVATION_COST_DETAILS
-          ] as string,
-        );
-      } catch {
-        // Fallthrough
-      }
+    context: { spanId: string; traceId: string; source: string },
+  ): Record<string, number> {
+    const fromAttribute = this.parseJsonObjectAttribute(
+      attributes,
+      LangfuseOtelSpanAttributes.OBSERVATION_COST_DETAILS,
+      context,
+    );
+    if (fromAttribute !== null) return this.toNumericEntries(fromAttribute);
+
+    const genAiUsageCost = attributes["gen_ai.usage.cost"];
+    if (genAiUsageCost != null && genAiUsageCost !== "") {
+      return this.toNumericEntries({ total: genAiUsageCost });
     }
 
-    if (attributes["gen_ai.usage.cost"]) {
-      return { total: attributes["gen_ai.usage.cost"] };
+    const openInferenceTotalCost = attributes["llm.cost.total"];
+    if (openInferenceTotalCost != null && openInferenceTotalCost !== "") {
+      return this.toNumericEntries({ total: openInferenceTotalCost });
     }
+
     return {};
+  }
+
+  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency, and a `__proto__` key. */
+  private toNumericEntries(
+    details: Record<string, unknown>,
+  ): Record<string, number> {
+    const result: Record<string, number> = {};
+    for (const [key, value] of Object.entries(details)) {
+      if (key === "__proto__") continue;
+      const numeric = this.toFiniteNumber(value);
+      if (Number.isFinite(numeric)) result[key] = numeric;
+    }
+    return result;
+  }
+
+  private toFiniteNumber(value: unknown): number {
+    if (typeof value === "number") return value;
+    if (typeof value === "string" && value.trim() !== "") return Number(value);
+    return NaN;
   }
 
   private extractCompletionStartTime(
     attributes: Record<string, unknown>,
     startTimeISO?: string,
   ): string | null {
+    const reported = OtelIngestionProcessor.readCompletionStartTime(
+      attributes[LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME],
+    );
+    if (reported) return reported;
+
+    // Vercel AI SDK: <= v6 reports milliseconds, v7 reports the GenAI
+    // semconv metric name in seconds.
     try {
-      const value = attributes[
-        LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME
-      ] as any;
-
-      if (isValidDateString(value)) return value;
-
-      // Older SDKs have double stringified timestamps that need JSON parsing
-      // "\"2025-10-01T08:45:26.112648Z\""
-      const parsed = JSON.parse(value);
-      if (isValidDateString(parsed)) return parsed;
-    } catch {
-      // Fallthrough
-    }
-
-    // Vercel AI SDK
-    try {
+      const secondsToFirstChunk =
+        attributes["gen_ai.client.operation.time_to_first_chunk"];
       const msToFirstChunk =
         attributes["ai.response.msToFirstChunk"] ??
-        attributes["ai.stream.msToFirstChunk"];
+        attributes["ai.stream.msToFirstChunk"] ??
+        (secondsToFirstChunk != null && secondsToFirstChunk !== ""
+          ? Number(secondsToFirstChunk) * 1000
+          : undefined);
       if (msToFirstChunk && startTimeISO) {
         const msToFirstChunkNumber = Math.ceil(Number(msToFirstChunk));
 
@@ -2424,20 +3783,61 @@ export class OtelIngestionProcessor {
     return null;
   }
 
-  private extractTags(attributes: Record<string, unknown>): string[] {
+  /**
+   * The reported completion start time as written, or null when the attribute
+   * holds no date string.
+   */
+  private static readCompletionStartTime(value: unknown): string | null {
+    // Older SDKs JSON-encode the timestamp: "\"2025-10-01T08:45:26.112648Z\""
+    if (typeof value === "string" && value.startsWith('"')) {
+      try {
+        return readDateString(JSON.parse(value));
+      } catch {
+        return null;
+      }
+    }
+    return readDateString(value);
+  }
+
+  /**
+   * A date string as the ISO date-time the legacy ingestion schema requires,
+   * naming the instant the events table stores for the same text. That table
+   * takes text shaped like a ClickHouse datetime ("2025-10-01 08:45:26") as
+   * written, so it is UTC unless it carries an offset; `Date` reads the rest.
+   */
+  private static toIsoDateTime(value: string | null): string | null {
+    if (value === null || stringDateTime.safeParse(value).success) return value;
+
+    if (CLICKHOUSE_DATETIME_STRING.test(value)) {
+      const withSeparator = value.replace(" ", "T");
+      for (const candidate of [withSeparator, `${withSeparator}Z`]) {
+        if (stringDateTime.safeParse(candidate).success) return candidate;
+      }
+    }
+    return new Date(value).toISOString();
+  }
+
+  private extractTags(
+    attributes: Record<string, unknown>,
+    decodeMetadataValues: boolean,
+  ): string[] {
     const tagsValue =
       attributes[LangfuseOtelSpanAttributes.TRACE_TAGS] ||
       attributes["langfuse.tags"] ||
-      attributes[
-        `${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_tags`
-      ] ||
-      attributes[
-        `${LangfuseOtelSpanAttributes.TRACE_METADATA}.langfuse_tags`
-      ] ||
+      this.readAttribute(
+        attributes,
+        `${LangfuseOtelSpanAttributes.OBSERVATION_METADATA}.langfuse_tags`,
+        decodeMetadataValues,
+      ) ||
+      this.readAttribute(
+        attributes,
+        `${LangfuseOtelSpanAttributes.TRACE_METADATA}.langfuse_tags`,
+        decodeMetadataValues,
+      ) ||
       attributes["ai.telemetry.metadata.tags"] ||
       attributes["tag.tags"];
 
-    if (tagsValue === undefined || tagsValue === null) {
+    if (isNullOrUndefined(tagsValue)) {
       return [];
     }
 
@@ -2467,11 +3867,198 @@ export class OtelIngestionProcessor {
     return [];
   }
 
+  // One increment per dropped attribute VALUE: deduped per drop scope —
+  // the span object for span attributes (shared across both worker
+  // pipelines) or the per-resourceSpan attributes object for resource
+  // attributes — on (attribute key, reason). Distinct spans/resourceSpans
+  // in one job count separately; the first-seen domain wins the tag.
+  private recordMetadataDropped(
+    reason: string,
+    context: MetadataDropContext,
+    kind?: string,
+  ): void {
+    const { domain, attributeKey, dropScope } = context;
+    let seen = this.reportedMetadataDrops.get(dropScope);
+    if (!seen) {
+      seen = new Set();
+      this.reportedMetadataDrops.set(dropScope, seen);
+    }
+    const dedupeKey = `${attributeKey}|${reason}`;
+    if (seen.has(dedupeKey)) {
+      return;
+    }
+    seen.add(dedupeKey);
+
+    // attributeKey is a closed set of Langfuse-defined attribute names
+    // (never a user-supplied key); sdkName/sdkVersion attribute the emitting
+    // client and are sanitized because they originate from raw request
+    // headers; kind sub-classifies parse_failure by the value's shape. None
+    // of these carry the dropped value itself.
+    const tags: Record<string, string> = {
+      reason,
+      source: "otel",
+      domain,
+      projectId: this.projectId,
+      attributeKey,
+      sdkName: sanitizeSdkMetricTagValue(this.sdkName),
+      sdkVersion: sanitizeSdkMetricTagValue(this.sdkVersion),
+    };
+    if (kind) {
+      tags.kind = kind;
+    }
+    recordIncrement("langfuse.ingestion.metadata_dropped", 1, tags);
+  }
+
+  // Sub-classifies a JSON.parse failure by the failing string's shape,
+  // reading only bounded head/tail windows — never re-parses or copies the
+  // (possibly multi-MB) value, and never logs its content. Slicing first
+  // keeps the trim/regex work off the full string.
+  private classifyParseFailure(value: string): string {
+    const head = value.slice(0, 64).trimStart();
+    if (head.length === 0) {
+      return "empty";
+    }
+    // Python `str(dict)` / `str(list)` — single-quoted, or bare True/False/None.
+    if (/^[{[]\s*'/.test(head) || /^(True|False|None)\b/.test(head)) {
+      return "python_repr";
+    }
+    const first = head[0];
+    if (first === "{" || first === "[") {
+      const expectedClose = first === "{" ? "}" : "]";
+      const last = value.slice(-64).trimEnd().slice(-1);
+      return last === expectedClose ? "loose_json" : "truncated_json";
+    }
+    return "unquoted_string";
+  }
+
+  private parseMetadataAttribute(
+    value: unknown,
+    context: MetadataDropContext,
+  ): Record<string, unknown> {
+    if (isNullOrUndefined(value)) {
+      return {};
+    }
+
+    if (typeof value === "string") {
+      try {
+        const parsed = JSON.parse(value);
+        if (parsed && typeof parsed === "object") {
+          return parsed as Record<string, unknown>;
+        }
+        this.recordMetadataDropped("non_object_top_level", context);
+        return {};
+      } catch {
+        this.recordMetadataDropped(
+          "parse_failure",
+          context,
+          this.classifyParseFailure(value),
+        );
+        return {};
+      }
+    }
+
+    if (typeof value === "object") {
+      return value as Record<string, unknown>;
+    }
+
+    this.recordMetadataDropped("primitive", context);
+    return {};
+  }
+
+  private extractPrefixedMetadataAttributes(params: {
+    attributes: Record<string, unknown>;
+    prefixes: string[];
+    excludedKeys?: Set<string>;
+    /** decodedPrefix holds JSON-encoded values for structured-metadata SDKs */
+    decodedPrefix?: string;
+  }): Record<string, unknown> {
+    const {
+      attributes,
+      prefixes,
+      excludedKeys = new Set<string>(),
+      decodedPrefix,
+    } = params;
+    const metadata: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(attributes)) {
+      for (const prefix of prefixes) {
+        if (!key.startsWith(`${prefix}.`) || excludedKeys.has(key)) {
+          continue;
+        }
+
+        const metadataKey = key.slice(prefix.length + 1);
+        if (!metadataKey) {
+          continue;
+        }
+
+        if (prefix !== decodedPrefix || typeof value !== "string") {
+          metadata[metadataKey] = value;
+          continue;
+        }
+
+        // Decoded values match what a metadata blob holds for the key. An
+        // undecodable value (e.g. cut by an attribute length limit) is kept as
+        // sent so its content is not lost.
+        try {
+          metadata[metadataKey] = JSON.parse(value);
+        } catch {
+          metadata[metadataKey] = value;
+          recordIncrement("langfuse.ingestion.metadata_undecoded", 1, {
+            kind: this.classifyParseFailure(value),
+          });
+        }
+      }
+    }
+
+    return metadata;
+  }
+
+  /** shouldDecodeMetadataValues is true for spans of any scope exported by a structured-metadata Langfuse SDK major, versioned by the scope on langfuse-sdk spans and by the request header otherwise */
+  private shouldDecodeMetadataValues(
+    scopeSpan: any,
+    resourceAttributes: Record<string, unknown>,
+  ): boolean {
+    const sdkName =
+      normalizeIngestionSdkName(this.sdkName) ??
+      OTEL_SDK_LANGUAGE_TO_SDK_NAME.get(
+        String(resourceAttributes["telemetry.sdk.language"]),
+      ) ??
+      null;
+    return isStructuredMetadataSdkVersion({
+      sdkName,
+      sdkVersion: scopeSpan?.scope?.name?.startsWith("langfuse-sdk")
+        ? scopeSpan.scope.version
+        : this.sdkVersion,
+    });
+  }
+
+  private extractMetadataFromPrefix(params: {
+    attributes: Record<string, unknown>;
+    prefix: string;
+    domain: string;
+    dropScope: object;
+  }): Record<string, unknown> {
+    const { attributes, prefix, domain, dropScope } = params;
+    return {
+      ...this.parseMetadataAttribute(attributes[prefix], {
+        domain,
+        attributeKey: prefix,
+        dropScope,
+      }),
+      ...this.extractPrefixedMetadataAttributes({
+        attributes,
+        prefixes: [prefix],
+      }),
+    };
+  }
+
   /**
    * Extracts experiment-related fields from span attributes.
    * Returns undefined for fields that are not present.
    */
-  private extractExperimentFields(attributes: Record<string, unknown>): {
+  private extractExperimentFields(
+    attributes: Record<string, unknown>,
+    dropScope: object,
+  ): {
     experimentId?: string;
     experimentName?: string;
     experimentDescription?: string;
@@ -2504,35 +4091,23 @@ export class OtelIngestionProcessor {
       attributes[LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_VERSION];
 
     // Extract experiment metadata
-    const experimentMetadataStr =
-      attributes[LangfuseOtelSpanAttributes.EXPERIMENT_METADATA];
-    let experimentMetadata: Record<string, unknown> = {};
-    if (experimentMetadataStr && typeof experimentMetadataStr === "string") {
-      try {
-        experimentMetadata = JSON.parse(experimentMetadataStr);
-      } catch {
-        // If parsing fails, treat as empty
-      }
-    }
-    const experimentMetadataFlattened =
-      flattenJsonToPathArrays(experimentMetadata);
+    const experimentMetadataFlattened = flattenJsonToPathArrays(
+      this.extractMetadataFromPrefix({
+        attributes,
+        prefix: LangfuseOtelSpanAttributes.EXPERIMENT_METADATA,
+        domain: "experiment",
+        dropScope,
+      }),
+    );
 
     // Extract experiment item metadata
-    const experimentItemMetadataStr =
-      attributes[LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA];
-    let experimentItemMetadata: Record<string, unknown> = {};
-    if (
-      experimentItemMetadataStr &&
-      typeof experimentItemMetadataStr === "string"
-    ) {
-      try {
-        experimentItemMetadata = JSON.parse(experimentItemMetadataStr);
-      } catch {
-        // If parsing fails, treat as empty
-      }
-    }
     const experimentItemMetadataFlattened = flattenJsonToPathArrays(
-      experimentItemMetadata,
+      this.extractMetadataFromPrefix({
+        attributes,
+        prefix: LangfuseOtelSpanAttributes.EXPERIMENT_ITEM_METADATA,
+        domain: "experiment_item",
+        dropScope,
+      }),
     );
 
     return {
@@ -2545,9 +4120,9 @@ export class OtelIngestionProcessor {
         ? String(experimentDatasetId)
         : undefined,
       experimentItemId: experimentItemId ? String(experimentItemId) : undefined,
-      experimentItemVersion: experimentItemVersion
-        ? String(experimentItemVersion)
-        : undefined,
+      experimentItemVersion: this.parseExperimentItemVersion(
+        experimentItemVersion,
+      ),
       experimentItemRootSpanId: experimentItemRootSpanId
         ? String(experimentItemRootSpanId)
         : undefined,
@@ -2571,6 +4146,106 @@ export class OtelIngestionProcessor {
           ? experimentItemMetadataFlattened.values
           : undefined,
     };
+  }
+
+  private extractEvaluationFields(attributes: Record<string, unknown>) {
+    const evaluatorId = attributes[LangfuseOtelSpanAttributes.EVALUATOR_ID];
+    const evaluationRuleId =
+      attributes[LangfuseOtelSpanAttributes.EVALUATION_RULE_ID];
+    const evaluatorExecutionIsTest =
+      attributes[LangfuseOtelSpanAttributes.EVALUATOR_EXECUTION_IS_TEST];
+
+    if (
+      evaluatorId == null &&
+      evaluationRuleId == null &&
+      evaluatorExecutionIsTest == null
+    ) {
+      return { evaluationContext: undefined };
+    }
+
+    return {
+      evaluationContext: {
+        evaluatorId: evaluatorId ? String(evaluatorId) : undefined,
+        evaluationRuleId: evaluationRuleId
+          ? String(evaluationRuleId)
+          : undefined,
+        evaluatorExecutionIsTest:
+          evaluatorExecutionIsTest === true ||
+          evaluatorExecutionIsTest === "true",
+      },
+    };
+  }
+
+  /**
+   * The item version is a pointer to a dataset item version (`valid_from` timestamp),
+   * not a free-form label; "v1" or "latest" cannot resolve to one, so we drop them.
+   */
+  private parseExperimentItemVersion(value: unknown): string | undefined {
+    if (value == null || value === "") return undefined;
+    const dateString = readDateString(value);
+    if (dateString) {
+      return convertDateToClickhouseDateTime(new Date(dateString));
+    }
+    logger.warn(
+      "OTEL invalid experiment item version, dropping. Expected timestamp.",
+    );
+    return undefined;
+  }
+
+  /**
+   * Coerces non-null scalar OTLP attribute values to strings while leaving
+   * nullish values null and non-scalar values unchanged.
+   */
+  private coerceScalarAttributeToString(value: unknown): unknown {
+    if (value == null) return null;
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      typeof value === "bigint"
+    ) {
+      return String(value);
+    }
+    return value;
+  }
+
+  private extractVersion(
+    attributes: Record<string, unknown>,
+    resourceAttributes: Record<string, unknown>,
+  ): unknown {
+    return this.coerceScalarAttributeToString(
+      attributes?.[LangfuseOtelSpanAttributes.VERSION] ??
+        resourceAttributes?.["service.version"],
+    );
+  }
+
+  private extractRelease(
+    attributes: Record<string, unknown>,
+    resourceAttributes: Record<string, unknown>,
+  ): unknown {
+    return this.coerceScalarAttributeToString(
+      attributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
+        resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE],
+    );
+  }
+
+  /**
+   * OTLP exporters may carry the prompt version as a stringValue; downstream
+   * schemas require an integer. Non-integer values become null.
+   */
+  private extractPromptVersion(
+    attributes: Record<string, unknown>,
+  ): number | null {
+    const raw =
+      attributes[LangfuseOtelSpanAttributes.OBSERVATION_PROMPT_VERSION] ??
+      attributes["langfuse.prompt.version"] ??
+      this.parseLangfusePromptFromAISDK(attributes)?.version;
+
+    if (typeof raw === "number") return Number.isInteger(raw) ? raw : null;
+    if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
+      return Number(raw);
+    }
+    return null;
   }
 
   private parseLangfusePromptFromAISDK(
@@ -2716,11 +4391,14 @@ export class OtelIngestionProcessor {
         return undefined;
       }
 
-      // Convert high and low to BigInt
+      // Preserve protobuf Long's signed high word and unsigned low word.
+      // eslint-disable-next-line @repo/no-exotic-operators
       const highBits = BigInt(timestamp.high) << BigInt(32);
+      // eslint-disable-next-line @repo/no-exotic-operators
       const lowBits = BigInt(timestamp.low >>> 0);
 
       // Combine high and low bits
+      // eslint-disable-next-line @repo/no-exotic-operators
       const nanosBigInt = highBits | lowBits;
 
       // Convert nanoseconds to milliseconds for JavaScript Date
@@ -2743,12 +4421,16 @@ export class OtelIngestionProcessor {
 
   /**
    * Ensure a stable time range for spans even if a timestamp is missing.
-   * If one edge is missing, use the other edge. If both are missing, use current time.
+   * If one edge is missing, use the other edge. If both are missing, use the
+   * batch's fallback time, or the current time when none was given.
+   * Returns undefined when an edge lies outside years 0000-9999: ClickHouse
+   * cannot store such a time, so the caller drops the span.
    */
   private static resolveSpanTimestamps(params: {
     startTimeUnixNano?: NanoTimestamp;
     endTimeUnixNano?: NanoTimestamp;
-  }): { startTimeISO: string; endTimeISO: string } {
+    fallbackTime?: string;
+  }): { startTimeISO: string; endTimeISO: string } | undefined {
     const startTimeISO = OtelIngestionProcessor.convertNanoTimestampToISO(
       params.startTimeUnixNano,
       "start_time",
@@ -2757,7 +4439,7 @@ export class OtelIngestionProcessor {
       params.endTimeUnixNano,
       "end_time",
     );
-    const fallbackISO = new Date().toISOString();
+    const fallbackISO = params.fallbackTime ?? new Date().toISOString();
 
     if (!startTimeISO && endTimeISO) {
       OtelIngestionProcessor.recordConversionFailure(
@@ -2775,10 +4457,18 @@ export class OtelIngestionProcessor {
       );
     }
 
-    return {
+    const resolved = {
       startTimeISO: startTimeISO ?? endTimeISO ?? fallbackISO,
       endTimeISO: endTimeISO ?? startTimeISO ?? fallbackISO,
     };
+    if (
+      hasUnstorableYear(resolved.startTimeISO) ||
+      hasUnstorableYear(resolved.endTimeISO)
+    ) {
+      OtelIngestionProcessor.recordConversionFailure("timestamp_out_of_range");
+      return undefined;
+    }
+    return resolved;
   }
 
   private static recordConversionFailure(
@@ -2789,6 +4479,52 @@ export class OtelIngestionProcessor {
       failure_type: failureType,
       timestamp_field: field,
     });
+  }
+
+  /**
+   * Attribution context for conversion failure logs so a Datadog log line
+   * answers which SDK/version/instrumentation produced a malformed batch and
+   * how many spans were lost. Must never throw.
+   */
+  private getConversionFailureLogContext(
+    resourceSpans: ResourceSpan[],
+  ): Record<string, unknown> {
+    return {
+      projectId: this.projectId,
+      sdkName: this.sdkName,
+      sdkVersion: this.sdkVersion,
+      fileKey: this.fileKey,
+      spanCount: this.getTotalSpanCount(resourceSpans),
+      instrumentationScopes: this.getInstrumentationScopes(resourceSpans),
+    };
+  }
+
+  private getInstrumentationScopes(
+    resourceSpans: ResourceSpan[],
+    limit = 10,
+  ): string[] {
+    try {
+      if (!Array.isArray(resourceSpans)) {
+        return [];
+      }
+
+      const scopes = new Set<string>();
+      for (const resourceSpan of resourceSpans) {
+        for (const scopeSpan of resourceSpan?.scopeSpans ?? []) {
+          const name = scopeSpan?.scope?.name;
+          if (name) {
+            scopes.add(name);
+            if (scopes.size >= limit) {
+              return [...scopes];
+            }
+          }
+        }
+      }
+      return [...scopes];
+    } catch (error) {
+      logger.warn("Failed to collect instrumentation scopes:", error);
+      return [];
+    }
   }
 
   /**

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   observationForEvalSchema,
+  observationEvalFilterFieldsSchema,
   type ObservationForEval,
   observationEvalFilterColumns,
   observationEvalVariableColumns,
@@ -78,6 +79,7 @@ describe("observationForEvalSchema", () => {
       trace_name: "my-trace",
       user_id: "user-123",
       session_id: "session-456",
+      is_app_root: false,
       tags: ["tag1", "tag2"],
       release: "v2.0.0",
       provided_model_name: "gpt-4",
@@ -180,6 +182,32 @@ describe("observationForEvalSchema", () => {
         observationForEvalSchema.parse(invalidObservation),
       ).toThrow();
     });
+
+    it.each([
+      { input: 1, expected: "1" },
+      { input: 0, expected: "0" },
+      { input: 2.5, expected: "2.5" },
+      { input: true, expected: "true" },
+      { input: false, expected: "false" },
+      { input: "v1.2.3", expected: "v1.2.3" },
+      { input: null, expected: null },
+      { input: undefined, expected: undefined },
+    ])(
+      "should coerce scalar version $input to $expected",
+      ({ input, expected }) => {
+        const parsed = observationForEvalSchema.parse({
+          ...validObservation,
+          version: input,
+        });
+        expect(parsed.version).toBe(expected);
+
+        const filterParsed = observationEvalFilterFieldsSchema.parse({
+          ...validObservation,
+          version: input,
+        });
+        expect(filterParsed.version).toBe(expected);
+      },
+    );
   });
 
   describe("filter columns alignment", () => {

@@ -1,5 +1,10 @@
 import { TRPCClientError } from "@trpc/client";
+import { isSerializedData } from "@/src/features/form-validation/validationIssues";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { isTrpcNonJsonBodyError } from "@/src/utils/trpcResponseParseError";
+import { formatTrpcZodValidationDescription } from "@/src/utils/trpcValidationError";
+import type { ToastOperation } from "@/src/features/notifications/toastAnalytics";
 
 // Catch network level errors, e.g. by proxy rate-limiting
 
@@ -29,6 +34,25 @@ const getErrorTitleAndHttpCode = (error: TRPCClientError<any>) => {
   const httpStatus: number =
     typeof error.data?.httpStatus === "number" ? error.data.httpStatus : 500;
 
+  if (
+    httpStatus === 422 &&
+    error.data?.errorName === "ClickHouseResourceError"
+  ) {
+    // `clickhouseErrorType` is only sent when the server opts in via
+    // LANGFUSE_SHOW_DETAILED_CLICKHOUSE_ERRORS.
+    switch (error.data?.clickhouseErrorType) {
+      case "MEMORY_LIMIT":
+      case "OVERCOMMIT":
+        return { errorTitle: "Query ran out of memory", httpStatus };
+      case "RESULT_SIZE":
+        return { errorTitle: "Query result too large", httpStatus };
+      case "TIMEOUT":
+        return { errorTitle: "Query timed out", httpStatus };
+      default:
+        return { errorTitle: "Query hit a resource limit", httpStatus };
+    }
+  }
+
   if (httpStatus in httpStatusOverride) {
     return {
       errorTitle: errorTitleMap[httpStatusOverride[httpStatus]],
@@ -55,28 +79,62 @@ const getErrorDescription = (httpStatus: number) => {
       if (httpStatus >= 500 && httpStatus < 600) {
         return "Internal server error. We've received an alert about this issue and will be working on fixing it. Please reach out to support if this persists.";
       }
-      return "Internal error";
+      return "The request could not be completed. Please try again.";
   }
 };
 
-export const trpcErrorToast = (error: unknown) => {
+export const trpcErrorToast = (error: unknown, operation: ToastOperation) => {
   if (error instanceof TRPCClientError) {
+    // Non-JSON bodies (gateway HTML, empty 431, Safari's DOMException from
+    // Response.json()) are transport failures. The copy stays generic — the
+    // body itself is not ours and is not shown.
+    if (isTrpcNonJsonBodyError(error)) {
+      showErrorToast(
+        "Unexpected Response",
+        "The request could not be completed. Please try again or contact support if this persists.",
+        classifyTrpcToastError(error, operation),
+        "WARNING",
+        undefined,
+        undefined,
+        "trpc",
+      );
+      return;
+    }
+
     const { errorTitle, httpStatus } = getErrorTitleAndHttpCode(error);
 
-    const path = error.data?.path;
-    const description = getErrorDescription(httpStatus);
+    const path =
+      typeof error.data?.path === "string" ? error.data.path : undefined;
+    // OTEL trace id attached by the tRPC errorFormatter; absent when OTEL is not
+    // running (self-hosted / unsampled). Surfaced so users can share it in
+    // support tickets for correlation.
+    const traceId =
+      typeof error.data?.traceId === "string" ? error.data.traceId : undefined;
+    const validationDescription = formatTrpcZodValidationDescription(error);
+    const isReadableMessage =
+      error.message.trim().length > 0 && !isSerializedData(error.message);
+    const description =
+      validationDescription ??
+      (isReadableMessage ? error.message : getErrorDescription(httpStatus));
 
     showErrorToast(
-      errorTitle,
-      error.message ?? description,
+      validationDescription ? "Invalid input" : errorTitle,
+      description,
+      classifyTrpcToastError(error, operation),
       httpStatus >= 500 && httpStatus < 600 ? "ERROR" : "WARNING",
       path,
+      traceId,
+      "trpc",
     );
   } else {
     showErrorToast(
       "Unexpected Error",
       "An unexpected error occurred.",
+      classifyTrpcToastError(error, operation),
       "ERROR",
+      undefined,
+      undefined,
+      "trpc",
     );
   }
 };

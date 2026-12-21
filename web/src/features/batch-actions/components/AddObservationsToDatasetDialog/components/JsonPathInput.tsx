@@ -1,14 +1,15 @@
+/* eslint-disable @repo/no-style-props */
 import { useState, useCallback, useMemo } from "react";
 import CodeMirror, { EditorView } from "@uiw/react-codemirror";
-import { StreamLanguage } from "@codemirror/language";
-import type { StringStream } from "@codemirror/language";
+import { StreamLanguage, type StringStream } from "@codemirror/language";
 import { useTheme } from "next-themes";
 import { lightTheme } from "@/src/components/editor/light-theme";
 import { darkTheme } from "@/src/components/editor/dark-theme";
+import { tolerateUnstableViewportPosAtCoords } from "@/src/components/editor/tolerateUnstableViewportPosAtCoords";
 import { cn } from "@/src/utils/tailwind";
 import { evaluateJsonPath } from "@langfuse/shared";
 
-// JSON path language mode for syntax highlighting
+// JSONPath language mode for syntax highlighting
 const jsonPathLanguage = StreamLanguage.define({
   name: "jsonpath",
   startState: () => ({ inBracket: false }),
@@ -59,20 +60,16 @@ const jsonPathLanguage = StreamLanguage.define({
 type JsonPathInputProps = {
   value: string;
   onChange: (value: string) => void;
-  onBlur?: () => void;
   sourceData: unknown;
   placeholder?: string;
-  error?: string;
   className?: string;
 };
 
 export function JsonPathInput({
   value,
   onChange,
-  onBlur,
   sourceData,
   placeholder = "$.path.to.field",
-  error,
   className,
 }: JsonPathInputProps) {
   const { resolvedTheme } = useTheme();
@@ -101,14 +98,14 @@ export function JsonPathInput({
     (newValue: string) => {
       onChange(newValue);
 
-      // Try to resolve the JSON path
+      // Try to resolve the JSONPath
       if (newValue && newValue.startsWith("$") && parsedSourceData) {
         try {
           const result = evaluateJsonPath(parsedSourceData, newValue);
           setResolveError(null);
           setNoMatchWarning(result === undefined);
         } catch (e) {
-          setResolveError(e instanceof Error ? e.message : "Invalid JSON path");
+          setResolveError(e instanceof Error ? e.message : "Invalid JSONPath");
           setNoMatchWarning(false);
         }
       } else {
@@ -119,8 +116,7 @@ export function JsonPathInput({
     [onChange, parsedSourceData],
   );
 
-  const displayError = error || resolveError;
-  const showWarning = !displayError && noMatchWarning;
+  const showWarning = !resolveError && noMatchWarning;
 
   return (
     <div className="space-y-1">
@@ -133,6 +129,7 @@ export function JsonPathInput({
           highlightActiveLine: false,
         }}
         extensions={[
+          tolerateUnstableViewportPosAtCoords,
           EditorView.theme({
             "&.cm-focused": {
               outline: "none",
@@ -152,17 +149,16 @@ export function JsonPathInput({
           EditorView.lineWrapping,
         ]}
         onChange={handleChange}
-        onBlur={onBlur}
         placeholder={placeholder}
         className={cn(
-          "overflow-hidden rounded-md border text-sm",
-          displayError && "border-destructive",
+          "ph-no-capture overflow-hidden rounded-sm border text-sm",
+          resolveError && "border-destructive",
           showWarning && "border-amber-500/50",
           className,
         )}
       />
-      {displayError && (
-        <p className="text-destructive text-xs">{displayError}</p>
+      {resolveError && (
+        <p className="text-destructive text-xs">{resolveError}</p>
       )}
       {showWarning && (
         <p className="text-xs text-amber-600 dark:text-amber-500">

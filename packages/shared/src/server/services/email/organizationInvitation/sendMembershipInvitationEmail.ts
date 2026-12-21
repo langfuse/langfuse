@@ -1,17 +1,9 @@
-import { createTransport } from "nodemailer";
-import { parseConnectionUrl } from "nodemailer/lib/shared/index.js";
 import { render } from "@react-email/render";
+import { createMailTransport } from "../transport";
 
-import MembershipInvitationTemplate from "./MembershipInvitationEmailTemplate";
+import { MembershipInvitationTemplate } from "./MembershipInvitationEmailTemplate";
 import { logger } from "../../../logger";
-
-const langfuseUrls = {
-  US: "https://us.cloud.langfuse.com",
-  EU: "https://cloud.langfuse.com",
-  STAGING: "https://staging.langfuse.com",
-  HIPAA: "https://hipaa.cloud.langfuse.com",
-  JP: "https://jp.cloud.langfuse.com",
-};
+import { getEmailAppBaseUrl } from "../getEmailAppBaseUrl";
 
 type SendMembershipInvitationParams = {
   env: Partial<
@@ -29,6 +21,11 @@ type SendMembershipInvitationParams = {
   orgName: string;
   orgId: string;
   userExists: boolean;
+  /**
+   * The invitee's email domain must authenticate via SSO, so sign-up would
+   * reject them. New users are sent to sign-in, which starts the SSO flow.
+   */
+  ssoEnforced?: boolean;
 };
 
 export const sendMembershipInvitationEmail = async ({
@@ -39,6 +36,7 @@ export const sendMembershipInvitationEmail = async ({
   orgName,
   orgId,
   userExists,
+  ssoEnforced = false,
 }: SendMembershipInvitationParams) => {
   if (!env.EMAIL_FROM_ADDRESS || !env.SMTP_CONNECTION_URL) {
     logger.error(
@@ -47,16 +45,7 @@ export const sendMembershipInvitationEmail = async ({
     return;
   }
 
-  const getAuthURL = () =>
-    env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "US" ||
-    env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "EU" ||
-    env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "HIPAA" ||
-    env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "JP" ||
-    env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "STAGING"
-      ? langfuseUrls[env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION]
-      : env.NEXTAUTH_URL;
-
-  const authUrl = getAuthURL();
+  const authUrl = getEmailAppBaseUrl(env);
   if (!authUrl) {
     logger.error(
       "Missing NEXTAUTH_URL or NEXT_PUBLIC_LANGFUSE_CLOUD_REGION environment variable.",
@@ -64,13 +53,14 @@ export const sendMembershipInvitationEmail = async ({
     return;
   }
 
-  // Generate appropriate link based on whether user exists
+  const orgPath = `/organization/${orgId}`;
+  const authPage = ssoEnforced ? "sign-in" : "sign-up";
   const inviteLink = userExists
-    ? `${authUrl}/organization/${orgId}`
-    : `${authUrl}/auth/sign-up?targetPath=${encodeURIComponent(`/organization/${orgId}`)}&email=${encodeURIComponent(to)}`;
+    ? `${authUrl}${orgPath}`
+    : `${authUrl}/auth/${authPage}?targetPath=${encodeURIComponent(orgPath)}&email=${encodeURIComponent(to)}`;
 
   try {
-    const mailer = createTransport(parseConnectionUrl(env.SMTP_CONNECTION_URL));
+    const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
 
     const htmlTemplate = await render(
       MembershipInvitationTemplate({
@@ -80,6 +70,7 @@ export const sendMembershipInvitationEmail = async ({
         receiverEmail: to,
         inviteLink: inviteLink,
         userExists: userExists,
+        ssoEnforced: ssoEnforced,
         emailFromAddress: env.EMAIL_FROM_ADDRESS,
         langfuseCloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
       }),

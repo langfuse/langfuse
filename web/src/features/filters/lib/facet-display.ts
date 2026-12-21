@@ -1,0 +1,172 @@
+import type { UIFilter } from "@/src/features/filters/hooks/useSidebarFilterState";
+import { filterRank } from "@/src/features/search-bar/lib/rank";
+
+// Pure display helpers for the faceted filter sidebar
+// (data-table-controls.tsx). No React, no state — unit-testable.
+
+const displayValue = (
+  value: string,
+  displayByValue?: Map<string, string>,
+): string => displayByValue?.get(value) ?? (value === "" ? "(empty)" : value);
+
+/**
+ * One-line summary of the filter applied on a facet: the single selected
+ * value, "N selected", "not X" / "not N values", a numeric range, the
+ * searched text, or the condition count for keyed facets.
+ *
+ * Returns null for inactive facets.
+ */
+export function getFacetSummary(filter: UIFilter): string | null {
+  if (filter.type === "categorical") {
+    if (filter.conditionCount !== undefined) {
+      return `${filter.conditionCount} condition${filter.conditionCount === 1 ? "" : "s"}`;
+    }
+    if (!filter.isActive) return null;
+
+    // A column can carry BOTH a checkbox filter and text filters (authorable
+    // via URL or the search bar even though the sidebar applies them
+    // mutually exclusively) — report every part, not just one.
+    const parts: string[] = [];
+
+    if (filter.operator === "none of") {
+      // Checkboxes show the KEPT complement (LFE-10717); the applied filter
+      // is the unchecked rest. Prefer the hook's raw exclusion list — it
+      // includes carried exclusions outside the current option list that the
+      // visible-options complement misses (a deep-linked `none of [a, b, c]`
+      // with only `b` still observed must not read as just "not b"). The
+      // complement fallback covers manually constructed filters.
+      const kept = new Set(filter.value);
+      const excluded =
+        filter.excludedValues ??
+        filter.options.filter((option) => !kept.has(option));
+      if (excluded.length === 1) {
+        parts.push(`not ${displayValue(excluded[0], filter.displayByValue)}`);
+      } else if (excluded.length > 1) {
+        parts.push(`not ${excluded.length} values`);
+      }
+    } else if (
+      filter.value.length === 1 &&
+      // a real checkbox filter (operator set) or a strict subset — NOT the
+      // all-checked default of a single-option facet under a text filter
+      (filter.operator !== undefined ||
+        filter.value.length < filter.options.length)
+    ) {
+      parts.push(displayValue(filter.value[0], filter.displayByValue));
+    } else if (
+      filter.value.length > 1 &&
+      (filter.value.length < filter.options.length ||
+        filter.operator === "any of" ||
+        filter.operator === "all of")
+    ) {
+      parts.push(`${filter.value.length} selected`);
+    }
+
+    if (filter.textFilters && filter.textFilters.length > 0) {
+      if (filter.textFilters.length === 1) {
+        const entry = filter.textFilters[0];
+        parts.push(
+          entry.operator === "contains"
+            ? `contains "${entry.value}"`
+            : `not "${entry.value}"`,
+        );
+      } else {
+        parts.push(`${filter.textFilters.length} text filters`);
+      }
+    }
+
+    return parts.length > 0 ? parts.join(" · ") : "filtered";
+  }
+
+  if (filter.type === "numeric") {
+    if (!filter.isActive) return null;
+    const unit = filter.unit ? ` ${filter.unit}` : "";
+    if (filter.value === null) {
+      return filter.conditions
+        .map((condition) => `${condition.operator} ${condition.value}${unit}`)
+        .join(" · ");
+    }
+    return `${filter.value[0]}–${filter.value[1]}${unit}`;
+  }
+
+  if (filter.type === "string") {
+    if (!filter.isActive) return null;
+    return `"${filter.value}"`;
+  }
+
+  // Keyed facets (metadata, categorical/numeric/boolean scores): one entry →
+  // name the key; several → count them.
+  if (!filter.isActive) return null;
+  if (filter.value.length === 1) return filter.value[0].key;
+  return `${filter.value.length} conditions`;
+}
+
+/** Better of two ranks when either string may not match at all. */
+const bestRank = (a: number | null, b: number | null): number | null => {
+  if (a === null) {
+    return b;
+  }
+  if (b === null) {
+    return a;
+  }
+  return Math.min(a, b);
+};
+
+/**
+ * Rank a facet's option values for its search box the way the search bar
+ * ranks completions (prefix matches before substring matches, stable within
+ * a rank) instead of plain substring filtering. Matches against the raw
+ * value and its display label; the better rank wins.
+ */
+export function rankFacetOptions(
+  options: string[],
+  query: string,
+  displayByValue?: Map<string, string>,
+): string[] {
+  return options
+    .map((option) => {
+      const display = displayByValue?.get(option);
+      const rank = bestRank(
+        filterRank(option, query),
+        display !== undefined ? filterRank(display, query) : null,
+      );
+      return { option, rank };
+    })
+    .filter((x): x is { option: string; rank: number } => x.rank !== null)
+    .sort((a, b) => a.rank - b.rank)
+    .map((x) => x.option);
+}
+
+/** A facet as the name search sees it: its visible label and its column key. */
+type NamedFacet = { label: string; column: string };
+
+/**
+ * Rank of a facet against the sidebar's facet-NAME search, or null when it
+ * does not match. The one matching authority for both name-search surfaces
+ * (the facet list and the "Add filter" picker), so they agree.
+ *
+ * Matches the column key as well as the label because the label is spaced and
+ * the key is not: "userid" has to find "User ID".
+ */
+export function facetNameRank(facet: NamedFacet, query: string): number | null {
+  return bestRank(
+    filterRank(facet.label, query),
+    filterRank(facet.column, query),
+  );
+}
+
+/**
+ * Facets matching a name search, best match first (prefix before substring,
+ * stable within a rank). For pickers, where match quality is the only order
+ * that matters; the facet LIST filters with facetNameRank instead and keeps
+ * its own deliberate order (promoted block first, then config order).
+ */
+export function rankFacetsByName<T extends NamedFacet>(
+  facets: readonly T[],
+  query: string,
+): T[] {
+  return facets
+    .map((facet) => ({ facet, rank: facetNameRank(facet, query) }))
+    .filter((x): x is { facet: T; rank: number } => x.rank !== null)
+    .sort((a, b) => a.rank - b.rank)
+    .map((x) => x.facet);
+}

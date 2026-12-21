@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-style-props, @repo/component-file-structure */
 "use client";
 
 import {
@@ -5,15 +6,15 @@ import {
   ChevronUp,
   Search,
   X,
-  type LucideIcon,
-} from "lucide-react";
+  type IconComponent,
+} from "@langfuse/icons";
 import { useEffect, useRef } from "react";
 
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { cn } from "@/src/utils/tailwind";
 
-import { useMessageSearch } from "./context";
+import { useMessageSearch } from "./MessageSearchProvider";
 
 export function MessageSearchToolbar({ className }: { className?: string }) {
   const {
@@ -21,11 +22,11 @@ export function MessageSearchToolbar({ className }: { className?: string }) {
     openRequestCount,
     queryInput,
     matches,
-    activeMatch,
     activeMatchIndex,
     openSearch,
     closeSearch,
     setQueryInput,
+    blurQueryInput,
     nextMatch,
     previousMatch,
   } = useMessageSearch();
@@ -45,11 +46,11 @@ export function MessageSearchToolbar({ className }: { className?: string }) {
       <Button
         variant="outline"
         size="sm"
-        className={cn("h-8 gap-2", className)}
+        className={cn("h-7 gap-2", className)}
         onClick={openSearch}
         aria-label="Find in messages"
       >
-        <Search className="h-3.5 w-3.5" />
+        <Search size="base" color="default" />
         <span className="hidden lg:inline">Find</span>
       </Button>
     );
@@ -67,11 +68,12 @@ export function MessageSearchToolbar({ className }: { className?: string }) {
         className,
       )}
     >
-      <Search className="text-muted-foreground ml-1 h-3.5 w-3.5 shrink-0" />
+      <Search size="base" color="muted" __rawClassName="ml-1" />
       <Input
         ref={inputRef}
         value={queryInput}
         onChange={(event) => setQueryInput(event.target.value)}
+        onBlur={blurQueryInput}
         placeholder="Find in messages"
         className="h-6 min-w-40 border-0 px-1 text-xs shadow-none focus-visible:ring-0 sm:min-w-56"
         onKeyDown={(event) => {
@@ -109,9 +111,6 @@ export function MessageSearchToolbar({ className }: { className?: string }) {
         onClick={nextMatch}
         disabled={matches.length === 0}
       />
-      <div className="text-muted-foreground hidden max-w-48 truncate px-1 text-xs lg:block">
-        {activeMatch?.locationLabel ?? "No matches"}
-      </div>
       <IconButton icon={X} label="Close search" onClick={closeSearch} />
     </div>
   );
@@ -123,7 +122,7 @@ function IconButton({
   onClick,
   disabled,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
   label: string;
   onClick: () => void;
   disabled?: boolean;
@@ -138,7 +137,7 @@ function IconButton({
       disabled={disabled}
       aria-label={label}
     >
-      <Icon className="h-3.5 w-3.5" />
+      <Icon size="base" color="default" />
     </Button>
   );
 }

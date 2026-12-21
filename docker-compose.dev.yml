@@ -1,8 +1,10 @@
 services:
   clickhouse:
-    # Upgrade from 24.3 to check behaviour on new events table.
-    # Unit tests still verify 24.3 behaviour using -azure and -redis-cluster configs.
-    image: docker.io/clickhouse/clickhouse-server:25.8
+    # The CI matrix spans ClickHouse versions: -azure pins the oldest line CI
+    # covers (26.3 LTS; events tables require the >=25.x text indexes /
+    # enable_full_text_index), this config runs 26.8 LTS, and -redis-cluster
+    # exercises the newest release.
+    image: docker.io/clickhouse/clickhouse-server:26.8.36.3
     user: "101:101"
     container_name: ${CLICKHOUSE_CONTAINER_NAME:-langfuse-clickhouse}
     environment:
@@ -15,6 +17,12 @@ services:
     ports:
       - ${HOST_IP:-127.0.0.1}:${CLICKHOUSE_HTTP_PORT:-8123}:8123
       - ${HOST_IP:-127.0.0.1}:${CLICKHOUSE_NATIVE_PORT:-9000}:9000
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 1s
     depends_on:
       - postgres
     networks:
@@ -38,8 +46,32 @@ services:
       test: ["CMD", "mc", "ready", "local"]
       interval: 1s
       timeout: 5s
-      retries: 5
-      start_period: 1s
+      retries: 30
+      start_period: 30s
+      start_interval: 1s
+    networks:
+      - default
+
+  floci:
+    profiles:
+      - worker-tests
+    image: docker.io/floci/floci:2.6.0-compat
+    user: "0"
+    container_name: ${FLOCI_CONTAINER_NAME:-langfuse-floci}
+    environment:
+      FLOCI_HOSTNAME: floci
+      # Evaluates IAM trust and session policies, for the customer role auth tests.
+      FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED: "true"
+      FLOCI_INIT_HOOKS_TIMEOUT_SECONDS: 120
+    ports:
+      - ${HOST_IP:-127.0.0.1}:${FLOCI_PORT:-4566}:4566
+    volumes:
+      # Floci Lambda starts real Docker containers for function invocations.
+      # See: https://floci.io/floci/services/lambda/
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The init hook packages these local runner sources into Lambda ZIPs on startup.
+      - ./scripts/code-eval-runners:/opt/code-eval-runners:ro
+      - ./scripts/code-eval-runners/bootstrap-floci.py:/etc/floci/init/ready.d/01-bootstrap-code-eval-runners.py:ro
     networks:
       - default
 
@@ -55,6 +87,18 @@ services:
     networks:
       - default
 
+  mailpit:
+    # Catches all outgoing email in local development. Inbox UI at
+    # http://localhost:8025, SMTP at localhost:1025.
+    image: docker.io/axllent/mailpit:v1.34.1
+    container_name: ${MAILPIT_CONTAINER_NAME:-langfuse-mailpit}
+    restart: always
+    ports:
+      - ${HOST_IP:-127.0.0.1}:${MAILPIT_SMTP_PORT:-1025}:1025
+      - ${HOST_IP:-127.0.0.1}:${MAILPIT_UI_PORT:-8025}:8025
+    networks:
+      - default
+
   postgres:
     image: docker.io/postgres:${POSTGRES_VERSION:-17}
     container_name: ${POSTGRES_CONTAINER_NAME:-langfuse-postgres}
@@ -64,7 +108,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
-    command: ["postgres", "-c", "log_statement=all"]
+    command: ["postgres", "-c", "log_statement=all", "-c", "max_connections=300"]
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}

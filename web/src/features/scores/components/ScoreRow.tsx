@@ -3,21 +3,12 @@ import {
   type ScoreSourceType,
   type AggregatedScoreData,
 } from "@langfuse/shared";
-import { MessageCircleMore } from "lucide-react";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/src/components/ui/hover-card";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { MessageCircleMore } from "@langfuse/icons";
+import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { api } from "@/src/utils/api";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { type BaselineDiff } from "@/src/features/datasets/lib/calculateBaselineDiff";
+import type { BaselineDiff } from "@/src/features/datasets/lib/calculateBaselineDiff";
 import { DiffLabel } from "@/src/features/datasets/components/DiffLabel";
 
 const resolveScoreValue = (aggregate: AggregatedScoreData): string => {
@@ -27,6 +18,14 @@ const resolveScoreValue = (aggregate: AggregatedScoreData): string => {
   return aggregate.values.map((value: string) => value).join(", ");
 };
 
+function formatMetadataPreview(metadata: unknown) {
+  try {
+    return JSON.stringify(metadata);
+  } catch {
+    return "Invalid JSON";
+  }
+}
+
 const ScoreDetailRow = ({
   label,
   value,
@@ -35,7 +34,7 @@ const ScoreDetailRow = ({
   value: React.ReactNode;
 }) => (
   <div className="flex justify-between gap-2">
-    <span className="text-muted-foreground w-14 font-medium">{label}</span>
+    <span className="text-muted-foreground w-14 font-bold">{label}</span>
     <div className="min-w-0 flex-1 text-right">
       {typeof value === "string" ? (
         <span className="wrap-break-word">{value}</span>
@@ -57,8 +56,10 @@ const ScoreValueSection = ({
     <div className="flex shrink-0 items-center gap-1">
       {aggregate ? (
         <>
-          <span className="line-clamp-1 font-medium">
-            {resolveScoreValue(aggregate)}
+          <span className="line-clamp-1 font-bold">
+            {aggregate.type === "NUMERIC"
+              ? aggregate.average.toFixed(2)
+              : resolveScoreValue(aggregate)}
           </span>
           {diff && (
             <DiffLabel diff={diff} formatValue={(value) => value.toFixed(2)} />
@@ -69,7 +70,7 @@ const ScoreValueSection = ({
       )}
       {aggregate?.comment && (
         <div className="flex h-3 w-3 items-center justify-center">
-          <MessageCircleMore size={12} className="text-muted-foreground" />
+          <MessageCircleMore size="sm" color="muted" />
         </div>
       )}
     </div>
@@ -111,7 +112,10 @@ export const ScoreRow = ({
   if (!aggregate) {
     return (
       <div className="flex h-6 w-full items-center gap-2">
-        <span className="text-muted-foreground w-32 shrink-0 truncate">
+        <span
+          className="text-muted-foreground w-32 shrink-0 truncate"
+          title={name}
+        >
           {name}
         </span>
         <ScoreValueSection aggregate={aggregate} diff={diff} />
@@ -120,83 +124,90 @@ export const ScoreRow = ({
   }
 
   return (
-    <HoverCard openDelay={700} closeDelay={100} onOpenChange={setIsHovered}>
-      <div className="flex h-6 w-full items-center gap-2">
-        <span className="w-32 shrink-0 truncate font-medium">{name}</span>
-        <HoverCardTrigger asChild>
-          <div className="cursor-pointer">
-            <ScoreValueSection aggregate={aggregate} diff={diff} />
-          </div>
-        </HoverCardTrigger>
-      </div>
-      <HoverCardContent
-        className="max-h-[40vh] w-[300px] cursor-pointer overflow-y-auto"
-        side="top"
-        align="start"
-      >
-        <div className="cursor-pointer space-y-3">
-          <h4 className="text-sm font-medium">{name}</h4>
+    <HoverCard
+      closeDelay={100}
+      onOpenChange={setIsHovered}
+      placement="top-start"
+      content={
+        <div className="max-h-[40vh] w-[300px] cursor-pointer overflow-y-auto p-3">
+          <div className="cursor-pointer space-y-3">
+            <h4 className="text-sm font-bold">{name}</h4>
 
-          <div className="space-y-2 text-xs">
-            <ScoreDetailRow
-              label="Value"
-              value={resolveScoreValue(aggregate)}
-            />
-            <ScoreDetailRow label="Source" value={source} />
-
-            {aggregate.comment && (
+            <div className="space-y-2 text-xs">
               <ScoreDetailRow
-                label="Comment"
-                value={
-                  <span
-                    title={aggregate.comment}
-                    className="line-clamp-10 max-h-[240px] overflow-hidden wrap-break-word"
-                    style={{
-                      textAlign: "justify",
-                      textAlignLast: "right",
-                    }}
-                  >
-                    {aggregate.comment}
-                  </span>
-                }
+                label="Value"
+                value={resolveScoreValue(aggregate)}
               />
-            )}
+              <ScoreDetailRow label="Source" value={source} />
 
-            {aggregate.hasMetadata && (
-              <ScoreDetailRow
-                label="Metadata"
-                value={
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="line-clamp-1 cursor-help">
-                        {(() => {
-                          try {
-                            return metadata && Object.keys(metadata).length > 0
-                              ? JSON.stringify(metadata)
-                              : "Loading...";
-                          } catch {
-                            return "Invalid JSON";
-                          }
-                        })()}
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent className="w-[400px] text-xs wrap-break-word">
-                      {metadata && Object.keys(metadata).length > 0 ? (
-                        <JSONView
-                          codeClassName="border-none p-0 overflow-y-auto max-h-[40vh]"
-                          json={metadata}
-                        />
-                      ) : (
-                        <Skeleton className="h-12 w-full" />
+              {aggregate.comment && (
+                <ScoreDetailRow
+                  label="Comment"
+                  value={
+                    <span
+                      title={aggregate.comment}
+                      className="line-clamp-10 max-h-[240px] overflow-hidden wrap-break-word"
+                      style={{
+                        textAlign: "justify",
+                        textAlignLast: "right",
+                      }}
+                    >
+                      {aggregate.comment}
+                    </span>
+                  }
+                />
+              )}
+
+              {aggregate.hasMetadata && (
+                <ScoreDetailRow
+                  label="Metadata"
+                  value={
+                    <CustomTooltip
+                      width="spacious"
+                      overflow="scroll"
+                      content={
+                        <div className="ph-no-capture w-96 max-w-full text-xs wrap-break-word">
+                          {metadata && Object.keys(metadata).length > 0 ? (
+                            <JSONView
+                              codeClassName="border-none p-0 overflow-y-auto max-h-[40vh]"
+                              json={metadata}
+                            />
+                          ) : (
+                            <div className="bg-skeleton h-12 w-full rounded-md" />
+                          )}
+                        </div>
+                      }
+                    >
+                      {({ getTriggerProps }) => (
+                        <span
+                          {...getTriggerProps()}
+                          className="ph-no-capture line-clamp-1 cursor-help"
+                          tabIndex={0}
+                        >
+                          {metadata && Object.keys(metadata).length > 0
+                            ? formatMetadataPreview(metadata)
+                            : "Loading..."}
+                        </span>
                       )}
-                    </TooltipContent>
-                  </Tooltip>
-                }
-              />
-            )}
+                    </CustomTooltip>
+                  }
+                />
+              )}
+            </div>
           </div>
         </div>
-      </HoverCardContent>
+      }
+    >
+      {({ getTriggerProps }) => (
+        <div className="flex h-6 w-full items-center gap-2">
+          <span className="w-32 shrink-0 truncate font-bold" title={name}>
+            {name}
+          </span>
+          <div className="cursor-pointer" tabIndex={0} {...getTriggerProps()}>
+            <ScoreValueSection aggregate={aggregate} diff={diff} />
+          </div>
+        </div>
+      )}
     </HoverCard>
   );
 };

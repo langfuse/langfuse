@@ -1,9 +1,9 @@
-import { NULL_IF_EMPTY_RE } from "@/src/features/query/server/nullIfEmptyFilter";
+import { NULL_IF_EMPTY_RE } from "@langfuse/shared/query/server";
 import {
   StringFilter,
   StringOptionsFilter,
   NullFilter,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 
 // ─── NULL_IF_EMPTY_RE ───────────────────────────────────────────────────────
 

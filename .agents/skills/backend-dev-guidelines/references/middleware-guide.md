@@ -116,7 +116,9 @@ const enforceUserIsAuthedAndProjectMember = t.middleware(async (opts) => {
 
   const projectId = parsedInput.data.projectId;
   const sessionProject = ctx.session.user.organizations
-    .flatMap((org) => org.projects.map((project) => ({ ...project, organization: org })))
+    .flatMap((org) =>
+      org.projects.map((project) => ({ ...project, organization: org })),
+    )
     .find((project) => project.id === projectId);
 
   if (!sessionProject) {
@@ -164,9 +166,11 @@ const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
   }
 
   const orgId = result.data.orgId;
-  const sessionOrg = ctx.session.user.organizations.find((org) => org.id === orgId);
+  const sessionOrg = ctx.session.user.organizations.find(
+    (org) => org.id === orgId,
+  );
 
-  if (!sessionOrg && ctx.session.user.admin !== true) {
+  if (!sessionOrg) {
     throw new TRPCError({
       code: "UNAUTHORIZED",
       message: "User is not a member of this organization",
@@ -179,7 +183,7 @@ const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
         ...ctx.session,
         user: ctx.session.user,
         orgId: orgId,
-        orgRole: ctx.session.user.admin === true ? Role.OWNER : sessionOrg!.role,
+        orgRole: sessionOrg.role,
       },
     },
   });
@@ -217,11 +221,11 @@ const enforceTraceAccess = t.middleware(async (opts) => {
   // Allow access if:
   // 1. User is a project member
   // 2. Trace is public
-  // 3. User is admin
-  if (!trace.public && !sessionProject && ctx.session?.user?.admin !== true) {
+  if (!trace.public && !sessionProject) {
     throw new TRPCError({
       code: "UNAUTHORIZED",
-      message: "User is not a member of this project and this trace is not public",
+      message:
+        "User is not a member of this project and this trace is not public",
     });
   }
 
@@ -348,6 +352,7 @@ export default withMiddlewares({
 ### createAuthedProjectAPIRoute Pattern
 
 Factory function for authenticated public API routes with:
+
 - Authentication (Basic auth or Admin API key)
 - Rate limiting
 - Input/output validation (Zod)
@@ -355,17 +360,21 @@ Factory function for authenticated public API routes with:
 
 ```typescript
 export const createAuthedProjectAPIRoute = <TQuery, TBody, TResponse>(
-  routeConfig: RouteConfig<TQuery, TBody, TResponse>
+  routeConfig: RouteConfig<TQuery, TBody, TResponse>,
 ) => {
   return async (req: NextApiRequest, res: NextApiResponse) => {
     // 1. Authentication (verifyAuth)
-    const auth = await verifyAuth(req, routeConfig.isAdminApiKeyAuthAllowed || false);
+    const auth = await verifyAuth(
+      req,
+      routeConfig.isAdminApiKeyAuthAllowed || false,
+    );
 
     // 2. Rate limiting
-    const rateLimitResponse = await RateLimitService.getInstance().rateLimitRequest(
-      auth.scope,
-      routeConfig.rateLimitResource || "public-api"
-    );
+    const rateLimitResponse =
+      await RateLimitService.getInstance().rateLimitRequest(
+        auth.scope,
+        routeConfig.rateLimitResource || "public-api",
+      );
 
     if (rateLimitResponse?.isRateLimited()) {
       return rateLimitResponse.sendRestResponseIfLimited(res);
@@ -470,57 +479,23 @@ export type ProjectAuthedContext = {
 
 ### Public API Authentication
 
-Public APIs use **Basic Auth** with API keys:
+Public API routes authenticate and authorize in one call. `enforceAuth` resolves the credential (Basic or Bearer API key, or a self-hosted admin key on routes that opt in) to an `AuthorizationContext` and checks the route's action against its policies:
 
 ```typescript
-async function verifyBasicAuth(authHeader: string | undefined) {
-  const regularAuth = await new ApiAuthService(prisma, redis)
-    .verifyAuthHeaderAndReturnScope(authHeader);
-
-  if (!regularAuth.validKey) {
-    throw { status: 401, message: regularAuth.error };
-  }
-
-  if (regularAuth.scope.accessLevel !== "project") {
-    throw { status: 401, message: "Access denied - need basic auth with secret key" };
-  }
-
-  return regularAuth;
+const auth = await enforceAuth({ req, action: "project:read" });
+if (!auth.success) {
+  return res.status(auth.error.httpCode).json({ message: auth.error.message });
 }
+const { scope, ctx } = auth;
 ```
 
-**Admin API Key Authentication** (self-hosted only):
+Most project routes get this from `createAuthedProjectAPIRoute`, which takes the route's `action` in its config. Check per-item actions inside a handler with the `checkAccess` helpers from `web/src/features/rbac/utils/checkAccess.ts`, which derive the tenant from the principal. `assertAccess` throws the 401 or 403, `hasAccess` returns a boolean, and `checkAccess` returns the decision:
 
 ```typescript
-async function verifyAdminApiKeyAuth(req: NextApiRequest) {
-  // Requires:
-  // 1. Authorization: Bearer <ADMIN_API_KEY>
-  // 2. x-langfuse-admin-api-key: <ADMIN_API_KEY>
-  // 3. x-langfuse-project-id: <project-id>
-
-  if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) {
-    throw { status: 403, message: "Admin API key auth not available on Langfuse Cloud" };
-  }
-
-  const adminApiKey = env.ADMIN_API_KEY;
-  const bearerToken = req.headers.authorization?.replace("Bearer ", "");
-  const adminApiKeyHeader = req.headers["x-langfuse-admin-api-key"];
-
-  // Timing-safe comparison
-  const isValid =
-    crypto.timingSafeEqual(Buffer.from(bearerToken), Buffer.from(adminApiKey)) &&
-    crypto.timingSafeEqual(Buffer.from(adminApiKeyHeader), Buffer.from(adminApiKey));
-
-  if (!isValid) throw { status: 401, message: "Invalid admin API key" };
-
-  const projectId = req.headers["x-langfuse-project-id"];
-  const project = await prisma.project.findUnique({ where: { id: projectId } });
-
-  if (!project) throw { status: 404, message: "Project not found" };
-
-  return { validKey: true, scope: { projectId, accessLevel: "project" } };
-}
+assertAccess({ ctx, action: "promptProtectedLabels:CUD", projectId });
 ```
+
+**Admin API key authentication** (self-hosted only) is handled by the same pipeline when a route passes `isAdminApiKeyAuthAllowed: true`. The request sends `Authorization: Bearer <ADMIN_API_KEY>` and selects the project with the `x-langfuse-project-id` header; it is never available on Langfuse Cloud.
 
 ---
 
@@ -635,6 +610,7 @@ return opentelemetry.context.with(ctx, async () => {
 ```
 
 **Baggage includes:**
+
 - `userId` - User ID from session
 - `projectId` - Project ID from input
 - `headers` - Request headers for trace propagation
@@ -676,7 +652,9 @@ const baseProcedure = withOtelTracingProcedure.use(withErrorHandling);
 const authedProcedure = baseProcedure.use(enforceUserIsAuthed);
 
 // Add project scoping
-const projectProcedure = authedProcedure.use(enforceUserIsAuthedAndProjectMember);
+const projectProcedure = authedProcedure.use(
+  enforceUserIsAuthedAndProjectMember,
+);
 ```
 
 ### Using Procedures in Routers
@@ -692,7 +670,7 @@ export const tracesRouter = createTRPCRouter({
         projectId: z.string(),
         page: z.number().optional(),
         limit: z.number().optional(),
-      })
+      }),
     )
     .query(async ({ input, ctx }) => {
       // ctx.session.projectId is guaranteed to exist
@@ -713,7 +691,7 @@ export const tracesRouter = createTRPCRouter({
         traceId: z.string(),
         projectId: z.string(),
         timestamp: z.date().nullish(),
-      })
+      }),
     )
     .query(async ({ input, ctx }) => {
       // ctx.trace is guaranteed to exist (fetched by middleware)
@@ -729,11 +707,12 @@ Middleware executes in the order it's chained:
 
 ```typescript
 protectedProjectProcedure
-  .use(withErrorHandling)              // 1. Wraps entire execution
-  .use(enforceUserIsAuthed)            // 2. Validates session exists
-  .use(enforceUserIsAuthedAndProjectMember)  // 3. Validates project membership
-  .input(schema)                       // 4. Validates input
-  .query(async ({ input, ctx }) => {   // 5. Executes query
+  .use(withErrorHandling) // 1. Wraps entire execution
+  .use(enforceUserIsAuthed) // 2. Validates session exists
+  .use(enforceUserIsAuthedAndProjectMember) // 3. Validates project membership
+  .input(schema) // 4. Validates input
+  .query(async ({ input, ctx }) => {
+    // 5. Executes query
     // ...
   });
 ```
@@ -744,22 +723,21 @@ Each middleware can enrich the context:
 
 ```typescript
 // After enforceUserIsAuthed:
-ctx.session.user // NonNullable<User>
+ctx.session.user; // NonNullable<User>
 
 // After enforceUserIsAuthedAndProjectMember:
-ctx.session.projectId   // string
-ctx.session.projectRole // Role (OWNER | ADMIN | MEMBER | VIEWER)
-ctx.session.orgId       // string
-ctx.session.orgRole     // Role
+ctx.session.projectId; // string
+ctx.session.projectRole; // Role (OWNER | ADMIN | MEMBER | VIEWER)
+ctx.session.orgId; // string
+ctx.session.orgRole; // Role
 
 // After enforceTraceAccess:
-ctx.trace // TraceRecord (pre-fetched)
+ctx.trace; // TraceRecord (pre-fetched)
 ```
 
 ---
 
 **Related Files:**
 
-- [../AGENTS.md](../AGENTS.md) - Main backend development guidelines
+- [../SKILL.md](../SKILL.md) - Main backend development guidelines
 - [architecture-overview.md](architecture-overview.md) - System architecture
-- [../AGENTS.md](../AGENTS.md) - Error handling patterns and traceException guidance

@@ -1,21 +1,49 @@
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { api } from "@/src/utils/api";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { api, reportTrpcError } from "@/src/utils/api";
+import type { TableViewPresetState } from "@langfuse/shared";
+
+export type SavedViewMutationAction =
+  | "create"
+  | "update"
+  | "rename"
+  | "delete"
+  | "permalink";
 
 type UseViewMutationsProps = {
   handleSetViewId: (viewId: string | null) => void;
+  applyViewState: (view: TableViewPresetState) => void;
+  /**
+   * Handles a mutation failure inline. Return `false` when the inline surface
+   * is no longer visible so the failure falls back to an error toast.
+   */
+  onError?: (error: unknown, action: SavedViewMutationAction) => boolean | void;
 };
 
 export const useViewMutations = ({
   handleSetViewId,
+  applyViewState,
+  onError,
 }: UseViewMutationsProps) => {
   const utils = api.useUtils();
+
+  const errorOption = (action: SavedViewMutationAction) =>
+    onError
+      ? {
+          onError: (error: unknown) => {
+            const handledInline = onError(error, action) !== false;
+            reportTrpcError(error, "saved_views", {
+              showToast: !handledInline,
+            });
+          },
+        }
+      : {};
 
   const createMutation = api.TableViewPresets.create.useMutation({
     onSuccess: (data) => {
       utils.TableViewPresets.getByTableName.invalidate();
+      applyViewState(data.view);
       handleSetViewId(data.view.id);
     },
+    ...errorOption("create"),
   });
 
   const updateConfigMutation = api.TableViewPresets.update.useMutation({
@@ -24,17 +52,15 @@ export const useViewMutations = ({
         viewId: data.view.id,
       });
       utils.TableViewPresets.getByTableName.invalidate();
-      showSuccessToast({
-        title: "View updated",
-        description: `${data.view.name} has been updated to reflect your current table state`,
-      });
     },
+    ...errorOption("update"),
   });
 
   const updateNameMutation = api.TableViewPresets.updateName.useMutation({
     onSuccess: () => {
       utils.TableViewPresets.getByTableName.invalidate();
     },
+    ...errorOption("rename"),
   });
 
   const deleteMutation = api.TableViewPresets.delete.useMutation({
@@ -42,17 +68,12 @@ export const useViewMutations = ({
       utils.TableViewPresets.getByTableName.invalidate();
       handleSetViewId(null);
     },
+    ...errorOption("delete"),
   });
 
   const generatePermalinkMutation =
     api.TableViewPresets.generatePermalink.useMutation({
-      onSuccess: (data) => {
-        copyTextToClipboard(data);
-        showSuccessToast({
-          title: "Permalink copied to clipboard",
-          description: "You can now share the permalink with others",
-        });
-      },
+      ...errorOption("permalink"),
     });
 
   return {

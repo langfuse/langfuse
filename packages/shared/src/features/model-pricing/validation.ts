@@ -1,19 +1,20 @@
 import safeRegex from "safe-regex2";
 import { z } from "zod";
 
+const MAX_REGEX_PATTERN_LENGTH = 200;
+const UNICODE_PROPERTY_ESCAPE_REGEX = /(?:^|[^\\])(?:\\\\)*\\[pP]\{/;
+
 /**
  * Shared validation for pricing tier regex patterns and conditions
  * Used by both Public API and tRPC routes
  */
 
-/**
- * Validates a regex pattern for safety and correctness
- * @throws Error with descriptive message if pattern is invalid
- */
-export function validateRegexPattern(pattern: string): void {
+function validateBaseRegexPattern(pattern: string): RegExp {
   // Length check
-  if (pattern.length > 200) {
-    throw new Error("Pattern exceeds maximum length of 200 characters");
+  if (pattern.length > MAX_REGEX_PATTERN_LENGTH) {
+    throw new Error(
+      `Pattern exceeds maximum length of ${MAX_REGEX_PATTERN_LENGTH} characters`,
+    );
   }
 
   // Check for empty pattern
@@ -22,8 +23,10 @@ export function validateRegexPattern(pattern: string): void {
   }
 
   // Syntax check
+  let compiled: RegExp;
   try {
-    new RegExp(pattern);
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+    compiled = new RegExp(pattern);
   } catch (e) {
     throw new Error(
       `Invalid regex syntax: ${e instanceof Error ? e.message : String(e)}`,
@@ -36,34 +39,94 @@ export function validateRegexPattern(pattern: string): void {
       "Pattern may cause catastrophic backtracking. Please simplify your regex.",
     );
   }
+
+  return compiled;
 }
 
 /**
- * Pricing tier condition schema (shared across API and tRPC)
+ * Validates a regex pattern for safety and correctness on writes.
+ * Aligned with the server-side Rust WASM validator (rejects empty-string
+ * matches and Unicode property escapes; NFA size is enforced on the server).
+ * @throws Error with descriptive message if pattern is invalid
  */
-export const PricingTierConditionSchema = z.object({
-  usageDetailPattern: z
+export function validateRegexPattern(pattern: string): void {
+  const compiled = validateBaseRegexPattern(pattern);
+
+  if (compiled.test("")) {
+    throw new Error("Pattern must not match the empty string");
+  }
+
+  if (UNICODE_PROPERTY_ESCAPE_REGEX.test(pattern)) {
+    throw new Error("Unicode character classes (\\p{..}) are not supported");
+  }
+}
+
+function createUsageDetailPatternSchema(validate: (pattern: string) => void) {
+  return z
     .string()
     .min(1, "Pattern cannot be empty")
-    .max(200, "Pattern exceeds maximum length of 200 characters")
-    .refine(
-      (pattern) => {
-        try {
-          validateRegexPattern(pattern);
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      {
-        message:
-          "Invalid regex pattern: must be valid regex and not cause catastrophic backtracking",
-      },
-    ),
+    .max(
+      MAX_REGEX_PATTERN_LENGTH,
+      `Pattern exceeds maximum length of ${MAX_REGEX_PATTERN_LENGTH} characters`,
+    )
+    .superRefine((pattern, ctx) => {
+      if (pattern.length === 0 || pattern.length > MAX_REGEX_PATTERN_LENGTH) {
+        return;
+      }
+
+      try {
+        validate(pattern);
+      } catch (error) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Invalid regex pattern: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        });
+      }
+    });
+}
+
+// Read-side schema keeps legacy stored rows readable; write schemas enforce
+// stricter rules aligned with the server-side Rust WASM validator.
+const UsageDetailPatternReadSchema = createUsageDetailPatternSchema(
+  validateBaseRegexPattern,
+);
+const UsageDetailPatternWriteSchema =
+  createUsageDetailPatternSchema(validateRegexPattern);
+
+export const PricingTierUsageConditionSchema = z.object({
+  usageDetailPattern: UsageDetailPatternReadSchema,
   operator: z.enum(["gt", "gte", "lt", "lte", "eq", "neq"]),
   value: z.number().nonnegative(),
   caseSensitive: z.boolean().default(false),
 });
+
+const PricingTierUsageConditionInputSchema =
+  PricingTierUsageConditionSchema.extend({
+    usageDetailPattern: UsageDetailPatternWriteSchema,
+  });
+
+export const PricingTierAttributeConditionSchema = z.object({
+  source: z.enum(["model_parameters", "metadata"]),
+  key: z.string().min(1, "Key cannot be empty").max(200),
+  operator: z.literal("in"),
+  values: z.array(z.string().min(1, "Value cannot be empty")).min(1),
+});
+
+/**
+ * Pricing-specific condition union. Usage conditions preserve their established
+ * persisted shape; observation attributes use an explicit exact-match shape.
+ */
+export const PricingTierConditionSchema = z.union([
+  PricingTierUsageConditionSchema,
+  PricingTierAttributeConditionSchema,
+]);
+
+export const PricingTierConditionInputSchema = z.union([
+  PricingTierUsageConditionInputSchema,
+  PricingTierAttributeConditionSchema,
+]);
 
 export type PricingTierCondition = z.infer<typeof PricingTierConditionSchema>;
 
@@ -72,8 +135,11 @@ export type PricingTierCondition = z.infer<typeof PricingTierConditionSchema>;
  * Used when creating new tiers via API or tRPC
  */
 export const PricingTierInputSchema = z.object({
+  // Trimmed before every later check, so a name differing only by whitespace
+  // cannot pass uniqueness and then render as an identical label.
   name: z
     .string()
+    .trim()
     .min(1, "Name cannot be empty")
     .max(100, "Name exceeds maximum length of 100 characters"),
   isDefault: z.boolean().default(false),
@@ -82,7 +148,7 @@ export const PricingTierInputSchema = z.object({
     .int("Priority must be an integer")
     .min(0, "Priority must be non-negative")
     .max(999, "Priority cannot exceed 999"),
-  conditions: z.array(PricingTierConditionSchema),
+  conditions: z.array(PricingTierConditionInputSchema),
   prices: z.record(
     z.string(),
     z.number().nonnegative("Price must be non-negative"),
@@ -90,6 +156,35 @@ export const PricingTierInputSchema = z.object({
 });
 
 export type PricingTierInput = z.infer<typeof PricingTierInputSchema>;
+
+/**
+ * Indexes of entries whose name repeats an earlier one, with that name. The
+ * first occurrence is not reported — it is the later one that is the duplicate.
+ *
+ * Shared with the model form so a duplicate means the same thing in the UI and
+ * at the API boundary; the form needs the index to anchor a field error, the
+ * API only needs to know that one exists.
+ */
+export function duplicateNameIndexes(
+  entries: { name: string }[],
+): [number, string][] {
+  const seen = new Set<string>();
+  const duplicates: [number, string][] = [];
+  entries.forEach((entry, index) => {
+    if (seen.has(entry.name)) duplicates.push([index, entry.name]);
+    seen.add(entry.name);
+  });
+  return duplicates;
+}
+
+/** Indexes of non-default tiers with no condition, which can never match. */
+export function tiersMissingConditions(
+  tiers: { isDefault?: boolean; conditions: unknown[] }[],
+): number[] {
+  return tiers.flatMap((tier, index) =>
+    !tier.isDefault && tier.conditions.length === 0 ? [index] : [],
+  );
+}
 
 /**
  * Validates an array of pricing tiers
@@ -139,13 +234,12 @@ export function validatePricingTiers(
   }
 
   // Validate non-default tiers have at least 1 condition
-  for (const tier of tiers) {
-    if (!tier.isDefault && tier.conditions.length === 0) {
-      return {
-        valid: false,
-        error: `Non-default pricing tier "${tier.name}" must have at least one condition`,
-      };
-    }
+  const missingConditions = tiersMissingConditions(tiers);
+  if (missingConditions.length > 0) {
+    return {
+      valid: false,
+      error: `Non-default pricing tier "${tiers[missingConditions[0]].name}" must have at least one condition`,
+    };
   }
 
   // Check for unique priorities
@@ -159,17 +253,19 @@ export function validatePricingTiers(
   }
 
   // Check for unique names
-  const names = tiers.map((t) => t.name);
-  const uniqueNames = new Set(names);
-  if (names.length !== uniqueNames.size) {
+  if (duplicateNameIndexes(tiers).length > 0) {
     return { valid: false, error: "Pricing tier names must be unique" };
   }
 
-  // Validate all conditions have valid regex patterns
+  // Validate all usage-detail conditions have valid regex patterns
   for (const tier of tiers) {
     for (const condition of tier.conditions) {
+      const pattern =
+        "usageDetailPattern" in condition ? condition.usageDetailPattern : null;
+      if (pattern === null) continue;
+
       try {
-        validateRegexPattern(condition.usageDetailPattern);
+        validateRegexPattern(pattern);
       } catch (error) {
         return {
           valid: false,

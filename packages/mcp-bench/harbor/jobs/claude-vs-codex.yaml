@@ -1,0 +1,41 @@
+# Claude Code against Codex on the same tasks, in one Harbor job.
+# Each agent is the setup of claude-code.yaml and codex.yaml; keep them in sync
+# when changing either. `report` and the telemetry dataset runs keep the two
+# apart by agent and model.
+n_samples: 3
+n_concurrent_trials: 2
+agents:
+  - name: claude-code
+    model_name: anthropic/claude-sonnet-5-5
+    kwargs:
+      version: 2.1.335
+      max_turns: 40
+      # The task's langfuse MCP server is the only tool source.
+      allowed_tools: mcp__langfuse
+      disallowed_tools: Bash,BashOutput,KillShell,Read,Write,Edit,MultiEdit,NotebookEdit,Glob,Grep,LS,WebFetch,WebSearch,Task,Agent,TodoWrite,Skill,SlashCommand,ExitPlanMode,AskUserQuestion
+      disable_web_search: true
+    env:
+      # Load MCP tool schemas up front instead of behind the (disabled) search tool.
+      ENABLE_TOOL_SEARCH: "false"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      DISABLE_AUTOUPDATER: "1"
+  - name: codex
+    model_name: openai/gpt-6.2-sol
+    kwargs:
+      version: 0.170.0
+      disable_web_search: true
+      # Base config.toml; Harbor adds the task's langfuse MCP server to it.
+      config:
+        approval_policy: never
+        web_search: disabled
+        features:
+          shell_tool: false
+          apps: false
+          plugins: false
+          browser_use: false
+          browser_use_external: false
+          computer_use: false
+          in_app_browser: false
+          image_generation: false
+          skill_search: false
+          multi_agent: false

@@ -1,7 +1,7 @@
 openapi: 3.0.1
 info:
-  title: langfuse-organizations
-  version: ""
+  title: organizations
+  version: ''
   description: >-
     ## General Notes
 
@@ -38,38 +38,55 @@ info:
 paths:
   /api/admin/organizations:
     get:
-      description: Get all organizations
+      description: >-
+        Get all organizations.
+
+
+        With the `email` query parameter, returns only the organizations that
+        user is a member of. Each organization then includes the user's
+        organization `role`, and `projects` is limited to the projects the user
+        can read, through their own or their groups' roles. Returns an empty
+        list if no user matches the email.
       operationId: organizations_getAll
       tags:
         - Organizations
-      parameters: []
+      parameters:
+        - name: email
+          in: query
+          description: >-
+            Only return the organizations of the user with this email
+            (case-insensitive)
+          required: false
+          schema:
+            type: string
+            nullable: true
       responses:
-        "200":
-          description: ""
+        '200':
+          description: ''
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Organizations"
-        "400":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: string
-        "401":
-          description: ""
+                $ref: '#/components/schemas/Organizations'
+        '400':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "403":
-          description: ""
+        '401':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "405":
-          description: ""
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
           content:
             application/json:
               schema:
@@ -83,32 +100,32 @@ paths:
         - Organizations
       parameters: []
       responses:
-        "200":
-          description: ""
+        '200':
+          description: ''
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Organization"
-        "400":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: string
-        "401":
-          description: ""
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "403":
-          description: ""
+        '401':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "405":
-          description: ""
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
           content:
             application/json:
               schema:
@@ -143,32 +160,32 @@ paths:
           schema:
             type: string
       responses:
-        "200":
-          description: ""
+        '200':
+          description: ''
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Organization"
-        "400":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: string
-        "401":
-          description: ""
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "403":
-          description: ""
+        '401':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "405":
-          description: ""
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
           content:
             application/json:
               schema:
@@ -186,32 +203,32 @@ paths:
           schema:
             type: string
       responses:
-        "200":
-          description: ""
+        '200':
+          description: ''
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Organization"
-        "400":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: string
-        "401":
-          description: ""
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "403":
-          description: ""
+        '401':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "405":
-          description: ""
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
           content:
             application/json:
               schema:
@@ -245,32 +262,32 @@ paths:
           schema:
             type: string
       responses:
-        "200":
-          description: ""
+        '200':
+          description: ''
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DeleteOrganizationResponse"
-        "400":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: string
-        "401":
-          description: ""
+                $ref: '#/components/schemas/DeleteOrganizationResponse'
+        '400':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "403":
-          description: ""
+        '401':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "405":
-          description: ""
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
           content:
             application/json:
               schema:
@@ -289,32 +306,32 @@ paths:
           schema:
             type: string
       responses:
-        "200":
-          description: ""
+        '200':
+          description: ''
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ApiKeyList"
-        "400":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: string
-        "401":
-          description: ""
+                $ref: '#/components/schemas/ApiKeyList'
+        '400':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "403":
-          description: ""
+        '401':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "405":
-          description: ""
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
           content:
             application/json:
               schema:
@@ -332,32 +349,32 @@ paths:
           schema:
             type: string
       responses:
-        "200":
-          description: ""
+        '200':
+          description: ''
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ApiKeyResponse"
-        "400":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: string
-        "401":
-          description: ""
+                $ref: '#/components/schemas/ApiKeyResponse'
+        '400':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "403":
-          description: ""
+        '401':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "405":
-          description: ""
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
           content:
             application/json:
               schema:
@@ -370,10 +387,37 @@ paths:
             schema:
               type: object
               properties:
+                name:
+                  type: string
+                  nullable: true
+                  description: >-
+                    Optional name for the API key. Cannot be provided together
+                    with note, even if either value is an empty string.
                 note:
                   type: string
                   nullable: true
-                  description: Optional note for the API key
+                  description: >-
+                    Deprecated alias for name. Cannot be provided together with
+                    name, even if either value is an empty string.
+                  deprecated: true
+                expiresAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+                  description: >-
+                    Optional expiration timestamp in ISO 8601 format. Must be in
+                    the future. Omit or set to null for a key that does not
+                    expire.
+                role:
+                  type: string
+                  nullable: true
+                  description: >-
+                    Optional permission set for the API key, one of OWNER,
+                    ADMIN, MEMBER, VIEWER, APPLICATION, SCORES_INGEST, or
+                    AI_GATEWAY_INFERENCE. Rejected unless role selection is
+                    enabled on the deployment. Omit or set to null for the
+                    default organization API key permissions
+                    (LEGACY_ORGANIZATION_API_KEY).
   /api/admin/organizations/{organizationId}/apiKeys/{apiKeyId}:
     delete:
       description: Delete an API key for an organization
@@ -392,37 +436,102 @@ paths:
           schema:
             type: string
       responses:
-        "200":
-          description: ""
+        '200':
+          description: ''
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DeleteOrganizationResponse"
-        "400":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: string
-        "401":
-          description: ""
+                $ref: '#/components/schemas/DeleteOrganizationResponse'
+        '400':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "403":
-          description: ""
+        '401':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
-        "405":
-          description: ""
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
           content:
             application/json:
               schema:
                 type: string
       security: *ref_0
+  /api/admin/projects/{projectId}/transfer:
+    post:
+      description: >-
+        Transfer a project to another organization. The project keeps its data
+        and its project-scoped API keys. Its project memberships and
+        project-level user roles are removed, so members of the target
+        organization get access through their organization role, and
+        organization-scoped API keys of the source organization lose access.
+
+
+        Transferring a project to the organization it already belongs to is a
+        no-op.
+      operationId: organizations_transferProject
+      tags:
+        - Organizations
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferProjectResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: string
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                targetOrganizationId:
+                  type: string
+                  description: ID of the organization to move the project into
+              required:
+                - targetOrganizationId
 components:
   schemas:
     Organizations:
@@ -433,7 +542,7 @@ components:
         organizations:
           type: array
           items:
-            $ref: "#/components/schemas/Organization"
+            $ref: '#/components/schemas/Organization'
       required:
         - organizations
     Organization:
@@ -452,10 +561,16 @@ components:
           type: object
           additionalProperties: true
           description: Metadata for the organization
+        role:
+          $ref: '#/components/schemas/MembershipRole'
+          nullable: true
+          description: >-
+            The user's role in the organization. Only set when filtering by
+            `email`.
         projects:
           type: array
           items:
-            $ref: "#/components/schemas/OrganizationProject"
+            $ref: '#/components/schemas/OrganizationProject'
       required:
         - id
         - name
@@ -487,6 +602,17 @@ components:
         - name
         - createdAt
         - updatedAt
+    MembershipRole:
+      title: MembershipRole
+      type: string
+      enum:
+        - OWNER
+        - ADMIN
+        - MEMBER
+        - VIEWER
+        - NONE
+        - AI_GATEWAY
+      description: Role of a user within an organization
     DeleteOrganizationResponse:
       title: DeleteOrganizationResponse
       type: object
@@ -496,6 +622,19 @@ components:
           type: boolean
       required:
         - success
+    TransferProjectResponse:
+      title: TransferProjectResponse
+      type: object
+      description: Response for a project transfer
+      properties:
+        projectId:
+          type: string
+        organizationId:
+          type: string
+          description: ID of the organization the project belongs to after the transfer
+      required:
+        - projectId
+        - organizationId
     ApiKeyList:
       title: ApiKeyList
       type: object
@@ -504,7 +643,7 @@ components:
         apiKeys:
           type: array
           items:
-            $ref: "#/components/schemas/ApiKeySummary"
+            $ref: '#/components/schemas/ApiKeySummary'
       required:
         - apiKeys
     ApiKeySummary:
@@ -521,17 +660,33 @@ components:
           type: string
           format: date-time
           nullable: true
+          description: Expiration timestamp. Null if the key does not expire.
         lastUsedAt:
           type: string
           format: date-time
           nullable: true
+        name:
+          type: string
+          nullable: true
+          description: >-
+            Name of the API key. Contains the same value as note; null if no
+            name was provided.
         note:
           type: string
           nullable: true
+          description: Deprecated alias for name. Contains the same value as name.
+          deprecated: true
         publicKey:
           type: string
         displaySecretKey:
           type: string
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key, such as ADMIN or
+            LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly
+            one permission set.
       required:
         - id
         - createdAt
@@ -547,15 +702,34 @@ components:
         createdAt:
           type: string
           format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Expiration timestamp. Null if the key does not expire.
         publicKey:
           type: string
         secretKey:
           type: string
         displaySecretKey:
           type: string
+        name:
+          type: string
+          nullable: true
+          description: >-
+            Name of the API key. Contains the same value as note; null if no
+            name was provided.
         note:
           type: string
           nullable: true
+          description: Deprecated alias for name. Contains the same value as name.
+          deprecated: true
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key. LEGACY_ORGANIZATION_API_KEY
+            if no role was requested.
       required:
         - id
         - createdAt

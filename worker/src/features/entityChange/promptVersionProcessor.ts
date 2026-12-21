@@ -10,7 +10,7 @@ import {
   WebhookQueue,
   QueueName,
   QueueJobs,
-  InMemoryFilterService,
+  matchesTriggerFilter,
   type PromptResult,
   getAutomations,
   EntityChangeEventType,
@@ -24,7 +24,7 @@ import { v4 } from "uuid";
  * Process prompt change events with in-memory filtering
  */
 export const promptVersionProcessor = async (
-  event: EntityChangeEventType,
+  event: Extract<EntityChangeEventType, { entityType: "prompt-version" }>,
 ): Promise<void> => {
   try {
     if (logger.isLevelEnabled("debug")) {
@@ -50,29 +50,14 @@ export const promptVersionProcessor = async (
     // Process each trigger
     for (const trigger of triggers) {
       try {
-        // Create a unified data object that includes both prompt data and the action
-        const eventData = {
-          ...event.prompt,
-          action: event.action,
-        };
-
-        // Create a field mapper for all data including action
-        const fieldMapper = (data: typeof eventData, column: string) => {
-          switch (column) {
-            case "action":
-              return data.action;
-            case "Name":
-              return data.name;
-            default:
-              return undefined;
-          }
-        };
-
-        // Use InMemoryFilterService for all filtering including actions
-        const eventMatches = InMemoryFilterService.evaluateFilter(
-          eventData,
-          trigger.filter,
-          fieldMapper,
+        const eventMatches = matchesTriggerFilter(
+          {
+            Name: event.prompt.name,
+            Labels: event.prompt.labels,
+            Tags: event.prompt.tags,
+            action: event.action,
+          },
+          trigger,
         );
 
         if (!eventMatches) {
@@ -204,6 +189,7 @@ async function enqueueAutomationAction({
       projectId,
       automationId: automations[0].id,
       executionId,
+      actionType: automations[0].action.type,
       payload: {
         action: action as TriggerEventAction,
         type: "prompt-version",

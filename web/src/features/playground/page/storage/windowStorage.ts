@@ -1,4 +1,4 @@
-import { type PlaygroundCache } from "../types";
+import { MULTI_WINDOW_CONFIG, type PlaygroundCache } from "../types";
 import {
   getCacheKey,
   getModelNameKey,
@@ -6,10 +6,6 @@ import {
   WINDOW_IDS_KEY,
 } from "./keys";
 
-/**
- * Retrieves the list of window IDs from sessionStorage.
- * @returns An array of window IDs.
- */
 export const getWindowIds = (): string[] | null => {
   const saved = sessionStorage.getItem(WINDOW_IDS_KEY);
   if (saved) {
@@ -26,19 +22,10 @@ export const getWindowIds = (): string[] | null => {
   return null;
 };
 
-/**
- * Saves the list of window IDs to sessionStorage.
- * @param ids - The array of window IDs to save.
- */
 export const saveWindowIds = (ids: string[]): void => {
   sessionStorage.setItem(WINDOW_IDS_KEY, JSON.stringify(ids));
 };
 
-/**
- * Retrieves the cached state for a specific window.
- * @param windowId - The ID of the window.
- * @returns The cached state or null if not found.
- */
 export const getWindowState = (windowId: string): PlaygroundCache | null => {
   const key = getCacheKey(windowId);
   const cachedState = sessionStorage.getItem(key);
@@ -52,11 +39,18 @@ export const getWindowState = (windowId: string): PlaygroundCache | null => {
   }
 };
 
-/**
- * Clones the entire state (cache and model params) from a source window to a target window.
- * @param sourceWindowId - The ID of the window to copy from.
- * @param targetWindowId - The ID of the window to copy to.
- */
+export const setWindowState = (
+  windowId: string,
+  cache: PlaygroundCache,
+): void => {
+  const key = getCacheKey(windowId);
+  if (cache === null) {
+    sessionStorage.removeItem(key);
+    return;
+  }
+  sessionStorage.setItem(key, JSON.stringify(cache));
+};
+
 export const cloneWindowState = (
   sourceWindowId: string,
   targetWindowId: string,
@@ -95,35 +89,20 @@ export const cloneWindowState = (
   }
 };
 
-/**
- * Removes all storage associated with a single window.
- * @param windowId - The ID of the window to remove.
- */
 export const removeWindowState = (windowId: string): void => {
   sessionStorage.removeItem(getCacheKey(windowId));
-  sessionStorage.removeItem(getModelNameKey(windowId));
-  sessionStorage.removeItem(getModelProviderKey(windowId));
+  // The default window's model keys are unsuffixed and shared with the
+  // evaluator and experiment forms, so they are kept.
+  if (!windowId || windowId === MULTI_WINDOW_CONFIG.DEFAULT_WINDOW_ID) return;
+  localStorage.removeItem(getModelNameKey(windowId));
+  localStorage.removeItem(getModelProviderKey(windowId));
 };
 
 /**
- * Clears all playground-related data from storage.
+ * Removes the stored state of every window listed for this tab. Keys of
+ * windows in other tabs are left alone.
  */
 export const clearAllPlaygroundData = (): void => {
-  const sessionKeysToRemove: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (key?.startsWith("playground")) {
-      sessionKeysToRemove.push(key);
-    }
-  }
-  sessionKeysToRemove.forEach((key) => sessionStorage.removeItem(key));
-
-  const localKeysToRemove: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (key?.startsWith("llmModel")) {
-      localKeysToRemove.push(key);
-    }
-  }
-  localKeysToRemove.forEach((key) => sessionStorage.removeItem(key));
+  getWindowIds()?.forEach(removeWindowState);
+  sessionStorage.removeItem(WINDOW_IDS_KEY);
 };

@@ -1,11 +1,15 @@
 import { Queue } from "bullmq";
 import { QueueName, QueueJobs } from "../queues";
-import {
-  createNewRedisInstance,
-  redisQueueRetryOptions,
-  getQueuePrefix,
-} from "./redis";
+import { createBullMQQueueOptionsWithRedis } from "./redis";
+import { scheduleRecurringJob } from "./scheduleRecurringJob";
 import { logger } from "../logger";
+
+/**
+ * How often the blob export scheduler runs, in minutes. 60 must be a multiple
+ * of it: the worker rounds export times down to multiples of it in UTC, which
+ * match the cron runs only then.
+ */
+export const BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES = 20;
 
 export class BlobStorageIntegrationQueue {
   private static instance: Queue | null = null;
@@ -15,18 +19,15 @@ export class BlobStorageIntegrationQueue {
       return BlobStorageIntegrationQueue.instance;
     }
 
-    const newRedis = createNewRedisInstance({
-      enableOfflineQueue: false,
-      ...redisQueueRetryOptions,
-    });
-
-    BlobStorageIntegrationQueue.instance = newRedis
+    const queueOptionsWithRedis = createBullMQQueueOptionsWithRedis(
+      QueueName.BlobStorageIntegrationQueue,
+    );
+    BlobStorageIntegrationQueue.instance = queueOptionsWithRedis
       ? new Queue(QueueName.BlobStorageIntegrationQueue, {
-          connection: newRedis,
-          prefix: getQueuePrefix(QueueName.BlobStorageIntegrationQueue),
+          ...queueOptionsWithRedis,
           defaultJobOptions: {
             removeOnComplete: true,
-            removeOnFail: 100,
+            removeOnFail: { age: 7 * 24 * 3600, count: 1000 },
             attempts: 5,
             backoff: {
               type: "exponential",
@@ -42,17 +43,13 @@ export class BlobStorageIntegrationQueue {
 
     if (BlobStorageIntegrationQueue.instance) {
       logger.debug("Scheduling jobs for BlobStorageIntegrationQueue");
-      BlobStorageIntegrationQueue.instance
-        .add(
-          QueueJobs.BlobStorageIntegrationJob,
-          {},
-          {
-            repeat: { pattern: "20 * * * *" }, // every hour at 20 minutes past
-          },
-        )
-        .catch((err) => {
-          logger.error("Error adding BlobStorageIntegrationJob schedule", err);
-        });
+      scheduleRecurringJob(BlobStorageIntegrationQueue.instance, {
+        jobName: QueueJobs.BlobStorageIntegrationJob,
+        pattern: `*/${BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES} * * * *`,
+        // UTC, so the runs match the worker's rounding in any host timezone.
+        tz: "UTC",
+        previousPatterns: ["20 * * * *"], // old hourly schedule
+      });
     }
 
     return BlobStorageIntegrationQueue.instance;

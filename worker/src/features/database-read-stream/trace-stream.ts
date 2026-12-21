@@ -1,21 +1,31 @@
 import {
   FilterCondition,
-  ScoreDataTypeEnum,
+  matchesUiColumnMapping,
   type ScoreDataTypeType,
   TracingSearchType,
   tracesTableCols,
 } from "@langfuse/shared";
 import {
   getDistinctScoreNames,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   logger,
-  FilterList,
-  createFilterFromFilterState,
   tracesTableUiColumnDefinitions,
-  clickhouseSearchCondition,
   parseClickhouseUTCDateTimeFormat,
-  StringFilter,
+  shouldSkipScoresDedup,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  createFilterFromFilterState,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  clickhouseSearchCondition,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  scoreBooleansAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringFilter,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {
@@ -58,8 +68,8 @@ export const getTraceStream = async (props: {
   // Filter out observation-level filters since we don't join the observations table
   // This prevents batch export failures when observation-level filters are present
   const traceOnlyFilters = (filter ?? []).filter((f) => {
-    const columnDef = tracesTableUiColumnDefinitions.find(
-      (col) => col.uiTableName === f.column || col.uiTableId === f.column,
+    const columnDef = tracesTableUiColumnDefinitions.find((col) =>
+      matchesUiColumnMapping(col, f.column),
     );
     // Keep the filter if it's not an observation-level filter
     return columnDef?.clickhouseTableName !== "observations";
@@ -72,6 +82,7 @@ export const getTraceStream = async (props: {
     filter: traceOnlyFilters,
     isTimestampFilter: isTraceTimestampFilter,
     clickhouseConfigs,
+    preferredClickhouseService: "ReadOnly",
   });
 
   const emptyScoreColumns = distinctScoreNames.reduce(
@@ -111,7 +122,11 @@ export const getTraceStream = async (props: {
 
   const appliedScoresFilter = scoresFilter.apply();
 
-  const search = clickhouseSearchCondition(searchQuery, searchType, "t");
+  const search = clickhouseSearchCondition({
+    query: searchQuery,
+    searchType,
+    tablePrefix: "t",
+  });
 
   const query = `
     WITH scores_agg AS (
@@ -126,13 +141,15 @@ export const getTraceStream = async (props: {
         -- concat encoding for hasAny filter compatibility
         groupArrayIf(
           concat(name, ':', string_value),
-          data_type = 'CATEGORICAL' AND notEmpty(string_value)
+          data_type IN ('CATEGORICAL', 'TEXT') AND notEmpty(string_value)
         ) AS score_categories,
         -- tuple encoding for accurate output parsing (names may contain colons)
         groupArrayIf(
-          tuple(name, string_value),
-          data_type = 'CATEGORICAL' AND notEmpty(string_value)
-        ) AS score_categories_tuples
+          tuple(name, string_value, data_type),
+          data_type IN ('CATEGORICAL', 'TEXT') AND notEmpty(string_value)
+        ) AS score_categories_tuples,
+        -- boolean score existence entries for booleanObject filters (has())
+        ${scoreBooleansAggregation()} AS score_booleans
       FROM (
         SELECT
           project_id,
@@ -141,7 +158,7 @@ export const getTraceStream = async (props: {
           data_type,
           string_value,
           avg(value) as avg_value
-        FROM scores FINAL
+        FROM scores ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"}
         WHERE ${appliedScoresFilter.query}
         GROUP BY
           project_id,
@@ -206,7 +223,7 @@ export const getTraceStream = async (props: {
         }[]
       | undefined;
     score_categories: string[] | undefined;
-    score_categories_tuples: [string, string | null][] | undefined;
+    score_categories_tuples: [string, string | null, string][] | undefined;
   }>({
     query,
     params: {
@@ -217,12 +234,8 @@ export const getTraceStream = async (props: {
       ...search.params,
     },
     clickhouseConfigs,
-    tags: {
-      feature: "batch-export",
-      type: "trace",
-      kind: "export",
-      projectId,
-    },
+    tags: { projectId },
+    preferredClickhouseService: "ReadOnly",
   });
 
   // Helper function to process a single trace row
@@ -238,12 +251,12 @@ export const getTraceStream = async (props: {
       stringValue: score[3],
     }));
 
-    // Process categorical scores (tuples from ClickHouse)
+    // Process categorical / text scores (tuples from ClickHouse)
     const categoricalScores = (bufferedRow.score_categories_tuples ?? []).map(
-      (cat: [string, string | null]) => ({
+      (cat: [string, string | null, string]) => ({
         name: cat[0],
         value: null,
-        dataType: ScoreDataTypeEnum.CATEGORICAL,
+        dataType: cat[2],
         stringValue: cat[1],
       }),
     );

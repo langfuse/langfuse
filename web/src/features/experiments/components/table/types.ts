@@ -1,25 +1,93 @@
-import { type ScoreAggregate } from "@langfuse/shared";
+import { type FilterState, type ScoreAggregate } from "@langfuse/shared";
 import { type VisibilityState } from "@tanstack/react-table";
 import { type ReactNode } from "react";
+import { markerColors } from "@/src/components/design-system/Tag/Tag";
 
 // Shared font color palette for experiment rows/columns
-export const EXPERIMENT_COLORS = [
-  "text-dark-gray", // Baseline - index 0
-  "text-blue-700", // Comparison 1
-  "text-pink-700", // Comparison 2
-  "text-purple-700", // Comparison 3
-  "text-orange-700", // Comparison 4
+const EXPERIMENT_COLOR_STYLES = [
+  {
+    textClass: "text-foreground",
+    markerColor: "foreground",
+    badgeClass: "border-foreground bg-foreground text-background",
+  }, // Baseline - black
+  {
+    textClass: "text-pink-600 dark:text-pink-300",
+    markerColor: "pink",
+    badgeClass:
+      "border-pink-500/45 bg-pink-500/12 text-pink-600 dark:border-pink-400/45 dark:bg-pink-400/15 dark:text-pink-300",
+  }, // Comparison 1 - pink
+  {
+    textClass: "text-teal-700 dark:text-teal-300",
+    markerColor: "teal",
+    badgeClass:
+      "border-teal-500/45 bg-teal-500/12 text-teal-700 dark:border-teal-400/45 dark:bg-teal-400/15 dark:text-teal-300",
+  }, // Comparison 2 - teal
+  {
+    textClass: "text-amber-700 dark:text-amber-300",
+    markerColor: "amber",
+    badgeClass:
+      "border-amber-500/45 bg-amber-500/12 text-amber-700 dark:border-amber-400/45 dark:bg-amber-400/15 dark:text-amber-300",
+  }, // Comparison 3 - amber
+  {
+    textClass: "text-orange-700 dark:text-orange-300",
+    markerColor: "orange",
+    badgeClass:
+      "border-orange-500/45 bg-orange-500/12 text-orange-700 dark:border-orange-400/45 dark:bg-orange-400/15 dark:text-orange-300",
+  }, // Comparison 4 - orange
+  {
+    textClass: "text-emerald-700 dark:text-emerald-300",
+    markerColor: "emerald",
+    badgeClass:
+      "border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/45 dark:bg-emerald-400/15 dark:text-emerald-300",
+  }, // Comparison 5 - emerald
+  {
+    textClass: "text-yellow-700 dark:text-yellow-300",
+    markerColor: "yellow",
+    badgeClass:
+      "border-yellow-500/45 bg-yellow-500/12 text-yellow-700 dark:border-yellow-400/45 dark:bg-yellow-400/15 dark:text-yellow-300",
+  }, // Comparison 6 - yellow
+  {
+    textClass: "text-green-700 dark:text-green-300",
+    markerColor: "green",
+    badgeClass:
+      "border-green-500/45 bg-green-500/12 text-green-700 dark:border-green-400/45 dark:bg-green-400/15 dark:text-green-300",
+  }, // Comparison 7 - green
+  {
+    textClass: "text-blue-700 dark:text-blue-300",
+    markerColor: "blue",
+    badgeClass:
+      "border-blue-500/45 bg-blue-500/12 text-blue-700 dark:border-blue-400/45 dark:bg-blue-400/15 dark:text-blue-300",
+  }, // Comparison 8 - blue
+  {
+    textClass: "text-purple-700 dark:text-purple-300",
+    markerColor: "purple",
+    badgeClass:
+      "border-purple-500/45 bg-purple-500/12 text-purple-700 dark:border-purple-400/45 dark:bg-purple-400/15 dark:text-purple-300",
+  }, // Comparison 9 - purple
+  {
+    textClass: "text-violet-700 dark:text-violet-300",
+    markerColor: "violet",
+    badgeClass:
+      "border-violet-500/45 bg-violet-500/12 text-violet-700 dark:border-violet-400/45 dark:bg-violet-400/15 dark:text-violet-300",
+  }, // Comparison 10 - violet
 ] as const;
 
-/**
- * Get the text color class for an experiment based on its index.
- */
-export const getExperimentColor = (
+export type ExperimentMarkerColor =
+  (typeof EXPERIMENT_COLOR_STYLES)[number]["markerColor"];
+
+export type ExperimentColorStyle = (typeof EXPERIMENT_COLOR_STYLES)[number] & {
+  markerClass: (typeof markerColors)[keyof typeof markerColors];
+};
+
+export const getExperimentColorStyles = (
   experimentId: string,
   allExperimentIds: string[],
-): string => {
+): ExperimentColorStyle => {
   const index = allExperimentIds.indexOf(experimentId);
-  return EXPERIMENT_COLORS[index % EXPERIMENT_COLORS.length];
+  const style =
+    EXPERIMENT_COLOR_STYLES[index % EXPERIMENT_COLOR_STYLES.length] ??
+    EXPERIMENT_COLOR_STYLES[0];
+  return { ...style, markerClass: markerColors[style.markerColor] };
 };
 
 export type ExperimentsTableRow = {
@@ -52,6 +120,10 @@ export type ExperimentsTableRow = {
 export type ExperimentsTableProps = {
   projectId: string;
   hideControls?: boolean;
+  /** Hidden filters that scope the table but should not be user-visible */
+  fixedFilter?: FilterState;
+  /** Unique context ID to isolate filter state from other ExperimentsTable instances */
+  sessionFilterContextId?: string;
 };
 
 /**
@@ -98,7 +170,7 @@ export type ExperimentItemsTableRow = {
 /**
  * Available experiment option for filter targeting.
  */
-export type ExperimentOption = {
+type ExperimentOption = {
   id: string;
   name: string;
 };
@@ -108,9 +180,10 @@ export type ExperimentOption = {
  */
 export type ExperimentItemsTableProps = {
   projectId: string;
-  hideControls?: boolean;
   /** Available experiments for filter targeting (baseline + comparisons) */
   availableExperiments?: ExperimentOption[];
+  /** Page-owned presentation controls in the table toolbar. */
+  toolbarSettings?: ReactNode;
 };
 
 /**

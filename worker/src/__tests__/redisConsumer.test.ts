@@ -25,15 +25,19 @@ describe.sequential("handle redis events", () => {
 
     expect(traceUpsertQueue).toBeDefined();
 
-    const job = await traceUpsertQueue?.add(QueueJobs.TraceUpsert, {
-      id: randomUUID(),
-      timestamp: new Date(),
-      payload: {
-        projectId: "project-id",
-        traceId: "trace-id",
+    const job = await traceUpsertQueue?.add(
+      QueueJobs.TraceUpsert,
+      {
+        id: randomUUID(),
+        timestamp: new Date(),
+        payload: {
+          projectId: "project-id",
+          traceId: "trace-id",
+        },
+        name: QueueJobs.TraceUpsert as const,
       },
-      name: QueueJobs.TraceUpsert as const,
-    });
+      { delay: 0 },
+    );
 
     await vi.waitFor(
       async () => {
@@ -113,55 +117,6 @@ describe.sequential("handle redis events", () => {
 
     // Job should still be waiting as there is no listener
     const jobState = await traceUpsertQueue?.getJobState(job!.id!);
-    expect(jobState).toEqual("delayed");
+    expect(jobState).toEqual("waiting");
   }, 5000);
-
-  // test("handle redis job failing", async () => {
-  //   vi.mock("../eval-service", () => ({
-  //     createEvalJobs: async ({
-  //       data,
-  //     }: {
-  //       data: z.infer<typeof TraceUpsertEvent>;
-  //     }) => {
-  //       logger.error("Failed to create eval jobs");
-  //       throw new Error("Failed to create eval jobs");
-  //     },
-  //   }));
-
-  //   // this activates the consumer
-  //   evalJobCreator?.on("completed", (job, err) => {
-  //     logger.info(`Eval Job with id ${job?.id} completed`);
-  //   });
-
-  //   expect(evalQueue).toBeDefined();
-
-  //   const job = await evalQueue?.add(
-  //     QueueJobs.TraceUpsert,
-  //     {
-  //       id: randomUUID(),
-  //       timestamp: new Date(),
-  //       payload: {
-  //         projectId: "project-id",
-  //         traceId: "trace-id",
-  //       },
-  //       name: QueueJobs.TraceUpsert as const,
-  //     },
-  //     {
-  //       attempts: 2,
-  //     }
-  //   );
-
-  //   await vi.waitFor(
-  //     async () => {
-  //       const jobState = await evalQueue?.getJobState(job!.id!);
-  //       logger.info(`Job state: ${jobState}`);
-  //       expect(jobState).toEqual("failed");
-  //       const j = await evalQueue?.getJob(job!.id!);
-  //       expect(j?.attemptsMade).toEqual(2);
-  //     },
-  //     {
-  //       timeout: 15_000,
-  //     }
-  //   );
-  // }, 15_000);
 });

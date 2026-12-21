@@ -1,3 +1,4 @@
+import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
@@ -7,15 +8,64 @@ import {
 import {
   AnnotationQueueObjectType,
   AnnotationQueueStatus,
+  type AnnotationQueue,
   CreateQueueData,
+  InvalidRequestError,
   filterAndValidateDbScoreConfigList,
+  isBaseError,
+  isPresent,
   LangfuseNotFoundError,
   optionalPaginationZod,
   Prisma,
+  SessionViewConfigSchema,
 } from "@langfuse/shared";
-import { getObservationById, logger } from "@langfuse/shared/src/server";
+import {
+  getObservationById,
+  getObservationIdentityByIdFromEventsTable,
+  isPrismaRecordNotFoundError,
+  logger,
+} from "@langfuse/shared/src/server";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { type Session } from "next-auth";
+
+const queueOrderByColumns = {
+  name: Prisma.sql`aq.name`,
+  createdAt: Prisma.sql`aq.created_at`,
+} as const;
+
+const QueueOrderBy = z
+  .object({
+    column: z.enum(["name", "createdAt"]),
+    order: z.enum(["ASC", "DESC"]),
+  })
+  .nullish();
+
+const QueueData = CreateQueueData.extend({
+  scoreConfigIds: CreateQueueData.shape.scoreConfigIds.refine(
+    (ids) => new Set(ids).size === ids.length,
+    { message: "Score config IDs must be unique" },
+  ),
+});
+
+async function withSessionViewConfig(
+  prisma: Pick<Prisma.TransactionClient, "sessionView">,
+  queue: AnnotationQueue,
+) {
+  const view = queue.sessionViewId
+    ? await prisma.sessionView.findFirst({
+        where: {
+          projectId: queue.projectId,
+          id: queue.sessionViewId,
+          ownership: "PROJECT",
+        },
+      })
+    : null;
+  return {
+    ...queue,
+    sessionViewConfig: view ? SessionViewConfigSchema.parse(view) : null,
+  };
+}
 
 export const queueRouter = createTRPCRouter({
   hasAny: protectedProjectProcedure
@@ -45,6 +95,7 @@ export const queueRouter = createTRPCRouter({
     .input(
       z.object({
         projectId: z.string(),
+        orderBy: QueueOrderBy,
         ...optionalPaginationZod,
       }),
     )
@@ -55,6 +106,14 @@ export const queueRouter = createTRPCRouter({
           projectId: input.projectId,
           scope: "annotationQueues:read",
         });
+
+        const orderBy = input.orderBy ?? {
+          column: "createdAt",
+          order: "DESC",
+        };
+        const orderByColumn = queueOrderByColumns[orderBy.column];
+        const orderByDirection =
+          orderBy.order === "ASC" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
 
         const [queues, totalCount, scoreConfigs] = await Promise.all([
           ctx.prisma.$queryRaw<
@@ -85,7 +144,7 @@ export const queueRouter = createTRPCRouter({
           GROUP BY
             aq.id, aq.name, aq.description, aq.created_at
           ORDER BY
-            aq.created_at DESC
+            ${orderByColumn} ${orderByDirection}, aq.id ${orderByDirection}
           ${input.limit ? Prisma.sql`LIMIT ${input.limit}` : Prisma.empty}
           ${input.page && input.limit ? Prisma.sql`OFFSET ${input.page * input.limit}` : Prisma.empty}
         `),
@@ -116,13 +175,17 @@ export const queueRouter = createTRPCRouter({
             },
           });
 
+        const scoreConfigsById = new Map(
+          scoreConfigs.map((config) => [config.id, config]),
+        );
+
         return {
           totalCount,
           queues: queues.map((queue) => ({
             ...queue,
-            scoreConfigs: scoreConfigs.filter((config) =>
-              queue.scoreConfigIds.includes(config.id),
-            ),
+            scoreConfigs: Array.from(new Set(queue.scoreConfigIds))
+              .map((id) => scoreConfigsById.get(id))
+              .filter(isPresent),
             isCurrentUserAssigned: userQueueAssignments.some(
               (assignment) => assignment.queueId === queue.id,
             ),
@@ -210,9 +273,23 @@ export const queueRouter = createTRPCRouter({
           },
         });
 
+        const scoreConfigsById = new Map(
+          filterAndValidateDbScoreConfigList(configs, (error) =>
+            logger.warn("Invalid score config omitted from response", {
+              error,
+            }),
+          ).map((config) => [config.id, config]),
+        );
+
         return {
           ...queue,
-          scoreConfigs: filterAndValidateDbScoreConfigList(configs),
+          sessionViewId: queue?.sessionViewId ?? null,
+          sessionViewConfig: queue
+            ? (await withSessionViewConfig(ctx.prisma, queue)).sessionViewConfig
+            : null,
+          scoreConfigs: Array.from(new Set(queue?.scoreConfigIds ?? []))
+            .map((id) => scoreConfigsById.get(id))
+            .filter(isPresent),
         };
       } catch (error) {
         logger.error(error);
@@ -250,6 +327,7 @@ export const queueRouter = createTRPCRouter({
             name: true,
             annotationQueueItem: {
               where: {
+                projectId: input.projectId,
                 objectId: input.objectId,
                 objectType: input.objectType,
               },
@@ -292,7 +370,7 @@ export const queueRouter = createTRPCRouter({
     }),
   create: protectedProjectProcedure
     .input(
-      CreateQueueData.extend({
+      QueueData.extend({
         projectId: z.string(),
       }),
     )
@@ -310,44 +388,61 @@ export const queueRouter = createTRPCRouter({
         );
         const plan = org?.plan ?? "oss";
 
-        if (plan === "cloud:hobby") {
-          if (
-            (await ctx.prisma.annotationQueue.count({
-              where: {
-                projectId: input.projectId,
-              },
-            })) >= 1
-          ) {
-            throw new TRPCError({
-              code: "FORBIDDEN",
-              message:
-                "Maximum number of annotation queues reached on Hobby plan.",
+        // Counting and inserting must share one serializable snapshot.
+        // Otherwise parallel creates with distinct names all observe
+        // count = 0 and bypass the hobby limit, which the (projectId, name)
+        // unique index cannot prevent.
+        const queue = await ctx.prisma.$transaction(
+          async (tx) => {
+            await validateProjectScoreConfigs(
+              tx,
+              input.projectId,
+              input.scoreConfigIds,
+            );
+            await validateProjectSessionView(
+              tx,
+              input.projectId,
+              input.sessionViewId,
+              ctx.session,
+            );
+
+            if (plan === "cloud:hobby") {
+              const queueCount = await tx.annotationQueue.count({
+                where: { projectId: input.projectId },
+              });
+
+              if (queueCount >= 1) {
+                throw new TRPCError({
+                  code: "FORBIDDEN",
+                  message:
+                    "Maximum number of annotation queues reached on Hobby plan.",
+                });
+              }
+            }
+
+            const existingQueue = await tx.annotationQueue.findFirst({
+              where: { projectId: input.projectId, name: input.name },
             });
-          }
-        }
 
-        const existingQueue = await ctx.prisma.annotationQueue.findFirst({
-          where: {
-            projectId: input.projectId,
-            name: input.name,
+            if (existingQueue) {
+              throw new TRPCError({
+                code: "CONFLICT",
+                message: "A queue with this name already exists in the project",
+              });
+            }
+
+            return tx.annotationQueue.create({
+              data: {
+                name: input.name,
+                projectId: input.projectId,
+                description: input.description,
+                scoreConfigIds: input.scoreConfigIds,
+                sessionViewId: input.sessionViewId,
+              },
+            });
           },
-        });
-
-        if (existingQueue) {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message: "A queue with this name already exists in the project",
-          });
-        }
-
-        const queue = await ctx.prisma.annotationQueue.create({
-          data: {
-            name: input.name,
-            projectId: input.projectId,
-            description: input.description,
-            scoreConfigIds: input.scoreConfigIds,
-          },
-        });
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
 
         await auditLog({
           session: ctx.session,
@@ -357,12 +452,42 @@ export const queueRouter = createTRPCRouter({
           after: queue,
         });
 
-        return queue;
+        return await withSessionViewConfig(ctx.prisma, queue);
       } catch (error) {
-        logger.error(error);
-        if (error instanceof TRPCError) {
+        if (error instanceof TRPCError || isBaseError(error)) {
           throw error;
         }
+        logger.error(error);
+
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2003"
+        ) {
+          throw new InvalidRequestError(
+            "The selected session view no longer exists in this project.",
+          );
+        }
+
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        ) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "A queue with this name already exists in the project",
+          });
+        }
+
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2034"
+        ) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "Could not create annotation queue, please retry.",
+          });
+        }
+
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Creating annotation queue failed.",
@@ -371,7 +496,7 @@ export const queueRouter = createTRPCRouter({
     }),
   update: protectedProjectProcedure
     .input(
-      CreateQueueData.extend({
+      QueueData.partial().extend({
         projectId: z.string(),
         queueId: z.string(),
       }),
@@ -395,12 +520,46 @@ export const queueRouter = createTRPCRouter({
           throw new LangfuseNotFoundError("Queue not found in project");
         }
 
+        if (input.scoreConfigIds !== undefined) {
+          await validateProjectScoreConfigs(
+            ctx.prisma,
+            input.projectId,
+            input.scoreConfigIds,
+          );
+        }
+
+        if (input.name !== undefined) {
+          const existingQueueWithName =
+            await ctx.prisma.annotationQueue.findFirst({
+              where: {
+                projectId: input.projectId,
+                name: input.name,
+                id: { not: input.queueId },
+              },
+              select: { id: true },
+            });
+
+          if (existingQueueWithName) {
+            throw new TRPCError({
+              code: "CONFLICT",
+              message: "A queue with this name already exists in the project",
+            });
+          }
+        }
+
+        await validateProjectSessionView(
+          ctx.prisma,
+          input.projectId,
+          input.sessionViewId,
+          ctx.session,
+        );
         const updatedQueue = await ctx.prisma.annotationQueue.update({
           where: { id: input.queueId, projectId: input.projectId },
           data: {
             name: input.name,
             description: input.description,
             scoreConfigIds: input.scoreConfigIds,
+            sessionViewId: input.sessionViewId,
           },
         });
 
@@ -413,12 +572,32 @@ export const queueRouter = createTRPCRouter({
           after: updatedQueue,
         });
 
-        return updatedQueue;
+        return await withSessionViewConfig(ctx.prisma, updatedQueue);
       } catch (error) {
-        logger.error(error);
-        if (error instanceof TRPCError) {
+        if (error instanceof TRPCError || isBaseError(error)) {
           throw error;
         }
+
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2003"
+        ) {
+          throw new InvalidRequestError(
+            "The selected session view no longer exists in this project.",
+          );
+        }
+
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        ) {
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "A queue with this name already exists in the project",
+          });
+        }
+
+        logger.error(error);
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Updating annotation queue failed.",
@@ -446,12 +625,17 @@ export const queueRouter = createTRPCRouter({
           before: queue,
         });
 
-        return queue;
+        return await withSessionViewConfig(ctx.prisma, queue);
       } catch (error) {
-        logger.error(error);
-        if (error instanceof TRPCError) {
+        if (error instanceof TRPCError || isBaseError(error)) {
           throw error;
         }
+
+        if (isPrismaRecordNotFoundError(error)) {
+          throw new LangfuseNotFoundError("Queue not found in project");
+        }
+
+        logger.error(error);
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Deleting annotation queue failed.",
@@ -464,78 +648,110 @@ export const queueRouter = createTRPCRouter({
         queueId: z.string(),
         projectId: z.string(),
         seenItemIds: z.array(z.string()),
+        isBetaEnabled: z.boolean().optional().default(false),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      try {
-        throwIfNoProjectAccess({
-          session: ctx.session,
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "annotationQueues:CUD",
+      });
+
+      const now = new Date();
+      const fiveMinutesAgo = new Date(now.getTime() - 5 * 60 * 1000);
+
+      const item = await ctx.prisma.annotationQueueItem.findFirst({
+        where: {
+          queueId: input.queueId,
           projectId: input.projectId,
-          scope: "annotationQueues:CUD",
-        });
-
-        const now = new Date();
-        const fiveMinutesAgo = new Date(now.getTime() - 5 * 60 * 1000);
-
-        const item = await ctx.prisma.annotationQueueItem.findFirst({
-          where: {
-            queueId: input.queueId,
-            projectId: input.projectId,
-            status: AnnotationQueueStatus.PENDING,
-            OR: [
-              { lockedAt: null },
-              { lockedAt: { lt: fiveMinutesAgo } },
-              { lockedByUserId: ctx.session.user.id },
-            ],
-            NOT: {
-              id: { in: input.seenItemIds },
-            },
+          status: AnnotationQueueStatus.PENDING,
+          OR: [
+            { lockedAt: null },
+            { lockedAt: { lt: fiveMinutesAgo } },
+            { lockedByUserId: ctx.session.user.id },
+          ],
+          NOT: {
+            id: { in: input.seenItemIds },
           },
-          orderBy: {
-            createdAt: "asc",
-          },
-        });
+        },
+        orderBy: {
+          createdAt: "asc",
+        },
+      });
 
-        // Expected behavior, non-error case: all items have been seen AND/OR completed, no more unseen pending items
-        if (!item) return null;
+      // Expected behavior, non-error case: all items have been seen AND/OR completed, no more unseen pending items
+      if (!item) return null;
 
-        const updatedItem = await ctx.prisma.annotationQueueItem.update({
-          where: {
-            id: item.id,
-            projectId: input.projectId,
-          },
-          data: {
-            lockedAt: now,
-            lockedByUserId: ctx.session.user.id,
-          },
-        });
+      const updatedItem = await ctx.prisma.annotationQueueItem.update({
+        where: {
+          id: item.id,
+          projectId: input.projectId,
+        },
+        data: {
+          lockedAt: now,
+          lockedByUserId: ctx.session.user.id,
+        },
+      });
 
-        const inflatedUpdatedItem = {
-          ...updatedItem,
-          lockedByUser: { name: ctx.session.user.name },
+      const inflatedUpdatedItem = {
+        ...updatedItem,
+        lockedByUser: { name: ctx.session.user.name },
+      };
+
+      if (item.objectType === AnnotationQueueObjectType.OBSERVATION) {
+        const clickhouseObservation =
+          env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"
+            ? await getObservationIdentityByIdFromEventsTable({
+                id: item.objectId,
+                projectId: input.projectId,
+              })
+            : // eslint-disable-next-line @typescript-eslint/no-deprecated
+              await getObservationById({
+                id: item.objectId,
+                projectId: input.projectId,
+              });
+        return {
+          ...inflatedUpdatedItem,
+          parentTraceId: clickhouseObservation?.traceId,
         };
-
-        if (item.objectType === AnnotationQueueObjectType.OBSERVATION) {
-          const clickhouseObservation = await getObservationById({
-            id: item.objectId,
-            projectId: input.projectId,
-          });
-          return {
-            ...inflatedUpdatedItem,
-            parentTraceId: clickhouseObservation?.traceId,
-          };
-        }
-
-        return inflatedUpdatedItem;
-      } catch (error) {
-        logger.error(error);
-        if (error instanceof TRPCError) {
-          throw error;
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Fetching and locking next annotation queue item failed.",
-        });
       }
+
+      return inflatedUpdatedItem;
     }),
 });
+
+async function validateProjectScoreConfigs(
+  prisma: Pick<Prisma.TransactionClient, "scoreConfig">,
+  projectId: string,
+  scoreConfigIds: string[],
+) {
+  const configCount = await prisma.scoreConfig.count({
+    where: { projectId, id: { in: scoreConfigIds } },
+  });
+  if (configCount !== scoreConfigIds.length) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "All score configs must belong to this project.",
+    });
+  }
+}
+
+async function validateProjectSessionView(
+  prisma: Pick<Prisma.TransactionClient, "sessionView">,
+  projectId: string,
+  sessionViewId: string | null | undefined,
+  session: Session,
+) {
+  if (sessionViewId == null) return;
+  throwIfNoProjectAccess({ session, projectId, scope: "SessionViews:read" });
+  const view = await prisma.sessionView.findFirst({
+    where: { projectId, id: sessionViewId, ownership: "PROJECT" },
+    select: { id: true },
+  });
+  if (!view) {
+    throw new InvalidRequestError(
+      "The selected session view must belong to this project and be a project view.",
+    );
+  }
+}
