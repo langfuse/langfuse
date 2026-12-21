@@ -941,6 +941,10 @@ function InAppAiAgentProviderInner({
       }
     };
 
+    if (typeof window !== "undefined") {
+      handleRouteChange(window.location.pathname);
+    }
+
     routerEvents.on("routeChangeComplete", handleRouteChange);
     return () => {
       routerEvents.off("routeChangeComplete", handleRouteChange);

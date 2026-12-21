@@ -35,9 +35,9 @@ const Page = ({
       <div
         className={cn(
           "flex flex-col",
-          scrollable
-            ? "min-h-screen-with-banner relative flex flex-1"
-            : "h-full",
+          scrollable ? "relative flex flex-1" : "h-full",
+          scrollable &&
+            (haloSectionShell ? "min-h-full" : "min-h-screen-with-banner"),
         )}
         id="page"
       >
