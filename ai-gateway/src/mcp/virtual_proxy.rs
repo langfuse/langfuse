@@ -13,6 +13,7 @@ use crate::{
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
     inference::{InferenceService, MemoryReservation},
+    observability::Wait,
     resolution::{
         IngestionMode, McpCapability, McpCredentialStatus, McpRemoteServerTarget,
         McpResolvedContext, McpVirtualServerTarget, McpVirtualSourceTarget,
@@ -290,6 +291,8 @@ impl<'a> VirtualCtx<'a> {
                 execution_limits.max_execution_time,
             )
             .await;
+        let obs = correlation.observation();
+        obs.record_wait(Wait::ProviderHeaders, started.elapsed());
 
         let mut envelope = jsonrpc_result(req_id, &empty_list_result("tools", era));
         let envelope_bytes = serialized_json_len(&envelope);
