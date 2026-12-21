@@ -6,21 +6,18 @@ import {
   protectedOrganizationProcedure,
 } from "@/src/server/api/trpc";
 import * as z from "zod";
-import { TRPCError } from "@trpc/server";
-import { LangfuseNotFoundError } from "@langfuse/shared";
 import {
   createApiKey,
   orgBoundApiKeyScopes,
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import { deleteApiKey } from "@/src/features/apiKeys/server/apiKeyService";
-import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
-import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
-  GATEWAY_KEY_ROLES,
-  GATEWAY_ROLE,
-} from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+  deleteApiKey,
+  updateApiKey,
+} from "@/src/features/apiKeys/server/apiKeyService";
+import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
+import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 
 // Gateway traffic from keys without a bound user reports the key name as its user ID.
 const GATEWAY_KEY_NAME_REQUIRED = "Gateway keys need a name";
@@ -150,63 +147,10 @@ export const organizationApiKeysRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      throwIfNoOrganizationAccess({
-        session: ctx.session,
-        organizationId: input.orgId,
-        scope: "organization:CRUD_apiKeys",
+      await updateApiKey({
+        ctx,
+        input: { orgId: input.orgId, id: input.keyId, name: input.name },
       });
-
-      const apiKey = await ctx.prisma.apiKey.findFirst({
-        where: {
-          id: input.keyId,
-          orgId: input.orgId,
-          isInAppAgentKey: false,
-        },
-        include: {
-          roleAssignments: {
-            where: { systemRole: { in: GATEWAY_KEY_ROLES } },
-            select: { id: true },
-          },
-        },
-      });
-
-      if (!apiKey) {
-        throw new LangfuseNotFoundError("API key not found");
-      }
-
-      if (apiKey.roleAssignments.length > 0 && !hasName(input.name)) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: GATEWAY_KEY_NAME_REQUIRED,
-        });
-      }
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: input.keyId,
-        action: "update",
-      });
-
-      await ctx.prisma.apiKey.update({
-        where: {
-          id: input.keyId,
-          orgId: input.orgId,
-          isInAppAgentKey: false,
-        },
-        data: {
-          note: input.name,
-        },
-      });
-      // Gateway resolve contexts snapshot the key's name onto generations.
-      if (apiKey.fastHashedSecretKey) {
-        await invalidateGatewayResolveCacheForApiKey(
-          apiKey.fastHashedSecretKey,
-        );
-      }
-
-      // do not return the api key
-      return;
     }),
   delete: protectedOrganizationProcedure
     .input(
