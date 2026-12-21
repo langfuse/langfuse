@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import {
+  BadGatewayError,
   BaseError,
   ForbiddenError,
   InvalidRequestError,
@@ -185,13 +186,6 @@ export default async function chatCompletionHandler(req: NextRequest) {
       );
     }
 
-    if (err instanceof ProviderStreamError) {
-      return NextResponse.json(
-        { error: err.name, message: err.message },
-        { status: 502 },
-      );
-    }
-
     if (err instanceof Error) {
       const llmError = getLLMErrorInfo(err);
       // Timeouts are gateway timeouts. Aborts and semantic AI SDK failures
@@ -232,19 +226,9 @@ export default async function chatCompletionHandler(req: NextRequest) {
 
 type StreamPart = { type: string; text?: string; error?: unknown };
 
-/**
- * A provider error sent inside a stream that has no HTTP status of its own,
- * e.g. an error event after the provider already answered 200.
- */
-class ProviderStreamError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ProviderStreamError";
-  }
-}
-
 // AI SDK errors are kept as they are. Providers pass in-stream error events
-// through as parsed JSON, so those become a ProviderStreamError.
+// through as parsed JSON, which has no HTTP status, so those become a
+// BadGatewayError.
 function toStreamError(error: unknown): Error {
   if (error instanceof Error) return error;
   let message = "";
@@ -258,7 +242,7 @@ function toStreamError(error: unknown): Error {
   ) {
     message = error.message;
   }
-  return new ProviderStreamError(
+  return new BadGatewayError(
     message.trim() || "The model provider returned an error.",
   );
 }

@@ -326,7 +326,7 @@ describe("chatCompletionHandler", () => {
 
     expect(response.status).toBe(502);
     await expect(response.json()).resolves.toEqual({
-      error: "ProviderStreamError",
+      error: "BadGatewayError",
       message: "Overloaded",
     });
   });
