@@ -17,6 +17,7 @@ import {
   GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION,
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
@@ -626,15 +627,33 @@ export class GatewayMcpServerService {
     db?: Prisma.TransactionClient,
   ) {
     const requestedIds = sources.map(({ serverId }) => serverId);
-    const foundCount = await this.repo.countRemoteServersByIds(
+    const remoteServers = await this.repo.findRemoteServerNamesByIds(
       organizationId,
       requestedIds,
       db,
     );
-    if (foundCount !== requestedIds.length) {
+    if (remoteServers.length !== requestedIds.length) {
       throw new InvalidRequestError(
         "Every included server must be an existing remote MCP server in this organization.",
       );
+    }
+
+    const nameById = new Map(
+      remoteServers.map((server) => [server.id, server.name]),
+    );
+    const seenQualifiedNames = new Set<string>();
+    for (const source of sources) {
+      const serverName = nameById.get(source.serverId);
+      if (!serverName) continue;
+      for (const toolName of source.tools) {
+        const qualifiedName = formatVirtualMcpToolName(serverName, toolName);
+        if (seenQualifiedNames.has(qualifiedName)) {
+          throw new InvalidRequestError(
+            `Selected tools produce duplicate virtual tool name "${qualifiedName}".`,
+          );
+        }
+        seenQualifiedNames.add(qualifiedName);
+      }
     }
   }
 

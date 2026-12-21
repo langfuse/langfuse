@@ -515,10 +515,11 @@ pub(super) fn build_discover_result(
     server_name: &str,
     capabilities: serde_json::Map<String, Value>,
     instructions: Option<&str>,
-    uncached: bool,
 ) -> Value {
     let mut result = serde_json::Map::new();
     result.insert("resultType".into(), json!("complete"));
+    result.insert("ttlMs".into(), json!(0));
+    result.insert("cacheScope".into(), json!("private"));
     result.insert(
         "supportedVersions".into(),
         json!(SUPPORTED_MCP_PROTOCOL_VERSIONS),
@@ -538,10 +539,6 @@ pub(super) fn build_discover_result(
             "instructions".into(),
             Value::String(instructions.to_owned()),
         );
-    }
-    if uncached {
-        result.insert("ttlMs".into(), json!(0));
-        result.insert("cacheScope".into(), json!("private"));
     }
     Value::Object(result)
 }
@@ -578,7 +575,6 @@ fn build_unauthenticated_discover_result(
         server.name(),
         enabled_capabilities_map(server),
         Some(instructions),
-        true,
     )
 }
 

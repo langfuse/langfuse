@@ -172,6 +172,27 @@ impl MemoryReservation {
         })
     }
 
+    /// Splits `bytes` already-held permits out into an independent reservation
+    /// so a blocking task can own them across cancellation and return them via
+    /// [`Self::absorb`].
+    pub(crate) fn split_off(&mut self, bytes: usize) -> Option<Self> {
+        let split = self.bytes.split(bytes)?;
+        Some(Self {
+            bytes: split,
+            overhead: 0,
+            budget: Arc::clone(&self.budget),
+        })
+    }
+
+    /// Transfers all already-held memory permits from `other` into `self`
+    /// without acquiring additional budget or double-counting.
+    pub(crate) fn absorb(&mut self, mut other: Self) {
+        let permits = other.bytes.num_permits();
+        if let Some(transferred) = other.bytes.split(permits) {
+            self.bytes.merge(transferred);
+        }
+    }
+
     fn try_acquire(&mut self, bytes: usize, phase: &'static str) -> Result<(), ResolutionError> {
         let reserved = u32::try_from(bytes)
             .ok()
@@ -367,6 +388,10 @@ impl InferenceService {
             .run(job, class, input_bytes, work)
             .await
             .ok_or(ResolutionError::Busy)
+    }
+
+    pub(crate) fn memory_budget(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.memory_budget)
     }
 
     pub(crate) fn max_request_bytes(&self) -> usize {
