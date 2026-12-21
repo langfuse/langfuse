@@ -166,4 +166,100 @@ describe("validateTableColumnLengths", () => {
     expect(warnings[0]).toContain("dense-table");
     expect(warnings[0]).toContain("232 chars");
   });
+
+  it("warns when a table has more than 5 columns even with short cells", () => {
+    const blocks: ReportBlock[] = [
+      {
+        id: "wide-col-count-table",
+        schema: "table@1",
+        props: {
+          columns: ["Tool", "Calls", "Errors", "Rate", "p50", "p95"],
+          rows: [
+            {
+              id: "r1",
+              cells: ["queryMetrics", 2180, 98, "4.5%", "120ms", "480ms"],
+            },
+          ],
+        },
+      },
+    ];
+
+    const warnings = validateTableColumnLengths({
+      documentId: "metrics",
+      blocks,
+    });
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("metrics");
+    expect(warnings[0]).toContain("wide-col-count-table");
+    expect(warnings[0]).toContain("6 columns");
+    expect(warnings[0]).toContain("~840px");
+    expect(warnings[0]).toContain("Drop less relevant");
+  });
+
+  it("warns when estimated table width exceeds the reading column budget", () => {
+    const thirtyChars = "m".repeat(30);
+    const blocks: ReportBlock[] = [
+      {
+        id: "crowded-5col-table",
+        schema: "table@1",
+        props: {
+          columns: ["Service", "Endpoint", "Model", "Region", "Owner"],
+          rows: [
+            {
+              id: "r1",
+              cells: [
+                thirtyChars,
+                thirtyChars,
+                thirtyChars,
+                thirtyChars,
+                thirtyChars,
+              ],
+            },
+          ],
+        },
+      },
+    ];
+
+    const warnings = validateTableColumnLengths({
+      documentId: "overview",
+      blocks,
+    });
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("crowded-5col-table");
+    expect(warnings[0]).toContain("5 columns");
+    expect(warnings[0]).toContain("~840px");
+  });
+
+  it("warns when a table nested inside row@1 exceeds the narrower side-by-side slot budget", () => {
+    const blocks: ReportBlock[] = [
+      {
+        id: "two-up-row",
+        schema: "row@1",
+        props: {
+          children: [
+            {
+              id: "nested-compact-table",
+              schema: "table@1",
+              props: {
+                columns: ["Tool", "Calls", "Errors", "Rate"],
+                rows: [{ id: "r1", cells: ["queryMetrics", 2180, 98, "4.5%"] }],
+              },
+            },
+          ],
+        },
+      },
+    ];
+
+    const warnings = validateTableColumnLengths({
+      documentId: "summary",
+      blocks,
+    });
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("nested-compact-table");
+    expect(warnings[0]).toContain("~415px");
+    expect(warnings[0]).toContain("<= 3 columns");
+  });
 });
