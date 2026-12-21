@@ -184,7 +184,7 @@ describe("sign-in page NextAuth error classification", () => {
     ).toBeInTheDocument();
   });
 
-  it("navigates to targetPath after credentials sign-in even when query email differs", async () => {
+  it("clears mismatched query email before credentials sign-in and navigates to targetPath", async () => {
     routerReplaceMock.mockClear();
     routerState.query = {
       targetPath: "/organization/org-1",
@@ -197,6 +197,18 @@ describe("sign-in page NextAuth error classification", () => {
     await waitFor(() => {
       expect(routerReplaceMock).toHaveBeenCalledWith("/organization/org-1");
     });
+    expect(routerReplaceMock).toHaveBeenNthCalledWith(
+      1,
+      {
+        pathname: "/auth/sign-in",
+        query: { targetPath: "/organization/org-1" },
+      },
+      undefined,
+      { shallow: true },
+    );
+    expect(routerReplaceMock.mock.invocationCallOrder[0]).toBeLessThan(
+      signInMock.mock.invocationCallOrder[0]!,
+    );
   });
 
   it("treats next-auth's missing data.url TypeError as expected", async () => {

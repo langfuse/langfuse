@@ -503,6 +503,27 @@ const signInErrors = [
   },
 ];
 
+async function clearMismatchedQueryEmail(
+  router: ReturnType<typeof useRouter>,
+  submittedEmail: string,
+) {
+  const queryEmail = router.query.email;
+  const normalizedSubmitted = submittedEmail.trim().toLowerCase();
+  const hasMismatch = Array.isArray(queryEmail)
+    ? queryEmail.some(
+        (value) => value.trim().toLowerCase() !== normalizedSubmitted,
+      )
+    : typeof queryEmail === "string" &&
+      queryEmail.trim().toLowerCase() !== normalizedSubmitted;
+  if (!hasMismatch) return;
+  const { email: _ignored, ...restQuery } = router.query;
+  await router.replace(
+    { pathname: router.pathname || "/auth/sign-in", query: restQuery },
+    undefined,
+    { shallow: true },
+  );
+}
+
 export default function SignInPage({
   authProviders = FALLBACK_AUTH_PROVIDERS,
   signUpDisabled,
@@ -641,10 +662,14 @@ export default function SignInPage({
       // Store credentials as the last used auth method before signing in
       setLastUsedAuthMethod("credentials");
 
+      // Drop a mismatched `?email=` before signing in so the session refresh
+      // triggered by `signIn` cannot race with `router.replace` below and make
+      // `useAuthGuard` show the wrong-account prompt.
+      await clearMismatchedQueryEmail(router, values.email);
       const result = await signIn("credentials", {
         email: values.email,
         password: values.password,
-        callbackUrl: targetPath ?? "/",
+        callbackUrl: ssoCallbackUrl,
         redirect: false,
         turnstileToken,
       });
@@ -730,12 +755,15 @@ export default function SignInPage({
     }
     // re-arm in case the flag flipped enabled after mount (query-only nav)
     setPreviewAutoSignInPending(true);
-    signIn("credentials", {
-      email: PREVIEW_DEMO_USER_EMAIL,
-      password: PREVIEW_DEMO_USER_PASSWORD,
-      callbackUrl: targetPath ?? "/",
-      redirect: false,
-    })
+    clearMismatchedQueryEmail(router, PREVIEW_DEMO_USER_EMAIL)
+      .then(() =>
+        signIn("credentials", {
+          email: PREVIEW_DEMO_USER_EMAIL,
+          password: PREVIEW_DEMO_USER_PASSWORD,
+          callbackUrl: ssoCallbackUrl,
+          redirect: false,
+        }),
+      )
       .then((result) => {
         if (result?.ok) {
           router.replace(stripBasePath(ssoCallbackUrl)).catch(() => {});
@@ -758,13 +786,7 @@ export default function SignInPage({
         setPreviewAutoSignInPending(false);
         setCredentialsFormError("Automatic preview sign-in failed.");
       });
-  }, [
-    previewAutoSignInEnabled,
-    router,
-    sessionStatus,
-    ssoCallbackUrl,
-    targetPath,
-  ]);
+  }, [previewAutoSignInEnabled, router, sessionStatus, ssoCallbackUrl]);
 
   /**
    * First-step handler ("Continue" button).
