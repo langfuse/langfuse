@@ -171,16 +171,16 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   generations: Opus 5.5 and Sonnet 5.5 take all five; Opus 5.6 and Sonnet 5.6
   take only `global` and `us`. Check this table per model instead of reusing
   the broadest previously-seen prefix set.
-- **Regional/CRIS 10% premium** — The pricing page's "Regional and
-  multi-region endpoint pricing" note says Claude 4.5-and-later models carry
-  a 10% premium on every non-`global` prefix. Model this as: base entry's
-  `matchPattern` covers the bare ID plus `global.` only, and every other
-  officially-supported prefix for that model goes in a separate
-  `<model>-bedrock-regional` entry at 1.1x every Standard-tier price (see
-  `claude-opus-5-5-bedrock-regional`, `claude-opus-5-6-bedrock-regional`).
-  `claude-sonnet-5-5`'s existing entry instead folds all five prefixes into
-  one untiered price with no regional split — flagged, not fixed, in Known
-  Gaps.
+- **Regional/CRIS 10% premium (not modeled as separate entries)** — The
+  pricing page's "Regional and multi-region endpoint pricing" note says Claude
+  4.5-and-later models carry a 10% premium on non-`global` Bedrock endpoints,
+  but Langfuse intentionally keeps default model names consistent without
+  adding `-bedrock-regional` or other regional-suffix entries. Fold all
+  officially-supported Bedrock prefixes for a model into its single base entry
+  at the standard/global rate; regional surcharges are tracked separately
+  (LFE-17091). Leave the existing `claude-opus-5-bedrock-regional` and
+  `claude-opus-5-5-bedrock-regional` entries as-is for now, and do not copy
+  that pattern to other models.
 
 ### OpenAI
 
@@ -388,17 +388,6 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   diverged from the Claude API rate, that one shared price may now
   misprice Bedrock traffic. Needs a numeric source (or a different
   extraction method) before any change.
-- **`claude-sonnet-5-5` missing the regional Bedrock premium split** — Its
-  `matchPattern` matches `eu.`/`us.`/`apac.`/`au.`/`jp.`/`global.` prefixes in
-  one untiered entry, but the pricing page's "Regional and multi-region
-  endpoint pricing" note applies the same 10% non-`global` premium to
-  Claude 4.5-and-later models that `claude-opus-5-5` and `claude-opus-5-6`
-  already represent via a separate `-bedrock-regional` entry (see "Two
-  Bedrock endpoints" / "Regional/CRIS 10% premium" above). Left unchanged
-  this run to keep the Opus/Sonnet 5.6 change surgical; a future audit
-  should add `claude-sonnet-5-5-bedrock-regional` (and confirm
-  `claude-sonnet-5`, which predates Claude 4.5, is unaffected) once
-  confirmed in scope.
 
 ## Scheduled Changes
 
