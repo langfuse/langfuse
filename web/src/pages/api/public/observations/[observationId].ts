@@ -44,7 +44,8 @@ export default withMiddlewares(
                 fetchWithInputOutput: true,
                 startTime: withStartTime ? startTime : undefined,
               })
-            : getObservationById({
+            : // eslint-disable-next-line @typescript-eslint/no-deprecated
+              getObservationById({
                 id: query.observationId,
                 projectId: auth.scope.projectId,
                 fetchWithInputOutput: true,

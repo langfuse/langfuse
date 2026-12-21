@@ -416,6 +416,7 @@ export const createEvalJobs = async ({
 
       // Fetch trace data and store it. If observation data is required, we'll make a separate lookup.
       // Those fields are used rarely, though.
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       cachedTrace = await getTraceById({
         traceId: event.traceId,
         projectId: event.projectId,
@@ -1704,6 +1705,7 @@ export async function extractVariablesFromTracingData({
       const traceCacheKey = `${projectId}:${traceId}`;
       let trace = traceCache.get(traceCacheKey);
       if (!traceCache.has(traceCacheKey)) {
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         trace = await getTraceById({
           traceId,
           projectId,

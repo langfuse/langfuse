@@ -589,7 +589,8 @@ const enforceTraceAccess = (readSource: "v3" | "v4") =>
               shouldJsonParse: false,
             },
           })
-        : await getTraceById({
+        : // eslint-disable-next-line @typescript-eslint/no-deprecated
+          await getTraceById({
             traceId,
             projectId,
             timestamp: isEventsOnly ? undefined : (timestamp ?? undefined),
