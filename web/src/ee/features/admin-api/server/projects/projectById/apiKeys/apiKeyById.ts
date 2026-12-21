@@ -2,7 +2,7 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
 
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 
