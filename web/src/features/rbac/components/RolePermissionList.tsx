@@ -336,7 +336,7 @@ export type RoleOrRoles = SystemRole | readonly SystemRole[];
 export type ResourceKind = SystemRolePolicy["resourceKind"];
 
 /** Permission is one action of a resource kind. */
-export type Permission =
+type Permission =
   | { resourceKind: "organization"; action: OrganizationAction }
   | { resourceKind: "project"; action: ProjectAction };
 
