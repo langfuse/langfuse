@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 
 import { type Role } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
+import { prisma, type SystemRole } from "@langfuse/shared/src/db";
 import { createApiKey } from "@langfuse/shared/src/server";
 import {
   OrganizationId,
@@ -281,7 +281,7 @@ describe("apiKeys.update", () => {
     return appRouter.createCaller({ ...ctx, prisma });
   }
 
-  function createOrgKey(role = "LEGACY_ORGANIZATION_API_KEY") {
+  function createOrgKey(role: SystemRole = "LEGACY_ORGANIZATION_API_KEY") {
     return createApiKey(prisma, {
       tenant: OrganizationId(orgId),
       scope: OrganizationId(orgId),
