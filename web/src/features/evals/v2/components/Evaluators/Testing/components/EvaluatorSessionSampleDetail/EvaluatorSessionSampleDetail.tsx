@@ -176,14 +176,31 @@ function SessionSampleMessages({
   projectId: string;
   session: SessionSample;
 }) {
-  const { data, isLoading, error } = api.events.transcriptBySessionId.useQuery(
-    {
-      projectId,
-      sessionId: session.sessionId,
-      timestamp: session.timestamp,
-    },
-    { staleTime: 60 * 1_000 },
-  );
+  const { data, isLoading, error, refetch, isFetching } =
+    api.events.transcriptBySessionId.useQuery(
+      {
+        projectId,
+        sessionId: session.sessionId,
+        timestamp: session.timestamp,
+      },
+      // The sample shows every error inline.
+      { staleTime: 60 * 1_000, meta: { silentAllErrors: true } },
+    );
+
+  if (error) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto p-6">
+        <InlineErrorState
+          message="Couldn't load messages"
+          description={error.message}
+          onRetry={() => {
+            refetch();
+          }}
+          isRetrying={isFetching}
+        />
+      </div>
+    );
+  }
 
   if (data?.unavailableReason) {
     const copy = SESSION_UNAVAILABLE_COPY[data.unavailableReason];
@@ -203,7 +220,7 @@ function SessionSampleMessages({
     );
   }
 
-  const state = getTranscriptState({ isLoading, error, data });
+  const state = getTranscriptState({ isLoading, data });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -236,15 +253,12 @@ function SessionSampleMessages({
 
 function getTranscriptState({
   isLoading,
-  error,
   data,
 }: {
   isLoading: boolean;
-  error: unknown;
   data: RouterOutputs["events"]["transcriptBySessionId"] | undefined;
 }) {
   if (isLoading) return { type: "loading" as const };
-  if (error) return { type: "error" as const };
   if (!data?.transcript) return { type: "empty" as const };
   return {
     type: "transcript" as const,

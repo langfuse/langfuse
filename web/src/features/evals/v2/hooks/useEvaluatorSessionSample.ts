@@ -48,7 +48,12 @@ export function useEvaluatorSessionSample({
       sessionId: selectedSession?.sessionId ?? "",
       timestamp: selectedSession?.timestamp ?? new Date(0),
     },
-    { enabled: isSessionTarget && selectedSession !== null, staleTime: 60_000 },
+    {
+      enabled: isSessionTarget && selectedSession !== null,
+      staleTime: 60_000,
+      // The test panel shows this query's errors inline.
+      meta: { silentAllErrors: true },
+    },
   );
   const transcript = query.data?.transcript;
   const sourceObject = useMemo(
