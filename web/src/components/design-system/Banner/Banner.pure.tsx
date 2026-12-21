@@ -11,6 +11,9 @@ import {
   type IconComponent,
 } from "@langfuse/icons";
 
+import { DisabledActionTooltip } from "../DisabledActionTooltip/DisabledActionTooltip.pure";
+import { Spinner } from "../Spinner/Spinner.pure";
+
 type BannerVariant = "neutral" | "info" | "success" | "warning" | "error";
 
 const bannerVariants = cva(
@@ -70,8 +73,20 @@ export type BannerAction = {
   text: string;
   icon?: IconComponent;
 } & (
-  | { onClick: () => void; disabled?: boolean; href?: never }
-  | { href: string; onClick?: never; disabled?: never }
+  | {
+      onClick: () => void;
+      disabled?: boolean;
+      disabledReason?: string;
+      isLoading?: boolean;
+      href?: never;
+    }
+  | {
+      href: string;
+      onClick?: never;
+      disabled?: never;
+      disabledReason?: never;
+      isLoading?: never;
+    }
 );
 
 type BannerProps = {
@@ -94,17 +109,31 @@ function BannerActionItem({ action }: { action: BannerAction }) {
   ) : null;
 
   if (action.href === undefined) {
-    return (
+    const isLoading = Boolean(action.isLoading);
+    const isDisabled =
+      Boolean(action.disabled) || isLoading || Boolean(action.disabledReason);
+    const button = (
       <button
         type="button"
         className={actionClassName}
-        disabled={action.disabled}
-        onClick={action.onClick}
+        disabled={isDisabled}
+        aria-busy={isLoading || undefined}
+        onClick={isDisabled ? undefined : action.onClick}
       >
-        {icon}
+        {isLoading ? <Spinner size="xs" /> : icon}
         {action.text}
       </button>
     );
+
+    if (action.disabledReason && !isLoading) {
+      return (
+        <DisabledActionTooltip label={action.disabledReason}>
+          {button}
+        </DisabledActionTooltip>
+      );
+    }
+
+    return button;
   }
 
   const isExternal =
@@ -178,7 +207,7 @@ export function Banner({
         <button
           type="button"
           aria-label="Dismiss"
-          className="focus-visible:ring-ring hover:bg-foreground/10 text-icon-foreground inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-transparent transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+          className="focus-visible:ring-ring hover:bg-foreground/10 text-icon-foreground inline-flex size-5 shrink-0 items-center justify-center rounded-sm bg-transparent transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
           onClick={onDismiss}
         >
           <X size="base" aria-hidden="true" />

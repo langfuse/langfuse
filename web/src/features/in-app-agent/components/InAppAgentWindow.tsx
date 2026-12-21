@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   ArrowDown,
@@ -26,19 +27,12 @@ import {
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
-import { formatApproximateDuration } from "@/src/utils/dates";
+import { formatApproximateDuration } from "@/src/fns/formatting/formatApproximateDuration.pure";
 import {
   type InAppAgentMessageContent,
   type InAppAgentMessageRole,
@@ -47,6 +41,7 @@ import type { InAppAgentMessageFeedbackValue } from "../schema";
 import {
   IN_APP_AGENT_GENERIC_ERROR_MESSAGE,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  type InAppAgentApprovalMode,
   type InAppAgentQuestionnaireAnswers,
   type InAppAgentQuestionnaireQuestion,
 } from "@langfuse/shared/in-app-agent";
@@ -56,11 +51,17 @@ import type { SettledActivityOutcome } from "@/src/features/in-app-agent/lib/bac
 import { ConversationActivityIndicator } from "@/src/features/in-app-agent/components/ConversationActivityIndicator";
 import { InAppAgentBackgroundHint } from "@/src/features/in-app-agent/components/InAppAgentBackgroundHint";
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/useInAppAgentBackgroundHint";
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
+import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
 import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
+import {
+  InAppAgentQueuedMessages,
+  type InAppAgentQueuedMessage,
+} from "./InAppAgentQueuedMessages";
 import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
@@ -83,10 +84,10 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
+import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
+import type { InAppAgentComposerDraft } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 
 const AUTO_SCROLL_THRESHOLD_PX = 50;
-// Enter alone sends in the window; Shift+Enter breaks the line.
-const WINDOW_SUBMIT_SHORTCUT = { keys: ["Enter"] } as const;
 // A starter previews its prompt from the pointer or from keyboard focus.
 type StarterPreviewSource = "pointer" | "focus";
 const NO_STARTER_PREVIEW: Record<StarterPreviewSource, string | null> = {
@@ -207,18 +208,28 @@ function InAppAgentQuickActionPicker({
   );
 }
 
+const subscribeToPlatform = () => () => undefined;
+const getIsMac = () => navigator.userAgent.includes("Mac");
+const getServerIsMac = () => false;
+
 /** The previewed starter prompt stands in for the placeholder. */
 function getComposerPlaceholder({
   hasPromptPreview,
   hasUserMessage,
   pagePlaceholder,
+  queueShortcut,
 }: {
   hasPromptPreview: boolean;
   hasUserMessage: boolean;
   pagePlaceholder: string;
+  /** Set while a turn runs and a follow-up can be queued. */
+  queueShortcut: string | null;
 }) {
   if (hasPromptPreview) {
     return undefined;
+  }
+  if (queueShortcut) {
+    return `Press ${queueShortcut} to queue a follow-up`;
   }
   if (hasUserMessage) {
     return "Ask a follow-up…";
@@ -375,7 +386,7 @@ function ConversationScroller({
           variant="outline"
           size="sm"
           aria-label="Scroll to latest message"
-          className="bg-background absolute bottom-3 left-1/2 z-10 h-8 -translate-x-1/2 rounded-full px-3 shadow-sm"
+          className="bg-background absolute bottom-3 left-1/2 z-10 h-7 -translate-x-1/2 rounded-full px-3 shadow-sm"
           onClick={() => {
             isAutoScrollAttachedRef.current = true;
             isScrollingToLatestRef.current = true;
@@ -429,6 +440,7 @@ export type InAppAgentWindowExecutionUi = {
 };
 
 export type InAppAgentWindowProps = {
+  composerDraft?: InAppAgentComposerDraft | null;
   conversations: InAppAgentWindowConversation[];
   /** Per-conversation attention state, for the recent-conversation indicators. */
   activityByConversationId: InAppAgentActivityByConversationId;
@@ -442,8 +454,20 @@ export type InAppAgentWindowProps = {
   /** The run has stopped on a tool approval, so the open turn is parked on the
    * user rather than working. */
   isAwaitingApproval?: boolean;
-  isHeaderDragHandleEnabled?: boolean;
+  /** Full page rather than docked: the conversation sits in a centered
+   * reading column and the main header actions carry their labels. */
   isExpanded: boolean;
+  /** Shows the header bar above the conversation. */
+  showHeader?: boolean;
+  /** Shows the conversation title on the left of the header bar. When false,
+   * `titleActions` moves to the right action cluster alongside layout controls. */
+  showHeaderTitle?: boolean;
+  /** Shows the dock/full-page toggle in the header and enables header double-click toggling. */
+  showLayoutToggle?: boolean;
+  /** Shows the recent-conversations history dropdown in the header. */
+  showConversationHistory?: boolean;
+  /** Shows the "New" conversation button in the header when a conversation is active. */
+  showNewConversationButton?: boolean;
   isConversationInteractionDisabled: boolean;
   /** Distinguishes a loading transcript from an empty conversation. */
   isSelectedConversationHydrating: boolean;
@@ -455,6 +479,10 @@ export type InAppAgentWindowProps = {
   onNewConversation: () => void;
   onApproveToolCall: (approvalId: string) => Promise<void>;
   onAlwaysAllowToolCall?: (approvalId: string) => Promise<void>;
+  /** Shows the approval mode menu in the composer and the auto mode switch on cards. */
+  approvalMode?: InAppAgentApprovalMode;
+  onApprovalModeChange?: (mode: InAppAgentApprovalMode) => void;
+  onApproveWithAutoMode?: (approvalId: string) => Promise<void>;
   onRejectToolCall: (approvalId: string) => Promise<void>;
   onAnswerQuestionnaire: (
     approvalId: string,
@@ -466,6 +494,13 @@ export type InAppAgentWindowProps = {
     input: string,
     options?: InAppAgentSubmitOptions,
   ) => boolean | Promise<boolean>;
+  /** Lets the composer queue follow-ups while a turn runs. */
+  messageQueue?: {
+    messages: readonly InAppAgentQueuedMessage[];
+    /** Null while the turn waits on a tool approval, which can't be queued behind. */
+    onQueue: ((input: string) => Promise<boolean>) | null;
+    onRemove: (messageId: string) => void;
+  };
   onSubmitFeedback: (params: {
     messageId: string;
     runId: string;
@@ -533,6 +568,7 @@ function InAppAgentIssueNotice({ isExpanded }: { isExpanded: boolean }) {
 export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const {
     activityByConversationId,
+    composerDraft = null,
     conversations,
     error,
     executionUi,
@@ -540,7 +576,6 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     isAssistantTurnInProgress,
     isRunUnsettled = isAssistantTurnInProgress,
     isAwaitingApproval = false,
-    isHeaderDragHandleEnabled = false,
     isConversationInteractionDisabled,
     isLoadingMoreConversations,
     isSelectedConversationHydrating,
@@ -551,11 +586,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     onNewConversation,
     onApproveToolCall,
     onAlwaysAllowToolCall,
+    approvalMode,
+    onApprovalModeChange,
+    onApproveWithAutoMode,
     onRejectToolCall,
     onAnswerQuestionnaire,
     onOpenConversationHistory,
     onSelectConversation,
     onSubmit,
+    messageQueue,
     onSubmitFeedback,
     focusedQuickActions,
     quickActionContext,
@@ -563,38 +602,77 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     pageContext,
     selectedConversationId,
     selectedConversationTitle,
+    showConversationHistory = true,
+    showHeader = true,
+    showHeaderTitle = true,
+    showLayoutToggle = true,
+    showNewConversationButton = true,
     titleActions,
   } = props;
   const pageTagId = useId();
   const capture = usePostHogClientCapture();
-  // A phone renders the assistant full-screen (see InAppAgentWindowShell), so
-  // it drops the window chrome and never auto-focuses — that springs the
-  // keyboard over the conversation.
+  // A phone renders the assistant full-screen (see InAppAgentDockLayout), so
+  // it never auto-focuses — that springs the keyboard over the conversation.
   const isHandheld = useIsHandheld();
-  // Full-screen has no expanded variant. Narrowing a desktop window into
-  // handheld while expanded would otherwise keep the desktop-expanded layout
-  // with no toggle left to undo it; the prop survives, so widening restores it.
+  // Full-screen has no full-page variant. Narrowing a desktop window into
+  // handheld while full page would otherwise keep the full-page layout with
+  // no toggle left to undo it; the prop survives, so widening restores it.
   const isExpanded = props.isExpanded && !isHandheld;
+  const layoutToggleLabel = isExpanded ? "Dock to side" : "Open full page";
   const isRateLimited = isInAppAgentRateLimited(error);
   const isComposerDisabled = isConversationInteractionDisabled;
   const isSubmitDisabled =
     isComposerDisabled || isRateLimited || isAssistantTurnInProgress;
+  // While a turn runs, ⌘/Ctrl+Enter lines a message up behind it; plain Enter
+  // stays blocked.
+  const canQueue =
+    messageQueue?.onQueue != null &&
+    selectedConversationId !== undefined &&
+    isAssistantTurnInProgress &&
+    !isComposerDisabled &&
+    !isRateLimited;
   const backgroundNotice = executionUi.notice;
   const executionStop = executionUi.stop;
   const canStopRun = executionStop !== null && isAssistantTurnInProgress;
   const isCancellingRun = executionStop?.status === "stopping";
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lastFocusedDraftIdRef = useRef<number | null>(null);
   const previousIsInputDisabledRef = useRef(isComposerDisabled);
   const previousIsAssistantTurnInProgressRef = useRef(
     isAssistantTurnInProgress,
   );
-  const [input, setInput] = useState("");
+  const [draftState, setDraftState] = useState<{
+    draftId: number | null;
+    text: string;
+  }>(() => ({
+    draftId: composerDraft?.id ?? null,
+    text: composerDraft?.text ?? "",
+  }));
+  const input =
+    composerDraft && composerDraft.id !== draftState.draftId
+      ? composerDraft.text
+      : draftState.text;
+  const setInput = (nextValue: string | ((current: string) => string)) => {
+    setDraftState((current) => {
+      const base =
+        composerDraft && composerDraft.id !== current.draftId
+          ? composerDraft.text
+          : current.text;
+      return {
+        draftId: composerDraft?.id ?? null,
+        text: typeof nextValue === "function" ? nextValue(base) : nextValue,
+      };
+    });
+  };
   // Prompt of the starter under the pointer, else of the one with keyboard
   // focus. It stands in for the placeholder, so it only previews while the
   // field is empty.
   const [starterPreview, setStarterPreview] = useState(NO_STARTER_PREVIEW);
   const [isConversationHistoryOpen, setIsConversationHistoryOpen] =
     useState(false);
+  const [activeHistoryItemId, setActiveHistoryItemId] = useState<string | null>(
+    null,
+  );
   // Same conversations the launcher counts, narrowed to the ones behind this
   // trigger: the list is the only place to act on them.
   const historyAttentionCount = [...activityByConversationId.values()].filter(
@@ -610,10 +688,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     messages.length === 0 && !input
       ? (starterPreview.pointer ?? starterPreview.focus)
       : null;
+  const isMac = useSyncExternalStore(
+    subscribeToPlatform,
+    getIsMac,
+    getServerIsMac,
+  );
   const placeholder = getComposerPlaceholder({
     hasPromptPreview: promptPreview !== null,
     hasUserMessage,
     pagePlaceholder: pageContext.placeholder,
+    queueShortcut: canQueue ? (isMac ? "⌘↵" : "Ctrl+Enter") : null,
   });
   // A turn in flight belongs to a conversation even before its first message.
   const hasConversation =
@@ -644,6 +728,29 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     error !== null ||
     isBackgroundHintShown;
 
+  const clearInput = (sentContent: string) => {
+    setInput((currentInput) =>
+      currentInput.trim() === sentContent ? "" : currentInput,
+    );
+  };
+
+  const queueInput = (content: string) => {
+    const trimmedContent = content.trim();
+
+    const onQueue = messageQueue?.onQueue;
+    if (!trimmedContent || !onQueue) {
+      return;
+    }
+
+    onQueue(trimmedContent)
+      .then((queued) => {
+        if (queued) {
+          clearInput(trimmedContent);
+        }
+      })
+      .catch(() => undefined);
+  };
+
   const submitInput = (content: string, options?: InAppAgentSubmitOptions) => {
     const trimmedContent = content.trim();
 
@@ -665,9 +772,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             backgroundHint.show();
           }
 
-          setInput((currentInput) =>
-            currentInput.trim() === trimmedContent ? "" : currentInput,
-          );
+          clearInput(trimmedContent);
         }
       })
       .catch(() => undefined);
@@ -685,272 +790,270 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
 
       // Skip on mobile: refocusing after a turn re-springs the keyboard, even
       // for the quick-action flow that never focused the input.
+      const hasNewComposerDraft =
+        composerDraft !== null &&
+        composerDraft.id !== lastFocusedDraftIdRef.current;
       const shouldRefocusInput =
         ((previousIsInputDisabledRef.current && !isComposerDisabled) ||
           (previousIsAssistantTurnInProgressRef.current &&
-            !isAssistantTurnInProgress)) &&
+            !isAssistantTurnInProgress) ||
+          hasNewComposerDraft) &&
         !isHandheld;
 
       if (input && shouldRefocusInput) {
+        if (hasNewComposerDraft) {
+          lastFocusedDraftIdRef.current = composerDraft.id;
+          const end = input.value.length;
+          input.setSelectionRange(end, end);
+        }
         input.focus();
       }
     },
-    [isAssistantTurnInProgress, isComposerDisabled, isHandheld],
+    [composerDraft, isAssistantTurnInProgress, isComposerDisabled, isHandheld],
   );
 
   useEffect(() => {
-    const input = inputRef.current;
+    const textarea = inputRef.current;
 
-    if (!input) {
+    if (!textarea) {
       return;
     }
 
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   }, [input]);
 
   return (
     <section
       aria-label="Halo"
-      className={cn(
-        "bg-background flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border shadow/5",
-        // Full-bleed on mobile: the drawer owns the edge, so drop the window chrome.
-        isHandheld && "rounded-none border-0 shadow-none",
-      )}
+      // No chrome of its own: the dock, the full page and the phone drawer
+      // each supply the frame.
+      className="bg-background flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden"
     >
-      <header
-        data-in-app-agent-window-drag-handle={
-          isHeaderDragHandleEnabled ? "true" : undefined
-        }
-        className={cn(
-          "bg-card flex min-h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
-          isHeaderDragHandleEnabled && "cursor-move touch-none",
-          // Double-click toggles, so never let it select the title instead.
-          !isHandheld && "select-none",
-        )}
-        onDoubleClick={
-          isHandheld
-            ? undefined
-            : (event) => {
-                // The action cluster owns its own double-clicks.
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest("button")
-                ) {
-                  return;
-                }
-
-                onExpandedChange(!isExpanded);
-              }
-        }
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {conversationTitle ? (
-            <p
-              className="min-w-0 truncate text-base font-bold"
-              title={conversationTitle}
-            >
-              {conversationTitle}
-            </p>
-          ) : (
-            <p className="shrink-0 text-base font-bold">New chat</p>
+      {showHeader ? (
+        <header
+          className={cn(
+            "bg-card flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
+            // Double-click toggles, so never let it select the title instead.
+            !isHandheld && showLayoutToggle && "select-none",
           )}
-          {titleActions ? (
-            <div
-              className="flex shrink-0 items-center"
-              data-movable-resizable-panel-ignore-drag="true"
-            >
-              {titleActions}
-            </div>
-          ) : null}
-        </div>
-        <div
-          className="flex shrink-0 items-center gap-1"
-          data-movable-resizable-panel-ignore-drag="true"
-        >
-          {hasConversation ? (
-            <Tooltip
-              label="Start new conversation"
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <Button
-                  {...getTriggerProps()}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7 shrink-0"
-                  onClick={onNewConversation}
-                  aria-label="Start new conversation"
-                >
-                  <Plus size="base" color="default" />
-                </Button>
-              )}
-            </Tooltip>
-          ) : null}
-          <DropdownMenu
-            open={isConversationHistoryOpen}
-            onOpenChange={(nextOpen) => {
-              setIsConversationHistoryOpen(nextOpen);
+          onDoubleClick={
+            isHandheld || !showLayoutToggle
+              ? undefined
+              : (event) => {
+                  // The action cluster owns its own double-clicks.
+                  if (
+                    event.target instanceof Element &&
+                    event.target.closest("button")
+                  ) {
+                    return;
+                  }
 
-              if (nextOpen) {
-                onOpenConversationHistory();
-              }
-            }}
-          >
-            <Tooltip
-              label="Conversation history"
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <DropdownMenuTrigger asChild>
+                  onExpandedChange(!isExpanded);
+                }
+          }
+        >
+          {showHeaderTitle ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {conversationTitle ? (
+                <p
+                  className="min-w-0 truncate text-base font-bold"
+                  title={conversationTitle}
+                >
+                  {conversationTitle}
+                </p>
+              ) : (
+                <p className="shrink-0 text-base font-bold">New chat</p>
+              )}
+              {titleActions ? (
+                <div className="flex shrink-0 items-center">{titleActions}</div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="min-w-0 flex-1" />
+          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {!showHeaderTitle && titleActions ? (
+              <div className="flex shrink-0 items-center">{titleActions}</div>
+            ) : null}
+            {showNewConversationButton && hasConversation ? (
+              <Tooltip
+                label="Start new conversation"
+                delay={100}
+                hoverableContent={false}
+              >
+                {({ getTriggerProps }) => (
+                  <Button
+                    {...getTriggerProps()}
+                    type="button"
+                    variant="ghost"
+                    size={isExpanded ? "sm" : "icon"}
+                    className={cn(
+                      "shrink-0",
+                      isExpanded ? "h-7 gap-1.5 px-2" : "size-7",
+                    )}
+                    onClick={onNewConversation}
+                    aria-label="Start new conversation"
+                  >
+                    <Plus size="base" color="default" />
+                    {isExpanded ? <span>New</span> : null}
+                  </Button>
+                )}
+              </Tooltip>
+            ) : null}
+            {showConversationHistory ? (
+              <ControlledDropdownMenu
+                title="Recent conversations"
+                emptyText="No conversations yet"
+                placement="bottom-end"
+                width="wide"
+                maxHeight={320}
+                activeItemId={activeHistoryItemId}
+                onActiveItemChange={setActiveHistoryItemId}
+                open={isConversationHistoryOpen}
+                onOpenChange={(nextOpen) => {
+                  setIsConversationHistoryOpen(nextOpen);
+
+                  if (nextOpen) {
+                    onOpenConversationHistory();
+                  }
+                }}
+                items={conversations.map((conversation) => {
+                  const activityState = activityByConversationId.get(
+                    conversation.id,
+                  )?.state;
+
+                  return {
+                    type: "item",
+                    id: conversation.id,
+                    title:
+                      conversation.title?.trim() || "Untitled conversation",
+                    selected: conversation.id === selectedConversationId,
+                    badge: activityState ? (
+                      <ConversationActivityIndicator state={activityState} />
+                    ) : undefined,
+                    onClick: () => {
+                      onSelectConversation(conversation.id);
+                    },
+                    secondaryAction: {
+                      icon: Trash2,
+                      ariaLabel: "Delete conversation",
+                      // Deleting cancels the conversation's activity, so activity alone doesn't disable it.
+                      disabled: isConversationInteractionDisabled
+                        ? {
+                            reason:
+                              "Conversation interactions are unavailable.",
+                          }
+                        : undefined,
+                      onClick: () => {
+                        onDeleteConversation(conversation);
+                      },
+                    },
+                  };
+                })}
+                footerItems={
+                  hasMoreConversations
+                    ? [
+                        {
+                          type: "item",
+                          id: "load-more",
+                          title: isLoadingMoreConversations
+                            ? "Loading..."
+                            : "Load more",
+                          disabled: isLoadingMoreConversations
+                            ? { reason: "Loading more conversations." }
+                            : undefined,
+                          onClick: onLoadMoreConversations,
+                        },
+                      ]
+                    : undefined
+                }
+              >
+                {({ getTriggerProps: getMenuTriggerProps }) => (
+                  <Tooltip
+                    label="Conversation history"
+                    delay={100}
+                    hoverableContent={false}
+                  >
+                    {({ getTriggerProps }) => (
+                      <Button
+                        {...getTriggerProps(getMenuTriggerProps())}
+                        type="button"
+                        variant="ghost"
+                        size={isExpanded ? "sm" : "icon"}
+                        className={cn(
+                          "shrink-0",
+                          isExpanded ? "h-7 gap-1.5 px-2" : "size-7",
+                        )}
+                        // Conversations owed a look are counted in the name only.
+                        aria-label={`Conversation history${historyAttentionSuffix}`}
+                      >
+                        <History size="base" color="default" />
+                        {isExpanded ? <span>History</span> : null}
+                      </Button>
+                    )}
+                  </Tooltip>
+                )}
+              </ControlledDropdownMenu>
+            ) : null}
+            {/* Mobile is always full-screen, so there is no layout to switch. */}
+            {!isHandheld && showLayoutToggle ? (
+              <Tooltip
+                label={layoutToggleLabel}
+                delay={100}
+                hoverableContent={false}
+              >
+                {({ getTriggerProps }) => (
                   <Button
                     {...getTriggerProps()}
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-7 shrink-0"
-                    // Conversations owed a look are counted in the name only.
-                    aria-label={`Conversation history${historyAttentionSuffix}`}
+                    className="size-7"
+                    aria-label={layoutToggleLabel}
+                    onClick={() => {
+                      onExpandedChange(!isExpanded);
+                    }}
                   >
-                    <History size="base" color="default" />
+                    {isExpanded ? (
+                      <Minimize2 size="base" color="default" />
+                    ) : (
+                      <Maximize2 size="base" color="default" />
+                    )}
                   </Button>
-                </DropdownMenuTrigger>
-              )}
-            </Tooltip>
-            <DropdownMenuContent
-              align="end"
-              className="max-h-80 w-64 overflow-y-auto"
-            >
-              <DropdownMenuLabel>Recent conversations</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {conversations.length === 0 ? (
-                <DropdownMenuItem disabled>
-                  No conversations yet
-                </DropdownMenuItem>
-              ) : (
-                conversations.map((conversation) => {
-                  const conversationTitle =
-                    conversation.title?.trim() || "Untitled conversation";
-                  const activityState = activityByConversationId.get(
-                    conversation.id,
-                  )?.state;
-
-                  return (
-                    <DropdownMenuItem
-                      key={conversation.id}
-                      className={cn(
-                        "flex items-center gap-1",
-                        conversation.id === selectedConversationId &&
-                          "bg-accent text-accent-foreground",
-                      )}
-                      onSelect={() => {
-                        onSelectConversation(conversation.id);
-                      }}
-                    >
-                      <span
-                        className="min-w-0 flex-1 truncate"
-                        title={conversationTitle}
-                      >
-                        {conversationTitle}
-                      </span>
-                      {activityState ? (
-                        <ConversationActivityIndicator state={activityState} />
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="text-muted-foreground hover:text-destructive -mr-1.5 shrink-0"
-                        // Deleting is always allowed; it cancels whatever the
-                        // conversation was doing rather than refusing.
-                        disabled={isConversationInteractionDisabled}
-                        aria-label="Delete conversation"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setIsConversationHistoryOpen(false);
-                          onDeleteConversation(conversation);
-                        }}
-                      >
-                        <Trash2 size="sm" color="default" />
-                      </Button>
-                    </DropdownMenuItem>
-                  );
-                })
-              )}
-              {hasMoreConversations ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    disabled={isLoadingMoreConversations}
-                    onSelect={onLoadMoreConversations}
+                )}
+              </Tooltip>
+            ) : null}
+            {props.showCloseButton !== false ? (
+              <Tooltip
+                label={isHandheld ? "Close Halo" : "Minimize Halo"}
+                delay={100}
+                hoverableContent={false}
+              >
+                {({ getTriggerProps }) => (
+                  <Button
+                    {...getTriggerProps()}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    // Full-screen has nothing to minimize into, and with no
+                    // drag-to-dismiss this is the only way out.
+                    aria-label={isHandheld ? "Close Halo" : "Minimize Halo"}
+                    onClick={props.onClose}
                   >
-                    {isLoadingMoreConversations ? "Loading..." : "Load more"}
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {/* Mobile is always full-screen, so there is nothing to expand. */}
-          {!isHandheld ? (
-            <Tooltip
-              label={isExpanded ? "Collapse window" : "Expand window"}
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <Button
-                  {...getTriggerProps()}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  aria-label={isExpanded ? "Collapse window" : "Expand window"}
-                  onClick={() => {
-                    onExpandedChange(!isExpanded);
-                  }}
-                >
-                  {isExpanded ? (
-                    <Minimize2 size="base" color="default" />
-                  ) : (
-                    <Maximize2 size="base" color="default" />
-                  )}
-                </Button>
-              )}
-            </Tooltip>
-          ) : null}
-          {props.showCloseButton !== false ? (
-            <Tooltip
-              label={isHandheld ? "Close Halo" : "Minimize Halo"}
-              delay={100}
-              hoverableContent={false}
-            >
-              {({ getTriggerProps }) => (
-                <Button
-                  {...getTriggerProps()}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7"
-                  // Full-screen has nothing to minimize into, and with no
-                  // drag-to-dismiss this is the only way out.
-                  aria-label={isHandheld ? "Close Halo" : "Minimize Halo"}
-                  onClick={props.onClose}
-                >
-                  {isHandheld ? (
-                    <X size="base" color="default" />
-                  ) : (
-                    <Minus size="base" color="default" />
-                  )}
-                </Button>
-              )}
-            </Tooltip>
-          ) : null}
-        </div>
-      </header>
+                    {isHandheld ? (
+                      <X size="base" color="default" />
+                    ) : (
+                      <Minus size="base" color="default" />
+                    )}
+                  </Button>
+                )}
+              </Tooltip>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <ConversationScroller
           key={selectedConversationId}
@@ -958,61 +1061,67 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         >
           <div
             className={cn(
-              "flex min-h-full w-full flex-col pt-4",
+              "flex min-h-full w-full flex-col px-3 pt-4",
               // The starters of an empty conversation sit close to the field.
               messages.length === 0 ? "pb-4.5" : "pb-4",
-              isExpanded && "mx-auto max-w-3xl",
-              isExpanded ? "px-0" : "px-3",
             )}
           >
-            {/* An empty transcript that is still loading is not an empty
+            {/* Same column as the composer, so both share edges at any width. */}
+            <div
+              className={cn(
+                "flex w-full flex-1 flex-col",
+                isExpanded && "mx-auto max-w-3xl",
+              )}
+            >
+              {/* An empty transcript that is still loading is not an empty
                   conversation. Offering the welcome screen and its quick actions
                   mid-switch flashes the wrong thing and invites a click that
                   would start a turn in the conversation being left behind. */}
-            {messages.length === 0 &&
-            isSelectedConversationHydrating ? null : messages.length === 0 ? (
-              <div className="flex w-full flex-1 flex-col justify-end gap-7 px-1">
-                <div className="flex flex-col items-center gap-1.5 text-center">
-                  <HaloIcon variant="intro" />
-                  <h2 className="mt-2 text-xl font-bold">
-                    What do you want to know?
-                  </h2>
+              {messages.length === 0 &&
+              isSelectedConversationHydrating ? null : messages.length === 0 ? (
+                <div className="flex w-full flex-1 flex-col justify-end gap-7 px-1">
+                  <div className="flex flex-col items-center gap-1.5 text-center">
+                    <HaloIcon variant="intro" />
+                    <h2 className="mt-2 text-xl font-bold">
+                      What do you want to know?
+                    </h2>
+                  </div>
+                  <div>
+                    <InAppAgentQuickActionPicker
+                      key={`${selectedConversationId ?? "new"}:${quickActionResetKey}`}
+                      focusedActions={focusedQuickActions}
+                      initialContext={quickActionContext}
+                      isDisabled={isSubmitDisabled}
+                      onPreviewPrompt={(source, prompt) => {
+                        setStarterPreview((current) => ({
+                          ...current,
+                          [source]: prompt,
+                        }));
+                      }}
+                      onSelectAction={(action, context, position) => {
+                        capture("in_app_agent:quick_action_started", {
+                          quickActionKey: action.id,
+                          quickActionCategory: context,
+                          position,
+                        });
+                        submitInput(action.prompt);
+                      }}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <InAppAgentQuickActionPicker
-                    key={`${selectedConversationId ?? "new"}:${quickActionResetKey}`}
-                    focusedActions={focusedQuickActions}
-                    initialContext={quickActionContext}
-                    isDisabled={isSubmitDisabled}
-                    onPreviewPrompt={(source, prompt) => {
-                      setStarterPreview((current) => ({
-                        ...current,
-                        [source]: prompt,
-                      }));
-                    }}
-                    onSelectAction={(action, context, position) => {
-                      capture("in_app_agent:quick_action_started", {
-                        quickActionKey: action.id,
-                        quickActionCategory: context,
-                        position,
-                      });
-                      submitInput(action.prompt);
-                    }}
-                  />
-                </div>
-              </div>
-            ) : null}
+              ) : null}
 
-            <InAppAgentConversationMessages
-              displayItems={displayItems}
-              isExpanded={isExpanded}
-              isAwaitingApproval={isAwaitingApproval}
-              isConversationInteractionDisabled={
-                isConversationInteractionDisabled
-              }
-              activityOutcome={executionUi.activityOutcome}
-              onSubmitFeedback={onSubmitFeedback}
-            />
+              <InAppAgentConversationMessages
+                displayItems={displayItems}
+                isExpanded={isExpanded}
+                isAwaitingApproval={isAwaitingApproval}
+                isConversationInteractionDisabled={
+                  isConversationInteractionDisabled
+                }
+                activityOutcome={executionUi.activityOutcome}
+                onSubmitFeedback={onSubmitFeedback}
+              />
+            </div>
           </div>
         </ConversationScroller>
         {pendingToolCalls.length > 0 ? (
@@ -1031,6 +1140,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   isDisabled={isRateLimited}
                   onApproveToolCall={onApproveToolCall}
                   onAlwaysAllowToolCall={onAlwaysAllowToolCall}
+                  approvalMode={approvalMode}
+                  onApproveWithAutoMode={onApproveWithAutoMode}
                   onAnswerQuestionnaire={onAnswerQuestionnaire}
                   onRejectToolCall={onRejectToolCall}
                 />
@@ -1062,6 +1173,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         {error?.type === "rate_limit" && (
           <InAppAgentRateLimitError error={error} isExpanded={isExpanded} />
         )}
+        {messageQueue && messageQueue.messages.length > 0 ? (
+          <div className={cn("px-3", isExpanded && "mx-auto w-full max-w-3xl")}>
+            <InAppAgentQueuedMessages
+              messages={messageQueue.messages}
+              isPaused={!isAssistantTurnInProgress}
+              onRemove={messageQueue.onRemove}
+            />
+          </div>
+        ) : null}
         {/* -mt-px: the run line adds no height above the composer. */}
         {isAssistantTurnInProgress && pendingToolCalls.length === 0 ? (
           <div className="pointer-events-none relative mx-auto -mt-px h-px w-[calc(100%-1.5rem)] max-w-[calc(48rem-0.75rem)] shrink-0 select-none">
@@ -1081,7 +1201,8 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         ) : null}
         <div
           className={cn(
-            "px-3 pt-1.5 pb-3",
+            "px-3 pt-1.5",
+            isExpanded ? "pb-6" : "pb-3",
             // A block above the composer already ends 8px above it.
             (isExpanded ||
               isAssistantTurnInProgress ||
@@ -1126,11 +1247,19 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   setInput(event.target.value);
                 }}
                 onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+                  if (commitsImeComposition(event.nativeEvent)) {
+                    return;
+                  }
                   if (
+                    canQueue &&
                     event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing
+                    (event.metaKey || event.ctrlKey)
                   ) {
+                    event.preventDefault();
+                    queueInput(input);
+                    return;
+                  }
+                  if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();
                   }
@@ -1159,27 +1288,38 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   />
                 </p>
               ) : null}
-              {/* Keyed apart: a Stop click must not land on the submit button. */}
-              {canStopRun ? (
-                <DsButton
-                  key="stop"
-                  text={isCancellingRun ? "Stopping" : "Stop"}
-                  variant="secondary"
-                  icon={Square}
-                  disabled={isCancellingRun}
-                  onClick={() => {
-                    executionStop?.onStop();
-                  }}
-                />
-              ) : (
-                <DsButton
-                  key="ask"
-                  text="Ask"
-                  type="submit"
-                  shortcut={WINDOW_SUBMIT_SHORTCUT}
-                  disabled={isSubmitDisabled || !input.trim()}
-                />
-              )}
+              <div className="flex shrink-0 items-center gap-1">
+                {approvalMode && onApprovalModeChange ? (
+                  <InAppAgentApprovalModeMenu
+                    mode={approvalMode}
+                    isRunWorking={
+                      isAssistantTurnInProgress &&
+                      !isAwaitingApproval &&
+                      pendingToolCalls.length === 0
+                    }
+                    onModeChange={onApprovalModeChange}
+                  />
+                ) : null}
+                {/* Keyed apart: a Stop click must not land on the submit button. */}
+                {canStopRun ? (
+                  <DsButton
+                    key="stop"
+                    text={isCancellingRun ? "Stopping" : "Stop"}
+                    variant="secondary"
+                    icon={Square}
+                    disabled={isCancellingRun}
+                    onClick={() => {
+                      executionStop?.onStop();
+                    }}
+                  />
+                ) : (
+                  <InAppAgentAskButton
+                    key="ask"
+                    type="submit"
+                    disabled={isSubmitDisabled || !input.trim()}
+                  />
+                )}
+              </div>
             </div>
           </form>
         </div>
@@ -1196,6 +1336,8 @@ type PendingToolCallCardProps = {
   InAppAgentWindowProps,
   | "onApproveToolCall"
   | "onAlwaysAllowToolCall"
+  | "approvalMode"
+  | "onApproveWithAutoMode"
   | "onAnswerQuestionnaire"
   | "onRejectToolCall"
 >;
@@ -1208,6 +1350,8 @@ function PendingToolCallCard({
   onAlwaysAllowToolCall,
   onAnswerQuestionnaire,
   onRejectToolCall,
+  approvalMode,
+  onApproveWithAutoMode,
 }: PendingToolCallCardProps) {
   const isQuestionnaire = tool.name === IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME;
   const questions = useMemo(
@@ -1246,6 +1390,8 @@ function PendingToolCallCard({
       onApproveToolCall={onApproveToolCall}
       onAlwaysAllowToolCall={onAlwaysAllowToolCall}
       onRejectToolCall={onRejectToolCall}
+      approvalMode={approvalMode}
+      onApproveWithAutoMode={onApproveWithAutoMode}
     />
   );
 }

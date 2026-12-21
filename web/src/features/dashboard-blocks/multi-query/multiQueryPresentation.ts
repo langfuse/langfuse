@@ -1,4 +1,5 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
+import { numberTileStatus } from "@/src/features/widgets/chart-library/prepareBigNumber";
 import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { type MetricFormatterFunction } from "@/src/features/widgets/chart-library/chart-props";
 import {
@@ -59,16 +60,18 @@ export function prepareMultiQueryUnitVisualization(
   const unit = series[0]?.unit;
   if (config.display.chartType === "NUMBER") {
     const value = rows[0]?.value;
-    return value === null || value === undefined
-      ? { type: "empty", message: "No measured value" }
-      : {
-          type: "number",
-          value,
-          valueFormatter: multiQueryNumberFormatter(
-            unit,
-            isFormulaSeriesId(rows[0]?.seriesId ?? ""),
-          ),
-        };
+    if (value === null || value === undefined)
+      return { type: "empty", message: "No measured value" };
+    const status = numberTileStatus(value, config.display.thresholds);
+    return {
+      type: "number",
+      value,
+      valueFormatter: multiQueryNumberFormatter(
+        unit,
+        isFormulaSeriesId(rows[0]?.seriesId ?? ""),
+      ),
+      ...(status ? { tone: status.color, statusLabel: status.label } : {}),
+    };
   }
   if (
     series.length > 0 &&

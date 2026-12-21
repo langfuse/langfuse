@@ -1,7 +1,7 @@
 import {
-  EvalTargetObject,
   type EvalTemplateType,
   EvalTemplateTypeEnum,
+  isTranscriptTargetObject,
 } from "@langfuse/shared";
 import { InfoIcon } from "@langfuse/icons";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
@@ -16,7 +16,8 @@ import { EvaluatorCostCalculationTooltipContent } from "@/src/features/evals/v2/
 import type { ActivationEstimate } from "@/src/features/evals/v2/fns/requestRuleActivation";
 import { formatEvaluatorCostCalculation } from "@/src/features/evals/v2/fns/formatEvaluatorCostCalculation";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
-import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 export function EvaluatorSavedCostSummary({
   estimates,
@@ -45,10 +46,11 @@ export function EvaluatorSavedCostSummary({
         testRunCostUsd: number | null;
         isEstimating: boolean;
       };
-  /** Trace targets have no cost estimate yet, so only sampling is shown. */
+  /** Transcript targets have no cost estimate yet, so only sampling is shown. */
   targetObject?: EvaluatorTargetObject;
 }) {
-  const showsEstimate = targetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
+  const showsEstimate =
+    targetObject === undefined || !isTranscriptTargetObject(targetObject);
   const estimate = estimates[0];
   const sampledObservations = Math.round(matchingObservations * sampling);
   const estimatedCostUsd = (() => {
@@ -106,10 +108,18 @@ export function EvaluatorSavedCostSummary({
           ) : (
             <>
               <p className="mt-1 font-mono text-base font-bold tabular-nums">
-                {compactNumberFormatter(matchingObservations, 1)} / week
+                {formatNumber(matchingObservations, {
+                  notation: "compact",
+                  maximumFractionDigits: 1,
+                })}{" "}
+                / week
               </p>
               <p className="text-muted-foreground text-xs tabular-nums">
-                {compactNumberFormatter(sampledObservations, 1)} sampled
+                {formatNumber(sampledObservations, {
+                  notation: "compact",
+                  maximumFractionDigits: 1,
+                })}{" "}
+                sampled
               </p>
             </>
           )}
@@ -132,7 +142,7 @@ export function EvaluatorSavedCostSummary({
                 <span className="font-mono text-lg font-bold tabular-nums">
                   {estimatedCostUsd === null
                     ? "Unavailable"
-                    : `≈ ${usdFormatter(estimatedCostUsd, 2, 2)}`}
+                    : `≈ ${formatUsd(estimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                 </span>
                 <CustomTooltip
                   content={
@@ -189,7 +199,7 @@ export function EvaluatorSavedCostSummary({
               <div className="flex items-center gap-1.5">
                 <span className="font-mono text-lg font-bold tabular-nums">
                   {backfillEstimatedCostUsd !== null
-                    ? `≈ ${usdFormatter(backfillEstimatedCostUsd, 2, 2)}`
+                    ? `≈ ${formatUsd(backfillEstimatedCostUsd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                     : "Unavailable"}
                 </span>
                 <CustomTooltip

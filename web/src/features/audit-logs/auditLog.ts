@@ -78,6 +78,7 @@ type AuditableResource =
   | "action"
   | "dashboardWidget"
   | "dashboard"
+  | "report"
   | "slackIntegration"
   | "cloudSpendAlert"
   | "verifiedDomain"
@@ -87,7 +88,11 @@ type AuditableResource =
   | "gatewaySpendLimit"
   | "gatewayGuardrail"
   | "gatewayModelAccessPolicy"
+  | "gatewayMcpAccessPolicy"
+  | "gatewayRateLimitPolicy"
   | "gatewayVirtualModel"
+  | "gatewayMcpServer"
+  | "gatewayMcpUserCredential"
   | "topicConfig"
   | "group"
   | "supportAccess"
@@ -203,12 +208,13 @@ export async function auditLog(
   // persisted — a full prompt or observation object is non-trivial to
   // serialise, and unlicensed self-hosted instances call auditLog() on every
   // mutation only to discard it at the persistRecord gate below.
+  // Only a missing state is dropped: false, 0 and "" are recorded states.
   const makeShared = () => ({
     resourceType: log.resourceType,
     resourceId: log.resourceId,
     action: log.action,
-    before: log.before ? JSON.stringify(log.before) : undefined,
-    after: log.after ? JSON.stringify(log.after) : undefined,
+    before: log.before == null ? undefined : JSON.stringify(log.before),
+    after: log.after == null ? undefined : JSON.stringify(log.after),
   });
 
   if ("apiKeyId" in log) {
@@ -512,10 +518,10 @@ async function stageChangeEvent(
       resourceId: log.resourceId,
       resourceRefs: getAuditLogResourceRefs(log),
       action: log.action,
-      // Staging serializes these itself. Falsy values are dropped, as in the
-      // Postgres row.
-      before: log.before || undefined,
-      after: log.after || undefined,
+      // Staging serializes these itself and drops null and undefined, as in
+      // the Postgres row.
+      before: log.before,
+      after: log.after,
       request: log.request,
     };
     // Only the base client has $transaction.

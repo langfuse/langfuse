@@ -1,8 +1,10 @@
-import type { InAppAgentLangfuseMcpToolName } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { safeJsonParse } from "@langfuse/shared";
 import {
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
+  InAppAgentBatchResultSchema,
+  isInAppAgentBatchToolName,
   type AgUiMessage,
+  type InAppAgentLangfuseMcpToolName,
 } from "@langfuse/shared/in-app-agent";
 
 import type { api } from "@/src/utils/api";
@@ -22,15 +24,21 @@ export type InAppAgentTrpcInvalidationTarget =
   | "experiments"
   | "externalMediaStorage"
   | "models"
+  | "reports"
   | "prompts"
   | "scoreAnalytics"
   | "scoreConfigs"
   | "scores"
-  | "skills";
+  | "skills"
+  | "topics";
 
 type InAppAgentMcpToolName = `langfuse_${InAppAgentLangfuseMcpToolName}`;
 
 const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
+  langfuse_getReport: [],
+  langfuse_getReportDocument: [],
+  langfuse_patchReportDraft: ["reports"],
+  langfuse_validateReport: [],
   langfuse_listAnnotationQueues: [],
   langfuse_createAnnotationQueue: ["annotationQueues"],
   langfuse_getAnnotationQueue: [],
@@ -40,10 +48,7 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
     "annotationQueues",
     "annotationQueueItems",
   ],
-  langfuse_batchCreateAnnotationQueueItems: [
-    "annotationQueues",
-    "annotationQueueItems",
-  ],
+  langfuse_batchCreateQueueItems: ["annotationQueues", "annotationQueueItems"],
   langfuse_updateAnnotationQueueItem: [
     "annotationQueues",
     "annotationQueueItems",
@@ -52,11 +57,11 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
     "annotationQueues",
     "annotationQueueItems",
   ],
-  langfuse_createAnnotationQueueAssignment: [
+  langfuse_createQueueAssignment: [
     "annotationQueues",
     "annotationQueueAssignments",
   ],
-  langfuse_deleteAnnotationQueueAssignment: [
+  langfuse_deleteQueueAssignment: [
     "annotationQueues",
     "annotationQueueAssignments",
   ],
@@ -77,7 +82,7 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_getDatasetRun: [],
   langfuse_deleteDatasetRun: ["datasets", "experiments"],
   langfuse_listEvaluators: [],
-  langfuse_listManagedEvaluatorTemplates: [],
+  langfuse_listEvaluatorTemplates: [],
   langfuse_getEvaluator: [],
   langfuse_testEvaluator: ["evals"],
   langfuse_createEvaluator: ["evals", "models"],
@@ -87,8 +92,8 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_getEvaluationRule: [],
   langfuse_createEvaluationRule: ["evals"],
   langfuse_updateEvaluationRule: ["evals"],
-  langfuse_attachEvaluatorToEvaluationRule: ["evals"],
-  langfuse_detachEvaluatorFromEvaluationRule: ["evals"],
+  langfuse_attachEvaluatorToRule: ["evals"],
+  langfuse_detachEvaluatorFromRule: ["evals"],
   langfuse_deleteEvaluationRule: ["evals"],
   langfuse_runBatchEvaluation: ["evals"],
   langfuse_getDefaultEvaluationModel: [],
@@ -105,7 +110,7 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_getV4MigrationData: [],
   langfuse_getMedia: [],
   langfuse_getExternalMediaStorage: [],
-  langfuse_configureExternalMediaStorage: ["externalMediaStorage"],
+  langfuse_configureMediaStorage: ["externalMediaStorage"],
   langfuse_deleteExternalMediaStorage: ["externalMediaStorage"],
   langfuse_testExternalMediaStorage: [],
   langfuse_queryMetrics: [],
@@ -130,6 +135,17 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_listTopics: [],
   langfuse_listTopicSummaries: [],
   langfuse_listTopicAssignments: [],
+  langfuse_getTopicFacet: [],
+  langfuse_getTopicMap: [],
+  langfuse_previewTopicMap: [],
+  langfuse_testTopicFacet: [],
+  langfuse_createTopicFacet: ["topics"],
+  langfuse_updateTopicFacet: ["topics"],
+  langfuse_createLiveTopicMap: ["topics"],
+  langfuse_createTopicSnapshot: ["topics"],
+  langfuse_updateTopicMap: ["topics"],
+  langfuse_refreshTopicMap: ["topics"],
+  langfuse_deleteTopicMap: ["topics"],
   langfuse_listPrompts: [],
   langfuse_createTextPrompt: ["prompts"],
   langfuse_createChatPrompt: ["prompts"],
@@ -171,12 +187,34 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   readonly InAppAgentTrpcInvalidationTarget[]
 >;
 
-function getInAppAgentTrpcInvalidationTargets(toolName: string) {
+function getInAppAgentTrpcInvalidationTargets(
+  toolName: string,
+  toolResult?: unknown,
+): readonly InAppAgentTrpcInvalidationTarget[] {
+  // A batch writes through its steps, so refresh what each succeeded step touched.
+  if (isInAppAgentBatchToolName(toolName)) {
+    return getSucceededBatchStepToolNames(toolResult).flatMap((stepToolName) =>
+      getInAppAgentTrpcInvalidationTargets(`langfuse_${stepToolName}`),
+    );
+  }
+
   return (
     IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS[
       toolName as keyof typeof IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS
     ] ?? []
   );
+}
+
+function getSucceededBatchStepToolNames(toolResult: unknown): string[] {
+  const parsedResult =
+    typeof toolResult === "string" ? safeJsonParse(toolResult) : toolResult;
+  const batchResult = InAppAgentBatchResultSchema.safeParse(parsedResult);
+
+  return batchResult.success
+    ? batchResult.data.steps
+        .filter((step) => step.status === "ok")
+        .map((step) => step.tool)
+    : [];
 }
 
 function shouldPerformToolSideEffects(toolError: unknown) {
@@ -237,6 +275,9 @@ function performTargetInvalidation(
   if (target === "models") {
     return utils.models.invalidate();
   }
+  if (target === "reports") {
+    return utils.reports.invalidate();
+  }
   if (target === "prompts") {
     return utils.prompts.invalidate();
   }
@@ -252,6 +293,9 @@ function performTargetInvalidation(
   if (target === "skills") {
     return utils.skills.invalidate();
   }
+  if (target === "topics") {
+    return utils.topics.invalidate();
+  }
 
   return assertUnreachable(target);
 }
@@ -260,6 +304,8 @@ export type CompletedToolCall = {
   toolCallId: string;
   toolName: string;
   toolError?: unknown;
+  /** Only read for tools whose result names further side effects (batches). */
+  toolResult?: unknown;
 };
 
 /**
@@ -270,7 +316,10 @@ export type CompletedToolCall = {
 export function getCompletedToolCalls(
   messages: readonly AgUiMessage[],
 ): CompletedToolCall[] {
-  const toolCalls = new Map<string, Omit<CompletedToolCall, "toolError">>();
+  const toolCalls = new Map<
+    string,
+    Omit<CompletedToolCall, "toolError" | "toolResult">
+  >();
   const toolResults = new Map<string, Extract<AgUiMessage, { role: "tool" }>>();
 
   for (const message of messages) {
@@ -292,7 +341,9 @@ export function getCompletedToolCalls(
   return Array.from(toolCalls.values()).flatMap((toolCall) => {
     const result = toolResults.get(toolCall.toolCallId);
     // No result message means the call never completed, so nothing was written.
-    return result ? [{ ...toolCall, toolError: result.error }] : [];
+    return result
+      ? [{ ...toolCall, toolError: result.error, toolResult: result.content }]
+      : [];
   });
 }
 
@@ -325,6 +376,7 @@ export function performToolSideEffectsForCompletedToolCalls({
 
     for (const target of getInAppAgentTrpcInvalidationTargets(
       toolCall.toolName,
+      toolCall.toolResult,
     )) {
       targets.add(target);
     }

@@ -4,6 +4,7 @@ import type { TopicAssignment, TopicSummary } from "@langfuse/shared/topics";
 import {
   ensureDefaultTopicFacets,
   selectTopicMapMatches,
+  selectTopicTracePreview,
   TRACE_SPAN_MARGIN_MS,
   topicMatchingTraceIdsQuery,
   writeTopicAssignments,
@@ -21,6 +22,7 @@ import {
 import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";
 import { prisma } from "@langfuse/shared/src/db";
 import { EvalTargetObject } from "@langfuse/shared";
+import { getDeterministicSamplingValue } from "../evaluation/deterministicSampling";
 
 describe("current Topics summaries and assignments", () => {
   const orgId = randomUUID();
@@ -423,6 +425,133 @@ describe("current Topics summaries and assignments", () => {
       emptyInput: 0,
       inputTooLarge: 0,
     });
+  });
+
+  it("previews distinct matching traces at the live rate and estimates reusable results before limiting examples", async () => {
+    const projectId = randomUUID();
+    const ids = Array.from({ length: 8 }, (_, i) => `preview-${i}`).sort(
+      (a, b) =>
+        getDeterministicSamplingValue(a) - getDeterministicSamplingValue(b),
+    );
+    const startTime = new Date("2026-10-02T12:00:00.123Z");
+    const event = (
+      traceId: string,
+      overrides: Parameters<typeof createEvent>[0] = {},
+    ) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: traceId,
+        trace_name: "checkout",
+        tags: ["refund"],
+        start_time: startTime,
+        ...overrides,
+      });
+    const beforeWindow = new Date(window.from.getTime() - 1);
+    await createEventsCh([
+      ...ids.map((id) => event(id)),
+      event(ids[0], { start_time: beforeWindow }),
+      event("before-only", { start_time: beforeWindow }),
+      event(ids[0], { start_time: new Date(startTime.getTime() + 1000) }),
+      event("split", { tags: [] }),
+      event("split", { trace_name: "", name: "checkout", is_app_root: true }),
+      event("internal", { environment: "topics-internal" }),
+      event("outside", { start_time: window.to }),
+      event("other", { project_id: randomUUID() }),
+      event(""),
+    ]);
+    await writeTopicSummaries([
+      summary(ids[0], issues, 2, {
+        projectId,
+        unitStartTime: beforeWindow.toISOString(),
+      }),
+      summary(ids[1], issues, 2, { projectId }),
+      summary(ids[2], issues, 2, { projectId, embeddingModel: "old" }),
+      summary(ids[3], issues, 2, { projectId }),
+      summary(ids[0], intent, 2, { projectId, facetVersion: 2 }),
+      summary(ids[1], intent, 2, { projectId: randomUUID() }),
+    ]);
+    const input = {
+      projectId,
+      window,
+      filter: [
+        {
+          column: "traceName",
+          type: "stringOptions",
+          operator: "any of",
+          value: ["checkout"],
+        },
+        {
+          column: "tags",
+          type: "stringOptions",
+          operator: "any of",
+          value: ["refund"],
+        },
+      ],
+      // The worker uses a strict cutoff: the trace at the threshold is out.
+      sampling: getDeterministicSamplingValue(ids[3]),
+      facets: [
+        { facetId: issues, version: 1 },
+        { facetId: intent, version: 1 },
+      ],
+      embeddingConfig: { embeddingModel: "test", embeddingDimensions: 256 },
+    } satisfies Parameters<typeof selectTopicTracePreview>[0];
+    const result = await selectTopicTracePreview({ ...input, sampleLimit: 3 });
+    expect(result).toEqual({
+      matchedTraceCount: ids.length,
+      // Estimated from the rate; examples and coverage use the exact cutoff.
+      sampledTraceCount: Math.round(ids.length * input.sampling),
+      traces: expect.arrayContaining(
+        ids.slice(0, 3).map((traceId) => ({ traceId, startTime })),
+      ),
+      coverage: [
+        { facetId: issues, version: 1, summarizedCount: 2 },
+        { facetId: intent, version: 1, summarizedCount: 0 },
+      ],
+    });
+    expect(await selectTopicTracePreview({ ...input, sampleLimit: 1 })).toEqual(
+      {
+        ...result,
+        traces: result.traces.slice(0, 1),
+      },
+    );
+    expect(
+      await selectTopicTracePreview({
+        ...input,
+        sampling: getDeterministicSamplingValue(ids[0]),
+        sampleLimit: 5,
+        facets: [],
+      }),
+    ).toEqual({
+      matchedTraceCount: ids.length,
+      sampledTraceCount: Math.round(
+        ids.length * getDeterministicSamplingValue(ids[0]),
+      ),
+      traces: [],
+      coverage: [],
+    });
+    expect(
+      await selectTopicTracePreview({
+        projectId,
+        window,
+        filter: input.filter,
+      }),
+    ).toEqual({
+      matchedTraceCount: ids.length,
+      sampledTraceCount: ids.length,
+      traces: [],
+      coverage: [],
+    });
+    // Dispatch treats an absent trace name as "", even on a named root.
+    expect(
+      await selectTopicTracePreview({
+        projectId,
+        window,
+        filter: [
+          { column: "Trace Name", type: "string", operator: "=", value: "" },
+        ],
+        sampleLimit: 1,
+      }),
+    ).toMatchObject({ traces: [{ traceId: "split", startTime }] });
   });
 
   it("keeps only traces a tracing filter matches in each batch", async () => {

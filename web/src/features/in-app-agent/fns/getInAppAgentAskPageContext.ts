@@ -38,6 +38,7 @@ const ENTITY_PAGES = {
   dataset: { noun: "dataset", icon: Database },
   datasetItem: { noun: "dataset item", icon: Database },
   experimentRun: { noun: "experiment run", icon: Beaker },
+  report: { noun: "report", icon: ClipboardPen },
 };
 
 const LIST_PAGES = {

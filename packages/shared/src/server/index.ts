@@ -42,6 +42,7 @@ export type { UsageThresholdPlan } from "./services/email/usageThresholdPlan";
 export * from "./services/email/commentMention/sendCommentMentionEmail";
 export * from "./services/email/blobStorageExportFailed/sendBlobStorageExportFailedEmail";
 export * from "./services/email/posthogExportFailed/sendPostHogExportFailedEmail";
+export * from "./services/email/mixpanelExportFailed/sendMixpanelExportFailedEmail";
 export * from "./services/PromptService";
 export * from "./services/SkillCacheService";
 export * from "./services/PromptService/types";
@@ -69,6 +70,7 @@ export * from "./evals/classifyEvaluatorLlmError";
 export * from "./evals/llmEvaluatorExecution";
 export * from "./evals/decisionModelEvaluatorExecution";
 export * from "./evals/traceEvalsProcessingGate";
+export * from "./evals/sessionEvalsConfig";
 export * from "./llm/createDecisionModelClient";
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
 export * from "./utils/traceId";
@@ -99,6 +101,8 @@ export * from "./llm/testModelCall";
 export * from "./llm/baseUrlValidation";
 export { createSecureLlmFetch } from "./llm/secureLlmFetch";
 export { resolveUpdatedExtraHeaders } from "./llm/resolveUpdatedExtraHeaders";
+export { toAnthropicBaseURL } from "./llm/ai-sdk/providers/anthropic";
+export { trimTrailingSlashes } from "./llm/ai-sdk/providers/utils";
 export * from "./llm/ai-sdk/providers/azureAuth";
 export * from "./llm/ai-sdk/providers/bedrock";
 export * from "./llm/ai-sdk/providers/vertex";
@@ -266,6 +270,8 @@ export { type ClickhouseOperator } from "./clickhouse/clickhouseOperator";
 export { metadataFilterIsEventsCoreSafe } from "./clickhouse/eventsCoreTruncation";
 export { FTS_MATCH_OPERATOR } from "../interfaces/filters";
 export { hasFtsSearchToken } from "./utils/searchText";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- Reports validate against the same filter contract as the public observations API.
+export { validatePublicApiObservationsFilters } from "./queries/clickhouse-sql/events-public-api-observation-filter";
 export { postgresSearchCondition } from "./queries/postgres-sql/search";
 export { OBSERVATION_FIELD_GROUP_FIELD_NAMES } from "./repositories/events-field-sets";
 export { type SessionEventsField } from "./repositories/events-selects";
@@ -277,7 +283,10 @@ export {
   lowerEventsSearch,
   type CompiledEventsCondition,
 } from "./repositories/events-predicate";
-export { agentScopeConditions } from "../features/agentScope/server/agentScopeConditions";
+export {
+  agentScopeConditions,
+  agentEventSelection,
+} from "../features/agentScope/server/agentScopeConditions";
 export * from "./clickhouse/queryOptions";
 export { searchExistingAnnotationScore } from "./repositories/scores";
 export { getScoreById } from "./repositories/scores";
@@ -337,7 +346,7 @@ export { scoreDomainToV3 } from "./repositories/scores";
 export { listScoresV3ForPublicApi } from "./repositories/scores";
 export { checkTraceExistsAndGetTimestamp } from "./repositories/traces";
 export { upsertTrace } from "./repositories/traces";
-export { getTracesByIds } from "./repositories/traces";
+export { getTracesByIds, getTraceNamesByIds } from "./repositories/traces";
 export { getTracesBySessionId } from "./repositories/traces";
 export { readProjectHasTracesFlag } from "./repositories/traces";
 export { persistProjectHasTracesFlag } from "./repositories/traces";
@@ -418,7 +427,9 @@ export { type ObservationIOSizeFields } from "./repositories/events";
 export { type EventsToolData } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_TRACE } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_SESSION } from "./repositories/events";
+export { MAX_SESSION_EVENT_BYTES } from "./repositories/events";
 export { getObservationsForSessionFromEventsTable } from "./repositories/events";
+export { getObservationsWithIOForSessionFromEvents } from "./repositories/events";
 export { getObservationsForTraceFromEventsTable } from "./repositories/events";
 export { getObservationsCountFromEventsTable } from "./repositories/events";
 export { getObservationsCountsFromEventsTable } from "./repositories/events";
@@ -472,7 +483,10 @@ export { getEventsForBlobStorageExportRaw } from "./repositories/events";
 export { getEventsForBlobStorageExportParquet } from "./repositories/events";
 export { getEventsForAnalyticsIntegrations } from "./repositories/events";
 export { hasAnySessionFromEventsTable } from "./repositories/events";
-export { getTraceMetadataByIdsFromEvents } from "./repositories/events";
+export {
+  getObservationMetadataByIdsFromEvents,
+  getTraceMetadataByIdsFromEvents,
+} from "./repositories/events";
 export { getAvgCostByEvaluatorIds } from "./repositories/events";
 export { getTotalCostByRule } from "./repositories/events";
 export { getTotalCostByEvaluatorIds } from "./repositories/events";
@@ -482,6 +496,7 @@ export {
   getGatewayApiKeysLastUsedAtFromEvents,
   getGatewayGuardrailFlaggedCountsFromEvents,
   getGatewayGuardrailFlaggedTimeSeriesFromEvents,
+  getGatewayMcpCallsTimeSeriesFromEvents,
   type GatewayGuardrailTimeBucket,
 } from "./repositories/events";
 export { getEvaluatorExecutionSummaries } from "./repositories/events";
@@ -489,6 +504,7 @@ export { getSessionMetricsFromEvents } from "./repositories/events";
 export { type SdkMetadata } from "./repositories/events";
 export { getLatestSdkVersionInfoFromEvents } from "./repositories/events";
 export { getTracesIdentifierForSessionFromEvents } from "./repositories/events";
+export { getSessionIdsFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
   getEventsDispatchEventStream,
@@ -846,6 +862,10 @@ export * from "./deletionGuard";
 export * from "./forceV3Experience";
 export * from "./v4/legacyApiUsage";
 export * from "./analytics-integrations/types";
+export {
+  classifyCustomerFault,
+  type CustomerFaultReason,
+} from "./analytics-integrations/customerFaultClassification";
 
 // Re-annotate these deprecated routing wrappers at the public server barrel.
 // They are otherwise exposed through multiple `export *` hops, where consumers

@@ -3,6 +3,7 @@ import type { ApiAccessScope } from "@langfuse/shared/src/server";
 
 import type { AuthorizationContext } from "@/src/features/auth/policy/types";
 import type { McpToolName } from "./server/tools";
+import type { McpToolset } from "./server/toolsets";
 
 /**
  * MCP (Model Context Protocol) Server Types
@@ -63,6 +64,9 @@ export interface ServerContext {
 
   /** In-app-agent-specific MCP authorization state. */
   inAppAgent?: InAppAgentContext;
+
+  /** The toolsets the client selected in the connection URL; absent lists every tool. */
+  selectedToolsets?: ReadonlySet<McpToolset>;
 
   /** The API key's policy-core context that every tool call is authorized against */
   auth: AuthorizationContext;

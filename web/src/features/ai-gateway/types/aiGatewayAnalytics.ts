@@ -5,6 +5,7 @@ import type {
 
 import type { GatewaySpendBudgetInterval } from "@/src/features/ai-gateway/constants/gatewaySpendBudgetIntervalOptions";
 import type { GatewayApiKeyExpirationPreset } from "@/src/features/ai-gateway/constants/gatewayApiKeyExpirationOptions";
+import type { GatewayFeedbackTopicId } from "@/src/features/ai-gateway/constants/gatewayFeedback";
 import type { GatewayIngestionSettings } from "@/src/features/ai-gateway/components/GatewaySetupPage/types/gatewaySetup";
 import type { summarizeGuardrailAssignments } from "@/src/features/ai-gateway/fns/summarizeGuardrailAssignments";
 import type { toGuardrailConfigAnalytics } from "@/src/features/ai-gateway/fns/toGuardrailConfigAnalytics";
@@ -160,5 +161,20 @@ export type AiGatewayEventMap = {
   "ai_gateway:guardrail_deleted": OrganizationContext & {
     deletedCount: number;
     isBulk: boolean;
+  };
+  "ai_gateway:feedback_card_dismissed": OrganizationContext & {
+    pageSlug: string;
+  };
+  "ai_gateway:feedback_dialog_opened": OrganizationContext & {
+    pageSlug: string;
+  };
+  "ai_gateway:feedback_book_call_clicked": OrganizationContext & {
+    pageSlug: string;
+  };
+  "ai_gateway:feedback_submitted": OrganizationContext & {
+    pageSlug: string;
+    topics: GatewayFeedbackTopicId[];
+    topicCount: number;
+    hasNote: boolean;
   };
 };

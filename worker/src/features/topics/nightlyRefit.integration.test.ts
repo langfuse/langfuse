@@ -234,7 +234,7 @@ describe("nightly Topics refits against storage", () => {
       }),
     ).toEqual([{ id: refresh.id, status: "pending" }]);
   });
-  it("fails a fit left open by an earlier slot and counts it as interrupted", async () => {
+  it("counts an interrupted small-sample nightly fit as automatic", async () => {
     const facet = await createTopicFacet({
       projectId,
       name: "Interrupted",
@@ -287,7 +287,7 @@ describe("nightly Topics refits against storage", () => {
       1,
       {
         outcome: "interrupted",
-        trigger: "manual",
+        trigger: "automatic",
         owner: "platform",
       },
     );

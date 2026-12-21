@@ -37,6 +37,12 @@ const modeOptions = [
   },
 ] as const;
 
+const scoredUnitByTarget = {
+  [EvalTargetObject.EVENT]: "observations",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "traces",
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "sessions",
+} satisfies Record<EvaluatorTargetObject, string>;
+
 export function EvaluatorSavedDialog({
   open,
   mode,
@@ -72,10 +78,7 @@ export function EvaluatorSavedDialog({
   onOpenAutoFocus?: () => void;
   onCloseAnimationEnd?: () => void;
 }) {
-  const unit =
-    targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-      ? "traces"
-      : "observations";
+  const unit = scoredUnitByTarget[targetObject ?? EvalTargetObject.EVENT];
   return (
     <Dialog
       open={open}

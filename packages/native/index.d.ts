@@ -73,9 +73,10 @@ export declare class ValidatedOtelJson {
 
 /**
  * Fits topic clusters and a separate 2D display projection in memory.
+ * `embeddings` holds the rows back to back, `dimensions` values each.
  * This is CPU-bound and synchronous; call it in a killable child process.
  */
-export declare function clusterTopicEmbeddings(embeddings: Array<Array<number>>, settings: TopicClusteringSettings): TopicClusteringResult
+export declare function clusterTopicEmbeddings(embeddings: Float32Array, dimensions: number, settings: TopicClusteringSettings): TopicClusteringResult
 
 /**
  * Encode prepared event handles as Native blocks.
@@ -231,7 +232,6 @@ export interface OtelProcessingContext {
   fileKey: string
   now: string
   isLangfuseInternal: boolean
-  shadowTimings?: boolean
 }
 
 export interface OtelSkillAvailable {
@@ -269,9 +269,6 @@ export interface PreparedOtelBatch {
 /** Validate an unmasked document and optionally compact recognized media before native normalization. */
 export declare function prepareOtelJson(bytes: Buffer, extractMedia: boolean): Promise<EarlyOtelBatch>
 
-/** Identify the rule that explains the entire difference between two stored inputs or outputs. */
-export declare function shadowMismatchRule(ts: string, rust: string): Promise<string | null>
-
 /**
  * Overrides for [`init_telemetry`]. Everything left unset comes from the
  * environment: `DD_DOGSTATSD_HOST` / `DD_AGENT_HOST` and `DD_DOGSTATSD_PORT`
@@ -287,8 +284,9 @@ export interface TelemetryOptions {
 
 export interface TopicClusteringResult {
   status: string
-  labels: Array<number>
-  coordinates: Array<Array<number>>
+  labels: Int32Array
+  /** Interleaved x, y per row. */
+  coordinates: Float32Array
 }
 
 export interface TopicClusteringSettings {
@@ -296,6 +294,13 @@ export interface TopicClusteringSettings {
   minClusterSize: number
   /** Number of neighboring samples, excluding the sample itself. */
   minSamples: number
+  /** Lay out the 2D map on a second thread. Off where the process shares its CPU with ingestion. */
+  parallelLayouts?: boolean
+  /**
+   * The previous map's 2D position per row, interleaved x, y; NaN for rows new to this fit.
+   * The 2D layout continues from it instead of starting fresh, so the map stays recognisable.
+   */
+  previousLayout?: Float32Array
 }
 
 /**

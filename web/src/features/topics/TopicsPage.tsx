@@ -36,6 +36,10 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
 import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
 import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
@@ -451,13 +455,14 @@ function TopicsWorkspaceContent({
       ? maps.data?.analyses.find((analysis) => analysis.id === mapSelection.id)
       : undefined;
   const analysisId = mapSelection?.kind === "analysis" ? mapSelection.id : null;
-  const historyRuns =
-    historyOpen && !executionId ? (executions.data ?? []) : [];
+  // Stays filled after closing, so the sheet keeps its list while it animates out.
+  const historyRuns = executionId ? [] : (executions.data ?? []);
   const costFor = useVisibleRunCosts(
     projectId,
     executionId && selectedExecution.data
       ? [selectedExecution.data]
       : historyRuns,
+    historyOpen || executionId !== null,
   );
   // Onboarding has no selection yet; the first rule is the one setup created.
   const setupRuleId = analysisId
@@ -616,6 +621,10 @@ function TopicsWorkspaceContent({
       capture("topics:group_layout_changed", { layout });
       groupView.setLayout(layout);
     },
+    setGrouped: (grouped) => {
+      capture("topics:group_by_parent_changed", { grouped });
+      groupView.setGrouped(grouped);
+    },
   };
   const openExecution = (id: string) => {
     router.push(
@@ -649,6 +658,16 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
+  const facetKind = (facetId: string) => {
+    const stored = facets.data?.find((facet) => facet.id === facetId);
+    if (!stored) return "";
+    const version = Math.max(0, ...stored.versions.map((v) => v.version));
+    return stored.isBuiltIn ? "built-in" : `custom, v${version}`;
+  };
+  const newFacetHref = `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`;
+  const hasCurrentMap = analysisId
+    ? analysisResults.data?.execution.status === "completed"
+    : !results.isPlaceholderData;
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
@@ -716,9 +735,22 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
+      onCreateFacet={
+        canWrite
+          ? () =>
+              window.open(
+                topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
+                "_blank",
+                "noopener",
+              )
+          : undefined
+      }
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
+        const storedFacet = facets.data?.find(
+          (facet) => facet.id === headerFacetId,
+        );
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -755,6 +787,52 @@ function TopicsWorkspaceContent({
                   facets={shownFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
+                  activeMenu={
+                    storedFacet
+                      ? {
+                          kind: facetKind(storedFacet.id),
+                          items: [
+                            {
+                              type: "item",
+                              id: "open",
+                              title: storedFacet.isBuiltIn
+                                ? "View facet and label display"
+                                : "Edit facet",
+                              onClick: () => {
+                                router
+                                  .push(
+                                    topicFacetHref(projectId, storedFacet.id),
+                                  )
+                                  .catch(() => undefined);
+                              },
+                            },
+                            ...(storedFacet.isBuiltIn && canWrite
+                              ? [
+                                  {
+                                    type: "item" as const,
+                                    id: "duplicate",
+                                    title: "Duplicate to customize",
+                                    onClick: () => {
+                                      router
+                                        .push(
+                                          `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}?from=${storedFacet.id}${selectedRule ? `&rule=${selectedRule.id}` : ""}`,
+                                        )
+                                        .catch(() => undefined);
+                                    },
+                                  },
+                                ]
+                              : []),
+                          ],
+                        }
+                      : undefined
+                  }
+                  onNewFacet={
+                    canWrite
+                      ? () => {
+                          router.push(newFacetHref).catch(() => undefined);
+                        }
+                      : undefined
+                  }
                 />
                 {facetUpdates.backfillStatus && (
                   <TopicFacetBackfillProgress
@@ -764,11 +842,15 @@ function TopicsWorkspaceContent({
                 )}
                 {canWrite && facetUpdates.offerLabel && (
                   <Button
+                    ref={facetUpdates.offerRef}
                     text={facetUpdates.offerLabel}
                     icon={Sparkles}
                     variant="outline"
                     size="sm"
-                    onClick={() => openSliceDialog({ kind: "facet-update" })}
+                    onClick={() => {
+                      openSliceDialog({ kind: "facet-update" });
+                      facetUpdates.recordDialogOpen();
+                    }}
                   />
                 )}
               </span>
@@ -803,37 +885,6 @@ function TopicsWorkspaceContent({
         // Onboarding hides both picker placements.
         const mapPickerShown =
           !showOnboarding && Boolean(maps.data && mapSelection);
-        let selectedDeleteTarget: TopicDeleteTarget | null = null;
-        let selectedDeleteLabel = "";
-        if (selectedRule) {
-          selectedDeleteTarget = {
-            kind: "rule",
-            id: selectedRule.id,
-            name: selectedRule.name,
-          };
-          selectedDeleteLabel = "Delete live map";
-        } else if (selectedAnalysis) {
-          selectedDeleteTarget = {
-            kind: "analysis",
-            id: selectedAnalysis.id,
-            name: selectedAnalysis.label,
-          };
-          selectedDeleteLabel = "Delete snapshot";
-        }
-        const refreshMapEntry = (rule: NonNullable<typeof selectedRule>) => ({
-          onSelect: () => openSliceDialog({ kind: "refresh", rule }),
-          disabledReason: refreshMapDisabledReason({
-            canWrite,
-            state: automaticProcessing.state,
-            rule,
-            // Setup progress is only loaded for the selected map; another map without a fit is still building.
-            setupActive:
-              rule.id === setupRuleId
-                ? Boolean(setup?.active)
-                : !rule.lastRefitAt,
-            now: Date.now(),
-          }),
-        });
         const actions = prepareTopicsActions({
           automaticProcessing,
           canWrite,
@@ -846,18 +897,20 @@ function TopicsWorkspaceContent({
             selectedRule && !showOnboarding
               ? () => openSliceDialog({ kind: "rule", rule: selectedRule })
               : undefined,
-          onRefreshSelected:
-            selectedRule && !showOnboarding
-              ? refreshMapEntry(selectedRule)
-              : undefined,
-          onDeleteSelected:
-            !showOnboarding && selectedDeleteTarget
-              ? {
-                  label: selectedDeleteLabel,
-                  onSelect: () => openDeleteDialog(selectedDeleteTarget),
-                }
-              : undefined,
-          refreshMap: refreshMapEntry,
+          refreshMap: (rule) => ({
+            onSelect: () => openSliceDialog({ kind: "refresh", rule }),
+            disabledReason: refreshMapDisabledReason({
+              canWrite,
+              state: automaticProcessing.state,
+              rule,
+              // Setup progress is only loaded for the selected map; another map without a fit is still building.
+              setupActive:
+                rule.id === setupRuleId
+                  ? Boolean(setup?.active)
+                  : !rule.lastRefitAt,
+              now: Date.now(),
+            }),
+          }),
           onNewMap: () => openSliceDialog({ kind: "map" }),
           onNewSnapshot: () => openSliceDialog({ kind: "snapshot" }),
           mapDisabledReason: mapLimitReason,
@@ -1019,7 +1072,7 @@ function TopicsWorkspaceContent({
                       </SheetTitle>
                     ) : (
                       <SheetHeader className="border-b px-5 py-4">
-                        <SheetTitle>Run history</SheetTitle>
+                        <SheetTitle>Snapshot history</SheetTitle>
                       </SheetHeader>
                     )}
                     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -1108,15 +1161,23 @@ function TopicsWorkspaceContent({
                           result={shownResults}
                           selectedFacetId={selectedFacetId}
                           view={resultsView}
-                          traceFilters={traceFilters}
+                          traceFilters={{
+                            ...traceFilters,
+                            checkTopicValues:
+                              hasCurrentMap &&
+                              !shownResults.isLoading &&
+                              !shownResults.error,
+                          }}
                           tracePanelRef={setTracePanel}
                           // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
+                          // Ungrouped from the groups menu, the menu's Unassigned row still decides.
                           showUnassigned={
-                            (facetGroups.groups.length > 0 && !isHandheld) ||
-                            showUnassigned
+                            facetGroups.groups.length > 0 && !isHandheld
+                              ? groupView.grouped || groupView.showUnassigned
+                              : showUnassigned
                           }
                           groupControls={
-                            facetGroups.groups.length > 0
+                            facetGroups.groups.length > 0 && groupView.grouped
                               ? groupControls
                               : undefined
                           }
@@ -1142,10 +1203,14 @@ function TopicsWorkspaceContent({
   );
 }
 
-/** Batch cost reads for visible runs and refresh active runs as they progress. */
+/**
+ * Batch cost reads for visible runs and refresh active runs as they progress.
+ * While not `enabled`, costs come only from the cache.
+ */
 function useVisibleRunCosts(
   projectId: string,
   runs: (TopicRunWithCost | TopicAnalysisMap)[],
+  enabled = true,
 ) {
   const utils = api.useUtils();
   const queryClient = useQueryClient();
@@ -1207,7 +1272,7 @@ function useVisibleRunCosts(
       }
       return { projectId, revisions, estimates };
     },
-    enabled: executionIds.length > 0,
+    enabled: enabled && executionIds.length > 0,
     placeholderData: keepPreviousData,
     staleTime: Object.values(revisions).includes(null)
       ? COST_POLL_INTERVAL_MS

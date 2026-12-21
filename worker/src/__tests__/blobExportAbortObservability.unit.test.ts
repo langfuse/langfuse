@@ -84,6 +84,7 @@ function makeJob(): Job<any> {
 function baseRow() {
   return {
     projectId: "project-1",
+    project: { orgId: "org-1" },
     type: "S3",
     bucketName: "bucket",
     prefix: "",

@@ -15,6 +15,13 @@ pnpm run seed -- trace-tree --observations 12000 --stride-ms 10 --v4  # more obs
 pnpm run seed -- deep-chain --v4  # 1401 sequential generations in ONE parent chain (depth = count; LFE-10959 layout stress)
 pnpm run seed -- agent-timeline --turns 6 --v4  # realistic agent flow-with-loop over a timeline (graph view)
 pnpm run seed -- agent-graph --v4  # graph-DENSE trace: ~1,350 distinct node-pair connections from 350 observations (trace-graph layout stress)
+pnpm run seed -- agents-mvp --days 1 --relations-demo --reference-date 2026-12-10 --v4  # eight recent nested/parallel handoff traces and negative controls; direct only, use a fresh prefix
+pnpm run seed -- agents-mvp --days 28 --activity-per-day 160 --v4  # optional local positive traffic, hourly/weekday variation; baseline controls unchanged
+pnpm run seed -- agents-mvp --days 28 --workflows-per-day 240 --v4  # optional multi-agent handoff traces for a populated agent map; direct only
+pnpm run seed -- agents-mvp --verify-only --reference-date 2026-12-10  # read back an existing fixture without writes; reuse its project, prefix and shape parameters
+pnpm run seed -- agents-mvp --days 1 --mvp-cases --reference-date 2026-12-10 --v4  # fixed named-only two-agent trace crossing UTC buckets, plus unchanged baseline controls
+pnpm run seed -- agents-mvp  # exact three-key agent scopes; propagated/overlapping names, two runs in one trace, nested/sibling/boundary-only controls, known/unknown/free cost; add --extra-agents 60 for viewport scheduling
+pnpm run seed -- agents-mvp-api --base-url https://pr-123.preview.langfuse.com  # same synthetic fixture with OpenInference-positive boundaries over public ingestion; --project ID --api-key-file PATH for an isolated synthetic project; preview-only, no AWS; verify v4 propagation for up to 12 minutes; --verify-only --reference-date YYYY-MM-DD resumes without writes using the original UTC submission date
 pnpm run seed -- agent-timeline --turns 120 --turn-gap-ms 60000 --v4  # ~2.5h wall clock: idle between turns, so the work is a few percent of the trace
 pnpm run seed -- timeline-shapes --v4  # a dozen SMALL traces, one per timeline morphology (retry backoff, human wait, fan-out, slow tool, in-flight, instants, ...)
 pnpm run seed -- timeline-shapes --shape retry-backoff --v4  # just one of them
@@ -24,6 +31,7 @@ pnpm run seed -- incident-session --id-prefix inc-4471-checkout-latency  # demo-
 pnpm run seed -- long-session --traces 300 --observations-per-trace 8
 pnpm run seed -- session-shapes --shape all        # chat / coding-agent / mixed / media v4 sessions
 pnpm run seed -- session-shapes --shape media      # messages carrying @@@langfuseMedia:...@@@ refs (needs MinIO)
+pnpm run seed -- session-threads  # session header thread counts, plus three-trace replay sessions for session transcripts: full replay (tool steps resent) and final-only replay (tool steps left out)
 pnpm run seed -- session-variety --sessions 120 --days 14  # many sessions for the sessions TABLE + its filters/search bar (topic ids, multi user/tag, 4 envs, session metadata, numeric+categorical+boolean scores, comments)
 pnpm run seed -- many-traces --count 100000 --days 14
 pnpm run seed -- agent-scope --count 1000000 --days 14 --names 1000  # native v4 rows: split/overlapping aliases, untagged descendants, short and 200-codepoint names

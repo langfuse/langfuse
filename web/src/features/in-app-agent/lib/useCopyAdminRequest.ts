@@ -1,6 +1,6 @@
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 /**
  * Copies the request a member sends to an admin, reports the outcome with a
@@ -12,6 +12,7 @@ export function useCopyAdminRequest() {
   const copyRequest = (message: string) => {
     copy(message)
       .then(() => {
+        // oxlint-disable-next-line typescript/no-deprecated -- Legacy copy confirmation toast.
         showSuccessToast({
           operation: "in_app_agent_admin_request.copy",
           title: "Request copied",

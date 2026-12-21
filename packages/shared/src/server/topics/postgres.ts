@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { JobConfigState, prisma, Prisma } from "../../db";
 import {
@@ -9,6 +10,7 @@ import {
   topicFacetLabelValues,
   topicFacetOutputDefinitionSchema,
   topicFacetOutputConfigSchema,
+  topicLabelColorSchema,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
@@ -28,6 +30,8 @@ import {
   writeTopicDefinitions,
 } from "./clickhouse";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseConflictError } from "../../errors/ConflictError";
+import { liveOpenRunWhere } from "./open-runs";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { EvalTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
@@ -48,7 +52,21 @@ const storedClusteringSchema = z
   .object({ mode: z.enum(["per_label", "global"]).optional() })
   .catch({});
 const storedDisplaySchema = z
-  .object({ hiddenLabels: z.array(z.string()).optional() })
+  .object({
+    hiddenLabels: z.array(z.string()).optional(),
+    // A color this build does not know leaves its label on the automatic color.
+    labelColors: z
+      .record(z.string(), z.unknown())
+      .transform((colors) =>
+        Object.fromEntries(
+          Object.entries(colors).flatMap(([label, color]) => {
+            const parsed = topicLabelColorSchema.safeParse(color);
+            return parsed.success ? [[label, parsed.data] as const] : [];
+          }),
+        ),
+      )
+      .optional(),
+  })
   .catch({});
 type RunRow = Prisma.TopicClusteringRunGetPayload<object>;
 
@@ -115,6 +133,38 @@ function facetOutputConfig(row: FacetRow): TopicFacetOutputConfig {
   };
 }
 
+type FacetConfigEdit =
+  | TopicFacetOutputConfig
+  | { patch: z.input<typeof topicFacetOutputConfigSchema> };
+
+/** Merge PATCH fields against the locked row. Full editor saves replace the config. */
+function serializeFacetConfigEdit(
+  facet: FacetRow,
+  edit: FacetConfigEdit,
+  definition: TopicFacetOutputDefinition | null,
+) {
+  if (!("patch" in edit)) return serializeFacetOutputConfig(edit, definition);
+  const current = facetOutputConfig(facet);
+  const { hiddenLabels, labelColors } = current.display;
+  // Inherit settings only for labels that still exist. Validate explicit edits as usual.
+  const labels = new Set(topicFacetLabelValues(definition));
+  return serializeFacetOutputConfig(
+    {
+      clustering: { ...current.clustering, ...edit.patch.clustering },
+      display: {
+        hiddenLabels: hiddenLabels.filter((label) => labels.has(label)),
+        labelColors:
+          labelColors &&
+          Object.fromEntries(
+            Object.entries(labelColors).filter(([label]) => labels.has(label)),
+          ),
+        ...edit.patch.display,
+      },
+    },
+    definition,
+  );
+}
+
 /** Rejects an output config that names labels the facet version does not define. */
 function serializeFacetOutputConfig(
   outputConfig: TopicFacetOutputConfig,
@@ -122,7 +172,12 @@ function serializeFacetOutputConfig(
 ): { clustering: Prisma.InputJsonValue; display: Prisma.InputJsonValue } {
   const parsed = topicFacetOutputConfigSchema.parse(outputConfig);
   const values = topicFacetLabelValues(outputDefinition);
-  if (parsed.display.hiddenLabels.some((label) => !values.includes(label)))
+  if (
+    [
+      ...parsed.display.hiddenLabels,
+      ...Object.keys(parsed.display.labelColors ?? {}),
+    ].some((label) => !values.includes(label))
+  )
     throw new InvalidRequestError(
       "The output config names a label the facet lacks.",
     );
@@ -157,6 +212,45 @@ function topicFacet(row: FacetRow): TopicFacet {
     ),
     outputConfig: facetOutputConfig(row),
   };
+}
+
+/** A display edit does not create a new evaluator version but must invalidate pending edits. */
+export function topicFacetRevision(
+  facet: Pick<TopicFacet, "id" | "outputConfig"> & { version: number },
+) {
+  return createHash("sha256")
+    .update(JSON.stringify([facet.id, facet.version, facet.outputConfig]))
+    .digest("hex");
+}
+
+async function lockFacet(
+  tx: Prisma.TransactionClient,
+  input: { projectId: string; facetId: string; ifRevision?: string },
+) {
+  await tx.$queryRaw`SELECT id FROM evaluators
+    WHERE project_id = ${input.projectId} AND id = ${input.facetId} AND type = 'FACET'
+    FOR UPDATE`;
+  const facet = await tx.evaluator.findFirst({
+    where: { id: input.facetId, projectId: input.projectId, type: "FACET" },
+    include: {
+      versions: { orderBy: { version: "desc" }, take: 1 },
+      facetOutputConfig: true,
+    },
+  });
+  if (!facet)
+    throw new LangfuseNotFoundError("Facet not found in this project.");
+  if (
+    input.ifRevision !== undefined &&
+    topicFacetRevision({
+      id: facet.id,
+      version: facet.versions[0]?.version ?? 0,
+      outputConfig: facetOutputConfig(facet),
+    }) !== input.ifRevision
+  )
+    throw new LangfuseConflictError(
+      "The facet changed. Read it again before editing.",
+    );
+  return facet;
 }
 
 export async function listTopicFacets(
@@ -194,64 +288,77 @@ interface FacetVersionInput {
   prompt: string;
   /** Undefined keeps the latest version's definition; null removes it. */
   outputDefinition?: TopicFacetOutputDefinition | null;
-  /** Unversioned; undefined keeps the stored output config. */
-  outputConfig?: TopicFacetOutputConfig;
 }
 
 export async function createTopicFacet(
-  input: FacetVersionInput & { name: string; description: string },
+  input: FacetVersionInput & {
+    name: string;
+    description: string;
+    outputConfig?: TopicFacetOutputConfig;
+  },
 ): Promise<TopicFacet> {
-  const row = await prisma.evaluator.create({
-    data: {
-      projectId: input.projectId,
-      type: "FACET",
-      name: input.name.trim(),
-      description: input.description.trim(),
-      ...(input.outputConfig
-        ? {
-            facetOutputConfig: {
-              create: {
-                project: { connect: { id: input.projectId } },
-                ...serializeFacetOutputConfig(
-                  input.outputConfig,
-                  normalizeFacetOutputDefinition(input.outputDefinition),
-                ),
+  const name = input.name.trim();
+  const row = await prisma.$transaction(async (tx) => {
+    // Serialize the case-insensitive name check with other creates in this project.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`topics-facet:${input.projectId}`}, 0))`;
+    const names = await tx.evaluator.findMany({
+      where: { projectId: input.projectId, type: "FACET" },
+      select: { name: true },
+    });
+    if (
+      names.some(
+        (facet) => facet.name.trim().toLowerCase() === name.toLowerCase(),
+      )
+    )
+      throw new LangfuseConflictError("A facet with this name already exists.");
+    return tx.evaluator.create({
+      data: {
+        projectId: input.projectId,
+        type: "FACET",
+        name,
+        description: input.description.trim(),
+        ...(input.outputConfig
+          ? {
+              facetOutputConfig: {
+                create: {
+                  project: { connect: { id: input.projectId } },
+                  ...serializeFacetOutputConfig(
+                    input.outputConfig,
+                    normalizeFacetOutputDefinition(input.outputDefinition),
+                  ),
+                },
               },
-            },
-          }
-        : {}),
-      versions: {
-        create: {
-          version: 1,
-          prompt: input.prompt.trim(),
-          outputDefinition: serializeFacetOutputDefinition(
-            input.outputDefinition,
-          ),
+            }
+          : {}),
+        versions: {
+          create: {
+            version: 1,
+            prompt: input.prompt.trim(),
+            outputDefinition: serializeFacetOutputDefinition(
+              input.outputDefinition,
+            ),
+          },
         },
       },
-    },
-    include: { versions: true, facetOutputConfig: true },
+      include: { versions: true, facetOutputConfig: true },
+    });
   });
   return topicFacet(row);
 }
 
 export async function createTopicFacetVersion(
-  input: FacetVersionInput & { facetId: string },
+  input: FacetVersionInput & {
+    facetId: string;
+    ifRevision?: string;
+    /** Unversioned; undefined keeps the stored output config. */
+    outputConfig?: FacetConfigEdit;
+  },
 ): Promise<TopicFacetVersion> {
   const row = await prisma.$transaction(async (tx) => {
-    const facets = await tx.$queryRaw<
-      { id: string; isBuiltIn: boolean }[]
-    >`SELECT id, is_built_in AS "isBuiltIn" FROM evaluators
-      WHERE project_id = ${input.projectId} AND id = ${input.facetId} AND type = 'FACET'
-      FOR UPDATE`;
-    if (facets.length === 0)
-      throw new InvalidRequestError("Facet not found in this project.");
-    if (facets[0].isBuiltIn)
+    const facet = await lockFacet(tx, input);
+    if (facet.isBuiltIn)
       throw new InvalidRequestError("Built-in facets cannot be changed.");
-    const last = await tx.evaluatorVersion.findFirst({
-      where: { evaluatorId: input.facetId },
-      orderBy: { version: "desc" },
-    });
+    const last = facet.versions[0];
     const prompt = input.prompt.trim();
     const lastDefinition = parseFacetOutputDefinition(last?.outputDefinition);
     const definition =
@@ -262,7 +369,7 @@ export async function createTopicFacetVersion(
       await upsertFacetOutputConfig(
         tx,
         input,
-        serializeFacetOutputConfig(input.outputConfig, definition),
+        serializeFacetConfigEdit(facet, input.outputConfig, definition),
       );
     if (last?.prompt === prompt && isEqual(lastDefinition, definition))
       return last;
@@ -282,28 +389,27 @@ export async function createTopicFacetVersion(
 export async function updateTopicFacetOutputConfig(input: {
   projectId: string;
   facetId: string;
-  outputConfig: TopicFacetOutputConfig;
+  outputConfig: FacetConfigEdit;
+  ifRevision?: string;
 }): Promise<TopicFacet> {
-  const facet = await prisma.evaluator.findFirst({
-    where: { id: input.facetId, projectId: input.projectId, type: "FACET" },
-    include: { versions: { orderBy: { version: "desc" }, take: 1 } },
-  });
-  if (!facet)
-    throw new LangfuseNotFoundError("Facet not found in this project.");
-  await upsertFacetOutputConfig(
-    prisma,
-    input,
-    serializeFacetOutputConfig(
-      input.outputConfig,
-      parseFacetOutputDefinition(facet.versions[0]?.outputDefinition),
-    ),
-  );
-  const row = await prisma.evaluator.findUniqueOrThrow({
-    where: { id: facet.id },
-    include: {
-      versions: { orderBy: { version: "desc" } },
-      facetOutputConfig: true,
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    const facet = await lockFacet(tx, input);
+    await upsertFacetOutputConfig(
+      tx,
+      input,
+      serializeFacetConfigEdit(
+        facet,
+        input.outputConfig,
+        parseFacetOutputDefinition(facet.versions[0]?.outputDefinition),
+      ),
+    );
+    return tx.evaluator.findUniqueOrThrow({
+      where: { id: facet.id, projectId: input.projectId, type: "FACET" },
+      include: {
+        versions: { orderBy: { version: "desc" } },
+        facetOutputConfig: true,
+      },
+    });
   });
   return topicFacet(row);
 }
@@ -394,9 +500,12 @@ export async function setTopicRuleEnabled(
   id: string,
   enabled: boolean,
 ): Promise<TopicRule> {
-  const updated = await prisma.evaluationRule.updateMany({
-    where: { ...topicRuleWhere(projectId), id },
-    data: { status: enabled ? "ACTIVE" : "INACTIVE" },
+  const updated = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    return tx.evaluationRule.updateMany({
+      where: { ...topicRuleWhere(projectId), id },
+      data: { status: enabled ? "ACTIVE" : "INACTIVE" },
+    });
   });
   if (!updated.count)
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
@@ -407,6 +516,7 @@ export async function setTopicRuleEnabled(
 export async function deleteTopicRule(
   projectId: string,
   id: string,
+  ifRevision?: string,
 ): Promise<TopicRule> {
   const deleted = await prisma.$transaction(async (tx) => {
     await lockProjectTopicRule(tx, projectId);
@@ -416,7 +526,19 @@ export async function deleteTopicRule(
     });
     if (!existing)
       throw new LangfuseNotFoundError("Topic rule not found in this project.");
-    await tx.evaluationRule.delete({ where: { id: existing.id } });
+    if (ifRevision !== undefined) {
+      if (existing.updatedAt.toISOString() !== ifRevision)
+        throw new LangfuseConflictError(
+          "The map changed. Read it again before deleting.",
+        );
+      if (
+        await tx.topicClusteringRun.count({
+          where: { projectId, ruleId: id, ...liveOpenRunWhere(new Date()) },
+        })
+      )
+        throw new LangfuseConflictError("The map is being refreshed.");
+    }
+    await tx.evaluationRule.delete({ where: { id: existing.id, projectId } });
     // TopicClusteringRun has no FK on ruleId, so delete its rows explicitly.
     await tx.topicClusteringRun.deleteMany({
       where: { projectId, ruleId: existing.id },
@@ -481,6 +603,8 @@ export type TopicRuleInput = Omit<
 > &
   Partial<Pick<TopicRule, "name" | "sampling" | "filter">> & {
     id?: string;
+    /** Match the last read inside the same transaction as the edit. */
+    ifRevision?: string;
     /** The user saving the rule; recorded when it is created. */
     userId?: string | null;
     /** Setup's rule: updates the first rule if a concurrent save created it. */
@@ -512,13 +636,26 @@ export async function writeTopicRule(
   const rules = await tx.evaluationRule.findMany({
     where: topicRuleWhere(input.projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, name: true, sampling: true, filter: true },
+    select: {
+      id: true,
+      name: true,
+      sampling: true,
+      filter: true,
+      updatedAt: true,
+    },
   });
   const existing = input.id
     ? rules.find((rule) => rule.id === input.id)
     : (input.firstRule && rules[0]) || undefined;
   if (input.id && !existing)
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
+  if (
+    input.ifRevision !== undefined &&
+    existing?.updatedAt.toISOString() !== input.ifRevision
+  )
+    throw new LangfuseConflictError(
+      "The map changed. Read it again before editing.",
+    );
   if (!existing && rules.length >= TOPICS_MAX_RULES)
     throw new InvalidRequestError(
       `A project can have at most ${TOPICS_MAX_RULES} Topics rules.`,
@@ -549,6 +686,18 @@ export async function writeTopicRule(
         where: { ...topicRuleWhere(input.projectId), id: ruleId },
         data: {
           ...data,
+          // A second edit within the same millisecond must get a new revision.
+          updatedAt: new Date(
+            Math.max(Date.now(), existing.updatedAt.getTime() + 1),
+          ),
+          // Unversioned saves may carry a stale status from a full rule read.
+          ...(input.ifRevision !== undefined && input.enabled !== undefined
+            ? {
+                status: input.enabled
+                  ? JobConfigState.ACTIVE
+                  : JobConfigState.INACTIVE,
+              }
+            : {}),
           assignments: { deleteMany: {}, create: assignments },
         },
         include: { assignments: true },
@@ -556,7 +705,7 @@ export async function writeTopicRule(
     : await tx.evaluationRule.create({
         data: {
           ...data,
-          status: "ACTIVE",
+          status: input.enabled === false ? "INACTIVE" : "ACTIVE",
           projectId: input.projectId,
           createdByUserId: input.userId ?? null,
           assignments: { create: assignments },

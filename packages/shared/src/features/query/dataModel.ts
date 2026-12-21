@@ -20,6 +20,7 @@ import { EvalExecutionMetadataKey } from "../evals/evalExecutionMetadata";
 import {
   AI_GATEWAY_GROUP_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../ai-gateway/constants";
 
@@ -58,7 +59,8 @@ export const traceView = {
       sql: "traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     userId: {
       sql: "traces.user_id",
@@ -221,7 +223,8 @@ export const eventsTracesView = {
       sql: "events_traces.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the full tag combination (union of all observations' tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
       aggregationFunction:
         "arrayDistinct(flatten(groupArray(events_traces.tags)))",
     },
@@ -474,7 +477,8 @@ export const observationsView = {
       alias: "tags",
       type: "string[]",
       relationTable: "traces",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     providedModelName: {
       sql: "observations.provided_model_name",
@@ -600,11 +604,21 @@ export const observationsView = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    // Tokens-per-second durations are milliseconds converted to seconds;
+    // date_diff('second') counts crossed second boundaries and would drop or
+    // distort sub-second generations. A zero or negative duration is NULL.
+    inputTokensPerSecond: {
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(observations.start_time), @@AGG1@@(observations.end_time)), 0), 0) / 1000)`,
+      aggs: { agg1: "any" },
+      alias: "inputTokensPerSecond",
+      type: "decimal",
+      description:
+        "Input tokens per second between observation start time and end time.",
+      unit: "tokens/s",
+      defaultAggregation: "avg",
+    },
     outputTokensPerSecond: {
-      // Calculate average output tokens per second. Denominator uses seconds to align
-      // with the `tokens/s` unit; NULL values avoided by guarding against a 0-second
-      // duration.
-      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('second', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0)`,
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(observations.completion_start_time), @@AGG1@@(observations.end_time)), 0), 0) / 1000)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -614,12 +628,12 @@ export const observationsView = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('second', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0)",
+      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(greatest(date_diff('millisecond', @@AGG2@@(observations.start_time), @@AGG2@@(observations.end_time)), 0), 0) / 1000)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
       description:
-        "Average number of tokens consumed per second by the observation.",
+        "Total tokens (input + output) per second between observation start time and end time.",
       unit: "tokens/s",
       defaultAggregation: "avg",
     },
@@ -732,7 +746,8 @@ const scoreBaseDimensions = {
     alias: "tags",
     type: "string[]",
     relationTable: "traces",
-    description: "User-defined tags associated with the trace.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   userId: {
     sql: "traces.user_id",
@@ -832,7 +847,8 @@ const scoresV2BaseDimensions = {
     alias: "tags",
     type: "string[]",
     relationTable: SCORE_V2_RELATIONS.traces,
-    description: "User-defined tags.",
+    description:
+      "Tags as a set. Grouping by this keys on the parent trace's full tag combination (union of that trace's observation tags), not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
   },
   traceRelease: {
     sql: "nullIf(events_traces.release, '')",
@@ -1445,11 +1461,22 @@ export const eventsObservationsView = {
       highCardinality: true,
       uiHidden: true,
     },
+    aiGatewayMcpServerName: {
+      // Stamped by the gateway on every recorded MCP execution span.
+      sql: `if(events_observations.service_name = '${AI_GATEWAY_SERVICE_NAME}', nullIf(events_observations.metadata_values[indexOf(events_observations.metadata_names, '${AI_GATEWAY_MCP_SERVER_NAME_METADATA_KEY}')], ''), NULL)`,
+      alias: "aiGatewayMcpServerName",
+      type: "string",
+      description:
+        "Name of the AI Gateway MCP server that handled the observation. Empty for non-MCP traffic.",
+      highCardinality: true,
+      uiHidden: true,
+    },
     tags: {
       sql: "events_observations.tags",
       alias: "tags",
       type: "string[]",
-      description: "User-defined tags associated with the trace.",
+      description:
+        "Tags as a set. Grouping by this keys on the observation's full tag combination, not one series per tag. Use for filtering. To chart a few values side by side, add one series per value filtered by tags or metadata.",
     },
     release: {
       sql: "nullIf(events_observations.release, '')",
@@ -1697,8 +1724,18 @@ export const eventsObservationsView = {
       unit: "tokens",
       defaultAggregation: "sum",
     },
+    inputTokensPerSecond: {
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "input")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(events_observations.start_time), @@AGG1@@(events_observations.end_time)), 0), 0) / 1000)`,
+      aggs: { agg1: "any" },
+      alias: "inputTokensPerSecond",
+      type: "decimal",
+      description:
+        "Input tokens per second between observation start time and end time.",
+      unit: "tokens/s",
+      defaultAggregation: "avg",
+    },
     outputTokensPerSecond: {
-      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / nullIf(date_diff('second', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0)`,
+      sql: `${sumMapValuesWhereKeyContainsSql("@@AGG1@@(usage_details)", "output")} / (nullIf(greatest(date_diff('millisecond', @@AGG1@@(events_observations.completion_start_time), @@AGG1@@(events_observations.end_time)), 0), 0) / 1000)`,
       aggs: { agg1: "any" },
       alias: "outputTokensPerSecond",
       type: "decimal",
@@ -1708,12 +1745,12 @@ export const eventsObservationsView = {
       defaultAggregation: "avg",
     },
     tokensPerSecond: {
-      sql: "@@AGG1@@(usage_details)['total'] / nullIf(date_diff('second', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0)",
+      sql: "@@AGG1@@(usage_details)['total'] / (nullIf(greatest(date_diff('millisecond', @@AGG2@@(events_observations.start_time), @@AGG2@@(events_observations.end_time)), 0), 0) / 1000)",
       aggs: { agg1: "sumMap", agg2: "any" },
       alias: "tokensPerSecond",
       type: "decimal",
       description:
-        "Average number of tokens consumed per second by the observation.",
+        "Total tokens (input + output) per second between observation start time and end time.",
       unit: "tokens/s",
       defaultAggregation: "avg",
     },

@@ -1,5 +1,4 @@
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import { env } from "@/src/env.mjs";
 import type { Session } from "next-auth";
 import type { Role } from "@langfuse/shared";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
@@ -182,11 +181,6 @@ it.each<{
 );
 
 it("shows the AI Gateway pages among the organization routes", () => {
-  const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-  Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "DEV" });
-  onTestFinished(() => {
-    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalRegion });
-  });
   const session = createSession({
     user: { featureFlags: testFeatureFlags({}) },
     organizations: [
@@ -225,6 +219,7 @@ it("shows the AI Gateway pages among the organization routes", () => {
     "Overview",
     "Gateway keys",
     "Connections & Models",
+    "MCP Gateway",
     "Budgets",
     "Guardrails",
     "Tracing",

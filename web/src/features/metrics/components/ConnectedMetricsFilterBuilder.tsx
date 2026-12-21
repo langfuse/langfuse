@@ -151,8 +151,8 @@ export function useMetricsFilterBuilderData({
     { projectId, startTimeFilter, columns: slowEventsFilterOptionsColumns },
     { ...v2FilterOptionsQueryConfig, enabled: !isV1 },
   );
-  const datasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId },
+  const datasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId, recentFirst: false },
     { enabled: !isV1 },
   );
   const { metadataValueOptions, onMetadataKeyChange } = useMetadataValueOptions(

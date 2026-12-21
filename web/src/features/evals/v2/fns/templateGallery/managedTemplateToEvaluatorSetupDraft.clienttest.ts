@@ -1,7 +1,4 @@
-import {
-  EvalTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
-} from "@langfuse/shared";
+import { EvalTargetObject, TRANSCRIPT_EVAL_COLUMN } from "@langfuse/shared";
 
 import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/managedTemplatesCatalog";
 import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
@@ -82,7 +79,7 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
         variableMapping: [
           {
             templateVariable: "input",
-            selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+            selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
             jsonSelector: null,
           },
         ],

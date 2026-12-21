@@ -3,13 +3,14 @@ import {
   EvalTemplateType,
   getEvaluatorPromptMessages,
   InvalidRequestError,
-  isTraceTranscriptEvalType,
+  isTranscriptEvalType,
+  isTranscriptTargetObject,
   isExperimentEvaluationRule,
   LangfuseConflictError,
   LangfuseNotFoundError,
   normalizeEvaluationRuleTarget,
   observationVariableMappingList,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   validateEvaluatorFiltersForTarget,
   type FilterState,
   type ObservationVariableMapping,
@@ -28,12 +29,14 @@ import {
   logger,
   getTotalCostByRule,
 } from "@langfuse/shared/src/server";
+import capitalize from "lodash/capitalize";
 import { resolveLangfuseAiFeatureAvailability } from "@/src/features/ai-features/server/availability";
 import type {
   CreateOrAttachFromEvaluatorFiltersInput,
   CreateRuleInput,
-  CreateTraceTranscriptRuleInput,
+  CreateTranscriptRuleInput,
   RuleAssignmentInput,
+  RuleFilterTarget,
   RuleSelectionInput,
   UpdateRuleInput,
 } from "./ruleTypes";
@@ -46,12 +49,16 @@ import {
 import * as repository from "./ruleRepository";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
-import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import {
   assertCompleteEvaluatorVariableMapping,
   extractEvaluatorPromptVariables,
 } from "../evaluators/evaluatorValidation";
-import { fallbackRuleName, filterStateKey } from "./ruleFilterMatching";
+import {
+  fallbackRuleName,
+  filterStateKey,
+  RULE_SCOPE_LABEL,
+} from "./ruleFilterMatching";
 
 const MAX_REUSABLE_FILTERS = 10;
 
@@ -206,15 +213,9 @@ export class RuleService {
     projectId: string;
     filter: FilterState;
     sampling: number;
-    targetObject?:
-      | typeof EvalTargetObject.EVENT
-      | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+    targetObject?: RuleFilterTarget;
   }) {
     const targetObject = params.targetObject ?? EvalTargetObject.EVENT;
-    const scopeLabel =
-      targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-        ? "trace"
-        : "observation";
     const filter = this.validateRuleFilters(targetObject, params.filter);
     const availability = await resolveLangfuseAiFeatureAvailability({
       prisma: this.prisma,
@@ -227,7 +228,7 @@ export class RuleService {
         messages: [
           {
             role: ChatMessageRole.System,
-            content: `Return only a concise, human-readable evaluation rule name of at most six words. Describe the ${scopeLabel} scope. Do not use quotes or punctuation at the end.`,
+            content: `Return only a concise, human-readable evaluation rule name of at most six words. Describe the ${RULE_SCOPE_LABEL[targetObject]} scope. Do not use quotes or punctuation at the end.`,
             type: ChatMessageType.System,
           },
           {
@@ -306,15 +307,12 @@ export class RuleService {
     return response;
   }
 
-  /** The only writer of trace transcript rules; reached via the gated router, the public REST API, and MCP. */
-  async createTraceTranscriptRule(
-    input: CreateTraceTranscriptRuleInput,
+  /** The only writer of transcript rules; the public REST API and MCP create trace rules only. */
+  async createTranscriptRule(
+    input: CreateTranscriptRuleInput,
     createdByUserId: string | null,
   ) {
-    const filter = this.validateRuleFilters(
-      EvalTargetObject.TRACE_TRANSCRIPT,
-      input.filter,
-    );
+    const filter = this.validateRuleFilters(input.targetObject, input.filter);
     this.assertUniqueAssignments(input.evaluatorAssignments);
     assertEnabledRuleHasAssignments({
       enabled: input.enabled,
@@ -329,7 +327,7 @@ export class RuleService {
       const evaluatorAssignments = await this.prepareAssignments({
         prisma,
         projectId: input.projectId,
-        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
+        targetObject: input.targetObject,
         assignments: input.evaluatorAssignments,
       });
       return repository.createRule({
@@ -409,16 +407,12 @@ export class RuleService {
         { evaluatorId: input.evaluatorId, variableMapping: null },
       ],
     };
-    const rule =
-      targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-        ? await this.createTraceTranscriptRule(
-            { ...newRule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
-            createdByUserId,
-          )
-        : await this.create(
-            { ...newRule, targetObject: EvalTargetObject.EVENT },
-            createdByUserId,
-          );
+    const rule = isTranscriptTargetObject(targetObject)
+      ? await this.createTranscriptRule(
+          { ...newRule, targetObject },
+          createdByUserId,
+        )
+      : await this.create({ ...newRule, targetObject }, createdByUserId);
     return { action: "created" as const, rule };
   }
 
@@ -443,8 +437,7 @@ export class RuleService {
             : current.status === JobConfigState.ACTIVE),
         assignmentCount: resultingAssignmentCount,
       });
-      const isTraceTranscript =
-        current.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+      const isTranscriptRule = isTranscriptTargetObject(current.targetObject);
       const { targetObject, filter } = this.resolveRuleUpdateTarget(
         current,
         input,
@@ -486,7 +479,7 @@ export class RuleService {
           visibility: this.visibility,
         });
       }
-      const updated = isTraceTranscript
+      const updated = isTranscriptRule
         ? await repository.findWrittenRule({
             prisma,
             projectId: input.projectId,
@@ -512,7 +505,7 @@ export class RuleService {
     return response;
   }
 
-  /** Derives the update's target and filter; trace_transcript keeps its stored target. */
+  /** Derives the update's target and filter; transcript rules keep their stored target. */
   private resolveRuleUpdateTarget(
     current: { targetObject: string; filter: Prisma.JsonValue },
     input: UpdateRuleInput,
@@ -954,7 +947,10 @@ export async function assertInheritingRulesCanReadMapping(params: {
     prisma: params.prisma,
     projectId: params.projectId,
     evaluatorId: params.evaluatorId,
-    visibility: { includeTraceTranscriptRules: true },
+    visibility: {
+      includeTraceTranscriptRules: true,
+      includeSessionTranscriptRules: true,
+    },
   });
   const brokenRules = rulesNeedingOverride(
     prepareModernRuleVariableMapping(
@@ -968,11 +964,11 @@ export async function assertInheritingRulesCanReadMapping(params: {
     ),
   );
   if (brokenRules.length === 0) return;
+  const hiddenTargetObjects = new Set<string>(
+    repository.hiddenRuleTargetObjects(params.visibility),
+  );
   const visibleNames = brokenRules.flatMap(({ name, targetObject }) =>
-    targetObject === EvalTargetObject.TRACE_TRANSCRIPT &&
-    !params.visibility?.includeTraceTranscriptRules
-      ? []
-      : [`"${name}"`],
+    hiddenTargetObjects.has(targetObject) ? [] : [`"${name}"`],
   );
   const hiddenCount = brokenRules.length - visibleNames.length;
   const ruleList =
@@ -1007,16 +1003,22 @@ async function findEvaluatorsById(
   return new Map(evaluators.map((evaluator) => [evaluator.id, evaluator]));
 }
 
+const TRANSCRIPT_RULES_LABEL: Partial<Record<string, string>> = {
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "trace rules",
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "session rules",
+};
+
 /** Judge and decision-model mappings may only read what the rule target provides. */
 function prepareAssignment(
   evaluator: EvaluatorWithVersions,
   assignment: RuleAssignmentInput,
   targetObject: string,
 ): RuleAssignmentInput {
-  const isTraceRule = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
-  if (isTraceRule && !isTraceTranscriptEvalType(evaluator.type)) {
+  const transcriptRules = TRANSCRIPT_RULES_LABEL[targetObject];
+  const isTranscriptRule = transcriptRules !== undefined;
+  if (isTranscriptRule && !isTranscriptEvalType(evaluator.type)) {
     throw new InvalidRequestError(
-      `Evaluator "${evaluator.name}" can't run on trace rules. Trace rules support LLM-as-a-judge, decision-model, and code evaluators.`,
+      `Evaluator "${evaluator.name}" can't run on ${transcriptRules}. ${capitalize(transcriptRules)} support LLM-as-a-judge, decision-model, and code evaluators.`,
     );
   }
   const latestVersion = evaluator.versions[0];
@@ -1043,20 +1045,20 @@ function prepareAssignment(
   const unreadableVariables = variableMapping
     .filter(
       ({ selectedColumnId }) =>
-        (selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN) !== isTraceRule,
+        (selectedColumnId === TRANSCRIPT_EVAL_COLUMN) !== isTranscriptRule,
     )
     .map(({ templateVariable }) => `"${templateVariable}"`);
   if (unreadableVariables.length > 0) {
     const variables = unreadableVariables.join(", ");
     throw new InvalidRequestError(
-      isTraceRule
-        ? `Evaluator "${evaluator.name}" can't run on trace rules: map ${variables} to threads in this rule's variable mapping.`
+      isTranscriptRule
+        ? `Evaluator "${evaluator.name}" can't run on ${transcriptRules}: map ${variables} to threads in this rule's variable mapping.`
         : `Evaluator "${evaluator.name}" can't run on observation rules: map ${variables} to observation columns instead of threads in this rule's variable mapping.`,
     );
   }
-  if (isTraceRule && variableMapping.length === 0) {
+  if (isTranscriptRule && variableMapping.length === 0) {
     throw new InvalidRequestError(
-      `Evaluator "${evaluator.name}" can't run on trace rules: it has no variable to map to threads.`,
+      `Evaluator "${evaluator.name}" can't run on ${transcriptRules}: it has no variable to map to threads.`,
     );
   }
 

@@ -57,9 +57,16 @@ export const InAppAgentSandboxEditArgsSchema = z.object({
   newText: z.string(),
 });
 
+export const IN_APP_AGENT_SANDBOX_MAX_BASH_TIMEOUT_MS = 120_000;
+
 export const InAppAgentSandboxBashArgsSchema = z.object({
   command: z.string().min(1),
-  timeoutMs: z.number().int().positive().max(120_000).default(120_000),
+  timeoutMs: z
+    .number()
+    .int()
+    .positive()
+    .max(IN_APP_AGENT_SANDBOX_MAX_BASH_TIMEOUT_MS)
+    .default(IN_APP_AGENT_SANDBOX_MAX_BASH_TIMEOUT_MS),
 });
 
 export const InAppAgentSandboxReadResultSchema = z.object({
@@ -213,6 +220,7 @@ export const InAppAgentToolApprovalRequestSchema = z.object({
   toolName: z.string().min(1),
   args: z.unknown().optional(),
   runId: z.string().min(1),
+  modelObservationId: z.string().min(1).optional(),
 });
 
 export type InAppAgentToolApprovalRequest = z.infer<

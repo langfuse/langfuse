@@ -1,13 +1,17 @@
-import { EvalTargetObject, isTraceTranscriptEvalType } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  isTranscriptEvalType,
+  isTranscriptTargetObject,
+} from "@langfuse/shared";
 
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
 import {
   EvalVariableSourceColumnsProvider,
-  TRACE_TRANSCRIPT_SOURCE_COLUMNS,
   useEvalVariableSourceColumns,
 } from "@/src/features/evals/v2/contexts/EvalVariableSourceColumnsProvider";
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
+import { ruleVariableSourceColumns } from "@/src/features/evals/v2/fns/rules/ruleVariableSourceColumns";
 import {
   useTraceSampleTranscript,
   type TraceTranscriptUnavailableReason,
@@ -18,7 +22,7 @@ import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
-import { usdFormatter } from "@/src/utils/numbers";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 
 const RULE_TRACE_UNAVAILABLE_MESSAGES: Record<
@@ -44,10 +48,15 @@ export function RuleEvaluatorsStep({
   const selectedObservation = useRuleSetupStore(
     (state) => state.selectedObservation,
   );
-  const isTraceTranscript = useRuleSetupStore(
-    (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
+  const targetObject = useRuleSetupStore((state) => state.targetObject);
+  const isTranscript = isTranscriptTargetObject(targetObject);
+  const isTraceTranscript = targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+  const transcriptNoun = isTraceTranscript ? "trace" : "session";
+  const observationColumns = useEvalVariableSourceColumns();
+  const sourceColumns = ruleVariableSourceColumns(
+    targetObject,
+    observationColumns,
   );
-  const sourceColumns = useEvalVariableSourceColumns();
   const traceSample = useTraceSampleTranscript({
     projectId,
     sample: selectedObservation,
@@ -57,7 +66,10 @@ export function RuleEvaluatorsStep({
     (state) => state.assignments.length > 0,
   );
   const capture = useEvalCapture();
-  const { unavailableReason } = traceSample;
+  // A disabled query still returns cached data, so only trace rules read the trace sample.
+  const unavailableReason = isTraceTranscript
+    ? traceSample.unavailableReason
+    : null;
   // The reason only shows inside an attached evaluator's mapping.
   useViewCapture(
     unavailableReason && hasAssignments
@@ -88,7 +100,7 @@ export function RuleEvaluatorsStep({
     {
       ...sendAsPostOption,
       enabled: Boolean(
-        !isTraceTranscript &&
+        !isTranscript &&
         selectedObservation?.id &&
         selectedObservation.traceId &&
         selectedObservation.startTime,
@@ -96,22 +108,21 @@ export function RuleEvaluatorsStep({
       select: (data) => data[0],
     },
   );
-  const target = isTraceTranscript
+  const target = isTranscript
     ? {
-        noun: "traces",
-        sourceColumns: TRACE_TRANSCRIPT_SOURCE_COLUMNS,
+        noun: `${transcriptNoun}s`,
         evaluatorOptions: evaluatorOptions.filter(({ type }) =>
-          isTraceTranscriptEvalType(type),
+          isTranscriptEvalType(type),
         ),
-        sampleObject: traceSample.sourceObject,
+        // Session rules have no sample loader, so their mappings go unvalidated.
+        sampleObject: isTraceTranscript ? traceSample.sourceObject : null,
         sourceUnavailableMessage: unavailableReason
           ? RULE_TRACE_UNAVAILABLE_MESSAGES[unavailableReason]
-          : "No sample trace is available to validate JSON paths.",
-        emptyDescription: "Attach an evaluator to run on matching traces.",
+          : `No sample ${transcriptNoun} is available to validate JSON paths.`,
+        emptyDescription: `Attach an evaluator to run on matching ${transcriptNoun}s.`,
       }
     : {
         noun: "observations",
-        sourceColumns,
         evaluatorOptions,
         sampleObject: buildSelectedSampleObject({
           observation: selectedObservation,
@@ -128,13 +139,17 @@ export function RuleEvaluatorsStep({
     (total, estimate) => total + (estimate.estimatedCostUsd ?? 0),
     0,
   );
-  const total = hasAssignments && !isTraceTranscript && (
+  const total = hasAssignments && !isTranscript && (
     <div className="w-48 border-t pt-2 text-right text-sm">
       {availableEstimates.length > 0 && (
         <div>
           <div className="flex items-center justify-end gap-1.5">
             <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
-              ≈ {usdFormatter(totalCostUsd, 2, 2)}
+              ≈{" "}
+              {formatUsd(totalCostUsd, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
             </p>
             <InfoHint
               label="About total estimated LLM costs"
@@ -168,7 +183,7 @@ export function RuleEvaluatorsStep({
       title="Attach evaluators"
       description={`Choose which evaluators should run on matching ${target.noun}.`}
     >
-      <EvalVariableSourceColumnsProvider value={target.sourceColumns}>
+      <EvalVariableSourceColumnsProvider value={sourceColumns}>
         <EvaluatorAssignmentsEditor
           evaluatorOptions={target.evaluatorOptions}
           search={search}

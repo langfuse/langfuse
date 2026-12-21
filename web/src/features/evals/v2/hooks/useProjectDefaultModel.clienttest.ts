@@ -17,10 +17,6 @@ vi.mock("@/src/env.mjs", () => ({
   env: { NEXT_PUBLIC_BASE_PATH: "" },
 }));
 
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: vi.fn(),
-}));
-
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
 }));

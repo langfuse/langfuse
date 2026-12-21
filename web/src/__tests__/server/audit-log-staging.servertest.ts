@@ -510,6 +510,27 @@ describe("audit log staging", () => {
       });
     });
 
+    it("keeps a false state in both audit sinks", async () => {
+      const { orgId, projectId } = await createOrgProjectAndApiKey();
+      const resourceId = randomUUID();
+
+      await auditLog({
+        session: { ...createSession(), orgId, projectId },
+        resourceType: "trace",
+        resourceId,
+        action: "bookmark",
+        before: true,
+        after: false,
+      });
+
+      const { record, staged } = await findRecordAndStagedEvent(resourceId);
+      expect(record).toMatchObject({ before: "true", after: "false" });
+      expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
+        before: "true",
+        after: "false",
+      });
+    });
+
     it("marks a change made through a support access grant", async () => {
       const { orgId, projectId } = await createOrgProjectAndApiKey();
       const resourceId = randomUUID();

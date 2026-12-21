@@ -1,7 +1,7 @@
 import { type ComponentProps } from "react";
 import { expect, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
-import { InputDropdown } from "./InputDropdown";
+import { InputDropdown } from "./InputDropdown.pure";
 
 const meta = preview.meta({});
 

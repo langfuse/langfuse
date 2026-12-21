@@ -90,7 +90,7 @@ const HOME_PRESETS: Record<
   "home-scores-table": (ctx) => (
     <ScoresTableCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.mergedFilterState}
       isLoading={ctx.isLoading}
@@ -208,7 +208,7 @@ const HOME_PRESETS: Record<
     <GenerationLatencyCard
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       agg={ctx.agg}
       globalFilterState={ctx.globalFilterState}

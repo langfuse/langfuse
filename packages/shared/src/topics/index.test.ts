@@ -3,7 +3,7 @@ import {
   orderByFacetIds,
   resolveBuiltInTopicFacetUpdate,
   sortTopicFacets,
-  topicFacetLabels,
+  topicLabelColor,
 } from "./index";
 
 describe("sortTopicFacets", () => {
@@ -77,19 +77,6 @@ describe("resolveBuiltInTopicFacetUpdate", () => {
     });
   });
 
-  it("offers built-in versions with labels only while facet labels are enabled", () => {
-    const sentiment = { id: "sentiment", name: "Sentiment", version: 1 };
-    expect(resolveBuiltInTopicFacetUpdate(sentiment)).toBeNull();
-    topicFacetLabels.enabled = true;
-    try {
-      expect(resolveBuiltInTopicFacetUpdate(sentiment)).toMatchObject({
-        latestVersion: 2,
-      });
-    } finally {
-      topicFacetLabels.enabled = false;
-    }
-  });
-
   it("does not offer an unreleased newer version or its changes", () => {
     const withUnreleased = [
       {
@@ -121,5 +108,17 @@ describe("resolveBuiltInTopicFacetUpdate", () => {
         catalog,
       ),
     ).toBeNull();
+  });
+});
+
+describe("topicLabelColor", () => {
+  it("gives a label named like an object member no color unless one is picked", () => {
+    const display = {
+      hiddenLabels: [],
+      labelColors: { High: "pink" as const },
+    };
+    expect(topicLabelColor(display, "High")).toBe("pink");
+    expect(topicLabelColor(display, "constructor")).toBeUndefined();
+    expect(topicLabelColor(display, "__proto__")).toBeUndefined();
   });
 });

@@ -24,7 +24,7 @@ export function buildCodexInstructions(
       {
         title: "Export the gateway key",
         description:
-          "Codex reads the key from this variable on every start. Add the line to your shell profile, for example ~/.zshrc, so new terminals have it too.",
+          "Codex reads the key from the environment its shared daemon started with. Add the line to your shell profile, for example ~/.zshrc, so new terminals have it too.",
         language: "sh",
         code: ` export LANGFUSE_GATEWAY_KEY="${GATEWAY_KEY_PLACEHOLDER}"`,
       },
@@ -42,6 +42,13 @@ export function buildCodexInstructions(
           'env_key = "LANGFUSE_GATEWAY_KEY"',
           'wire_api = "responses"',
         ].join("\n"),
+      },
+      {
+        title: "Restart the Codex daemon",
+        description:
+          "If Codex was already running, restart its daemon from a terminal with LANGFUSE_GATEWAY_KEY exported so it picks up the new key.",
+        language: "sh",
+        code: "codex app-server daemon restart",
       },
       {
         title: "Start Codex",

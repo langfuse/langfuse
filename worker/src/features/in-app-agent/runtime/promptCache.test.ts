@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { applyPromptCachePoints, applyPromptCacheToCall } from "./promptCache";
 
-const bedrockCachePoint = {
-  bedrock: { cachePoint: { type: "default" } },
-};
-
 const anthropicCacheControl = {
   anthropic: { cacheControl: { type: "ephemeral" } },
 };
@@ -54,7 +50,6 @@ const currentTimeMessage = {
 describe("applyPromptCachePoints", () => {
   it("keeps shared instructions cached across user changes and tool continuations", () => {
     for (const provider of [
-      "bedrock",
       "anthropic",
       "openai-compatible",
       "openai-responses",
@@ -131,14 +126,14 @@ describe("applyPromptCachePoints", () => {
             content: [{ type: "tool-result", toolCallId: "call-1" }],
           },
         ],
-        "bedrock",
+        "anthropic",
       ),
     ).toEqual([
       { role: "system", content: "You are the Langfuse assistant." },
       {
         role: "system",
         content: "Skill: error analysis.",
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
       { role: "user", content: [{ type: "text", text: "hello" }] },
       {
@@ -148,17 +143,17 @@ describe("applyPromptCachePoints", () => {
       {
         role: "tool",
         content: [{ type: "tool-result", toolCallId: "call-1" }],
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
     ]);
   });
 
   it("re-stamps the previous turn's last prefix so a follow-up user message can cache-read it", () => {
-    expect(applyPromptCachePoints(toolTurnPrompt, "bedrock")).toEqual([
+    expect(applyPromptCachePoints(toolTurnPrompt, "anthropic")).toEqual([
       {
         role: "system",
         content: "You are the Langfuse assistant.",
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
       { role: "user", content: [{ type: "text", text: "hello" }] },
       {
@@ -168,7 +163,7 @@ describe("applyPromptCachePoints", () => {
       {
         role: "tool",
         content: [{ type: "tool-result", toolCallId: "call-1" }],
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
       {
         role: "assistant",
@@ -177,7 +172,7 @@ describe("applyPromptCachePoints", () => {
       {
         role: "user",
         content: [{ type: "text", text: "and the versions?" }],
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
     ]);
   });
@@ -186,13 +181,13 @@ describe("applyPromptCachePoints", () => {
     expect(
       applyPromptCachePoints(
         [...toolTurnPrompt, currentTimeMessage],
-        "bedrock",
+        "anthropic",
       ),
     ).toEqual([
       {
         role: "system",
         content: "You are the Langfuse assistant.",
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
       { role: "user", content: [{ type: "text", text: "hello" }] },
       {
@@ -202,7 +197,7 @@ describe("applyPromptCachePoints", () => {
       {
         role: "tool",
         content: [{ type: "tool-result", toolCallId: "call-1" }],
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
       {
         role: "assistant",
@@ -211,7 +206,7 @@ describe("applyPromptCachePoints", () => {
       {
         role: "user",
         content: [{ type: "text", text: "and the versions?" }],
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
       {
         role: "user",
@@ -339,53 +334,18 @@ describe("applyPromptCachePoints", () => {
     expect(
       applyPromptCachePoints(
         [{ role: "system", content: "You are the Langfuse assistant." }],
-        "bedrock",
+        "anthropic",
       ),
     ).toEqual([
       {
         role: "system",
         content: "You are the Langfuse assistant.",
-        providerOptions: bedrockCachePoint,
+        providerOptions: anthropicCacheControl,
       },
     ]);
   });
 
   it("keeps existing provider options and does not replace an existing cache stamp", () => {
-    expect(
-      applyPromptCachePoints(
-        [
-          {
-            role: "system",
-            content: "You are the Langfuse assistant.",
-            providerOptions: { bedrock: { somethingElse: true } },
-          },
-          {
-            role: "user",
-            content: [{ type: "text", text: "hello" }],
-            providerOptions: {
-              bedrock: { cachePoint: { type: "default", ttl: "1h" } },
-            },
-          },
-        ],
-        "bedrock",
-      ),
-    ).toEqual([
-      {
-        role: "system",
-        content: "You are the Langfuse assistant.",
-        providerOptions: {
-          bedrock: { somethingElse: true, cachePoint: { type: "default" } },
-        },
-      },
-      {
-        role: "user",
-        content: [{ type: "text", text: "hello" }],
-        providerOptions: {
-          bedrock: { cachePoint: { type: "default", ttl: "1h" } },
-        },
-      },
-    ]);
-
     expect(
       applyPromptCachePoints(
         [
@@ -497,7 +457,7 @@ describe("applyPromptCacheToCall", () => {
     });
   });
 
-  it("stamps Bedrock cache points for Claude models and leaves other models unchanged", () => {
+  it("stamps Anthropic cacheControl for Claude on Bedrock and leaves other Bedrock models unchanged", () => {
     const options = {
       prompt: twoMessagePrompt,
       maxOutputTokens: 1024,
@@ -512,7 +472,7 @@ describe("applyPromptCacheToCall", () => {
     ).toBe(options);
     expect(
       applyPromptCacheToCall({
-        provider: "amazon-bedrock",
+        provider: "bedrock.anthropic.messages",
         modelId: "eu.anthropic.claude-opus-4-8",
         options,
       }),
@@ -522,12 +482,12 @@ describe("applyPromptCacheToCall", () => {
         {
           role: "system",
           content: "You are the Langfuse assistant.",
-          providerOptions: bedrockCachePoint,
+          providerOptions: anthropicCacheControl,
         },
         {
           role: "user",
           content: [{ type: "text", text: "hello" }],
-          providerOptions: bedrockCachePoint,
+          providerOptions: anthropicCacheControl,
         },
       ],
     });

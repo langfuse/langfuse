@@ -6,11 +6,18 @@ import {
   prependBasePathToInternalHref,
 } from "./MarkdownViewContent";
 import { MarkdownJsonView } from "@/src/components/ui/MarkdownJsonView";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";
+import { type PropsWithChildren } from "react";
 import { MarkdownViewController } from "./MarkdownViewController";
 import { IOSection } from "./IOSection";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
+import type * as ClipboardUtils from "@/src/utils/clipboard";
 
-vi.mock("@/src/utils/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
+vi.mock("@/src/utils/clipboard", async (importOriginal) => ({
+  ...(await importOriginal<typeof ClipboardUtils>()),
+  copyTextToClipboard: vi.fn(),
+}));
 
 vi.mock("next/router", () => ({
   useRouter: () => ({ query: { projectId: "project-1" } }),
@@ -47,8 +54,18 @@ vi.mock(
   () => ({ useHasExternalMediaStorageAccess: () => true }),
 );
 
+function MarkdownTestProviders({ children }: PropsWithChildren) {
+  return (
+    <ClipboardProvider>
+      <CodeHighlightingProvider>{children}</CodeHighlightingProvider>
+    </ClipboardProvider>
+  );
+}
+
 const renderMarkdown = (markdown: string) =>
-  render(<MarkdownView markdown={markdown} />);
+  render(<MarkdownView markdown={markdown} />, {
+    wrapper: MarkdownTestProviders,
+  });
 
 describe("MarkdownView composition", () => {
   it("renders content without a section header", () => {
@@ -335,6 +352,7 @@ describe("MarkdownView code blocks", () => {
     const markdown = "```js\nconst x = 1;\n```";
     const { container, rerender } = render(
       <MarkdownView markdown={markdown} />,
+      { wrapper: MarkdownTestProviders },
     );
 
     const codeblock = container.querySelector(".codeblock");
