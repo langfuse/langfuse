@@ -38,7 +38,11 @@ export function useHasGatewayUsageHistory({
   );
   const result = api.aiGateway.executeAnalyticsQuery.useQuery(
     { orgId: organizationId, query },
-    { enabled, trpc: { context: { skipBatch: true } } },
+    {
+      enabled,
+      trpc: { context: { skipBatch: true } },
+      meta: { silentAllErrors: true },
+    },
   );
 
   if (!enabled) return undefined;

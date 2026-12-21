@@ -23,7 +23,10 @@ export function useGatewayAnalyticsView(
     isIngestionConfigured === true && isRecording !== false;
   const mcpServersQuery = api.aiGateway.mcp.list.useQuery(
     { orgId: organizationId, page: 0, limit: 1 },
-    { enabled: isMcpTab && canQueryAnalytics },
+    {
+      enabled: isMcpTab && canQueryAnalytics,
+      meta: { silentAllErrors: true },
+    },
   );
   const hasMcpServers = getHasMcpServers(isMcpTab, mcpServersQuery);
   const needsUsageCheck = isMcpTab
