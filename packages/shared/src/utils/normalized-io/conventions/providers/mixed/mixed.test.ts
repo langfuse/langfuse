@@ -54,6 +54,52 @@ describe("mixed normalized I/O", () => {
     });
   });
 
+  it("keeps extra fields of a role-less record on its text part", () => {
+    const result = normalizeSpanIO({
+      input: { content: "Hello", raw: { source: "upstream" } },
+      output: { text: "Hi", raw: { source: "downstream" } },
+      metadata: undefined,
+    });
+
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages[0]?.parts).toEqual([
+      {
+        type: "text",
+        text: "Hello",
+        providerMetadata: { raw: { source: "upstream" } },
+      },
+    ]);
+    expect(result.messages[1]?.parts).toEqual([
+      {
+        type: "text",
+        text: "Hi",
+        providerMetadata: { raw: { source: "downstream" } },
+      },
+    ]);
+  });
+
+  it("keeps explicit metadata ahead of incidental fields on role-less text", () => {
+    const result = normalizeSpanIO({
+      input: {
+        content: "Hello",
+        source: "raw",
+        providerOptions: { source: "options", tag: "kept" },
+        providerMetadata: { source: "explicit" },
+      },
+      output: { role: "assistant", content: "Hi", source: "raw" },
+      metadata: undefined,
+    });
+
+    expect(result.messages[0]?.parts).toEqual([
+      {
+        type: "text",
+        text: "Hello",
+        providerMetadata: { source: "explicit", tag: "kept" },
+      },
+    ]);
+    expect(result.messages[1]?.parts).toEqual([{ type: "text", text: "Hi" }]);
+  });
+
   it("prefers root messages over nested params messages", () => {
     const params = { messages: [{ role: "user", content: "Nested" }] };
     const result = normalizeSpanIO({

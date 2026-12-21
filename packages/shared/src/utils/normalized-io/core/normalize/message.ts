@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-length-as-boolean */
+import { registeredProviders } from "../../conventions";
 import type {
   MessageEnvelopeContext,
   PartHandlerContext,
@@ -7,7 +8,13 @@ import type {
 } from "../../conventions/io-convention";
 import { isMessageLike, isToolDefinitionMessage } from "../utils/format";
 import type { NormalizedMessage, NormalizedMessagePart } from "../../types";
-import { asRecord, isRecord, optionalString, parseArray } from "../utils/json";
+import {
+  asRecord,
+  isRecord,
+  optionalString,
+  parseArray,
+  remainingProviderMetadata,
+} from "../utils/json";
 import { normalizeFinishReason } from "./finish-reason";
 import { normalizeMediaPartsFromString } from "./message-parts/media";
 import { extractCitations } from "./message-parts/text";
@@ -156,6 +163,45 @@ function applySiblingFields(
   }
 }
 
+const MESSAGE_CONSUMED_KEYS: ReadonlySet<string> = new Set([
+  "role",
+  "author",
+  "name",
+  "id",
+  "type",
+  "content",
+  ...registeredProviders.flatMap((provider) => [
+    ...(provider.messageLikeKeys ?? []),
+    ...(provider.citationKeys ?? []),
+  ]),
+  "stop_reason",
+  "finish_reason",
+  "finishReason",
+  "response_metadata",
+  "providerOptions",
+  "providerMetadata",
+]);
+
+function preserveRolelessTextRemainder(
+  value: Record<string, unknown>,
+  parts: NormalizedMessagePart[],
+): void {
+  if (typeof value.content !== "string") return;
+  const [textPart] = parts;
+  if (parts.length !== 1 || textPart?.type !== "text") return;
+
+  const providerMetadata = remainingProviderMetadata(
+    [value],
+    MESSAGE_CONSUMED_KEYS,
+    {
+      ...asRecord(value.providerOptions),
+      ...asRecord(value.providerMetadata),
+      ...textPart.providerMetadata,
+    },
+  );
+  if (providerMetadata) textPart.providerMetadata = providerMetadata;
+}
+
 export function normalizeMessage(
   value: unknown,
   fallbackRole: "user" | "assistant",
@@ -222,6 +268,7 @@ export function normalizeMessage(
 
   const parts = normalizeMessageContent(value, nestedContent, parserContext);
   applySiblingFields(value, parts, parserContext);
+  if (recognizedRole === undefined) preserveRolelessTextRemainder(value, parts);
   role = coerceRole(role, value, parts);
 
   // Last resort for non-message payloads (function-span args/results, plain
