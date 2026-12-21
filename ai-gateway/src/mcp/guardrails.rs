@@ -1,19 +1,25 @@
 //! MCP `tools/call` guardrail evaluation for request arguments and buffered or
 //! streamed (SSE) JSON-RPC responses.
-use std::sync::{Arc, Mutex, PoisonError};
+use std::{
+    borrow::Cow,
+    collections::VecDeque,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use axum::{
     body::Bytes,
-    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode},
     response::Response,
 };
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
+use tokio::sync::Semaphore;
 
 use crate::{
     capture::{MAX_INPUT_CAPTURE_BYTES, MAX_OUTPUT_CAPTURE_BYTES, RelayOutcome},
     correlation::RequestCorrelation,
+    cpu::{CpuClass, CpuJob, CpuWork},
     guardrails::{
         BlockReason, Finding, Guardrail, GuardrailLocation, GuardrailRejection, Guardrails,
         fail_closed_response_outcome, spec, text::Speaker,
@@ -33,15 +39,16 @@ use super::{
     legacy_session::{NegotiatedSource, is_genuine_protocol_mismatch},
     protocol::{
         JSONRPC_INVALID_PARAMS, McpProtocolEra, ParsedMcpRequest, extract_response_outcome,
-        jsonrpc_error,
+        insert_modern_result_type, jsonrpc_error,
     },
     protocol_cache::SourceProtocolCache,
-    proxy::MAX_MCP_RESPONSE_BYTES,
-    sse::{SseRelayConfig, translate_sse_stream_to_modern},
+    sse::{
+        CompletedSseEvent, SseEventFramer, SseFrameError, SseOutcome, SseRelayConfig,
+        build_sse_response, classify_sse_finish, extract_sse_data, map_reqwest_stream_error,
+        rebuild_sse_event_bytes,
+    },
     telemetry::McpTelemetrySession,
 };
-
-const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
 static MCP_TOOLS_CALL_REQUEST_NODE: spec::Node = spec::Object::new(&[(
     "params",
@@ -116,11 +123,11 @@ pub(super) fn has_active_request_guardrails(method: &str, resolved: &McpResolved
 
 pub(super) fn has_active_response_guardrails(
     method: &str,
-    status: StatusCode,
+    upstream_status: StatusCode,
     resolved: &McpResolvedContext,
 ) -> bool {
     method == "tools/call"
-        && status.is_success()
+        && upstream_status.is_success()
         && resolved
             .response_guardrails()
             .iter()
@@ -143,8 +150,8 @@ pub(super) fn guardrail_rejection_jsonrpc_body(
         rpc_code,
         rejection.message(),
         Some(json!({
-            "code": rejection.error_code(),
             "type": rejection.error_type(),
+            "code": rejection.error_code(),
             "server": server_name,
             "tool": tool_name,
         })),
@@ -165,6 +172,28 @@ pub(super) fn guardrail_rejection_response(
     let mut response = json_mcp_response(StatusCode::OK, body, protocol_version);
     apply_mcp_response_headers(response.headers_mut(), None, session_id);
     response
+}
+
+fn record_rejection_response(
+    rejection: &GuardrailRejection,
+    resolved: &McpResolvedContext,
+    parsed: &ParsedMcpRequest,
+    protocol_version: Option<&'static str>,
+    session_id: Option<HeaderValue>,
+    telemetry_session: &mut McpTelemetrySession,
+    observation: &RequestObservation,
+) -> (Response, String) {
+    telemetry_session.record_guardrail_error(rejection.error_origin(), rejection.error_code());
+    let response = guardrail_rejection_response(
+        rejection,
+        parsed.id.as_ref().unwrap_or(&Value::Null),
+        resolved.server().name(),
+        parsed.target_name.as_deref().unwrap_or(""),
+        protocol_version,
+        session_id,
+        observation,
+    );
+    (response, rejection.message().to_owned())
 }
 
 #[derive(Deserialize)]
@@ -197,7 +226,6 @@ pub(super) async fn check_request_guardrails(
     if !has_active_request_guardrails(&parsed.method, resolved) {
         return Ok((forward_body, Vec::new()));
     }
-    let chunks = vec![forward_body.clone()];
     let outcome = match inference
         .guardrails()
         .check_json_payload(
@@ -206,7 +234,7 @@ pub(super) async fn check_request_guardrails(
             resolved.attribution().organization_id().as_str(),
             GuardrailLocation::Request,
             Speaker::User,
-            chunks,
+            vec![forward_body.clone()],
             incoming_headers,
             correlation.observation(),
         )
@@ -227,23 +255,23 @@ pub(super) async fn check_request_guardrails(
     telemetry_session.record_guardrails(findings);
 
     if let Some(rejection) = rejection {
-        telemetry_session.record_guardrail_error(rejection.error_origin(), rejection.error_code());
         if parsed.is_notification() {
+            telemetry_session
+                .record_guardrail_error(rejection.error_origin(), rejection.error_code());
             return Err(Box::new((
                 accepted_response(parsed.protocol_version, None),
                 rejection.message().to_owned(),
             )));
         }
-        let response = guardrail_rejection_response(
+        return Err(Box::new(record_rejection_response(
             &rejection,
-            parsed.id.as_ref().unwrap_or(&Value::Null),
-            resolved.server().name(),
-            parsed.target_name.as_deref().unwrap_or(""),
+            resolved,
+            parsed,
             parsed.protocol_version,
             None,
+            telemetry_session,
             correlation.observation(),
-        );
-        return Err(Box::new((response, rejection.message().to_owned())));
+        )));
     }
 
     let next_body = if let Some(rewritten) = rewritten {
@@ -262,13 +290,15 @@ pub(super) async fn check_request_guardrails(
         }
         forward_body
     };
+
     Ok((next_body, reservations))
 }
 
-/// Evaluates response guardrails on a buffered JSON `tools/call` response.
+/// Evaluates response guardrails on a buffered MCP `tools/call` JSON response.
+/// Fails closed on non-identity `Content-Encoding` or unreadable/unparseable JSON.
 #[expect(
     clippy::too_many_arguments,
-    reason = "evaluates MCP tools/call buffered response guardrails with telemetry and headers"
+    reason = "evaluates response guardrails with headers, resolved config, telemetry, and correlation"
 )]
 pub(super) async fn check_buffered_response_guardrails(
     inference: &InferenceService,
@@ -281,9 +311,9 @@ pub(super) async fn check_buffered_response_guardrails(
     telemetry_session: &mut McpTelemetrySession,
     correlation: &RequestCorrelation,
 ) -> Result<(Vec<u8>, Vec<MemoryReservation>), Box<(Response, String)>> {
+    let body = Bytes::from(body_bytes);
     let outcome = if transport::identity_encoding(upstream_headers) {
-        let body = Bytes::from(body_bytes);
-        let outcome = match inference
+        match inference
             .guardrails()
             .check_json_payload(
                 &MCP_TOOLS_CALL_RESPONSE_NODE,
@@ -305,51 +335,31 @@ pub(super) async fn check_buffered_response_guardrails(
                     "Failed to evaluate MCP response guardrails".to_owned(),
                 )));
             }
-        };
-        let rejection = outcome.rejection();
-        let (findings, rewritten, reservations) = outcome.into_response_parts();
-        telemetry_session.record_guardrails(findings);
-        if let Some(rejection) = rejection {
-            telemetry_session
-                .record_guardrail_error(rejection.error_origin(), rejection.error_code());
-            let response = guardrail_rejection_response(
-                &rejection,
-                parsed.id.as_ref().unwrap_or(&Value::Null),
-                resolved.server().name(),
-                parsed.target_name.as_deref().unwrap_or(""),
-                parsed.protocol_version,
-                session_id,
-                correlation.observation(),
-            );
-            return Err(Box::new((response, rejection.message().to_owned())));
         }
-        let final_bytes = match rewritten {
-            Some(rewritten) => Vec::from(rewritten),
-            None => Vec::from(body),
-        };
-        return Ok((final_bytes, reservations));
     } else {
         correlation.observation().record_guardrails_evaluated();
         fail_closed_response_outcome(resolved.response_guardrails(), BlockReason::Unreadable)
     };
 
     let rejection = outcome.rejection();
-    let (findings, _, reservations) = outcome.into_response_parts();
+    let (findings, rewritten, reservations) = outcome.into_response_parts();
     telemetry_session.record_guardrails(findings);
     if let Some(rejection) = rejection {
-        telemetry_session.record_guardrail_error(rejection.error_origin(), rejection.error_code());
-        let response = guardrail_rejection_response(
+        return Err(Box::new(record_rejection_response(
             &rejection,
-            parsed.id.as_ref().unwrap_or(&Value::Null),
-            resolved.server().name(),
-            parsed.target_name.as_deref().unwrap_or(""),
+            resolved,
+            parsed,
             parsed.protocol_version,
             session_id,
+            telemetry_session,
             correlation.observation(),
-        );
-        return Err(Box::new((response, rejection.message().to_owned())));
+        )));
     }
-    Ok((body_bytes, reservations))
+    let final_bytes = match rewritten {
+        Some(rewritten) => Vec::from(rewritten),
+        None => Vec::from(body),
+    };
+    Ok((final_bytes, reservations))
 }
 
 /// Evaluates fail-closed response guardrails when a buffered upstream response
@@ -367,25 +377,22 @@ pub(super) fn handle_oversized_buffered_response_guardrails(
     let outcome =
         fail_closed_response_outcome(resolved.response_guardrails(), BlockReason::InputTooLarge);
     let rejection = outcome.rejection();
-    let findings = outcome.into_findings();
-    telemetry_session.record_guardrails(findings);
+    telemetry_session.record_guardrails(outcome.into_findings());
     let rejection = rejection?;
-    telemetry_session.record_guardrail_error(rejection.error_origin(), rejection.error_code());
-    let response = guardrail_rejection_response(
+    Some(record_rejection_response(
         &rejection,
-        parsed.id.as_ref().unwrap_or(&Value::Null),
-        resolved.server().name(),
-        parsed.target_name.as_deref().unwrap_or(""),
+        resolved,
+        parsed,
         parsed.protocol_version,
         session_id,
+        telemetry_session,
         correlation.observation(),
-    );
-    Some((response, rejection.message().to_owned()))
+    ))
 }
 
 #[derive(Default)]
 struct GuardedSseTelemetryState {
-    final_outcome: Option<(bool, Option<String>, Option<Value>)>,
+    final_outcome: Option<SseOutcome>,
     findings: Vec<Finding>,
     guardrail_error: Option<(ErrorOrigin, &'static str)>,
     guardrail_block_message: Option<String>,
@@ -409,43 +416,12 @@ impl StreamObserver for GuardedMcpSseObserver {
             self.telemetry_session.record_guardrail_error(origin, code);
         }
 
-        let http_is_error = self.status.is_client_error() || self.status.is_server_error();
-        let has_rpc_outcome = state.final_outcome.is_some();
-        let (rpc_is_error, rpc_error_message, output) =
-            state.final_outcome.unwrap_or((false, None, None));
-
-        let (level, error_message, recorded_output) = if let Some(block_message) =
-            state.guardrail_block_message
-        {
-            (McpObservationLevel::Error, Some(block_message), None)
-        } else {
-            let (level, error_message) = match outcome {
-                RelayOutcome::Timeout => (
-                    McpObservationLevel::Error,
-                    Some("Upstream MCP SSE stream timed out".to_owned()),
-                ),
-                RelayOutcome::TransportError => (
-                    McpObservationLevel::Error,
-                    Some("Upstream MCP SSE stream transport error".to_owned()),
-                ),
-                RelayOutcome::Cancelled if !http_is_error && !has_rpc_outcome => (
-                    McpObservationLevel::Warning,
-                    Some("Client cancelled the response".to_owned()),
-                ),
-                RelayOutcome::Eof if !http_is_error && !has_rpc_outcome && !state.passthrough => (
-                    McpObservationLevel::Error,
-                    Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned()),
-                ),
-                _ if http_is_error || rpc_is_error => (
-                    McpObservationLevel::Error,
-                    rpc_error_message.or_else(|| {
-                        http_is_error.then(|| format!("Upstream MCP HTTP {}", self.status.as_u16()))
-                    }),
-                ),
-                _ => (McpObservationLevel::Default, None),
+        let (level, error_message, recorded_output) =
+            if let Some(block_message) = state.guardrail_block_message {
+                (McpObservationLevel::Error, Some(block_message), None)
+            } else {
+                classify_sse_finish(self.status, outcome, state.final_outcome, state.passthrough)
             };
-            (level, error_message, output)
-        };
 
         drop(self.source);
         self.telemetry_session.finish(
@@ -509,10 +485,14 @@ pub(super) fn relay_guarded_sse_response(
         source,
     };
 
+    let memory_budget = Arc::clone(inference.guardrails().memory_budget());
     let driver = GuardedSseDriver {
         upstream: Box::pin(upstream.bytes_stream()),
-        framer: SseEventFramer::new(Arc::clone(inference.guardrails().memory_budget())),
-        pending_out: std::collections::VecDeque::new(),
+        framer: SseEventFramer::new(Arc::clone(&memory_budget), "mcp_sse_guardrails"),
+        memory_budget,
+        cpu: inference.cpu(),
+        pending_events: VecDeque::new(),
+        pending_out: VecDeque::new(),
         guardrails: inference.guardrails().clone(),
         response_guardrails: resolved.response_guardrails().into(),
         organization_id: resolved.attribution().organization_id().as_str().to_owned(),
@@ -522,67 +502,28 @@ pub(super) fn relay_guarded_sse_response(
         tool_name: parsed.target_name.clone().unwrap_or_default(),
         request_id: parsed.id.clone().unwrap_or(Value::Null),
         include_content,
+        translate_result,
         telemetry_state,
         status,
         protocol_cache,
-        passthrough: false,
-        done: false,
+        state: SseDriverState::Guarding,
     };
 
     let guarded_stream = futures_util::stream::unfold(driver, |mut driver| async move {
         driver.next_item().await.map(|item| (item, driver))
     });
 
-    let body = if translate_result {
-        let translated = translate_sse_stream_to_modern(
-            Box::pin(guarded_stream),
-            inference.memory_budget(),
-            inference.cpu(),
-        );
-        transport::relay_observed_stream(
-            translated,
-            "mcp",
-            deadline,
-            remaining,
-            config.stall_timeout,
-            reservation,
-            observer,
-        )
-    } else {
-        transport::relay_observed_stream(
-            guarded_stream,
-            "mcp",
-            deadline,
-            remaining,
-            config.stall_timeout,
-            reservation,
-            observer,
-        )
-    };
-
-    build_guarded_sse_response(status, body, config.protocol_version, config.session_id)
-}
-
-fn build_guarded_sse_response(
-    status: StatusCode,
-    body: axum::body::Body,
-    protocol_version: Option<&'static str>,
-    session_id: Option<HeaderValue>,
-) -> Response {
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/event-stream"),
+    let body = transport::relay_observed_stream(
+        guarded_stream,
+        "mcp",
+        deadline,
+        remaining,
+        config.stall_timeout,
+        reservation,
+        observer,
     );
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    headers.insert(
-        HeaderName::from_static("x-accel-buffering"),
-        HeaderValue::from_static("no"),
-    );
-    apply_mcp_response_headers(headers, protocol_version, session_id);
-    response
+
+    build_sse_response(status, body, config.protocol_version, config.session_id)
 }
 
 #[expect(
@@ -605,21 +546,20 @@ fn handle_non_identity_sse_guardrails(
     let rejection = outcome.rejection();
     telemetry_session.record_guardrails(outcome.into_findings());
     if let Some(rejection) = rejection {
-        telemetry_session.record_guardrail_error(rejection.error_origin(), rejection.error_code());
-        let response = guardrail_rejection_response(
+        let (response, message) = record_rejection_response(
             &rejection,
-            parsed.id.as_ref().unwrap_or(&Value::Null),
-            resolved.server().name(),
-            parsed.target_name.as_deref().unwrap_or(""),
+            resolved,
+            parsed,
             config.protocol_version,
             config.session_id,
+            &mut telemetry_session,
             correlation.observation(),
         );
         drop(config.source);
         telemetry_session.finish(
             Some(StatusCode::OK.as_u16()),
             McpObservationLevel::Error,
-            Some(rejection.message().to_owned()),
+            Some(message),
             None,
         );
         return response;
@@ -631,10 +571,20 @@ type UpstreamByteStream = std::pin::Pin<
     Box<dyn futures_util::Stream<Item = Result<Bytes, reqwest::Error>> + Send + 'static>,
 >;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SseDriverState {
+    Guarding,
+    Passthrough,
+    Done,
+}
+
 struct GuardedSseDriver {
     upstream: UpstreamByteStream,
     framer: SseEventFramer,
-    pending_out: std::collections::VecDeque<Result<(Bytes, Vec<MemoryReservation>), ProviderError>>,
+    memory_budget: Arc<Semaphore>,
+    cpu: CpuWork,
+    pending_events: VecDeque<CompletedSseEvent>,
+    pending_out: VecDeque<Result<Bytes, ProviderError>>,
     guardrails: Guardrails,
     response_guardrails: Arc<[Guardrail]>,
     organization_id: String,
@@ -644,145 +594,129 @@ struct GuardedSseDriver {
     tool_name: String,
     request_id: Value,
     include_content: bool,
+    translate_result: bool,
     telemetry_state: Arc<Mutex<GuardedSseTelemetryState>>,
     status: StatusCode,
     protocol_cache: Option<(McpProtocolEra, SourceProtocolCache)>,
-    passthrough: bool,
-    done: bool,
+    state: SseDriverState,
 }
 
 impl GuardedSseDriver {
     async fn next_item(&mut self) -> Option<Result<Bytes, ProviderError>> {
         loop {
             if let Some(item) = self.pending_out.pop_front() {
-                return Some(item.map(|(bytes, _reservations)| bytes));
+                return Some(item);
             }
-            if self.done {
+            if let Some(event) = self.pending_events.pop_front() {
+                self.handle_event(event).await;
+                continue;
+            }
+            if self.state == SseDriverState::Done {
                 return None;
             }
             match self.upstream.next().await {
-                Some(Ok(chunk)) if self.passthrough => {
+                Some(Ok(chunk)) if self.state == SseDriverState::Passthrough => {
                     return Some(Ok(chunk));
                 }
-                Some(Ok(chunk)) => {
-                    let events = match self.framer.push(&chunk) {
-                        Ok(events) => events,
-                        Err(FrameError::Oversized(oversized)) => {
-                            for (raw_event, event_reservation) in oversized.completed {
-                                self.handle_event(raw_event, event_reservation).await;
-                                if self.done {
-                                    break;
-                                }
-                            }
-                            if !self.done
-                                && !self.fail_closed_stream(BlockReason::InputTooLarge, None)
-                            {
-                                self.passthrough = true;
-                                self.telemetry_state
-                                    .lock()
-                                    .unwrap_or_else(PoisonError::into_inner)
-                                    .passthrough = true;
-                                if let Some((buffered, reservation)) = oversized.buffered {
-                                    self.pending_out.push_back(Ok((
-                                        Bytes::from(buffered),
-                                        reservation.into_iter().collect(),
-                                    )));
-                                }
-                                if oversized.unconsumed_offset < chunk.len() {
-                                    self.pending_out.push_back(Ok((
-                                        chunk.slice(oversized.unconsumed_offset..),
-                                        Vec::new(),
-                                    )));
-                                }
-                            }
-                            continue;
-                        }
-                        Err(FrameError::Busy) => {
-                            self.done = true;
-                            return Some(Err(ProviderError::Transport));
-                        }
-                    };
-                    for (raw_event, event_reservation) in events {
-                        self.handle_event(raw_event, event_reservation).await;
-                        if self.done {
-                            break;
-                        }
+                Some(Ok(chunk)) => match self.framer.push(&chunk, &mut self.pending_events) {
+                    Ok(()) => {}
+                    Err(SseFrameError::Oversized {
+                        buffered,
+                        unconsumed_offset,
+                    }) => {
+                        self.handle_oversized_chunk(chunk, buffered, unconsumed_offset)
+                            .await;
                     }
-                }
+                    Err(SseFrameError::Capacity) => {
+                        self.state = SseDriverState::Done;
+                        return Some(Err(ProviderError::Transport));
+                    }
+                },
                 Some(Err(error)) => {
-                    self.done = true;
-                    let mapped = if error.is_timeout() {
-                        ProviderError::Timeout
-                    } else {
-                        ProviderError::Transport
-                    };
-                    return Some(Err(mapped));
+                    self.state = SseDriverState::Done;
+                    return Some(Err(map_reqwest_stream_error(&error)));
                 }
                 None => {
-                    self.done = true;
-                    if let Some((trailing, reservation)) = self.framer.take_trailing() {
-                        if extract_sse_data(&trailing).is_some() {
-                            if !self.fail_closed_stream(BlockReason::Unreadable, None) {
-                                self.telemetry_state
-                                    .lock()
-                                    .unwrap_or_else(PoisonError::into_inner)
-                                    .passthrough = true;
-                                self.pending_out.push_back(Ok((
-                                    Bytes::from(trailing),
-                                    reservation.into_iter().collect(),
-                                )));
-                            }
-                        } else if !trailing.is_empty() {
-                            let reservations = reservation.into_iter().collect();
-                            self.pending_out
-                                .push_back(Ok((Bytes::from(trailing), reservations)));
-                        }
+                    self.state = SseDriverState::Done;
+                    let mut trailing = VecDeque::new();
+                    if self.framer.finish(&mut trailing).is_err() {
+                        return Some(Err(ProviderError::Transport));
+                    }
+                    for event in trailing {
+                        self.handle_trailing_event(event);
                     }
                 }
             }
         }
     }
 
-    async fn handle_event(
+    async fn handle_oversized_chunk(
         &mut self,
-        raw_event: Vec<u8>,
-        event_reservation: Option<MemoryReservation>,
+        chunk: Bytes,
+        buffered: Option<CompletedSseEvent>,
+        unconsumed_offset: usize,
     ) {
-        let Some(data) = extract_sse_data(&raw_event) else {
-            self.pending_out.push_back(Ok((
-                Bytes::from(raw_event),
-                event_reservation.into_iter().collect(),
-            )));
-            return;
-        };
-        if data.trim_ascii().is_empty() {
-            self.pending_out.push_back(Ok((
-                Bytes::from(raw_event),
-                event_reservation.into_iter().collect(),
-            )));
-            return;
+        while let Some(event) = self.pending_events.pop_front() {
+            self.handle_event(event).await;
+            if self.state == SseDriverState::Done {
+                return;
+            }
         }
+        if !self.fail_closed_stream(BlockReason::InputTooLarge, None) {
+            self.state = SseDriverState::Passthrough;
+            self.telemetry_state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .passthrough = true;
+            if let Some(buffered) = buffered {
+                self.pending_out.push_back(Ok(Bytes::from_owner(buffered)));
+            }
+            if unconsumed_offset < chunk.len() {
+                self.pending_out
+                    .push_back(Ok(chunk.slice(unconsumed_offset..)));
+            }
+        }
+    }
 
-        // Fast-path JSON-RPC notifications (e.g. `notifications/progress`) and
-        // server-to-client requests so they pass through live and unchanged
-        // without allocating a JSON tree, while staying immune to duplicate keys.
-        if is_jsonrpc_notification(&data) {
-            self.pending_out.push_back(Ok((
-                Bytes::from(raw_event),
-                event_reservation.into_iter().collect(),
-            )));
-            return;
+    fn handle_trailing_event(&mut self, event: CompletedSseEvent) {
+        let raw_bytes = Bytes::from_owner(event);
+        if extract_sse_data(&raw_bytes).is_some() {
+            if !self.fail_closed_stream(BlockReason::Unreadable, None) {
+                self.telemetry_state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .passthrough = true;
+                self.pending_out.push_back(Ok(raw_bytes));
+            }
+        } else if !raw_bytes.is_empty() {
+            self.pending_out.push_back(Ok(raw_bytes));
         }
+    }
+
+    async fn handle_event(&mut self, event: CompletedSseEvent) {
+        let terminated = event.terminated;
+        let raw_bytes = Bytes::from_owner(event);
+        let payload = match extract_sse_data(&raw_bytes) {
+            None => {
+                self.pending_out.push_back(Ok(raw_bytes));
+                return;
+            }
+            Some(data) if data.trim_ascii().is_empty() || is_jsonrpc_notification(&data) => {
+                self.pending_out.push_back(Ok(raw_bytes));
+                return;
+            }
+            Some(Cow::Borrowed(slice)) => raw_bytes.slice_ref(slice),
+            Some(Cow::Owned(joined)) => Bytes::from(joined),
+        };
 
         if let Some((_, cache)) = self
             .protocol_cache
-            .take_if(|(era, _)| is_genuine_protocol_mismatch(*era, self.status, &data))
+            .take_if(|(era, _)| is_genuine_protocol_mismatch(*era, self.status, &payload))
         {
             tokio::spawn(async move { cache.invalidate().await });
         }
 
-        let payload = Bytes::from(data);
-        let outcome = match self
+        let rewritten = match self
             .guardrails
             .check_json_payload(
                 &MCP_TOOLS_CALL_RESPONSE_NODE,
@@ -796,45 +730,109 @@ impl GuardedSseDriver {
             )
             .await
         {
-            Ok(outcome) => outcome,
+            Ok(outcome) => {
+                let rejection = outcome.rejection();
+                let (findings, rewritten, _reservations) = outcome.into_response_parts();
+                self.record_findings(findings);
+                if let Some(rejection) = rejection {
+                    self.emit_block_frame(&rejection, Some(&raw_bytes));
+                    return;
+                }
+                rewritten
+            }
             Err(ResolutionError::Busy) => {
-                self.done = true;
-                self.pending_out.push_back(Err(ProviderError::Transport));
+                self.abort_transport();
                 return;
             }
             Err(_) => {
-                if !self.fail_closed_stream(BlockReason::Unavailable, Some(&raw_event)) {
-                    self.record_rpc_outcome(&payload);
-                    self.pending_out.push_back(Ok((
-                        Bytes::from(raw_event),
-                        event_reservation.into_iter().collect(),
-                    )));
+                if self.fail_closed_stream(BlockReason::Unavailable, Some(&raw_bytes)) {
+                    return;
                 }
-                return;
+                None
             }
         };
 
-        let rejection = outcome.rejection();
-        let (findings, rewritten, mut reservations) = outcome.into_response_parts();
-        self.record_findings(findings);
+        self.modernize_and_emit(raw_bytes, payload, rewritten, terminated)
+            .await;
+    }
 
-        if let Some(rejection) = rejection {
-            self.emit_block_frame(&rejection, Some(&raw_event));
-            return;
-        }
-
+    async fn modernize_and_emit(
+        &mut self,
+        raw_bytes: Bytes,
+        payload: Bytes,
+        rewritten: Option<Bytes>,
+        terminated: bool,
+    ) {
         let final_payload = rewritten.as_ref().unwrap_or(&payload);
         self.record_rpc_outcome(final_payload);
 
-        let emitted = if let Some(rewritten) = rewritten {
-            Bytes::from(rewrite_sse_event_data(&raw_event, &rewritten))
+        let modernized = if self.translate_result {
+            let input = final_payload.clone();
+            let input_len = input.len();
+            let Ok(_modernize_reservation) = MemoryReservation::from_budget(
+                &self.memory_budget,
+                input_len.saturating_add(64),
+                "mcp_sse_modernize",
+            ) else {
+                self.abort_transport();
+                return;
+            };
+            let Some(modernized) = self
+                .cpu
+                .run(
+                    CpuJob::ParseRequest,
+                    CpuClass::Standard,
+                    input_len,
+                    move || insert_modern_result_type(&input),
+                )
+                .await
+            else {
+                self.abort_transport();
+                return;
+            };
+            modernized
         } else {
-            if let Some(event_reservation) = event_reservation {
-                reservations.push(event_reservation);
-            }
-            Bytes::from(raw_event)
+            None
         };
-        self.pending_out.push_back(Ok((emitted, reservations)));
+
+        let rewritten_payload: Option<&[u8]> = modernized.as_deref().or(rewritten.as_deref());
+        let emitted = if let Some(new_payload) = rewritten_payload {
+            let estimated = raw_bytes
+                .len()
+                .max(new_payload.len().saturating_add(16))
+                .saturating_add(size_of::<CompletedSseEvent>());
+            let Ok(mut reservation) = MemoryReservation::from_budget(
+                &self.memory_budget,
+                estimated,
+                "mcp_sse_guardrails",
+            ) else {
+                self.abort_transport();
+                return;
+            };
+            let rebuilt = rebuild_sse_event_bytes(&raw_bytes, new_payload, terminated);
+            let actual = rebuilt.len().saturating_add(size_of::<CompletedSseEvent>());
+            if actual > estimated
+                && reservation
+                    .try_reserve_body(actual, "mcp_sse_guardrails")
+                    .is_err()
+            {
+                self.abort_transport();
+                return;
+            }
+            Bytes::from_owner(CompletedSseEvent {
+                raw: rebuilt,
+                terminated,
+                reservation,
+            })
+        } else {
+            raw_bytes
+        };
+        self.pending_out.push_back(Ok(emitted));
+    }
+
+    fn abort_transport(&mut self) {
+        self.state = SseDriverState::Done;
+        self.pending_out.push_back(Err(ProviderError::Transport));
     }
 
     fn fail_closed_stream(&mut self, reason: BlockReason, raw_event: Option<&[u8]>) -> bool {
@@ -868,14 +866,10 @@ impl GuardedSseDriver {
             &self.tool_name,
         );
         if let Ok(encoded) = serde_json::to_vec(&error_json) {
-            let frame = match raw_event {
-                Some(raw) => rewrite_sse_event_data(raw, &encoded),
-                None => rewrite_sse_event_data(&[], &encoded),
-            };
-            self.pending_out
-                .push_back(Ok((Bytes::from(frame), Vec::new())));
+            let frame = rebuild_sse_event_bytes(raw_event.unwrap_or(&[]), &encoded, true);
+            self.pending_out.push_back(Ok(Bytes::from(frame)));
         }
-        self.done = true;
+        self.state = SseDriverState::Done;
     }
 
     fn record_findings(&self, findings: Vec<Finding>) {
@@ -898,7 +892,10 @@ impl GuardedSseDriver {
     }
 
     fn record_rpc_outcome(&self, payload: &[u8]) {
-        if !self.include_content || payload.len() > MAX_OUTPUT_CAPTURE_BYTES {
+        if payload.len() > MAX_OUTPUT_CAPTURE_BYTES {
+            return;
+        }
+        if !self.include_content {
             if let Ok(envelope) = serde_json::from_slice::<MinimalRpcEnvelope<'_>>(payload)
                 && (envelope.result.is_some() || envelope.error.is_some())
             {
@@ -939,14 +936,13 @@ struct MinimalRpcResult {
 #[derive(Deserialize)]
 struct MinimalRpcError<'a> {
     #[serde(borrow, default)]
-    message: Option<std::borrow::Cow<'a, str>>,
+    message: Option<Cow<'a, str>>,
 }
 
 impl MinimalRpcEnvelope<'_> {
-    fn into_outcome(self) -> (bool, Option<String>, Option<Value>) {
+    fn into_outcome(self) -> SseOutcome {
         if let Some(error) = self.error {
-            let message = error.message.map(std::borrow::Cow::into_owned);
-            return (true, message, None);
+            return (true, error.message.map(Cow::into_owned), None);
         }
         let is_error = self.result.is_some_and(|result| result.is_error);
         (is_error, None, None)
@@ -973,7 +969,7 @@ fn is_jsonrpc_notification(data: &[u8]) -> bool {
             let mut method_count = 0usize;
             let mut method_is_string = false;
             let mut saw_response_field = false;
-            while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+            while let Some(key) = map.next_key::<Cow<'de, str>>()? {
                 match key.as_ref() {
                     "result" | "error" => {
                         saw_response_field = true;
@@ -981,8 +977,8 @@ fn is_jsonrpc_notification(data: &[u8]) -> bool {
                     }
                     "method" => {
                         method_count += 1;
-                        let is_str = map.next_value::<IsString>()?.0;
-                        method_is_string = is_str;
+                        let raw = map.next_value::<&RawValue>()?;
+                        method_is_string = raw.get().starts_with('"');
                     }
                     _ => {
                         let _ = map.next_value::<serde::de::IgnoredAny>()?;
@@ -993,331 +989,7 @@ fn is_jsonrpc_notification(data: &[u8]) -> bool {
         }
     }
 
-    struct IsString(bool);
-
-    impl<'de> Deserialize<'de> for IsString {
-        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-        where
-            D: serde::Deserializer<'de>,
-        {
-            struct Visitor;
-            impl<'de> serde::de::Visitor<'de> for Visitor {
-                type Value = IsString;
-
-                fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    formatter.write_str("any JSON value")
-                }
-
-                fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
-                    Ok(IsString(true))
-                }
-
-                fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
-                    Ok(IsString(false))
-                }
-
-                fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
-                    Ok(IsString(false))
-                }
-
-                fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
-                    Ok(IsString(false))
-                }
-
-                fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
-                    Ok(IsString(false))
-                }
-
-                fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                    Ok(IsString(false))
-                }
-
-                fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-                where
-                    A: serde::de::SeqAccess<'de>,
-                {
-                    while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
-                    Ok(IsString(false))
-                }
-
-                fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-                where
-                    A: serde::de::MapAccess<'de>,
-                {
-                    while map
-                        .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
-                        .is_some()
-                    {}
-                    Ok(IsString(false))
-                }
-            }
-            deserializer.deserialize_any(Visitor)
-        }
-    }
-
     let mut de = serde_json::Deserializer::from_slice(data);
     serde::Deserializer::deserialize_map(&mut de, NotificationVisitor)
         .is_ok_and(|is_notif| is_notif && de.end().is_ok())
-}
-
-struct OversizedFrame {
-    completed: Vec<FramedSseEvent>,
-    buffered: Option<FramedSseEvent>,
-    unconsumed_offset: usize,
-}
-
-enum FrameError {
-    Oversized(OversizedFrame),
-    Busy,
-}
-
-enum CapacityError {
-    Oversized,
-    Busy,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SseLineState {
-    LineStart,
-    InLine,
-    AfterLineCr,
-    SwallowBlankLf,
-}
-
-type FramedSseEvent = (Vec<u8>, Option<MemoryReservation>);
-
-/// Bounded raw-SSE event framer matching WHATWG `EventSource` BOM and line-ending
-/// semantics while charging peak per-event buffer memory to `memory_budget`.
-struct SseEventFramer {
-    bom_len: u8,
-    bom_done: bool,
-    buf: Vec<u8>,
-    line_state: SseLineState,
-    budget: Arc<tokio::sync::Semaphore>,
-    reservation: Option<MemoryReservation>,
-    reserved_bytes: usize,
-}
-
-impl SseEventFramer {
-    fn new(budget: Arc<tokio::sync::Semaphore>) -> Self {
-        Self {
-            bom_len: 0,
-            bom_done: false,
-            buf: Vec::new(),
-            line_state: SseLineState::LineStart,
-            budget,
-            reservation: None,
-            reserved_bytes: 0,
-        }
-    }
-
-    fn push(&mut self, bytes: &[u8]) -> Result<Vec<FramedSseEvent>, FrameError> {
-        let mut events = Vec::new();
-        let (prefix, rest) = self.strip_bom(bytes);
-        if !prefix.is_empty()
-            && let Err(error) = self.push_bytes(prefix, &mut events)
-        {
-            return Err(match error {
-                (CapacityError::Oversized, _) => FrameError::Oversized(OversizedFrame {
-                    completed: events,
-                    buffered: self.take_trailing(),
-                    unconsumed_offset: 0,
-                }),
-                (CapacityError::Busy, _) => FrameError::Busy,
-            });
-        }
-        let rest_start = bytes.len().saturating_sub(rest.len());
-        if let Err(error) = self.push_bytes(rest, &mut events) {
-            return Err(match error {
-                (CapacityError::Oversized, idx) => FrameError::Oversized(OversizedFrame {
-                    completed: events,
-                    buffered: self.take_trailing(),
-                    unconsumed_offset: rest_start.saturating_add(idx),
-                }),
-                (CapacityError::Busy, _) => FrameError::Busy,
-            });
-        }
-        Ok(events)
-    }
-
-    fn strip_bom<'a>(&mut self, bytes: &'a [u8]) -> (&'static [u8], &'a [u8]) {
-        if self.bom_done {
-            return (&[], bytes);
-        }
-        for (idx, &byte) in bytes.iter().enumerate() {
-            let pos = usize::from(self.bom_len);
-            if UTF8_BOM.get(pos) == Some(&byte) {
-                self.bom_len += 1;
-                if usize::from(self.bom_len) == UTF8_BOM.len() {
-                    self.bom_done = true;
-                    self.bom_len = 0;
-                    return (&[], bytes.get(idx + 1..).unwrap_or_default());
-                }
-            } else {
-                self.bom_done = true;
-                let prefix = UTF8_BOM.get(..pos).unwrap_or_default();
-                self.bom_len = 0;
-                return (prefix, bytes.get(idx..).unwrap_or_default());
-            }
-        }
-        (&[], &[])
-    }
-
-    fn ensure_capacity(&mut self, additional: usize) -> Result<(), CapacityError> {
-        let next_len = self.buf.len().saturating_add(additional);
-        if next_len > MAX_MCP_RESPONSE_BYTES {
-            return Err(CapacityError::Oversized);
-        }
-        if next_len <= self.reserved_bytes {
-            return Ok(());
-        }
-        let target = next_len
-            .max(self.reserved_bytes.saturating_mul(2))
-            .min(MAX_MCP_RESPONSE_BYTES);
-        let delta = target.saturating_sub(self.reserved_bytes);
-        if delta > 0 {
-            match &mut self.reservation {
-                Some(reservation) => {
-                    reservation
-                        .try_reserve_additional(delta, "mcp_sse_guardrails")
-                        .map_err(|_| CapacityError::Busy)?;
-                }
-                None => {
-                    self.reservation = Some(
-                        MemoryReservation::from_budget(&self.budget, delta, "mcp_sse_guardrails")
-                            .map_err(|_| CapacityError::Busy)?,
-                    );
-                }
-            }
-            self.reserved_bytes = target;
-        }
-        Ok(())
-    }
-
-    fn push_bytes(
-        &mut self,
-        bytes: &[u8],
-        events: &mut Vec<(Vec<u8>, Option<MemoryReservation>)>,
-    ) -> Result<(), (CapacityError, usize)> {
-        for (idx, &byte) in bytes.iter().enumerate() {
-            if self.line_state == SseLineState::SwallowBlankLf {
-                self.line_state = SseLineState::LineStart;
-                if byte == b'\n' {
-                    continue;
-                }
-            } else if self.line_state == SseLineState::AfterLineCr {
-                self.line_state = SseLineState::LineStart;
-                if byte == b'\n' {
-                    self.ensure_capacity(1).map_err(|err| (err, idx))?;
-                    self.buf.push(b'\n');
-                    continue;
-                }
-            }
-            if byte == b'\r' || byte == b'\n' {
-                if self.line_state == SseLineState::InLine {
-                    self.ensure_capacity(1).map_err(|err| (err, idx))?;
-                    self.buf.push(byte);
-                    self.line_state = if byte == b'\r' {
-                        SseLineState::AfterLineCr
-                    } else {
-                        SseLineState::LineStart
-                    };
-                } else if byte == b'\r' {
-                    // Emit immediately so bare-CR events do not stall waiting
-                    // for another byte, normalizing the blank line to `\r\n`
-                    // and swallowing any paired `\n` that follows.
-                    self.ensure_capacity(2).map_err(|err| (err, idx))?;
-                    self.buf.extend_from_slice(b"\r\n");
-                    events.push(self.take_event());
-                    self.line_state = SseLineState::SwallowBlankLf;
-                } else {
-                    self.ensure_capacity(1).map_err(|err| (err, idx))?;
-                    self.buf.push(b'\n');
-                    events.push(self.take_event());
-                    self.line_state = SseLineState::LineStart;
-                }
-            } else {
-                self.ensure_capacity(1).map_err(|err| (err, idx))?;
-                self.buf.push(byte);
-                self.line_state = SseLineState::InLine;
-            }
-        }
-        Ok(())
-    }
-
-    fn take_event(&mut self) -> (Vec<u8>, Option<MemoryReservation>) {
-        self.reserved_bytes = 0;
-        (std::mem::take(&mut self.buf), self.reservation.take())
-    }
-
-    fn take_trailing(&mut self) -> Option<(Vec<u8>, Option<MemoryReservation>)> {
-        let reservation = self.reservation.take();
-        self.reserved_bytes = 0;
-        if self.buf.is_empty() {
-            None
-        } else {
-            Some((std::mem::take(&mut self.buf), reservation))
-        }
-    }
-}
-
-/// Extracts joined `data:` payload bytes from a raw SSE event frame, or `None`
-/// when the event contains no `data` field lines.
-fn extract_sse_data(raw_event: &[u8]) -> Option<Vec<u8>> {
-    let mut data = Vec::new();
-    let mut has_data = false;
-    for line in split_sse_lines(raw_event) {
-        if let Some(value) = line
-            .strip_prefix(b"data:")
-            .map(|rest| rest.strip_prefix(b" ").unwrap_or(rest))
-            .or_else(|| (line == b"data").then_some(b"".as_slice()))
-        {
-            if has_data {
-                data.push(b'\n');
-            }
-            data.extend_from_slice(value);
-            has_data = true;
-        }
-    }
-    has_data.then_some(data)
-}
-
-/// Rebuilds an SSE event frame keeping all non-`data` lines (`id:`, `event:`,
-/// `retry:`, comments) and replacing the `data:` lines with `new_payload`.
-fn rewrite_sse_event_data(raw_event: &[u8], new_payload: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(raw_event.len().max(new_payload.len() + 16));
-    for line in split_sse_lines(raw_event) {
-        if line.is_empty() || line == b"data" || line.starts_with(b"data:") {
-            continue;
-        }
-        out.extend_from_slice(line);
-        out.push(b'\n');
-    }
-    for payload_line in new_payload.split(|&byte| byte == b'\n') {
-        out.extend_from_slice(b"data: ");
-        out.extend_from_slice(payload_line);
-        out.push(b'\n');
-    }
-    out.push(b'\n');
-    out
-}
-
-fn split_sse_lines(mut bytes: &[u8]) -> Vec<&[u8]> {
-    let mut lines = Vec::new();
-    while !bytes.is_empty() {
-        let Some(pos) = bytes.iter().position(|&b| b == b'\n' || b == b'\r') else {
-            lines.push(bytes);
-            break;
-        };
-        if let Some(line) = bytes.get(..pos) {
-            lines.push(line);
-        }
-        let next = if bytes.get(pos) == Some(&b'\r') && bytes.get(pos + 1) == Some(&b'\n') {
-            pos + 2
-        } else {
-            pos + 1
-        };
-        bytes = bytes.get(next..).unwrap_or_default();
-    }
-    lines
 }

@@ -36,7 +36,74 @@ pub(super) struct SseRelayConfig {
     pub(super) source: NegotiatedSource,
 }
 
-type SseOutcome = (bool, Option<String>, Option<Value>);
+pub(super) type SseOutcome = (bool, Option<String>, Option<Value>);
+
+pub(super) fn classify_sse_finish(
+    status: StatusCode,
+    outcome: RelayOutcome,
+    final_outcome: Option<SseOutcome>,
+    incomplete: bool,
+) -> (McpObservationLevel, Option<String>, Option<Value>) {
+    let http_is_error = status.is_client_error() || status.is_server_error();
+    let has_rpc_outcome = final_outcome.is_some();
+    let (rpc_is_error, rpc_error_message, output) = final_outcome.unwrap_or((false, None, None));
+    let (level, error_message) = match outcome {
+        RelayOutcome::Timeout => (
+            McpObservationLevel::Error,
+            Some("Upstream MCP SSE stream timed out".to_owned()),
+        ),
+        RelayOutcome::TransportError => (
+            McpObservationLevel::Error,
+            Some("Upstream MCP SSE stream transport error".to_owned()),
+        ),
+        RelayOutcome::Cancelled if !http_is_error && !has_rpc_outcome => (
+            McpObservationLevel::Warning,
+            Some("Client cancelled the response".to_owned()),
+        ),
+        RelayOutcome::Eof if !http_is_error && !has_rpc_outcome && !incomplete => (
+            McpObservationLevel::Error,
+            Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned()),
+        ),
+        _ if http_is_error || rpc_is_error => (
+            McpObservationLevel::Error,
+            rpc_error_message.or_else(|| {
+                http_is_error.then(|| format!("Upstream MCP HTTP {}", status.as_u16()))
+            }),
+        ),
+        _ => (McpObservationLevel::Default, None),
+    };
+    (level, error_message, output)
+}
+
+pub(super) fn build_sse_response(
+    status: StatusCode,
+    body: axum::body::Body,
+    protocol_version: Option<&'static str>,
+    session_id: Option<HeaderValue>,
+) -> Response {
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    headers.insert(
+        HeaderName::from_static("x-accel-buffering"),
+        HeaderValue::from_static("no"),
+    );
+    apply_mcp_response_headers(headers, protocol_version, session_id);
+    response
+}
+
+pub(super) fn map_reqwest_stream_error(error: &reqwest::Error) -> ProviderError {
+    if error.is_timeout() {
+        ProviderError::Timeout
+    } else {
+        ProviderError::Transport
+    }
+}
 
 struct McpSseObserver {
     decoder: SseDecoder,
@@ -75,36 +142,12 @@ impl StreamObserver for McpSseObserver {
     }
 
     fn finish(self, outcome: RelayOutcome) {
-        let http_is_error = self.status.is_client_error() || self.status.is_server_error();
-        let has_rpc_outcome = self.final_outcome.is_some();
-        let decoder_incomplete = self.decoder.incomplete;
-        let (rpc_is_error, rpc_error_message, output) =
-            self.final_outcome.unwrap_or((false, None, None));
-        let (level, error_message) = match outcome {
-            RelayOutcome::Timeout => (
-                McpObservationLevel::Error,
-                Some("Upstream MCP SSE stream timed out".to_owned()),
-            ),
-            RelayOutcome::TransportError => (
-                McpObservationLevel::Error,
-                Some("Upstream MCP SSE stream transport error".to_owned()),
-            ),
-            RelayOutcome::Cancelled if !http_is_error && !has_rpc_outcome => (
-                McpObservationLevel::Warning,
-                Some("Client cancelled the response".to_owned()),
-            ),
-            RelayOutcome::Eof if !http_is_error && !has_rpc_outcome && !decoder_incomplete => (
-                McpObservationLevel::Error,
-                Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned()),
-            ),
-            _ if http_is_error || rpc_is_error => (
-                McpObservationLevel::Error,
-                rpc_error_message.or_else(|| {
-                    http_is_error.then(|| format!("Upstream MCP HTTP {}", self.status.as_u16()))
-                }),
-            ),
-            _ => (McpObservationLevel::Default, None),
-        };
+        let (level, error_message, output) = classify_sse_finish(
+            self.status,
+            outcome,
+            self.final_outcome,
+            self.decoder.incomplete,
+        );
         drop(self.source);
         self.telemetry_session
             .finish(Some(self.status.as_u16()), level, error_message, output);
@@ -132,15 +175,9 @@ pub(super) fn relay_sse_response(
         source: config.source,
     };
 
-    let upstream_chunks = upstream.bytes_stream().map(|chunk| {
-        chunk.map_err(|error| {
-            if error.is_timeout() {
-                ProviderError::Timeout
-            } else {
-                ProviderError::Transport
-            }
-        })
-    });
+    let upstream_chunks = upstream
+        .bytes_stream()
+        .map(|chunk| chunk.map_err(|error| map_reqwest_stream_error(&error)));
 
     let body = if status.is_success() && observer.source.is_translation_required() {
         let translated = translate_sse_stream_to_modern(
@@ -169,26 +206,13 @@ pub(super) fn relay_sse_response(
         )
     };
 
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/event-stream"),
-    );
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    headers.insert(
-        HeaderName::from_static("x-accel-buffering"),
-        HeaderValue::from_static("no"),
-    );
-    apply_mcp_response_headers(headers, config.protocol_version, config.session_id);
-    response
+    build_sse_response(status, body, config.protocol_version, config.session_id)
 }
 
-struct CompletedSseEvent {
-    raw: Vec<u8>,
-    terminated: bool,
-    reservation: MemoryReservation,
+pub(super) struct CompletedSseEvent {
+    pub(super) raw: Vec<u8>,
+    pub(super) terminated: bool,
+    pub(super) reservation: MemoryReservation,
 }
 
 impl AsRef<[u8]> for CompletedSseEvent {
@@ -197,9 +221,23 @@ impl AsRef<[u8]> for CompletedSseEvent {
     }
 }
 
+pub(super) enum SseFrameError {
+    Oversized {
+        buffered: Option<CompletedSseEvent>,
+        unconsumed_offset: usize,
+    },
+    Capacity,
+}
+
+impl From<SseFrameError> for ProviderError {
+    fn from(_: SseFrameError) -> Self {
+        Self::Transport
+    }
+}
+
 struct ModernizeStreamState<S> {
     upstream: S,
-    modernizer: SseLegacyModernizer,
+    framer: SseEventFramer,
     cpu: CpuWork,
     pending: VecDeque<CompletedSseEvent>,
     eof: bool,
@@ -236,7 +274,7 @@ async fn process_completed_sse_event(
 /// legacy JSON-RPC `result` events for modern 2026-07-28 clients. Every
 /// buffered event is charged to the shared memory budget, large-event parsing
 /// runs through `CpuWork`, and `&RawValue` splicing preserves large numbers.
-pub(super) fn translate_sse_stream_to_modern<S>(
+fn translate_sse_stream_to_modern<S>(
     upstream: S,
     budget: Arc<Semaphore>,
     cpu: CpuWork,
@@ -246,7 +284,7 @@ where
 {
     let initial = ModernizeStreamState {
         upstream,
-        modernizer: SseLegacyModernizer::new(budget),
+        framer: SseEventFramer::new(budget, "mcp_sse_modernize"),
         cpu,
         pending: VecDeque::new(),
         eof: false,
@@ -261,10 +299,10 @@ where
                 return Ok(None);
             }
             if let Some(chunk) = state.upstream.next().await {
-                state.modernizer.push(&chunk?, &mut state.pending)?;
+                state.framer.push(&chunk?, &mut state.pending)?;
             } else {
                 state.eof = true;
-                state.modernizer.finish(&mut state.pending)?;
+                state.framer.finish(&mut state.pending)?;
             }
         }
     })
@@ -272,8 +310,9 @@ where
 
 /// Single-buffer SSE event framer with immediate `\r` / `\n` dispatch (matching
 /// WHATWG `EventSource` and `capture/sse.rs`) and per-event memory admission.
-struct SseLegacyModernizer {
+pub(super) struct SseEventFramer {
     budget: Arc<Semaphore>,
+    label: &'static str,
     event_reservation: Option<MemoryReservation>,
     bom: BomStripper,
     event_raw: Vec<u8>,
@@ -281,10 +320,16 @@ struct SseLegacyModernizer {
     skip_lf: bool,
 }
 
-impl SseLegacyModernizer {
-    fn new(budget: Arc<Semaphore>) -> Self {
+enum ReserveError {
+    Oversized,
+    Capacity,
+}
+
+impl SseEventFramer {
+    pub(super) fn new(budget: Arc<Semaphore>, label: &'static str) -> Self {
         Self {
             budget,
+            label,
             event_reservation: None,
             bom: BomStripper::default(),
             event_raw: Vec::new(),
@@ -293,9 +338,9 @@ impl SseLegacyModernizer {
         }
     }
 
-    fn reserve_buffered(&mut self, needed: usize) -> Result<(), ProviderError> {
+    fn reserve_buffered(&mut self, needed: usize) -> Result<(), ReserveError> {
         if needed > MAX_MCP_RESPONSE_BYTES {
-            return Err(ProviderError::Transport);
+            return Err(ReserveError::Oversized);
         }
         if needed == 0 {
             return Ok(());
@@ -311,31 +356,42 @@ impl SseLegacyModernizer {
         };
         let charged_bytes = target_capacity.saturating_add(size_of::<CompletedSseEvent>());
         if let Some(res) = self.event_reservation.as_mut() {
-            res.try_reserve_body(charged_bytes, "mcp_sse_modernize")
-                .map_err(|_| ProviderError::Transport)?;
+            res.try_reserve_body(charged_bytes, self.label)
+                .map_err(|_| ReserveError::Capacity)?;
         } else {
             self.event_reservation = Some(
-                MemoryReservation::from_budget(&self.budget, charged_bytes, "mcp_sse_modernize")
-                    .map_err(|_| ProviderError::Transport)?,
+                MemoryReservation::from_budget(&self.budget, charged_bytes, self.label)
+                    .map_err(|_| ReserveError::Capacity)?,
             );
         }
         if target_capacity > self.event_raw.capacity() {
             self.event_raw
                 .try_reserve_exact(target_capacity - self.event_raw.len())
-                .map_err(|_| ProviderError::Transport)?;
+                .map_err(|_| ReserveError::Capacity)?;
         }
         Ok(())
+    }
+
+    fn take_partial(&mut self) -> Option<CompletedSseEvent> {
+        self.line_start = 0;
+        let reservation = self.event_reservation.take()?;
+        let raw = std::mem::take(&mut self.event_raw);
+        (!raw.is_empty()).then_some(CompletedSseEvent {
+            raw,
+            terminated: false,
+            reservation,
+        })
     }
 
     fn emit_event(
         &mut self,
         terminated: bool,
         out: &mut VecDeque<CompletedSseEvent>,
-    ) -> Result<(), ProviderError> {
+    ) -> Result<(), SseFrameError> {
         let reservation = self
             .event_reservation
             .take()
-            .ok_or(ProviderError::Transport)?;
+            .ok_or(SseFrameError::Capacity)?;
         out.push_back(CompletedSseEvent {
             raw: std::mem::take(&mut self.event_raw),
             terminated,
@@ -345,23 +401,25 @@ impl SseLegacyModernizer {
         Ok(())
     }
 
-    fn push(
+    pub(super) fn push(
         &mut self,
         chunk: &[u8],
         out: &mut VecDeque<CompletedSseEvent>,
-    ) -> Result<(), ProviderError> {
+    ) -> Result<(), SseFrameError> {
         let (prefix, rest) = self.bom.strip(chunk);
         if !prefix.is_empty() {
-            self.push_bytes(prefix, out)?;
+            self.push_bytes(prefix, 0, out)?;
         }
-        self.push_bytes(rest, out)
+        let rest_start = chunk.len().saturating_sub(rest.len());
+        self.push_bytes(rest, rest_start, out)
     }
 
     fn push_bytes(
         &mut self,
         chunk: &[u8],
+        base_offset: usize,
         out: &mut VecDeque<CompletedSseEvent>,
-    ) -> Result<(), ProviderError> {
+    ) -> Result<(), SseFrameError> {
         let mut i = 0;
         while let Some(rest) = chunk.get(i..) {
             let Some(&first) = rest.first() else {
@@ -378,7 +436,15 @@ impl SseLegacyModernizer {
                 b'\r' | b'\n' => {
                     let is_blank = self.line_start == self.event_raw.len();
                     let next_len = self.event_raw.len().saturating_add(1);
-                    self.reserve_buffered(next_len)?;
+                    if let Err(err) = self.reserve_buffered(next_len) {
+                        return Err(match err {
+                            ReserveError::Oversized => SseFrameError::Oversized {
+                                buffered: self.take_partial(),
+                                unconsumed_offset: base_offset.saturating_add(i),
+                            },
+                            ReserveError::Capacity => SseFrameError::Capacity,
+                        });
+                    }
                     self.event_raw.push(b'\n');
                     self.skip_lf = first == b'\r';
                     if is_blank {
@@ -394,7 +460,15 @@ impl SseLegacyModernizer {
                         .position(|&b| b == b'\n' || b == b'\r')
                         .unwrap_or(rest.len());
                     let next_len = self.event_raw.len().saturating_add(seg_len);
-                    self.reserve_buffered(next_len)?;
+                    if let Err(err) = self.reserve_buffered(next_len) {
+                        return Err(match err {
+                            ReserveError::Oversized => SseFrameError::Oversized {
+                                buffered: self.take_partial(),
+                                unconsumed_offset: base_offset.saturating_add(i),
+                            },
+                            ReserveError::Capacity => SseFrameError::Capacity,
+                        });
+                    }
                     if let Some(seg) = rest.get(..seg_len) {
                         self.event_raw.extend_from_slice(seg);
                     }
@@ -405,10 +479,13 @@ impl SseLegacyModernizer {
         Ok(())
     }
 
-    fn finish(&mut self, out: &mut VecDeque<CompletedSseEvent>) -> Result<(), ProviderError> {
+    pub(super) fn finish(
+        &mut self,
+        out: &mut VecDeque<CompletedSseEvent>,
+    ) -> Result<(), SseFrameError> {
         let partial_bom = self.bom.flush_partial();
         if !partial_bom.is_empty() {
-            self.push_bytes(partial_bom, out)?;
+            self.push_bytes(partial_bom, 0, out)?;
         }
         if !self.event_raw.is_empty() {
             self.emit_event(false, out)?;
@@ -417,50 +494,52 @@ impl SseLegacyModernizer {
     }
 }
 
-fn transform_sse_event_bytes(raw: Vec<u8>, terminated: bool) -> Vec<u8> {
-    let Ok(text) = std::str::from_utf8(&raw) else {
-        return raw;
-    };
-    let mut single_data: Option<&str> = None;
-    let mut joined_data: Option<String> = None;
-    for line in text.split('\n') {
+/// Extracts the `data:` payload from an LF-normalized raw SSE event frame.
+/// Borrows directly from `raw` for single-line `data:` events (zero-copy), and
+/// allocates only when multiple `data:` lines must be joined with `\n`.
+pub(super) fn extract_sse_data(raw: &[u8]) -> Option<Cow<'_, [u8]>> {
+    let mut single_data: Option<&[u8]> = None;
+    let mut joined_data: Option<Vec<u8>> = None;
+    for line in raw.split(|&b| b == b'\n') {
         if line.is_empty() {
             continue;
         }
-        let Some(value) = sse_data_value(line.as_bytes()).and_then(|v| std::str::from_utf8(v).ok())
-        else {
+        let Some(value) = sse_data_value(line) else {
             continue;
         };
         if let Some(buf) = joined_data.as_mut() {
-            buf.push('\n');
-            buf.push_str(value);
+            buf.push(b'\n');
+            buf.extend_from_slice(value);
         } else if let Some(first) = single_data {
-            let mut buf = String::with_capacity(raw.len());
-            buf.push_str(first);
-            buf.push('\n');
-            buf.push_str(value);
+            let mut buf = Vec::with_capacity(raw.len());
+            buf.extend_from_slice(first);
+            buf.push(b'\n');
+            buf.extend_from_slice(value);
             joined_data = Some(buf);
         } else {
             single_data = Some(value);
         }
     }
-    let payload: Cow<'_, str> = match (joined_data, single_data) {
-        (Some(buf), _) => Cow::Owned(buf),
-        (None, Some(single)) => Cow::Borrowed(single),
-        (None, None) => return raw,
-    };
-    let Some(rewritten) = insert_modern_result_type(payload.as_bytes()) else {
-        return raw;
-    };
-    let mut rebuilt = Vec::with_capacity(raw.len().saturating_add(64));
-    for line in text.split('\n') {
-        if line.is_empty() || sse_data_value(line.as_bytes()).is_some() {
+    match (joined_data, single_data) {
+        (Some(buf), _) => Some(Cow::Owned(buf)),
+        (None, Some(single)) => Some(Cow::Borrowed(single)),
+        (None, None) => None,
+    }
+}
+
+/// Rebuilds an LF-normalized raw SSE event frame, preserving non-`data:` lines
+/// (`event:`, `id:`, `retry:`, comments) and replacing `data:` lines with
+/// `new_payload`.
+pub(super) fn rebuild_sse_event_bytes(raw: &[u8], new_payload: &[u8], terminated: bool) -> Vec<u8> {
+    let mut rebuilt = Vec::with_capacity(raw.len().max(new_payload.len().saturating_add(16)));
+    for line in raw.split(|&b| b == b'\n') {
+        if line.is_empty() || sse_data_value(line).is_some() {
             continue;
         }
-        rebuilt.extend_from_slice(line.as_bytes());
+        rebuilt.extend_from_slice(line);
         rebuilt.push(b'\n');
     }
-    for json_line in rewritten.split(|&b| b == b'\n') {
+    for json_line in new_payload.split(|&b| b == b'\n') {
         rebuilt.extend_from_slice(b"data: ");
         rebuilt.extend_from_slice(json_line);
         rebuilt.push(b'\n');
@@ -471,19 +550,29 @@ fn transform_sse_event_bytes(raw: Vec<u8>, terminated: bool) -> Vec<u8> {
     rebuilt
 }
 
+fn transform_sse_event_bytes(raw: Vec<u8>, terminated: bool) -> Vec<u8> {
+    let Some(payload) = extract_sse_data(&raw) else {
+        return raw;
+    };
+    let Some(rewritten) = insert_modern_result_type(&payload) else {
+        return raw;
+    };
+    rebuild_sse_event_bytes(&raw, &rewritten, terminated)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn sse_legacy_modernizer_handles_multiline_bom_bare_cr_and_memory_budget() {
+    fn sse_event_framer_handles_multiline_bom_bare_cr_and_memory_budget() {
         let budget = Arc::new(Semaphore::new(64 * 1024));
-        let mut modernizer = SseLegacyModernizer::new(Arc::clone(&budget));
+        let mut framer = SseEventFramer::new(Arc::clone(&budget), "mcp_sse_modernize");
         let mut pending = VecDeque::new();
 
         // Stream-start BOM + notification passes through intact.
         let notif = b"\xEF\xBB\xBFevent: message\r\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1}}\r\n\r\n";
-        modernizer.push(notif, &mut pending).unwrap();
+        assert!(framer.push(notif, &mut pending).is_ok());
         let ev1 = pending.pop_front().unwrap();
         assert_eq!(
             transform_sse_event_bytes(ev1.raw, ev1.terminated),
@@ -494,7 +583,7 @@ mod tests {
         // Pretty-printed multiline SSE data with bare-CR `\r\r` boundary at end
         // of chunk dispatches immediately and prefixes every output line with `data: `.
         let multiline = b"id: 42\rdata: {\rdata:   \"jsonrpc\": \"2.0\",\rdata:   \"id\": 1,\rdata:   \"result\": {\rdata:     \"big\": 12345678901234567890123,\rdata:     \"content\": [{\"type\": \"text\", \"text\": \"ok\"}]\rdata:   }\rdata: }\r\r";
-        modernizer.push(multiline, &mut pending).unwrap();
+        assert!(framer.push(multiline, &mut pending).is_ok());
         let ev2 = pending.pop_front().unwrap();
         assert!(ev2.terminated);
         let transformed = transform_sse_event_bytes(ev2.raw, ev2.terminated);
@@ -522,14 +611,14 @@ mod tests {
 
         // Tight memory budget rejects events that exceed available permits.
         let tiny_budget = Arc::new(Semaphore::new(16));
-        let mut constrained = SseLegacyModernizer::new(tiny_budget);
+        let mut constrained = SseEventFramer::new(tiny_budget, "mcp_sse_modernize");
         let mut tiny_out = VecDeque::new();
         assert!(matches!(
             constrained.push(
                 b"data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\n",
                 &mut tiny_out
             ),
-            Err(ProviderError::Transport)
+            Err(SseFrameError::Capacity)
         ));
     }
 }
