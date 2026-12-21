@@ -229,6 +229,7 @@ export function GatewayMcpVirtualSourcesTable({
     if (!isEmpty) return undefined;
     if (canEdit && serversError) {
       return {
+        status: "error" as const,
         error: {
           message: "Couldn't load MCP servers",
           onRetry: serversError.onRetry,
@@ -237,6 +238,7 @@ export function GatewayMcpVirtualSourcesTable({
       };
     }
     return {
+      status: "empty" as const,
       icons: EMPTY_STATE_SERVER_BADGES,
       title: canEdit ? "Add your first server" : "No servers yet",
       description: canEdit

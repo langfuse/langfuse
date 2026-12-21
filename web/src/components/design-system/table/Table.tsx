@@ -91,23 +91,17 @@ type TableEmptyStateAction = {
 
 type TableEmptyState =
   | {
+      status: "empty";
       title: string;
       description?: string;
-      /** Single icon rendered in a neutral badge above the title. */
-      icon?: IconComponent;
-      /** Fanned icon badges rendered above the title. */
+      /** Icon badges rendered above the title; fanned when multiple are passed. */
       icons?: readonly TableEmptyStateIconBadge[];
       action?: TableEmptyStateAction;
-      error?: never;
     }
   | {
+      status: "error";
       /** Renders `InlineErrorState` inside the empty row when a dependent query failed. */
       error: ComponentProps<typeof InlineErrorState>;
-      title?: never;
-      description?: never;
-      icon?: never;
-      icons?: never;
-      action?: never;
     };
 
 export interface TableProps<TData> {
@@ -670,50 +664,40 @@ function TableEmptyStateContent({
 }: {
   emptyState: TableEmptyState;
 }) {
-  if (emptyState.error) {
-    return (
-      <div className="flex items-center justify-center px-4 py-8 text-left">
-        <InlineErrorState {...emptyState.error} />
-      </div>
-    );
+  switch (emptyState.status) {
+    case "error":
+      return (
+        <div className="flex items-center justify-center px-4 py-8 text-left">
+          <InlineErrorState {...emptyState.error} />
+        </div>
+      );
+    case "empty": {
+      const hasIcons =
+        emptyState.icons !== undefined && emptyState.icons.length > 0;
+      return (
+        <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
+          {hasIcons && emptyState.icons ? (
+            <div className="mb-2">
+              <TableEmptyStateIconStack items={emptyState.icons} />
+            </div>
+          ) : null}
+          <h3 className="text-foreground text-base font-bold">
+            {emptyState.title}
+          </h3>
+          {emptyState.description ? (
+            <p className="text-muted-foreground max-w-sm text-sm">
+              {emptyState.description}
+            </p>
+          ) : null}
+          {emptyState.action ? (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <TableEmptyStateActionControl action={emptyState.action} />
+            </div>
+          ) : null}
+        </div>
+      );
+    }
   }
-
-  const SingleIcon = emptyState.icon;
-  const hasIconStack = Boolean(emptyState.icons && emptyState.icons.length > 0);
-
-  return (
-    <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
-      {hasIconStack && emptyState.icons ? (
-        <div className="mb-2">
-          <TableEmptyStateIconStack items={emptyState.icons} />
-        </div>
-      ) : null}
-      {!hasIconStack && SingleIcon ? (
-        <div
-          aria-hidden="true"
-          className={clsx(
-            "mb-2 inline-flex size-8 items-center justify-center rounded-lg border",
-            EMPTY_STATE_ICON_TONE_CLASSES.neutral,
-          )}
-        >
-          <SingleIcon size="base" />
-        </div>
-      ) : null}
-      <h3 className="text-foreground text-base font-bold">
-        {emptyState.title}
-      </h3>
-      {emptyState.description ? (
-        <p className="text-muted-foreground max-w-sm text-sm">
-          {emptyState.description}
-        </p>
-      ) : null}
-      {emptyState.action ? (
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-          <TableEmptyStateActionControl action={emptyState.action} />
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 function TableRowActionsCell<TData>({
