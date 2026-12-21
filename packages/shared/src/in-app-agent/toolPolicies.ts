@@ -172,6 +172,36 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
 export type InAppAgentLangfuseMcpToolName =
   keyof typeof IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES;
 
+export function getInAppAgentMcpToolRequiredScopes(
+  toolName: InAppAgentLangfuseMcpToolName,
+): readonly ProjectScope[] {
+  const policy: InAppAgentMcpToolPolicy =
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
+
+  return [policy.scope, ...(policy.additionalScopes ?? [])];
+}
+
+export function isInAppAgentAutomationPreApprovableTool(
+  toolName: string,
+): toolName is InAppAgentLangfuseMcpToolName {
+  if (!Object.hasOwn(IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES, toolName)) {
+    return false;
+  }
+
+  return (
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[
+      toolName as InAppAgentLangfuseMcpToolName
+    ].approval === "ask"
+  );
+}
+
+export const IN_APP_AGENT_AUTOMATION_PREAPPROVABLE_MCP_TOOL_NAMES: readonly InAppAgentLangfuseMcpToolName[] =
+  (
+    Object.keys(
+      IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+    ) as InAppAgentLangfuseMcpToolName[]
+  ).filter((toolName) => isInAppAgentAutomationPreApprovableTool(toolName));
+
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX = "langfuse_" as const;
 
 export function toInAppAgentPrefixedMcpToolName<

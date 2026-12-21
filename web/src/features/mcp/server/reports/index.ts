@@ -29,12 +29,16 @@ async function canUseReports(context: ServerContext) {
   if (
     principal?.kind !== "apiKey" ||
     !principal.isInAppAgentKey ||
-    !principal.userId ||
     !context.inAppAgent
   )
     return false;
+  const userId =
+    context.inAppAgent.permissions === "automation"
+      ? context.inAppAgent.owner?.id
+      : principal.userId;
+  if (!userId) return false;
   const user = await prisma.user.findUnique({
-    where: { id: principal.userId },
+    where: { id: userId },
     select: { email: true, featureFlags: true },
   });
   if (!user) return false;
@@ -52,7 +56,7 @@ async function canUseReports(context: ServerContext) {
   if (!hasFeatureFlag || !context.orgId || !context.projectId) return false;
 
   return authorize(
-    { policies: [await getPoliciesForUser(prisma, principal.userId)] },
+    { policies: [await getPoliciesForUser(prisma, userId)] },
     OrganizationId(context.orgId),
     "reports:read",
     ProjectId(context.projectId),

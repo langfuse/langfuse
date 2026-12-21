@@ -14,7 +14,10 @@ import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
 } from "../../features/inAppAgent/types";
-import { createHaloAutomationToolPolicy } from "./mcpPolicy";
+import {
+  createHaloAutomationToolPolicy,
+  resolveEffectiveAutomationApprovedTools,
+} from "./mcpPolicy";
 import { HALO_AUTOMATION_START_WINDOW_MS } from "./automationOccurrences";
 import {
   HALO_AUTOMATION_RUN_MAX_DURATION_MS,
@@ -336,7 +339,13 @@ export async function claimHaloAutomationRun(
     ownerUserId,
     automation: run.automation,
     deadline,
-    toolPolicy: createHaloAutomationToolPolicy(scopes),
+    toolPolicy: createHaloAutomationToolPolicy(
+      scopes,
+      resolveEffectiveAutomationApprovedTools({
+        runApprovedTools: run.approvedTools,
+        automationApprovedTools: run.automation.approvedTools,
+      }),
+    ),
   };
 }
 
@@ -420,8 +429,13 @@ export async function authorizeHaloAutomationTools(
       },
     },
     select: {
+      approvedTools: true,
       automation: {
-        select: { createdByUserId: true, project: { select: { orgId: true } } },
+        select: {
+          approvedTools: true,
+          createdByUserId: true,
+          project: { select: { orgId: true } },
+        },
       },
     },
   });
@@ -441,7 +455,13 @@ export async function authorizeHaloAutomationTools(
       "The Halo automation run is no longer authorized.",
     );
   }
-  return createHaloAutomationToolPolicy(scopes).available;
+  return createHaloAutomationToolPolicy(
+    scopes,
+    resolveEffectiveAutomationApprovedTools({
+      runApprovedTools: run.approvedTools,
+      automationApprovedTools: run.automation.approvedTools,
+    }),
+  ).available;
 }
 
 export async function reconcileHaloAutomationRuns(

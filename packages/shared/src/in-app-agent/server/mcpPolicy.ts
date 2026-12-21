@@ -16,9 +16,11 @@ import {
 } from "../approvalEvents";
 import type { AgUiCustomEvent, AgUiEvent } from "../schema";
 import {
+  getInAppAgentMcpToolRequiredScopes,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_PREFIX,
   isInAppAgentAutoModeTool,
+  isInAppAgentAutomationPreApprovableTool,
   toInAppAgentPrefixedMcpToolName,
   type InAppAgentLangfuseMcpToolName,
   type InAppAgentMcpToolPolicy,
@@ -180,27 +182,67 @@ export function getInAppAgentApprovalMode(
     : "ask";
 }
 
+export const InAppAgentAutomationApprovedToolSchema =
+  z.custom<InAppAgentLangfuseMcpToolName>(
+    (value) =>
+      typeof value === "string" &&
+      isInAppAgentAutomationPreApprovableTool(value),
+    { message: "Tool cannot be pre-approved for automations" },
+  );
+
+export function resolveEffectiveAutomationApprovedTools(params: {
+  runApprovedTools: readonly string[];
+  automationApprovedTools: readonly string[];
+}): InAppAgentLangfuseMcpToolName[] {
+  const activeAutomationTools = new Set(params.automationApprovedTools);
+  const effective = new Set<InAppAgentLangfuseMcpToolName>();
+
+  for (const toolName of params.runApprovedTools) {
+    if (
+      activeAutomationTools.has(toolName) &&
+      isInAppAgentAutomationPreApprovableTool(toolName)
+    ) {
+      effective.add(toolName);
+    }
+  }
+
+  return [...effective];
+}
+
 export type InAppAgentToolPolicy = {
   readonly available: ReadonlySet<InAppAgentLangfuseMcpToolName>;
   readonly autoApproved: ReadonlySet<InAppAgentLangfuseMcpToolName>;
+  readonly grantSource?: "conversation_grant" | "automation_grant";
 };
 
 export function createHaloAutomationToolPolicy(
   scopes: readonly ProjectScope[],
+  approvedTools: readonly string[] = [],
 ): InAppAgentToolPolicy {
-  const allowed = new Set(
+  const allowed = new Set<InAppAgentLangfuseMcpToolName>(
     [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
       const policy: InAppAgentMcpToolPolicy =
         IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
       return (
         policy.approval === "none" &&
-        [policy.scope, ...(policy.additionalScopes ?? [])].every((scope) =>
+        getInAppAgentMcpToolRequiredScopes(toolName).every((scope) =>
           scopes.includes(scope),
         )
       );
     }),
   );
-  return { available: allowed, autoApproved: allowed };
+
+  for (const toolName of approvedTools) {
+    if (isInAppAgentAutomationPreApprovableTool(toolName)) {
+      allowed.add(toolName);
+    }
+  }
+
+  return {
+    available: allowed,
+    autoApproved: allowed,
+    grantSource: "automation_grant",
+  };
 }
 
 export function createInAppAgentToolPolicy(params: {
@@ -380,7 +422,7 @@ export function getInAppAgentToolApprovalSource(params: {
   return IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[registryToolName].approval ===
     "none"
     ? "auto"
-    : "conversation_grant";
+    : (params.policy.grantSource ?? "conversation_grant");
 }
 
 export function buildInAppAgentToolApprovalSidecar(params: {

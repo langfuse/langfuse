@@ -29,7 +29,12 @@ describe("Halo automation authorization", () => {
     const tx = {
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
-          automation: { createdByUserId: "owner", project: { orgId: "org" } },
+          approvedTools: [],
+          automation: {
+            approvedTools: [],
+            createdByUserId: "owner",
+            project: { orgId: "org" },
+          },
         }),
       },
       organizationMembership: {
@@ -48,6 +53,56 @@ describe("Halo automation authorization", () => {
     const adminTools = await authorizeHaloAutomationTools(tx, "project", "run");
     expect(adminTools).toContain("listDatasets");
     expect(adminTools).not.toContain("createTextPrompt");
+  });
+
+  it("keeps pre-approved ask tools after owner write-scope loss, revokes removed tools, and blocks unapproved or always tools", async () => {
+    const runState = {
+      approvedTools: ["createScore", "upsertDatasetItem", "deleteDatasetItem"],
+      automation: {
+        approvedTools: [
+          "createScore",
+          "upsertDatasetItem",
+          "createComment",
+          "deleteDatasetItem",
+        ],
+        createdByUserId: "owner",
+        project: { orgId: "org" },
+      },
+    };
+    const membership = {
+      role: "VIEWER",
+      ProjectMemberships: [],
+      groupMemberships: [],
+    };
+    const tx = {
+      haloAutomationRun: {
+        findFirst: vi.fn().mockImplementation(async () => runState),
+      },
+      organizationMembership: {
+        findFirst: vi.fn().mockImplementation(async () => membership),
+      },
+    } as unknown as Prisma.TransactionClient;
+
+    const allowed = await authorizeHaloAutomationTools(tx, "project", "run");
+    // Owner is VIEWER (no scores:save or datasets:CUD), yet pre-approved tools stay active.
+    expect(allowed.has("createScore")).toBe(true);
+    expect(allowed.has("upsertDatasetItem")).toBe(true);
+    // Added to automation after run snapshot: must not expand the running snapshot.
+    expect(allowed.has("createComment")).toBe(false);
+    // Destructive approval: "always" tool is never pre-approvable.
+    expect(allowed.has("deleteDatasetItem")).toBe(false);
+    // Unapproved mutating tool remains excluded.
+    expect(allowed.has("createTextPrompt")).toBe(false);
+
+    // Removing a tool from the automation revokes it immediately for the active run.
+    runState.automation.approvedTools = ["createScore"];
+    const afterRevocation = await authorizeHaloAutomationTools(
+      tx,
+      "project",
+      "run",
+    );
+    expect(afterRevocation.has("createScore")).toBe(true);
+    expect(afterRevocation.has("upsertDatasetItem")).toBe(false);
   });
 
   it("denies tools when there is no active run", async () => {
@@ -228,9 +283,11 @@ describe("automation execution ownership", () => {
             id: "run",
             automationId: "automation",
             manuallyTriggeredByUserId: null,
+            approvedTools: [],
             createdAt: now,
             scheduledAt: null,
             automation: {
+              approvedTools: [],
               createdByUserId: "owner",
               project: {
                 deletedAt: null,
@@ -374,9 +431,11 @@ describe("automation execution ownership", () => {
           findFirst: vi.fn().mockResolvedValue({
             agentRunId: "run",
             id: "run",
+            approvedTools: [],
             createdAt: now,
             scheduledAt: null,
             automation: {
+              approvedTools: [],
               createdByUserId: "owner",
               project: {
                 deletedAt: null,

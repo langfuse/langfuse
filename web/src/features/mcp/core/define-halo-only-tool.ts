@@ -18,16 +18,23 @@ import {
 function haloUser(context: ServerContext) {
   const principal = context.auth?.principal;
   if (
-    principal?.kind === "apiKey" &&
-    principal.scope === "PROJECT" &&
-    principal.presentation === "privateKey" &&
-    principal.apiKeyId === context.apiKeyId &&
-    principal.boundResource.orgId === context.orgId &&
-    principal.boundResource.projectId === context.projectId &&
-    principal.isInAppAgentKey &&
-    context.inAppAgent
-  )
-    return principal.userId;
+    principal?.kind !== "apiKey" ||
+    principal.scope !== "PROJECT" ||
+    principal.presentation !== "privateKey" ||
+    principal.boundResource.orgId !== context.orgId ||
+    principal.boundResource.projectId !== context.projectId ||
+    !principal.isInAppAgentKey ||
+    !context.inAppAgent
+  ) {
+    return undefined;
+  }
+  if (context.inAppAgent.permissions === "automation") {
+    return context.inAppAgent.owner?.id;
+  }
+  if (principal.apiKeyId !== context.apiKeyId) {
+    return undefined;
+  }
+  return principal.userId;
 }
 
 /** Interactive Halo keys must not grant more than their creator can do now. */
@@ -63,6 +70,16 @@ export function defineHaloOnlyTool<Input, const Name extends string>(
   const [definition, handler] = defineTool<Input, Name>({
     ...options,
     handler: async (input, context, request) => {
+      if (context.inAppAgent?.permissions === "automation") {
+        const userId = haloUser(context);
+        const isAllowed = [...context.inAppAgent.allowedToolNames].some(
+          (name) => name === options.name,
+        );
+        if (!userId || !isAllowed) {
+          throw new ForbiddenError();
+        }
+        return options.handler(input, { ...context, userId }, request);
+      }
       const userId = await requireHaloUser(context, [
         options.action,
         ...(options.additionalActions ?? []),

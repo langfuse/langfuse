@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createHaloAutomationToolPolicy,
   createInAppAgentToolPolicy,
   canCallWithoutWriteApproval,
   getInAppAgentToolApprovalSource,
@@ -90,6 +91,37 @@ describe("createInAppAgentToolPolicy", () => {
     });
 
     expect(asMember.autoApproved.has("createModel")).toBe(false);
+  });
+});
+
+describe("createHaloAutomationToolPolicy", () => {
+  it("grants pre-approved ask tools independently of owner write scopes and emits automation_grant", () => {
+    const policy = createHaloAutomationToolPolicy(
+      ["project:read", "datasets:read"],
+      ["createScore", "upsertDatasetItem", "deleteDatasetItem"],
+    );
+
+    expect(policy.available.has("listDatasets")).toBe(true);
+    expect(policy.available.has("createScore")).toBe(true);
+    expect(policy.autoApproved.has("createScore")).toBe(true);
+    expect(policy.available.has("upsertDatasetItem")).toBe(true);
+    expect(policy.available.has("deleteDatasetItem")).toBe(false);
+    expect(policy.available.has("createTextPrompt")).toBe(false);
+
+    expect(
+      getInAppAgentToolApprovalSource({
+        toolName: "langfuse_createScore",
+        policy,
+        toolCallId: "call-1",
+      }),
+    ).toBe("automation_grant");
+    expect(
+      getInAppAgentToolApprovalSource({
+        toolName: "langfuse_listDatasets",
+        policy,
+        toolCallId: "call-2",
+      }),
+    ).toBe("auto");
   });
 });
 
