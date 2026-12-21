@@ -207,12 +207,22 @@ export const SwitchSearchSortAndDeleteTest = meta.story({
     const canvas = within(canvasElement);
 
     // Starts in Cards view without a "New report" toolbar button.
-    await expect(
-      canvas.getByText(/Production p95 latency rose 34%/),
-    ).toBeVisible();
+    const previewExcerpt = canvas.getByText(/Production p95 latency rose 34%/);
+    await expect(previewExcerpt).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: "New report" }),
     ).not.toBeInTheDocument();
+
+    // Clicking anywhere on the card thumbnail hits the stretched card link.
+    const excerptRect = previewExcerpt.getBoundingClientRect();
+    const hitTarget = document.elementFromPoint(
+      excerptRect.left + excerptRect.width / 2,
+      excerptRect.top + excerptRect.height / 2,
+    );
+    await expect(hitTarget?.closest("a")).toHaveAttribute(
+      "href",
+      "/project/project-1/reports/report-latency",
+    );
 
     // Open card actions menu and click Delete on an owned report.
     const actionsButton = canvas.getByRole("button", {

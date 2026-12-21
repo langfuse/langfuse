@@ -153,10 +153,11 @@ function ReportDocumentCard({
           <div className="flex items-start justify-between gap-2">
             <Link
               href={href}
-              title={report.title}
-              className="ph-no-capture text-foreground group-hover:text-primary focus-visible:ring-ring min-w-0 flex-1 truncate rounded-xs text-sm leading-snug font-bold no-underline after:absolute after:inset-0 after:z-0 focus-visible:ring-2 focus-visible:outline-hidden"
+              className="ph-no-capture text-foreground group-hover:text-primary focus-visible:ring-ring min-w-0 flex-1 rounded-xs text-sm leading-snug font-bold no-underline after:absolute after:inset-0 after:z-0 focus-visible:ring-2 focus-visible:outline-hidden"
             >
-              {report.title}
+              <span title={report.title} className="block truncate">
+                {report.title}
+              </span>
             </Link>
             {actionItems.length > 0 ? (
               <div className="relative z-10 shrink-0">
