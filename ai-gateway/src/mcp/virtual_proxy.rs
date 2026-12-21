@@ -65,6 +65,10 @@ impl From<NegotiationError> for SourceToolsError {
     fn from(err: NegotiationError) -> Self {
         match err {
             NegotiationError::AuthRejected(status) => Self::AuthRejected(status),
+            // A single source's retry hint does not apply to an aggregated catalog.
+            NegotiationError::Backoff { message, .. } => {
+                Self::Http((StatusCode::BAD_GATEWAY, "upstream_error", message))
+            }
             NegotiationError::Http(s, c, m) => Self::Http((s, c, m)),
         }
     }
@@ -800,7 +804,7 @@ async fn fetch_tools_page(
         return Err(classify_stale_tools_list_error(target, era, status, resp, reservation).await);
     }
     target.check_status(
-        status,
+        &resp,
         "Upstream MCP server returned an error while listing tools",
     )?;
 

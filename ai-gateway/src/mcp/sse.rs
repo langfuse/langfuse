@@ -142,7 +142,7 @@ pub(super) fn relay_sse_response(
         })
     });
 
-    let body = if status.is_success() && observer.source.requires_translation() {
+    let body = if status.is_success() && observer.source.is_translation_required() {
         let translated = translate_sse_stream_to_modern(
             upstream_chunks,
             inference.memory_budget(),

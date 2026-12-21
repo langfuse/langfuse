@@ -3253,14 +3253,25 @@ async fn virtual_mcp_server_renegotiates_and_closes_legacy_sessions_without_redi
 }
 
 #[tokio::test]
-async fn mcp_virtual_stops_on_legacy_handshake_errors_without_probing_or_dispatching() {
-    for (rejected, status) in [
-        ("initialize", StatusCode::INTERNAL_SERVER_ERROR),
-        ("notifications/initialized", StatusCode::BAD_REQUEST),
+async fn mcp_virtual_stops_on_negotiation_errors_and_preserves_upstream_backoff() {
+    for (rejected, status, backoff) in [
+        ("server/discover", StatusCode::TOO_MANY_REQUESTS, true),
+        ("initialize", StatusCode::SERVICE_UNAVAILABLE, true),
+        (
+            "notifications/initialized",
+            StatusCode::TOO_MANY_REQUESTS,
+            true,
+        ),
+        ("initialize", StatusCode::INTERNAL_SERVER_ERROR, false),
+        ("notifications/initialized", StatusCode::BAD_REQUEST, false),
     ] {
         let source = VirtualSource::start(move |method, _, id| {
             if method == rejected {
-                json_resp(status, None, Body::empty())
+                let mut response = json_resp(status, Some("internal-sid"), "internal probe error");
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, 17.into());
+                response
             } else {
                 legacy_session_response(method, id)
             }
@@ -3268,8 +3279,19 @@ async fn mcp_virtual_stops_on_legacy_handshake_errors_without_probing_or_dispatc
         .await;
         let (_gateway, client) = source.gateway(None).await;
         let resp = call_virtual_tool(&client, MODERN).await;
-        assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
-        let mut expected = vec!["server/discover", "initialize"];
+        if backoff {
+            assert_eq!(resp.status(), status, "{rejected}");
+            assert_eq!(resp.headers()[header::RETRY_AFTER], "17");
+        } else {
+            assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+            assert!(!resp.headers().contains_key(header::RETRY_AFTER));
+        }
+        assert!(!resp.headers().contains_key("mcp-session-id"));
+        assert!(!resp.text().await.unwrap().contains("internal probe error"));
+        let mut expected = vec!["server/discover"];
+        if rejected != "server/discover" {
+            expected.push("initialize");
+        }
         if rejected == "notifications/initialized" {
             expected.extend(["notifications/initialized", "DELETE"]);
         }

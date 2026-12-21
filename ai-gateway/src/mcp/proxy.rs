@@ -562,7 +562,7 @@ pub(super) async fn forward_mcp_request(
                 execution_limits.max_execution_time,
             )
             .await
-            .map(|resp| (resp, NegotiatedSource::direct(parsed.era), reservation))
+            .map(|resp| (resp, NegotiatedSource::for_era(parsed.era), reservation))
         }
         ForwardMode::VirtualToolCall { upstream_tool_name } => {
             let target = EphemeralLegacyTarget {
@@ -922,7 +922,7 @@ async fn handle_buffered_upstream_response(
         }
     };
 
-    let translate_result = is_success && ctx.source.requires_translation();
+    let translate_result = is_success && ctx.source.is_translation_required();
     if let Err(error) =
         reserve_modernize_headroom(translate_result, body_bytes.len(), &mut reservation)
     {

@@ -536,6 +536,11 @@ enum LegacyInitError {
 
 pub(super) enum NegotiationError {
     AuthRejected(StatusCode),
+    Backoff {
+        status: StatusCode,
+        retry_after: Option<HeaderValue>,
+        message: &'static str,
+    },
     Http(StatusCode, &'static str, &'static str),
 }
 
@@ -554,7 +559,7 @@ pub(super) struct NegotiatedSource {
 }
 
 impl NegotiatedSource {
-    pub(super) fn direct(era: McpProtocolEra) -> Self {
+    pub(super) fn for_era(era: McpProtocolEra) -> Self {
         Self {
             client_era: era,
             era,
@@ -564,7 +569,7 @@ impl NegotiatedSource {
         }
     }
 
-    pub(super) fn requires_translation(&self) -> bool {
+    pub(super) fn is_translation_required(&self) -> bool {
         self.client_era == McpProtocolEra::Modern && self.era == McpProtocolEra::Legacy
     }
 
@@ -769,9 +774,10 @@ impl EphemeralLegacyTarget<'_> {
 
     pub(super) fn check_status(
         &self,
-        status: StatusCode,
+        response: &reqwest::Response,
         error_message: &'static str,
     ) -> Result<(), NegotiationError> {
+        let status = response.status();
         if status.is_redirection() {
             return Err(NegotiationError::Http(
                 StatusCode::BAD_GATEWAY,
@@ -783,6 +789,16 @@ impl EphemeralLegacyTarget<'_> {
             && self.server.auth_type() != McpAuthType::None
         {
             return Err(NegotiationError::AuthRejected(status));
+        }
+        if matches!(
+            status,
+            StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+        ) {
+            return Err(NegotiationError::Backoff {
+                status,
+                retry_after: response.headers().get(header::RETRY_AFTER).cloned(),
+                message: error_message,
+            });
         }
         if !status.is_success() {
             return Err(NegotiationError::Http(
@@ -840,7 +856,7 @@ impl EphemeralLegacyTarget<'_> {
             return Err(LegacyInitError::ProtocolMismatch);
         }
         self.check_status(
-            resp.status(),
+            &resp,
             "Upstream MCP server failed to initialize legacy session",
         )?;
 
@@ -896,7 +912,7 @@ impl EphemeralLegacyTarget<'_> {
         .await
         .map_err(|(s, c, m)| NegotiationError::Http(s, c, m))?;
         self.check_status(
-            resp.status(),
+            &resp,
             "Upstream MCP server rejected initialized notification",
         )
     }
@@ -955,10 +971,10 @@ impl EphemeralLegacyTarget<'_> {
         if status.is_redirection()
             || matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
         {
-            self.check_status(status, "Upstream MCP server rejected protocol discovery")?;
+            self.check_status(&resp, "Upstream MCP server rejected protocol discovery")?;
         } else if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
             self.check_status(
-                status,
+                &resp,
                 "Upstream MCP server returned an error during protocol discovery",
             )?;
         }
@@ -999,7 +1015,7 @@ impl EphemeralLegacyTarget<'_> {
     }
 
     async fn negotiate_modern_cold(&self) -> Result<NegotiatedSource, NegotiationError> {
-        let modern = NegotiatedSource::direct(McpProtocolEra::Modern);
+        let modern = NegotiatedSource::for_era(McpProtocolEra::Modern);
         let discovery = self
             .probe_modern_read_only("server/discover", &Value::from("lf-discover"))
             .await?;
@@ -1053,7 +1069,7 @@ impl EphemeralLegacyTarget<'_> {
                     return Ok(NegotiatedSource {
                         cache,
                         from_cache: true,
-                        ..NegotiatedSource::direct(client_era)
+                        ..NegotiatedSource::for_era(client_era)
                     });
                 }
                 Some(McpProtocolEra::Legacy) => {}
@@ -1113,19 +1129,31 @@ impl EphemeralLegacyTarget<'_> {
             .await
         {
             Ok(negotiated) => negotiated,
-            Err(NegotiationError::AuthRejected(auth_status)) => {
+            Err(err) => {
+                let (status, retry_after) = match err {
+                    NegotiationError::AuthRejected(status) => (status, None),
+                    NegotiationError::Backoff {
+                        status,
+                        retry_after,
+                        ..
+                    } => (status, retry_after),
+                    NegotiationError::Http(s, c, m) => return Err((s, c, m)),
+                };
+                // A probe or handshake body belongs to an internal request, not tools/call.
                 let mut response = axum::http::Response::new(Bytes::new());
-                *response.status_mut() = auth_status;
+                *response.status_mut() = status;
+                if let Some(value) = retry_after {
+                    response.headers_mut().insert(header::RETRY_AFTER, value);
+                }
                 return Ok((
                     response.into(),
-                    NegotiatedSource::direct(client_era),
+                    NegotiatedSource::for_era(client_era),
                     reservation,
                 ));
             }
-            Err(NegotiationError::Http(s, c, m)) => return Err((s, c, m)),
         };
 
-        let strip_modern_meta = negotiated.requires_translation();
+        let strip_modern_meta = negotiated.is_translation_required();
         let rewrite_name = tool_name.to_owned();
         let body_len = raw_body.len();
         let (rewritten, reservation) = match self
