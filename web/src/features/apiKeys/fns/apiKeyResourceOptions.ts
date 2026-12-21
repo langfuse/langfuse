@@ -6,33 +6,44 @@ import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 export function apiKeyResourceOptions({
   ctx,
   org,
+  hasAdminApi,
 }: {
   ctx: AuthorizationContext | undefined;
   org: ResourceOrganization;
+  /** hasAdminApi reports the org's plan includes org keys. */
+  hasAdminApi: boolean;
 }): ApiKeyResourceOptions {
   return {
-    organization: organizationOption(ctx, org),
+    organization: organizationOption(ctx, org, hasAdminApi),
     projects: org.projects
       .filter((project) => !project.deletedAt)
       .map((project) => projectOption(ctx, project)),
   };
 }
 
-/** organizationOption requires organization:CRUD_apiKeys to issue org keys. */
+/** organizationOption requires organization:CRUD_apiKeys and the admin API plan to issue org keys. */
 function organizationOption(
   ctx: AuthorizationContext | undefined,
   org: ResourceOrganization,
+  hasAdminApi: boolean,
 ): ApiKeyResourceOption {
-  const allowed = hasAccess({
-    ctx,
-    action: "organization:CRUD_apiKeys",
-    orgId: org.id,
-  });
   return {
     resource: { orgId: org.id },
     label: `${org.name} (all projects)`,
-    disabledReason: allowed ? undefined : "Requires org owner",
+    disabledReason: organizationDisabledReason(ctx, org.id, hasAdminApi),
   };
+}
+
+/** organizationDisabledReason explains why the caller can't issue org keys. */
+function organizationDisabledReason(
+  ctx: AuthorizationContext | undefined,
+  orgId: string,
+  hasAdminApi: boolean,
+): string | undefined {
+  if (!hasAccess({ ctx, action: "organization:CRUD_apiKeys", orgId }))
+    return "Requires org owner";
+  if (!hasAdminApi) return "Not included in your plan";
+  return undefined;
 }
 
 /** projectOption requires apiKeys:CUD on the project to issue project keys. */
