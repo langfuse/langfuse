@@ -107,6 +107,36 @@ describe("Webhook URL Validation", () => {
       });
     });
 
+    // OTLP Exporter: Settings uses allowedPorts:"any" so collector HTTP
+    // endpoints on :4318 / :4317 / 443 pass SSRF port checks.
+    // Native gRPC wire protocol remains out of scope — HTTP only.
+    it("OTLP Exporter: allowedPorts any accepts 4318 / 4317 / 443", async () => {
+      await expect(
+        validateWebhookURL("http://example.com:4318", whitelistFromEnv(), {
+          allowedPorts: "any",
+        }),
+      ).resolves.not.toThrow();
+      await expect(
+        validateWebhookURL("http://example.com:4317", whitelistFromEnv(), {
+          allowedPorts: "any",
+        }),
+      ).resolves.not.toThrow();
+      await expect(
+        validateWebhookURL("https://example.com:443", whitelistFromEnv(), {
+          allowedPorts: "any",
+        }),
+      ).resolves.not.toThrow();
+    });
+
+    it("OTLP Exporter: default webhook ports still reject 4318", async () => {
+      await expect(
+        validateWebhookURL("http://example.com:4318"),
+      ).rejects.toMatchObject({
+        name: "OutboundUrlValidationError",
+        code: "port-not-allowed",
+      });
+    });
+
     it("should allow standard ports", async () => {
       await expect(
         validateWebhookURL("https://httpbin.org:443/post"),
