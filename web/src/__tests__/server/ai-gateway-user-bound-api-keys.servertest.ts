@@ -10,7 +10,7 @@ import {
   createOrgProjectAndApiKey,
 } from "@langfuse/shared/src/server";
 import { GatewayApiKeyService } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyService";
-import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
+import { findAndDeleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
@@ -162,7 +162,7 @@ describe("user-bound API keys", () => {
         issuedAs: "serviceAccount",
         session: orgSession(user, org, Role.ADMIN),
       });
-      await deleteApiKeys(prisma, {
+      await findAndDeleteApiKeys(prisma, {
         orgId: org.id,
         userId: user.id,
       });
@@ -247,7 +247,7 @@ describe("user-bound API keys", () => {
     });
   });
 
-  describe("deleteApiKeys with a user scope", () => {
+  describe("findAndDeleteApiKeys with a user scope", () => {
     it("revokes only the user's bound keys in the given organization", async () => {
       const [org, otherOrg] = await Promise.all([createOrg(), createOrg()]);
       const [user, otherUser] = await Promise.all([createUser(), createUser()]);
@@ -261,7 +261,7 @@ describe("user-bound API keys", () => {
         createdBy: "system",
       });
 
-      const deleted = await deleteApiKeys(prisma, {
+      const deleted = await findAndDeleteApiKeys(prisma, {
         orgId: org.id,
         userId: user.id,
       });
@@ -279,7 +279,7 @@ describe("user-bound API keys", () => {
       const second = await createGatewayKey(otherOrg.id, user.id);
       const otherUserKey = await createGatewayKey(org.id, otherUser.id);
 
-      const deleted = await deleteApiKeys(prisma, { userId: user.id });
+      const deleted = await findAndDeleteApiKeys(prisma, { userId: user.id });
 
       expect(new Set(deleted.map((key) => key.id))).toEqual(
         new Set([first.id, second.id]),

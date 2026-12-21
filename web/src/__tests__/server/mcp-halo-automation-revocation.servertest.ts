@@ -8,7 +8,7 @@ import {
   createBasicAuthHeader,
   createOrgProjectAndApiKey,
 } from "@langfuse/shared/src/server";
-import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
+import { findAndDeleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   GroupId,
   OrganizationId,
@@ -138,7 +138,7 @@ it("rejects a revoked automation credential even when authentication is stale", 
     });
     expect((await request())._getStatusCode()).toBe(200);
 
-    await deleteApiKeys(prisma, {
+    await findAndDeleteApiKeys(prisma, {
       projectId,
       id: key.id,
       isInAppAgentKey: true,
