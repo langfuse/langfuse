@@ -27,6 +27,7 @@ describe("apiKeyResourceOptions", () => {
         ],
       }),
       org,
+      hasAdminApi: true,
     });
 
     expect(options.organization.disabledReason).toBeUndefined();
@@ -49,6 +50,7 @@ describe("apiKeyResourceOptions", () => {
         ],
       }),
       org,
+      hasAdminApi: true,
     });
 
     expect(options.organization.disabledReason).toBe("Requires org owner");
@@ -59,5 +61,17 @@ describe("apiKeyResourceOptions", () => {
     expect(
       defaultApiKeyResource(options, { orgId: "org-1" })?.resource,
     ).toEqual({ projectId: "project-1" });
+  });
+
+  it("disables the org without the admin API plan", () => {
+    const options = apiKeyResourceOptions({
+      ctx: createSession({ organizations: [{ id: "org-1", role: "OWNER" }] }),
+      org,
+      hasAdminApi: false,
+    });
+
+    expect(options.organization.disabledReason).toBe(
+      "Not included in your plan",
+    );
   });
 });
