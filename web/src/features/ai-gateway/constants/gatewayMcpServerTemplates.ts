@@ -14,7 +14,6 @@ import {
   SiPaypal,
   SiPrisma,
   SiSentry,
-  SiSlack,
   SiSquare,
   SiStripe,
   SiUpstash,
@@ -159,7 +158,7 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       name: "Slack",
       description: "Search messages, read channels and post replies.",
       category: "productivity",
-      logo: iconLogo(SiSlack),
+      logo: mcpSvgLogo("slack"),
       docsUrl: "https://docs.slack.dev/ai/slack-mcp-server/",
       setupNote:
         "Slack requires a pre-registered Slack app for OAuth (automatic client discovery is not supported).",
