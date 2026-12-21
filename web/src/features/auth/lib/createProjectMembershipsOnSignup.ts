@@ -79,10 +79,20 @@ export async function createProjectMembershipsOnSignup(
 
     // Process invitations BEFORE demo/default org assignments so an explicit
     // invitation's role wins over default-org config, while still preserving
-    // roles of memberships that existed before signup.
+    // roles of memberships that existed before signup and using any configured
+    // default org role as a floor for lower/NONE invited org roles.
     // Invites do not work for users without emails (some future SSO users).
+    const defaultOrgIds = env.LANGFUSE_DEFAULT_ORG_ID ?? [];
+    const defaultOrgRole = env.LANGFUSE_DEFAULT_ORG_ROLE ?? Role.VIEWER;
+    const defaultOrgRoleByOrgId = new Map<string, Role>(
+      defaultOrgIds.map((orgId) => [orgId, defaultOrgRole]),
+    );
     const joinedRealOrganizationViaInvitation = user.email
-      ? await processMembershipInvitations(user.email, user.id)
+      ? await processMembershipInvitations(
+          user.email,
+          user.id,
+          defaultOrgRoleByOrgId,
+        )
       : false;
 
     // Langfuse Cloud: provide view-only access to the demo project, none access to the demo org
@@ -104,7 +114,6 @@ export async function createProjectMembershipsOnSignup(
     }
 
     // self-hosted: LANGFUSE_DEFAULT_ORG_ID (supports comma-separated list of org IDs)
-    const defaultOrgIds = env.LANGFUSE_DEFAULT_ORG_ID ?? [];
     const defaultOrgs =
       defaultOrgIds.length > 0
         ? await prisma.organization.findMany({
@@ -123,7 +132,7 @@ export async function createProjectMembershipsOnSignup(
       const membership = await findOrCreateOrgMembership(prisma, {
         orgId: org.id,
         userId: user.id,
-        role: env.LANGFUSE_DEFAULT_ORG_ROLE ?? "VIEWER",
+        role: defaultOrgRole,
       });
       orgMembershipMap.set(org.id, membership);
     }
@@ -269,7 +278,32 @@ export function isProductionCloudRegion() {
   return region !== undefined && !["STAGING", "DEV"].includes(region);
 }
 
-async function processMembershipInvitations(email: string, userId: string) {
+const ORG_ROLE_RANK: Partial<Record<Role, number>> = {
+  [Role.NONE]: 0,
+  [Role.VIEWER]: 1,
+  [Role.MEMBER]: 2,
+  [Role.ADMIN]: 3,
+  [Role.OWNER]: 4,
+};
+
+function resolveInvitedOrgRole(
+  invitedRole: Role,
+  defaultRole: Role | undefined,
+): Role {
+  if (!defaultRole) return invitedRole;
+  const invitedRank = ORG_ROLE_RANK[invitedRole];
+  const defaultRank = ORG_ROLE_RANK[defaultRole];
+  if (invitedRank === undefined || defaultRank === undefined) {
+    return invitedRole;
+  }
+  return defaultRank > invitedRank ? defaultRole : invitedRole;
+}
+
+async function processMembershipInvitations(
+  email: string,
+  userId: string,
+  defaultOrgRoleByOrgId: Map<string, Role>,
+) {
   const normalizedEmail = email.toLowerCase();
   const invitationsForUser = await prisma.membershipInvitation.findMany({
     where: {
@@ -291,7 +325,12 @@ async function processMembershipInvitations(email: string, userId: string) {
         },
       });
       if (deleted.count === 0) continue;
-      const effectiveRoles = await acceptInvitation(tx, invitation, userId);
+      const effectiveRoles = await acceptInvitation(
+        tx,
+        invitation,
+        userId,
+        defaultOrgRoleByOrgId.get(invitation.orgId),
+      );
       claimed.push({
         ...invitation,
         orgRole: effectiveRoles.orgRole,
@@ -343,13 +382,24 @@ async function acceptInvitation(
   tx: Prisma.TransactionClient,
   invitation: MembershipInvitation,
   userId: string,
+  defaultOrgRole: Role | undefined,
 ) {
-  // Keep any existing org/project role instead of failing on duplicates (e.g.
-  // the Cloud demo org, default orgs, or SCIM) and rolling back other invites.
+  // If the user already belongs to the org (e.g. SCIM or a previous signup),
+  // preserve their existing org and effective project access without writing a
+  // lower projectRole override or rolling back other invites.
+  const existingOrgMembership = await tx.organizationMembership.findUnique({
+    where: {
+      orgId_userId: { orgId: invitation.orgId, userId },
+    },
+  });
+  if (existingOrgMembership) {
+    return { orgRole: existingOrgMembership.role, projectRole: null };
+  }
+
   const orgMembership = await findOrCreateOrgMembership(tx, {
     userId,
     orgId: invitation.orgId,
-    role: invitation.orgRole,
+    role: resolveInvitedOrgRole(invitation.orgRole, defaultOrgRole),
   });
   if (!invitation.projectId || !invitation.projectRole) {
     return { orgRole: orgMembership.role, projectRole: null };

@@ -1272,7 +1272,7 @@ describe("call site: createProjectMembershipsOnSignup", () => {
         email: "existing@test.com",
       },
     ]);
-    prismaMock.organizationMembership.upsert.mockResolvedValueOnce({
+    prismaMock.organizationMembership.findUnique.mockResolvedValueOnce({
       id: "org-membership-existing",
       orgId: "org-9",
       userId: "user-existing",

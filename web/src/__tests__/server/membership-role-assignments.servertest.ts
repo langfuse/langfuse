@@ -886,6 +886,9 @@ describe("membership role assignments", () => {
       const existingOrg = await prisma.organization.create({
         data: { name: randomUUID() },
       });
+      const existingOrgProject = await prisma.project.create({
+        data: { name: randomUUID(), orgId: existingOrg.id },
+      });
       const otherOrg = await prisma.organization.create({
         data: { name: randomUUID() },
       });
@@ -906,6 +909,8 @@ describe("membership role assignments", () => {
             email: user.email!,
             orgId: existingOrg.id,
             orgRole: Role.VIEWER,
+            projectId: existingOrgProject.id,
+            projectRole: Role.VIEWER,
           },
           {
             email: user.email!,
@@ -917,6 +922,7 @@ describe("membership role assignments", () => {
 
       await createProjectMembershipsOnSignup(user);
 
+      // Existing OWNER keeps full org access without a lower VIEWER project override.
       expect(await rolesOf(user.id)).toEqual(
         sorted([
           org(orgId, "MEMBER"),
