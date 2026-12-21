@@ -131,6 +131,8 @@ pub(crate) struct McpRemoteServerTarget {
     setup_url: Option<String>,
     #[serde(default)]
     disabled_capabilities: Vec<McpCapability>,
+    #[serde(default)]
+    updated_at: Option<u64>,
 }
 
 impl McpRemoteServerTarget {
@@ -168,6 +170,10 @@ impl McpRemoteServerTarget {
 
     pub(crate) fn has_disabled_capabilities(&self) -> bool {
         !self.disabled_capabilities.is_empty()
+    }
+
+    pub(crate) fn updated_at(&self) -> Option<u64> {
+        self.updated_at
     }
 }
 
