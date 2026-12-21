@@ -62,21 +62,12 @@ pub(crate) fn serialize_blocks(
     if blocks.is_empty() {
         return Some(Bytes::from_static(br#"{"messages":[]}"#));
     }
-    let role = match location {
-        GuardrailLocation::Response => {
-            if blocks.iter().all(|block| block.speaker == Speaker::Tool) {
-                "tool"
-            } else {
-                "assistant"
-            }
-        }
-        GuardrailLocation::Request => {
-            if blocks.iter().all(|block| block.speaker == Speaker::Tool) {
-                "tool"
-            } else {
-                "user"
-            }
-        }
+    let role = if blocks.iter().all(|block| block.speaker == Speaker::Tool) {
+        "tool"
+    } else if location == GuardrailLocation::Response {
+        "assistant"
+    } else {
+        "user"
     };
     let message = GuardMessage {
         role,

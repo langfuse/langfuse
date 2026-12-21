@@ -909,7 +909,7 @@ fn capture_usage_without_output(capture: &mut ExecutionCapture, chunks: &[Bytes]
     capture.suppress_output();
 }
 
-enum BufferedResponse {
+pub(crate) enum BufferedResponse {
     Complete(Vec<Bytes>, MemoryReservation),
     TooLarge {
         prefix: Vec<Bytes>,
@@ -928,7 +928,7 @@ const RESPONSE_SEGMENT_BYTES: usize = 64 * 1024;
 /// the gateway owns so hyper can reuse its read buffer, reserving their capacity
 /// from the shared memory budget and honoring both the execution deadline and
 /// per-chunk stall timeout.
-async fn read_bounded_response(
+pub(crate) async fn read_bounded_response(
     mut response: reqwest::Response,
     max_bytes: usize,
     budget: &Arc<tokio::sync::Semaphore>,

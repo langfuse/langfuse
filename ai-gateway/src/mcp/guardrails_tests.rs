@@ -8,7 +8,6 @@ use axum::{
     body::{Body, Bytes},
     http::{Response, StatusCode, header},
 };
-use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle, time::Instant};
@@ -474,65 +473,38 @@ async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding()
     );
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "end-to-end MCP SSE guardrail test covers live progress passthrough, redact, block, and OTLP telemetry"
-)]
 #[tokio::test]
-async fn sse_response_guardrails_pass_progress_live_and_redact_or_block_final_result() {
-    let release_final = Arc::new(tokio::sync::Notify::new());
-    let release_clone = Arc::clone(&release_final);
-    let upstream = FakeServer::start(move |req| {
-        let release_final = Arc::clone(&release_clone);
-        async move {
-            let parsed: Value =
-                serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes())
-                    .unwrap();
-            let id = parsed["id"].clone();
-            let tool = parsed["params"]["name"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
-            let stream = futures_util::stream::unfold(
-                (0u8, release_final, id, tool),
-                |(step, release_final, id, tool)| async move {
-                    match step {
-                        0 => {
-                            let progress = json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": 1, "progress": 1, "message": "working for dave@example.com"}});
-                            let frame = Bytes::from(format!(
-                                "event: message\nid: p-1\ndata: {progress}\n\n"
-                            ));
-                            Some((
-                                Ok::<Bytes, std::io::Error>(frame),
-                                (1, release_final, id, tool),
-                            ))
-                        }
-                        1 => {
-                            release_final.notified().await;
-                            let text = if tool == "sse_block" {
-                                "leak SECRET_TOKEN"
-                            } else {
-                                "Result for dave@example.com"
-                            };
-                            let final_msg = json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": text}]}});
-                            let frame = Bytes::from(format!(
-                                "event: message\nid: r-1\ndata: {final_msg}\n\n"
-                            ));
-                            Some((
-                                Ok::<Bytes, std::io::Error>(frame),
-                                (2, release_final, id, tool),
-                            ))
-                        }
-                        _ => None,
-                    }
-                },
-            );
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/event-stream")
-                .body(Body::from_stream(stream))
-                .unwrap()
-        }
+async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_result() {
+    let upstream = FakeServer::start(move |req| async move {
+        let parsed: Value =
+            serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let id = parsed["id"].clone();
+        let tool = parsed["params"]["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let text = if tool == "sse_block" {
+            "leak SECRET_TOKEN"
+        } else {
+            "Result for dave@example.com"
+        };
+        let progress = json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": 1, "progress": 1, "message": "working for dave@example.com"}});
+        let final_msg =
+            json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": text}]}});
+        let frames = vec![
+            Ok::<Bytes, std::io::Error>(Bytes::from_static(b"\xEF\xBB\xBFid: p-0\ndata:\n\n")),
+            Ok(Bytes::from(format!(
+                "event: message\nid: p-1\ndata: {progress}\n\n"
+            ))),
+            Ok(Bytes::from(format!(
+                "event: message\nid: r-1\ndata: {final_msg}\n\n"
+            ))),
+        ];
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/event-stream")
+            .body(Body::from_stream(futures_util::stream::iter(frames)))
+            .unwrap()
     })
     .await;
 
@@ -561,40 +533,22 @@ async fn sse_response_guardrails_pass_progress_live_and_redact_or_block_final_re
         .send()
     };
 
-    let mut redact_stream = call(20, "sse_redact").await.unwrap().bytes_stream();
-    let progress_chunk = tokio::time::timeout(Duration::from_secs(2), redact_stream.next())
-        .await
-        .expect("progress frame arrives live")
-        .unwrap()
-        .unwrap();
-    let progress_text = String::from_utf8(progress_chunk.to_vec()).unwrap();
+    let redacted_response = call(20, "sse_redact").await.unwrap();
+    assert_eq!(redacted_response.status(), StatusCode::OK);
+    let redacted_text = redacted_response.text().await.unwrap();
     assert!(
-        progress_text.contains("notifications/progress")
-            && progress_text.contains("dave@example.com")
+        redacted_text.contains("notifications/progress")
+            && redacted_text.contains("working for dave@example.com")
     );
-
-    release_final.notify_one();
-    let mut redacted_tail = Vec::new();
-    while let Some(chunk) = redact_stream.next().await {
-        redacted_tail.extend_from_slice(&chunk.unwrap());
-    }
-    let redacted_text = String::from_utf8(redacted_tail).unwrap();
     assert!(redacted_text.contains("id: r-1") && redacted_text.contains("Result for [EMAIL]"));
-    assert!(!redacted_text.contains("dave@example.com"));
+    assert!(!redacted_text.contains("Result for dave@example.com"));
 
-    let mut block_stream = call(21, "sse_block").await.unwrap().bytes_stream();
-    let _ = tokio::time::timeout(Duration::from_secs(2), block_stream.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    release_final.notify_one();
-    let mut blocked_tail = Vec::new();
-    while let Some(chunk) = block_stream.next().await {
-        blocked_tail.extend_from_slice(&chunk.unwrap());
-    }
-    let blocked_text = String::from_utf8(blocked_tail).unwrap();
-    assert!(blocked_text.contains("guardrail_blocked") && !blocked_text.contains("SECRET_TOKEN"));
+    let blocked_response = call(21, "sse_block").await.unwrap();
+    assert_eq!(blocked_response.status(), StatusCode::OK);
+    let blocked_body = read_json(blocked_response).await;
+    assert_eq!(blocked_body["error"]["code"], -32602);
+    assert_eq!(blocked_body["error"]["data"]["code"], "guardrail_blocked");
+    assert!(!blocked_body.to_string().contains("SECRET_TOKEN"));
 
     let spans = collect_spans(&gateway, &uploaded_spans).await;
     let sse_redacted = spans

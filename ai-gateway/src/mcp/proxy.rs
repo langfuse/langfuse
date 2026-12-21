@@ -749,7 +749,8 @@ async fn finish_upstream_mcp_response(
                 telemetry_session,
                 config,
                 correlation,
-            );
+            )
+            .await;
         }
         return relay_sse_response(
             ctx.inference,
@@ -992,9 +993,9 @@ async fn handle_buffered_upstream_response(
 ) -> Response {
     let upstream_status = upstream_response.status();
     let is_success = upstream_status.is_success();
-    let response_guardrails_active =
-        has_active_response_guardrails(&ctx.parsed.method, upstream_status, ctx.resolved);
-    let upstream_headers = response_guardrails_active.then(|| upstream_response.headers().clone());
+    let response_guardrail_identity =
+        has_active_response_guardrails(&ctx.parsed.method, upstream_status, ctx.resolved)
+            .then(|| crate::transport::identity_encoding(upstream_response.headers()));
     let mut forwarded_headers = ForwardedResponseHeaders::from_upstream(
         upstream_response.headers(),
         is_success.then_some(ctx.parsed.protocol_version).flatten(),
@@ -1010,7 +1011,7 @@ async fn handle_buffered_upstream_response(
         upstream_response,
         is_sse,
         payload_mode,
-        upstream_headers.as_ref(),
+        response_guardrail_identity,
         forwarded_headers.session_id.clone(),
         &mut reservation,
         &mut telemetry_session,
@@ -1094,7 +1095,7 @@ async fn read_and_guard_buffered_body(
     upstream_response: reqwest::Response,
     is_sse: bool,
     payload_mode: BufferedPayloadMode<'_>,
-    upstream_headers: Option<&HeaderMap>,
+    response_guardrail_identity: Option<bool>,
     session_id: Option<HeaderValue>,
     reservation: &mut MemoryReservation,
     telemetry_session: &mut McpTelemetrySession,
@@ -1102,13 +1103,14 @@ async fn read_and_guard_buffered_body(
 ) -> Result<(Vec<u8>, Vec<MemoryReservation>), Box<(Response, String)>> {
     let timeout = remaining_budget(telemetry_session.started(), ctx.execution_limits);
     let read_started = Instant::now();
-    let read_result = if upstream_headers.is_some() && !is_sse {
-        match read_bounded_upstream_body(upstream_response, timeout, reservation).await {
+    let read_result = if response_guardrail_identity.is_some() && !is_sse {
+        let result = read_bounded_upstream_body(upstream_response, timeout, reservation).await;
+        correlation
+            .observation()
+            .record_wait(Wait::ProviderHeaders, read_started.elapsed());
+        match result {
             Ok(bytes) => Ok(bytes),
             Err(UpstreamReadError::TooLarge) => {
-                correlation
-                    .observation()
-                    .record_wait(Wait::ProviderHeaders, read_started.elapsed());
                 if let Some((response, message)) = handle_oversized_buffered_response_guardrails(
                     ctx.resolved,
                     ctx.parsed,
@@ -1123,7 +1125,7 @@ async fn read_and_guard_buffered_body(
             Err(error) => Err(error.details()),
         }
     } else {
-        read_buffered_payload(
+        let result = read_buffered_payload(
             ctx.inference,
             upstream_response,
             is_sse,
@@ -1131,11 +1133,12 @@ async fn read_and_guard_buffered_body(
             timeout,
             reservation,
         )
-        .await
+        .await;
+        correlation
+            .observation()
+            .record_wait(Wait::ProviderHeaders, read_started.elapsed());
+        result
     };
-    correlation
-        .observation()
-        .record_wait(Wait::ProviderHeaders, read_started.elapsed());
     let body_bytes = match read_result {
         Ok(bytes) => bytes,
         Err((status, code, message)) => {
@@ -1145,11 +1148,11 @@ async fn read_and_guard_buffered_body(
             )));
         }
     };
-    if let Some(upstream_headers) = upstream_headers {
+    if let Some(identity_encoding) = response_guardrail_identity {
         check_buffered_response_guardrails(
             ctx.inference,
             ctx.incoming_headers,
-            upstream_headers,
+            identity_encoding,
             ctx.resolved,
             ctx.parsed,
             body_bytes,

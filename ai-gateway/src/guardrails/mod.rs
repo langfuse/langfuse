@@ -49,10 +49,18 @@ use response::{ParsedResponse, RedactionApply, ResponseFormat, ResponseParseErro
 use spec::Members;
 use text::{LastTurn, Speaker, Unreadable};
 
+/// Describes a JSON or SSE payload evaluated through an explicit [`spec::Node`] tree.
+#[derive(Clone, Copy)]
+pub(crate) struct PayloadSpec {
+    pub node: &'static spec::Node,
+    pub format: ResponseFormat,
+    pub location: GuardrailLocation,
+    pub speaker: Speaker,
+}
+
 /// Evaluates local regex and external provider guardrails against a request's
 /// configured scope (`last_turn` or `entire_input`), keeping CPU work off the
 /// async workers and reserving memory for external prompt copies.
-#[derive(Clone)]
 pub(crate) struct Guardrails {
     external: ExternalGuardrailClient,
     max_scan_bytes: usize,
@@ -222,19 +230,13 @@ impl Guardrails {
         .await
     }
 
-    /// Evaluates a JSON payload (such as an MCP `tools/call` request or result)
-    /// against `guardrails` using an explicit [`spec::Node`] tree.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "evaluates an MCP JSON payload with location, speaker, headers, and observation"
-    )]
-    pub(crate) async fn check_json_payload(
+    /// Evaluates a JSON or SSE payload (such as an MCP `tools/call` request or
+    /// response) against `guardrails` using an explicit [`PayloadSpec`].
+    pub(crate) async fn check_payload(
         &self,
-        node: &'static spec::Node,
+        spec: PayloadSpec,
         guardrails: &[Guardrail],
         organization_id: &str,
-        location: GuardrailLocation,
-        speaker: Speaker,
         body: Vec<Bytes>,
         incoming_headers: &HeaderMap,
         observation: &RequestObservation,
@@ -247,10 +249,10 @@ impl Guardrails {
         self.check_parsed_guardrails(
             guardrails,
             organization_id,
-            location,
-            speaker,
+            spec.location,
+            spec.speaker,
             body_bytes,
-            move |budget| ParsedResponse::parse_json_node(node, body, Some(budget)),
+            move |budget| ParsedResponse::parse_node(spec.node, spec.format, body, Some(budget)),
             incoming_headers,
         )
         .instrument(tracing::info_span!(

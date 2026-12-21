@@ -188,13 +188,17 @@ impl ParsedResponse {
         }
     }
 
-    /// Parses a buffered JSON payload according to an explicit [`spec::Node`] tree.
-    pub(crate) fn parse_json_node(
+    /// Parses a buffered JSON or SSE payload according to an explicit [`spec::Node`] tree.
+    pub(crate) fn parse_node(
         node: &spec::Node,
+        format: ResponseFormat,
         chunks: Vec<Bytes>,
         budget: Option<&Arc<Semaphore>>,
     ) -> Result<Self, ResponseParseError> {
-        parse_json(node, Body::new(chunks), budget)
+        match format {
+            ResponseFormat::Json => parse_json(node, Body::new(chunks), budget),
+            ResponseFormat::Sse => parse_sse(node, Body::new(chunks), budget),
+        }
     }
 
     pub(crate) fn blocks(&self) -> &[ResponseBlock] {
@@ -360,9 +364,17 @@ impl Body {
         &self,
         mut on_frame: impl FnMut(Range<usize>, &[Range<usize>], bool) -> Result<(), ResponseParseError>,
     ) -> Result<(), ResponseParseError> {
-        let mut lines = LineState::default();
+        let bom_len = usize::from(self.slice(0..3).as_deref() == Some(&[0xEF, 0xBB, 0xBF])) * 3;
+        let mut lines = LineState {
+            event_start: bom_len,
+            line_start: bom_len,
+            ..LineState::default()
+        };
         for (chunk, &start) in self.chunks.iter().zip(&self.starts) {
-            let mut offset = 0;
+            let mut offset = bom_len.saturating_sub(start);
+            if offset >= chunk.len() {
+                continue;
+            }
             while let Some(&byte) = chunk.get(offset) {
                 let pos = start + offset;
                 if let Some(end) = lines.cr_end.take() {
@@ -529,6 +541,7 @@ fn parse_sse(
         if complete
             && !data.is_empty()
             && let Some(payload) = frame_payload(frame, range.start, data)
+            && !payload.trim_ascii().is_empty()
             && payload != "[DONE]"
         {
             // Owned only when the frame spans chunks or has several data lines.
