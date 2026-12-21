@@ -4,6 +4,15 @@ import {
   prepareAssembledTopicTranscript,
   renderStoredTopicText,
 } from "./model-input";
+import { createObservation } from "../../test-utils/tracing-factory";
+import { convertObservation } from "../../repositories/observations_converters";
+import { orderObservations } from "../../transcript/ordering";
+import { assembleTranscriptContext } from "../../transcript/context";
+import {
+  fromStoredTranscriptV1,
+  toStoredTranscriptV1,
+} from "../../eventsDispatch/serialization";
+import { traceTranscriptV1Schema } from "../../eventsDispatch/versions/v1";
 
 it("keeps canonical conversation evidence without provenance or opaque payloads", () => {
   const answer = "Useful answer. ".repeat(1_000);
@@ -361,4 +370,69 @@ it("names a structured-output response and omits the line when no assistant mess
   expect(unanswered.text).toContain("last action: user message");
   expect(unanswered.text).not.toContain("response:");
   expect(unanswered.response).toBe("no_assistant_message");
+});
+
+it("shows a run's final output that only its root observation carries, after storage", () => {
+  const observation = (fields: Parameters<typeof createObservation>[0]) =>
+    convertObservation(
+      createObservation({
+        trace_id: "trace",
+        input: null,
+        output: null,
+        ...fields,
+      }),
+    );
+  const context = assembleTranscriptContext(
+    orderObservations([
+      observation({
+        id: "root",
+        type: "SPAN",
+        parent_observation_id: null,
+        start_time: "2026-01-01T12:00:00.000Z",
+        output: JSON.stringify({ answer: "Your refund was issued today." }),
+      }),
+      observation({
+        id: "llm",
+        type: "GENERATION",
+        parent_observation_id: "root",
+        start_time: "2026-01-01T12:00:01.000Z",
+        input: JSON.stringify([
+          { role: "user", content: "Where is my refund?" },
+        ]),
+        output: JSON.stringify({
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "call",
+              type: "function",
+              function: { name: "issue_refund", arguments: "{}" },
+            },
+          ],
+        }),
+      }),
+    ]),
+  )!;
+  const stored = traceTranscriptV1Schema.parse(
+    JSON.parse(
+      JSON.stringify({
+        schemaVersion: 1,
+        transcript: toStoredTranscriptV1(context.transcript),
+        traceContext: {
+          sessionId: null,
+          traceName: null,
+          traceTimestamp: "2026-01-01T12:00:00.000Z",
+          environment: "production",
+        },
+      }),
+    ),
+  );
+
+  const { text, response } = renderStoredTopicText(
+    fromStoredTranscriptV1(stored.transcript!),
+    [],
+  );
+
+  expect(text).toContain("Your refund was issued today.");
+  expect(response).toBe("application_output");
 });
