@@ -54,6 +54,8 @@ export const traceView = {
       type: "string",
       description:
         "Name assigned to the trace (often the endpoint or operation).",
+      // traces.name is a non-nullable String, so a missing name is ''.
+      emptyEqualsNull: true,
     },
     tags: {
       sql: "traces.tags",
@@ -67,24 +69,28 @@ export const traceView = {
       alias: "userId",
       type: "string",
       description: "Identifier of the user triggering the trace.",
+      emptyEqualsNull: true,
     },
     sessionId: {
       sql: "traces.session_id",
       alias: "sessionId",
       type: "string",
       description: "Identifier of the session triggering the trace.",
+      emptyEqualsNull: true,
     },
     release: {
       sql: "traces.release",
       alias: "release",
       type: "string",
       description: "Release version of the trace.",
+      emptyEqualsNull: true,
     },
     version: {
       sql: "traces.version",
       alias: "version",
       type: "string",
       description: "Version of the trace.",
+      emptyEqualsNull: true,
     },
     environment: {
       sql: "traces.environment",
@@ -433,6 +439,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Name of the parent trace.",
+      emptyEqualsNull: true,
     },
     environment: {
       sql: "observations.environment",
@@ -459,6 +466,8 @@ export const observationsView = {
       alias: "name",
       type: "string",
       description: "Name of the observation.",
+      // observations.name is a non-nullable String, so a missing name is ''.
+      emptyEqualsNull: true,
     },
     level: {
       sql: "observations.level",
@@ -504,6 +513,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Identifier of the user triggering the observation.",
+      emptyEqualsNull: true,
     },
     sessionId: {
       sql: "traces.session_id",
@@ -511,6 +521,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Identifier of the session triggering the observation.",
+      emptyEqualsNull: true,
     },
     traceRelease: {
       sql: "traces.release",
@@ -518,6 +529,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Release version of the parent trace.",
+      emptyEqualsNull: true,
     },
     traceVersion: {
       sql: "traces.version",
@@ -525,6 +537,7 @@ export const observationsView = {
       type: "string",
       relationTable: "traces",
       description: "Version of the parent trace.",
+      emptyEqualsNull: true,
     },
     startTimeMonth: {
       sql: "formatDateTime(observations.start_time, '%Y-%m')",
@@ -740,6 +753,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Name of the parent trace.",
+    emptyEqualsNull: true,
   },
   tags: {
     sql: "traces.tags",
@@ -755,6 +769,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Identifier of the user triggering the trace.",
+    emptyEqualsNull: true,
   },
   sessionId: {
     sql: "traces.session_id",
@@ -762,6 +777,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Identifier of the session triggering the trace.",
+    emptyEqualsNull: true,
   },
   traceRelease: {
     sql: "traces.release",
@@ -769,6 +785,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Release version of the parent trace.",
+    emptyEqualsNull: true,
   },
   traceVersion: {
     sql: "traces.version",
@@ -776,6 +793,7 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "traces",
     description: "Version of the parent trace.",
+    emptyEqualsNull: true,
   },
   observationName: {
     sql: "observations.name",

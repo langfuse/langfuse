@@ -757,6 +757,23 @@ describe("toolCalls stored aggregation", () => {
   });
 });
 
+describe("v1 missing string filters", () => {
+  const isNull = (column: string) =>
+    ({
+      column,
+      type: "null",
+      operator: "is null",
+      value: "",
+    }) as const;
+
+  it("matches a missing trace name stored as '' or NULL", async () => {
+    const { query } = await buildQueryWithFilter(isNull("name"), {
+      view: "traces",
+    });
+    expect(query).toContain("(traces.name = '' OR traces.name IS NULL)");
+  });
+});
+
 describe("queryBuilder extra conditions", () => {
   // v1 observations is built as SQL text; the v2 traces spec does not set
   // `takesEventsConditions`. Either would return rows without the conditions.

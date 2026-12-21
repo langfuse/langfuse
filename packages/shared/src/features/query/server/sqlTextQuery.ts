@@ -144,6 +144,7 @@ function mapFilters(
         emptyEqualsNull = true;
       } else {
         clickhouseSelect = dimension.sql;
+        emptyEqualsNull = dimension.emptyEqualsNull;
       }
       type = dimension.type ?? "string";
       if (dimension.relationTable) {
