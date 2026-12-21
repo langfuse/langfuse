@@ -47,7 +47,10 @@ jobs:
 
   notify-slack-on-failure:
     needs: [previous, tests]
-    if: failure()
+    # A timeout cancels the job without cancelling the workflow.
+    if: >-
+      !cancelled() &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
