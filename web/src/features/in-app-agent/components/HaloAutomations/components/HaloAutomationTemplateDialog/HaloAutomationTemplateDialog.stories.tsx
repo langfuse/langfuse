@@ -1,4 +1,4 @@
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -11,26 +11,38 @@ const meta = preview.meta({
 
 export default meta;
 
-export const Open = meta.story({
+export const SelectTemplateOrScratch = meta.story({
+  name: "(Test) Selects a template or starts from scratch",
   args: {
     onSelectTemplate: fn(),
     onCreateFromScratch: fn(),
   },
   render: (args) => (
     <DialogController
-      defaultOpen
       renderDialog={() => <HaloAutomationTemplateDialog {...args} />}
     >
       {({ openDialog }) => (
-        <Button text="Create automation" onClick={() => openDialog()} />
+        <Button
+          text="Create automation"
+          onClick={() => {
+            openDialog();
+          }}
+        />
       )}
     </DialogController>
   ),
   play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      body.getByRole("heading", { name: "Create Halo automation" }),
-    ).toBeVisible();
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Create automation" }),
+    );
+    await waitFor(() =>
+      expect(
+        body.getByRole("heading", { name: "Create Halo automation" }),
+      ).toBeVisible(),
+    );
 
     await userEvent.click(
       body.getByRole("button", { name: /Daily error digest/ }),

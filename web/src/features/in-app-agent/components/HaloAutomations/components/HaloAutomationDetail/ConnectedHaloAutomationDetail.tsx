@@ -4,7 +4,6 @@ import { ErrorPage } from "@/src/components/ErrorPage";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import { useHaloAutomationDetail } from "../../hooks/useHaloAutomationDetail";
-import { ConnectedHaloAutomationDialog } from "../HaloAutomationDialog/ConnectedHaloAutomationDialog";
 import { useHaloAutomationHistory } from "../../hooks/useHaloAutomationHistory";
 import { ConnectedHaloTranscript } from "../HaloRunHistory/components/HaloTranscript/ConnectedHaloTranscript";
 import { HaloAutomationDetail } from "./HaloAutomationDetail";
@@ -20,6 +19,12 @@ export function ConnectedHaloAutomationDetail({
   const canManage = useHasProjectAccess({
     projectId,
     scope: "haloAutomations:CUD",
+  });
+  const save = api.inAppAgent.automations.save.useMutation({
+    onSuccess: () => utils.inAppAgent.automations.invalidate(),
+  });
+  const pauseToggle = api.inAppAgent.automations.lifecycle.useMutation({
+    onSuccess: () => utils.inAppAgent.automations.invalidate(),
   });
   const runNow = api.inAppAgent.automations.lifecycle.useMutation({
     onSuccess: () => utils.inAppAgent.automations.invalidate(),
@@ -56,52 +61,66 @@ export function ConnectedHaloAutomationDetail({
 
   const automation = detail.data;
   return (
-    <ConnectedHaloAutomationDialog
-      projectId={projectId}
-      automation={automation}
-    >
-      {(openDialog) => (
-        <DialogController<string>
-          renderDialog={({ state: runId, isOpen }) => (
-            <ConnectedHaloTranscript
-              projectId={projectId}
-              automationId={automationId}
-              runId={runId}
-              isOpen={isOpen}
-            />
-          )}
-        >
-          {({ openDialog: openTranscript }) => (
-            <HaloAutomationDetail
-              automation={automation}
-              canManage={canManage}
-              onEdit={openDialog}
-              runNow={{
-                error: runNow.error?.message,
-                reset: runNow.reset,
-                confirm: async () => {
-                  await runNow.mutateAsync({
-                    projectId,
-                    automationId,
-                    action: "runNow",
-                  });
-                },
-              }}
-              history={{ data: historyData, onViewTranscript: openTranscript }}
-              loadMoreHistory={
-                history.hasNextPage
-                  ? {
-                      loading: history.isFetchingNextPage,
-                      onClick: async () => {
-                        await history.fetchNextPage();
-                      },
-                    }
-                  : undefined
-              }
-            />
-          )}
-        </DialogController>
+    <DialogController<string>
+      renderDialog={({ state: runId, isOpen }) => (
+        <ConnectedHaloTranscript
+          projectId={projectId}
+          automationId={automationId}
+          runId={runId}
+          isOpen={isOpen}
+        />
       )}
-    </ConnectedHaloAutomationDialog>
+    >
+      {({ openDialog: openTranscript }) => (
+        <HaloAutomationDetail
+          automation={automation}
+          canManage={canManage}
+          save={{
+            error: save.error?.message,
+            isSaving: save.isPending,
+            onSubmit: (config) => {
+              save.mutate({
+                ...config,
+                projectId,
+                automationId: automation.id,
+              });
+            },
+          }}
+          pauseToggle={{
+            error: pauseToggle.error?.message,
+            isPending: pauseToggle.isPending,
+            onToggle: () => {
+              pauseToggle.mutate({
+                projectId,
+                automationId: automation.id,
+                action: automation.pausedAt ? "resume" : "pause",
+              });
+            },
+          }}
+          runNow={{
+            error: runNow.error?.message,
+            reset: runNow.reset,
+            confirm: async () => {
+              await runNow.mutateAsync({
+                projectId,
+                automationId,
+                action: "runNow",
+              });
+            },
+          }}
+          history={{ data: historyData, onViewTranscript: openTranscript }}
+          loadMoreHistory={
+            history.hasNextPage
+              ? {
+                  loading: history.isFetchingNextPage,
+                  onClick: async () => {
+                    await history.fetchNextPage();
+                  },
+                }
+              : undefined
+          }
+        />
+      )}
+    </DialogController>
   );
 }

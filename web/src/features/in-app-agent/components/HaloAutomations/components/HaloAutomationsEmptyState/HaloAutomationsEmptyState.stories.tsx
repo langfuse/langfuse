@@ -14,6 +14,14 @@ export const Default = meta.story({
     canManage: true,
     onCreateAutomation: fn(),
   },
+});
+
+export const CreateAction = meta.story({
+  name: "(Test) Calls onCreateAutomation when user has write access",
+  args: {
+    canManage: true,
+    onCreateAutomation: fn(),
+  },
   play: async ({ args, canvas }) => {
     const button = canvas.getByRole("button", { name: "Create automation" });
     await expect(button).toBeVisible();
@@ -23,6 +31,7 @@ export const Default = meta.story({
 });
 
 export const ReadOnly = meta.story({
+  name: "(Test) Hides create button without write access",
   args: {
     canManage: false,
     onCreateAutomation: fn(),

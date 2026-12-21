@@ -1,11 +1,16 @@
-import { Play } from "@langfuse/icons";
+import { Pause, Play } from "@langfuse/icons";
 import { type ComponentProps } from "react";
-import { HaloRunTable } from "../HaloRunHistory/components/HaloRunTable/HaloRunTable";
-import { describeSchedule } from "../../fns/describeSchedule";
-import { Button } from "@/src/components/design-system/Button/Button";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { type RouterOutputs } from "@/src/utils/api";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { type RouterOutputs } from "@/src/utils/api";
+import { describeSchedule } from "../../fns/describeSchedule";
+import {
+  HaloAutomationForm,
+  type HaloAutomationConfig,
+} from "../HaloAutomationForm/HaloAutomationForm";
+import { HaloRunTable } from "../HaloRunHistory/components/HaloRunTable/HaloRunTable";
 
 function getStatus(
   deleted: boolean,
@@ -23,35 +28,67 @@ function getStatus(
 export function HaloAutomationDetail({
   automation,
   canManage,
-  onEdit,
+  save,
+  pauseToggle,
   runNow,
   history,
   loadMoreHistory,
 }: {
   automation: RouterOutputs["inAppAgent"]["automations"]["detail"];
   canManage: boolean;
-  onEdit: () => void;
+  save: {
+    onSubmit: (config: HaloAutomationConfig) => void;
+    isSaving: boolean;
+    error?: string;
+  };
+  pauseToggle: {
+    onToggle: () => void;
+    isPending: boolean;
+    error?: string;
+  };
   runNow: { confirm: () => Promise<void>; error?: string; reset: () => void };
   history: ComponentProps<typeof HaloRunTable>;
   loadMoreHistory?: { onClick: () => Promise<void>; loading: boolean };
 }) {
-  const status = getStatus(!!automation.deletedAt, !!automation.pausedAt);
+  const isDeleted = Boolean(automation.deletedAt);
+  const isPaused = Boolean(automation.pausedAt);
+  const canEdit = canManage && automation.isOwner && !isDeleted;
+  const status = getStatus(isDeleted, isPaused);
+  const scheduleSummary = automation.triggers
+    .map((cron) => describeSchedule(cron) ?? cron)
+    .join(" · ");
+  const formRevisionKey = JSON.stringify([
+    automation.id,
+    automation.name,
+    automation.triggers,
+    automation.timeZone,
+    automation.instruction,
+  ]);
+
   return (
     <div className="min-w-0 space-y-6">
-      <section className="space-y-4 rounded-lg border p-4">
+      <section className="space-y-3 rounded-lg border p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="ph-no-capture text-lg font-bold break-words">
-              {automation.name}
-            </h2>
-            <Badge {...status} />
+          <div className="min-w-0 space-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="ph-no-capture text-lg font-bold break-words">
+                {automation.name}
+              </h2>
+              <Badge {...status} />
+            </div>
+            <p className="text-muted-foreground ph-no-capture text-sm">
+              {scheduleSummary} · {automation.timeZone}
+            </p>
           </div>
-          {canManage && automation.isOwner && !automation.deletedAt && (
+          {canEdit && (
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
-                text="Edit automation"
-                onClick={onEdit}
+                icon={isPaused ? Play : Pause}
+                text={isPaused ? "Resume" : "Pause"}
+                loading={pauseToggle.isPending}
+                disabled={pauseToggle.isPending}
+                onClick={pauseToggle.onToggle}
               />
               <ConfirmationDialogController
                 title="Run Halo automation now?"
@@ -75,34 +112,27 @@ export function HaloAutomationDetail({
             </div>
           )}
         </div>
-        <dl className="space-y-4 border-t pt-4 text-sm">
-          <div className="min-w-0 space-y-1">
-            <dt className="text-muted-foreground font-bold">Schedule</dt>
-            <dd className="ph-no-capture">
-              <ul>
-                {automation.triggers.map((cron, index) => {
-                  const schedule = `${describeSchedule(cron) ?? cron} · ${automation.timeZone}`;
-                  return (
-                    <li
-                      key={`${index}-${cron}`}
-                      className="truncate"
-                      title={schedule}
-                    >
-                      {schedule}
-                    </li>
-                  );
-                })}
-              </ul>
-            </dd>
-          </div>
-          <div className="space-y-1">
-            <dt className="text-muted-foreground font-bold">Instruction</dt>
-            <dd className="ph-no-capture break-words whitespace-pre-wrap">
-              {automation.instruction}
-            </dd>
-          </div>
-        </dl>
+        <FormError announce message={pauseToggle.error} />
       </section>
+
+      <section className="space-y-3">
+        <h2 className="text-base font-bold">Configuration</h2>
+        <HaloAutomationForm
+          key={formRevisionKey}
+          mode="edit"
+          readOnly={!canEdit}
+          initialValues={{
+            name: automation.name,
+            triggers: automation.triggers,
+            timeZone: automation.timeZone,
+            instruction: automation.instruction,
+          }}
+          error={save.error}
+          isSaving={save.isSaving}
+          onSubmit={save.onSubmit}
+        />
+      </section>
+
       {automation.isOwner && (
         <section className="space-y-3">
           <h2 className="text-base font-bold">Run history</h2>
