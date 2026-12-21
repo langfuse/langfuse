@@ -226,25 +226,37 @@ export default async function chatCompletionHandler(req: NextRequest) {
 
 type StreamPart = { type: string; text?: string; error?: unknown };
 
-// AI SDK errors are kept as they are. Providers pass in-stream error events
-// through as parsed JSON, which has no HTTP status, so those become a
-// BadGatewayError.
-function toStreamError(error: unknown): Error {
-  if (error instanceof Error) return error;
-  let message = "";
-  if (typeof error === "string") {
-    message = error;
-  } else if (
+// `ai` marks `StreamProviderError` with this symbol. That class wraps an
+// in-stream provider payload; the HTTP response already succeeded, so it has
+// no status of its own. `APICallError` is a different class and keeps its
+// status.
+const STREAM_PROVIDER_ERROR_MARKER = Symbol.for(
+  "vercel.ai.error.AI_StreamProviderError",
+);
+
+function isStreamProviderError(error: object): boolean {
+  return STREAM_PROVIDER_ERROR_MARKER in error;
+}
+
+function streamErrorMessage(error: unknown): string {
+  if (typeof error === "string" && error.trim().length > 0) return error.trim();
+  if (
     typeof error === "object" &&
     error !== null &&
     "message" in error &&
-    typeof error.message === "string"
+    typeof error.message === "string" &&
+    error.message.trim().length > 0
   ) {
-    message = error.message;
+    return error.message.trim();
   }
-  return new BadGatewayError(
-    message.trim() || "The model provider returned an error.",
-  );
+  return "The model provider returned an error.";
+}
+
+// `APICallError` and other AI SDK errors keep their own status handling.
+// `StreamProviderError` and raw provider payloads become a 502.
+function toStreamError(error: unknown): Error {
+  if (error instanceof Error && !isStreamProviderError(error)) return error;
+  return new BadGatewayError(streamErrorMessage(error));
 }
 
 /**

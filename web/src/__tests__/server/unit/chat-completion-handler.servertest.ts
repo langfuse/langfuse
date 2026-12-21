@@ -55,6 +55,9 @@ import {
 
 const AISDK_ERROR_MARKER = Symbol.for("vercel.ai.error");
 const API_CALL_ERROR_MARKER = Symbol.for("vercel.ai.error.AI_APICallError");
+const STREAM_PROVIDER_ERROR_MARKER = Symbol.for(
+  "vercel.ai.error.AI_StreamProviderError",
+);
 
 function createAiSdkError(name: string, message: string): Error {
   const error = new Error(message);
@@ -71,6 +74,13 @@ function createProviderApiError(message: string, statusCode: number): Error {
     url: "https://api.example.com/v1/messages",
     isRetryable: false,
   });
+  return error;
+}
+
+/** AI SDK 7 `StreamProviderError`: an in-stream provider payload with no HTTP status. */
+function createStreamProviderError(message: string): Error {
+  const error = createAiSdkError("AI_StreamProviderError", message);
+  Object.assign(error, { [STREAM_PROVIDER_ERROR_MARKER]: true });
   return error;
 }
 
@@ -316,6 +326,26 @@ describe("chatCompletionHandler", () => {
           type: "error",
           error: { type: "overloaded_error", message: "Overloaded" },
         },
+        { type: "finish" },
+      ]),
+    );
+
+    const response = await chatCompletionHandler(
+      createRequest({ ...baseBody, streaming: true }),
+    );
+
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({
+      error: "BadGatewayError",
+      message: "Overloaded",
+    });
+  });
+
+  it("returns 502 when the SDK wraps an in-stream provider error", async () => {
+    mocks.stream.mockResolvedValue(
+      createStreamResult([
+        { type: "start" },
+        { type: "error", error: createStreamProviderError("Overloaded") },
         { type: "finish" },
       ]),
     );
