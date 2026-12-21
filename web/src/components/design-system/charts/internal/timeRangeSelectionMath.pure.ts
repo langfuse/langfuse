@@ -31,7 +31,7 @@ export function gestureIntent(
 }
 
 /** Map a plot x into the time extent, clamped to the domain. */
-export function timeAtPlotX(extent: TimeExtent, x: number): number {
+function timeAtPlotX(extent: TimeExtent, x: number): number {
   const startMs = Math.min(extent.startMs, extent.endMs);
   const endMs = Math.max(extent.startMs, extent.endMs);
   const startX = Math.min(extent.startX, extent.endX);
@@ -86,7 +86,7 @@ export function selectionFromDrag({
  * charts never start a range selection. Timezone-less values are UTC, matching
  * the chart axis.
  */
-export function parseTimeSeriesKey(raw: string): number | null {
+function parseTimeSeriesKey(raw: string): number | null {
   const value = raw.trim();
   if (value === "") return null;
   const match = value.match(

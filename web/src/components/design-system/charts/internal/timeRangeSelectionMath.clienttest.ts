@@ -1,10 +1,8 @@
 import {
   formatSelectionLabel,
   gestureIntent,
-  parseTimeSeriesKey,
   plotXAtTime,
   selectionFromDrag,
-  timeAtPlotX,
   timeExtentForKeys,
   type TimeExtent,
 } from "./timeRangeSelectionMath.pure";
@@ -18,11 +16,22 @@ const extent: TimeExtent = {
 
 describe("time range selection", () => {
   it("maps pointer x into the domain and clamps past the plot", () => {
-    expect(timeAtPlotX(extent, 10)).toBe(0);
-    expect(timeAtPlotX(extent, 60)).toBe(500);
-    expect(timeAtPlotX(extent, 110)).toBe(1_000);
-    expect(timeAtPlotX(extent, -40)).toBe(0);
-    expect(timeAtPlotX(extent, 400)).toBe(1_000);
+    expect(
+      selectionFromDrag({
+        originX: 10,
+        currentX: 60,
+        clientSpan: 50,
+        extent,
+      }),
+    ).toEqual({ startMs: 0, endMs: 500 });
+    expect(
+      selectionFromDrag({
+        originX: -40,
+        currentX: 400,
+        clientSpan: 440,
+        extent,
+      }),
+    ).toEqual({ startMs: 0, endMs: 1_000 });
     expect(plotXAtTime(extent, 500)).toBe(60);
     expect(plotXAtTime(extent, -100)).toBe(10);
     expect(plotXAtTime(extent, 5_000)).toBe(110);
@@ -67,18 +76,6 @@ describe("time range selection", () => {
     expect(gestureIntent(10, 10)).toBe("select");
   });
 
-  it("reads time-series bucket keys and rejects category labels", () => {
-    expect(parseTimeSeriesKey("2026-07-01T15:04:00.000Z")).toBe(
-      Date.UTC(2026, 6, 1, 15, 4),
-    );
-    expect(parseTimeSeriesKey("2026-07-01 15:04:00")).toBe(
-      Date.UTC(2026, 6, 1, 15, 4),
-    );
-    expect(parseTimeSeriesKey("2026-07-01")).toBe(Date.UTC(2026, 6, 1));
-    expect(parseTimeSeriesKey("gpt-4")).toBeNull();
-    expect(parseTimeSeriesKey("20241230")).toBeNull();
-  });
-
   it("builds a bar extent only for ascending timestamps", () => {
     expect(
       timeExtentForKeys(
@@ -93,7 +90,22 @@ describe("time range selection", () => {
       endX: 120,
     });
     expect(
+      timeExtentForKeys(
+        ["2026-07-01 15:04:00", "2026-07-01 18:30:00"],
+        (index) => index * 100,
+        40,
+      ),
+    ).toEqual({
+      startMs: Date.UTC(2026, 6, 1, 15, 4),
+      endMs: Date.UTC(2026, 6, 1, 18, 30),
+      startX: 20,
+      endX: 120,
+    });
+    expect(
       timeExtentForKeys(["latency", "cost"], (index) => index, 10),
+    ).toBeNull();
+    expect(
+      timeExtentForKeys(["2026-07-01", "20241230"], (index) => index, 10),
     ).toBeNull();
     expect(
       timeExtentForKeys(
