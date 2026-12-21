@@ -75,7 +75,7 @@ function HaloAutomationsPipelineIllustration() {
         <span
           className="size-1.75 rounded-full"
           style={{
-            backgroundColor: "var(--category-emerald-highlight, #10b981)",
+            backgroundColor: "var(--category-green-highlight)",
           }}
         />
         <span>Runs automatically on your schedule</span>
