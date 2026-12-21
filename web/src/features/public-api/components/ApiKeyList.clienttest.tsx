@@ -23,6 +23,10 @@ vi.mock("next-auth/react", () => ({
   useSession: () => mockSession,
 }));
 
+vi.mock("next/router", () => ({
+  useRouter: () => ({ query: { projectId: "project-1" } }),
+}));
+
 vi.mock("@/src/utils/api", () => {
   const noopMutation = () => ({
     mutate: vi.fn(),
@@ -31,6 +35,9 @@ vi.mock("@/src/utils/api", () => {
   });
   return {
     api: {
+      apiKeys: {
+        create: { useMutation: noopMutation },
+      },
       projectApiKeys: {
         byProjectId: {
           useQuery: (
@@ -50,6 +57,7 @@ vi.mock("@/src/utils/api", () => {
         delete: { useMutation: noopMutation },
       },
       useUtils: () => ({
+        apiKeys: { invalidate: vi.fn() },
         projectApiKeys: { invalidate: vi.fn() },
         organizationApiKeys: { invalidate: vi.fn() },
       }),
