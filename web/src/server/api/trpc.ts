@@ -30,6 +30,8 @@ import {
   isSignInRequiredError,
   signInRequiredError,
 } from "@/src/server/utils/trpc-utils";
+import { withAuthorizationContext } from "@/src/features/context/withAuthorizationContext";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
 type CreateContextOptions = {
   session: Session | null;
   headers: IncomingHttpHeaders;
@@ -352,14 +354,17 @@ const enforceUserIsAuthed = t.middleware(({ ctx, next }) => {
     throw signInRequiredError();
   }
   return next({
-    ctx: {
-      // infers the `session` as non-nullable
-      session: {
-        ...ctx.session,
-        user: ctx.session.user,
-        principal: ctx.session.principal,
+    ctx: withAuthorizationContext(
+      {
+        // infers the `session` as non-nullable
+        session: {
+          ...ctx.session,
+          user: ctx.session.user,
+          principal: ctx.session.principal,
+        },
       },
-    },
+      ctx.session,
+    ),
   });
 });
 
@@ -445,16 +450,19 @@ const enforceUserIsAuthedAndProjectMember = (
     );
 
     return next({
-      ctx: {
-        // infers the `session` as non-nullable
-        session: {
-          ...ctx.session,
-          user: ctx.session.user,
-          principal: ctx.session.principal,
-          orgId: sessionProject.organization.id,
-          projectId: projectId,
+      ctx: withAuthorizationContext(
+        {
+          // infers the `session` as non-nullable
+          session: {
+            ...ctx.session,
+            user: ctx.session.user,
+            principal: ctx.session.principal,
+            orgId: sessionProject.organization.id,
+            projectId: projectId,
+          },
         },
-      },
+        ctx.session,
+      ),
     });
   });
 
@@ -520,14 +528,17 @@ const enforceIsAuthedAndOrgMember = t.middleware(async (opts) => {
   });
 
   return next({
-    ctx: {
-      session: {
-        ...ctx.session,
-        user: ctx.session.user,
-        principal: ctx.session.principal,
-        orgId: orgId,
+    ctx: withAuthorizationContext(
+      {
+        session: {
+          ...ctx.session,
+          user: ctx.session.user,
+          principal: ctx.session.principal,
+          orgId: orgId,
+        },
       },
-    },
+      ctx.session,
+    ),
   });
 });
 
@@ -812,7 +823,7 @@ const enforceAdminAuth = t.middleware(async (opts) => {
   }
 
   return next({
-    ctx,
+    ctx: withAuthorizationContext(ctx, adminContext()),
   });
 });
 
