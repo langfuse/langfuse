@@ -1,5 +1,5 @@
 import { ChevronDown, Clock, PlusIcon, X } from "@langfuse/icons";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import {
   type Control,
   useController,
@@ -46,6 +46,8 @@ type HaloAutomationFormProps = {
   isSaving: boolean;
   onSubmit: (config: HaloAutomationConfig) => void;
   onCancel?: () => void;
+  header?: ReactNode;
+  afterForm?: ReactNode;
 };
 
 export function HaloAutomationForm({
@@ -56,6 +58,8 @@ export function HaloAutomationForm({
   isSaving,
   onSubmit,
   onCancel,
+  header,
+  afterForm,
 }: HaloAutomationFormProps) {
   const formId = useId();
   const {
@@ -145,168 +149,178 @@ export function HaloAutomationForm({
     (mode === "create" || isDirty);
 
   return (
-    <section className="ph-no-capture rounded-lg border p-5">
-      <Form id={formId} density="compact" onSubmit={submit} actions={[]}>
-        <Form.InputField
-          control={control}
-          name="name"
-          label="Name"
-          placeholder="e.g. Daily trace summary"
-          required
-          disabled={readOnly}
-          maxLength={80}
-        />
-        <Form.CompositeField label="Triggers" required>
-          <div className="divide-y rounded-lg border">
-            {fields.map((trigger, index) => (
-              <HaloAutomationTrigger
-                key={trigger.id}
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-4xl space-y-8 px-6 py-6">
+          {header}
+          <section className="ph-no-capture space-y-4">
+            <Form id={formId} density="compact" onSubmit={submit} actions={[]}>
+              <Form.InputField
                 control={control}
-                index={index}
+                name="name"
+                label="Name"
+                placeholder="e.g. Daily trace summary"
+                required
                 disabled={readOnly}
-                onRemove={
-                  !readOnly && fields.length > 1
-                    ? () => {
-                        remove(index);
-                      }
-                    : undefined
-                }
+                maxLength={80}
               />
-            ))}
-            {!readOnly && (
-              <div className="px-1 py-2">
-                <DropdownMenu
-                  ariaLabel="Trigger type"
-                  disabled={fields.length >= 10}
-                  items={triggerOptions.map(({ id, title, cron }) => ({
-                    id,
-                    title,
-                    type: "item",
-                    onClick: () => {
-                      append({ cron }, { shouldFocus: false });
-                    },
-                  }))}
-                >
-                  {({ getTriggerProps }) => (
-                    <Button
-                      {...getTriggerProps()}
-                      variant="ghost"
-                      size="sm"
-                      icon={PlusIcon}
-                      text="Add trigger"
-                      disabled={fields.length >= 10}
+              <Form.CompositeField label="Triggers" required>
+                <div className="divide-y rounded-md border">
+                  {fields.map((trigger, index) => (
+                    <HaloAutomationTrigger
+                      key={trigger.id}
+                      control={control}
+                      index={index}
+                      disabled={readOnly}
+                      onRemove={
+                        !readOnly && fields.length > 1
+                          ? () => {
+                              remove(index);
+                            }
+                          : undefined
+                      }
                     />
+                  ))}
+                  {!readOnly && (
+                    <div className="px-1 py-2">
+                      <DropdownMenu
+                        ariaLabel="Trigger type"
+                        disabled={fields.length >= 10}
+                        items={triggerOptions.map(({ id, title, cron }) => ({
+                          id,
+                          title,
+                          type: "item",
+                          onClick: () => {
+                            append({ cron }, { shouldFocus: false });
+                          },
+                        }))}
+                      >
+                        {({ getTriggerProps }) => (
+                          <Button
+                            {...getTriggerProps()}
+                            variant="ghost"
+                            size="sm"
+                            icon={PlusIcon}
+                            text="Add trigger"
+                            disabled={fields.length >= 10}
+                          />
+                        )}
+                      </DropdownMenu>
+                    </div>
                   )}
-                </DropdownMenu>
-              </div>
-            )}
-          </div>
-        </Form.CompositeField>
-        <Form.Field
-          control={control}
-          name="instruction"
-          label="Instruction"
-          required
-        >
-          {({ inputDescribedById, error: fieldError, ...field }) => (
-            <Textarea
-              {...field}
-              disabled={readOnly}
-              placeholder="e.g. Summarize yesterday’s trace errors and highlight recurring issues."
-              aria-describedby={inputDescribedById}
-              aria-invalid={Boolean(fieldError)}
+                </div>
+              </Form.CompositeField>
+              <Form.Field
+                control={control}
+                name="instruction"
+                label="Instruction"
+                required
+              >
+                {({ inputDescribedById, error: fieldError, ...field }) => (
+                  <Textarea
+                    {...field}
+                    disabled={readOnly}
+                    placeholder="e.g. Summarize yesterday’s trace errors and highlight recurring issues."
+                    aria-describedby={inputDescribedById}
+                    aria-invalid={Boolean(fieldError)}
+                  />
+                )}
+              </Form.Field>
+              <details
+                ref={advancedRef}
+                className="group border-t pt-3"
+                onInvalid={() => {
+                  if (advancedRef.current) {
+                    advancedRef.current.open = true;
+                  }
+                }}
+              >
+                <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 text-sm font-bold [&::-webkit-details-marker]:hidden">
+                  Advanced
+                  <ChevronDown
+                    size="sm"
+                    aria-hidden
+                    __rawClassName="group-open:rotate-180"
+                  />
+                </summary>
+                <div className="pt-3">
+                  <Form.Field
+                    control={control}
+                    name="timeZone"
+                    label="Time zone"
+                    required
+                  >
+                    {({
+                      inputDescribedById,
+                      error: fieldError,
+                      value,
+                      onChange,
+                      id,
+                      ref,
+                      onBlur,
+                    }) => (
+                      <ControlledSelectInput
+                        id={id}
+                        ref={ref}
+                        disabled={readOnly}
+                        onBlur={onBlur}
+                        aria-describedby={inputDescribedById}
+                        aria-invalid={Boolean(fieldError)}
+                        error={Boolean(fieldError)}
+                        value={value ? { label: value, value } : null}
+                        onValueChange={(option) => {
+                          onChange(option.value);
+                        }}
+                        placeholder="Select a time zone"
+                        options={timeZoneOptions}
+                        emptyMessage="No matching time zones."
+                        openState={{
+                          open: timeZoneOpen,
+                          onOpenChange: setTimeZoneOpen,
+                        }}
+                        search={{
+                          placeholder: "Search time zones",
+                          value: timeZoneSearch,
+                          onValueChange: setTimeZoneSearch,
+                        }}
+                        virtualized
+                      />
+                    )}
+                  </Form.Field>
+                </div>
+              </details>
+              <Form.Error announce message={error} />
+            </Form>
+          </section>
+          {afterForm}
+        </div>
+      </div>
+
+      {!readOnly && (
+        <div className="bg-background sticky bottom-0 flex shrink-0 items-center justify-end gap-2 border-t px-6 py-2.5">
+          {mode === "create" && onCancel && (
+            <Button variant="outline" text="Cancel" onClick={onCancel} />
+          )}
+          {mode === "edit" && isDirty && (
+            <Button
+              variant="outline"
+              text="Reset"
+              disabled={isSaving}
+              onClick={() => {
+                reset();
+              }}
             />
           )}
-        </Form.Field>
-        <details
-          ref={advancedRef}
-          className="group bg-muted/50 rounded-md border"
-          onInvalid={() => {
-            if (advancedRef.current) {
-              advancedRef.current.open = true;
-            }
-          }}
-        >
-          <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-bold [&::-webkit-details-marker]:hidden">
-            Advanced
-            <ChevronDown
-              size="sm"
-              aria-hidden
-              __rawClassName="group-open:rotate-180"
-            />
-          </summary>
-          <div className="border-t p-3">
-            <Form.Field
-              control={control}
-              name="timeZone"
-              label="Time zone"
-              required
-            >
-              {({
-                inputDescribedById,
-                error: fieldError,
-                value,
-                onChange,
-                id,
-                ref,
-                onBlur,
-              }) => (
-                <ControlledSelectInput
-                  id={id}
-                  ref={ref}
-                  disabled={readOnly}
-                  onBlur={onBlur}
-                  aria-describedby={inputDescribedById}
-                  aria-invalid={Boolean(fieldError)}
-                  error={Boolean(fieldError)}
-                  value={value ? { label: value, value } : null}
-                  onValueChange={(option) => {
-                    onChange(option.value);
-                  }}
-                  placeholder="Select a time zone"
-                  options={timeZoneOptions}
-                  emptyMessage="No matching time zones."
-                  openState={{
-                    open: timeZoneOpen,
-                    onOpenChange: setTimeZoneOpen,
-                  }}
-                  search={{
-                    placeholder: "Search time zones",
-                    value: timeZoneSearch,
-                    onValueChange: setTimeZoneSearch,
-                  }}
-                  virtualized
-                />
-              )}
-            </Form.Field>
-          </div>
-        </details>
-        <Form.Error announce message={error} />
-        {!readOnly && (
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-            {mode === "create" && onCancel && (
-              <Button variant="outline" text="Cancel" onClick={onCancel} />
-            )}
-            {mode === "edit" && isDirty && (
-              <Button
-                variant="outline"
-                text="Reset"
-                disabled={isSaving}
-                onClick={() => {
-                  reset();
-                }}
-              />
-            )}
-            <Button
-              type="submit"
-              text={mode === "create" ? "Create automation" : "Save changes"}
-              disabled={!canSubmit}
-              loading={isSaving}
-            />
-          </div>
-        )}
-      </Form>
-    </section>
+          <Button
+            type="submit"
+            form={formId}
+            text={mode === "create" ? "Create automation" : "Save changes"}
+            disabled={!canSubmit}
+            loading={isSaving}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 

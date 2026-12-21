@@ -13,6 +13,7 @@ export function ConnectedHaloAutomationCreatePage() {
     <ConnectedHaloAutomationsShell
       title="New Halo automation"
       nestedBreadcrumbName="New automation"
+      layout="fixed"
     >
       {({ projectId, overviewHref }) => (
         <ConnectedHaloAutomationCreateContent
@@ -66,28 +67,26 @@ function ConnectedHaloAutomationCreateContent({
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
-      <HaloAutomationForm
-        key={selectedTemplate?.id ?? "scratch"}
-        mode="create"
-        readOnly={false}
-        initialValues={{
-          name: selectedTemplate?.name ?? "",
-          triggers: selectedTemplate
-            ? [...selectedTemplate.triggers]
-            : ["0 9 * * *"],
-          timeZone: defaultTimeZone,
-          instruction: selectedTemplate?.instruction ?? "",
-        }}
-        error={create.error?.message}
-        isSaving={create.isPending}
-        onCancel={() => {
-          router.push(overviewHref);
-        }}
-        onSubmit={(config) => {
-          create.mutate({ ...config, projectId });
-        }}
-      />
-    </div>
+    <HaloAutomationForm
+      key={selectedTemplate?.id ?? "scratch"}
+      mode="create"
+      readOnly={false}
+      initialValues={{
+        name: selectedTemplate?.name ?? "",
+        triggers: selectedTemplate
+          ? [...selectedTemplate.triggers]
+          : ["0 9 * * *"],
+        timeZone: defaultTimeZone,
+        instruction: selectedTemplate?.instruction ?? "",
+      }}
+      error={create.error?.message}
+      isSaving={create.isPending}
+      onCancel={() => {
+        router.push(overviewHref);
+      }}
+      onSubmit={(config) => {
+        create.mutate({ ...config, projectId });
+      }}
+    />
   );
 }

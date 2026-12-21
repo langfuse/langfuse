@@ -65,83 +65,82 @@ export function HaloAutomationDetail({
     automation.instruction,
   ]);
 
-  return (
-    <div className="min-w-0 space-y-6">
-      <section className="space-y-3 rounded-lg border p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="ph-no-capture text-lg font-bold break-words">
-                {automation.name}
-              </h2>
-              <Badge {...status} />
-            </div>
-            <p className="text-muted-foreground ph-no-capture text-sm">
-              {scheduleSummary} · {automation.timeZone}
-            </p>
+  const header = (
+    <header className="space-y-3 border-b pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="ph-no-capture text-xl font-bold break-words">
+              {automation.name}
+            </h2>
+            <Badge {...status} />
           </div>
-          {canEdit && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                icon={isPaused ? Play : Pause}
-                text={isPaused ? "Resume" : "Pause"}
-                loading={pauseToggle.isPending}
-                disabled={pauseToggle.isPending}
-                onClick={pauseToggle.onToggle}
-              />
-              <ConfirmationDialogController
-                title="Run Halo automation now?"
-                text="This queues a manual run without changing the schedule. Check run history for the outcome."
-                confirmLabel="Run now"
-                variant="default"
-                error={runNow.error}
-                onAfterDismiss={runNow.reset}
-                onConfirm={runNow.confirm}
-              >
-                {({ openDialog }) => (
-                  <Button
-                    icon={Play}
-                    text="Run now"
-                    onClick={() => {
-                      openDialog();
-                    }}
-                  />
-                )}
-              </ConfirmationDialogController>
-            </div>
-          )}
+          <p className="text-muted-foreground ph-no-capture text-sm">
+            {scheduleSummary} · {automation.timeZone}
+          </p>
         </div>
-        <FormError announce message={pauseToggle.error} />
-      </section>
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              icon={isPaused ? Play : Pause}
+              text={isPaused ? "Resume" : "Pause"}
+              loading={pauseToggle.isPending}
+              disabled={pauseToggle.isPending}
+              onClick={pauseToggle.onToggle}
+            />
+            <ConfirmationDialogController
+              title="Run Halo automation now?"
+              text="This queues a manual run without changing the schedule. Check run history for the outcome."
+              confirmLabel="Run now"
+              variant="default"
+              error={runNow.error}
+              onAfterDismiss={runNow.reset}
+              onConfirm={runNow.confirm}
+            >
+              {({ openDialog }) => (
+                <Button
+                  icon={Play}
+                  text="Run now"
+                  onClick={() => {
+                    openDialog();
+                  }}
+                />
+              )}
+            </ConfirmationDialogController>
+          </div>
+        )}
+      </div>
+      <FormError announce message={pauseToggle.error} />
+    </header>
+  );
 
-      <section className="space-y-3">
-        <h2 className="text-base font-bold">Configuration</h2>
-        <HaloAutomationForm
-          key={formRevisionKey}
-          mode="edit"
-          readOnly={!canEdit}
-          initialValues={{
-            name: automation.name,
-            triggers: automation.triggers,
-            timeZone: automation.timeZone,
-            instruction: automation.instruction,
-          }}
-          error={save.error}
-          isSaving={save.isSaving}
-          onSubmit={save.onSubmit}
-        />
-      </section>
-
-      {automation.isOwner && (
-        <section className="space-y-3">
-          <h2 className="text-base font-bold">Run history</h2>
-          <HaloRunTable {...history} />
-          {loadMoreHistory && (
-            <Button variant="outline" text="Load more" {...loadMoreHistory} />
-          )}
-        </section>
+  const afterForm = automation.isOwner ? (
+    <section className="space-y-3 border-t pt-6">
+      <h2 className="text-base font-bold">Run history</h2>
+      <HaloRunTable {...history} />
+      {loadMoreHistory && (
+        <Button variant="outline" text="Load more" {...loadMoreHistory} />
       )}
-    </div>
+    </section>
+  ) : undefined;
+
+  return (
+    <HaloAutomationForm
+      key={formRevisionKey}
+      mode="edit"
+      readOnly={!canEdit}
+      header={header}
+      afterForm={afterForm}
+      initialValues={{
+        name: automation.name,
+        triggers: automation.triggers,
+        timeZone: automation.timeZone,
+        instruction: automation.instruction,
+      }}
+      error={save.error}
+      isSaving={save.isSaving}
+      onSubmit={save.onSubmit}
+    />
   );
 }

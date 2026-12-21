@@ -14,10 +14,12 @@ import { getHaloSectionAccess } from "../../fns/getHaloSectionAccess";
 export function ConnectedHaloAutomationsShell({
   title,
   nestedBreadcrumbName,
+  layout = "scrollable",
   children,
 }: {
   title: string;
   nestedBreadcrumbName?: string;
+  layout?: "scrollable" | "fixed";
   children: (context: { projectId: string; overviewHref: string }) => ReactNode;
 }) {
   const { data: session, status } = useSession();
@@ -68,8 +70,8 @@ export function ConnectedHaloAutomationsShell({
 
   return (
     <Page
-      scrollable
-      withPadding
+      scrollable={layout === "scrollable"}
+      withPadding={layout === "scrollable"}
       headerProps={{
         title,
         titleBadges: <FeatureReleaseStatus status="internal" />,

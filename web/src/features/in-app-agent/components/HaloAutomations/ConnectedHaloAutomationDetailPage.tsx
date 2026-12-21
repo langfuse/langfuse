@@ -16,6 +16,7 @@ export function ConnectedHaloAutomationDetailPage() {
     <ConnectedHaloAutomationsShell
       title="Halo automation"
       nestedBreadcrumbName="Details"
+      layout="fixed"
     >
       {({ projectId }) =>
         automationId ? (
