@@ -12,6 +12,7 @@ import {
   logInFlightBlobExportsOnShutdown,
 } from "../features/blobstorage/inFlightExports";
 import { abortActiveInAppAgentRuns } from "../features/in-app-agent/executeInAppAgentRun";
+import { stopTopicRefitsForShutdown } from "../features/topics/refitShutdown";
 import { prisma } from "@langfuse/shared/src/db";
 import { BackgroundMigrationManager } from "../backgroundMigrations/backgroundMigrationManager";
 import {
@@ -22,7 +23,6 @@ import {
   batchProjectMediaCleaner,
   batchProjectBlobCleaner,
   eventsDispatchTranscriptCleaner,
-  otelShadowRowVerifier,
   batchTraceDeletionCleaner,
   traceDeleteBatchActionRunner,
   inAppAgentIntegrityRunner,
@@ -45,7 +45,11 @@ let drainStartedBySignal = false;
 
 export const onShutdown = async (signal: NodeJS.Signals) => {
   logger.info(`Received ${signal}, closing server...`);
-  if (!drainPromise) drainStartedBySignal = true;
+  if (!drainPromise) {
+    drainStartedBySignal = true;
+    // Set before the drain's first await, so a fit process killed by the same signal is retried.
+    stopTopicRefitsForShutdown();
+  }
   await drainAndClose();
 };
 
@@ -93,9 +97,6 @@ const runDrainAndClose = async () => {
 
   // Stop events-dispatch transcript cleaner
   eventsDispatchTranscriptCleaner?.stop();
-
-  // Comparisons still waiting for their rows are dropped.
-  otelShadowRowVerifier?.stop();
 
   // Stop batch trace deletion cleaner
   batchTraceDeletionCleaner?.stop();

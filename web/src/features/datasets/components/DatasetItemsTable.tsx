@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { DataTable } from "@/src/components/table/data-table";
 import { createDropdownTableColumn } from "@/src/components/design-system/table/columns/createDropdownTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
@@ -135,8 +134,7 @@ export function DatasetItemsTable({
         datasetItems.map((t) => ({ id: t.id })),
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items.isSuccess, items.data]);
+  }, [items.isSuccess, items.data, setDetailPageList]);
 
   const mutUpdate = api.datasets.updateDatasetItem.useMutation({
     onSuccess: () => utils.datasets.invalidate(),
@@ -399,9 +397,29 @@ export function DatasetItemsTable({
     />
   );
 
+  const tableData = (() => {
+    if (items.isPending) {
+      return { isLoading: true, isError: false };
+    }
+    if (items.isError) {
+      return {
+        isLoading: false,
+        isError: true,
+        error: items.error.message,
+      };
+    }
+    return {
+      isLoading: false,
+      isError: false,
+      data: safeExtract(items.data, "datasetItems", []).map((t) =>
+        convertToTableRow(t),
+      ),
+    };
+  })();
+
   return (
     <>
-      {isMobile ? null : <div className="hidden md:block">{searchBar}</div>}
+      {!isMobile && <div className="hidden md:block">{searchBar}</div>}
       <DataTableToolbar
         columns={columns}
         tableName="dataset-items"
@@ -422,23 +440,7 @@ export function DatasetItemsTable({
       <DataTable
         tableName="datasetItems"
         columns={columns}
-        data={
-          items.isPending
-            ? { isLoading: true, isError: false }
-            : items.isError
-              ? {
-                  isLoading: false,
-                  isError: true,
-                  error: items.error.message,
-                }
-              : {
-                  isLoading: false,
-                  isError: false,
-                  data: safeExtract(items.data, "datasetItems", []).map((t) =>
-                    convertToTableRow(t),
-                  ),
-                }
-        }
+        data={tableData}
         pagination={{
           totalCount: items.data?.totalDatasetItems ?? null,
           onChange: setPaginationState,

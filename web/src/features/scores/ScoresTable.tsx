@@ -70,7 +70,6 @@ import type { RouterOutput } from "@/src/utils/types";
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { cn } from "@/src/utils/tailwind";
 import { BatchExportTableButton } from "@/src/components/BatchExportTableButton";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
 import type { TableAction } from "@/src/features/table/types";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
@@ -89,12 +88,14 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
+import { useKeyedRetry } from "@/src/features/filters/hooks/useKeyedRetry";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
   ScoreTag,
   scoreLevelFromScore,
   type ScoreLevel,
 } from "@/src/components/ScoreTag";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ViewModeToggle } from "@/src/features/chart-view/components/ViewModeToggle";
 
 export type ScoresTableRow = {
@@ -189,6 +190,16 @@ function ScoreTraceTags({
   );
 }
 
+const SCORES_FILTER_OPTION_COLUMNS: ReadonlySet<string> = new Set([
+  "name",
+  "booleanValue",
+  "stringValue",
+  "traceName",
+  "userId",
+  "tags",
+]);
+const EMPTY_COLUMN_SET: ReadonlySet<string> = new Set();
+
 export default function ScoresTable({
   projectId,
   userId,
@@ -226,6 +237,10 @@ export default function ScoresTable({
   const chartViewVersion: ViewVersion = isV4 ? "v2" : "v1";
   const utils = api.useUtils();
   const [selectedRows, setSelectedRows] = useState<RowSelectionState>({});
+  const [pendingDeletedScoreIds, setPendingDeletedScoreIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const [deletionQueuedBanner, setDeletionQueuedBanner] = useState(false);
   const [paginationState, setPaginationState] = usePaginationState(0, 50, {
     page: "pageIndex",
     limit: "pageSize",
@@ -360,14 +375,6 @@ export default function ScoresTable({
   });
 
   const scoreDeleteMutation = api.scores.deleteMany.useMutation({
-    onSuccess: () => {
-      showSuccessToast({
-        operation: "score.bulk_delete",
-        title: "Scores deleted",
-        description:
-          "Selected scores will be deleted. Scores are removed asynchronously and may continue to be visible for up to 15 minutes.",
-      });
-    },
     onSettled: () => {
       utils.scores.all.invalidate();
       utils.scores.allFromEvents.invalidate();
@@ -393,6 +400,7 @@ export default function ScoresTable({
     const selectedScoreIds = Object.keys(selectedRows).filter((scoreId) =>
       scores.data?.scores.map((s) => s.id).includes(scoreId),
     );
+    const isSelectAllDelete = selectAll;
 
     await scoreDeleteMutation.mutateAsync({
       projectId,
@@ -401,9 +409,18 @@ export default function ScoresTable({
         filter: backendFilterState,
         orderBy: orderByState,
       },
-      isBatchAction: selectAll,
+      isBatchAction: isSelectAllDelete,
     });
+    if (!isSelectAllDelete && selectedScoreIds.length > 0) {
+      setPendingDeletedScoreIds((prev) => {
+        const next = new Set(prev);
+        for (const id of selectedScoreIds) next.add(id);
+        return next;
+      });
+    }
+    setDeletionQueuedBanner(true);
     setSelectedRows({});
+    setSelectAll(false);
   };
 
   // Filter options — v3 vs v4
@@ -425,6 +442,9 @@ export default function ScoresTable({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     staleTime: Infinity,
+    meta: {
+      silentHttpCodes: [422],
+    },
   } as const;
 
   const filterOptionsV3 = api.scores.filterOptions.useQuery(
@@ -446,6 +466,43 @@ export default function ScoresTable({
   const filterOptions = useEventsBackedScores
     ? filterOptionsV4
     : filterOptionsV3;
+
+  const filterOptionsQueryKey = useMemo(
+    () =>
+      JSON.stringify({
+        useEventsBackedScores,
+        projectId,
+        timestampFilter: filterOptionsTimestampInput.timestampFilter,
+      }),
+    [
+      useEventsBackedScores,
+      projectId,
+      filterOptionsTimestampInput.timestampFilter,
+    ],
+  );
+  const {
+    isRetrying: isFilterOptionsUserRetrying,
+    retry: refetchFilterOptions,
+  } = useKeyedRetry(
+    filterOptionsQueryKey,
+    filterOptions.refetch,
+    filterOptions.isFetching,
+  );
+  const retryFilterOptions = useCallback(
+    (column: string) => {
+      if (!SCORES_FILTER_OPTION_COLUMNS.has(column)) return;
+      refetchFilterOptions();
+    },
+    [refetchFilterOptions],
+  );
+  const filterOptionErroredColumns =
+    filterOptions.isError && !filterOptions.data
+      ? SCORES_FILTER_OPTION_COLUMNS
+      : EMPTY_COLUMN_SET;
+  const filterOptionRetryingColumns =
+    !filterOptions.data && isFilterOptionsUserRetrying
+      ? SCORES_FILTER_OPTION_COLUMNS
+      : EMPTY_COLUMN_SET;
 
   const newFilterOptions = React.useMemo(
     () => ({
@@ -481,7 +538,8 @@ export default function ScoresTable({
   );
 
   const isSidebarFilterLoading =
-    filterOptions.isPending || environmentFilterOptions.isPending;
+    (filterOptions.isPending && !isFilterOptionsUserRetrying) ||
+    environmentFilterOptions.isPending;
 
   const { viewControllersRef, onExplicitFilterStateChange } =
     useTableViewFilterChange();
@@ -491,6 +549,9 @@ export default function ScoresTable({
       onExplicitFilterStateChange,
       isV4,
       loading: isSidebarFilterLoading,
+      erroredColumns: filterOptionErroredColumns,
+      retryingColumns: filterOptionRetryingColumns,
+      onRetryColumn: retryFilterOptions,
       implicitDefaultConfig: showAllEnvironments
         ? undefined
         : DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -518,7 +579,10 @@ export default function ScoresTable({
     };
   }, [
     disableUrlPersistence,
+    filterOptionErroredColumns,
+    filterOptionRetryingColumns,
     onExplicitFilterStateChange,
+    retryFilterOptions,
     isV4,
     isSidebarFilterLoading,
     peekContext,
@@ -1179,6 +1243,9 @@ export default function ScoresTable({
       setFilterState={setFiltersWrapper}
       filterOptions={newFilterOptions}
       isLoading={isSidebarFilterLoading}
+      erroredColumns={filterOptionErroredColumns}
+      retryingColumns={filterOptionRetryingColumns}
+      onRetryColumn={retryFilterOptions}
       inset={insetToolbar}
     />
   );
@@ -1320,6 +1387,19 @@ export default function ScoresTable({
                 viewVersion={chartViewVersion}
               />
             )}
+            {deletionQueuedBanner ? (
+              <div className={insetToolbar ? "px-4 pb-2" : "px-3 pb-2"}>
+                <Banner
+                  variant="info"
+                  role="status"
+                  title="Score deletion queued"
+                  onDismiss={() => setDeletionQueuedBanner(false)}
+                >
+                  Selected scores are being deleted in the background and may
+                  take up to 15 minutes to disappear from all views.
+                </Banner>
+              </div>
+            ) : null}
             {chartActive && chartTimeRange ? (
               <ScoresChartView
                 projectId={projectId}
@@ -1333,7 +1413,18 @@ export default function ScoresTable({
             ) : (
               <DataTable
                 tableName="scores"
+                // The strip above carries the section line.
+                topRule={
+                  chartEnabled && chartTimeRange && !chartActive
+                    ? "hairline"
+                    : undefined
+                }
                 columns={columns}
+                getRowClassName={(row) =>
+                  pendingDeletedScoreIds.has(row.id)
+                    ? "opacity-50 line-through"
+                    : ""
+                }
                 noResultsMessage={
                   <div className="flex flex-col items-center">
                     <span>No scores found.</span>

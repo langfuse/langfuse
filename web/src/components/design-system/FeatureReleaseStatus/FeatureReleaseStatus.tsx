@@ -1,5 +1,1 @@
-export {
-  RELEASE_STATUSES,
-  FeatureReleaseStatus,
-  type FeatureReleaseStatusName,
-} from "./FeatureReleaseStatus.pure";
+export { FeatureReleaseStatus } from "./FeatureReleaseStatus.pure";

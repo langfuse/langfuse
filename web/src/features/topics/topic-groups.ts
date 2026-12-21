@@ -6,6 +6,10 @@ import {
   type TopicDisplay,
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
+import {
+  TOPIC_LABEL_COLORS,
+  type TopicLabelColor,
+} from "@langfuse/shared/topics";
 import { groupColors } from "./topic-map-colors";
 
 /** A group of leaf topics: a label of a categorical facet or a generated parent topic. */
@@ -15,6 +19,8 @@ export type TopicGroup = {
   description: string;
   kind: "label" | "parent";
   collapsedByDefault: boolean;
+  /** The label's picked color; unset takes an automatic one. */
+  labelColor?: TopicLabelColor;
 };
 
 /** Leaves whose group is not on the map, e.g. a new topic not placed under a parent yet. */
@@ -79,13 +85,21 @@ export function prepareTopicGroups(
             description: "Topics not placed in a group yet.",
             kind: "other" as const,
             collapsedByDefault: false,
+            labelColor: undefined,
             leaves: other,
             count: sum(other),
           },
         ]
       : ordered;
-  return all.map(({ leaves, ...group }, rank) => {
-    const colors = groupColors(rank);
+  // Automatic colors skip the picked ones while any other is left.
+  const picked = new Set(all.map((group) => group.labelColor));
+  const free = TOPIC_LABEL_COLORS.filter((color) => !picked.has(color));
+  const automatic = free.length > 0 ? free : TOPIC_LABEL_COLORS;
+  let next = 0;
+  return all.map(({ leaves, ...group }) => {
+    const colors = groupColors(
+      group.labelColor ?? automatic[next++ % automatic.length],
+    );
     return {
       ...group,
       color: colors.swatch,
@@ -120,16 +134,21 @@ export type TopicGroupControls = {
   /** The group shown full size; null shows every shown group. */
   openGroupId: string | null;
   layout: TopicGroupLayout;
+  /** False lists the topics flat, without their groups. */
+  grouped: boolean;
   /** Unassigned drawn on the map; otherwise it waits in the rail. */
   showUnassigned: boolean;
   setGroupShown: (groupId: string, shown: boolean) => void;
   openGroup: (groupId: string | null) => void;
   setLayout: (layout: TopicGroupLayout) => void;
+  setGrouped: (grouped: boolean) => void;
   setShowUnassigned: (shown: boolean) => void;
   reset: () => void;
 };
 
 type GroupOverrides = Record<string, boolean>;
+/** Grouped or flat, stored beside the group switches. */
+const GROUPED_KEY = "__grouped";
 
 /** Shown groups: the user's switches, else the facet's defaults. Stale group IDs are ignored. */
 function resolveShownGroups(
@@ -145,8 +164,8 @@ function resolveShownGroups(
 
 /**
  * Group switches live for the session, per map and facet: group IDs change
- * with refits, and lasting defaults belong to the facet. The treemap layout is
- * a lasting preference.
+ * with refits, and lasting defaults belong to the facet. Grouped or flat is
+ * stored with them; the treemap layout is a lasting preference.
  */
 export function useTopicGroupView({
   projectId,
@@ -170,6 +189,7 @@ export function useTopicGroupView({
   const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
   const overrides = stored[viewKey];
   const shownGroupIds = resolveShownGroups(groups, overrides);
+  const grouped = overrides?.[GROUPED_KEY] ?? true;
   const openGroupId =
     open?.key === viewKey && groups.some((group) => group.id === open.id)
       ? open.id
@@ -197,10 +217,16 @@ export function useTopicGroupView({
     shownGroupIds,
     openGroupId,
     layout: layout === "topics" ? "topics" : "groups",
-    showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? false,
+    grouped,
+    // Grouped, Unassigned waits in the rail; flat has no rail, so it starts on the map.
+    showUnassigned: overrides?.[UNASSIGNED_TOPIC_ID] ?? !grouped,
     setGroupShown,
     openGroup,
     setLayout,
+    setGrouped: (next) => {
+      setGroupShown(GROUPED_KEY, next);
+      if (!next) setOpen(null);
+    },
     setShowUnassigned: (shown) => setGroupShown(UNASSIGNED_TOPIC_ID, shown),
     reset,
   };

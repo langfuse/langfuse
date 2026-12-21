@@ -6,6 +6,7 @@
  */
 
 import { useCallback } from "react";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { TraceGraphView as TraceGraphViewComponent } from "@/src/features/trace-graph-view/components/TraceGraphView";
 import {
   type AgentGraphDataResponse,
@@ -19,6 +20,8 @@ import { useSelection } from "../../contexts/SelectionProvider";
 
 export type TraceGraphViewProps =
   | { variant: "loading" }
+  | { variant: "too-large" }
+  | { variant: "error"; onRetry: () => void; isRetrying?: boolean }
   | { variant: "ready"; agentGraphData: AgentGraphDataResponse[] };
 
 function TraceGraphViewReady({
@@ -99,6 +102,28 @@ export function TraceGraphView(props: TraceGraphViewProps) {
     return (
       <div className="flex h-full w-full items-center justify-center">
         <span className="text-muted-foreground text-sm">Loading graph...</span>
+      </div>
+    );
+  }
+
+  if (props.variant === "too-large") {
+    return (
+      <div className="flex h-full w-full items-center justify-center p-4 text-center">
+        <p role="status" className="text-muted-foreground text-sm">
+          This graph is too large to show here
+        </p>
+      </div>
+    );
+  }
+
+  if (props.variant === "error") {
+    return (
+      <div className="flex h-full w-full items-center justify-center p-4">
+        <InlineErrorState
+          message="Couldn't load the graph"
+          onRetry={props.onRetry}
+          isRetrying={props.isRetrying}
+        />
       </div>
     );
   }

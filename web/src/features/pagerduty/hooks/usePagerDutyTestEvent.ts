@@ -20,6 +20,7 @@ export function usePagerDutyTestEvent(
   const resolveTestEvent = api.automations.sendPagerDutyTestEvent.useMutation({
     onSuccess: () => {
       setIsTestAlertOpen(false);
+      // oxlint-disable-next-line typescript/no-deprecated -- External PagerDuty test alert resolved.
       showSuccessToast({
         operation: "automations.sendPagerDutyTestEvent",
         title: "Test event resolved",
@@ -40,6 +41,7 @@ export function usePagerDutyTestEvent(
         step: "trigger",
       });
       setIsTestAlertOpen(true);
+      // oxlint-disable-next-line typescript/no-deprecated -- External PagerDuty test alert sent.
       showSuccessToast({
         operation: "automations.sendPagerDutyTestEvent",
         title: "Test event sent",

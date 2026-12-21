@@ -21,7 +21,7 @@ export function createButtonTableColumn<TData extends RowData, TValue>({
   return createTableColumn<TData, TValue>({
     ...options,
     enableResizing: false,
-    loadingCell: <div className="bg-skeleton h-8 w-16 rounded-md" />,
+    loadingCell: <div className="bg-skeleton h-7 w-16 rounded-md" />,
     renderCell: (_, context) => {
       const { disabledReason, ...buttonProps } = getButton(context);
       return (

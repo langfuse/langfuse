@@ -70,6 +70,7 @@ const makeJob = (): Job<any> =>
 
 const gcsRow = (bucketName: string, secretAccessKey: string | null = null) => ({
   projectId: "project-1",
+  project: { orgId: "org-1" },
   type: "GOOGLE_CLOUD_STORAGE",
   bucketName,
   prefix: "",

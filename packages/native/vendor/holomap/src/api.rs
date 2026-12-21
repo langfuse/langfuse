@@ -10,8 +10,9 @@ use crate::fuzzy::{FuzzyGraph, fuzzy_simplicial_set};
 use crate::knn::{cosine_knn, exact_knn};
 use crate::metric::Metric;
 use crate::rng::SeededRng;
-use crate::sgd::{default_n_epochs, optimize_embedding, schedule_edges};
+use crate::sgd::{Anchor, default_n_epochs, optimize_embedding, schedule_edges};
 use crate::smooth_knn::smooth_knn;
+use crate::sparse::Csr;
 use crate::spectral::{Init, initial_embedding};
 
 /// Everything [`Holomap::fit_transform`] can reject.
@@ -163,6 +164,148 @@ impl Holomap {
         Ok(self.embed(data, n_features, graph))
     }
 
+    /// [`Holomap::fit_transform_with_graph`], continuing an earlier layout instead of starting fresh.
+    /// `previous` is row-major `n × n_components`, NaN for rows without an earlier position. Rows with
+    /// one start there and are pulled back toward it with `anchor_strength` throughout the optimisation
+    /// (AlignedUMAP-style); the others start at the weighted mean of their placed graph neighbours. The
+    /// result is in `previous`'s coordinate frame, so carried-over rows stay near where they were.
+    pub fn fit_transform_with_graph_from(
+        &self,
+        data: &[f32],
+        n_features: usize,
+        graph: &NeighborGraph,
+        previous: &[f32],
+        anchor_strength: f64,
+    ) -> Result<Vec<f32>, HolomapError> {
+        self.validate(data, n_features)?;
+        let n = data.len() / n_features;
+        let dim = self.n_components;
+        if graph.graph.n != n
+            || graph.n_neighbors != self.n_neighbors
+            || graph.metric != self.metric
+        {
+            return Err(HolomapError::InvalidParameter(
+                "graph was built for different data, n_neighbors or metric",
+            ));
+        }
+        if previous.len() != n * dim {
+            return Err(HolomapError::InvalidParameter(
+                "previous layout must hold n_components values per row",
+            ));
+        }
+        if !(anchor_strength.is_finite() && anchor_strength >= 0.0) {
+            return Err(HolomapError::InvalidParameter(
+                "anchor_strength must be >= 0",
+            ));
+        }
+        let placed = |embedding: &[f32], row: usize| {
+            embedding[row * dim..(row + 1) * dim]
+                .iter()
+                .all(|v| v.is_finite())
+        };
+        if !(0..n).any(|row| placed(previous, row)) {
+            return Err(HolomapError::InvalidParameter(
+                "previous layout has no placed rows",
+            ));
+        }
+        let mut rng = SeededRng::new(self.seed);
+        let mut embedding = previous.to_vec();
+        let csr = Csr::from_fuzzy(&graph.graph);
+        // A few passes let new rows next to other new rows inherit a position too.
+        for _ in 0..3 {
+            let mut changed = false;
+            let unplaced: Vec<usize> = (0..n).filter(|&row| !placed(&embedding, row)).collect();
+            for row in unplaced {
+                let (neighbours, weights) = csr.row(row);
+                let mut sum = vec![0.0_f64; dim];
+                let mut total = 0.0_f64;
+                for (&other, &weight) in neighbours.iter().zip(weights) {
+                    let other = other as usize;
+                    if placed(&embedding, other) {
+                        for d in 0..dim {
+                            sum[d] += weight * f64::from(embedding[other * dim + d]);
+                        }
+                        total += weight;
+                    }
+                }
+                if total > 0.0 {
+                    for d in 0..dim {
+                        embedding[row * dim + d] = (sum[d] / total) as f32;
+                    }
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        // Rows with no placed neighbour at all start near the centre of the placed rows.
+        let placed_rows: Vec<usize> = (0..n).filter(|&row| placed(&embedding, row)).collect();
+        let centre: Vec<f64> = (0..dim)
+            .map(|d| {
+                placed_rows
+                    .iter()
+                    .map(|&row| f64::from(embedding[row * dim + d]))
+                    .sum::<f64>()
+                    / placed_rows.len() as f64
+            })
+            .collect();
+        for row in 0..n {
+            if !placed(&embedding, row) {
+                for d in 0..dim {
+                    embedding[row * dim + d] = centre[d] as f32 + rng.normal(1e-2);
+                }
+            }
+        }
+        // Optimise at the scale of a fresh initialisation (centred, largest coordinate 10), then map back.
+        let mean: Vec<f32> = (0..dim)
+            .map(|d| {
+                ((0..n)
+                    .map(|row| f64::from(embedding[row * dim + d]))
+                    .sum::<f64>()
+                    / n as f64) as f32
+            })
+            .collect();
+        let max_abs = (0..n * dim).fold(0.0_f32, |m, at| {
+            m.max((embedding[at] - mean[at % dim]).abs())
+        });
+        let scale = if max_abs > 0.0 { 10.0 / max_abs } else { 1.0 };
+        for at in 0..n * dim {
+            embedding[at] = (embedding[at] - mean[at % dim]) * scale + rng.normal(1e-4);
+        }
+        let positions: Vec<f32> = (0..n * dim)
+            .map(|at| {
+                if placed(previous, at / dim) {
+                    embedding[at]
+                } else {
+                    f32::NAN
+                }
+            })
+            .collect();
+        let n_epochs = self.n_epochs.unwrap_or_else(|| default_n_epochs(n));
+        let (a, b) = find_ab_params(f64::from(self.spread), f64::from(self.min_dist));
+        let schedule = schedule_edges(&graph.graph, n_epochs);
+        let anchor = Anchor {
+            positions: &positions,
+            strength: anchor_strength,
+        };
+        optimize_embedding(
+            &mut embedding,
+            dim,
+            n,
+            &schedule,
+            n_epochs,
+            a,
+            b,
+            &mut rng,
+            Some(&anchor),
+        );
+        for at in 0..n * dim {
+            embedding[at] = embedding[at] / scale + mean[at % dim];
+        }
+        Ok(embedding)
+    }
+
     // RNG draw order is fixed: init noise, then SGD.
     fn embed(&self, data: &[f32], n_features: usize, graph: &NeighborGraph) -> Vec<f32> {
         let graph = &graph.graph;
@@ -189,6 +332,7 @@ impl Holomap {
             a,
             b,
             &mut rng,
+            None,
         );
         embedding
     }

@@ -1,13 +1,12 @@
 // Golden SQL for getTopicResultCounts: which of its three reads run (unscoped
 // summaries, rule-scoped summaries, run assignments) depends on the facets.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "./__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse. The factory is hoisted
@@ -26,19 +25,7 @@ const FIXED_WINDOW = {
   to: new Date("2026-01-02T00:00:00.000Z"),
 };
 
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
-}
-
-describeWithClickhouse("golden: topic-results.getTopicResultCounts", () => {
-  beforeEach(resetCaptures);
-
+describeGolden("golden: topic-results.getTopicResultCounts", () => {
   it("getTopicResultCounts facets=none", async () => {
     const counts = await getTopicResultCounts({
       projectId: FIXED_PROJECT_ID,

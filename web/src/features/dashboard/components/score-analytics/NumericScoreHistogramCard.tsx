@@ -14,6 +14,7 @@ import {
   LARGE_DATASET_CONFIRMATION,
 } from "@/src/features/widgets/chart-library/useLargeDatasetGuard";
 import { scoreHistogramToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function NumericScoreHistogramCard(props: {
   projectId: string;
@@ -56,6 +57,7 @@ export function NumericScoreHistogramCard(props: {
       ...(version === "v1" ? { limit: 10000 } : {}),
     },
     {
+      meta: { silentAllErrors: true },
       trpc: {
         context: {
           skipBatch: true,
@@ -68,9 +70,10 @@ export function NumericScoreHistogramCard(props: {
     ? histogram.data
     : { chartData: [], chartLabels: [] };
   const { shouldWarn, proceed } = useLargeDatasetGuard(chartData.length, false);
+  const hasFatalError = histogram.isError && !histogram.data;
   const prepared = useHistogramChart({
     data:
-      !histogram.isLoading && !histogram.isError && !shouldWarn
+      !histogram.isLoading && !hasFatalError && !shouldWarn
         ? scoreHistogramToDataPoints(chartData, chartLabels)
         : [],
   });
@@ -87,11 +90,18 @@ export function NumericScoreHistogramCard(props: {
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
-  if (histogram.isError)
+  if (hasFatalError)
     return (
       <DataCard
         {...card}
-        content={{ type: "error", message: histogram.error.message }}
+        content={{
+          type: "error",
+          title: "Couldn't load score histogram",
+          message: formatDashboardQueryError(histogram.error),
+          onRetry: () => {
+            histogram.refetch();
+          },
+        }}
       />
     );
   if (chartData.length === 0)

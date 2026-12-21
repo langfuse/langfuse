@@ -1,3 +1,5 @@
+import { randomUUID } from "crypto";
+import { EventType } from "@ag-ui/core";
 import { LangfuseConflictError } from "../../index";
 import {
   InAppAgentRunErrorCode,
@@ -8,9 +10,18 @@ import { Prisma, type InAppAgentRun, type PrismaClient } from "../../db";
 import { logger } from "../../server";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { buildInAppAgentApprovalDecisionEvent } from "../approvalEvents";
+import {
+  buildInAppAgentQueuedMessageEvent,
+  buildInAppAgentQueuedMessageRemovedEvent,
+  getPendingInAppAgentQueuedMessages,
+  type InAppAgentQueuedMessage,
+} from "../queuedMessageEvents";
 import type { AgUiEvent } from "../schema";
 import type { InAppAgentToolInputs } from "../toolInputs";
-import type { InAppAgentPrefixedLangfuseMcpToolName } from "./mcpPolicy";
+import {
+  IN_APP_AGENT_AUTO_MODE_GRANT,
+  type InAppAgentPrefixedLangfuseMcpToolName,
+} from "./mcpPolicy";
 import {
   IN_APP_AGENT_UNSETTLED_RUN_STATUSES,
   InAppAgentRunRequestSchema,
@@ -222,6 +233,179 @@ export async function createQueuedRun(params: {
   return run;
 }
 
+async function getPendingQueuedMessagesInTransaction(
+  tx: InAppAgentTx,
+  projectId: string,
+  conversationId: string,
+) {
+  const rows = await tx.inAppAgentEvent.findMany({
+    where: {
+      projectId,
+      conversationId,
+      type: { in: [String(EventType.CUSTOM), String(EventType.RUN_STARTED)] },
+    },
+    orderBy: { sequenceNumber: "asc" },
+    select: { event: true },
+  });
+  return getPendingInAppAgentQueuedMessages(
+    rows.map((row) => row.event as unknown as AgUiEvent),
+  );
+}
+
+/**
+ * Queue a follow-up behind the conversation's active run. Under the lock the
+ * run cannot settle between the check and the append, so the settling
+ * transaction always sees the message. Returns false when no run is active.
+ */
+export async function queueMessageBehindActiveRun(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  conversationId: string;
+  message: InAppAgentQueuedMessage;
+}): Promise<boolean> {
+  return params.prisma.$transaction(async (tx) => {
+    await lockConversation(tx, params.projectId, params.conversationId);
+
+    const activeRun = await tx.inAppAgentRun.findFirst({
+      where: {
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        finishedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!activeRun) {
+      return false;
+    }
+
+    await appendConversationEventInTransaction({
+      tx,
+      projectId: params.projectId,
+      conversationId: params.conversationId,
+      runId: activeRun.id,
+      event: buildInAppAgentQueuedMessageEvent(params.message),
+    });
+    return true;
+  });
+}
+
+/** Remove a follow-up that has not started yet; a started one stays. */
+export async function removeQueuedMessage(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  conversationId: string;
+  messageId: string;
+}): Promise<boolean> {
+  return params.prisma.$transaction(async (tx) => {
+    await lockConversation(tx, params.projectId, params.conversationId);
+
+    const pending = await getPendingQueuedMessagesInTransaction(
+      tx,
+      params.projectId,
+      params.conversationId,
+    );
+    if (!pending.some((message) => message.id === params.messageId)) {
+      return false;
+    }
+
+    // The removal event belongs to the newest run, like the queued event did.
+    const latestRun = await tx.inAppAgentRun.findFirst({
+      where: {
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    if (!latestRun) {
+      return false;
+    }
+
+    await appendConversationEventInTransaction({
+      tx,
+      projectId: params.projectId,
+      conversationId: params.conversationId,
+      runId: latestRun.id,
+      event: buildInAppAgentQueuedMessageRemovedEvent(params.messageId),
+    });
+    return true;
+  });
+}
+
+/**
+ * Turn the oldest queued follow-up into the next run. Call under the
+ * conversation lock in the transaction that marked `finishedRunId` SUCCEEDED,
+ * and enqueue the returned run after it commits.
+ */
+export async function startNextQueuedMessageInTransaction(params: {
+  tx: InAppAgentTx;
+  projectId: string;
+  conversationId: string;
+  finishedRunId: string;
+}): Promise<string | null> {
+  const finishedRun = await params.tx.inAppAgentRun.findUnique({
+    where: {
+      id_projectId: { id: params.finishedRunId, projectId: params.projectId },
+    },
+    select: {
+      model: true,
+      triggeredByUserId: true,
+      errorCode: true,
+      conversation: { select: { deletedAt: true } },
+    },
+  });
+  // A truncated turn keeps the queue waiting, like a stopped one.
+  if (
+    !finishedRun?.triggeredByUserId ||
+    finishedRun.errorCode ||
+    finishedRun.conversation.deletedAt
+  ) {
+    return null;
+  }
+
+  const [next] = await getPendingQueuedMessagesInTransaction(
+    params.tx,
+    params.projectId,
+    params.conversationId,
+  );
+  if (!next) {
+    return null;
+  }
+
+  const runId = `arun_${randomUUID()}`;
+  await createRunRow(params.tx, {
+    runId,
+    projectId: params.projectId,
+    conversationId: params.conversationId,
+    triggeredByUserId: finishedRun.triggeredByUserId,
+    model: finishedRun.model ?? undefined,
+    request: { kind: "userMessage", context: next.context },
+  });
+  // Its user message reuses the queued id, which takes it off the queue.
+  await appendConversationEventInTransaction({
+    tx: params.tx,
+    projectId: params.projectId,
+    conversationId: params.conversationId,
+    runId,
+    event: {
+      type: EventType.RUN_STARTED,
+      threadId: params.conversationId,
+      runId,
+      input: {
+        threadId: params.conversationId,
+        runId,
+        state: null,
+        messages: [{ id: next.id, role: "user", content: next.content }],
+        tools: [],
+        context: next.context,
+        forwardedProps: {},
+      },
+    },
+  });
+
+  return runId;
+}
+
 /** Record one approval decision and create its continuation under the lock. */
 export async function decideToolApproval(params: {
   prisma: PrismaClient;
@@ -232,8 +416,13 @@ export async function decideToolApproval(params: {
   toolCallId: string;
   approved: boolean;
   decidedByUserId: string;
-  /** Prefixed tool resolved from the persisted interrupt, never client input. */
-  alwaysAllowToolName?: InAppAgentPrefixedLangfuseMcpToolName;
+  /**
+   * Prefixed tool resolved from the persisted interrupt, never client input,
+   * or the auto mode grant.
+   */
+  alwaysAllowGrant?:
+    | InAppAgentPrefixedLangfuseMcpToolName
+    | typeof IN_APP_AGENT_AUTO_MODE_GRANT;
   /** Tool input, already validated against the persisted interrupt. */
   toolInputs?: InAppAgentToolInputs;
   model?: string;
@@ -322,7 +511,7 @@ export async function decideToolApproval(params: {
         : (parentRun.claimedAt ?? parentRun.createdAt).toISOString();
 
     // Persist the grant in the same transaction as the exactly-once decision CAS.
-    if (params.alwaysAllowToolName) {
+    if (params.alwaysAllowGrant) {
       const conversation = await tx.inAppAgentConversation.findUnique({
         where: {
           id_projectId: {
@@ -333,9 +522,7 @@ export async function decideToolApproval(params: {
         select: { alwaysAllowedTools: true },
       });
 
-      if (
-        !conversation?.alwaysAllowedTools.includes(params.alwaysAllowToolName)
-      ) {
+      if (!conversation?.alwaysAllowedTools.includes(params.alwaysAllowGrant)) {
         await tx.inAppAgentConversation.update({
           where: {
             id_projectId: {
@@ -343,7 +530,7 @@ export async function decideToolApproval(params: {
               projectId: params.projectId,
             },
           },
-          data: { alwaysAllowedTools: { push: params.alwaysAllowToolName } },
+          data: { alwaysAllowedTools: { push: params.alwaysAllowGrant } },
         });
       }
     }
@@ -357,10 +544,10 @@ export async function decideToolApproval(params: {
         toolCallId: params.toolCallId,
         approved: params.approved,
         decidedByUserId: params.decidedByUserId,
-        ...(params.alwaysAllowToolName
+        ...(params.alwaysAllowGrant
           ? {
               alwaysAllow: true as const,
-              toolName: params.alwaysAllowToolName,
+              toolName: params.alwaysAllowGrant,
             }
           : {}),
       }),
@@ -387,9 +574,6 @@ export async function decideToolApproval(params: {
           approved: params.approved,
           ...(params.toolInputs ? { toolInputs: params.toolInputs } : {}),
           context: parentRequest.success ? parentRequest.data.context : [],
-          ...(parentRequest.success && parentRequest.data.topicsAvailable
-            ? { topicsAvailable: true }
-            : {}),
         },
       }),
     };

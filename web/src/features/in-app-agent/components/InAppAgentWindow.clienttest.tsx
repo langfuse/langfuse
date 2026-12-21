@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { ScanSearch } from "@langfuse/icons";
 import { InAppAgentRunStatus } from "@langfuse/shared/in-app-agent";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   InAppAgentWindow,
@@ -20,6 +21,7 @@ import type { InAppAgentError } from "./utils/utils";
 const capture = vi.fn();
 const controlledAgent = vi.hoisted(() => ({
   value: {
+    composerDraft: null as { id: number; text: string } | null,
     conversations: [] as Array<{ id: string; title: string | null }>,
     activityByConversationId: new Map<string, { state: string }>(),
     attentionCount: 0,
@@ -51,6 +53,9 @@ const controlledAgent = vi.hoisted(() => ({
     selectedConversationTitle: null,
     selectConversation: vi.fn(),
     submit: vi.fn(),
+    queuedMessages: [],
+    queueMessage: vi.fn(),
+    removeQueuedMessage: vi.fn(),
     submitFeedback: vi.fn(),
   },
 }));
@@ -151,9 +156,11 @@ function windowElement(
   };
 
   return (
-    <LayerProvider>
-      <InAppAgentWindow {...props} />
-    </LayerProvider>
+    <ClipboardProvider>
+      <LayerProvider>
+        <InAppAgentWindow {...props} />
+      </LayerProvider>
+    </ClipboardProvider>
   );
 }
 
@@ -405,6 +412,7 @@ describe("ControlledInAppAgentWindow composer", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     const input = screen.getByRole("textbox", {
@@ -414,7 +422,7 @@ describe("ControlledInAppAgentWindow composer", () => {
 
     expect(input).toHaveValue("Follow up");
     expect(input).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask Halo (↵)" })).toBeDisabled();
 
     const form = input.closest("form");
     if (!form) {
@@ -439,10 +447,11 @@ describe("ControlledInAppAgentWindow composer", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     expect(screen.getByRole("textbox", { name: "Message Halo" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ask Halo (↵)" })).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Start new conversation" }),
     ).toBeEnabled();
@@ -477,6 +486,7 @@ describe("ControlledInAppAgentWindow stop", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -526,6 +536,7 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
           onExpandedChange={vi.fn()}
         />
       </LayerProvider>,
+      { wrapper: ClipboardProvider },
     );
   }
 
@@ -1159,5 +1170,33 @@ describe("InAppAgentWindow message actions", () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith(`${analysis}\n\n${closer}`);
     });
+  });
+
+  it("prefills the composer from composerDraft without auto-submitting and lets the user edit", () => {
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      windowElement({
+        composerDraft: { id: 1, text: "Update prompt v2" },
+        onSubmit,
+      }),
+    );
+
+    const textbox = screen.getByRole("textbox");
+    expect(textbox).toHaveValue("Update prompt v2");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(textbox, {
+      target: { value: "Update prompt v2 for refunds" },
+    });
+    expect(textbox).toHaveValue("Update prompt v2 for refunds");
+
+    rerender(
+      windowElement({
+        composerDraft: { id: 2, text: "Create an evaluator" },
+        onSubmit,
+      }),
+    );
+    expect(textbox).toHaveValue("Create an evaluator");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

@@ -20,9 +20,11 @@
 - tRPC router registry: `src/server/api/root.ts`
 - tRPC routers: `src/server/api/routers/*`, `src/features/*/server/*`
 - Public REST API routes: `src/pages/api/public/*`
+- Ingestion uploads use the decoded OTLP body length or the route's enforced `config.api.bodyParser.sizeLimit` in bytes. Pass the configured value directly so the serializer's bound tracks parser changes. Omit the bound if unknown.
 - Public eval APIs: `src/pages/api/public/v2/{evaluators,evaluation-rules}/*`
 - Feature modules: `src/features/*`
 - Topics: read [`src/features/topics/README.md`](src/features/topics/README.md) before changing access, result queries, run controls, or map interactions.
+- Topics management: `src/features/topics/server/management.ts` serves the unstable `topic-facets` and `topic-maps` routes and MCP. Derive the actor from the authorized project, not the body. Trace previews and single-trace MCP tests also require `traces:read`.
 - Reusable UI components: `src/components/*`
 - Tests:
   - Server integration tests: `src/__tests__/server/*.servertest.ts`
@@ -103,6 +105,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   cross-view extension playbook — the bar is intended to become the primary
   filter interface for every filterable view, so new filtering work extends it
   through that contract rather than forking it.
+- A draggable panel edge has one look, defined once by `ResizeEdgeBar`: nothing at rest, a soft bar on hover or keyboard focus, darker while dragged; touch screens show the soft bar at rest. Split panels use `ResizableHandle`, which renders it. Any other edge renders `ResizeEdgeBar` inside a `group/resize` handle that sets `aria-orientation`, and passes `isResizing` when it tracks the drag itself. Do not add grips, colours, or a hand-written hover style to a resize edge.
 - When fixing an isolated styling issue in an individual component, create or
   update a component story first, following
   `../.agents/skills/storybook/SKILL.md`.
@@ -118,6 +121,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   `src/features/rbac/utils/checkOrganizationAccess.ts`.
 - Entitlements guidance lives in `src/features/entitlements/README.md`.
 - Follow the [error and success feedback guidelines](docs/error-feedback.md): render feedback inline in context and treat toasts as a fallback only.
+- Build forms with the [form validation defaults](docs/form-validation.md): a shared Zod schema in the resolver, `useFormSubmission` to map server validation errors onto fields, and inline form errors and success instead of toasts.
 - Prefer Shadcn/ui primitives from `src/components/ui`; if a missing component
   must be installed, ask the user before doing so.
 - When you surface a score in the UI, always show its level
@@ -207,7 +211,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Observations v2 pages can be short or empty while `meta.cursor` exists because
   the endpoint bounds scan work. End pagination only when the cursor is absent;
   never derive completion from the number of returned rows.
-- Internal `events.all`, `listCursor`, `countAll`, `sessionAll`, and bulk `filterOptions` accept optional `agentScope: { name?, requireRun? }` alongside ordinary filters: `name` keeps rows carrying that exact agent name, `requireRun: true` keeps verified agent runs, both set means their AND; `requireRun: false` adds nothing. Dashboard tRPC and streaming requests share `executeQueryInput` and accept the same scope only for v2 `observations`; other versions/views reject it before execution. Import the scope schema/type from `@langfuse/shared`; the server owns the fixed metadata aliases and run markers. Routers and services turn the scope into row conditions with `agentScopeConditions` (`@langfuse/shared/src/server`) and pass them as `extraEventsConditions`; the query layer below knows no agent scope.
+- Internal `events.all`, `listCursor`, `countAll`, `sessionAll` and bulk `filterOptions` accept `agentScope` alongside ordinary filters. An exact `name` and positive `requireRun` independently restrict rows. Only `all`, `countAll` and v2 observation dashboards (tRPC and SSE) accept `selection: "runs"` for a named agent. Gate this with `canViewAgents` and supply the effective bounded period. Use `agentEventSelection` for events lists and counts and `agentScopeConditions` for direct predicates and dashboard conditions. Keep derived selections out of native Tracing URLs, persisted filters and public requests.
 - Public eval endpoints should keep the split between reusable `evaluators`
   and ingestion-scoped `evaluation-rules`; do not leak `EvalTemplate` or
   `JobConfiguration` naming into the public contract.
@@ -313,7 +317,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 
 ## Package-Specific Rules
 
-- Internal-only UI features use `useInternalFeaturesEnabled()` and the shared orange `InternalFeatureBadge`; do not add per-feature internal flags. Eligibility and opt-out rules are documented in `src/features/feature-flags/README.md`; internal access does not grant admin permissions.
+- Internal-only UI features use `useInternalFeaturesEnabled()` and the shared `<FeatureReleaseStatus status="internal" />` badge; do not add per-feature internal flags. Eligibility and opt-out rules are documented in `src/features/feature-flags/README.md`; internal access does not grant admin permissions.
 
 - Router style is Pages Router-centric; follow existing routing patterns.
 - In `src/pages`, do not keep both `foo.ts(x)` and a `foo/` folder. If the

@@ -9,6 +9,7 @@ import {
   type DatabaseRow,
 } from "@/src/server/api/services/sqlInterface";
 import { createHistogramData } from "@/src/features/dashboard/lib/score-analytics-utils";
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
 import {
@@ -30,7 +31,6 @@ import { chartTimeColumn } from "@/src/features/dashboard/server/chartTimeColumn
 import {
   validateQuery,
   viewVersions,
-  type SharedQueryParts,
   type TypedQuery,
 } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
@@ -44,6 +44,8 @@ import {
   type FilterState,
   type Plan,
 } from "@langfuse/shared";
+import { getScoreAggregateV2 } from "./getScoreAggregateV2";
+import { prepareScoresNumericV2Params } from "./prepareScoresNumericV2Params";
 import { executeQueryInput } from "./executeQueryInput";
 import {
   hasProjectAccess,
@@ -115,44 +117,6 @@ const UpdateDashboardFiltersInput = z.object({
   filters: singleFilterList,
 });
 
-// Map camelCase legacy column names (used by scoreHistogram component)
-// to view-native field names before passing through the general mapper.
-const LEGACY_CAMEL_CASE_MAP: Record<string, string> = {
-  scoreName: "name",
-  scoreSource: "source",
-  scoreDataType: "dataType",
-};
-
-/**
- * Shared filter preparation for scores-numeric v2 queries.
- * Extracts time boundaries, strips time filters, and maps legacy UI column
- * names to view-native field names.
- */
-function prepareScoresNumericV2Params(filter: FilterState) {
-  const [from, to] = extractFromAndToTimestampsFromFilter(filter);
-  // Preserve the existing default range. DateTimeFilter now accepts epoch as a
-  // lower bound, but widening dashboard queries is a separate behavior change.
-  const fromIso = from?.value
-    ? new Date(from.value as Date).toISOString()
-    : new Date("2000-01-01T00:00:00.000Z").toISOString();
-  const toIso = to?.value
-    ? new Date(to.value as Date).toISOString()
-    : new Date().toISOString();
-  const nonTimeFilters = filter.filter(
-    (f) => f.column !== "scoreTimestamp" && f.column !== "startTime",
-  );
-  const normalizedFilters = nonTimeFilters.map((f) => {
-    const mapped = LEGACY_CAMEL_CASE_MAP[f.column];
-    return mapped ? { ...f, column: mapped } : f;
-  });
-
-  const mappedFilters = mapLegacyUiTableFilterToView(
-    "scores-numeric",
-    normalizedFilters,
-  );
-  return { fromIso, toIso, mappedFilters };
-}
-
 /**
  * Converts ClickHouse histogram(N)(...) output to the { chartData, chartLabels }
  * shape returned by createHistogramData (used by the NumericScoreHistogramCard component).
@@ -188,102 +152,6 @@ function clickhouseHistogramToChartData(
       count: Math.round(count),
     })),
   };
-}
-
-export async function getScoreAggregateV2({
-  projectId,
-  filter,
-  executionOptions,
-}: {
-  projectId: string;
-  filter: FilterState;
-  executionOptions?: Parameters<typeof executeQuery>[4];
-}): Promise<DatabaseRow[]> {
-  // prepareScoresNumericV2Params also applies LEGACY_CAMEL_CASE_MAP for
-  // scoreHistogram callers. For score-aggregate calls, the only camelCase
-  // column is "scoreTimestamp" which is stripped as a time filter before
-  // LEGACY_CAMEL_CASE_MAP runs, making the normalization step a no-op here.
-  const { fromIso, toIso, mappedFilters } =
-    prepareScoresNumericV2Params(filter);
-
-  // Non-time filters in their original form — used for categorical query
-  // filter mapping and value filter detection below.
-  const nonTimeFilters = filter.filter(
-    (f) => f.column !== "scoreTimestamp" && f.column !== "startTime",
-  );
-
-  const baseQuery = {
-    dimensions: [{ field: "name" }, { field: "source" }, { field: "dataType" }],
-    timeDimension: null,
-    fromTimestamp: fromIso,
-    toTimestamp: toIso,
-    orderBy: [{ field: "sum_count", direction: "desc" as const }],
-  } satisfies SharedQueryParts<
-    TypedQuery<"scores-numeric", "v2">,
-    TypedQuery<"scores-categorical", "v2">
-  >;
-
-  const numericQuery: TypedQuery<"scores-numeric", "v2"> = {
-    ...baseQuery,
-    view: "scores-numeric",
-    metrics: [
-      { measure: "count", aggregation: "sum" },
-      { measure: "value", aggregation: "avg" },
-    ],
-    filters: mappedFilters,
-  };
-
-  // The scores-categorical view has no "value" dimension, so we handle value
-  // filters manually: categorical scores always have value=0 in ClickHouse, so
-  // value=0 should include all categoricals, while any other value filter
-  // (e.g. value=1) should exclude them. This matches v1 behavior where numeric
-  // and categorical scores are queried together in a single SQL statement.
-  const valueFilter = nonTimeFilters.find((f) => f.column === "value");
-  const skipCategorical =
-    valueFilter && "value" in valueFilter && valueFilter.value !== 0;
-  const categoricalFilters = nonTimeFilters.filter((f) => f.column !== "value");
-
-  const categoricalQuery: TypedQuery<"scores-categorical", "v2"> = {
-    ...baseQuery,
-    view: "scores-categorical",
-    metrics: [{ measure: "count", aggregation: "sum" }],
-    filters: mapLegacyUiTableFilterToView(
-      "scores-categorical",
-      categoricalFilters,
-    ),
-  };
-
-  const [numericResults, categoricalResults] = await Promise.all([
-    executeQuery(projectId, numericQuery, "v2", false, executionOptions),
-    skipCategorical
-      ? Promise.resolve([])
-      : executeQuery(
-          projectId,
-          categoricalQuery,
-          "v2",
-          false,
-          executionOptions,
-        ),
-  ]);
-
-  const merged = [
-    ...numericResults.map((r) => ({
-      scoreName: String(r.name),
-      countScoreId: Number(r.sum_count ?? 0),
-      avgValue: Number(r.avg_value ?? 0),
-      scoreSource: String(r.source),
-      scoreDataType: String(r.dataType),
-    })),
-    ...categoricalResults.map((r) => ({
-      scoreName: String(r.name),
-      countScoreId: Number(r.sum_count ?? 0),
-      avgValue: 0,
-      scoreSource: String(r.source),
-      scoreDataType: String(r.dataType),
-    })),
-  ].sort((a, b) => b.countScoreId - a.countScoreId);
-
-  return merged as DatabaseRow[];
 }
 
 async function getObservationsByTypeV2(params: {
@@ -474,6 +342,11 @@ export const dashboardRouter = createTRPCRouter({
   executeQuery: protectedProjectProcedure
     .input(executeQueryInput)
     .query(async ({ input, ctx }) => {
+      if (
+        input.agentScope?.selection &&
+        !canViewAgents(ctx.session, input.projectId)
+      )
+        throw new TRPCError({ code: "FORBIDDEN" });
       // Deployment-level guard, not a per-user one: v2 reads the events
       // views, which exist whenever the deployment writes them. Monitors
       // previews and shared v2-widgets legitimately query v2 for users whose
@@ -498,14 +371,20 @@ export const dashboardRouter = createTRPCRouter({
           ctx.session.user.organizations,
           input.projectId,
         );
+        const query = input.planHistory
+          ? clampQueryToDataAccess(input.query, plan)
+          : input.query;
         return executeQuery(
           input.projectId,
-          input.planHistory
-            ? clampQueryToDataAccess(input.query, plan)
-            : input.query,
+          query,
           input.version,
           input.version === "v2",
-          { extraEventsConditions: agentScopeConditions(input.agentScope) },
+          {
+            extraEventsConditions: agentScopeConditions(
+              input.agentScope,
+              query,
+            ),
+          },
         );
       } catch (error) {
         if (error instanceof InvalidRequestError) {

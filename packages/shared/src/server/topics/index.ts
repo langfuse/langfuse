@@ -1,4 +1,5 @@
 export * from "./execution-store";
+export { STALE_OPEN_RUN_MS } from "./open-runs";
 export * from "./postgres";
 export * from "./clickhouse";
 export * from "./read-after-write";
@@ -11,6 +12,7 @@ export * from "./model-config";
 export * from "./setup";
 export * from "./trace-input";
 export * from "./trace-selection";
+export { selectTopicTracePreview } from "../repositories/topic-trace-preview";
 export * from "./slices";
 export * from "./rule-setup";
 export * from "./rule-refresh";

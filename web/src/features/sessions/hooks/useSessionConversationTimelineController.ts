@@ -7,7 +7,7 @@ import {
   useInitialScrollPlacement,
   type InitialScrollPlacement,
 } from "@/src/features/sessions/hooks/useInitialScrollPlacement";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { STABLE_VIRTUAL_ROW_MEASUREMENT_CONFIG } from "@/src/features/sessions/stableVirtualRowMeasurementState";
 import {
   getScrollOffsetForScrollSpyAnchor,
@@ -354,7 +354,13 @@ export function useSessionConversationTimelineController(
         feed.scrollTo({ top: nextTop, behavior: "instant" });
         if (behavior === "instant") alignedScrollTopRef.current = nextTop;
       }
-      if (highlightTarget && highlightTarget !== highlightedTarget) {
+      // Instant placement opens the trace already in view. A highlight there
+      // paints the whole wrapper grey for the navigation animation.
+      if (
+        behavior !== "instant" &&
+        highlightTarget &&
+        highlightTarget !== highlightedTarget
+      ) {
         const targetBounds = highlightTarget.getBoundingClientRect();
         const viewportTop = feed.getBoundingClientRect().top + feed.clientTop;
         if (

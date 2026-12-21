@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type ScoreDataTypeType, type FilterState } from "@langfuse/shared";
 import {
@@ -17,6 +17,7 @@ import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCa
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-adapters";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export function ScoresCard(props: {
   actions?: DataCardActions;
@@ -52,6 +53,8 @@ export function ScoresCard(props: {
     orderBy: null,
   });
 
+  const [retryCount, setRetryCount] = useState(0);
+
   const scores = useScheduledDashboardExecuteQuery(
     {
       projectId: props.projectId,
@@ -64,6 +67,8 @@ export function ScoresCard(props: {
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: `${props.schedulerId ?? "home:chart-scores"}:scores`,
       enabled: !props.isLoading,
     },
@@ -116,6 +121,15 @@ export function ScoresCard(props: {
         content={(() => {
           if (props.isLoading || scores.isPending)
             return { type: "loading", progress: { type: "spinner" } };
+          if (scores.isError && !scores.data)
+            return {
+              type: "error",
+              title: "Couldn't load scores",
+              message: formatDashboardQueryError(
+                scores.errorCause ?? scores.error,
+              ),
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (isChartDataEmpty(chartData))
             return {
               type: "empty",

@@ -7,11 +7,15 @@ import {
   Clock,
   Coins,
   Database,
+  FileJson,
   FilePlus,
   FlaskConical,
   GitCompareArrows,
   Layers,
+  LayoutDashboard,
+  Lightbulb,
   ListChecks,
+  ListTree,
   MessageSquareText,
   Radar,
   ScanSearch,
@@ -44,6 +48,16 @@ export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_LABELS: Record<
   dashboards: "Dashboards",
 };
 
+export const IN_APP_AGENT_QUICK_ACTION_CONTEXT_ICONS: Record<
+  InAppAgentQuickActionContext,
+  IconComponent
+> = {
+  observability: ListTree,
+  prompts: FileJson,
+  evaluation: Lightbulb,
+  dashboards: LayoutDashboard,
+};
+
 export type InAppAgentQuickAction = {
   id: string;
   label: string;
@@ -51,6 +65,12 @@ export type InAppAgentQuickAction = {
   prompt: string;
   icon: IconComponent;
 };
+
+/** A starter outside the quick-action picker: a label and the prompt it fills in. */
+export type InAppAgentStarter = Pick<
+  InAppAgentQuickAction,
+  "id" | "label" | "prompt"
+>;
 
 export type InAppAgentSubmitOptions = {
   /** Force a fresh conversation instead of appending to the selected one. */
@@ -62,7 +82,9 @@ export type InAppAgentSubmitOptions = {
     | "new-dashboard-modal"
     | "command_menu"
     | "evaluators-empty-state"
-    | "skill-editor";
+    | "skill-editor"
+    | "topic-facet-editor"
+    | "home_composer";
 };
 
 // Version 1 starter sets. Idea is that periodic curation replaces sets when usage
@@ -177,6 +199,15 @@ const IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT = {
   InAppAgentQuickActionContext,
   readonly InAppAgentQuickAction[]
 >;
+
+/** Starter groups under Home's Ask box: the quick-action set of every context. */
+export const IN_APP_AGENT_HOME_STARTER_GROUPS: ReadonlyArray<{
+  context: InAppAgentQuickActionContext;
+  starters: readonly InAppAgentStarter[];
+}> = IN_APP_AGENT_QUICK_ACTION_CONTEXTS.map((context) => ({
+  context,
+  starters: IN_APP_AGENT_QUICK_ACTIONS_BY_CONTEXT[context],
+}));
 
 const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
   trace: [

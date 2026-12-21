@@ -37,10 +37,11 @@ model: claude-opus-5-5
 
 engine:
   id: claude
-  version: "2.1.280"
+  version: "2.1.345"
   max-turns: 180
   env:
-    ANTHROPIC_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+    ANTHROPIC_BASE_URL: https://gateway.cloud.langfuse.com/anthropic
+    ANTHROPIC_API_KEY: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
     NODE_USE_ENV_PROXY: "1"
 
 timeout-minutes: 90
@@ -94,6 +95,7 @@ network:
     - security.alpinelinux.org
     - pkgs.alpinelinux.org
     - hub.docker.com
+    - gateway.cloud.langfuse.com
   hosted-web:
     allowed:
       - github.com

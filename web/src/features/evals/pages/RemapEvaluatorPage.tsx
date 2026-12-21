@@ -306,7 +306,7 @@ export default function RemapEvaluatorPage() {
                           type="submit"
                           loading={isLoading}
                           disabled={isSaveDisabled}
-                          className="mt-3 rounded-l-md rounded-r-none"
+                          className="mt-3 rounded-l-sm rounded-r-none"
                         >
                           {legacyAction === "mark-inactive"
                             ? "Save & mark legacy inactive"
@@ -340,7 +340,7 @@ export default function RemapEvaluatorPage() {
                             <Button
                               type="button"
                               disabled={isLoading}
-                              className="mt-3 rounded-l-none rounded-r-md border-l-2"
+                              className="mt-3 rounded-l-none rounded-r-sm border-l-2"
                               {...getTriggerProps()}
                             >
                               <ChevronDown size="base" />

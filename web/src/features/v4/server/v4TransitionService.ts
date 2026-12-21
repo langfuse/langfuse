@@ -41,7 +41,10 @@ const isLegacyIntegrationExportSource = (
 
 const isEnabledLegacyIntegration = (
   integration:
-    | { enabled: boolean; exportSource: AnalyticsIntegrationExportSource }
+    | {
+        enabled: boolean;
+        exportSource: AnalyticsIntegrationExportSource | null;
+      }
     | null
     | undefined,
 ) =>
@@ -93,7 +96,10 @@ const getLegacyIntegrations = ({
     | null
     | undefined;
   blobStorageIntegration:
-    | { enabled: boolean; exportSource: AnalyticsIntegrationExportSource }
+    | {
+        enabled: boolean;
+        exportSource: AnalyticsIntegrationExportSource | null;
+      }
     | null
     | undefined;
 }): LegacyIntegrations => ({

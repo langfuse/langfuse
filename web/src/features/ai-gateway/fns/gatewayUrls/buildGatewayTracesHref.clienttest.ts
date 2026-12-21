@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { decodeFiltersGeneric } from "@langfuse/shared";
+import {
+  AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED,
+  decodeFiltersGeneric,
+} from "@langfuse/shared";
 
 import { GATEWAY_GUARDRAIL_FLAGGED_DATE_RANGE } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
+import { GATEWAY_UNPRICED_CANCELLED_DATE_RANGE } from "@/src/features/ai-gateway/constants/gatewayUnpricedCancelled";
 import { buildGatewayTracesHref } from "./buildGatewayTracesHref";
 
 describe("buildGatewayTracesHref", () => {
@@ -80,5 +84,27 @@ describe("buildGatewayTracesHref", () => {
 
     expect(url.pathname).toBe("/project/proj-1/observations");
     expect(url.searchParams.get("dateRange")).toBe("7d");
+  });
+
+  it("builds a 7-day traces URL filtered by spend uncharged reason", () => {
+    const href = buildGatewayTracesHref({
+      projectId: "proj-1",
+      subject: "unchargedReason",
+      subjectId: AI_GATEWAY_UNCHARGED_REASON_UNPRICED_CANCELLED,
+      dateRange: GATEWAY_UNPRICED_CANCELLED_DATE_RANGE,
+    });
+    const url = new URL(href, "http://localhost");
+
+    expect(url.pathname).toBe("/project/proj-1/traces");
+    expect(url.searchParams.get("dateRange")).toBe("7d");
+    expect(decodeFiltersGeneric(url.searchParams.get("filter") ?? "")).toEqual([
+      {
+        column: "metadata",
+        type: "stringObject",
+        key: "langfuse.gateway.spend.uncharged_reason",
+        operator: "=",
+        value: "unpriced_cancelled",
+      },
+    ]);
   });
 });

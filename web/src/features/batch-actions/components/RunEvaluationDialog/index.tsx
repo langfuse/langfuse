@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary, @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { TRPCClientError } from "@trpc/client";
 import { useStore } from "zustand";
 import {
   type BatchActionQuery,
@@ -9,7 +10,12 @@ import {
   extractVariables,
   getEvalTargetObjectFromSourceTable,
 } from "@langfuse/shared";
-import { api, sendAsPostOption } from "@/src/utils/api";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  sendAsPostOption,
+} from "@/src/utils/api";
+import { formatTrpcZodValidationDescription } from "@/src/utils/trpcValidationError";
 import {
   Dialog,
   DialogBody,
@@ -20,10 +26,10 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { type QueuedEvaluationSummary } from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
 import { SquareArrowOutUpRight, Plus } from "@langfuse/icons";
 import { EvaluatorMappingStep } from "./EvaluatorMappingStep";
 import {
@@ -52,7 +58,8 @@ type RunEvaluationDialogProps = {
   selectAll: boolean;
   totalCount: number;
   onClose: () => void;
-  onSuccess: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+  onSuccess: (summary?: QueuedEvaluationSummary) => void;
   experimentCount?: number;
   exampleObservation?: {
     id: string;
@@ -61,6 +68,51 @@ type RunEvaluationDialogProps = {
   };
   sourceTable?: BatchEvalSourceTable;
 };
+
+const GENERIC_TRPC_TITLES =
+  /^(bad request|forbidden|not found|precondition failed|internal server error)$/i;
+
+const GENERIC_EVALUATION_ERROR = "Couldn't start evaluation. Please try again.";
+
+function formatRunEvaluationError(error: unknown): string {
+  if (error instanceof TRPCClientError) {
+    const validationMessage = formatTrpcZodValidationDescription(error);
+    if (validationMessage) {
+      return validationMessage.replace(/\n+/g, "; ");
+    }
+
+    const code =
+      typeof error.data?.code === "string" ? error.data.code : undefined;
+    const httpStatus =
+      typeof error.data?.httpStatus === "number"
+        ? error.data.httpStatus
+        : undefined;
+
+    if (code === "FORBIDDEN" || httpStatus === 403) {
+      return "You don't have permission to run evaluations.";
+    }
+
+    const trimmed = error.message.trim();
+    if (
+      trimmed.length > 0 &&
+      !GENERIC_TRPC_TITLES.test(trimmed) &&
+      !trimmed.startsWith("[")
+    ) {
+      return trimmed.replace(/!+$/, "");
+    }
+
+    return GENERIC_EVALUATION_ERROR;
+  }
+
+  if (error instanceof Error) {
+    const trimmed = error.message.trim();
+    if (trimmed.length > 0 && !GENERIC_TRPC_TITLES.test(trimmed)) {
+      return trimmed.replace(/!+$/, "");
+    }
+  }
+
+  return GENERIC_EVALUATION_ERROR;
+}
 
 export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   const {
@@ -73,6 +125,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   } = props;
 
   const capture = useEvalCapture();
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [mappingSearch, setMappingSearch] = useState("");
   const [mappingSearchQuery, setMappingSearchQuery] = useState("");
   const debouncedMappingSearch = useDebounce(setMappingSearchQuery, 300, false);
@@ -107,17 +160,15 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     },
     {
       placeholderData: (previousData) => previousData,
+      meta: { silentAllErrors: true },
     },
   );
 
   const runEvaluationMutation =
     api.batchAction.runEvaluation.create.useMutation({
       onError: (error) => {
-        showErrorToast(
-          "Failed to schedule evaluation",
-          error.message,
-          classifyTrpcToastError(error, "evaluation.queue"),
-        );
+        reportTrpcErrorWithoutToast(error, "evals");
+        setSubmitError(formatRunEvaluationError(error));
       },
     });
 
@@ -151,6 +202,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
         props.exampleObservation?.traceId &&
         props.exampleObservation?.startTime,
       ),
+      meta: { silentAllErrors: true },
     },
   );
 
@@ -234,6 +286,8 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
       (mapping) => mapping.variableMapping !== null,
     ).length;
 
+    setSubmitError(null);
+
     try {
       await runEvaluationMutation.mutateAsync({
         projectId,
@@ -254,21 +308,14 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
       isV4: true,
     });
 
-    showSuccessToast({
-      operation: "evaluation.queue",
-      title: "Evaluation queued",
-      description: isExperimentsSource
-        ? `Scheduled evaluation for items from ${displayCount} selected experiment${displayCount === 1 ? "" : "s"} with ${evaluatorIds.length} ${evaluatorIds.length === 1 ? "evaluator" : "evaluators"}.`
-        : sourceTable === SourceTable.EXPERIMENT_ITEMS
-          ? `Scheduled evaluation for up to ${displayCount} experiment item${displayCount === 1 ? "" : "s"} across ${experimentItemsExperimentCount} experiment${experimentItemsExperimentCount === 1 ? "" : "s"} with ${evaluatorIds.length} ${evaluatorIds.length === 1 ? "evaluator" : "evaluators"}.`
-          : `Scheduled evaluation for ${displayCount} selected ${scopeLabel}${displayCount === 1 ? "" : "s"} with ${evaluatorIds.length} ${evaluatorIds.length === 1 ? "evaluator" : "evaluators"}.`,
-      link: {
-        href: `/project/${projectId}/settings/batch-actions`,
-        text: "View batch actions",
-      },
+    props.onSuccess({
+      itemCount: displayCount,
+      evaluatorCount: evaluatorIds.length,
+      sourceTable,
+      ...(experimentItemsExperimentCount > 0
+        ? { experimentCount: experimentItemsExperimentCount }
+        : {}),
     });
-
-    props.onSuccess();
     props.onClose();
   };
 
@@ -284,6 +331,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
       >
         <DialogContent
           size="lg"
+          onCloseAutoFocus={props.onCloseAutoFocus}
           className="flex max-h-[85vh] min-h-[38vh] flex-col"
         >
           <DialogHeader>
@@ -300,6 +348,15 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
           </DialogHeader>
 
           <DialogBody className="min-h-0 flex-1 overflow-y-auto">
+            {previewQuery.isError ? (
+              <InlineErrorState
+                message="Couldn't load sample observation preview"
+                onRetry={() => {
+                  previewQuery.refetch();
+                }}
+                isRetrying={previewQuery.isFetching}
+              />
+            ) : null}
             <EvaluatorMappingStep
               projectId={projectId}
               evaluatorOptions={evaluatorOptions}
@@ -316,23 +373,30 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
             />
           </DialogBody>
 
-          <DialogFooter className="flex justify-between">
-            <div />
-            <div className="flex items-center gap-2">
-              <CreateEvaluatorButton
-                href={createEvaluatorHref}
-                onClick={() => {
-                  capture("eval:onboarding_started", {
-                    entryPoint: "batch_evaluation",
-                  });
-                }}
-              />
-              <MappingRunButton
-                disabledReason={mappingRunDisabledReason}
-                selectedCount={selectedCount}
-                loading={runEvaluationMutation.isPending}
-                onClick={onSubmit}
-              />
+          <DialogFooter className="flex flex-col gap-2 sm:flex-col">
+            <FormError
+              id="run-evaluation-submit-error"
+              message={submitError}
+              announce
+            />
+            <div className="flex w-full items-center justify-between gap-2">
+              <div />
+              <div className="flex items-center gap-2">
+                <CreateEvaluatorButton
+                  href={createEvaluatorHref}
+                  onClick={() => {
+                    capture("eval:onboarding_started", {
+                      entryPoint: "batch_evaluation",
+                    });
+                  }}
+                />
+                <MappingRunButton
+                  disabledReason={mappingRunDisabledReason}
+                  selectedCount={selectedCount}
+                  loading={runEvaluationMutation.isPending}
+                  onClick={onSubmit}
+                />
+              </div>
             </div>
           </DialogFooter>
         </DialogContent>

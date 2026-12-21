@@ -26,7 +26,7 @@ const { feedRef, virtualizer } = vi.hoisted(() => ({
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: () => virtualizer,
 }));
-vi.mock("@/src/hooks/useElementSize", () => ({
+vi.mock("@/src/hooks/useElementSize.pure", () => ({
   useElementSize: () => [feedRef, { height: 500 }],
 }));
 
@@ -544,6 +544,25 @@ describe("useSessionConversationTimelineController", () => {
       top: 300,
       behavior: "instant",
     });
+  });
+
+  it("does not highlight the trace placed on open", () => {
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-1", "trace-b"].map((id) => ({
+      trace: { ...trace, id },
+      itemId: id,
+    }));
+    const entry = document.createElement("div");
+    entry.dataset.sessionTraceId = "trace-b";
+    entry.dataset.sessionItemId = "trace-b";
+    entry.getBoundingClientRect = () =>
+      new DOMRect(0, 200 + 400 - feed.scrollTop, 100, 120);
+    feed.append(entry);
+    renderHook(() =>
+      useSessionConversationTimelineController(traces, undefined, "trace-b"),
+    );
+    expect(feed.scrollTop).not.toBe(0);
+    expect(entry).not.toHaveAttribute("data-session-navigation-highlight");
   });
 
   it("leaves space under the last turn instead of flushing it to the bottom", () => {

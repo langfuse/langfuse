@@ -279,6 +279,27 @@ export const FIELD_SETS = {
     "usagePricingTierName",
   ],
 
+  // Columns the PostHog/Mixpanel events read yields; tokens come from usage_details.
+  analyticsIntegration: [
+    "id",
+    "traceId",
+    "startTime",
+    "name",
+    "type",
+    "environment",
+    "version",
+    "userId",
+    "sessionId",
+    "level",
+    "providedModelName",
+    "totalCost",
+    "latency",
+    "timeToFirstToken",
+    "tags",
+    "release",
+    "traceName",
+  ],
+
   eval: [
     "id",
     "traceId",
@@ -305,7 +326,6 @@ export const FIELD_SETS = {
     "usageDetails",
     "providedCostDetails",
     "costDetails",
-    "toolDefinitions",
     "toolCalls",
     "toolCallNames",
     "experimentId",
