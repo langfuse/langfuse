@@ -36,6 +36,7 @@ pub struct InferenceService {
     redis: Option<Arc<crate::redis_store::GatewayRedis>>,
     rate_limits: crate::rate_limits::RateLimits,
     spend_limits: crate::spend::SpendLimits,
+    mcp_protocol_cache: Option<Arc<crate::mcp::protocol_cache::McpProtocolCache>>,
     cpu: CpuWork,
 }
 
@@ -267,6 +268,11 @@ impl InferenceService {
             telemetry: Some(telemetry),
             rate_limits: crate::rate_limits::RateLimits::new(redis.clone()),
             spend_limits: crate::spend::SpendLimits::new(redis.clone(), control_plane),
+            mcp_protocol_cache: redis.as_ref().map(|redis| {
+                Arc::new(crate::mcp::protocol_cache::McpProtocolCache::new(
+                    Arc::clone(redis),
+                ))
+            }),
             redis,
             cpu,
         })
@@ -392,6 +398,16 @@ impl InferenceService {
 
     pub(crate) fn memory_budget(&self) -> Arc<Semaphore> {
         Arc::clone(&self.memory_budget)
+    }
+
+    pub(crate) fn mcp_protocol_cache(
+        &self,
+    ) -> Option<&Arc<crate::mcp::protocol_cache::McpProtocolCache>> {
+        self.mcp_protocol_cache.as_ref()
+    }
+
+    pub(crate) fn cpu(&self) -> CpuWork {
+        self.cpu.clone()
     }
 
     pub(crate) fn max_request_bytes(&self) -> usize {
@@ -692,6 +708,7 @@ impl InferenceService {
             redis: None,
             rate_limits: crate::rate_limits::RateLimits::default(),
             spend_limits: crate::spend::SpendLimits::default(),
+            mcp_protocol_cache: None,
             cpu,
         }
     }

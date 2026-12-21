@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle, time::Instant};
 
 use crate::{
-    config::GatewayConfig,
+    config::{GatewayConfig, SpendCountersConfig},
     http::router,
     inference::InferenceService,
     providers::OutboundPolicy,
@@ -33,7 +33,12 @@ struct TestGateway {
 
 impl TestGateway {
     async fn start(control_plane_url: &str) -> Self {
+        Self::start_with_redis(control_plane_url, None).await
+    }
+
+    async fn start_with_redis(control_plane_url: &str, redis: Option<SpendCountersConfig>) -> Self {
         let mut config = GatewayConfig::from_values(None, None, None, None, None).expect("config");
+        config.spend_counters = redis;
         config.outbound_policy = OutboundPolicy {
             whitelisted_ips: vec![IpAddr::from([127, 0, 0, 1])],
             require_https: false,
@@ -2898,6 +2903,9 @@ async fn start_virtual_support_stack() -> VirtualTestStack {
             let body: Value = serde_json::from_str(&raw).unwrap();
             seen.lock().unwrap().push(mcp_name);
             let result = match body["method"].as_str().unwrap_or_default() {
+                "server/discover" => {
+                    json!({"supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}})
+                }
                 "tools/list" => {
                     json!({"tools": [{"name": "list_issues"}, {"name": "delete_issue"}]})
                 }
@@ -2918,6 +2926,9 @@ async fn start_virtual_support_stack() -> VirtualTestStack {
         let body: Value =
             serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
         let result = match body["method"].as_str().unwrap_or_default() {
+            "server/discover" => {
+                json!({"supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}})
+            }
             "tools/list" => {
                 json!({"tools": [{"name": "search_issues"}, {"name": "resolve_issue"}]})
             }
@@ -3164,9 +3175,696 @@ async fn virtual_mcp_server_falls_back_to_legacy_2025_11_25_session_for_stateful
     )
     .await;
     assert_eq!(list["result"]["resultType"], "complete");
+    assert_eq!(list["result"]["ttlMs"], 0);
+    assert_eq!(list["result"]["cacheScope"], "private");
     assert_eq!(list_tool_names(&list), vec!["legacy__search"]);
 
     let call = post_virtual_raw(&client, &endpoint, "lg_ready", "2026-07-28", json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "legacy__search", "arguments": {}}}).to_string()).await;
+    assert_eq!(call["result"]["resultType"], "complete");
     assert_eq!(call["result"]["content"][0]["text"], "legacy-call-ok");
     assert_eq!(*deletes.lock().unwrap(), 2);
+}
+
+async fn start_single_source_virtual_gateway(
+    bundle_name: &'static str,
+    source_name: &'static str,
+    upstream_url: String,
+) -> (FakeServer, TestGateway, String) {
+    let web = single_source_control_plane(bundle_name, source_name, upstream_url).await;
+    let gateway = TestGateway::start(&web.url).await;
+    let endpoint = format!("{}/mcp/{bundle_name}", gateway.url);
+    (web, gateway, endpoint)
+}
+
+async fn single_source_control_plane(
+    bundle_name: &'static str,
+    source_name: &'static str,
+    upstream_url: String,
+) -> FakeServer {
+    let url = format!("{upstream_url}/mcp");
+    let server_id = uuid::Uuid::now_v7().to_string();
+    FakeServer::start(move |_| {
+        let server_id = server_id.clone();
+        let url = url.clone();
+        async move {
+            let sources = json!([{
+                "id": server_id,
+                "updated_at": 1_700_000_000_000_u64,
+                "name": source_name,
+                "url": url,
+                "auth_type": "none",
+                "credential_status": "ready",
+                "auth_header": Value::Null,
+                "setup_url": Value::Null,
+                "disabled_capabilities": [],
+                "tools": ["mutate"],
+            }]);
+            json_ok(&virtual_resolve_payload(
+                bundle_name,
+                &Value::Null,
+                &sources,
+                &json!([]),
+            ))
+        }
+    })
+    .await
+}
+
+async fn send_modern_virtual_tool_call(
+    client: &reqwest::Client,
+    endpoint: &str,
+    tool_name: &str,
+) -> reqwest::Response {
+    client
+        .post(endpoint)
+        .header("authorization", "Bearer lg_ready")
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2026-07-28")
+        .body(
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": tool_name, "arguments": {}}
+            })
+            .to_string(),
+        )
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn mcp_virtual_modern_tools_list_caps_and_no_modern_400_retry() {
+    let seen_caps = Arc::new(Mutex::new(None::<Value>));
+    let call_attempts = Arc::new(Mutex::new(0usize));
+    let (caps_ref, calls_ref) = (Arc::clone(&seen_caps), Arc::clone(&call_attempts));
+
+    let upstream = FakeServer::start(move |req| {
+        let (caps_ref, calls_ref) = (Arc::clone(&caps_ref), Arc::clone(&calls_ref));
+        async move {
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            match body["method"].as_str().unwrap_or("") {
+                "server/discover" => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}}})),
+                "initialize" => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "dual-era", "version": "1.0.0"}}})),
+                "tools/list" => {
+                    *caps_ref.lock().unwrap() = Some(body["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"].clone());
+                    json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "tools": [{"name": "mutate"}]}}))
+                }
+                "tools/call" => {
+                    *calls_ref.lock().unwrap() += 1;
+                    Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap()
+                }
+                _ => Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let (_web, _gateway, endpoint) =
+        start_single_source_virtual_gateway("modern-bundle", "modern", upstream.url.clone()).await;
+    let client = reqwest::Client::new();
+
+    let capabilities = json!({"elicitation": {"form": {}}});
+    let list = post_virtual_raw(
+        &client,
+        &endpoint,
+        "lg_ready",
+        "2026-07-28",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list",
+            "params": {"_meta": {"io.modelcontextprotocol/clientCapabilities": capabilities}}
+        })
+        .to_string(),
+    )
+    .await;
+    assert_eq!(list["result"]["resultType"], "complete");
+    assert_eq!(list["result"]["ttlMs"], 0);
+    assert_eq!(list["result"]["cacheScope"], "private");
+    assert_eq!(list_tool_names(&list), vec!["modern__mutate"]);
+    assert_eq!(*seen_caps.lock().unwrap(), Some(capabilities));
+
+    let resp = send_modern_virtual_tool_call(&client, &endpoint, "modern__mutate").await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(*call_attempts.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn mcp_virtual_stops_on_legacy_handshake_errors_without_probing_or_dispatching() {
+    for reject_notification in [false, true] {
+        let methods = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&methods);
+
+        let upstream = FakeServer::start(move |req| {
+            let log = Arc::clone(&log);
+            async move {
+                if req.method() == axum::http::Method::DELETE {
+                    log.lock().unwrap().push("DELETE".to_owned());
+                    return Response::new(Body::empty());
+                }
+                let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                    .await
+                    .unwrap();
+                let body: Value = serde_json::from_slice(&bytes).unwrap();
+                let method = body["method"].as_str().unwrap();
+                log.lock().unwrap().push(method.to_owned());
+                match method {
+                    "initialize" if reject_notification => json_resp(
+                        StatusCode::OK,
+                        Some("leg-sid"),
+                        json!({
+                            "jsonrpc": "2.0", "id": body["id"],
+                            "result": {"protocolVersion": "2025-11-25", "capabilities": {}}
+                        })
+                        .to_string(),
+                    ),
+                    "initialize" => {
+                        json_resp(StatusCode::INTERNAL_SERVER_ERROR, None, Body::empty())
+                    }
+                    _ => json_resp(StatusCode::BAD_REQUEST, None, Body::empty()),
+                }
+            }
+        })
+        .await;
+
+        let (_web, _gateway, endpoint) =
+            start_single_source_virtual_gateway("flaky-bundle", "flaky", upstream.url.clone())
+                .await;
+        let client = reqwest::Client::new();
+        let resp = send_modern_virtual_tool_call(&client, &endpoint, "flaky__mutate").await;
+        assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+        let mut expected = vec!["server/discover", "initialize"];
+        if reject_notification {
+            expected.extend(["notifications/initialized", "DELETE"]);
+        }
+        assert_eq!(*methods.lock().unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn mcp_virtual_without_redis_renegotiates_before_each_legacy_call() {
+    let legacy_methods = Arc::new(Mutex::new(Vec::<String>::new()));
+    let legacy_log = Arc::clone(&legacy_methods);
+    let legacy_upstream = FakeServer::start(move |req| {
+        let log = Arc::clone(&legacy_log);
+        async move {
+            let sid = req
+                .headers()
+                .get("mcp-session-id")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            if req.method() == axum::http::Method::DELETE {
+                log.lock().unwrap().push("DELETE".to_owned());
+                return Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            let rpc_method = body["method"].as_str().unwrap_or("").to_owned();
+            log.lock().unwrap().push(rpc_method.clone());
+            match rpc_method.as_str() {
+                "server/discover" => Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({"jsonrpc": "2.0", "id": body["id"], "error": {"code": -32000, "message": "Missing Mcp-Session-Id"}})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+                "initialize" => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("mcp-session-id", "leg-sid")
+                    .body(Body::from(
+                        json!({"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "leg", "version": "1.0.0"}}})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+                "notifications/initialized" => Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .body(Body::empty())
+                    .unwrap(),
+                "tools/call" => {
+                    assert_eq!(sid.as_deref(), Some("leg-sid"));
+                    json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": [{"type": "text", "text": "legacy-ok"}]}}))
+                }
+                _ => Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let (_web, _gw, endpoint) =
+        start_single_source_virtual_gateway("leg-only", "leg", legacy_upstream.url.clone()).await;
+    let client = reqwest::Client::new();
+    let call_body = |id: u64| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "leg__mutate", "arguments": {}}})
+            .to_string()
+    };
+
+    for id in 1..=2 {
+        legacy_methods.lock().unwrap().clear();
+        let response =
+            post_virtual_raw(&client, &endpoint, "lg_ready", "2026-07-28", call_body(id)).await;
+        assert_eq!(response["result"]["resultType"], "complete");
+        assert_eq!(response["result"]["content"][0]["text"], "legacy-ok");
+        assert_eq!(
+            *legacy_methods.lock().unwrap(),
+            [
+                "server/discover",
+                "initialize",
+                "notifications/initialized",
+                "tools/call",
+                "DELETE"
+            ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn mcp_virtual_dual_source_prefers_client_era_without_negative_caching() {
+    let dual_methods = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+    let dual_log = Arc::clone(&dual_methods);
+    let dual_upstream = FakeServer::start(move |req| {
+        let log = Arc::clone(&dual_log);
+        async move {
+            let ver = req
+                .headers()
+                .get("mcp-protocol-version")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_owned();
+            if req.method() == axum::http::Method::DELETE {
+                return Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            let rpc_method = body["method"].as_str().unwrap_or("").to_owned();
+            log.lock().unwrap().push((ver.clone(), rpc_method.clone()));
+            match rpc_method.as_str() {
+                "server/discover" => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "capabilities": {"tools": {}}}})),
+                "initialize" => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("mcp-session-id", "dual-sid")
+                    .body(Body::from(
+                        json!({"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "dual", "version": "1.0.0"}}})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+                "notifications/initialized" => Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .body(Body::empty())
+                    .unwrap(),
+                "tools/call" if ver == "2026-07-28" => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"resultType": "complete", "content": [{"type": "text", "text": "dual-2026"}]}})),
+                "tools/call" => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": [{"type": "text", "text": "dual-2025"}]}})),
+                _ => Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let (_web, _gw, endpoint) =
+        start_single_source_virtual_gateway("dual-bundle", "dual", dual_upstream.url.clone()).await;
+    let client = reqwest::Client::new();
+    let call_body = |id: u64| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "dual__mutate", "arguments": {}}})
+            .to_string()
+    };
+
+    let leg_first =
+        post_virtual_raw(&client, &endpoint, "lg_ready", "2025-11-25", call_body(10)).await;
+    assert_eq!(leg_first["result"]["content"][0]["text"], "dual-2025");
+
+    dual_methods.lock().unwrap().clear();
+    let mod_cold =
+        post_virtual_raw(&client, &endpoint, "lg_ready", "2026-07-28", call_body(11)).await;
+    assert_eq!(mod_cold["result"]["content"][0]["text"], "dual-2026");
+    assert_eq!(
+        *dual_methods.lock().unwrap(),
+        vec![
+            ("2026-07-28".to_owned(), "server/discover".to_owned()),
+            ("2026-07-28".to_owned(), "tools/call".to_owned()),
+        ]
+    );
+
+    let leg_after =
+        post_virtual_raw(&client, &endpoint, "lg_ready", "2025-11-25", call_body(13)).await;
+    assert_eq!(leg_after["result"]["content"][0]["text"], "dual-2025");
+}
+
+#[tokio::test]
+async fn mcp_virtual_discovery_auth_error_stops_before_dispatch() {
+    let auth_fail_methods = Arc::new(Mutex::new(Vec::<String>::new()));
+    let auth_fail_log = Arc::clone(&auth_fail_methods);
+    let auth_fail_upstream = FakeServer::start(move |req| {
+        let log = Arc::clone(&auth_fail_log);
+        async move {
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            log.lock()
+                .unwrap()
+                .push(body["method"].as_str().unwrap_or("").to_owned());
+            Response::builder()
+                .status(StatusCode::UNAUTHORIZED)
+                .body(Body::empty())
+                .unwrap()
+        }
+    })
+    .await;
+
+    let auth_fail_url = format!("{}/mcp", auth_fail_upstream.url);
+    let web = FakeServer::start(move |_| {
+        let auth_fail_url = auth_fail_url.clone();
+        async move {
+            let sources = json!([
+                {
+                    "id": "mcp-authfail-1", "name": "authfail", "url": auth_fail_url, "auth_type": "oauth_user",
+                    "credential_status": "ready",
+                    "auth_header": {"name": "Authorization", "value": "Bearer expired"},
+                    "setup_url": "https://app.example.com/setup/authfail",
+                    "disabled_capabilities": [], "tools": ["mutate"],
+                    "updated_at": 1_700_000_000_000_u64,
+                },
+            ]);
+            json_ok(&virtual_resolve_payload(
+                "auth-bundle",
+                &Value::Null,
+                &sources,
+                &json!([]),
+            ))
+        }
+    })
+    .await;
+    let gw = TestGateway::start(&web.url).await;
+    let endpoint = format!("{}/mcp/auth-bundle", gw.url);
+    let client = reqwest::Client::new();
+
+    let auth_res = post_virtual_raw(
+        &client,
+        &endpoint,
+        "lg_ready",
+        "2026-07-28",
+        json!({"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "authfail__mutate", "arguments": {}}})
+            .to_string(),
+    )
+    .await;
+    assert_eq!(auth_res["result"]["isError"], true);
+    assert_eq!(
+        auth_res["result"]["_meta"]["langfuse.gateway.auth"]["setupUrl"],
+        "https://app.example.com/setup/authfail"
+    );
+    assert_eq!(*auth_fail_methods.lock().unwrap(), vec!["server/discover"]);
+}
+
+#[tokio::test]
+async fn mcp_virtual_ambiguous_post_dispatch_error_never_replays_even_if_legacy_init_succeeds() {
+    let call_count = Arc::new(Mutex::new(0usize));
+    let init_count = Arc::new(Mutex::new(0usize));
+    let (calls_ref, inits_ref) = (Arc::clone(&call_count), Arc::clone(&init_count));
+    let dual_ambiguous = FakeServer::start(move |req| {
+        let (calls_ref, inits_ref) = (Arc::clone(&calls_ref), Arc::clone(&inits_ref));
+        async move {
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            match body["method"].as_str().unwrap_or("") {
+                "server/discover" => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "capabilities": {"tools": {}}}})),
+                "initialize" => {
+                    *inits_ref.lock().unwrap() += 1;
+                    json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "dual", "version": "1.0.0"}}}))
+                }
+                "tools/call" => {
+                    *calls_ref.lock().unwrap() += 1;
+                    Response::builder()
+                        .status(StatusCode::NOT_FOUND)
+                        .body(Body::from("session or resource not found"))
+                        .unwrap()
+                }
+                _ => Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let (_web, _gw, endpoint) =
+        start_single_source_virtual_gateway("amb-bundle", "amb", dual_ambiguous.url.clone()).await;
+    let client = reqwest::Client::new();
+    let resp = send_modern_virtual_tool_call(&client, &endpoint, "amb__mutate").await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(*call_count.lock().unwrap(), 1);
+    assert_eq!(*init_count.lock().unwrap(), 0);
+}
+
+#[test]
+fn mcp_virtual_only_session_rejections_invalidate_a_cached_modern_route_on_rpc_server_error() {
+    use super::{legacy_session::is_genuine_protocol_mismatch, protocol::McpProtocolEra};
+
+    let rejection =
+        br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Session not found"}}"#;
+    let failure = br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"Query failed","data":"session not found"}}"#;
+    let mismatch = |era, body: &[u8]| is_genuine_protocol_mismatch(era, StatusCode::OK, body);
+    assert!(mismatch(McpProtocolEra::Modern, rejection));
+    assert!(!mismatch(McpProtocolEra::Legacy, rejection));
+    assert!(!mismatch(McpProtocolEra::Modern, failure));
+}
+
+#[tokio::test]
+async fn mcp_virtual_genuine_mismatch_invalidates_cache_for_next_request_without_replaying() {
+    let counts = Arc::new(Mutex::new((0, 0)));
+    let upstream_counts = Arc::clone(&counts);
+    let upstream = FakeServer::start(move |req| {
+        let counts = Arc::clone(&upstream_counts);
+        async move {
+            let ver = req
+                .headers()
+                .get("mcp-protocol-version")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_owned();
+            if req.method() == axum::http::Method::DELETE {
+                return Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            let mut counts = counts.lock().unwrap();
+            let (discoveries, calls) = &mut *counts;
+            if body["method"] == "server/discover" {
+                *discoveries += 1;
+            }
+            match body["method"].as_str().unwrap_or("") {
+                "server/discover" if *calls < 2 => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "capabilities": {"tools": {}}}})),
+                "server/discover" => json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "error": {"code": -32022, "message": "Unsupported protocol version", "data": {"supported": ["2025-11-25"]}}})),
+                "initialize" => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("mcp-session-id", "rec-sid")
+                    .body(Body::from(
+                        json!({"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "rec", "version": "1.0.0"}}})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+                "notifications/initialized" => Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .body(Body::empty())
+                    .unwrap(),
+                "tools/call" => {
+                    *calls += 1;
+                    if *calls >= 2 && ver == "2026-07-28" {
+                        json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "error": {"code": -32022, "message": "Unsupported protocol version", "data": {"supported": ["2025-11-25"]}}}))
+                    } else {
+                        json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": [{"type": "text", "text": "recovered"}]}}))
+                    }
+                }
+                _ => Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let web = single_source_control_plane("down-bundle", "down", upstream.url.clone()).await;
+    let redis = std::env::var("LANGFUSE_AI_GATEWAY_REDIS_URL")
+        .ok()
+        .map(|url| SpendCountersConfig {
+            nodes: vec![url],
+            cluster: false,
+        });
+    let expected_discoveries = if redis.is_some() { 1 } else { 2 };
+    let first_gateway = TestGateway::start_with_redis(&web.url, redis.clone()).await;
+    let second_gateway = TestGateway::start_with_redis(&web.url, redis).await;
+    let endpoint = format!("{}/mcp/down-bundle", first_gateway.url);
+    let second_endpoint = format!("{}/mcp/down-bundle", second_gateway.url);
+    let client = reqwest::Client::new();
+    let first = send_modern_virtual_tool_call(&client, &endpoint, "down__mutate").await;
+    assert_eq!(first.status(), StatusCode::OK);
+
+    // With Redis, the second gateway reuses the first one's decision. The
+    // upstream rejects it on dispatch, so only the next request may renegotiate.
+    let mismatch = send_modern_virtual_tool_call(&client, &second_endpoint, "down__mutate").await;
+    let mismatch_json: Value = serde_json::from_str(&mismatch.text().await.unwrap()).unwrap();
+    assert_eq!(mismatch_json["error"]["code"], -32022);
+    assert_eq!(*counts.lock().unwrap(), (expected_discoveries, 2));
+
+    let recovered = send_modern_virtual_tool_call(&client, &endpoint, "down__mutate").await;
+    let recovered_json: Value = serde_json::from_str(&recovered.text().await.unwrap()).unwrap();
+    assert_eq!(recovered_json["result"]["resultType"], "complete");
+    assert_eq!(recovered_json["result"]["content"][0]["text"], "recovered");
+    assert_eq!(*counts.lock().unwrap(), (expected_discoveries + 1, 3));
+
+    // The second gateway should now see the legacy version learned by the first.
+    let next = send_modern_virtual_tool_call(&client, &second_endpoint, "down__mutate").await;
+    assert_eq!(read_json(next).await["result"]["resultType"], "complete");
+    assert_eq!(*counts.lock().unwrap(), (2 * expected_discoveries, 4));
+}
+
+fn gated_legacy_sse_body(rx: Option<oneshot::Receiver<()>>) -> Body {
+    let (tx, stream_rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(4);
+    tokio::spawn(async move {
+        let _ = tx
+            .send(Ok(Bytes::from_static(
+                b"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"p1\",\"progress\":1,\"total\":2}}\n\n",
+            )))
+            .await;
+        if let Some(rx) = rx {
+            let _ = rx.await;
+        }
+        let _ = tx
+            .send(Ok(Bytes::from_static(
+                b"event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}],\"structuredContent\":{\"big\":9007199254740993}}}\n\n",
+            )))
+            .await;
+    });
+    Body::from_stream(futures_util::stream::unfold(
+        stream_rx,
+        |mut rx| async move { rx.recv().await.map(|item| (item, rx)) },
+    ))
+}
+
+#[tokio::test]
+async fn mcp_virtual_live_sse_progress_followed_by_modernized_complete_result() {
+    let deleted = Arc::new(Mutex::new(false));
+    let deleted_ref = Arc::clone(&deleted);
+    let (release_tx, release_rx) = oneshot::channel::<()>();
+    let release_rx = Arc::new(Mutex::new(Some(release_rx)));
+    let release_ref = Arc::clone(&release_rx);
+    let sse_legacy_upstream = FakeServer::start(move |req| {
+        let (deleted_ref, release_ref) = (Arc::clone(&deleted_ref), Arc::clone(&release_ref));
+        async move {
+            if req.method() == axum::http::Method::DELETE {
+                *deleted_ref.lock().unwrap() = true;
+                return Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let bytes = axum::body::to_bytes(req.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            match body["method"].as_str().unwrap_or("") {
+                "server/discover" => Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::from("Missing Mcp-Session-Id"))
+                    .unwrap(),
+                "initialize" => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("mcp-session-id", "sse-leg-sid")
+                    .body(Body::from(
+                        json!({"jsonrpc": "2.0", "id": body["id"], "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}, "serverInfo": {"name": "sse-leg", "version": "1.0.0"}}})
+                            .to_string(),
+                    ))
+                    .unwrap(),
+                "notifications/initialized" => Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .body(Body::empty())
+                    .unwrap(),
+                "tools/call" => Response::builder()
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, "text/event-stream")
+                    .body(gated_legacy_sse_body(release_ref.lock().unwrap().take()))
+                    .unwrap(),
+                _ => Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::empty())
+                    .unwrap(),
+            }
+        }
+    })
+    .await;
+
+    let (_web, _gw, endpoint) =
+        start_single_source_virtual_gateway("sse-bundle", "sse", sse_legacy_upstream.url.clone())
+            .await;
+    let client = reqwest::Client::new();
+    let mut sse_resp = send_modern_virtual_tool_call(&client, &endpoint, "sse__mutate").await;
+    assert_eq!(sse_resp.status(), StatusCode::OK);
+    assert!(
+        sse_resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .starts_with("text/event-stream")
+    );
+
+    // Receive live progress BEFORE releasing the upstream final result (a buffering proxy would time out).
+    let mut first_buf = String::new();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !first_buf.contains("\"method\":\"notifications/progress\"") {
+            let chunk = sse_resp
+                .chunk()
+                .await
+                .unwrap()
+                .expect("live progress chunk");
+            first_buf.push_str(std::str::from_utf8(&chunk).unwrap());
+        }
+    })
+    .await
+    .expect("progress notification streamed live before final result");
+
+    let _ = release_tx.send(());
+    let mut tail_buf = String::new();
+    while let Some(chunk) = sse_resp.chunk().await.unwrap() {
+        tail_buf.push_str(std::str::from_utf8(&chunk).unwrap());
+    }
+    assert!(tail_buf.contains("\"resultType\":\"complete\""));
+    assert!(tail_buf.contains("9007199254740993"));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !*deleted.lock().unwrap() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("ephemeral 2025-11-25 session cleaned up via DELETE");
 }
