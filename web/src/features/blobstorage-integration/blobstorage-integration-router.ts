@@ -15,7 +15,10 @@ import {
   validateExportFieldGroups,
   validateRoleAuth,
 } from "@/src/features/blobstorage-integration/validation";
-import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
+import {
+  upsertBlobStorageIntegration,
+  withProjectExportSource,
+} from "@/src/features/blobstorage-integration/service";
 import { runBlobStorageTestUpload } from "@/src/features/blobstorage-integration/testUpload";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
 import { toBlobStorageIntegrationAuditSnapshot } from "@/src/features/analytics-integrations/server/auditSnapshot";
@@ -201,7 +204,8 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           db: ctx.prisma,
           projectId: input.projectId,
           requestedExportSource: input.exportSource,
-          existingIntegration,
+          existingIntegration:
+            existingIntegration && withProjectExportSource(existingIntegration),
         });
 
         const { projectId, ...rest } = input;
@@ -422,7 +426,7 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           include: { project: { select: { orgId: true } } },
         });
 
-        if (!integration) {
+        if (!integration?.project) {
           throw new TRPCError({
             code: "NOT_FOUND",
             message:

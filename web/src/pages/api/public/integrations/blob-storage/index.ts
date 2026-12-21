@@ -19,7 +19,10 @@ import {
 import { decrypt } from "@langfuse/shared/encryption";
 import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import { canPlanUseStorageRoleAuth } from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
-import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
+import {
+  upsertBlobStorageIntegration,
+  withProjectExportSource,
+} from "@/src/features/blobstorage-integration/service";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integration/authorizeBlobStorageRequest";
@@ -28,11 +31,13 @@ import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integrat
 // needs it for the role's trust policy.
 function toBlobStorageIntegrationResponse(
   integration: BlobStorageIntegration,
+  projectId: string,
   crossAccountRoleArn: string | null,
 ): BlobStorageIntegrationResponseType {
   return {
-    id: integration.projectId, // Using projectId as ID since it's the primary key
-    projectId: integration.projectId,
+    // The public API identifies a project integration by its project id.
+    id: projectId,
+    projectId,
     type: integration.type,
     bucketName: integration.bucketName,
     endpoint: integration.endpoint,
@@ -50,7 +55,9 @@ function toBlobStorageIntegrationResponse(
     exportMode: integration.exportMode,
     exportStartDate: integration.exportStartDate,
     compressed: integration.compressed,
-    exportSource: toPublicExportSource(integration.exportSource),
+    exportSource: toPublicExportSource(
+      withProjectExportSource(integration).exportSource,
+    ),
     exportFieldGroups: toPublicExportFieldGroups(integration.exportFieldGroups),
     nextSyncAt: integration.nextSyncAt,
     lastSyncAt: integration.lastSyncAt,
@@ -93,8 +100,17 @@ async function handleGetBlobStorageIntegrations(
   });
 
   const crossAccountRoleArn = getEntitledCrossAccountRoleArn(scope.plan);
-  const responseData = integrations.map((integration) =>
-    toBlobStorageIntegrationResponse(integration, crossAccountRoleArn),
+  // Rows matched by project id always have one; the check narrows the type.
+  const responseData = integrations.flatMap((integration) =>
+    integration.projectId
+      ? [
+          toBlobStorageIntegrationResponse(
+            integration,
+            integration.projectId,
+            crossAccountRoleArn,
+          ),
+        ]
+      : [],
   );
 
   return res.status(200).json({
@@ -170,7 +186,8 @@ async function handleUpsertBlobStorageIntegration(
     // making the helper re-read the same row.
     projectCreatedAt: project.createdAt,
     requestedExportSource: internalExportSource,
-    existingIntegration,
+    existingIntegration:
+      existingIntegration && withProjectExportSource(existingIntegration),
   });
 
   // Trace groups are set in the UI only; keep them when the API replaces the
@@ -220,6 +237,7 @@ async function handleUpsertBlobStorageIntegration(
 
   const responseData = toBlobStorageIntegrationResponse(
     integration,
+    validatedData.projectId,
     getEntitledCrossAccountRoleArn(scope.plan),
   );
 

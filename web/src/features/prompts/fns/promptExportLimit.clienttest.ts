@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  PROMPT_EXPORT_VERSION_LIMIT,
-  isPromptExportLimitFailure,
-  promptExportLimitMessage,
-} from "@/src/features/prompts/fns/promptExportLimit";
+import { PROMPT_EXPORT_VERSION_LIMIT } from "@/src/features/prompts/constants/promptExportVersionLimit";
+import { isPromptExportLimitFailure } from "@/src/features/prompts/fns/isPromptExportLimitFailure";
+import { promptExportLimitMessage } from "@/src/features/prompts/fns/promptExportLimitMessage";
 
 describe("promptExportLimitMessage", () => {
   it("allows an export at the version limit", () => {

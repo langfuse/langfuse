@@ -15,6 +15,7 @@ import {
   useAgentInventory,
   type ListedAgent,
 } from "../hooks/useAgentInventory";
+import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
 import { useAgentListCounts } from "../hooks/useAgentListCounts";
 import { useHeldAgentOrder } from "../hooks/useHeldAgentOrder";
 import { useAgentSortValues } from "../hooks/useAgentSortValues";
@@ -133,7 +134,7 @@ export function AgentSplitView({
   const agents = page.filter(openable);
   const unresolved = page.filter((agent) => !openable(agent));
   const router = useRouter();
-  const measure = router.query.count === "runs" ? "runs" : "traces";
+  const measure = router.query.count === "traces" ? "traces" : "runs";
   const data = typeof router.query.data === "string" ? router.query.data : "";
   const view = agentViewOf(router.query);
   const boxed = agentBoxedOf(router.query);
@@ -146,7 +147,7 @@ export function AgentSplitView({
       ? "&sort=" + encodeURIComponent(router.query.sort)
       : "") +
     (data ? "&data=" + encodeURIComponent(data) : "") +
-    (measure === "runs" ? "&count=runs" : "");
+    (measure === "traces" ? "&count=traces" : "");
   const counts = useAgentListCounts(
     projectId,
     agents.map((agent) => agent.name),
@@ -183,6 +184,16 @@ export function AgentSplitView({
     (discovery.isPending && discovery.names.length === 0) ||
     (empty && observed.isPending);
 
+  // Keep the active batch alive while switching between Sankey and Top paths.
+  const showCalls = gallery === "side" && (loadingAgents || agents.length > 0);
+  const paths = view === "table" && !loadingAgents && agents.length > 0;
+  const inspection = useAgentRecentCalls(
+    projectId,
+    range,
+    !discovery.accessDenied &&
+      !(noNames && discovery.knownEmpty) &&
+      (showCalls || paths),
+  );
   if (discovery.accessDenied)
     return (
       <p role="alert" className="p-6 text-sm">
@@ -205,9 +216,10 @@ export function AgentSplitView({
 
   const countOf = (agent: string) => {
     const count = counts.data.get(agent);
-    return count === undefined
-      ? "—"
-      : formatNumber(count, { notation: "compact" });
+    const unit = count === 1 ? measure.slice(0, -1) : measure;
+    const value =
+      count === undefined ? "—" : formatNumber(count, { notation: "compact" });
+    return value + " " + unit;
   };
   const noMatch =
     search !== "" &&
@@ -215,8 +227,9 @@ export function AgentSplitView({
     discovery.names.length > 0 &&
     !inventory.incomplete;
   const more = inventory.matching.length - shown;
-  const calls = (loadingAgents || agents.length > 0) && (
+  const calls = showCalls && (
     <AgentCalls
+      inspection={inspection}
       projectId={projectId}
       range={range}
       hrefOf={(agent) => keepSwitches(agentHref(projectId, agent, range))}
@@ -224,7 +237,6 @@ export function AgentSplitView({
       fill={gallery === "side"}
     />
   );
-  const paths = view === "table" && !loadingAgents && agents.length > 0;
   const galleryItems = !loadingAgents && agents.length > 0 && (
     <AgentGalleryPreview
       look={gallery}
@@ -295,7 +307,7 @@ export function AgentSplitView({
             {gallery !== "side" && (
               <div className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">{searchInput}</div>
-                {view === "table" && <AgentSortMenu />}
+                {view === "table" && <AgentSortMenu measure={measure} />}
               </div>
             )}
             {counts.isError && (
@@ -372,6 +384,7 @@ export function AgentSplitView({
             {view === "cards" && galleryItems}
             {paths && (
               <AgentTopPaths
+                inspection={inspection}
                 projectId={projectId}
                 range={range}
                 hrefOf={(agent) =>

@@ -9,6 +9,7 @@ import {
   createConversationMessageAccumulator,
   createSandboxToolCallFileAccumulator,
   getConversationMessages,
+  getConversationMessagesForReplay,
   toPersistableAgentEvent,
 } from "./persistence";
 
@@ -54,6 +55,111 @@ describe("getConversationMessages", () => {
       },
     ]);
   });
+});
+
+describe("getConversationMessagesForReplay", () => {
+  it.each([
+    {
+      turn: "ended with only reasoning",
+      lastEvent: {
+        type: EventType.REASONING_MESSAGE_CONTENT,
+        messageId: "reasoning-1",
+        delta: "The project is healthy.",
+      },
+      placeholder: expect.stringMatching(/no reply was shown/i),
+    },
+    {
+      turn: "continued its answer on the tool call's message",
+      lastEvent: {
+        type: EventType.TEXT_MESSAGE_CHUNK,
+        messageId: "assistant-1",
+        delta: "The project is healthy.",
+      },
+      placeholder: expect.not.stringMatching(/no reply/i),
+    },
+  ])(
+    "never replays a tool result directly before the next user message when the turn $turn",
+    async ({ lastEvent, placeholder }) => {
+      const runStarted = (runId: string, userId: string, content: string) => ({
+        runId,
+        event: {
+          type: EventType.RUN_STARTED,
+          threadId: "conversation-1",
+          runId,
+          input: { messages: [{ id: userId, role: "user", content }] },
+        },
+      });
+      const events = [
+        runStarted("run-1", "user-1", "How healthy is the project?"),
+        {
+          runId: "run-1",
+          event: {
+            type: EventType.TOOL_CALL_START,
+            toolCallId: "tool-call-1",
+            toolCallName: "langfuse_getHealth",
+            parentMessageId: "assistant-1",
+          },
+        },
+        {
+          runId: "run-1",
+          event: { type: EventType.TOOL_CALL_END, toolCallId: "tool-call-1" },
+        },
+        {
+          runId: "run-1",
+          event: {
+            type: EventType.TOOL_CALL_RESULT,
+            messageId: "tool-result-1",
+            toolCallId: "tool-call-1",
+            content: '{"status":"ok"}',
+          },
+        },
+        {
+          runId: "run-1",
+          event: {
+            type: EventType.ACTIVITY_SNAPSHOT,
+            messageId: "activity-1",
+            activityType: "progress",
+            content: { status: "done" },
+          },
+        },
+        { runId: "run-1", event: lastEvent },
+        runStarted("run-2", "user-2", "and?"),
+      ];
+      const prisma = {
+        inAppAgentEvent: {
+          findMany: async () =>
+            events.map(({ event, runId }, sequenceNumber) => ({
+              event,
+              runId,
+              createdAt: new Date("2026-08-05T00:00:00.000Z"),
+              sequenceNumber,
+            })),
+        },
+      } as unknown as PrismaClient;
+
+      const messages = await getConversationMessagesForReplay({
+        prisma,
+        projectId: "project-1",
+        conversationId: "conversation-1",
+        replay: { isProviderTool: () => false, hidesResultMeta: () => true },
+      });
+
+      const modelVisible = messages.filter(
+        ({ role }) => role !== "activity" && role !== "reasoning",
+      );
+      expect(modelVisible.map(({ role }) => role)).toEqual([
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+      ]);
+      expect(modelVisible[3]).toMatchObject({
+        role: "assistant",
+        content: placeholder,
+      });
+    },
+  );
 });
 
 describe("createSandboxToolCallFileAccumulator", () => {

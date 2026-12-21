@@ -11,6 +11,7 @@ import {
   BlobStorageExportMode,
   BlobStorageIntegrationType,
   ForbiddenError,
+  InternalServerError,
   InvalidRequestError,
   type AnalyticsIntegrationExportSource,
   BlobStorageIntegrationFileType,
@@ -157,6 +158,21 @@ function resolveExportStartDate(params: {
       return null;
     }
   }
+}
+
+/**
+ * Narrows a project row's export source, which only organization rows leave
+ * null. A CHECK constraint enforces this.
+ */
+export function withProjectExportSource<
+  T extends { exportSource: AnalyticsIntegrationExportSource | null },
+>(row: T): T & { exportSource: AnalyticsIntegrationExportSource } {
+  if (!row.exportSource) {
+    throw new InternalServerError(
+      "Project blob storage integration has no export source",
+    );
+  }
+  return { ...row, exportSource: row.exportSource };
 }
 
 export async function upsertBlobStorageIntegration(params: {
@@ -382,8 +398,8 @@ export async function upsertBlobStorageIntegration(params: {
     // caller through resolveExportSource. Applying it unconditionally (rather
     // than behind a `!existing` guard) closes a TOCTOU: under READ COMMITTED,
     // tx.findUnique and tx.upsert take independent snapshots, so a concurrent
-    // DELETE between the two could otherwise leave this undefined and let
-    // Postgres apply the @default(TRACES_OBSERVATIONS) column default on INSERT.
+    // DELETE between the two could otherwise leave this undefined, and the
+    // INSERT would then fail the scope CHECK, which requires a source.
     // ON CONFLICT decides CREATE vs UPDATE atomically regardless of what
     // findUnique saw, and UPDATE uses writeData.exportSource (undefined → Prisma
     // omits the column → preserves the existing value), so caller intent is
@@ -432,8 +448,8 @@ export async function upsertBlobStorageIntegration(params: {
     // DELETE can flip this upsert to a CREATE after those reads. Throwing here
     // rolls the transaction back. See export-source-policy.ts.
     assertPersistedExportSourceAllowed({
-      existingIntegration: existing,
-      result,
+      existingIntegration: existing && withProjectExportSource(existing),
+      result: withProjectExportSource(result),
     });
 
     await auditLog(

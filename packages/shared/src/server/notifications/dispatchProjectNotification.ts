@@ -3,7 +3,6 @@ import { randomUUID } from "crypto";
 import { ActionExecutionStatus, JobConfigState, prisma } from "../../db";
 import { TriggerEventSource } from "../../domain/automations";
 import { env } from "../../env";
-import { getEvaluatorBlockResolutionPath } from "../../features/evals/evalConfigBlocking";
 import { logger } from "../logger";
 import { QueueJobs, QueueName } from "../queues";
 import { WebhookQueue } from "../redis/webhookQueue";
@@ -13,6 +12,10 @@ import { sendPostHogExportFailedEmail } from "../services/email/posthogExportFai
 import { sendMixpanelExportFailedEmail } from "../services/email/mixpanelExportFailed/sendMixpanelExportFailedEmail";
 import { sendEvaluatorBlockedEmail } from "../services/email/evaluatorBlocked/sendEvaluatorBlockedEmail";
 import { getProjectAdminEmails } from "../services/getProjectAdminEmails";
+import {
+  buildEvaluatorBlockResolutionUrl,
+  buildIntegrationSettingsUrl,
+} from "../utils/productUrl";
 import { type ProjectNotificationEvent } from "./types";
 
 /** ProjectNotificationEmailEnv is the SMTP/env slice the email templates receive. */
@@ -173,7 +176,10 @@ async function sendEventAdminEmails({
       await sendBlobStorageExportFailedEmail({
         env: emailEnv,
         projectName: event.projectName,
-        settingsUrl: `${emailEnv.NEXTAUTH_URL}/project/${event.projectId}/settings/integrations/blobstorage`,
+        settingsUrl: buildIntegrationSettingsUrl({
+          projectId: event.projectId,
+          integration: "blobstorage",
+        }),
         receiverEmails,
         disabledMessage: event.disabled ? event.message : undefined,
       });
@@ -183,7 +189,10 @@ async function sendEventAdminEmails({
       await sendPostHogExportFailedEmail({
         env: emailEnv,
         projectName: event.projectName,
-        settingsUrl: `${emailEnv.NEXTAUTH_URL}/project/${event.projectId}/settings/integrations/posthog`,
+        settingsUrl: buildIntegrationSettingsUrl({
+          projectId: event.projectId,
+          integration: "posthog",
+        }),
         receiverEmails,
         disabledMessage: event.disabled ? event.message : undefined,
       });
@@ -193,21 +202,22 @@ async function sendEventAdminEmails({
       await sendMixpanelExportFailedEmail({
         env: emailEnv,
         projectName: event.projectName,
-        settingsUrl: `${emailEnv.NEXTAUTH_URL}/project/${event.projectId}/settings/integrations/mixpanel`,
+        settingsUrl: buildIntegrationSettingsUrl({
+          projectId: event.projectId,
+          integration: "mixpanel",
+        }),
         receiverEmails,
         disabledMessage: event.disabled ? event.message : undefined,
       });
       return;
     }
     case "evaluator-blocked": {
-      const resolutionUrl = `${emailEnv.NEXTAUTH_URL}${getEvaluatorBlockResolutionPath(
-        {
-          projectId: event.projectId,
-          blockReason: event.blockReason,
-          templateId: event.evalTemplateId,
-          evaluatorId: event.evaluatorId,
-        },
-      )}`;
+      const resolutionUrl = buildEvaluatorBlockResolutionUrl({
+        projectId: event.projectId,
+        blockReason: event.blockReason,
+        templateId: event.evalTemplateId,
+        evaluatorId: event.evaluatorId,
+      });
       await Promise.allSettled(
         receiverEmails.map((receiverEmail) =>
           sendEvaluatorBlockedEmail({

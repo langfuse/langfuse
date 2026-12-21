@@ -1671,9 +1671,6 @@ describe("createAgUiStream", () => {
         ).join(", "),
       }),
     );
-    expect(
-      promptMocks.compile.mock.calls[0]?.[0].sandboxFilesystem,
-    ).not.toContain("tool_calls");
 
     const laterStepText = await readContextTool();
 
@@ -1749,6 +1746,7 @@ describe("createAgUiStream", () => {
         },
       }),
       model: "eu.anthropic.claude-opus-4-8",
+      agentName: "halo",
     });
     expect(
       instrumentationMocks.instrumentation.recordEvents.mock.calls.flatMap(

@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   ArrowDown,
@@ -31,7 +32,7 @@ import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
-import { formatApproximateDuration } from "@/src/utils/dates";
+import { formatApproximateDuration } from "@/src/fns/formatting/formatApproximateDuration.pure";
 import {
   type InAppAgentMessageContent,
   type InAppAgentMessageRole,
@@ -50,13 +51,17 @@ import type { SettledActivityOutcome } from "@/src/features/in-app-agent/lib/bac
 import { ConversationActivityIndicator } from "@/src/features/in-app-agent/components/ConversationActivityIndicator";
 import { InAppAgentBackgroundHint } from "@/src/features/in-app-agent/components/InAppAgentBackgroundHint";
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
-import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/useInAppAgentBackgroundHint";
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
 import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
 import { InAppAgentConversationMessages } from "./InAppAgentConversationMessages";
+import {
+  InAppAgentQueuedMessages,
+  type InAppAgentQueuedMessage,
+} from "./InAppAgentQueuedMessages";
 import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
@@ -203,18 +208,28 @@ function InAppAgentQuickActionPicker({
   );
 }
 
+const subscribeToPlatform = () => () => undefined;
+const getIsMac = () => navigator.userAgent.includes("Mac");
+const getServerIsMac = () => false;
+
 /** The previewed starter prompt stands in for the placeholder. */
 function getComposerPlaceholder({
   hasPromptPreview,
   hasUserMessage,
   pagePlaceholder,
+  queueShortcut,
 }: {
   hasPromptPreview: boolean;
   hasUserMessage: boolean;
   pagePlaceholder: string;
+  /** Set while a turn runs and a follow-up can be queued. */
+  queueShortcut: string | null;
 }) {
   if (hasPromptPreview) {
     return undefined;
+  }
+  if (queueShortcut) {
+    return `Press ${queueShortcut} to queue a follow-up`;
   }
   if (hasUserMessage) {
     return "Ask a follow-up…";
@@ -479,6 +494,13 @@ export type InAppAgentWindowProps = {
     input: string,
     options?: InAppAgentSubmitOptions,
   ) => boolean | Promise<boolean>;
+  /** Lets the composer queue follow-ups while a turn runs. */
+  messageQueue?: {
+    messages: readonly InAppAgentQueuedMessage[];
+    /** Null while the turn waits on a tool approval, which can't be queued behind. */
+    onQueue: ((input: string) => Promise<boolean>) | null;
+    onRemove: (messageId: string) => void;
+  };
   onSubmitFeedback: (params: {
     messageId: string;
     runId: string;
@@ -572,6 +594,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     onOpenConversationHistory,
     onSelectConversation,
     onSubmit,
+    messageQueue,
     onSubmitFeedback,
     focusedQuickActions,
     quickActionContext,
@@ -600,6 +623,14 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const isComposerDisabled = isConversationInteractionDisabled;
   const isSubmitDisabled =
     isComposerDisabled || isRateLimited || isAssistantTurnInProgress;
+  // While a turn runs, ⌘/Ctrl+Enter lines a message up behind it; plain Enter
+  // stays blocked.
+  const canQueue =
+    messageQueue?.onQueue != null &&
+    selectedConversationId !== undefined &&
+    isAssistantTurnInProgress &&
+    !isComposerDisabled &&
+    !isRateLimited;
   const backgroundNotice = executionUi.notice;
   const executionStop = executionUi.stop;
   const canStopRun = executionStop !== null && isAssistantTurnInProgress;
@@ -657,10 +688,16 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     messages.length === 0 && !input
       ? (starterPreview.pointer ?? starterPreview.focus)
       : null;
+  const isMac = useSyncExternalStore(
+    subscribeToPlatform,
+    getIsMac,
+    getServerIsMac,
+  );
   const placeholder = getComposerPlaceholder({
     hasPromptPreview: promptPreview !== null,
     hasUserMessage,
     pagePlaceholder: pageContext.placeholder,
+    queueShortcut: canQueue ? (isMac ? "⌘↵" : "Ctrl+Enter") : null,
   });
   // A turn in flight belongs to a conversation even before its first message.
   const hasConversation =
@@ -691,6 +728,29 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     error !== null ||
     isBackgroundHintShown;
 
+  const clearInput = (sentContent: string) => {
+    setInput((currentInput) =>
+      currentInput.trim() === sentContent ? "" : currentInput,
+    );
+  };
+
+  const queueInput = (content: string) => {
+    const trimmedContent = content.trim();
+
+    const onQueue = messageQueue?.onQueue;
+    if (!trimmedContent || !onQueue) {
+      return;
+    }
+
+    onQueue(trimmedContent)
+      .then((queued) => {
+        if (queued) {
+          clearInput(trimmedContent);
+        }
+      })
+      .catch(() => undefined);
+  };
+
   const submitInput = (content: string, options?: InAppAgentSubmitOptions) => {
     const trimmedContent = content.trim();
 
@@ -712,9 +772,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
             backgroundHint.show();
           }
 
-          setInput((currentInput) =>
-            currentInput.trim() === trimmedContent ? "" : currentInput,
-          );
+          clearInput(trimmedContent);
         }
       })
       .catch(() => undefined);
@@ -775,7 +833,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
       {showHeader ? (
         <header
           className={cn(
-            "bg-card border-section flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
+            "bg-card flex h-11 shrink-0 items-center justify-between gap-2 border-b py-1 pr-2 pl-3.5",
             // Double-click toggles, so never let it select the title instead.
             !isHandheld && showLayoutToggle && "select-none",
           )}
@@ -1115,6 +1173,15 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
         {error?.type === "rate_limit" && (
           <InAppAgentRateLimitError error={error} isExpanded={isExpanded} />
         )}
+        {messageQueue && messageQueue.messages.length > 0 ? (
+          <div className={cn("px-3", isExpanded && "mx-auto w-full max-w-3xl")}>
+            <InAppAgentQueuedMessages
+              messages={messageQueue.messages}
+              isPaused={!isAssistantTurnInProgress}
+              onRemove={messageQueue.onRemove}
+            />
+          </div>
+        ) : null}
         {/* -mt-px: the run line adds no height above the composer. */}
         {isAssistantTurnInProgress && pendingToolCalls.length === 0 ? (
           <div className="pointer-events-none relative mx-auto -mt-px h-px w-[calc(100%-1.5rem)] max-w-[calc(48rem-0.75rem)] shrink-0 select-none">
@@ -1180,11 +1247,19 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   setInput(event.target.value);
                 }}
                 onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+                  if (commitsImeComposition(event.nativeEvent)) {
+                    return;
+                  }
                   if (
+                    canQueue &&
                     event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !commitsImeComposition(event.nativeEvent)
+                    (event.metaKey || event.ctrlKey)
                   ) {
+                    event.preventDefault();
+                    queueInput(input);
+                    return;
+                  }
+                  if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();
                   }

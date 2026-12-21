@@ -3,7 +3,7 @@ import { api } from "@/src/utils/api";
 import { AGENT_TRACE_ID_FILTER } from "../lib/agentQueries";
 import { agentTimeFilter } from "./useAgentDiscovery";
 
-/** Start of the agent's latest recorded run in the period; null when it has none, undefined while unknown. */
+/** Start of the agent's latest run in the period; null when it has none, undefined while unknown. */
 export function useAgentLastRun(
   projectId: string,
   name: string,
@@ -12,7 +12,7 @@ export function useAgentLastRun(
   const latest = api.events.all.useQuery(
     {
       projectId,
-      agentScope: { name, requireRun: true },
+      agentScope: { name, selection: "runs" },
       filter: [...agentTimeFilter(range), ...AGENT_TRACE_ID_FILTER],
       searchQuery: null,
       searchType: ["id", "content"],

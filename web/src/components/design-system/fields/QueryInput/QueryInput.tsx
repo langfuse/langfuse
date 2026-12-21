@@ -46,7 +46,7 @@ import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import {
   WORD_JOINER,
   QUERY_LABEL_COLORS,
-} from "../../QueryTokens/QueryTokens.constants";
+} from "../../QueryTokens/QueryTokens.constants.pure";
 import { QueryTokens } from "../../QueryTokens/QueryTokens";
 import {
   textFromRoot,
@@ -567,7 +567,11 @@ function QueryInputLocked({
   return (
     <div
       ref={blockRef}
-      className="relative min-w-0 self-stretch pr-2"
+      // The divider takes the last pixel, so the chip sits as far from it as from the surface's edge.
+      className={clsx(
+        "relative min-w-0 self-stretch",
+        size === "large" ? "pr-2" : "pr-1",
+      )}
       onMouseDown={onMouseDown}
     >
       <QueryInputText>
@@ -588,7 +592,7 @@ function QueryInputLocked({
                   <span
                     {...getTriggerProps()}
                     tabIndex={0}
-                    className="focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+                    className="focus-visible:ring-ring rounded-xs focus-visible:ring-2 focus-visible:outline-none"
                   >
                     {countToken(
                       shown === "first"
@@ -1895,7 +1899,8 @@ function QueryInputEditor({
                   // Mirror the surface's right reservation exactly: the "Ask AI"
                   // button (right-20) is hidden while diagnostics show, when the
                   // error icon takes over the top-right corner (right-8).
-                  locked === undefined && "left-2.75",
+                  locked === undefined &&
+                    (size === "large" ? "left-2.75" : "left-2.5"),
                   locked === undefined &&
                     (action !== undefined && !showGlobalDiagnostics
                       ? "right-20"

@@ -42,6 +42,7 @@
 - Tests: `src/__tests__/*`, `src/queues/__tests__/*`
 - Live provider suites need the `LANGFUSE_LLM_CONNECTION_*` keys and run in CI's `test-worker-llm-connections` job (not on fork pull requests, which get no secrets), each behind its own path filter in `../.github/ci-paths.yml`: `test:llm-connections-only` and `test:topics-llm-providers` (Topics summary and naming requests, `src/features/topics/llm/`). `test:exclude-llm-connections` skips both.
 - Direct-event replay: `pnpm --filter worker run test:otel-replay` compares the original TypeScript, early-media TypeScript, and early-media Rust paths from identical raw S3 JSON through the production OTEL queue and their production writers into isolated ClickHouse tables, including retained legacy writes in dual-write mode. Setup and scope: `src/features/otel-ingestion/README.md`.
+- `pnpm --filter worker run typecheck` uses Bun. The worker build still uses `tsc`.
 - Native codec checks: `pnpm --filter worker run test:native-codec` selects
   `nativeCodec` suites. Build the addon first; the command requires ClickHouse
   whenever the live parity suite is present.

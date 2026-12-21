@@ -97,7 +97,7 @@ const prepare = async ({
 const createIntegration = async ({
   projectId,
   enabled = true,
-  exportSource,
+  exportSource = "TRACES_OBSERVATIONS",
 }: {
   projectId: string;
   enabled?: boolean;
@@ -120,7 +120,7 @@ const createIntegration = async ({
       forcePathStyle: false,
       fileType: "JSONL",
       exportMode: "FULL_HISTORY",
-      ...(exportSource ? { exportSource } : {}),
+      exportSource,
     },
   });
 
@@ -1014,18 +1014,29 @@ describe("Blob Storage Integration tRPC Router", () => {
         },
       });
       expect(rows).toHaveLength(2);
+      const destination = {
+        type: baseConfig.type,
+        bucketName: baseConfig.bucketName,
+        prefix: baseConfig.prefix,
+        region: baseConfig.region,
+        endpoint: baseConfig.endpoint,
+      };
       const reenableRow = rows.find((row) => row.before !== null);
       expect(JSON.parse(reenableRow?.before ?? "null")).toMatchObject({
+        ...destination,
         enabled: false,
         accessKeyId: baseConfig.accessKeyId,
         hasSecretAccessKey: true,
         lastError,
       });
       expect(JSON.parse(reenableRow?.after ?? "null")).toMatchObject({
+        ...destination,
         enabled: true,
         accessKeyId: baseConfig.accessKeyId,
         request: { requestedEnabled: true, secretAccessKeyProvided: false },
       });
+      const createRow = rows.find((row) => row.before === null);
+      expect(JSON.parse(createRow?.after ?? "null")).toMatchObject(destination);
       for (const row of rows) {
         const serialized = JSON.stringify(row);
         expect(serialized).not.toContain(baseConfig.secretAccessKey);
