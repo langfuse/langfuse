@@ -96,6 +96,13 @@ function assertCanDeleteApiKey(ctx: ServerContext, apiKey: FoundApiKey) {
         orgId: orgId ?? "",
       });
     case "ORGANIZATION":
+      // gateway service-account keys stay revocable by gateway managers
+      if (
+        apiKey.gatewayAssociation &&
+        hasAccess({ ctx, action: "gateway:manage", orgId: orgId ?? "" })
+      ) {
+        return;
+      }
       return assertAccess({
         ctx,
         action: "organization:CRUD_apiKeys",

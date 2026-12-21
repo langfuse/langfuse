@@ -4768,6 +4768,29 @@ describe("AI gateway control plane", () => {
     ).toEqual([]);
   });
 
+  it("lets gateway managers revoke service-account keys", async () => {
+    const owner = await prepare();
+    const admin = await createCallerForOrganizationRole(owner, Role.ADMIN);
+    const serviceKey = await owner.caller.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Service key",
+      metadata: {},
+      issuedAs: "serviceAccount",
+    });
+
+    await expect(
+      admin.aiGateway.revokeApiKey({ orgId: owner.org.id, id: serviceKey.id }),
+    ).resolves.toEqual({ success: true });
+    expect(
+      await prisma.apiKey.findUnique({ where: { id: serviceKey.id } }),
+    ).toBeNull();
+    expect(
+      await prisma.auditLog.findFirst({
+        where: { resourceId: serviceKey.id, action: "delete" },
+      }),
+    ).toMatchObject({ orgId: owner.org.id, resourceType: "apiKey" });
+  });
+
   it("requires a name for every gateway key", async () => {
     const owner = await prepare();
 
