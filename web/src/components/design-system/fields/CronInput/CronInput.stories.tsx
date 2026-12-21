@@ -19,7 +19,6 @@ function StatefulCronInput(
 
 const meta = preview.meta({
   component: CronInput,
-  title: "Design System/Fields/CronInput",
 });
 
 export default meta;

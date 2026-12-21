@@ -20,7 +20,6 @@ const defaultArgs: ComponentProps<typeof HaloAutomationForm> = {
 
 const meta = preview.meta({
   component: HaloAutomationForm,
-  title: "Features/Halo Automations/HaloAutomationForm",
 });
 
 export default meta;

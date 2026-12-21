@@ -6,7 +6,6 @@ import { HaloAutomationTemplateDialog } from "./HaloAutomationTemplateDialog";
 
 const meta = preview.meta({
   component: HaloAutomationTemplateDialog,
-  title: "Features/Halo Automations/HaloAutomationTemplateDialog",
 });
 
 export default meta;

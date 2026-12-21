@@ -4,7 +4,6 @@ import { HaloAutomationsEmptyState } from "./HaloAutomationsEmptyState";
 
 const meta = preview.meta({
   component: HaloAutomationsEmptyState,
-  title: "Features/Halo Automations/HaloAutomationsEmptyState",
 });
 
 export default meta;

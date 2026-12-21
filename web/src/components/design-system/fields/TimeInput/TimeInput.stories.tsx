@@ -19,7 +19,6 @@ function StatefulTimeInput(
 
 const meta = preview.meta({
   component: TimeInput,
-  title: "Design System/Fields/TimeInput",
 });
 
 export default meta;
