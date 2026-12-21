@@ -66,13 +66,5 @@ export function useAgentFilterSelection(projectId: string) {
       },
       "pushIn",
     );
-  return {
-    agentName,
-    agentScope,
-    setAgentScope,
-    setRequireRun: (next: boolean) =>
-      setAgentScope(agentScopeFromSelection(agentName, next)),
-    setAgentName: (name: string | null) =>
-      setAgentScope(agentScopeFromSelection(name, requireRun)),
-  };
+  return { agentScope, setAgentScope };
 }

@@ -22,7 +22,7 @@
     "start": "dotenv -e ../.env -- node dist/index.js",
     "build": "tsc",
     "build:test": "tsc",
-    "typecheck": "dotenv -e ../.env -- bun --no-env-file check --no-script --incremental=false -p tsconfig.json",
+    "typecheck": "dotenv -e ../.env -- pnpm dlx bun@1.5.0 --no-env-file check --no-script -p tsconfig.json",
     "dev": "dotenv -e ../.env -- tsx watch --clear-screen=false --include '../packages/shared/dist/*'  src/index.ts",
     "lint": "oxlint --max-warnings 0",
     "lint:fix": "oxlint --fix .",

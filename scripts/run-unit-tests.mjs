@@ -48,7 +48,9 @@ if (!unitOnly && args.length) {
 
   // Explicit ./ paths include nonstandard .clienttest.ts names and prevent
   // Bun's substring filters from also matching compiled copies in dist.
-  run("bun", [
+  run("pnpm", [
+    "dlx",
+    "bun@1.5.0",
     "test",
     "--no-env-file",
     "--no-install",
