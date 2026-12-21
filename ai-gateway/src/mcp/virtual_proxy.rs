@@ -35,9 +35,8 @@ use super::{
         JSONRPC_METHOD_NOT_FOUND, MCP_PROTOCOL_VERSION, MCP_SESSION_ID_HEADER, McpProtocolEra,
         ParsedMcpRequest, empty_list_result, jsonrpc_error, jsonrpc_result,
     },
-    protocol_cache::SourceProtocolCache,
     proxy::{
-        BufferedPayloadMode, ForwardMode, MAX_MCP_RESPONSE_BYTES, McpPostHeaders, UpstreamBody,
+        BufferedPayloadMode, ForwardMode, MAX_MCP_RESPONSE_BYTES, McpPostHeaders,
         build_mcp_post_headers, delivery_deadline, forward_mcp_request, is_sse_content_type,
         missing_credential_response, read_buffered_payload, send_upstream, tool_rejection_response,
         validate_upstream_url,
@@ -78,17 +77,12 @@ struct VirtualCtx<'a> {
     server: &'a McpVirtualServerTarget,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "entry point from proxy.rs carrying resolved virtual target, reservation, and correlation"
-)]
 pub(super) async fn handle_virtual_mcp_post(
     inference: &InferenceService,
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     virtual_server: &McpVirtualServerTarget,
     parsed: ParsedMcpRequest,
-    request_bytes: usize,
     reservation: MemoryReservation,
     correlation: &mut RequestCorrelation,
 ) -> Response {
@@ -98,7 +92,7 @@ pub(super) async fn handle_virtual_mcp_post(
         resolved,
         server: virtual_server,
     }
-    .handle_post(parsed, request_bytes, reservation, correlation)
+    .handle_post(parsed, reservation, correlation)
     .await
 }
 
@@ -161,7 +155,6 @@ impl<'a> VirtualCtx<'a> {
     async fn handle_post(
         &self,
         parsed: ParsedMcpRequest,
-        request_bytes: usize,
         reservation: MemoryReservation,
         correlation: &mut RequestCorrelation,
     ) -> Response {
@@ -225,7 +218,7 @@ impl<'a> VirtualCtx<'a> {
                 .await
             }
             "tools/call" => {
-                self.handle_tools_call(parsed, request_bytes, reservation, correlation)
+                self.handle_tools_call(parsed, reservation, correlation)
                     .await
             }
             method => method_not_found(
@@ -430,13 +423,10 @@ impl<'a> VirtualCtx<'a> {
                 started,
                 max_execution_time,
             };
-            let cache = SourceProtocolCache::for_source(
-                self.inference,
-                era,
-                self.resolved,
-                source.server(),
-            );
-            fetch_source_tools(&target, allowed, era, client_capabilities, cache.as_ref()).await
+            let negotiated = target
+                .negotiate_for_virtual_source(era, self.resolved)
+                .await?;
+            fetch_source_tools(&target, allowed, negotiated, client_capabilities).await
         }))
         .await
     }
@@ -444,7 +434,6 @@ impl<'a> VirtualCtx<'a> {
     async fn handle_tools_call(
         &self,
         mut parsed: ParsedMcpRequest,
-        request_bytes: usize,
         reservation: MemoryReservation,
         correlation: &mut RequestCorrelation,
     ) -> Response {
@@ -491,7 +480,6 @@ impl<'a> VirtualCtx<'a> {
             parsed.drop_params_raw();
         }
         let raw_body = parsed.take_raw_body();
-        let _ = request_bytes;
 
         forward_mcp_request(
             self.inference,
@@ -499,7 +487,7 @@ impl<'a> VirtualCtx<'a> {
             self.resolved,
             source.server(),
             parsed,
-            UpstreamBody::Single(raw_body),
+            raw_body,
             ForwardMode::VirtualToolCall {
                 upstream_tool_name: &tool_name,
             },
@@ -583,18 +571,14 @@ fn merge_source_tool_outcomes<'a>(
 async fn fetch_source_tools(
     target: &EphemeralLegacyTarget<'_>,
     allowed: Arc<HashSet<String>>,
-    client_era: McpProtocolEra,
+    mut negotiated: NegotiatedSource,
     client_capabilities: Option<&RawValue>,
-    cache: Option<&SourceProtocolCache>,
 ) -> Result<SourceToolsBatch, SourceToolsError> {
-    let mut negotiated = target
-        .negotiate_for_virtual_source(client_era, cache)
-        .await?;
     let mut result = fetch_tools_pages(target, &allowed, &negotiated, client_capabilities).await;
     // Only the first page from a cached route can signal a stale version.
     // Renegotiate once, without carrying a cursor or session across protocols.
     if let Err(SourceToolsError::StaleProtocolCache) = result
-        && let Some(cache) = cache
+        && let Some(cache) = negotiated.cache.take()
     {
         cache.invalidate().await;
         negotiated.close_session().await;
@@ -602,7 +586,7 @@ async fn fetch_source_tools(
         result = fetch_tools_pages(target, &allowed, &negotiated, client_capabilities).await;
     }
     if let Err(SourceToolsError::AuthRejected(_)) = result
-        && let Some(cache) = cache
+        && let Some(cache) = &negotiated.cache
     {
         cache.invalidate().await;
     }

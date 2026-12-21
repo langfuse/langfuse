@@ -22,9 +22,8 @@ use crate::{
 
 use super::{
     errors::apply_mcp_response_headers,
-    legacy_session::is_genuine_protocol_mismatch,
-    protocol::{McpProtocolEra, extract_response_outcome, insert_modern_result_type},
-    protocol_cache::SourceProtocolCache,
+    legacy_session::{NegotiatedSource, is_genuine_protocol_mismatch},
+    protocol::{extract_response_outcome, insert_modern_result_type},
     proxy::MAX_MCP_RESPONSE_BYTES,
     telemetry::McpTelemetrySession,
 };
@@ -34,22 +33,10 @@ pub(super) struct SseRelayConfig {
     pub(super) session_id: Option<HeaderValue>,
     pub(super) max_execution_time: Duration,
     pub(super) stall_timeout: Duration,
-    pub(super) translate_legacy_result_to_modern: bool,
-    pub(super) stale_protocol_check: Option<(SourceProtocolCache, McpProtocolEra)>,
-    pub(super) on_finish: Option<Box<dyn FnOnce() + Send>>,
+    pub(super) source: NegotiatedSource,
 }
 
 type SseOutcome = (bool, Option<String>, Option<Value>);
-
-struct OnDrop(Option<Box<dyn FnOnce() + Send>>);
-
-impl Drop for OnDrop {
-    fn drop(&mut self) {
-        if let Some(callback) = self.0.take() {
-            callback();
-        }
-    }
-}
 
 struct McpSseObserver {
     decoder: SseDecoder,
@@ -57,23 +44,23 @@ struct McpSseObserver {
     include_content: bool,
     final_outcome: Option<SseOutcome>,
     telemetry_session: McpTelemetrySession,
-    stale_protocol_check: Option<(SourceProtocolCache, McpProtocolEra)>,
-    on_finish: OnDrop,
+    source: NegotiatedSource,
 }
 
 impl StreamObserver for McpSseObserver {
     fn push_bytes(&mut self, bytes: &[u8]) {
         let capture_telemetry = self.telemetry_session.is_active();
-        if !capture_telemetry && self.stale_protocol_check.is_none() {
+        if !capture_telemetry && self.source.cache.is_none() {
             return;
         }
         let status = self.status;
         // Bound SSE observation to the per-request fixed reservation cap.
         self.decoder
             .push(bytes, MAX_OUTPUT_CAPTURE_BYTES, |payload| {
-                if let Some((_, used_era)) = &self.stale_protocol_check
-                    && is_genuine_protocol_mismatch(*used_era, status, payload)
-                    && let Some((cache, _)) = self.stale_protocol_check.take()
+                if let Some(cache) = self
+                    .source
+                    .cache
+                    .take_if(|_| is_genuine_protocol_mismatch(self.source.era, status, payload))
                 {
                     tokio::spawn(async move { cache.invalidate().await });
                 }
@@ -118,7 +105,7 @@ impl StreamObserver for McpSseObserver {
             ),
             _ => (McpObservationLevel::Default, None),
         };
-        drop(self.on_finish);
+        drop(self.source);
         self.telemetry_session
             .finish(Some(self.status.as_u16()), level, error_message, output);
     }
@@ -142,8 +129,7 @@ pub(super) fn relay_sse_response(
         include_content: telemetry_session.is_full_ingestion(),
         final_outcome: None,
         telemetry_session,
-        stale_protocol_check: config.stale_protocol_check,
-        on_finish: OnDrop(config.on_finish),
+        source: config.source,
     };
 
     let upstream_chunks = upstream.bytes_stream().map(|chunk| {
@@ -156,7 +142,7 @@ pub(super) fn relay_sse_response(
         })
     });
 
-    let body = if config.translate_legacy_result_to_modern {
+    let body = if status.is_success() && observer.source.requires_translation() {
         let translated = translate_sse_stream_to_modern(
             upstream_chunks,
             inference.memory_budget(),
@@ -205,14 +191,9 @@ struct CompletedSseEvent {
     reservation: MemoryReservation,
 }
 
-struct ReservedBytes {
-    data: Vec<u8>,
-    _reservation: MemoryReservation,
-}
-
-impl AsRef<[u8]> for ReservedBytes {
+impl AsRef<[u8]> for CompletedSseEvent {
     fn as_ref(&self) -> &[u8] {
-        &self.data
+        &self.raw
     }
 }
 
@@ -225,40 +206,30 @@ struct ModernizeStreamState<S> {
 }
 
 async fn process_completed_sse_event(
-    event: CompletedSseEvent,
+    mut event: CompletedSseEvent,
     cpu: &CpuWork,
 ) -> Result<Bytes, ProviderError> {
-    let CompletedSseEvent {
-        raw,
-        terminated,
-        mut reservation,
-    } = event;
-    let event_len = raw.len();
+    let event_len = event.raw.len();
     // Reserve worst-case transient scratch (`joined` + spliced JSON + rebuilt
     // multiline SSE frame) alongside `raw` (already reserved).
     let copy_headroom = event_len.saturating_mul(3).saturating_add(64);
-    reservation
+    event
+        .reservation
         .try_reserve_additional(copy_headroom, "mcp_sse_modernize")
         .map_err(|_| ProviderError::Transport)?;
-    // Move `reservation` into the blocking task and into the returned `Bytes`
-    // owner so permits remain held on cancellation and until downstream drains
-    // the full frame.
-    let (transformed, reservation) = cpu
-        .run(
-            CpuJob::ParseRequest,
-            CpuClass::Standard,
-            event_len,
-            move || {
-                let out = transform_sse_event_bytes(raw, terminated);
-                (out, reservation)
-            },
-        )
-        .await
-        .ok_or(ProviderError::Transport)?;
-    Ok(Bytes::from_owner(ReservedBytes {
-        data: transformed,
-        _reservation: reservation,
-    }))
+    // The event owns its permits through CPU work, cancellation and delivery
+    // until downstream drops the last copy of the frame.
+    cpu.run(
+        CpuJob::ParseRequest,
+        CpuClass::Standard,
+        event_len,
+        move || {
+            event.raw = transform_sse_event_bytes(event.raw, event.terminated);
+            Bytes::from_owner(event)
+        },
+    )
+    .await
+    .ok_or(ProviderError::Transport)
 }
 
 /// Streams SSE chunks live while injecting `"resultType": "complete"` into

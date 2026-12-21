@@ -546,18 +546,26 @@ impl From<NegotiationError> for LegacyInitError {
 }
 
 pub(super) struct NegotiatedSource {
+    client_era: McpProtocolEra,
     pub(super) era: McpProtocolEra,
     session: Option<LegacySessionGuard>,
+    pub(super) cache: Option<SourceProtocolCache>,
     pub(super) from_cache: bool,
 }
 
 impl NegotiatedSource {
-    fn modern(from_cache: bool) -> Self {
+    pub(super) fn direct(era: McpProtocolEra) -> Self {
         Self {
-            era: McpProtocolEra::Modern,
+            client_era: era,
+            era,
             session: None,
-            from_cache,
+            cache: None,
+            from_cache: false,
         }
+    }
+
+    pub(super) fn requires_translation(&self) -> bool {
+        self.client_era == McpProtocolEra::Modern && self.era == McpProtocolEra::Legacy
     }
 
     pub(super) fn session_id(&self) -> Option<&str> {
@@ -689,7 +697,7 @@ impl LegacySessionCleanup {
 
 /// Owns an ephemeral `2025-11-25` upstream MCP session and guarantees a bounded
 /// `DELETE` teardown on explicit close, SSE stream transfer, or early drop.
-pub(super) struct LegacySessionGuard {
+struct LegacySessionGuard {
     session_id: String,
     cleanup: Option<LegacySessionCleanup>,
 }
@@ -699,20 +707,11 @@ impl LegacySessionGuard {
         &self.session_id
     }
 
-    pub(super) async fn close(mut self) {
+    async fn close(mut self) {
         if let Some(cleanup) = self.cleanup.take() {
             let handle = tokio::spawn(cleanup.run());
             let _ = handle.await;
         }
-    }
-
-    pub(super) fn into_callback(mut self) -> Box<dyn FnOnce() + Send> {
-        let cleanup = self.cleanup.take();
-        Box::new(move || {
-            if let Some(cleanup) = cleanup {
-                cleanup.spawn();
-            }
-        })
     }
 }
 
@@ -990,28 +989,29 @@ impl EphemeralLegacyTarget<'_> {
 
     pub(super) async fn discover_for_modern_client(
         &self,
-        cache: Option<&SourceProtocolCache>,
+        cache: Option<SourceProtocolCache>,
     ) -> Result<NegotiatedSource, NegotiationError> {
         let source = self.negotiate_modern_cold().await?;
-        if let Some(cache) = cache {
+        if let Some(cache) = &cache {
             cache.record_confirmed(source.era).await;
         }
-        Ok(source)
+        Ok(NegotiatedSource { cache, ..source })
     }
 
     async fn negotiate_modern_cold(&self) -> Result<NegotiatedSource, NegotiationError> {
+        let modern = NegotiatedSource::direct(McpProtocolEra::Modern);
         let discovery = self
             .probe_modern_read_only("server/discover", &Value::from("lf-discover"))
             .await?;
         if discovery == ModernProbeOutcome::Confirmed {
-            return Ok(NegotiatedSource::modern(false));
+            return Ok(modern);
         }
 
         match self.init_session().await {
             Ok(guard) => Ok(NegotiatedSource {
                 era: McpProtocolEra::Legacy,
                 session: guard,
-                from_cache: false,
+                ..modern
             }),
             Err(LegacyInitError::Failed(err)) => Err(err),
             Err(LegacyInitError::ProtocolMismatch) => {
@@ -1023,7 +1023,7 @@ impl EphemeralLegacyTarget<'_> {
                         .await?
                         == ModernProbeOutcome::Confirmed
                 {
-                    return Ok(NegotiatedSource::modern(false));
+                    return Ok(modern);
                 }
                 Err(NegotiationError::Http(
                     StatusCode::BAD_GATEWAY,
@@ -1039,15 +1039,23 @@ impl EphemeralLegacyTarget<'_> {
     pub(super) async fn negotiate_for_virtual_source(
         &self,
         client_era: McpProtocolEra,
-        cache: Option<&SourceProtocolCache>,
+        resolved: &McpResolvedContext,
     ) -> Result<NegotiatedSource, NegotiationError> {
+        let cache =
+            SourceProtocolCache::for_source(self.inference, client_era, resolved, self.server);
         if client_era == McpProtocolEra::Modern {
-            let known = match cache {
+            let known = match &cache {
                 Some(cache) => cache.cached_version().await,
                 None => None,
             };
             match known {
-                Some(McpProtocolEra::Modern) => return Ok(NegotiatedSource::modern(true)),
+                Some(McpProtocolEra::Modern) => {
+                    return Ok(NegotiatedSource {
+                        cache,
+                        from_cache: true,
+                        ..NegotiatedSource::direct(client_era)
+                    });
+                }
                 Some(McpProtocolEra::Legacy) => {}
                 None => return self.discover_for_modern_client(cache).await,
             }
@@ -1057,8 +1065,10 @@ impl EphemeralLegacyTarget<'_> {
         // modern clients routed to a legacy source need a fresh handshake.
         match self.init_session().await {
             Ok(session) => Ok(NegotiatedSource {
+                client_era,
                 era: McpProtocolEra::Legacy,
                 session,
+                cache,
                 from_cache: client_era == McpProtocolEra::Modern,
             }),
             Err(LegacyInitError::Failed(err)) => {
@@ -1093,28 +1103,29 @@ impl EphemeralLegacyTarget<'_> {
         tool_name: &str,
         raw_body: Bytes,
         reservation: MemoryReservation,
-        cache: Option<&SourceProtocolCache>,
+        resolved: &McpResolvedContext,
     ) -> Result<
-        (
-            reqwest::Response,
-            Option<LegacySessionGuard>,
-            McpProtocolEra,
-            MemoryReservation,
-        ),
+        (reqwest::Response, NegotiatedSource, MemoryReservation),
         (StatusCode, &'static str, &'static str),
     > {
-        let mut negotiated = match self.negotiate_for_virtual_source(client_era, cache).await {
+        let mut negotiated = match self
+            .negotiate_for_virtual_source(client_era, resolved)
+            .await
+        {
             Ok(negotiated) => negotiated,
             Err(NegotiationError::AuthRejected(auth_status)) => {
                 let mut response = axum::http::Response::new(Bytes::new());
                 *response.status_mut() = auth_status;
-                return Ok((response.into(), None, client_era, reservation));
+                return Ok((
+                    response.into(),
+                    NegotiatedSource::direct(client_era),
+                    reservation,
+                ));
             }
             Err(NegotiationError::Http(s, c, m)) => return Err((s, c, m)),
         };
 
-        let strip_modern_meta =
-            client_era == McpProtocolEra::Modern && negotiated.era == McpProtocolEra::Legacy;
+        let strip_modern_meta = negotiated.requires_translation();
         let rewrite_name = tool_name.to_owned();
         let body_len = raw_body.len();
         let (rewritten, reservation) = match self
@@ -1155,15 +1166,7 @@ impl EphemeralLegacyTarget<'_> {
             }
         };
 
-        let resp = match self
-            .post_tool_call(
-                negotiated.era,
-                tool_name,
-                negotiated.session_id(),
-                rewritten,
-            )
-            .await
-        {
+        let resp = match self.post_tool_call(&negotiated, tool_name, rewritten).await {
             Ok(resp) => resp,
             Err(err) => {
                 negotiated.close_session().await;
@@ -1174,21 +1177,21 @@ impl EphemeralLegacyTarget<'_> {
         let status = resp.status();
         if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
             && self.server.auth_type() != McpAuthType::None
-            && let Some(cache) = cache
+            && let Some(cache) = &negotiated.cache
         {
             cache.invalidate().await;
         }
 
-        Ok((resp, negotiated.session, negotiated.era, reservation))
+        Ok((resp, negotiated, reservation))
     }
 
     async fn post_tool_call(
         &self,
-        era: McpProtocolEra,
+        negotiated: &NegotiatedSource,
         tool_name: &str,
-        session_id: Option<&str>,
         body: UpstreamBody,
     ) -> Result<reqwest::Response, (StatusCode, &'static str, &'static str)> {
+        let era = negotiated.era;
         let headers = build_mcp_post_headers(
             self.incoming_headers,
             &McpPostHeaders {
@@ -1196,7 +1199,7 @@ impl EphemeralLegacyTarget<'_> {
                 protocol_version: Some(era.version()),
                 method: Some("tools/call"),
                 target_name: Some(tool_name),
-                session_id,
+                session_id: negotiated.session_id(),
                 forward_mcp_params: era == McpProtocolEra::Modern,
                 inherit_accept: false,
             },
