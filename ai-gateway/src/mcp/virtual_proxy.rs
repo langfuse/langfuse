@@ -6,7 +6,7 @@ use axum::{
     response::Response,
 };
 use futures_util::future::join_all;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value, json, value::RawValue};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -212,7 +212,7 @@ impl<'a> VirtualCtx<'a> {
                     &req_id,
                     era,
                     version,
-                    parsed.client_capabilities.as_ref(),
+                    parsed.client_capabilities_json.as_deref(),
                     reservation,
                     correlation,
                 )
@@ -235,7 +235,7 @@ impl<'a> VirtualCtx<'a> {
         req_id: &Value,
         era: McpProtocolEra,
         version: Option<&'static str>,
-        client_capabilities: Option<&Value>,
+        client_capabilities: Option<&RawValue>,
         mut reservation: MemoryReservation,
         correlation: &mut RequestCorrelation,
     ) -> Response {
@@ -408,7 +408,7 @@ impl<'a> VirtualCtx<'a> {
         &self,
         ready: Vec<(&'a McpVirtualSourceTarget, Arc<HashSet<String>>)>,
         era: McpProtocolEra,
-        client_capabilities: Option<&Value>,
+        client_capabilities: Option<&RawValue>,
         started: Instant,
         max_execution_time: std::time::Duration,
     ) -> Vec<Result<SourceToolsBatch, SourceToolsError>> {
@@ -598,7 +598,7 @@ async fn fetch_source_tools(
     target: &EphemeralLegacyTarget<'_>,
     allowed: Arc<HashSet<String>>,
     client_era: McpProtocolEra,
-    client_capabilities: Option<&Value>,
+    client_capabilities: Option<&RawValue>,
 ) -> Result<SourceToolsBatch, SourceToolsError> {
     let capacity_err = |_| {
         SourceToolsError::Http((
@@ -764,6 +764,45 @@ struct ToolsPage {
     next_cursor: Option<String>,
 }
 
+fn build_tools_list_request_body(
+    page: usize,
+    cursor: Option<&str>,
+    era: McpProtocolEra,
+    caps_raw: &str,
+) -> Bytes {
+    let mut out = String::with_capacity(
+        128 + cursor.map_or(0, str::len)
+            + if era == McpProtocolEra::Modern {
+                caps_raw.len()
+            } else {
+                0
+            },
+    );
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":");
+    out.push_str(&page.to_string());
+    out.push_str(",\"method\":\"tools/list\",\"params\":{");
+    let mut has_field = false;
+    if let Some(cursor) = cursor
+        && let Ok(encoded) = serde_json::to_string(cursor)
+    {
+        out.push_str("\"cursor\":");
+        out.push_str(&encoded);
+        has_field = true;
+    }
+    if era == McpProtocolEra::Modern {
+        if has_field {
+            out.push(',');
+        }
+        out.push_str("\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"");
+        out.push_str(MCP_PROTOCOL_VERSION);
+        out.push_str("\",\"io.modelcontextprotocol/clientCapabilities\":");
+        out.push_str(caps_raw);
+        out.push('}');
+    }
+    out.push_str("}}");
+    Bytes::from(out)
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "fetches one tools/list page with cursor, era, session, and shared memory reservation"
@@ -774,7 +813,7 @@ async fn fetch_tools_page(
     cursor: Option<&str>,
     allowed: Arc<HashSet<String>>,
     era: McpProtocolEra,
-    client_capabilities: Option<&Value>,
+    client_capabilities: Option<&RawValue>,
     session_id: Option<&str>,
     allow_fallback: bool,
     reservation: &mut MemoryReservation,
@@ -790,25 +829,25 @@ async fn fetch_tools_page(
         )));
     }
 
-    let mut params = Map::new();
-    if let Some(cursor) = cursor {
-        params.insert("cursor".into(), Value::String(cursor.to_owned()));
-    }
-    if era == McpProtocolEra::Modern {
-        params.insert(
-            "_meta".into(),
-            json!({
-                "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
-                "io.modelcontextprotocol/clientCapabilities": client_capabilities
-                    .cloned()
-                    .unwrap_or_else(|| json!({})),
-            }),
-        );
-    }
-    let body = Bytes::from(
-        json!({ "jsonrpc": "2.0", "id": page, "method": "tools/list", "params": params })
-            .to_string(),
-    );
+    let caps_raw = client_capabilities.map_or("{}", RawValue::get);
+    let estimated_body_len = 160
+        + cursor.map_or(0, |c| c.len().saturating_mul(2))
+        + if era == McpProtocolEra::Modern {
+            caps_raw.len()
+        } else {
+            0
+        };
+    reservation
+        .try_reserve_body(estimated_body_len, "mcp_virtual_tools_page")
+        .map_err(|_| {
+            SourceToolsError::Http((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "capacity",
+                "Gateway is at capacity",
+            ))
+        })?;
+
+    let body = build_tools_list_request_body(page, cursor, era, caps_raw);
     let protocol_version = match era {
         McpProtocolEra::Modern => MCP_PROTOCOL_VERSION,
         McpProtocolEra::Legacy => MCP_LEGACY_PROTOCOL_VERSION,

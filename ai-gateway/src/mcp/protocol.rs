@@ -88,11 +88,21 @@ pub(crate) enum DeleteHeaderRejection {
     Protocol(ProtocolRejection),
 }
 
+fn deserialize_present_raw_value<'de, D>(deserializer: D) -> Result<Option<Box<RawValue>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Box::<RawValue>::deserialize(deserializer).map(Some)
+}
+
+const MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES: usize = 64 * 1024;
+
 #[derive(Deserialize)]
 struct JsonRpcEnvelope {
     jsonrpc: Option<Value>,
     id: Option<Value>,
     method: Option<Value>,
+    #[serde(default, deserialize_with = "deserialize_present_raw_value")]
     params: Option<Box<RawValue>>,
     result: Option<Box<RawValue>>,
     error: Option<Box<RawValue>>,
@@ -127,7 +137,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) session_id: Option<String>,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
-    pub(crate) client_capabilities: Option<Value>,
+    pub(crate) client_capabilities_json: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
 }
 
@@ -326,10 +336,12 @@ pub(crate) fn parse_mcp_request(
     )?;
 
     let trace_headers = effective_trace_headers(headers, params_meta);
-    let client_capabilities = params_meta
+    let client_capabilities_json = params_meta
         .and_then(|meta| meta.get("io.modelcontextprotocol/clientCapabilities"))
         .filter(|val| val.is_object())
-        .cloned();
+        .and_then(|val| serde_json::to_string(val).ok())
+        .filter(|raw| raw.len() <= MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES)
+        .and_then(|raw| RawValue::from_string(raw).ok());
 
     Ok(ParsedMcpRequest {
         id: envelope.id,
@@ -342,7 +354,7 @@ pub(crate) fn parse_mcp_request(
         session_id,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
-        client_capabilities,
+        client_capabilities_json,
         trace_headers,
     })
 }
@@ -416,7 +428,7 @@ fn try_parse_legacy_client_response(
         session_id,
         raw_body: Some(raw_body.clone()),
         params_raw: None,
-        client_capabilities: None,
+        client_capabilities_json: None,
         trace_headers: HeaderMap::new(),
     }))
 }
@@ -1033,6 +1045,8 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"argument":{"name":"a","value":"v"}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/unknown","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":123,"name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":null}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":[{"type":"ref/prompt"}]}"#.as_slice(),
         ] {
             assert!(parse_mcp_request(&headers, Bytes::copy_from_slice(invalid)).is_err());
         }
