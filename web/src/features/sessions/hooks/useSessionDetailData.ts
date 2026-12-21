@@ -1,8 +1,12 @@
 import { useLatched } from "@/src/hooks/useLatched";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 
-/** Detail pages render 401 and 404 inline, so those responses must not toast. */
-const SESSION_DETAIL_QUERY_META = { silentHttpCodes: [401, 404] };
+/**
+ * Detail pages render 401 and 404 inline, so those responses must not toast.
+ * Every observer of this query key has to pass the same meta: TanStack Query
+ * keeps one options object, and the last observer to mount overwrites it.
+ */
+export const SESSION_DETAIL_QUERY_META = { silentHttpCodes: [401, 404] };
 
 function useLatchedSessionNotFound({
   projectId,
