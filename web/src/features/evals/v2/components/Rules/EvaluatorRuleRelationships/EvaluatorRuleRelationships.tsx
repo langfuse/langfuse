@@ -398,7 +398,6 @@ function EvaluatorRuleRelationshipsSheetContent({
             ...preparedEvaluatorMapping,
           }}
           onOpenChange={setCreateOpen}
-          successNotification="toast"
         />
       ) : null}
     </>

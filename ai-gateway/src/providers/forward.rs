@@ -27,9 +27,8 @@ use tokio::time::Instant;
 
 use super::{
     DestinationClients, ForwardError, ForwardRequest, InFlight, ProviderError, ProviderTransport,
-    RequestBody, Route, StreamOptions, apply_connection_auth, chat_completions,
-    extra_connection_headers, finish_forward_response, request_params, routing_policy,
-    spawn_detached,
+    RequestBody, Route, StreamOptions, apply_connection_auth, extra_connection_headers,
+    finish_forward_response, request_params, routing_policy, spawn_detached,
 };
 use crate::{
     capture::{self, RelayOutcome},
@@ -919,9 +918,11 @@ pub(super) fn split_upstream_body(
     if model_range.start > model_range.end || model_range.end > body.len() {
         return Err(ProviderError::Configuration);
     }
-    let extra = (matches!(route, Route::OpenAiChatCompletions) && streaming)
-        .then(|| chat_completions::stream_usage_edit(&body, stream_options))
-        .flatten();
+    let extra = if matches!(route, Route::OpenAiChatCompletions) && streaming {
+        stream_options.edit(&body)?
+    } else {
+        None
+    };
     if extra.is_none() && redactions.is_empty() {
         let prefix = body.slice(..model_range.start);
         let suffix = body.slice(model_range.end..);
@@ -934,8 +935,8 @@ pub(super) fn split_upstream_body(
 
     let mut edits: Vec<(Range<usize>, &[u8])> =
         Vec::with_capacity(usize::from(extra.is_some()) + redactions.len());
-    if let Some((range, replacement)) = &extra {
-        edits.push((range.clone(), replacement.as_slice()));
+    if let Some((range, replacement)) = extra {
+        edits.push((range, replacement));
     }
     edits.extend(
         redactions

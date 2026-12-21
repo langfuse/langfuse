@@ -99,7 +99,7 @@ export default function EvaluatorsPage() {
             <ActionButton
               hasAccess={hasWriteAccess}
               href={`/project/${projectId}/evals/legacy/new`}
-              icon={<Plus size="base" color="default" />}
+              icon={<Plus size="base" color="inherit" />}
               trackingEventName="eval_config:new_form_open"
               variant="default"
               usageLimit={

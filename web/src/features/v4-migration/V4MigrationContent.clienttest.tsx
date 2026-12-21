@@ -9,9 +9,18 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";
+
+function MigrationTestProviders({ children }: React.PropsWithChildren) {
+  return (
+    <ClipboardProvider>
+      <CodeHighlightingProvider>{children}</CodeHighlightingProvider>
+    </ClipboardProvider>
+  );
+}
 
 const render = (ui: React.ReactElement) =>
-  rtlRender(ui, { wrapper: ClipboardProvider });
+  rtlRender(ui, { wrapper: MigrationTestProviders });
 
 import {
   V4MigrationAgentUpgradeSection,
@@ -181,7 +190,6 @@ const mocks = vi.hoisted(() => ({
   canToggleV4: true,
   isV4: true,
   hasApiKeyCreateAccess: true,
-  canUpdateOrgSettings: true,
   aiFeaturesEnabled: true,
   createProjectApiKey: vi.fn(),
 }));
@@ -239,10 +247,6 @@ vi.mock("@/src/features/projects/hooks", () => ({
 
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => mocks.hasApiKeyCreateAccess,
-}));
-
-vi.mock("@/src/features/rbac/utils/checkOrganizationAccess", () => ({
-  useHasOrganizationAccess: () => mocks.canUpdateOrgSettings,
 }));
 
 vi.mock("@/src/features/v4-migration/hooks/useV4MigrationData", () => ({
@@ -330,7 +334,6 @@ describe("V4MigrationDetailsContent", () => {
     mocks.migrationData.experimentInstrumentationUpgradePath = null;
     mocks.canToggleV4 = true;
     mocks.isV4 = true;
-    mocks.canUpdateOrgSettings = true;
     mocks.aiFeaturesEnabled = true;
     mocks.migrationData.sdk = cleanSdkState();
     mocks.migrationData.apis = { status: "loaded", count: 1 };
@@ -1281,9 +1284,10 @@ describe("V4MigrationDetailsContent", () => {
     );
   });
 
-  it("keeps the choice screen when AI features are disabled", () => {
+  it("hands off to the shared enable dialog when AI features are disabled", () => {
     mocks.migrationData.evals = { status: "loaded", count: 1 };
     mocks.aiFeaturesEnabled = false;
+    mocks.openAssistant.mockReturnValue(false);
 
     render(<V4MigrationDetailsContent projectId="project-1" />);
 
@@ -1293,29 +1297,7 @@ describe("V4MigrationDetailsContent", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Update evals" }));
 
-    // … and the dialog does not preselect the assistant, so the choice
-    // screen keeps owning the enable-AI flow.
-    const migrationDialog = screen.getByRole("dialog");
-    expect(
-      within(migrationDialog).getByRole("heading", {
-        name: "How would you like to upgrade your evaluators?",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(migrationDialog).getByRole("button", {
-        name: /^Use Halo/,
-      }),
-    ).toBeInTheDocument();
-  });
-
-  it("shows the admin handoff after a non-admin chooses the Assistant", () => {
-    mocks.migrationData.evals = { status: "loaded", count: 1 };
-    mocks.canUpdateOrgSettings = false;
-    mocks.aiFeaturesEnabled = false;
-
-    render(<V4MigrationDetailsContent projectId="project-1" />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Update evals" }));
+    // … and the dialog does not preselect the assistant.
     const migrationDialog = screen.getByRole("dialog");
     fireEvent.click(
       within(migrationDialog).getByRole("button", {
@@ -1323,16 +1305,17 @@ describe("V4MigrationDetailsContent", () => {
       }),
     );
 
+    expect(mocks.openAssistant).toHaveBeenCalledWith("v4_migration");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(
-      screen.getByRole("heading", {
-        name: "Ask your organization admin to enable AI features",
+      within(migrationDialog).getByRole("heading", {
+        name: "How would you like to upgrade your evaluators?",
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/enable AI features for our Langfuse organization/),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Continue with manual upgrade" }),
+      within(migrationDialog).queryByRole("button", {
+        name: "Start upgrade now",
+      }),
     ).not.toBeInTheDocument();
   });
 });

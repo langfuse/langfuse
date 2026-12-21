@@ -46,7 +46,11 @@ import {
   type InAppAgentActivityByConversationId,
 } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 import { InAppAgentActivityNotifications } from "@/src/features/in-app-agent/components/InAppAgentActivityNotifications";
-import { InAppAgentBackgroundClient } from "@/src/features/in-app-agent/lib/backgroundAgentClient";
+import type { InAppAgentQueuedMessage } from "@/src/features/in-app-agent/components/InAppAgentQueuedMessages";
+import {
+  IN_APP_AGENT_TOOL_ERROR_METADATA_KEY,
+  InAppAgentBackgroundClient,
+} from "@/src/features/in-app-agent/lib/backgroundAgentClient";
 import {
   BackgroundExecutionSessionController,
   isCancellableBackgroundRun,
@@ -76,7 +80,7 @@ import {
 } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { evaluateSetStateAction } from "@/src/utils/evaluate-set-state-action";
-import { InAppAgentDisabledDialogController } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogController";
+import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   getCompletedToolCalls,
@@ -101,6 +105,7 @@ const EMPTY_BACKGROUND_VIEW: BackgroundExecutionView = {
 
 export type InAppAgentEntryPoint =
   | "top_nav"
+  | "sidebar"
   | "keyboard_shortcut"
   | "command_menu"
   | "dashboard_widget"
@@ -108,7 +113,14 @@ export type InAppAgentEntryPoint =
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor"
-  | "home_composer";
+  | "topic_facet"
+  | "home_composer"
+  | "report_cta";
+
+export type InAppAgentComposerDraft = {
+  id: number;
+  text: string;
+};
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -132,6 +144,8 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
+  prefillAssistant: () => false,
+  composerDraft: null,
   isAiFeaturesOff: false,
   layoutMode: "dock-right",
   setLayoutMode: () => undefined,
@@ -145,6 +159,7 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   messages: [],
   liveMessageVersion: 0,
   conversations: [],
+  isLoadingConversations: false,
   hasMoreConversations: false,
   isLoadingMoreConversations: false,
   activityByConversationId: new Map(),
@@ -156,6 +171,9 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   selectConversation: () => undefined,
   deleteConversation: async () => undefined,
   submit: async () => false,
+  queuedMessages: [],
+  queueMessage: async () => false,
+  removeQueuedMessage: () => undefined,
   approveToolCall: async () => undefined,
   approvalMode: undefined,
   setApprovalMode: () => undefined,
@@ -198,6 +216,9 @@ type InAppAiAgentContextType = {
   setOpen: Dispatch<SetStateAction<boolean>>;
   /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
+  /** Opens a fresh conversation and prefills the composer without sending. */
+  prefillAssistant: (prompt: string, source: InAppAgentEntryPoint) => boolean;
+  composerDraft: InAppAgentComposerDraft | null;
   /** The organization has AI features off, so no run can start. */
   isAiFeaturesOff: boolean;
   /** Desktop only; a phone always shows the drawer. */
@@ -214,6 +235,7 @@ type InAppAiAgentContextType = {
   messages: InAppAiAgentMessage[];
   liveMessageVersion: number;
   conversations: InAppAiAgentConversation[];
+  isLoadingConversations: boolean;
   hasMoreConversations: boolean;
   isLoadingMoreConversations: boolean;
   /** Conversations wanting attention, by id. */
@@ -231,6 +253,12 @@ type InAppAiAgentContextType = {
     content: string,
     options?: InAppAgentSubmitOptions,
   ) => Promise<boolean>;
+  /** The selected conversation's follow-ups, sent one per turn as each turn
+   * succeeds. After a stopped or failed turn they wait for the next one. */
+  queuedMessages: readonly InAppAgentQueuedMessage[];
+  /** Queues behind the running turn, or sends now when nothing runs. */
+  queueMessage: (content: string) => Promise<boolean>;
+  removeQueuedMessage: (messageId: string) => void;
   approveToolCall: (approvalId: string) => Promise<void>;
   /** The selected conversation's mode; undefined until it is persisted. */
   approvalMode: InAppAgentApprovalMode | undefined;
@@ -248,6 +276,8 @@ type InAppAiAgentContextType = {
     comment?: string | null;
   }) => Promise<void>;
 };
+
+const NO_QUEUED_MESSAGES: readonly InAppAgentQueuedMessage[] = [];
 
 const InAppAiAgentContext = createContext<InAppAiAgentContextType | null>(null);
 
@@ -346,6 +376,16 @@ function InAppAiAgentProviderInner({
     );
   const { layoutMode, setLayoutMode, leaveFullPage } =
     useInAppAgentLayoutMode();
+  // Remembers when the user minimizes from full-page mode so clicking the Halo
+  // launcher reopens in full-page mode instead of dropping back to the sidebar.
+  const reopenInFullPageRef = useRef(false);
+  const setAgentLayoutMode = useCallback(
+    (nextLayoutMode: InAppAgentLayoutMode) => {
+      reopenInFullPageRef.current = false;
+      setLayoutMode(nextLayoutMode);
+    },
+    [setLayoutMode],
+  );
   // Key by conversation so another conversation cannot release its submit lock.
   const [submittingConversationId, setSubmittingConversationId] = useState<
     string | null
@@ -362,6 +402,9 @@ function InAppAiAgentProviderInner({
     () => new Set(),
   );
   const [error, setError] = useState<InAppAgentError | null>(null);
+  const [composerDraft, setComposerDraft] =
+    useState<InAppAgentComposerDraft | null>(null);
+  const composerDraftIdRef = useRef(0);
   const backgroundSessionRef = useRef<BackgroundExecutionSession | null>(null);
   const [backgroundSession, setBackgroundSession] =
     useState<BackgroundExecutionSession | null>(null);
@@ -414,6 +457,9 @@ function InAppAiAgentProviderInner({
   const isSubmitting =
     submittingConversationId !== null &&
     submittingConversationId === selectedConversationId;
+  const queueMessageMutation = api.inAppAgent.queueMessage.useMutation();
+  const removeQueuedMessageMutation =
+    api.inAppAgent.removeQueuedMessage.useMutation();
 
   const conversations = useMemo(
     () =>
@@ -557,6 +603,21 @@ function InAppAiAgentProviderInner({
     isBackgroundRunning,
     isSelectedConversationNotFound,
   ]);
+  // The worker starts a queued message as a run whose user message keeps the
+  // queued id, so it leaves the list as soon as it streams in.
+  const queuedMessages = useMemo(() => {
+    const stored =
+      conversationQuery.data?.conversation.id === selectedConversationId
+        ? conversationQuery.data.queuedMessages
+        : undefined;
+    if (!stored || stored.length === 0) {
+      return NO_QUEUED_MESSAGES;
+    }
+    const sentIds = new Set(
+      currentSource.messages.map((message) => message.id),
+    );
+    return stored.filter((message) => !sentIds.has(message.id));
+  }, [conversationQuery.data, currentSource.messages, selectedConversationId]);
   const messagesWithUiState = useMemo(() => {
     // Unpaired tool calls and empty assistant messages are pruned only once the
     // transcript is settled. A live seed must keep them: an in-flight tool call
@@ -787,7 +848,8 @@ function InAppAiAgentProviderInner({
                 {
                   toolCallId,
                   toolName,
-                  toolError: event.metadata?.["langfuse.toolError"],
+                  toolError:
+                    event.metadata?.[IN_APP_AGENT_TOOL_ERROR_METADATA_KEY],
                   toolResult: event.content,
                 },
               ],
@@ -999,6 +1061,7 @@ function InAppAiAgentProviderInner({
 
   const selectConversation = useCallback(
     (conversationId: string | null) => {
+      setComposerDraft(null);
       if (conversationId === _selectedConversationId) {
         return;
       }
@@ -1159,6 +1222,7 @@ function InAppAiAgentProviderInner({
         }
         capture("in_app_agent:new_chat_turn", { entryPoint });
         startedRun = true;
+        setComposerDraft(null);
         clearLoadingEvents();
         execution.catch((error: unknown) => {
           if (backgroundSession.getSnapshot().attachment.status !== "error") {
@@ -1190,6 +1254,77 @@ function InAppAiAgentProviderInner({
       selectedConversationId,
       setSelectedConversationId,
       unpersistedConversationIds,
+    ],
+  );
+
+  const invalidateSelectedConversation = useCallback(
+    (conversationId: string) =>
+      Promise.resolve(
+        utils.inAppAgent.getConversation.invalidate({
+          projectId,
+          conversationId,
+        }),
+      ).catch(() => undefined),
+    [projectId, utils],
+  );
+
+  const queueMessage = useCallback(
+    async (content: string) => {
+      if (!selectedConversationId) {
+        return false;
+      }
+
+      // The reply may still be animating in after its run settled; there is
+      // no turn end left to wait for, so send now.
+      if (!isRunning && !isSubmitting) {
+        return submit(content);
+      }
+
+      try {
+        const { queued } = await queueMessageMutation.mutateAsync({
+          projectId,
+          conversationId: selectedConversationId,
+          message: content,
+          context: [...createRunContext()],
+        });
+        if (!queued) {
+          // The run settled before the message reached the server.
+          return await submit(content);
+        }
+        await invalidateSelectedConversation(selectedConversationId);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [
+      createRunContext,
+      invalidateSelectedConversation,
+      isRunning,
+      isSubmitting,
+      projectId,
+      queueMessageMutation,
+      selectedConversationId,
+      submit,
+    ],
+  );
+
+  const removeQueuedMessage = useCallback(
+    (messageId: string) => {
+      if (!selectedConversationId) {
+        return;
+      }
+      const conversationId = selectedConversationId;
+      removeQueuedMessageMutation
+        .mutateAsync({ projectId, conversationId, messageId })
+        .then(() => invalidateSelectedConversation(conversationId))
+        .catch(() => undefined);
+    },
+    [
+      invalidateSelectedConversation,
+      projectId,
+      removeQueuedMessageMutation,
+      selectedConversationId,
     ],
   );
 
@@ -1298,25 +1433,37 @@ function InAppAiAgentProviderInner({
       const nextOpen = evaluateSetStateAction(action, open);
 
       if (!nextOpen) {
-        // Full page does not outlive the open window.
+        if (open) {
+          reopenInFullPageRef.current = layoutMode === "full";
+        }
         leaveFullPage();
+        setComposerDraft(null);
 
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
       }
 
-      if (nextOpen && selectedConversationId) {
-        attachToConversation(selectedConversationId).catch(() => undefined);
+      if (nextOpen) {
+        if (!open && reopenInFullPageRef.current) {
+          reopenInFullPageRef.current = false;
+          setLayoutMode("full");
+        }
+
+        if (selectedConversationId) {
+          attachToConversation(selectedConversationId).catch(() => undefined);
+        }
       }
 
       setOpen(nextOpen);
     },
     [
       attachToConversation,
+      layoutMode,
       leaveFullPage,
       open,
       releaseSubmitLock,
       selectedConversationId,
+      setLayoutMode,
       setOpen,
     ],
   );
@@ -1338,6 +1485,23 @@ function InAppAiAgentProviderInner({
       return true;
     },
     [capture, isAiFeaturesOff, setAgentOpen],
+  );
+
+  const prefillAssistant = useCallback(
+    (prompt: string, source: InAppAgentEntryPoint) => {
+      if (!openAssistant(source)) {
+        return false;
+      }
+
+      selectConversation(null);
+      composerDraftIdRef.current += 1;
+      setComposerDraft({
+        id: composerDraftIdRef.current,
+        text: prompt,
+      });
+      return true;
+    },
+    [openAssistant, selectConversation],
   );
 
   const isCancellingRun = Boolean(
@@ -1578,9 +1742,11 @@ function InAppAiAgentProviderInner({
       open,
       setOpen: setAgentOpen,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       layoutMode,
-      setLayoutMode,
+      setLayoutMode: setAgentLayoutMode,
       isRunning,
       isSubmitting,
       pendingToolApprovals: isSelectedConversationNotFound
@@ -1595,6 +1761,7 @@ function InAppAiAgentProviderInner({
       messages: messagesWithUiState,
       liveMessageVersion,
       conversations,
+      isLoadingConversations: conversationListQuery.isLoading,
       hasMoreConversations,
       isLoadingMoreConversations,
       activityByConversationId,
@@ -1606,6 +1773,9 @@ function InAppAiAgentProviderInner({
       selectConversation,
       deleteConversation,
       submit,
+      queuedMessages,
+      queueMessage,
+      removeQueuedMessage,
       approveToolCall,
       approvalMode,
       setApprovalMode,
@@ -1623,8 +1793,9 @@ function InAppAiAgentProviderInner({
       setApprovalMode,
       approveWithAutoMode,
       layoutMode,
-      setLayoutMode,
+      setAgentLayoutMode,
       conversations,
+      conversationListQuery.isLoading,
       effectiveError,
       hasMoreConversations,
       isLoadingMoreConversations,
@@ -1639,6 +1810,8 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       open,
       openAssistant,
+      prefillAssistant,
+      composerDraft,
       isAiFeaturesOff,
       execution,
       effectivePendingToolApprovals,
@@ -1648,6 +1821,9 @@ function InAppAiAgentProviderInner({
       selectConversation,
       selectedConversationId,
       submit,
+      queuedMessages,
+      queueMessage,
+      removeQueuedMessage,
       submitFeedback,
       unpersistedConversationIds,
     ],
@@ -1664,7 +1840,7 @@ function InAppAiAgentProviderInner({
           onDelivered={markDelivered}
           onOpenConversation={openConversationFromActivity}
         />
-        <InAppAgentDisabledDialogController
+        <EnableAiFeaturesDialogController
           organizationId={organization?.id}
           onEnabled={() => {
             setAgentOpen(true);
@@ -1674,7 +1850,7 @@ function InAppAiAgentProviderInner({
             openEnableDialogRef.current = openDialog;
             return null;
           }}
-        </InAppAgentDisabledDialogController>
+        </EnableAiFeaturesDialogController>
       </InAppAiAgentContext.Provider>
     </InAppAiAgentAvailabilityContext.Provider>
   );
@@ -1775,8 +1951,9 @@ function useCanUseInAppAgent() {
 /** Whether to show Assistant entry points (nav launcher, v4/eval CTAs).
  * Looser than useCanUseInAppAgent: with org AI Features off they still
  * show, and clicking opens the dialog that turns it on. Hidden entirely
- * when the instance-wide switch is off. Dashboard prompts (home, new
- * dashboard, add widget) stay hidden until AI Features is on. */
+ * when the instance-wide switch is off. The home Ask box stays hidden until
+ * AI Features is on; new dashboard and add widget show their prompt
+ * disabled. */
 export function useIsInAppAgentLauncherVisible() {
   const isAvailable = useContext(InAppAiAgentAvailabilityContext);
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");

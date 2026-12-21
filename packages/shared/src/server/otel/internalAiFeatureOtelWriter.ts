@@ -12,6 +12,17 @@ import {
 const AI_FEATURE_OTEL_SCOPE = "langfuse-ai-features-writer";
 const AI_FEATURE_SERVICE_NAME = "langfuse-ai-features";
 
+export type AiFeatureTraceEventInput = InternalTraceEventInput & {
+  /**
+   * Name of the agent the observation belongs to, emitted as the OTel GenAI
+   * `gen_ai.agent.name` span attribute. Ingestion stores it as
+   * `attributes.gen_ai.agent.name` metadata, which the agent filters read.
+   * On an AGENT observation it also marks the span as that agent's
+   * `invoke_agent` run.
+   */
+  agentName?: string;
+};
+
 type OtelAttribute = {
   key: string;
   value: { stringValue: string };
@@ -44,7 +55,7 @@ function attributesToOtelList(
 }
 
 function aiFeatureTraceInputsToResourceSpans(
-  eventInputs: InternalTraceEventInput[],
+  eventInputs: AiFeatureTraceEventInput[],
 ): ResourceSpan[] {
   const spans = eventInputs.map((eventInput) => {
     const isRoot = !eventInput.parentSpanId;
@@ -62,6 +73,11 @@ function aiFeatureTraceInputsToResourceSpans(
       attributes: attributesToOtelList({
         ...internalTraceEventToOtelAttributes(eventInput, { isRoot }),
         [LangfuseOtelSpanAttributes.TRACE_NAME]: eventInput.traceName,
+        "gen_ai.agent.name": eventInput.agentName,
+        "gen_ai.operation.name":
+          eventInput.agentName && eventInput.type === "AGENT"
+            ? "invoke_agent"
+            : undefined,
       }),
       status: {
         ...(eventInput.level === "ERROR" ? { code: 2 } : {}),
@@ -102,7 +118,7 @@ function aiFeatureTraceInputsToResourceSpans(
  * names and observation types come from `internalTraceEventToOtelAttributes`.
  */
 export async function publishAiFeatureTraceViaOtelIngestion(params: {
-  eventInputs: InternalTraceEventInput[];
+  eventInputs: AiFeatureTraceEventInput[];
   projectId: string;
 }): Promise<void> {
   if (params.eventInputs.length === 0) return;

@@ -1,4 +1,5 @@
 import { Button } from "@/src/components/ui/button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
@@ -18,8 +19,24 @@ import {
   ResizablePanelGroup,
 } from "@/src/components/ui/resizable";
 
+function getSubmitDisabledReason({
+  canExecute,
+  hasContent,
+}: {
+  canExecute: boolean;
+  hasContent: boolean;
+}): string | undefined {
+  if (!canExecute) {
+    return "You don't have permission to run the playground";
+  }
+  if (!hasContent) {
+    return "Add a message with content to run";
+  }
+  return undefined;
+}
+
 const SubmitButton = () => {
-  const { handleSubmit, isStreaming } = usePlaygroundContext();
+  const { handleSubmit, isStreaming, hasContent } = usePlaygroundContext();
   const projectId = useProjectIdFromURL();
   const canExecute = useHasProjectAccess({
     projectId,
@@ -31,26 +48,34 @@ const SubmitButton = () => {
     STREAMING_PREF_KEY,
     defaultStreamingEnabled,
   );
+  const disabledReason = getSubmitDisabledReason({ canExecute, hasContent });
+
+  const submitButton = (
+    <Button
+      className="w-full"
+      disabled={Boolean(disabledReason)}
+      onClick={() => {
+        handleSubmit(streamingEnabled).catch((err) =>
+          captureUnknownError("playground.run", err),
+        );
+      }}
+      loading={isStreaming}
+    >
+      <p>Submit</p>
+    </Button>
+  );
 
   return (
     <div className="flex items-center gap-2">
-      <Button
-        className="flex-1"
-        disabled={!canExecute}
-        title={
-          canExecute
-            ? undefined
-            : "You don't have permission to execute the playground"
-        }
-        onClick={() => {
-          handleSubmit(streamingEnabled).catch((err) =>
-            captureUnknownError("playground.run", err),
-          );
-        }}
-        loading={isStreaming}
-      >
-        <p>Submit</p>
-      </Button>
+      <div className="flex-1">
+        {disabledReason ? (
+          <DisabledActionTooltip label={disabledReason} isFullWidth>
+            {submitButton}
+          </DisabledActionTooltip>
+        ) : (
+          submitButton
+        )}
+      </div>
       <DropdownMenu
         title="Response settings"
         description={
@@ -76,7 +101,7 @@ const SubmitButton = () => {
             aria-label="Response settings"
             variant="ghost"
             size="icon"
-            className="h-8 w-8 focus:ring-0 focus:outline-hidden focus-visible:ring-0"
+            className="h-7 w-7 focus:ring-0 focus:outline-hidden focus-visible:ring-0"
             disabled={isStreaming}
           >
             <Settings size="base" color="default" />
@@ -94,7 +119,7 @@ export const Messages: React.FC<MessagesContext> = (props) => {
         <ResizablePanel minSize="10%">
           <ChatMessages {...props} />
         </ResizablePanel>
-        <ResizableHandle withHandle className="bg-transparent" />
+        <ResizableHandle variant="gap" />
         <ResizablePanel
           minSize="20%"
           defaultSize="20%"

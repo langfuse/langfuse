@@ -1,6 +1,6 @@
 import { type ComponentProps } from "react";
 import { type QueryTokens } from "@/src/components/design-system/QueryTokens/QueryTokens";
-import { QUERY_LABEL_COLORS } from "@/src/components/design-system/QueryTokens/QueryTokens.constants";
+import { QUERY_LABEL_COLORS } from "@/src/components/design-system/QueryTokens/QueryTokens.constants.pure";
 import { type ScoreTypeContext } from "../adapter";
 import {
   deriveComposerSegments,

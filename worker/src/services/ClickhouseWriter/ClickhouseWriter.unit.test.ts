@@ -162,32 +162,6 @@ describe("ClickhouseWriter", () => {
     ).toThrow("Native ClickHouse writer only accepts events_full");
   });
 
-  it("writes shadow rows to events_native_test and nowhere else", async () => {
-    clickhouseClientMock.exec.mockResolvedValue({ stream: Readable.from([]) });
-    const shadowWriter =
-      ClickhouseWriter.getNativeTestInstance(clickhouseClientMock);
-
-    expect(() =>
-      shadowWriter.addToQueue(
-        TableName.EventsFull,
-        preparedEvent("shadow") as never,
-      ),
-    ).toThrow("only accepts events_native_test");
-
-    shadowWriter.addToQueue(
-      TableName.EventsNativeTest,
-      preparedEvent("shadow"),
-    );
-    await ClickhouseWriter.shutdownAll();
-
-    expect(clickhouseClientMock.exec).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        query: "INSERT INTO events_native_test FORMAT Native",
-      }),
-    );
-    expect(clickhouseClientMock.insert).not.toHaveBeenCalled();
-  });
-
   it("should initialize with correct values", () => {
     expect(writer.batchSize).toBe(
       env.LANGFUSE_INGESTION_CLICKHOUSE_WRITE_BATCH_SIZE,
@@ -1142,6 +1116,26 @@ describe("ClickhouseWriter", () => {
       expect((truncatedRecord as any).input).toMatch(
         /^a+\[TRUNCATED: Field exceeded size limit]$/,
       );
+    });
+
+    it("should keep a surrogate pair when truncating an oversized field", () => {
+      const largeInput = "x" + "🙂".repeat(600_000);
+      const record = {
+        id: "1",
+        input: largeInput,
+        output: "normal output",
+        metadata: { key: "value" },
+      } as any;
+
+      const truncatedRecord = truncateOversizedRecord(TableName.Traces, record);
+      const truncatedInput = (truncatedRecord as any).input as string;
+      const markerIndex = truncatedInput.indexOf(
+        "[TRUNCATED: Field exceeded size limit]",
+      );
+
+      expect(markerIndex).toBe(500 * 1024 - 1);
+      expect(truncatedInput.charCodeAt(markerIndex - 1)).toBe(0xde42);
+      expect(JSON.stringify(truncatedInput)).not.toContain("\\ud83d");
     });
 
     it("should truncate oversized output field", () => {

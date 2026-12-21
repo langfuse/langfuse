@@ -209,6 +209,53 @@ describe("tool input retry", () => {
     expect(output).toContain("successful draft");
   });
 
+  it("replays provider-executed tool parts in the order the model emitted them", async () => {
+    function reasoning(id: string): Part[] {
+      return [
+        { type: "reasoning-start", id },
+        { type: "reasoning-delta", id, delta: `${id} thoughts` },
+        { type: "reasoning-end", id },
+      ];
+    }
+    const { doStream } = await runAgent(
+      [
+        ...reasoning("before-search"),
+        {
+          type: "tool-call",
+          toolCallId: "search",
+          toolName: "toolSearch",
+          input: '{"query":"datasets"}',
+          providerExecuted: true,
+        },
+        {
+          type: "tool-result",
+          toolCallId: "search",
+          toolName: "toolSearch",
+          result: [{ type: "tool_reference", toolName: call.toolName }],
+        },
+        ...reasoning("after-search"),
+        call,
+        stop,
+      ],
+      [stop],
+    );
+
+    const replayed = doStream.mock.calls[1]?.[0].prompt.flatMap((message) =>
+      message.role === "assistant"
+        ? message.content.map((part) =>
+            part.type === "reasoning" ? part.text : part.type,
+          )
+        : [],
+    );
+    expect(replayed).toEqual([
+      "before-search thoughts",
+      "tool-call",
+      "tool-result",
+      "after-search thoughts",
+      "tool-call",
+    ]);
+  });
+
   it.each(["error", "content-filter"] as const)(
     "does not execute local calls on a %s finish",
     async (unified) => {

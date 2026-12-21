@@ -7,9 +7,24 @@ import { InAppAgentDockLayout } from "./InAppAgentDockLayout";
 const mocks = vi.hoisted(() => ({
   open: false,
   layoutMode: "dock-right" as "dock-right" | "full",
+  pathname: "/project/[projectId]/traces",
+  projectId: "proj-1",
+  selectedConversationId: undefined as string | undefined,
   setOpen: vi.fn(),
   setLayoutMode: vi.fn(),
   capture: vi.fn(),
+}));
+
+vi.mock("next/router", () => ({
+  useRouter: () => ({
+    pathname: mocks.pathname,
+    basePath: "",
+    query: { projectId: mocks.projectId },
+    events: {
+      on: vi.fn(),
+      off: vi.fn(),
+    },
+  }),
 }));
 
 vi.mock("@/src/features/in-app-agent/components/InAppAiAgentProvider", () => ({
@@ -17,11 +32,25 @@ vi.mock("@/src/features/in-app-agent/components/InAppAiAgentProvider", () => ({
     deleteConversation: vi.fn(),
     layoutMode: mocks.layoutMode,
     open: mocks.open,
+    selectedConversationId: mocks.selectedConversationId,
     setLayoutMode: mocks.setLayoutMode,
     setOpen: mocks.setOpen,
   }),
   useIsInAppAgentLauncherVisible: () => true,
 }));
+
+vi.mock("@/src/components/layouts/breadcrumb", () => ({
+  default: () => <div data-testid="halo-full-page-breadcrumb">llm-app</div>,
+}));
+
+vi.mock(
+  "@/src/features/in-app-agent/components/HaloWorkspace/ConnectedHaloFullPageSecondaryNav",
+  () => ({
+    ConnectedHaloFullPageSecondaryNav: () => (
+      <nav data-testid="halo-full-page-nav" />
+    ),
+  }),
+);
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => mocks.capture,
@@ -107,9 +136,14 @@ describe("InAppAgentDockLayout", () => {
   beforeEach(() => {
     mocks.open = false;
     mocks.layoutMode = "dock-right";
+    mocks.pathname = "/project/[projectId]/traces";
+    mocks.projectId = "proj-1";
+    mocks.selectedConversationId = undefined;
     mocks.setOpen.mockReset();
     mocks.setLayoutMode.mockReset();
     mocks.capture.mockReset();
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/project/proj-1/traces?tab=all");
   });
 
   afterEach(() => {
@@ -118,6 +152,7 @@ describe("InAppAgentDockLayout", () => {
     // jsdom has no visual viewport, so leaving a stubbed one behind would hand
     // the next test a phone it never asked for.
     Reflect.deleteProperty(window, "visualViewport");
+    Reflect.deleteProperty(HTMLElement.prototype, "setPointerCapture");
   });
 
   it("docks beside the page on desktop and gives page overlays the area left of it", () => {
@@ -142,17 +177,49 @@ describe("InAppAgentDockLayout", () => {
     });
 
     // Full page leaves no dock for an overlay to stop at; it hides with the
-    // page instead.
+    // page instead and shows the Halo secondary nav.
     mocks.layoutMode = "full";
     rerender(layout());
     expect(
       screen.getByRole("button", { name: "Dock to side" }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("app-shell-chrome-row")).toBeInTheDocument();
+    expect(screen.getByTestId("halo-full-page-breadcrumb")).toBeInTheDocument();
+    expect(screen.getByTestId("halo-full-page-nav")).toBeInTheDocument();
     expect(pageArea()).toBe("0px hidden");
 
     mocks.layoutMode = "dock-right";
     rerender(layout());
     expect(pageArea()).toBe("400px shown");
+  });
+
+  it("widens the docked window from its left edge, up to the page's share, and keeps the width", () => {
+    // jsdom lays nothing out and has no pointer capture.
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1400);
+    mocks.open = true;
+    const { unmount } = render(layout(), { wrapper: LayerProvider });
+    const dock = () => screen.getByTestId("window").closest("aside");
+    const handle = screen.getByRole("separator", { name: "Resize Halo" });
+
+    fireEvent.pointerDown(handle, { button: 0, clientX: 1000, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 840, pointerId: 1 });
+    expect(dock()).toHaveStyle({ width: "560px" });
+
+    // The page keeps 360px of the 1400px row.
+    fireEvent.pointerMove(handle, { clientX: 0, pointerId: 1 });
+    expect(dock()).toHaveStyle({ width: "1040px" });
+
+    fireEvent.pointerMove(handle, { clientX: 840, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientX: 840, pointerId: 1 });
+    expect(mocks.capture).toHaveBeenCalledWith("in_app_agent:dock_resized", {
+      widthPx: 560,
+    });
+
+    unmount();
+    render(layout(), { wrapper: LayerProvider });
+    expect(dock()).toHaveStyle({ width: "560px" });
   });
 
   it("renders a full-screen drawer instead of the inline window on a handheld", async () => {

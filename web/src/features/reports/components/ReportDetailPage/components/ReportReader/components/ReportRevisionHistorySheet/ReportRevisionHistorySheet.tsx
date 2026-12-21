@@ -27,6 +27,7 @@ export function ReportRevisionHistorySheet({
 }) {
   return (
     <SheetContent
+      anchor="viewport"
       className="ph-no-capture flex w-full max-w-80 flex-col gap-0 overflow-hidden p-0 sm:max-w-80"
       aria-describedby={undefined}
     >

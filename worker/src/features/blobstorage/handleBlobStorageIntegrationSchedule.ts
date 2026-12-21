@@ -19,6 +19,7 @@ import {
 import { notifyBlobStorageExportFailed } from "./terminalExportError";
 import { BLOB_INTEGRATION_DISABLED_METRIC } from "./isCustomerFaultError";
 import { PLAN_DISABLED_ERROR } from "./planDisable";
+import { BLOB_STORAGE_DUE_TOLERANCE_MS } from "./exportWindow";
 
 let legacyJobsDrained = false;
 
@@ -137,7 +138,7 @@ const disableUnentitledIntegrations = async <
 export const handleBlobStorageIntegrationSchedule = async () => {
   const now = new Date();
 
-  const allEnabledIntegrations = await prisma.blobStorageIntegration.findMany({
+  const enabledProjectRows = await prisma.blobStorageIntegration.findMany({
     select: {
       lastSyncAt: true,
       backfill: true,
@@ -150,11 +151,14 @@ export const handleBlobStorageIntegrationSchedule = async () => {
     },
     where: {
       enabled: true,
+      scope: "PROJECT",
     },
   });
-
   const enabledIntegrations = await disableUnentitledIntegrations(
-    allEnabledIntegrations,
+    // Project rows always have a project; this narrows the optional relation.
+    enabledProjectRows.flatMap(({ projectId, project, ...rest }) =>
+      projectId && project ? [{ ...rest, projectId, project }] : [],
+    ),
   );
 
   recordExportStaleness({
@@ -167,10 +171,14 @@ export const handleBlobStorageIntegrationSchedule = async () => {
     })),
   });
 
+  // This run's clock can read slightly before its scheduled time when another
+  // worker promoted the job, so a nextSyncAt on this run must still count as due.
   const blobStorageIntegrationProjects = enabledIntegrations.filter(
     (integration) =>
       integration.lastSyncAt === null ||
-      (integration.nextSyncAt !== null && integration.nextSyncAt <= now),
+      (integration.nextSyncAt !== null &&
+        integration.nextSyncAt.getTime() <=
+          now.getTime() + BLOB_STORAGE_DUE_TOLERANCE_MS),
   );
 
   if (blobStorageIntegrationProjects.length === 0) {

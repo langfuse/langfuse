@@ -275,6 +275,58 @@ describe("default OpenAI cache-write prices", () => {
   );
 });
 
+describe("default Gemini Helium prices", () => {
+  // Gemini API reports `serviceTier`; Vertex AI reports `trafficType`.
+  it.each([
+    { modelName: "gemini-helium", serviceTier: undefined, tier: "Standard" },
+    {
+      modelName: "google/gemini-helium",
+      serviceTier: "ON_DEMAND",
+      tier: "Standard",
+    },
+    {
+      modelName: "googleai/gemini-helium",
+      serviceTier: "priority",
+      tier: "Priority",
+    },
+    {
+      modelName: "gemini-helium",
+      serviceTier: "ON_DEMAND_PRIORITY",
+      tier: "Priority",
+    },
+    { modelName: "GEMINI-HELIUM", serviceTier: "flex", tier: "Flex" },
+  ])(
+    "prices $modelName with service tier $serviceTier as $tier",
+    ({ modelName, serviceTier, tier }) => {
+      const matches = defaultModelPrices.filter(({ matchPattern }) =>
+        // Both catalogue patterns and model names are checked-in test fixtures.
+        // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+        new RegExp(matchPattern.replace(/^\(\?i\)/, ""), "i").test(modelName),
+      );
+      expect(matches.map((model) => model.modelName)).toEqual([
+        "gemini-helium",
+      ]);
+
+      const match = matchPricingTier(
+        matches[0].pricingTiers.map((pricingTier) => ({
+          ...pricingTier,
+          conditions:
+            pricingTier.conditions as DefaultModelPrice["pricingTiers"][number]["conditions"],
+          prices: Object.entries(pricingTier.prices).map(
+            ([usageType, price]) => ({
+              usageType,
+              price: new Decimal(price),
+            }),
+          ),
+        })),
+        { input: 10_000, input_cached_tokens: 5_000, output: 1_000 },
+        { modelParameters: serviceTier ? { service_tier: serviceTier } : {} },
+      );
+      expect(match?.pricingTierName).toBe(tier);
+    },
+  );
+});
+
 describe("default Gemini Pro pricing tiers", () => {
   it.each(["gemini-3.1-pro-preview", "gemini-2.5-pro"])(
     "selects %s tiers at the cached-input context boundary",

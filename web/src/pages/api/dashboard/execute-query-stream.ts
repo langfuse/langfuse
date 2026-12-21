@@ -1,3 +1,4 @@
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { once } from "node:events";
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
@@ -93,7 +94,10 @@ export default async function handler(
     )
     .find((project) => project.id === projectId);
 
-  if (!sessionProject) {
+  if (
+    !sessionProject ||
+    (agentScope?.selection && !canViewAgents(session, projectId))
+  ) {
     res.status(403).json({ message: "Not a member of this project" });
     return;
   }
@@ -135,12 +139,13 @@ export default async function handler(
   res.on("close", onClientClosed);
 
   try {
+    const scopedQuery = planHistory
+      ? clampQueryToDataAccess(query, sessionProject.organization.plan)
+      : query;
     const prepared = await prepareExecuteQuery({
       projectId,
-      extraEventsConditions: agentScopeConditions(agentScope),
-      query: planHistory
-        ? clampQueryToDataAccess(query, sessionProject.organization.plan)
-        : query,
+      extraEventsConditions: agentScopeConditions(agentScope, scopedQuery),
+      query: scopedQuery,
       version,
       enableSingleLevelOptimization: version === "v2",
     });
