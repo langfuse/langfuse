@@ -139,18 +139,14 @@ function ReportDocumentCard({
 
   return (
     <Card layout="fill">
-      <div className="hover:bg-accent/20 flex h-full flex-col transition-colors">
+      <div className="group hover:bg-accent/20 relative flex h-full flex-col transition-colors">
         {/* Google Docs–style document thumbnail preview */}
-        <Link
-          href={href}
-          aria-label={`Open ${report.title}`}
-          className="focus-visible:ring-ring bg-muted/40 dark:bg-muted/20 relative block h-44 overflow-hidden border-b px-3.5 pt-3.5 no-underline focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
-        >
+        <div className="bg-muted/40 dark:bg-muted/20 group-hover:bg-muted/55 dark:group-hover:bg-muted/30 relative h-44 overflow-hidden border-b px-3.5 pt-3.5 transition-colors">
           <ReportDocumentThumbnail
             title={report.title}
             preview={report.preview}
           />
-        </Link>
+        </div>
 
         {/* Metadata footer */}
         <div className="flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-3">
@@ -158,25 +154,27 @@ function ReportDocumentCard({
             <Link
               href={href}
               title={report.title}
-              className="ph-no-capture text-foreground hover:text-primary focus-visible:ring-ring min-w-0 flex-1 truncate rounded-xs text-sm leading-snug font-bold no-underline focus-visible:ring-2 focus-visible:outline-hidden"
+              className="ph-no-capture text-foreground group-hover:text-primary focus-visible:ring-ring min-w-0 flex-1 truncate rounded-xs text-sm leading-snug font-bold no-underline after:absolute after:inset-0 after:z-0 focus-visible:ring-2 focus-visible:outline-hidden"
             >
               {report.title}
             </Link>
             {actionItems.length > 0 ? (
-              <DropdownMenu
-                ariaLabel={`Actions for ${report.title}`}
-                items={actionItems}
-              >
-                {({ getTriggerProps }) => (
-                  <IconButton
-                    {...getTriggerProps()}
-                    icon={MoreVertical}
-                    label={`Actions for ${report.title}`}
-                    size="sm"
-                    variant="ghost"
-                  />
-                )}
-              </DropdownMenu>
+              <div className="relative z-10 shrink-0">
+                <DropdownMenu
+                  ariaLabel={`Actions for ${report.title}`}
+                  items={actionItems}
+                >
+                  {({ getTriggerProps }) => (
+                    <IconButton
+                      {...getTriggerProps()}
+                      icon={MoreVertical}
+                      label={`Actions for ${report.title}`}
+                      size="sm"
+                      variant="ghost"
+                    />
+                  )}
+                </DropdownMenu>
+              </div>
             ) : null}
           </div>
 
@@ -251,7 +249,7 @@ function ReportDocumentThumbnail({
         />
       ) : null}
 
-      <div className="bg-background flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-t-md border border-b-0 px-3 pt-3 pb-2 shadow-xs transition-transform duration-150 group-hover:-translate-y-0.5 motion-reduce:transform-none">
+      <div className="bg-background flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-t-md border border-b-0 px-3 pt-3 pb-2 shadow-xs">
         <div className="ph-no-capture flex flex-col gap-1">
           <p className="text-foreground line-clamp-1 text-[11px] leading-tight font-bold">
             {title}
