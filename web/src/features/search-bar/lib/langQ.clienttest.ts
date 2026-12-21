@@ -219,22 +219,25 @@ describe("langQ parser", () => {
   });
 
   it("keeps a lowercase and inside a free-text phrase", () => {
-    expect(strip(parse("terms and conditions").ast)).toEqual({
+    for (const phrase of ["terms and conditions", "Terms And Conditions"]) {
+      expect(strip(parse(phrase).ast), phrase).toEqual({
+        kind: "and",
+        children: phrase.split(" ").map((value) => ({ kind: "text", value })),
+      });
+      expect(serialize(parse(phrase).ast), phrase).toBe(phrase);
+      const committed = planCommit(phrase);
+      expect(committed.status, phrase).toBe("committed");
+      if (committed.status !== "committed") return;
+      expect(committed.searchQuery, phrase).toBe(phrase);
+      expect(committed.filters, phrase).toEqual([]);
+    }
+    expect(strip(parse("name:foo And level:ERROR").ast)).toEqual({
       kind: "and",
       children: [
-        { kind: "text", value: "terms" },
-        { kind: "text", value: "and" },
-        { kind: "text", value: "conditions" },
+        { kind: "filter", key: "name", op: "=", values: ["foo"] },
+        { kind: "filter", key: "level", op: "=", values: ["ERROR"] },
       ],
     });
-    expect(serialize(parse("terms and conditions").ast)).toBe(
-      "terms and conditions",
-    );
-    const committed = planCommit("terms and conditions");
-    expect(committed.status).toBe("committed");
-    if (committed.status !== "committed") return;
-    expect(committed.searchQuery).toBe("terms and conditions");
-    expect(committed.filters).toEqual([]);
   });
 
   it("keeps quoted or, and, and not as literal text", () => {

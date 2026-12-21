@@ -7,10 +7,10 @@
 //   andExpr   := unary ((AND)? unary)*            -- implicit AND on adjacency
 //   unary     := NOT unary | '-'term | '(' expr ')' | term
 //
-// AND / OR / NOT match in any case. A lowercase `and` between plain words
-// (`terms and conditions`) stays in the phrase; it is an operator inside
-// `key:(...)` and next to a field filter. Canonical text still writes the
-// operators in uppercase.
+// AND / OR / NOT match in any case. An `and` that is not the exact word
+// `AND` stays in a phrase between plain words (`terms and conditions`,
+// `Terms And Conditions`); it is an operator inside `key:(...)` and next to
+// a field filter. Canonical text still writes the operators in uppercase.
 //   term      := (target '.')? key ':' valueExpr | freeText
 //   target    := quotedName | hostKeyword        -- registry capability only
 //   valueExpr := ('>'|'<'|'>='|'<=') scalar | '=' scalar | globValue | '(' value (OR value)* ')'
@@ -237,9 +237,10 @@ function isStructuredFilterTerm(raw: string): boolean {
 }
 
 /**
- * True when this neighbor means a lowercase `and` is joining filters rather
- * than sitting inside a phrase. A parenthesis, a `field:value` term, or
- * another operator (`or` / `not` / `AND`) counts; a plain word does not.
+ * True when this neighbor means a non-uppercase `and` is joining filters
+ * rather than sitting inside a phrase. A parenthesis, a `field:value` term,
+ * or another operator (`or` / `not` / exact `AND`) counts; a plain word does
+ * not.
  */
 function andJoinsFilters(token: LexToken | null): boolean {
   if (token === null) return false;
@@ -251,10 +252,11 @@ function andJoinsFilters(token: LexToken | null): boolean {
 }
 
 /**
- * `and` / `or` / `not` in any case, except a lowercase `and` between plain
- * words. That `and` is part of the phrase (`terms and conditions`) and must
- * not be dropped. Inside `key:(...)` the caller uses {@link groupedValueSeparator}
- * instead, where `and` is always a separator.
+ * `and` / `or` / `not` in any case, except an `and` that is not the exact
+ * word `AND` and sits between plain words. That word is part of the phrase
+ * (`terms and conditions`, `Terms And Conditions`) and must not be dropped.
+ * Exact `AND` stays an operator. Inside `key:(...)` the caller uses
+ * {@link groupedValueSeparator} instead, where `and` is always a separator.
  */
 export function isBooleanOperatorToken(
   raw: string,
@@ -263,11 +265,7 @@ export function isBooleanOperatorToken(
   const word = booleanKeyword(raw);
   if (word === null) return null;
   if (word !== "and" || raw === "AND") return word;
-  if (
-    raw === "and" &&
-    !andJoinsFilters(neighbors.prev) &&
-    !andJoinsFilters(neighbors.next)
-  ) {
+  if (!andJoinsFilters(neighbors.prev) && !andJoinsFilters(neighbors.next)) {
     return null;
   }
   return word;
@@ -1269,15 +1267,18 @@ export function serialize(
             const next = children[i + 1];
             const phraseInternal =
               prev?.kind === "text" || next?.kind === "text";
-            // Keep a phrase's lowercase "and" bare so `terms and conditions`
-            // round-trips as that phrase. Next to a filter it must be quoted,
-            // or the next parse would read it as the operator and drop it.
+            // Keep a phrase's non-uppercase "and" bare, in the case the user
+            // typed, so `terms and conditions` round-trips as that phrase.
+            // Next to a filter it must be quoted, or the next parse would
+            // read it as the operator and drop it. Exact `AND` is an operator
+            // and never reaches this text node.
             if (
-              c.value === "and" &&
+              c.value.toLowerCase() === "and" &&
+              c.value !== "AND" &&
               !nodeContainsFilter(prev) &&
               !nodeContainsFilter(next)
             ) {
-              return "and";
+              return c.value;
             }
             return serializeText(c, phraseInternal, registry);
           }

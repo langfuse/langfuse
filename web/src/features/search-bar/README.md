@@ -124,9 +124,10 @@ silently translated between these backend search lanes and column filters.
 
 `and`, `or`, and `not` match in any case between filters and inside a value
 group (`name:foo or name:bar`, `tags:(a and b)`, `not name:foo`). Canonical
-text still writes those operators in uppercase. A lowercase `and` between
-plain words stays in the phrase (`terms and conditions` searches for that
-text). Quote a word (`"or"`, `"and"`, `"not"`) to search for it as text. A
+text still writes those operators in uppercase. An `and` that is not the
+exact word `AND` stays in a phrase between plain words (`terms and
+conditions`, `Terms And Conditions`). Exact `AND` remains the operator.
+Quote a word (`"or"`, `"and"`, `"not"`) to search for it as text. A
 leading `!` is reserved — use `-field:value` to exclude.
 
 ## Value collections
