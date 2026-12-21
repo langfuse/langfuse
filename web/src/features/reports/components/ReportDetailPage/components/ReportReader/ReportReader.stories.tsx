@@ -967,11 +967,22 @@ export const TableOfContentsNavigation = meta.story({
     );
 
     const idleCtaWidth = getBarWidth(ctaLink);
+    await userEvent.hover(canaryLink);
+    await waitFor(() => {
+      expect(canvas.getByRole("tooltip")).toBeVisible();
+    });
+    const canaryTooltipLeft = canvas
+      .getByRole("tooltip")
+      .getBoundingClientRect().left;
+
     await userEvent.hover(ctaLink);
     await waitFor(() => {
       expect(canvas.getByRole("tooltip")).toBeVisible();
       expect(getBarWidth(ctaLink)).toBeGreaterThan(idleCtaWidth);
     });
+    await expect(
+      canvas.getByRole("tooltip").getBoundingClientRect().left,
+    ).toBeCloseTo(canaryTooltipLeft, 1);
     await expect(canvas.getByRole("tooltip")).toHaveTextContent(
       "Update the checkout prompt to confirm missing order IDs",
     );

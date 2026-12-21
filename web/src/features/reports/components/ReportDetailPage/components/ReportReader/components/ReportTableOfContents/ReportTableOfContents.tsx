@@ -26,7 +26,7 @@ type PreviewState = {
 const ACTIVATION_OFFSET_PX = 96;
 const SCROLL_MARGIN_TOP_PX = 24;
 const SCROLL_LOCK_MS = 600;
-const CTA_BASE_BAR_WIDTH_PX = 8;
+const CTA_BASE_BAR_WIDTH_PX = 10;
 
 const headingBaseBarWidthPx = {
   0: 8,
@@ -85,8 +85,8 @@ function getBarColorClass(
 ): string {
   if (item.kind === "cta") {
     return isActive || isPreviewed
-      ? "bg-primary-accent"
-      : "bg-primary-accent/55 group-hover/toc-item:bg-primary-accent group-focus-visible/toc-item:bg-primary-accent";
+      ? "bg-primary-accent shadow-[0_0_7px_hsl(var(--primary-accent)/0.55)]"
+      : "bg-primary-accent/80 shadow-[0_0_5px_hsl(var(--primary-accent)/0.35)] group-hover/toc-item:bg-primary-accent group-focus-visible/toc-item:bg-primary-accent";
   }
   if (item.kind === "heading") {
     return isActive || isPreviewed
@@ -331,7 +331,7 @@ export function ReportTableOfContents({
           <div
             role="tooltip"
             style={{ top: `${preview.topPx}px` }}
-            className="bg-popover/95 border-border/80 pointer-events-none absolute right-full mr-2.5 w-64 -translate-y-1/2 rounded-lg border px-3 py-2 shadow-md backdrop-blur-sm"
+            className="bg-popover/95 border-border/80 pointer-events-none absolute right-13 w-64 -translate-y-1/2 rounded-lg border px-3 py-2 shadow-md backdrop-blur-sm"
           >
             {previewedItem.kind === "cta" ? (
               <CtaPreviewBadge actionKind={previewedItem.actionKind} />
@@ -354,7 +354,7 @@ export function ReportTableOfContents({
           onWheel={handleWheel}
           className="pointer-events-auto max-h-full min-h-0 overflow-y-auto py-2 pr-1.5 pl-2"
         >
-          <ul className="flex flex-col items-end">
+          <ul className="flex w-7 flex-col items-end">
             {items.map((item, index) => {
               const isActive = item.id === effectiveActiveId;
               const isPreviewed = preview?.index === index;
@@ -382,7 +382,8 @@ export function ReportTableOfContents({
                       data-toc-kind={item.kind}
                       style={{ width: `${barWidthPx}px` }}
                       className={cn(
-                        "block h-0.5 shrink-0 rounded-full transition-[width,background-color] duration-150 ease-out motion-reduce:transition-none",
+                        "block shrink-0 rounded-full transition-[width,background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none",
+                        item.kind === "cta" ? "h-[3px]" : "h-0.5",
                         getBarColorClass(item, isActive, isPreviewed),
                       )}
                     />
