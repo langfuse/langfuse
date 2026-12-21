@@ -1,0 +1,284 @@
+import { useState } from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import preview from "../../../../../../../.storybook/preview";
+import {
+  ReportsOverview,
+  type ReportsOverviewViewMode,
+} from "./ReportsOverview";
+import { type ReportOverviewItem } from "./components/ReportCardGrid/ReportCardGrid";
+import { DEFAULT_NEW_REPORT_PROMPT } from "./components/ReportEmptyState/ReportEmptyState";
+
+const meta = preview.meta({
+  component: ReportsOverview,
+  parameters: { layout: "fullscreen" },
+});
+
+const SAMPLE_REPORTS: ReportOverviewItem[] = [
+  {
+    id: "report-latency",
+    title: "EU production latency regression",
+    visibility: "PROJECT",
+    ownerId: "user-1",
+    owner: {
+      id: "user-1",
+      name: "Ada Lovelace",
+      email: "ada@langfuse.com",
+      image: null,
+    },
+    createdAt: new Date("2026-12-18T10:00:00Z"),
+    updatedAt: new Date("2026-12-21T12:30:00Z"),
+    preview: {
+      headings: ["EU production latency regression", "Reranker rollout impact"],
+      excerpt:
+        "Production p95 latency rose 34% after the document reranker rollout on EU traffic. Switching batch size from 32 to 16 recovered tail latency.",
+      hasChart: true,
+      hasTable: true,
+      documentCount: 4,
+      layoutKind: "inbox",
+    },
+  },
+  {
+    id: "report-refunds",
+    title: "Weekly support quality review",
+    visibility: "PRIVATE",
+    ownerId: "user-1",
+    owner: {
+      id: "user-1",
+      name: "Ada Lovelace",
+      email: "ada@langfuse.com",
+      image: null,
+    },
+    createdAt: new Date("2026-12-15T09:15:00Z"),
+    updatedAt: new Date("2026-12-20T16:45:00Z"),
+    preview: {
+      headings: ["Executive summary"],
+      excerpt:
+        "Refund escalation accuracy improved from 88% to 94% after updating the returns policy retrieval prompt.",
+      hasChart: true,
+      hasTable: false,
+      documentCount: 1,
+      layoutKind: "default",
+    },
+  },
+  {
+    id: "report-evals",
+    title: "Hallucination audit — December",
+    visibility: "PROJECT",
+    ownerId: "user-2",
+    owner: {
+      id: "user-2",
+      name: "Grace Hopper",
+      email: "grace@langfuse.com",
+      image: null,
+    },
+    createdAt: new Date("2026-12-10T14:00:00Z"),
+    updatedAt: new Date("2026-12-19T11:20:00Z"),
+    preview: {
+      headings: ["Flagged traces"],
+      excerpt:
+        "Reviewed 18 high-severity traces flagged by the groundedness judge. Most failures occurred when context chunks were truncated.",
+      hasChart: false,
+      hasTable: true,
+      documentCount: 2,
+      layoutKind: "inbox",
+    },
+  },
+  {
+    id: "report-draft",
+    title: "Q4 cost breakdown draft",
+    visibility: "PRIVATE",
+    ownerId: "user-1",
+    owner: null,
+    createdAt: new Date("2026-12-05T08:00:00Z"),
+    updatedAt: new Date("2026-12-05T08:00:00Z"),
+    preview: {
+      headings: [],
+      excerpt: null,
+      hasChart: false,
+      hasTable: false,
+      documentCount: 1,
+      layoutKind: "default",
+    },
+  },
+];
+
+const getReportHref = (reportId: string) =>
+  `/project/project-1/reports/${reportId}`;
+
+export const CardsView = meta.story({
+  args: {
+    reports: { status: "success", data: SAMPLE_REPORTS },
+    viewMode: "cards",
+    onViewModeChange: fn(),
+    getReportHref,
+    currentUserId: "user-1",
+    deleteDisabled: undefined,
+    onRequestDelete: fn(),
+    haloCta: { status: "ready", onPrefill: fn() },
+  },
+});
+
+export const TableView = meta.story({
+  args: {
+    reports: { status: "success", data: SAMPLE_REPORTS },
+    viewMode: "table",
+    onViewModeChange: fn(),
+    getReportHref,
+    currentUserId: "user-1",
+    deleteDisabled: undefined,
+    onRequestDelete: fn(),
+    haloCta: { status: "ready", onPrefill: fn() },
+  },
+});
+
+export const Empty = meta.story({
+  args: {
+    reports: { status: "success", data: [] },
+    viewMode: "cards",
+    onViewModeChange: fn(),
+    getReportHref,
+    currentUserId: "user-1",
+    deleteDisabled: undefined,
+    onRequestDelete: fn(),
+    haloCta: { status: "ready", onPrefill: fn() },
+  },
+});
+
+export const EmptyHaloUnavailable = meta.story({
+  args: {
+    reports: { status: "success", data: [] },
+    viewMode: "cards",
+    onViewModeChange: fn(),
+    getReportHref,
+    currentUserId: "user-1",
+    deleteDisabled: undefined,
+    onRequestDelete: fn(),
+    haloCta: {
+      status: "unavailable",
+      reason: "Halo is unavailable in this project.",
+    },
+  },
+});
+
+export const LoadingCards = meta.story({
+  args: {
+    reports: { status: "loading" },
+    viewMode: "cards",
+    onViewModeChange: fn(),
+    getReportHref,
+    currentUserId: "user-1",
+    deleteDisabled: undefined,
+    onRequestDelete: fn(),
+    haloCta: { status: "ready", onPrefill: fn() },
+  },
+});
+
+export const ErrorState = meta.story({
+  args: {
+    reports: { status: "error", error: "Failed to fetch reports." },
+    viewMode: "cards",
+    onViewModeChange: fn(),
+    getReportHref,
+    currentUserId: "user-1",
+    deleteDisabled: undefined,
+    onRequestDelete: fn(),
+    haloCta: { status: "ready", onPrefill: fn() },
+  },
+});
+
+export const SwitchBetweenCardsAndTableTest = meta.story({
+  name: "(Test) Switches between cards and table views and triggers delete",
+  render: function RenderSwitchableOverview() {
+    const [viewMode, setViewMode] = useState<ReportsOverviewViewMode>("cards");
+    const [deletedTitle, setDeletedTitle] = useState<string | null>(null);
+
+    return (
+      <div className="flex h-screen flex-col">
+        {deletedTitle ? (
+          <output data-testid="delete-target">{deletedTitle}</output>
+        ) : null}
+        <ReportsOverview
+          reports={{ status: "success", data: SAMPLE_REPORTS }}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          getReportHref={getReportHref}
+          currentUserId="user-1"
+          deleteDisabled={undefined}
+          onRequestDelete={(target) => setDeletedTitle(target.title)}
+          haloCta={{ status: "ready", onPrefill: fn() }}
+        />
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    // Starts in Cards view with document preview excerpt visible.
+    await expect(
+      canvas.getByText(/Production p95 latency rose 34%/),
+    ).toBeVisible();
+
+    // Open card actions menu and click Delete on an owned report.
+    const actionsButton = canvas.getByRole("button", {
+      name: "Actions for EU production latency regression",
+    });
+    await userEvent.click(actionsButton);
+
+    const body = within(document.body);
+    const deleteItem = await body.findByRole("menuitem", { name: "Delete" });
+    await userEvent.click(deleteItem);
+
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("delete-target")).toHaveTextContent(
+        "EU production latency regression",
+      );
+    });
+
+    // Switch to Table view and verify table headers appear.
+    await userEvent.click(canvas.getByRole("tab", { name: "Table" }));
+    await expect(
+      await canvas.findByRole("columnheader", { name: "Last edited" }),
+    ).toBeVisible();
+
+    // Switch back to Cards view.
+    await userEvent.click(canvas.getByRole("tab", { name: "Cards" }));
+    await expect(
+      await canvas.findByText(/Production p95 latency rose 34%/),
+    ).toBeVisible();
+  },
+});
+
+export const EmptyStatePrefillsHaloTest = meta.story({
+  name: "(Test) Empty state CTA prefills a report prompt into Halo",
+  args: {
+    reports: { status: "success", data: [] },
+    viewMode: "cards",
+    onViewModeChange: fn(),
+    getReportHref,
+    currentUserId: "user-1",
+    deleteDisabled: undefined,
+    onRequestDelete: fn(),
+    haloCta: { status: "ready", onPrefill: fn() },
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Turn traces into shareable reports",
+      }),
+    ).toBeVisible();
+
+    const ctaButton = canvas.getByRole("button", {
+      name: "Create report with Halo",
+    });
+    await userEvent.click(ctaButton);
+
+    if (args.haloCta.status !== "ready") {
+      throw new Error("Expected Halo CTA to be ready in test story");
+    }
+    await expect(args.haloCta.onPrefill).toHaveBeenCalledWith(
+      DEFAULT_NEW_REPORT_PROMPT,
+    );
+  },
+});

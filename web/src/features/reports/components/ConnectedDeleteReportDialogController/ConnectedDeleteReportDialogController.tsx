@@ -16,7 +16,7 @@ export function ConnectedDeleteReportDialogController({
   children,
 }: {
   projectId: string;
-  surface: "table" | "detail";
+  surface: "table" | "cards" | "detail";
   onAfterDelete?: (reportId: string) => void | Promise<void>;
   children: (control: {
     deleteDisabled: { reason: string } | undefined;

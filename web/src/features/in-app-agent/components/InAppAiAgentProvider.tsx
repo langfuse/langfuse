@@ -122,7 +122,8 @@ export type InAppAgentEntryPoint =
   | "skill_editor"
   | "topic_facet"
   | "home_composer"
-  | "report_cta";
+  | "report_cta"
+  | "reports_empty_state";
 
 export type InAppAgentComposerDraft = {
   id: number;
