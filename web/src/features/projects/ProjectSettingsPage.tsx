@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import Header from "@/src/components/layouts/header";
-import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
+import { organizationApiKeysHref } from "@/src/features/apiKeys/fns/organizationApiKeysHref";
 import { DeleteProjectDialogController } from "@/src/features/projects/components/DeleteProjectDialogController/DeleteProjectDialogController";
 import { HostNameProject } from "@/src/features/projects/components/HostNameProject";
 import RenameProject from "@/src/features/projects/components/RenameProject";
@@ -206,11 +206,10 @@ const getProjectSettingsPages = ({
     title: "API Keys",
     slug: "api-keys",
     cmdKKeywords: ["auth", "public key", "secret key"],
-    content: (
-      <div className="flex flex-col gap-6">
-        <ApiKeyList entityId={project.id} scope="project" />
-      </div>
-    ),
+    href: organizationApiKeysHref({
+      orgId: organization.id,
+      projectId: project.id,
+    }),
   },
   {
     title: "MCP & CLI",
