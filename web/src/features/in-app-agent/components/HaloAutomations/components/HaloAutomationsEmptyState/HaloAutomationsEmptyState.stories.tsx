@@ -1,4 +1,4 @@
-import { expect, fn, userEvent } from "storybook/test";
+import { expect } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import { HaloAutomationsEmptyState } from "./HaloAutomationsEmptyState";
 
@@ -11,33 +11,35 @@ export default meta;
 export const Default = meta.story({
   args: {
     canManage: true,
-    onCreateAutomation: fn(),
+    createHref: "/project/proj-1/halo/automations/new",
   },
 });
 
 export const CreateAction = meta.story({
-  name: "(Test) Calls onCreateAutomation when user has write access",
+  name: "(Test) Links directly to /new when user has write access",
   args: {
     canManage: true,
-    onCreateAutomation: fn(),
+    createHref: "/project/proj-1/halo/automations/new",
   },
-  play: async ({ args, canvas }) => {
-    const button = canvas.getByRole("button", { name: "Create automation" });
-    await expect(button).toBeVisible();
-    await userEvent.click(button);
-    await expect(args.onCreateAutomation).toHaveBeenCalledTimes(1);
+  play: async ({ canvas }) => {
+    const link = canvas.getByRole("link", { name: "Create automation" });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute(
+      "href",
+      "/project/proj-1/halo/automations/new",
+    );
   },
 });
 
 export const ReadOnly = meta.story({
-  name: "(Test) Hides create button without write access",
+  name: "(Test) Hides create link without write access",
   args: {
     canManage: false,
-    onCreateAutomation: fn(),
+    createHref: "/project/proj-1/halo/automations/new",
   },
   play: async ({ canvas }) => {
     await expect(
-      canvas.queryByRole("button", { name: "Create automation" }),
+      canvas.queryByRole("link", { name: "Create automation" }),
     ).not.toBeInTheDocument();
   },
 });

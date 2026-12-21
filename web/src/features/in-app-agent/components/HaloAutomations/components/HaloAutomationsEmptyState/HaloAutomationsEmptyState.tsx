@@ -4,16 +4,16 @@ import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState
 
 type HaloAutomationsEmptyStateProps = {
   canManage: boolean;
-  onCreateAutomation: () => void;
+  createHref: string;
 };
 
 export function HaloAutomationsEmptyState({
   canManage,
-  onCreateAutomation,
+  createHref,
 }: HaloAutomationsEmptyStateProps) {
   return (
-    <div className="flex flex-1 flex-col items-center-safe justify-center-safe px-4 py-12">
-      <EmptyState size="xl">
+    <div className="flex flex-col items-center-safe justify-center-safe px-4 py-6">
+      <EmptyState size="lg">
         <EmptyState.Illustration
           drawing="haloAutomations"
           motion="subtle"
@@ -29,11 +29,7 @@ export function HaloAutomationsEmptyState({
         </EmptyState.Description>
         <EmptyState.Actions>
           {canManage ? (
-            <Button
-              text="Create automation"
-              icon={Plus}
-              onClick={onCreateAutomation}
-            />
+            <Button text="Create automation" icon={Plus} href={createHref} />
           ) : (
             <p className="text-muted-foreground text-sm">
               You need write access to Halo automations to create one.
