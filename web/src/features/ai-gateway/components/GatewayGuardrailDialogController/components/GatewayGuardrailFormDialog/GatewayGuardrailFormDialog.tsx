@@ -55,6 +55,7 @@ import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   getGuardrailTypeForTemplate,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
+import { GatewayGuardrailRunsOnField } from "./components/GatewayGuardrailRunsOnField/GatewayGuardrailRunsOnField";
 import { RegionSelect } from "@/src/features/ai-gateway/components/RegionSelect";
 import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrockRegions";
 import { GATEWAY_GUARDRAILS_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
@@ -72,32 +73,31 @@ import {
   GATEWAY_GUARDRAIL_ORG_SIZE_LIMIT_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH,
   GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
-  GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS,
-  GATEWAY_GUARDRAIL_SCOPE_LABELS,
-  GATEWAY_GUARDRAIL_SCOPES,
   GATEWAY_GUARDRAIL_UNICODE_NOT_ALLOWED_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_UNSUPPORTED_BACKREFERENCE_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_UNSUPPORTED_LOOKAROUND_ERROR_MESSAGE,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayGuardrailsLimitFeedbackReason } from "@/src/features/ai-gateway/hooks/useOpenGuardrailsLimitFeedback";
+import { formatGuardrailTargetsDescription } from "@/src/features/ai-gateway/fns/formatGuardrailTargetsDescription";
 import { toDecisionModelQuestionDrafts } from "@/src/features/ai-gateway/fns/toDecisionModelQuestionDrafts";
 import {
-  GATEWAY_GUARDRAIL_ACTION_SCOPES,
+  areGuardrailTargetsSupportedByAction,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailRedactionLabelSchema,
+  GatewayGuardrailTargetsSchema,
   GatewayExternalGuardrailApiKeySchema,
+  guardrailTargetsCheckOutput,
   isExternalGuardrailType,
-  guardrailScopeChecksOutput,
   parseContainsWordsText,
-  resolveSupportedGuardrailScope,
-  supportsEntireInputScope,
+  resolveSupportedGuardrailTargets,
   validateContainsWordsText,
   validateSecretPrefix,
   type DecisionModelGuardrailTestQuestionResult,
   type GatewayGuardrailPreset,
+  type GatewayGuardrailTarget,
   type GatewayGuardrailTemplateKind,
   type GatewayGuardrailUiAction,
   type GatewayExternalGuardrailConfig,
@@ -105,7 +105,6 @@ import {
   type GatewayLakeraGuardrailConfig,
   type GatewayOpenAiModerationGuardrailConfig,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
-import type { GatewayGuardrailScope } from "@langfuse/shared/src/db";
 import { createGatewayTargetsFormSchema } from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { cn } from "@/src/utils/tailwind";
 
@@ -117,18 +116,6 @@ function toActionOption(value: GatewayGuardrailUiAction) {
     explanation: {
       title: label,
       description: GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS[value],
-    },
-  };
-}
-
-function toScopeSelectOption(value: GatewayGuardrailScope) {
-  const label = GATEWAY_GUARDRAIL_SCOPE_LABELS[value];
-  return {
-    value,
-    label,
-    explanation: {
-      title: label,
-      description: GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS[value],
     },
   };
 }
@@ -152,10 +139,6 @@ const LAKERA_REGION_OPTIONS: {
     label: "Singapore (ap-southeast-1.api.lakera.ai)",
   },
 ];
-
-const SCOPE_OPTIONS_ALL = GATEWAY_GUARDRAIL_SCOPES.map(toScopeSelectOption);
-const SCOPE_OPTIONS_BLOCK =
-  GATEWAY_GUARDRAIL_ACTION_SCOPES.BLOCK.map(toScopeSelectOption);
 
 const PRESET_VALUE_PREFIX = "preset:";
 const CUSTOM_PREFIX_VALUE_PREFIX = "prefix:";
@@ -192,7 +175,7 @@ function createGuardrailFormSchema(
       bedrockAuthMethod: z.enum(["api_key", "iam_role"]),
       bedrockRoleArn: z.string(),
       action: z.enum(capabilities.actions),
-      scope: z.enum(GATEWAY_GUARDRAIL_SCOPES),
+      runsOn: GatewayGuardrailTargetsSchema,
       redactionLabel: z.string(),
       targets: createGatewayTargetsFormSchema({
         emptyMessage: "Select who this guardrail applies to",
@@ -200,16 +183,10 @@ function createGuardrailFormSchema(
       }),
     })
     .superRefine((values, ctx) => {
-      if (
-        !(
-          GATEWAY_GUARDRAIL_ACTION_SCOPES[
-            values.action
-          ] as readonly GatewayGuardrailScope[]
-        ).includes(values.scope)
-      ) {
+      if (!areGuardrailTargetsSupportedByAction(values.action, values.runsOn)) {
         ctx.addIssue({
           code: "custom",
-          path: ["scope"],
+          path: ["runsOn"],
           message: "Block guardrails only evaluate the last turn",
         });
       }
@@ -348,7 +325,7 @@ export type GatewayGuardrailFormValues = {
     bedrockExternalIdNonce?: string;
   };
   action: GatewayGuardrailUiAction;
-  scope?: GatewayGuardrailScope;
+  runsOn: GatewayGuardrailTarget[];
   redactionLabel?: string;
   targets: AsyncAutocompleteOption[];
 };
@@ -467,9 +444,9 @@ export function GatewayGuardrailFormDialog({
       bedrockAuthMethod: initialBedrockAuthMethod,
       bedrockRoleArn: initialBedrockRoleArn,
       action: initialValues.action,
-      scope: resolveSupportedGuardrailScope(
+      runsOn: resolveSupportedGuardrailTargets(
         initialValues.action,
-        initialValues.scope ?? "LAST_TURN",
+        initialValues.runsOn,
       ),
       redactionLabel:
         initialValues.redactionLabel ??
@@ -488,8 +465,8 @@ export function GatewayGuardrailFormDialog({
   const bedrockAuthMethod = form.watch("bedrockAuthMethod");
   const bedrockRoleArn = form.watch("bedrockRoleArn");
   const selectedAction = form.watch("action");
-  const selectedScope = form.watch("scope");
-  const checksOutput = guardrailScopeChecksOutput(selectedScope);
+  const selectedRunsOn = form.watch("runsOn");
+  const checksOutput = guardrailTargetsCheckOutput(selectedRunsOn);
   const parsedContains = useMemo(
     () =>
       templateKind === "contains" ? parseContainsWordsText(containsText) : [],
@@ -610,7 +587,7 @@ export function GatewayGuardrailFormDialog({
             bedrockExternalIdNonce: bedrockRoleAuth?.nonce,
           },
           action: values.action,
-          scope: values.scope,
+          runsOn: values.runsOn,
           targets: values.targets,
         };
       }
@@ -629,7 +606,7 @@ export function GatewayGuardrailFormDialog({
           ...(apiKey ? { apiKey } : {}),
         },
         action: values.action,
-        scope: values.scope,
+        runsOn: values.runsOn,
         targets: values.targets,
       };
     }
@@ -654,7 +631,7 @@ export function GatewayGuardrailFormDialog({
           ? values.customRegex
           : initialValues.customRegex,
       action: values.action,
-      scope: values.scope,
+      runsOn: values.runsOn,
       redactionLabel,
       targets: values.targets,
     };
@@ -848,104 +825,102 @@ export function GatewayGuardrailFormDialog({
               }
             />
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <CustomTooltip
-                content={
-                  <span>
-                    {GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS[selectedAction]}
-                  </span>
-                }
-              >
-                {({ getTriggerProps }) => (
-                  <FormField
-                    control={form.control}
-                    name="action"
-                    label="On match"
-                    registerLabelTooltip={getTriggerProps}
-                  >
-                    {({
-                      id,
-                      inputDescribedById,
-                      error,
-                      value,
-                      onChange,
-                      onBlur,
-                    }) => (
-                      <SelectInput
-                        id={id}
-                        aria-describedby={inputDescribedById}
-                        aria-invalid={Boolean(error)}
-                        error={Boolean(error)}
-                        placeholder="Select action"
-                        value={value}
-                        onValueChange={(nextValue) => {
-                          onChange(nextValue);
-                          const currentScope = form.getValues("scope");
-                          const nextScope = resolveSupportedGuardrailScope(
-                            nextValue,
-                            currentScope,
-                          );
-                          if (nextScope !== currentScope) {
-                            form.setValue("scope", nextScope, {
-                              shouldValidate: true,
-                            });
-                          }
-                          if (capabilities.supportsRedactionLabel) {
-                            form
-                              .trigger("redactionLabel")
-                              .catch(() => undefined);
-                          }
-                        }}
-                        onBlur={onBlur}
-                        options={capabilities.actions.map(toActionOption)}
-                      />
-                    )}
-                  </FormField>
-                )}
-              </CustomTooltip>
-
-              <CustomTooltip
-                content={
-                  <span>
-                    {GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS[selectedScope]}
-                  </span>
-                }
-              >
-                {({ getTriggerProps }) => (
-                  <FormField
-                    control={form.control}
-                    name="scope"
-                    label="Runs on"
-                    registerLabelTooltip={getTriggerProps}
-                  >
-                    {({
-                      id,
-                      inputDescribedById,
-                      error,
-                      value,
-                      onChange,
-                      onBlur,
-                    }) => (
-                      <SelectInput
-                        id={id}
-                        aria-describedby={inputDescribedById}
-                        aria-invalid={Boolean(error)}
-                        error={Boolean(error)}
-                        placeholder="Select scope"
-                        value={value}
-                        onValueChange={onChange}
-                        onBlur={onBlur}
-                        options={
-                          supportsEntireInputScope(selectedAction)
-                            ? SCOPE_OPTIONS_ALL
-                            : SCOPE_OPTIONS_BLOCK
+            <CustomTooltip
+              content={
+                <span>
+                  {GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS[selectedAction]}
+                </span>
+              }
+            >
+              {({ getTriggerProps }) => (
+                <FormField
+                  control={form.control}
+                  name="action"
+                  label="On match"
+                  registerLabelTooltip={getTriggerProps}
+                >
+                  {({
+                    id,
+                    inputDescribedById,
+                    error,
+                    value,
+                    onChange,
+                    onBlur,
+                  }) => (
+                    <SelectInput
+                      id={id}
+                      aria-describedby={inputDescribedById}
+                      aria-invalid={Boolean(error)}
+                      error={Boolean(error)}
+                      placeholder="Select action"
+                      value={value}
+                      onValueChange={(nextValue) => {
+                        onChange(nextValue);
+                        const currentRunsOn = form.getValues("runsOn");
+                        const nextRunsOn = resolveSupportedGuardrailTargets(
+                          nextValue,
+                          currentRunsOn,
+                        );
+                        if (
+                          nextRunsOn.length !== currentRunsOn.length ||
+                          nextRunsOn.some(
+                            (target, index) => target !== currentRunsOn[index],
+                          )
+                        ) {
+                          form.setValue("runsOn", nextRunsOn, {
+                            shouldValidate: true,
+                          });
                         }
-                      />
-                    )}
-                  </FormField>
-                )}
-              </CustomTooltip>
-            </div>
+                        if (capabilities.supportsRedactionLabel) {
+                          form.trigger("redactionLabel").catch(() => undefined);
+                        }
+                      }}
+                      onBlur={onBlur}
+                      options={capabilities.actions.map(toActionOption)}
+                    />
+                  )}
+                </FormField>
+              )}
+            </CustomTooltip>
+
+            <CustomTooltip
+              content={
+                <span>
+                  {selectedRunsOn.length > 0
+                    ? formatGuardrailTargetsDescription(selectedRunsOn)
+                    : "Choose which model and tool-call traffic this guardrail evaluates."}
+                </span>
+              }
+            >
+              {({ getTriggerProps }) => (
+                <FormField
+                  control={form.control}
+                  name="runsOn"
+                  label="Runs on"
+                  registerLabelTooltip={getTriggerProps}
+                >
+                  {({
+                    id,
+                    inputDescribedById,
+                    error,
+                    value,
+                    onChange,
+                    onBlur,
+                  }) => (
+                    <GatewayGuardrailRunsOnField
+                      id={id}
+                      ariaDescribedBy={inputDescribedById}
+                      ariaInvalid={Boolean(error)}
+                      value={value}
+                      action={selectedAction}
+                      disabled={isBusy}
+                      onChange={onChange}
+                      onBlur={onBlur}
+                    />
+                  )}
+                </FormField>
+              )}
+            </CustomTooltip>
 
             {checksOutput ? (
               <Banner variant="info">

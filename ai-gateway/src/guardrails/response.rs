@@ -188,6 +188,15 @@ impl ParsedResponse {
         }
     }
 
+    /// Parses a buffered JSON payload according to an explicit [`spec::Node`] tree.
+    pub(crate) fn parse_json_node(
+        node: &spec::Node,
+        chunks: Vec<Bytes>,
+        budget: Option<&Arc<Semaphore>>,
+    ) -> Result<Self, ResponseParseError> {
+        parse_json(node, Body::new(chunks), budget)
+    }
+
     pub(crate) fn blocks(&self) -> &[ResponseBlock] {
         &self.blocks
     }

@@ -25,6 +25,7 @@ import {
   GATEWAY_GUARDRAIL_SECRET_BODY_MIN_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
+  GATEWAY_GUARDRAIL_TARGETS,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
@@ -817,6 +818,29 @@ export function resolveSupportedGuardrailAction<T extends GatewayGuardrailType>(
 
 export const GatewayGuardrailScopeSchema = z.enum(GATEWAY_GUARDRAIL_SCOPES);
 
+const GatewayGuardrailTargetSchema = z.enum(GATEWAY_GUARDRAIL_TARGETS);
+
+export type GatewayGuardrailTarget = z.infer<
+  typeof GatewayGuardrailTargetSchema
+>;
+
+export function normalizeGuardrailTargets(
+  targets: readonly GatewayGuardrailTarget[],
+): GatewayGuardrailTarget[] {
+  const present = new Set(targets);
+  return GATEWAY_GUARDRAIL_TARGETS.filter((target) => present.has(target));
+}
+
+export const GatewayGuardrailTargetsSchema = z
+  .array(GatewayGuardrailTargetSchema)
+  .min(1, "Select at least one target")
+  .refine(
+    (targets) =>
+      !(targets.includes("LAST_TURN") && targets.includes("ENTIRE_INPUT")),
+    "Select either Last turn or Entire input, not both",
+  )
+  .transform(normalizeGuardrailTargets);
+
 /** Evaluation scopes permitted per guardrail action. Blocking only evaluates the last turn on input. */
 export const GATEWAY_GUARDRAIL_ACTION_SCOPES = {
   BLOCK: ["LAST_TURN", "OUTPUT", "LAST_TURN_AND_OUTPUT"],
@@ -836,24 +860,74 @@ export function supportsEntireInputScope(
   ).includes("ENTIRE_INPUT");
 }
 
-export function guardrailScopeChecksOutput(
+export function guardrailScopeToTargets(
   scope: GatewayGuardrailScope,
+): GatewayGuardrailTarget[] {
+  switch (scope) {
+    case "LAST_TURN":
+      return ["LAST_TURN"];
+    case "ENTIRE_INPUT":
+      return ["ENTIRE_INPUT"];
+    case "OUTPUT":
+      return ["OUTPUT"];
+    case "LAST_TURN_AND_OUTPUT":
+      return ["LAST_TURN", "OUTPUT"];
+    case "ENTIRE_INPUT_AND_OUTPUT":
+      return ["ENTIRE_INPUT", "OUTPUT"];
+  }
+}
+
+export function guardrailTargetsToLegacyScope(
+  targets: readonly GatewayGuardrailTarget[],
+): GatewayGuardrailScope | null {
+  const hasEntireInput = targets.includes("ENTIRE_INPUT");
+  const hasLastTurn = targets.includes("LAST_TURN");
+  const hasOutput = targets.includes("OUTPUT");
+  if (hasEntireInput) {
+    return hasOutput ? "ENTIRE_INPUT_AND_OUTPUT" : "ENTIRE_INPUT";
+  }
+  if (hasLastTurn) {
+    return hasOutput ? "LAST_TURN_AND_OUTPUT" : "LAST_TURN";
+  }
+  if (hasOutput) {
+    return "OUTPUT";
+  }
+  return null;
+}
+
+export function resolveGuardrailTargets(record: {
+  targets?: readonly GatewayGuardrailTarget[] | null;
+  scope?: GatewayGuardrailScope | null;
+}): GatewayGuardrailTarget[] {
+  if (record.targets && record.targets.length > 0) {
+    return normalizeGuardrailTargets(record.targets);
+  }
+  return guardrailScopeToTargets(record.scope ?? "LAST_TURN");
+}
+
+export function areGuardrailTargetsSupportedByAction(
+  action: GatewayGuardrailAction,
+  targets: readonly GatewayGuardrailTarget[],
 ): boolean {
-  return (
-    scope === "OUTPUT" ||
-    scope === "LAST_TURN_AND_OUTPUT" ||
-    scope === "ENTIRE_INPUT_AND_OUTPUT"
+  return supportsEntireInputScope(action) || !targets.includes("ENTIRE_INPUT");
+}
+
+export function resolveSupportedGuardrailTargets(
+  action: GatewayGuardrailAction,
+  targets: readonly GatewayGuardrailTarget[],
+): GatewayGuardrailTarget[] {
+  if (supportsEntireInputScope(action)) {
+    return normalizeGuardrailTargets(targets);
+  }
+  return normalizeGuardrailTargets(
+    targets.map((target) => (target === "ENTIRE_INPUT" ? "LAST_TURN" : target)),
   );
 }
 
-export function resolveSupportedGuardrailScope(
-  action: GatewayGuardrailAction,
-  scope: GatewayGuardrailScope,
-): GatewayGuardrailScope {
-  if (supportsEntireInputScope(action)) return scope;
-  if (scope === "ENTIRE_INPUT") return "LAST_TURN";
-  if (scope === "ENTIRE_INPUT_AND_OUTPUT") return "LAST_TURN_AND_OUTPUT";
-  return scope;
+export function guardrailTargetsCheckOutput(
+  targets: readonly GatewayGuardrailTarget[],
+): boolean {
+  return targets.includes("OUTPUT");
 }
 
 export const GatewayGuardrailRedactionLabelSchema = z

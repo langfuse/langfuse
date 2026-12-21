@@ -4,6 +4,8 @@ use serde_json::{Value, value::RawValue};
 
 use crate::{
     correlation::RequestCorrelation,
+    guardrails::{Finding, Guardrail},
+    observability::ErrorOrigin,
     resolution::{GatewayAttribution, IngestionMode, McpResolvedContext, McpServerTarget},
     telemetry::{
         DeliveryContext, McpCallFacts, McpObservationKind, McpObservationLevel, Telemetry,
@@ -26,6 +28,8 @@ struct PendingTelemetry {
     ingestion_mode: IngestionMode,
     start_time_unix_ms: u64,
     input: Option<Box<RawValue>>,
+    guardrails: Vec<Finding>,
+    guardrail_error: Option<(ErrorOrigin, &'static str)>,
 }
 
 pub(super) struct McpTelemetrySession {
@@ -48,7 +52,15 @@ impl McpTelemetrySession {
             correlation.record_generation(delivery.generation_ids());
         }
         let ingestion_mode = resolved.ingestion_mode();
-        let input = if observation_kind.is_some() && ingestion_mode == IngestionMode::Full {
+        let suppress_raw_input = parsed.method == "tools/call"
+            && resolved
+                .guardrails()
+                .iter()
+                .any(Guardrail::is_input_rewriting);
+        let input = if observation_kind.is_some()
+            && ingestion_mode == IngestionMode::Full
+            && !suppress_raw_input
+        {
             parsed.take_params_for_telemetry()
         } else {
             parsed.drop_params_raw();
@@ -69,6 +81,8 @@ impl McpTelemetrySession {
                 ingestion_mode,
                 start_time_unix_ms: now_unix_ms(),
                 input,
+                guardrails: Vec::new(),
+                guardrail_error: None,
             }),
             _ => None,
         };
@@ -89,6 +103,24 @@ impl McpTelemetrySession {
 
     pub(super) fn is_active(&self) -> bool {
         self.pending.is_some()
+    }
+
+    pub(super) fn set_input(&mut self, input: Option<Box<RawValue>>) {
+        if let Some(pending) = &mut self.pending {
+            pending.input = input;
+        }
+    }
+
+    pub(super) fn record_guardrails(&mut self, findings: Vec<Finding>) {
+        if let Some(pending) = &mut self.pending {
+            pending.guardrails.extend(findings);
+        }
+    }
+
+    pub(super) fn record_guardrail_error(&mut self, origin: ErrorOrigin, code: &'static str) {
+        if let Some(pending) = &mut self.pending {
+            pending.guardrail_error = Some((origin, code));
+        }
     }
 
     pub(super) fn finish(
@@ -129,6 +161,8 @@ impl McpTelemetrySession {
             error_message,
             input: pending.input,
             output,
+            guardrails: pending.guardrails,
+            guardrail_error: pending.guardrail_error,
         };
         pending.telemetry.record_mcp(pending.delivery, facts);
     }

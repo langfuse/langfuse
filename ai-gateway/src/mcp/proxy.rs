@@ -32,6 +32,11 @@ use super::{
         tool_rejection_error_response, upstream_credential_error_response,
         upstream_rejected_reason,
     },
+    guardrails::{
+        check_buffered_response_guardrails, check_request_guardrails,
+        handle_oversized_buffered_response_guardrails, has_active_response_guardrails,
+        relay_guarded_sse_response,
+    },
     legacy_session::{EphemeralLegacyTarget, McpSessionBinding, invalid_session_response},
     policy::{McpToolPolicySet, filter_tools_list_in_place},
     protocol::{
@@ -96,6 +101,8 @@ impl ProcessedUpstreamBody {
 }
 
 struct BufferedResponseContext<'a> {
+    incoming_headers: &'a HeaderMap,
+    resolved: &'a McpResolvedContext,
     server: &'a McpRemoteServerTarget,
     tool_policy: &'a McpToolPolicySet,
     req_info: &'a ParsedMcpRequest,
@@ -106,6 +113,7 @@ struct BufferedResponseContext<'a> {
 
 struct UpstreamResponseContext<'a> {
     inference: &'a InferenceService,
+    incoming_headers: &'a HeaderMap,
     resolved: &'a McpResolvedContext,
     upstream_server: &'a McpRemoteServerTarget,
     parsed: &'a ParsedMcpRequest,
@@ -499,49 +507,48 @@ pub(super) async fn forward_mcp_request(
         }
     };
 
-    let telemetry_session =
+    let mut telemetry_session =
         McpTelemetrySession::start(inference.telemetry(), resolved, &mut parsed, correlation);
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let send_result = match mode {
-        ForwardMode::Remote => {
-            let headers = build_upstream_headers(
-                incoming_headers,
-                &parsed,
-                upstream_server,
-                inference.hop_token(),
+    let (forward_body, _request_guardrail_reservations) = match check_request_guardrails(
+        inference,
+        incoming_headers,
+        resolved,
+        &parsed,
+        forward_body,
+        &mut telemetry_session,
+        correlation,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(rejected) => {
+            let (response, error_message) = *rejected;
+            telemetry_session.finish(
+                Some(response.status().as_u16()),
+                McpObservationLevel::Error,
+                Some(error_message),
+                None,
             );
-            send_upstream(
-                inference,
-                reqwest::Method::POST,
-                upstream_url.clone(),
-                headers,
-                Some(forward_body),
-                execution_limits.max_execution_time,
-            )
-            .await
-            .map(|resp| (resp, None))
-        }
-        ForwardMode::VirtualToolCall { upstream_tool_name } => {
-            let target = EphemeralLegacyTarget {
-                inference,
-                incoming_headers,
-                server: upstream_server,
-                url: &upstream_url,
-                started: telemetry_session.started(),
-                max_execution_time: execution_limits.max_execution_time,
-            };
-            target
-                .send_tool_call_with_fallback(
-                    parsed.era,
-                    upstream_tool_name,
-                    forward_body,
-                    &mut reservation,
-                )
-                .await
+            return response;
         }
     };
+
+    let send_result = send_upstream_mcp_request(
+        inference,
+        incoming_headers,
+        upstream_server,
+        &upstream_url,
+        &parsed,
+        forward_body,
+        mode,
+        telemetry_session.started(),
+        remaining_budget(telemetry_session.started(), execution_limits),
+        &mut reservation,
+    )
+    .await;
 
     let (upstream_response, legacy_session) = match send_result {
         Ok(result) => result,
@@ -558,6 +565,7 @@ pub(super) async fn forward_mcp_request(
 
     let ctx = UpstreamResponseContext {
         inference,
+        incoming_headers,
         resolved,
         upstream_server,
         parsed: &parsed,
@@ -573,6 +581,68 @@ pub(super) async fn forward_mcp_request(
         correlation,
     )
     .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "forwards either a direct remote POST or virtual tool call with fallback"
+)]
+async fn send_upstream_mcp_request(
+    inference: &InferenceService,
+    incoming_headers: &HeaderMap,
+    upstream_server: &McpRemoteServerTarget,
+    upstream_url: &Url,
+    parsed: &ParsedMcpRequest,
+    forward_body: UpstreamBody,
+    mode: ForwardMode<'_>,
+    started: Instant,
+    max_execution_time: Duration,
+    reservation: &mut MemoryReservation,
+) -> Result<
+    (
+        reqwest::Response,
+        Option<super::legacy_session::LegacySessionGuard>,
+    ),
+    (StatusCode, &'static str, &'static str),
+> {
+    match mode {
+        ForwardMode::Remote => {
+            let headers = build_upstream_headers(
+                incoming_headers,
+                parsed,
+                upstream_server,
+                inference.hop_token(),
+            );
+            send_upstream(
+                inference,
+                reqwest::Method::POST,
+                upstream_url.clone(),
+                headers,
+                Some(forward_body),
+                max_execution_time,
+            )
+            .await
+            .map(|resp| (resp, None))
+        }
+        ForwardMode::VirtualToolCall { upstream_tool_name } => {
+            let target = EphemeralLegacyTarget {
+                inference,
+                incoming_headers,
+                server: upstream_server,
+                url: upstream_url,
+                started,
+                max_execution_time,
+            };
+            target
+                .send_tool_call_with_fallback(
+                    parsed.era,
+                    upstream_tool_name,
+                    forward_body,
+                    reservation,
+                )
+                .await
+        }
+    }
 }
 
 async fn finish_upstream_mcp_response(
@@ -616,10 +686,29 @@ async fn finish_upstream_mcp_response(
             ctx.execution_limits,
             on_finish,
         );
+        if has_active_response_guardrails(
+            &ctx.parsed.method,
+            upstream_response.status(),
+            ctx.resolved,
+        ) {
+            return relay_guarded_sse_response(
+                ctx.inference,
+                ctx.incoming_headers,
+                ctx.resolved,
+                ctx.parsed,
+                upstream_response,
+                reservation,
+                telemetry_session,
+                config,
+                correlation,
+            );
+        }
         return relay_sse_response(upstream_response, reservation, telemetry_session, config);
     }
 
     let response_ctx = BufferedResponseContext {
+        incoming_headers: ctx.incoming_headers,
+        resolved: ctx.resolved,
         server: ctx.upstream_server,
         tool_policy: ctx.resolved.tool_policy(),
         req_info: ctx.parsed,
@@ -821,11 +910,14 @@ async fn handle_buffered_upstream_response(
     upstream_response: reqwest::Response,
     ctx: BufferedResponseContext<'_>,
     mut reservation: MemoryReservation,
-    telemetry_session: McpTelemetrySession,
+    mut telemetry_session: McpTelemetrySession,
     correlation: &RequestCorrelation,
 ) -> Response {
     let upstream_status = upstream_response.status();
     let is_success = upstream_status.is_success();
+    let response_guardrails_active =
+        has_active_response_guardrails(&ctx.req_info.method, upstream_status, ctx.resolved);
+    let upstream_headers = response_guardrails_active.then(|| upstream_response.headers().clone());
     let mut forwarded_headers = ForwardedResponseHeaders::from_upstream(
         upstream_response.headers(),
         is_success
@@ -837,25 +929,28 @@ async fn handle_buffered_upstream_response(
     if ctx.is_sse {
         forwarded_headers.content_type = Some(HeaderValue::from_static("application/json"));
     }
-    let body_bytes = match read_buffered_payload(
+    let (body_bytes, _response_guardrail_reservations) = match read_and_guard_buffered_body(
         inference,
         upstream_response,
-        ctx.is_sse,
-        ctx.req_info.id.as_ref(),
-        remaining_budget(telemetry_session.started(), ctx.execution_limits),
+        &ctx,
+        upstream_headers.as_ref(),
+        forwarded_headers.session_id.clone(),
         &mut reservation,
+        &mut telemetry_session,
+        correlation,
     )
     .await
     {
-        Ok(bytes) => bytes,
-        Err((status, code, message)) => {
+        Ok(result) => result,
+        Err(rejected) => {
+            let (response, error_message) = *rejected;
             telemetry_session.finish(
-                Some(status.as_u16()),
+                Some(response.status().as_u16()),
                 McpObservationLevel::Error,
-                Some(message.to_owned()),
+                Some(error_message),
                 None,
             );
-            return mcp_http_error(status, code, message, correlation);
+            return response;
         }
     };
 
@@ -920,6 +1015,76 @@ async fn handle_buffered_upstream_response(
         budget,
         reservation,
     )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "reads bounded upstream payload and evaluates optional response guardrails"
+)]
+async fn read_and_guard_buffered_body(
+    inference: &InferenceService,
+    upstream_response: reqwest::Response,
+    ctx: &BufferedResponseContext<'_>,
+    upstream_headers: Option<&HeaderMap>,
+    session_id: Option<HeaderValue>,
+    reservation: &mut MemoryReservation,
+    telemetry_session: &mut McpTelemetrySession,
+    correlation: &RequestCorrelation,
+) -> Result<(Vec<u8>, Vec<MemoryReservation>), Box<(Response, String)>> {
+    let timeout = remaining_budget(telemetry_session.started(), ctx.execution_limits);
+    let read_result = if upstream_headers.is_some() && !ctx.is_sse {
+        match read_bounded_upstream_body(upstream_response, timeout, reservation).await {
+            Ok(bytes) => Ok(bytes),
+            Err(UpstreamReadError::TooLarge) => {
+                if let Some((response, message)) = handle_oversized_buffered_response_guardrails(
+                    ctx.resolved,
+                    ctx.req_info,
+                    session_id.clone(),
+                    telemetry_session,
+                    correlation,
+                ) {
+                    return Err(Box::new((response, message)));
+                }
+                Err(UpstreamReadError::TooLarge.details())
+            }
+            Err(error) => Err(error.details()),
+        }
+    } else {
+        read_buffered_payload(
+            inference,
+            upstream_response,
+            ctx.is_sse,
+            ctx.req_info.id.as_ref(),
+            timeout,
+            reservation,
+        )
+        .await
+    };
+    let body_bytes = match read_result {
+        Ok(bytes) => bytes,
+        Err((status, code, message)) => {
+            return Err(Box::new((
+                mcp_http_error(status, code, message, correlation),
+                message.to_owned(),
+            )));
+        }
+    };
+    if let Some(upstream_headers) = upstream_headers {
+        check_buffered_response_guardrails(
+            inference,
+            ctx.incoming_headers,
+            upstream_headers,
+            ctx.resolved,
+            ctx.req_info,
+            body_bytes,
+            session_id,
+            telemetry_session,
+            correlation,
+        )
+        .await
+    } else {
+        Ok((body_bytes, Vec::new()))
+    }
 }
 
 fn finalize_buffered_response(
@@ -1225,7 +1390,7 @@ pub(super) async fn read_bounded_upstream_body(
             .content_length()
             .and_then(|len| usize::try_from(len).ok());
         if declared.is_some_and(|len| len > MAX_MCP_RESPONSE_BYTES) {
-            return Err(UpstreamReadError::Transport);
+            return Err(UpstreamReadError::TooLarge);
         }
         let capacity_limit = declared.unwrap_or(MAX_MCP_RESPONSE_BYTES);
         let mut bytes = Vec::new();
@@ -1236,7 +1401,7 @@ pub(super) async fn read_bounded_upstream_body(
             .map_err(|_| UpstreamReadError::Transport)?
         {
             if chunk.len() > MAX_MCP_RESPONSE_BYTES.saturating_sub(bytes.len()) {
-                return Err(UpstreamReadError::Transport);
+                return Err(UpstreamReadError::TooLarge);
             }
             let total = bytes.len() + chunk.len();
             reserve_buffer_capacity(

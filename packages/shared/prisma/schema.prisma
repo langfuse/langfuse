@@ -564,6 +564,14 @@ enum GatewayGuardrailScope {
   ENTIRE_INPUT_AND_OUTPUT
 }
 
+enum GatewayGuardrailTarget {
+  LAST_TURN
+  ENTIRE_INPUT
+  OUTPUT
+  TOOL_CALL_ARGUMENTS
+  TOOL_CALL_RESULTS
+}
+
 enum GatewayGuardrailAssignmentScope {
   ORGANIZATION
   API_KEY
@@ -580,7 +588,9 @@ model GatewayGuardrail {
   name                String
   type                GatewayGuardrailType         @default(REGEX)
   action              GatewayGuardrailAction
-  scope               GatewayGuardrailScope        @default(LAST_TURN)
+  // Legacy single-enum model scope; null when a guardrail targets only MCP tool calls.
+  scope               GatewayGuardrailScope?       @default(LAST_TURN)
+  targets             GatewayGuardrailTarget[]     @default([])
   // For REGEX: { "presets": [...], "secretPrefixes": [...], "containsWords": [...], "customRegex": "..." };
   // For BEDROCK: { "guardrailId": "...", "guardrailVersion": "...", "region": "..." };
   // For OPENAI_MODERATION: { "region": "us" | "eu" };

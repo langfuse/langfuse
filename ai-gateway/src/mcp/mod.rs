@@ -1,5 +1,8 @@
 //! Dual-era MCP Streamable HTTP gateway proxy (2026-07-28 and 2025-11-25).
 mod errors;
+mod guardrails;
+#[cfg(test)]
+mod guardrails_tests;
 mod legacy_session;
 pub(crate) mod policy;
 mod protocol;

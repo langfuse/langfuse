@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { generateKeyPairSync, randomUUID } from "crypto";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { Prisma, prisma, Role } from "@langfuse/shared/src/db";
 import {
@@ -18,6 +18,8 @@ import {
   GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
+import { resolveModelGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
+import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
 import { decodeBedrockApiKey } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { GATEWAY_GUARDRAIL_PRESETS } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { appRouter } from "@/src/server/api/root";
@@ -213,6 +215,7 @@ describe("GatewayGuardrailService", () => {
       type: "regex",
       action: "block",
       scope: "last_turn",
+      targets: ["last_turn"],
       patterns: [...GATEWAY_GUARDRAIL_PRESETS.email.patterns],
     });
     expect(resolved[3]).toEqual({
@@ -221,6 +224,7 @@ describe("GatewayGuardrailService", () => {
       type: "regex",
       action: "redact",
       scope: "last_turn",
+      targets: ["last_turn"],
       patterns: [...GATEWAY_GUARDRAIL_PRESETS.email.patterns],
       redaction_label: "[EMAIL]",
     });
@@ -1191,6 +1195,7 @@ describe("aiGateway guardrails tRPC", () => {
         type: "bedrock",
         action: "enforce",
         scope: "last_turn",
+        targets: ["last_turn"],
         guardrail_id: "abc123def456",
         guardrail_version: "1",
         region: "us-east-1",
@@ -2688,5 +2693,168 @@ describe("aiGateway guardrails tRPC", () => {
     ]);
     expect(forOutsider).toEqual([]);
     expect(forService).toEqual([]);
+  });
+
+  it("persists guardrail targets and splits model vs MCP guardrails across resolve services", async () => {
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    });
+
+    const orgId = await createOrganization();
+    const owner = await createUser("MCP Guardrail Owner");
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+    });
+    const ownerCaller = createCaller({
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+    });
+
+    const createdKey = await createApiKey(prisma, {
+      tenant: OrganizationId(orgId),
+      scope: UserId(owner.id),
+      role: SystemRoleId("AI_GATEWAY_INFERENCE"),
+      createdBy: "system",
+      name: "MCP guardrail key",
+    });
+    await prisma.gatewayApiKeyAssociation.create({
+      data: { apiKeyId: createdKey.id },
+    });
+    const storedKey = await prisma.apiKey.findUniqueOrThrow({
+      where: { id: createdKey.id },
+      select: { id: true, fastHashedSecretKey: true },
+    });
+    const project = await prisma.project.create({
+      data: {
+        id: randomUUID(),
+        name: "MCP guardrail test project",
+        orgId,
+      },
+    });
+    await prisma.gatewayConfig.create({
+      data: {
+        organizationId: orgId,
+        defaultIngestionProjectId: project.id,
+        ingestionMode: "NONE",
+      },
+    });
+    await ownerCaller.aiGateway.mcp.create({
+      orgId,
+      name: "docs",
+      url: "https://1.1.1.1/docs",
+    });
+
+    // BLOCK still rejects ENTIRE_INPUT when passed through targets.
+    await expect(
+      ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "REGEX",
+        name: "Invalid block entire input",
+        action: "BLOCK",
+        targets: ["ENTIRE_INPUT", "TOOL_CALL_ARGUMENTS"],
+        presets: ["email"],
+        assignments: [{ scope: "ORGANIZATION" }],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    // Model-only guardrail should not be sent to MCP /resolve.
+    const modelOnly = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "REGEX",
+      name: "Model only",
+      action: "BLOCK",
+      targets: ["LAST_TURN", "OUTPUT"],
+      presets: ["email"],
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    expect(modelOnly.targets).toEqual(["LAST_TURN", "OUTPUT"]);
+    expect(modelOnly.scope).toBe("LAST_TURN_AND_OUTPUT");
+
+    // Tool-call-only guardrail has null legacy scope and should not run on model /resolve.
+    const toolOnly = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "REGEX",
+      name: "MCP only",
+      action: "REDACT",
+      redactionLabel: "[PII]",
+      targets: ["TOOL_CALL_ARGUMENTS", "TOOL_CALL_RESULTS"],
+      presets: ["email"],
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    expect(toolOnly.targets).toEqual([
+      "TOOL_CALL_ARGUMENTS",
+      "TOOL_CALL_RESULTS",
+    ]);
+    expect(toolOnly.scope).toBeNull();
+
+    // Mixed guardrail appears in both model /resolve and MCP /resolve.
+    const mixed = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "REGEX",
+      name: "Mixed rule",
+      action: "LOG",
+      targets: ["ENTIRE_INPUT", "TOOL_CALL_ARGUMENTS"],
+      presets: ["email"],
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    expect(mixed.targets).toEqual(["ENTIRE_INPUT", "TOOL_CALL_ARGUMENTS"]);
+    expect(mixed.scope).toBe("ENTIRE_INPUT");
+
+    const cached = await new GatewayGuardrailService(prisma).resolveForKey({
+      organizationId: orgId,
+      apiKeyId: storedKey.id,
+      userId: owner.id,
+    });
+    const modelResolved = await resolveModelGuardrails(cached, orgId);
+    expect(modelResolved.guardrails.map((g) => g.name)).toEqual([
+      "Mixed rule",
+      "Model only",
+    ]);
+    expect(modelResolved.response_guardrails.map((g) => g.name)).toEqual([
+      "Model only",
+    ]);
+
+    const signingKeys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const previousJwtEnv = {
+      LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY:
+        env.LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY,
+      LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY:
+        env.LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY,
+      LANGFUSE_AI_GATEWAY_JWT_KEY_ID: env.LANGFUSE_AI_GATEWAY_JWT_KEY_ID,
+      LANGFUSE_AI_GATEWAY_JWT_ISSUER: env.LANGFUSE_AI_GATEWAY_JWT_ISSUER,
+      LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: env.LANGFUSE_AI_GATEWAY_JWT_AUDIENCE,
+    };
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_JWT_PRIVATE_KEY: signingKeys.privateKey
+        .export({ format: "pem", type: "pkcs8" })
+        .toString(),
+      LANGFUSE_AI_GATEWAY_JWT_PUBLIC_KEY: signingKeys.publicKey
+        .export({ format: "pem", type: "spki" })
+        .toString(),
+      LANGFUSE_AI_GATEWAY_JWT_KEY_ID: "guardrail-mcp-test-key",
+      LANGFUSE_AI_GATEWAY_JWT_ISSUER: "https://langfuse.test",
+      LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: "langfuse-ingestion",
+    });
+
+    try {
+      const mcpResolved = await new GatewayMcpResolveService(prisma).resolve({
+        fastHashedSecretKey: storedKey.fastHashedSecretKey!,
+        serverName: "docs",
+        requestBytes: 64,
+      });
+      expect(mcpResolved.guardrails?.map((g) => g.name)).toEqual([
+        "MCP only",
+        "Mixed rule",
+      ]);
+      expect(mcpResolved.response_guardrails?.map((g) => g.name)).toEqual([
+        "MCP only",
+      ]);
+    } finally {
+      Object.assign(env, previousJwtEnv);
+    }
   });
 });

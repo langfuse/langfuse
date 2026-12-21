@@ -26,7 +26,7 @@ use super::protocol::{
 };
 
 const MCP_WWW_AUTHENTICATE_BEARER: &str = r#"Bearer realm="langfuse-ai-gateway""#;
-const JSONRPC_INTERNAL_ERROR: i64 = -32603;
+pub(super) const JSONRPC_INTERNAL_ERROR: i64 = -32603;
 
 #[derive(Clone, Copy)]
 pub(super) enum CredentialErrorReason {
@@ -71,6 +71,7 @@ impl ForwardedResponseHeaders {
 pub(super) enum UpstreamReadError {
     Timeout,
     Capacity,
+    TooLarge,
     Transport,
 }
 
@@ -87,7 +88,7 @@ impl UpstreamReadError {
                 "capacity",
                 "Gateway is at capacity",
             ),
-            Self::Transport => (
+            Self::TooLarge | Self::Transport => (
                 StatusCode::BAD_GATEWAY,
                 "upstream_read_error",
                 "Upstream MCP response could not be read",

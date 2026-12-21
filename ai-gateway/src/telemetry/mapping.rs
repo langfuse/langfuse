@@ -383,38 +383,28 @@ fn guardrail_action_rank(action: &str) -> u8 {
 /// an overall `.outcome` (`"block"` if blocked, `"redact"` if redacted, else `"log"`),
 /// so `ClickHouse` filters on `events_core.metadata_names` via `idx_metadata_names`
 /// without reading `metadata_values` or parsing JSON.
-fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+pub(super) fn guardrail_metadata_from_findings<'a>(
+    findings: impl IntoIterator<Item = (&'a str, &'a str)>,
+    is_guardrail_rejection: bool,
+) -> Map<String, Value> {
     let mut metadata = Map::new();
-    let Some(guardrails) = facts.metadata.get("guardrails").and_then(Value::as_array) else {
-        return metadata;
-    };
-    let mut blocked = facts
-        .rejection
-        .as_ref()
-        .is_some_and(|rejection| rejection.reason.starts_with("guardrail_"));
+    let mut blocked = is_guardrail_rejection;
     let mut redacted = false;
     let mut matched = false;
-    for finding in guardrails {
-        if let (Some(id), Some(action)) = (
-            finding.get("id").and_then(Value::as_str),
-            finding.get("action").and_then(Value::as_str),
-        ) {
-            matched = true;
-            if action == "block" {
-                blocked = true;
-            } else if action == "redact" {
-                redacted = true;
-            }
-            let key = format!("langfuse.gateway.guardrails.{id}");
-            let replace = metadata
-                .get(&key)
-                .and_then(Value::as_str)
-                .is_none_or(|existing| {
-                    guardrail_action_rank(action) > guardrail_action_rank(existing)
-                });
-            if replace {
-                metadata.insert(key, json!(action));
-            }
+    for (id, action) in findings {
+        matched = true;
+        if action == "block" {
+            blocked = true;
+        } else if action == "redact" {
+            redacted = true;
+        }
+        let key = format!("langfuse.gateway.guardrails.{id}");
+        let replace = metadata
+            .get(&key)
+            .and_then(Value::as_str)
+            .is_none_or(|existing| guardrail_action_rank(action) > guardrail_action_rank(existing));
+        if replace {
+            metadata.insert(key, json!(action));
         }
     }
     if matched {
@@ -428,6 +418,44 @@ fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         metadata.insert("langfuse.gateway.guardrails.outcome".into(), json!(outcome));
     }
     metadata
+}
+
+pub(super) fn guardrail_match_message<'a>(
+    locations: impl IntoIterator<Item = &'a str>,
+) -> &'static str {
+    let mut has_request = false;
+    let mut has_response = false;
+    for location in locations {
+        if location == "request" {
+            has_request = true;
+        } else if location == "response" {
+            has_response = true;
+        }
+    }
+    match (has_request, has_response) {
+        (true, true) => "Request and response matched a guardrail",
+        (false, true) => "Response matched a guardrail",
+        _ => "Request matched a guardrail",
+    }
+}
+
+fn guardrail_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+    let Some(guardrails) = facts.metadata.get("guardrails").and_then(Value::as_array) else {
+        return Map::new();
+    };
+    let is_guardrail_rejection = facts
+        .rejection
+        .as_ref()
+        .is_some_and(|rejection| rejection.reason.starts_with("guardrail_"));
+    guardrail_metadata_from_findings(
+        guardrails.iter().filter_map(|finding| {
+            Some((
+                finding.get("id").and_then(Value::as_str)?,
+                finding.get("action").and_then(Value::as_str)?,
+            ))
+        }),
+        is_guardrail_rejection,
+    )
 }
 
 /// Facts about the provider's answer, or why there was none.
@@ -538,17 +566,11 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
         .and_then(Value::as_array)
         .filter(|guardrails| !guardrails.is_empty())
     {
-        let has_request = guardrails
-            .iter()
-            .any(|finding| finding.get("location").and_then(Value::as_str) == Some("request"));
-        let has_response = guardrails
-            .iter()
-            .any(|finding| finding.get("location").and_then(Value::as_str) == Some("response"));
-        let message = match (has_request, has_response) {
-            (true, true) => "Request and response matched a guardrail",
-            (false, true) => "Response matched a guardrail",
-            _ => "Request matched a guardrail",
-        };
+        let message = guardrail_match_message(
+            guardrails
+                .iter()
+                .filter_map(|finding| finding.get("location").and_then(Value::as_str)),
+        );
         ("WARNING", Some(message.into()))
     } else {
         ("DEFAULT", None)

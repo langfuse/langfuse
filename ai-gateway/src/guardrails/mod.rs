@@ -52,6 +52,7 @@ use text::{LastTurn, Speaker, Unreadable};
 /// Evaluates local regex and external provider guardrails against a request's
 /// configured scope (`last_turn` or `entire_input`), keeping CPU work off the
 /// async workers and reserving memory for external prompt copies.
+#[derive(Clone)]
 pub(crate) struct Guardrails {
     external: ExternalGuardrailClient,
     max_scan_bytes: usize,
@@ -204,92 +205,153 @@ impl Guardrails {
         body: Vec<Bytes>,
         incoming_headers: &HeaderMap,
     ) -> Result<Outcome, ResolutionError> {
-        if !context
-            .response_guardrails()
-            .iter()
-            .any(Guardrail::is_active)
-        {
-            return Ok(Outcome::default());
-        }
-        let guardrails: Arc<[Guardrail]> = context.response_guardrails().into();
-        let organization_id = context.attribution().organization_id().as_str().to_owned();
-        let max_scan_bytes = self.max_scan_bytes;
-        let has_external = guardrails.iter().any(Guardrail::is_external);
-        async move {
-            let check_started = std::time::Instant::now();
-            let body_bytes = body.iter().map(Bytes::len).sum();
-            let ((local, parsed, scanned_bytes), local_duration) = self
-                .cpu
-                .run(CpuJob::ScanGuardrails, CpuClass::Guardrailed, body_bytes, {
-                    let guardrails = Arc::clone(&guardrails);
-                    let budget = Arc::clone(&self.memory_budget);
-                    move || {
-                        let started = std::time::Instant::now();
-                        let parsed =
-                            match ParsedResponse::parse(api_format, format, body, Some(&budget)) {
-                                Ok(parsed) => Some(parsed),
-                                Err(ResponseParseError::Unreadable) => None,
-                                Err(ResponseParseError::Busy) => {
-                                    return (
-                                        (Err(ResolutionError::Busy), None, body_bytes),
-                                        started.elapsed(),
-                                    );
-                                }
-                            };
-                        let scanned_bytes = parsed
-                            .as_ref()
-                            .map_or(body_bytes, ParsedResponse::text_bytes);
-                        let local = apply_local_response_guardrails(
-                            &guardrails,
-                            parsed.as_ref(),
-                            max_scan_bytes,
-                            Some(&budget),
-                        );
-                        ((local, parsed, scanned_bytes), started.elapsed())
-                    }
-                })
-                .await
-                .ok_or(ResolutionError::Busy)?;
-            let mut eval = local?;
-            let external_duration = if !eval.is_blocking() && !eval.blocks.is_empty() {
-                // External guardrails receive copies of the response text.
-                let mut text_reservation = parsed
-                    .as_ref()
-                    .map(ParsedResponse::text_bytes)
-                    .filter(|&bytes| has_external && bytes > 0)
-                    .map(|bytes| {
-                        MemoryReservation::from_budget(&self.memory_budget, bytes, "guardrails")
-                    })
-                    .transpose()?;
-                self.evaluate_external(
-                    &guardrails,
-                    GuardrailLocation::Response,
-                    &mut eval,
-                    &mut text_reservation,
-                    &organization_id,
-                    incoming_headers,
-                )
-                .await?
-            } else {
-                None
-            };
-            let outcome = eval.finalize_response(&guardrails, parsed, Some(&self.memory_budget))?;
-            crate::observability::guardrails_checked(
-                &organization_id,
-                crate::observability::GuardrailTimings {
-                    total: check_started.elapsed(),
-                    local: local_duration,
-                    external: external_duration,
-                },
-                scanned_bytes,
-            );
-            Ok(outcome)
-        }
+        let body_bytes = body.iter().map(Bytes::len).sum();
+        self.check_parsed_guardrails(
+            context.response_guardrails(),
+            context.attribution().organization_id().as_str(),
+            GuardrailLocation::Response,
+            Speaker::Assistant,
+            body_bytes,
+            move |budget| ParsedResponse::parse(api_format, format, body, Some(budget)),
+            incoming_headers,
+        )
         .instrument(tracing::info_span!(
             "response.guardrails",
             otel.kind = "internal"
         ))
         .await
+    }
+
+    /// Evaluates a JSON payload (such as an MCP `tools/call` request or result)
+    /// against `guardrails` using an explicit [`spec::Node`] tree.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "evaluates an MCP JSON payload with location, speaker, headers, and observation"
+    )]
+    pub(crate) async fn check_json_payload(
+        &self,
+        node: &'static spec::Node,
+        guardrails: &[Guardrail],
+        organization_id: &str,
+        location: GuardrailLocation,
+        speaker: Speaker,
+        body: Vec<Bytes>,
+        incoming_headers: &HeaderMap,
+        observation: &RequestObservation,
+    ) -> Result<Outcome, ResolutionError> {
+        if !guardrails.iter().any(Guardrail::is_active) {
+            return Ok(Outcome::default());
+        }
+        observation.record_guardrails_evaluated();
+        let body_bytes = body.iter().map(Bytes::len).sum();
+        self.check_parsed_guardrails(
+            guardrails,
+            organization_id,
+            location,
+            speaker,
+            body_bytes,
+            move |budget| ParsedResponse::parse_json_node(node, body, Some(budget)),
+            incoming_headers,
+        )
+        .instrument(tracing::info_span!(
+            "mcp.guardrails",
+            otel.kind = "internal"
+        ))
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared CPU-pooled local + external guardrail pipeline for ParsedResponse payloads"
+    )]
+    async fn check_parsed_guardrails<F>(
+        &self,
+        guardrails: &[Guardrail],
+        organization_id: &str,
+        location: GuardrailLocation,
+        speaker: Speaker,
+        body_bytes: usize,
+        parse: F,
+        incoming_headers: &HeaderMap,
+    ) -> Result<Outcome, ResolutionError>
+    where
+        F: FnOnce(&Arc<Semaphore>) -> Result<ParsedResponse, ResponseParseError> + Send + 'static,
+    {
+        if !guardrails.iter().any(Guardrail::is_active) {
+            return Ok(Outcome::default());
+        }
+        let guardrails: Arc<[Guardrail]> = guardrails.into();
+        let organization_id = organization_id.to_owned();
+        let max_scan_bytes = self.max_scan_bytes;
+        let has_external = guardrails.iter().any(Guardrail::is_external);
+        let check_started = std::time::Instant::now();
+        let ((local, parsed, scanned_bytes), local_duration) = self
+            .cpu
+            .run(CpuJob::ScanGuardrails, CpuClass::Guardrailed, body_bytes, {
+                let guardrails = Arc::clone(&guardrails);
+                let budget = Arc::clone(&self.memory_budget);
+                move || {
+                    let started = std::time::Instant::now();
+                    let parsed = match parse(&budget) {
+                        Ok(parsed) => Some(parsed),
+                        Err(ResponseParseError::Unreadable) => None,
+                        Err(ResponseParseError::Busy) => {
+                            return (
+                                (Err(ResolutionError::Busy), None, body_bytes),
+                                started.elapsed(),
+                            );
+                        }
+                    };
+                    let scanned_bytes = parsed
+                        .as_ref()
+                        .map_or(body_bytes, ParsedResponse::text_bytes);
+                    let local = apply_local_response_guardrails(
+                        &guardrails,
+                        parsed.as_ref(),
+                        speaker,
+                        max_scan_bytes,
+                        Some(&budget),
+                    );
+                    ((local, parsed, scanned_bytes), started.elapsed())
+                }
+            })
+            .await
+            .ok_or(ResolutionError::Busy)?;
+        let mut eval = local?;
+        let external_duration = if !eval.is_blocking() && !eval.blocks.is_empty() {
+            // External guardrails receive copies of the screened text.
+            let mut text_reservation = parsed
+                .as_ref()
+                .map(ParsedResponse::text_bytes)
+                .filter(|&bytes| has_external && bytes > 0)
+                .map(|bytes| {
+                    MemoryReservation::from_budget(&self.memory_budget, bytes, "guardrails")
+                })
+                .transpose()?;
+            self.evaluate_external(
+                &guardrails,
+                location,
+                &mut eval,
+                &mut text_reservation,
+                &organization_id,
+                incoming_headers,
+            )
+            .await?
+        } else {
+            None
+        };
+        let outcome =
+            eval.finalize_response(&guardrails, location, parsed, Some(&self.memory_budget))?;
+        crate::observability::guardrails_checked(
+            &organization_id,
+            crate::observability::GuardrailTimings {
+                total: check_started.elapsed(),
+                local: local_duration,
+                external: external_duration,
+            },
+            scanned_bytes,
+        );
+        Ok(outcome)
     }
 
     /// Runs enforcing external guardrails sequentially so each sees the prior
@@ -1328,6 +1390,7 @@ impl GuardrailEvaluation {
     fn finalize_response(
         mut self,
         guardrails: &[Guardrail],
+        location: GuardrailLocation,
         parsed: Option<ParsedResponse>,
         budget: Option<&Arc<Semaphore>>,
     ) -> Result<Outcome, ResolutionError> {
@@ -1375,8 +1438,7 @@ impl GuardrailEvaluation {
                 None => fail_closed_rules(&mut self.rules, guardrails, BlockReason::Unreadable),
             }
         }
-        let (findings, blocked) =
-            collect_findings(&self.rules, guardrails, GuardrailLocation::Response);
+        let (findings, blocked) = collect_findings(&self.rules, guardrails, location);
         let redaction_reservations = if blocked.is_some() {
             rewritten_response = None;
             Vec::new()
@@ -1477,6 +1539,7 @@ fn apply_local_guardrails(
 fn apply_local_response_guardrails(
     guardrails: &[Guardrail],
     parsed: Option<&ParsedResponse>,
+    speaker: Speaker,
     max_scan_bytes: usize,
     budget: Option<&Arc<Semaphore>>,
 ) -> Result<GuardrailEvaluation, ResolutionError> {
@@ -1498,7 +1561,7 @@ fn apply_local_response_guardrails(
                 } else {
                     EditTarget::Uneditable
                 };
-                if !state.evaluate_text_block(&block.text, target, true, Speaker::Assistant) {
+                if !state.evaluate_text_block(&block.text, target, true, speaker) {
                     break;
                 }
             }

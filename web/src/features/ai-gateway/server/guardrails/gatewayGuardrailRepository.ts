@@ -1,6 +1,7 @@
 import type {
   GatewayGuardrailAction,
   GatewayGuardrailScope,
+  GatewayGuardrailTarget,
   GatewayGuardrailType,
   Prisma,
   PrismaClient,
@@ -27,6 +28,7 @@ const GUARDRAIL_SELECT = {
   type: true,
   action: true,
   scope: true,
+  targets: true,
   redactionLabel: true,
   config: true,
   createdBy: true,
@@ -74,6 +76,7 @@ export class GatewayGuardrailRepository {
         type: true,
         action: true,
         scope: true,
+        targets: true,
         redactionLabel: true,
         config: true,
         encryptedCredential: true,
@@ -140,7 +143,7 @@ export class GatewayGuardrailRepository {
         type: "DECISION_MODEL",
         ...(params.excludeId ? { id: { not: params.excludeId } } : {}),
       },
-      select: { id: true, scope: true, config: true },
+      select: { id: true, scope: true, targets: true, config: true },
     });
   }
 
@@ -189,7 +192,8 @@ export class GatewayGuardrailRepository {
     name: string;
     type: GatewayGuardrailType;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope;
+    scope: GatewayGuardrailScope | null;
+    targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
     encryptedCredential?: string | null;
@@ -204,6 +208,7 @@ export class GatewayGuardrailRepository {
         type: params.type,
         action: params.action,
         scope: params.scope,
+        targets: params.targets,
         redactionLabel: params.redactionLabel ?? null,
         config: params.config,
         ...(params.encryptedCredential !== undefined
@@ -260,7 +265,8 @@ export class GatewayGuardrailRepository {
     id: string;
     name: string;
     action: GatewayGuardrailAction;
-    scope: GatewayGuardrailScope;
+    scope: GatewayGuardrailScope | null;
+    targets: GatewayGuardrailTarget[];
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
     encryptedCredential?: string;
@@ -276,6 +282,7 @@ export class GatewayGuardrailRepository {
         name: params.name,
         action: params.action,
         scope: params.scope,
+        targets: params.targets,
         redactionLabel: params.redactionLabel ?? null,
         config: params.config,
         ...(params.encryptedCredential !== undefined

@@ -904,11 +904,12 @@ fn check_response_local(
     apply_local_response_guardrails(
         guardrails,
         parsed.as_ref(),
+        Speaker::Assistant,
         crate::config::DEFAULT_GUARDRAIL_MAX_SCAN_BYTES,
         None,
     )
     .unwrap()
-    .finalize_response(guardrails, parsed, None)
+    .finalize_response(guardrails, GuardrailLocation::Response, parsed, None)
     .unwrap()
 }
 

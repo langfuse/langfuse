@@ -3,9 +3,16 @@ use serde_json::{Map, Value, json, value::RawValue};
 
 use super::{
     context::GenerationContext,
-    mapping::{USER_ID_ATTRIBUTE, attribute, reserved_metadata},
+    mapping::{
+        USER_ID_ATTRIBUTE, attribute, guardrail_match_message, guardrail_metadata_from_findings,
+        reserved_metadata,
+    },
 };
-use crate::resolution::{GatewayAttribution, IngestionMode, MetadataValue};
+use crate::{
+    guardrails::{Finding, GuardrailAction, GuardrailLocation},
+    observability::ErrorOrigin,
+    resolution::{GatewayAttribution, IngestionMode, MetadataValue},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum McpObservationKind {
@@ -56,6 +63,8 @@ pub(crate) struct McpCallFacts {
     pub(crate) error_message: Option<String>,
     pub(crate) input: Option<Box<RawValue>>,
     pub(crate) output: Option<Value>,
+    pub(crate) guardrails: Vec<Finding>,
+    pub(crate) guardrail_error: Option<(ErrorOrigin, &'static str)>,
 }
 
 fn mcp_user_id_source<'a>(
@@ -81,8 +90,25 @@ fn mcp_user_id_source<'a>(
 
 pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Value {
     let full = facts.ingestion_mode == IngestionMode::Full;
-    let level = facts.level.as_str();
-    let is_error = facts.level == McpObservationLevel::Error;
+    let (effective_level, status_message) =
+        if facts.level == McpObservationLevel::Default && !facts.guardrails.is_empty() {
+            (
+                McpObservationLevel::Warning,
+                Some(
+                    guardrail_match_message(
+                        facts
+                            .guardrails
+                            .iter()
+                            .map(|finding| guardrail_location_str(finding.location)),
+                    )
+                    .to_owned(),
+                ),
+            )
+        } else {
+            (facts.level, facts.error_message.clone())
+        };
+    let level = effective_level.as_str();
+    let is_error = effective_level == McpObservationLevel::Error;
     let metadata = mcp_metadata(&facts, context);
 
     let mut attributes = vec![attribute(
@@ -120,7 +146,7 @@ pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Valu
         }
     }
     attributes.push(attribute("langfuse.observation.level", level));
-    if let Some(message) = facts.error_message {
+    if let Some(message) = status_message {
         attributes.push(attribute("langfuse.observation.status_message", message));
     }
     attributes.push(attribute(
@@ -263,5 +289,42 @@ fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String
     if let Some((source, _)) = mcp_user_id_source(attribution, context) {
         metadata.insert("langfuse.gateway.user_id_source".into(), json!(source));
     }
+    append_mcp_guardrail_metadata(&mut metadata, facts);
     metadata
+}
+
+fn append_mcp_guardrail_metadata(metadata: &mut Map<String, Value>, facts: &McpCallFacts) {
+    metadata.extend(guardrail_metadata_from_findings(
+        facts.guardrails.iter().filter_map(|finding| {
+            let action = guardrail_action_str(finding.action)?;
+            Some((finding.id.as_str(), action))
+        }),
+        facts
+            .guardrail_error
+            .is_some_and(|(_, code)| code.starts_with("guardrail_")),
+    ));
+    if let Some((origin, kind)) = facts.guardrail_error {
+        metadata.insert(
+            "langfuse.gateway.error.origin".into(),
+            json!(origin.as_str()),
+        );
+        metadata.insert("langfuse.gateway.error.type".into(), json!(kind));
+    }
+}
+
+fn guardrail_action_str(action: GuardrailAction) -> Option<&'static str> {
+    match action {
+        GuardrailAction::Block => Some("block"),
+        GuardrailAction::Redact => Some("redact"),
+        GuardrailAction::Log => Some("log"),
+        GuardrailAction::Enforce => Some("enforce"),
+        GuardrailAction::Unknown => None,
+    }
+}
+
+fn guardrail_location_str(location: GuardrailLocation) -> &'static str {
+    match location {
+        GuardrailLocation::Request => "request",
+        GuardrailLocation::Response => "response",
+    }
 }

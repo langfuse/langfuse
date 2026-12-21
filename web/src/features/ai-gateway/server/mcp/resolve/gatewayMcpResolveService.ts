@@ -6,6 +6,7 @@ import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gate
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
+import { resolveMcpGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerRepository";
 import {
   GatewayResolveBaseAttributionSchema,
+  GatewayResolveGuardrailsSchema,
   gatewayResolveIngestionFields,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
@@ -130,6 +132,8 @@ export const GatewayMcpResolveResponseSchema = z
       GatewayMcpVirtualServerWireSchema,
     ]),
     tool_policies: z.array(GatewayMcpToolPolicyWireSchema),
+    guardrails: GatewayResolveGuardrailsSchema,
+    response_guardrails: GatewayResolveGuardrailsSchema,
     attribution: GatewayResolveBaseAttributionSchema,
     ...gatewayResolveIngestionFields,
   })
@@ -233,25 +237,29 @@ export class GatewayMcpResolveService {
     const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
       requireGatewayIngestionConfig(context);
 
-    const wireServer =
+    const [wireServer, resolvedGuardrails] = await Promise.all([
       server.type === "REMOTE"
-        ? await this.buildRemoteServerWire({
+        ? this.buildRemoteServerWire({
             organizationId: context.organizationId,
             userId: context.userId,
             server,
             loadedUserCredential: resolvedServer.userCredential,
           })
-        : await this.buildVirtualServerWire({
+        : this.buildVirtualServerWire({
             organizationId: context.organizationId,
             userId: context.userId,
             server,
             preloadedSources: resolvedServer.resolvedSources,
-          });
+          }),
+      resolveMcpGuardrails(context.guardrails, context.organizationId),
+    ]);
 
     return {
       version: 1,
       server: wireServer,
       tool_policies: matchingToolPolicies,
+      guardrails: resolvedGuardrails.guardrails,
+      response_guardrails: resolvedGuardrails.response_guardrails,
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,

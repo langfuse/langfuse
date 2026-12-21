@@ -106,6 +106,21 @@ export type GatewayCachedGuardrailScope = z.infer<
   typeof GatewayCachedGuardrailScopeSchema
 >;
 
+const GatewayCachedGuardrailTargetSchema = z.enum([
+  "last_turn",
+  "entire_input",
+  "output",
+  "tool_call_arguments",
+  "tool_call_results",
+]);
+export type GatewayCachedGuardrailTarget = z.infer<
+  typeof GatewayCachedGuardrailTargetSchema
+>;
+
+const GatewayCachedGuardrailTargetsSchema = z.array(
+  GatewayCachedGuardrailTargetSchema,
+);
+
 const GatewayRegexResolveGuardrailSchema = z
   .object({
     id: z.string(),
@@ -134,11 +149,13 @@ const GatewayFailClosedResolveGuardrailSchema = z
 const GatewayRegexCachedGuardrailSchema =
   GatewayRegexResolveGuardrailSchema.extend({
     scope: GatewayCachedGuardrailScopeSchema.optional(),
+    targets: GatewayCachedGuardrailTargetsSchema,
   }).strict();
 
 const GatewayFailClosedCachedGuardrailSchema =
   GatewayFailClosedResolveGuardrailSchema.extend({
     scope: GatewayCachedGuardrailScopeSchema.optional(),
+    targets: GatewayCachedGuardrailTargetsSchema,
   }).strict();
 
 const GatewayResolveAwsSigV4AuthSchema = z
@@ -175,6 +192,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("bedrock"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         guardrail_id: z.string(),
         guardrail_version: z.string(),
         region: z.string(),
@@ -189,6 +207,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("openai_moderation"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         region: z.string(),
         encrypted_credential: z.string(),
       })
@@ -200,6 +219,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("lakera"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         region: z.string(),
         project_id: z.string().optional(),
         encrypted_credential: z.string(),
@@ -212,6 +232,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("decision_model"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         provider: z.enum(GATEWAY_PROVIDER_IDS),
         base_url: z.url(),
         model: z.string(),
@@ -227,7 +248,7 @@ export type GatewayCachedGuardrails = z.infer<
 >;
 
 /** Wire shape sent from `/resolve` to `ai-gateway`. */
-const GatewayResolveGuardrailsSchema = z.array(
+export const GatewayResolveGuardrailsSchema = z.array(
   z.discriminatedUnion("type", [
     GatewayRegexResolveGuardrailSchema,
     GatewayFailClosedResolveGuardrailSchema,

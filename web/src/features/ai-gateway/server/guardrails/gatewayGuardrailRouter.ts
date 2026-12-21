@@ -18,6 +18,7 @@ import { requireGroupsEntitlementIfAssigned } from "@/src/features/ai-gateway/se
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
 import {
+  areGuardrailTargetsSupportedByAction,
   GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
   GATEWAY_EXTERNAL_GUARDRAIL_TYPES,
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
@@ -31,8 +32,11 @@ import {
   GatewayGuardrailRedactionLabelSchema,
   GatewayGuardrailScopeSchema,
   GatewayGuardrailSecretPrefixesSchema,
+  GatewayGuardrailTargetsSchema,
+  guardrailTargetsToLegacyScope,
   type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
+  type GatewayGuardrailTarget,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
@@ -61,6 +65,7 @@ const commonWriteFields = {
     .min(1, "Guardrails need a name")
     .max(GATEWAY_GUARDRAIL_MAX_NAME_LENGTH),
   scope: GatewayGuardrailScopeSchema.optional(),
+  targets: GatewayGuardrailTargetsSchema.optional(),
   assignments: assignmentsInput,
 };
 
@@ -86,6 +91,30 @@ const hasGuardrailRule = (value: {
 const GUARDRAIL_RULE_REQUIRED_MESSAGE =
   "Configure at least one pattern, prefix, keyword, or custom regex to detect";
 
+const isScopeSupportedByAction = (value: {
+  action: keyof typeof GATEWAY_GUARDRAIL_ACTION_SCOPES;
+  scope?: z.infer<typeof GatewayGuardrailScopeSchema>;
+  targets?: GatewayGuardrailTarget[];
+}) =>
+  (value.scope === undefined ||
+    (
+      GATEWAY_GUARDRAIL_ACTION_SCOPES[value.action] as readonly string[]
+    ).includes(value.scope)) &&
+  (value.targets === undefined ||
+    areGuardrailTargetsSupportedByAction(value.action, value.targets));
+
+const isScopeConsistentWithTargets = (value: {
+  scope?: z.infer<typeof GatewayGuardrailScopeSchema>;
+  targets?: GatewayGuardrailTarget[];
+}) =>
+  value.scope === undefined ||
+  value.targets === undefined ||
+  guardrailTargetsToLegacyScope(value.targets) === value.scope;
+
+const SCOPE_NOT_SUPPORTED_MESSAGE =
+  "Block guardrails only evaluate the last turn";
+const SCOPE_TARGETS_CONFLICT_MESSAGE = "Guardrail scope conflicts with targets";
+
 const regexWriteSchema = z
   .discriminatedUnion("action", [
     z.object({
@@ -106,19 +135,9 @@ const regexWriteSchema = z
       action: z.literal("LOG"),
     }),
   ])
-  .refine(hasGuardrailRule, GUARDRAIL_RULE_REQUIRED_MESSAGE);
-
-const isScopeSupportedByAction = (value: {
-  action: keyof typeof GATEWAY_GUARDRAIL_ACTION_SCOPES;
-  scope?: z.infer<typeof GatewayGuardrailScopeSchema>;
-}) =>
-  value.scope === undefined ||
-  (GATEWAY_GUARDRAIL_ACTION_SCOPES[value.action] as readonly string[]).includes(
-    value.scope,
-  );
-
-const SCOPE_NOT_SUPPORTED_MESSAGE =
-  "Block guardrails only evaluate the last turn";
+  .refine(hasGuardrailRule, GUARDRAIL_RULE_REQUIRED_MESSAGE)
+  .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
+  .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE);
 
 type ExternalGuardrailAction =
   GatewayGuardrailActionForType<GatewayExternalGuardrailType>;
@@ -154,12 +173,14 @@ const createGuardrailInput = z.union([
         apiKey: GatewayExternalGuardrailApiKeySchema,
         bedrockExternalIdNonce: z.uuid().optional(),
       })
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
+      .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE),
   ),
   ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     organizationInput
       .extend(externalGuardrailWriteFields(type))
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
+      .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE),
   ),
 ]);
 
@@ -172,12 +193,14 @@ const updateGuardrailInput = z.union([
         apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
         bedrockExternalIdNonce: z.uuid().optional(),
       })
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
+      .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE),
   ),
   ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     guardrailIdInput
       .extend(externalGuardrailWriteFields(type))
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
+      .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE),
   ),
 ]);
 
@@ -416,6 +439,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           name: input.name,
           action: input.action,
           scope: input.scope,
+          targets: input.targets,
           config: input.config,
           apiKey: "apiKey" in input ? input.apiKey : undefined,
           bedrockExternalIdNonce:
@@ -432,6 +456,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         name: input.name,
         action: input.action,
         scope: input.scope,
+        targets: input.targets,
         redactionLabel:
           input.action === "REDACT" ? input.redactionLabel : undefined,
         presets: input.presets,
@@ -464,6 +489,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           name: input.name,
           action: input.action,
           scope: input.scope,
+          targets: input.targets,
           config: input.config,
           apiKey: "apiKey" in input ? input.apiKey : undefined,
           bedrockExternalIdNonce:
@@ -481,6 +507,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         name: input.name,
         action: input.action,
         scope: input.scope,
+        targets: input.targets,
         redactionLabel:
           input.action === "REDACT" ? input.redactionLabel : undefined,
         presets: input.presets,
