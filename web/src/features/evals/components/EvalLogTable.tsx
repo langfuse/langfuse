@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
+import { useMemo } from "react";
 import { createStatusTableColumn } from "@/src/components/design-system/table/columns/createStatusTableColumn";
 import { DataTable } from "@/src/components/table/data-table";
 import {
@@ -18,6 +18,7 @@ import { createDateTableColumn } from "@/src/components/design-system/table/colu
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
+import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
@@ -62,52 +63,22 @@ const evalLogRowHeights: CustomHeights = {
   l: "h-64",
 };
 
-export default function EvalLogTable({
+function EvalLogScoreValueCell({ value }: { value: number | string }) {
+  if (typeof value === "number") {
+    return <span title={value.toFixed(4)}>{value.toFixed(2)}</span>;
+  }
+  return value;
+}
+
+function createEvalLogTableColumns({
   projectId,
+  compactRows,
   jobConfigurationId,
 }: {
   projectId: string;
+  compactRows: boolean;
   jobConfigurationId?: string;
-}) {
-  const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
-    "evalLogs",
-    "s",
-  );
-  const compactRows = isCompactRowHeight(
-    rowHeight,
-    rowHeights.mode,
-    rowHeights.activeHeightPx,
-    evalLogRowHeights,
-  );
-  const [paginationState, setPaginationState] = useQueryParams({
-    pageIndex: withDefault(NumberParam, 0),
-    pageSize: withDefault(NumberParam, 50),
-  });
-
-  const filterOptions = Object.fromEntries(
-    evalLogFilterConfig.columnDefinitions.flatMap((column) =>
-      column.type === "stringOptions" ? [[column.id, column.options]] : [],
-    ),
-  );
-  const queryFilter = useSidebarFilterState(
-    evalLogFilterConfig,
-    filterOptions,
-    {
-      loading: false,
-      stateLocation: "urlAndSessionStorage",
-      sessionFilterContextId: projectId,
-    },
-  );
-
-  const logs = api.evals.getLogs.useQuery({
-    page: paginationState.pageIndex,
-    limit: paginationState.pageSize,
-    filter: queryFilter.filterState,
-    jobConfigurationId,
-    projectId,
-  });
-  const totalCount = logs.data?.totalCount ?? null;
-
+}): LangfuseColumnDef<JobExecutionRow>[] {
   const columnHelper = createColumnHelper<JobExecutionRow>();
   const columns = [
     createStatusTableColumn<JobExecutionRow, JobExecutionStatus>({
@@ -138,12 +109,9 @@ export default function EvalLogTable({
       cell: (row) => {
         const value = row.getValue();
         if (value === undefined) {
-          return undefined;
+          return <EmptyValue />;
         }
-        if (typeof value === "number") {
-          return <span title={value.toFixed(4)}>{value.toFixed(2)}</span>;
-        }
-        return value;
+        return <EvalLogScoreValueCell value={value} />;
       },
     }),
     createIOTableColumn<JobExecutionRow>({
@@ -238,6 +206,85 @@ export default function EvalLogTable({
     );
   }
 
+  return columns;
+}
+
+function convertToTableRow(
+  jobConfig: RouterOutputs["evals"]["getLogs"]["data"][number],
+): JobExecutionRow {
+  return {
+    status: jobConfig.status,
+    scoreName: jobConfig.score?.name ?? undefined,
+    scoreValue:
+      jobConfig.score?.stringValue ?? jobConfig.score?.value ?? undefined,
+    scoreComment: jobConfig.score?.comment ?? undefined,
+    scoreMetadata: jobConfig.score?.metadata ?? undefined,
+    startTime: jobConfig.startTime ?? undefined,
+    endTime: jobConfig.endTime ?? undefined,
+    traceId: jobConfig.jobInputTraceId ?? undefined,
+    executionTraceId: jobConfig.executionTraceId ?? undefined,
+    templateId: jobConfig.jobTemplateId ?? "",
+    evaluatorId: jobConfig.jobConfigurationId,
+    error: jobConfig.error ?? undefined,
+  };
+}
+
+export default function EvalLogTable({
+  projectId,
+  jobConfigurationId,
+}: {
+  projectId: string;
+  jobConfigurationId?: string;
+}) {
+  const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
+    "evalLogs",
+    "s",
+  );
+  const compactRows = isCompactRowHeight(
+    rowHeight,
+    rowHeights.mode,
+    rowHeights.activeHeightPx,
+    evalLogRowHeights,
+  );
+  const [paginationState, setPaginationState] = useQueryParams({
+    pageIndex: withDefault(NumberParam, 0),
+    pageSize: withDefault(NumberParam, 50),
+  });
+
+  const filterOptions = Object.fromEntries(
+    evalLogFilterConfig.columnDefinitions.flatMap((column) =>
+      column.type === "stringOptions" ? [[column.id, column.options]] : [],
+    ),
+  );
+  const queryFilter = useSidebarFilterState(
+    evalLogFilterConfig,
+    filterOptions,
+    {
+      loading: false,
+      stateLocation: "urlAndSessionStorage",
+      sessionFilterContextId: projectId,
+    },
+  );
+
+  const logs = api.evals.getLogs.useQuery({
+    page: paginationState.pageIndex,
+    limit: paginationState.pageSize,
+    filter: queryFilter.filterState,
+    jobConfigurationId,
+    projectId,
+  });
+  const totalCount = logs.data?.totalCount ?? null;
+
+  const columns = useMemo(
+    () =>
+      createEvalLogTableColumns({
+        projectId,
+        compactRows,
+        jobConfigurationId,
+      }),
+    [projectId, compactRows, jobConfigurationId],
+  );
+
   const [columnVisibility, setColumnVisibility] =
     useColumnVisibility<JobExecutionRow>("evalLogColumnVisibility", columns);
 
@@ -246,25 +293,23 @@ export default function EvalLogTable({
     columns,
   );
 
-  const convertToTableRow = (
-    jobConfig: RouterOutputs["evals"]["getLogs"]["data"][number],
-  ): JobExecutionRow => {
+  const tableData = useMemo(() => {
+    if (logs.isLoading) {
+      return { isLoading: true, isError: false } as const;
+    }
+    if (logs.isError) {
+      return {
+        isLoading: false,
+        isError: true,
+        error: logs.error.message,
+      } as const;
+    }
     return {
-      status: jobConfig.status,
-      scoreName: jobConfig.score?.name ?? undefined,
-      scoreValue:
-        jobConfig.score?.stringValue ?? jobConfig.score?.value ?? undefined,
-      scoreComment: jobConfig.score?.comment ?? undefined,
-      scoreMetadata: jobConfig.score?.metadata ?? undefined,
-      startTime: jobConfig.startTime ?? undefined,
-      endTime: jobConfig.endTime ?? undefined,
-      traceId: jobConfig.jobInputTraceId ?? undefined,
-      executionTraceId: jobConfig.executionTraceId ?? undefined,
-      templateId: jobConfig.jobTemplateId ?? "",
-      evaluatorId: jobConfig.jobConfigurationId,
-      error: jobConfig.error ?? undefined,
-    };
-  };
+      isLoading: false,
+      isError: false,
+      data: safeExtract(logs.data, "data", []).map((t) => convertToTableRow(t)),
+    } as const;
+  }, [logs.isLoading, logs.isError, logs.error, logs.data]);
 
   return (
     <DataTableControlsProvider
@@ -310,23 +355,7 @@ export default function EvalLogTable({
             <DataTable
               tableName="evalLogs"
               columns={columns}
-              data={
-                logs.isLoading
-                  ? { isLoading: true, isError: false }
-                  : logs.isError
-                    ? {
-                        isLoading: false,
-                        isError: true,
-                        error: logs.error.message,
-                      }
-                    : {
-                        isLoading: false,
-                        isError: false,
-                        data: safeExtract(logs.data, "data", []).map((t) =>
-                          convertToTableRow(t),
-                        ),
-                      }
-              }
+              data={tableData}
               pagination={{
                 totalCount,
                 onChange: setPaginationState,
