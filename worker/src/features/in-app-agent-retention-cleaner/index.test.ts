@@ -40,7 +40,7 @@ vi.mock("@langfuse/shared/src/server/ee/licenseCheck", () => ({
   isEnterpriseLicenseAvailable: mocks.licensed,
 }));
 vi.mock("@langfuse/shared/src/server/auth/apiKeys", () => ({
-  deleteApiKeys: mocks.deleteKey,
+  findAndDeleteApiKeys: mocks.deleteKey,
 }));
 vi.mock("../../utils/RedisLock", () => ({
   RedisLock: class {

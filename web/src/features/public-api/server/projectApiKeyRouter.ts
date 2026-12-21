@@ -138,11 +138,5 @@ export const projectApiKeysRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .mutation(async ({ input, ctx }) => {
-      await deleteApiKey({
-        ctx,
-        input: { projectId: input.projectId, id: input.id },
-      });
-      return true;
-    }),
+    .mutation(deleteApiKey),
 });

@@ -305,59 +305,88 @@ function apiKeyRole({
   };
 }
 
-/** deleteApiKeys deletes the api keys the params select, invalidates their cache entries once the delete commits, and returns them */
+/** findApiKeys returns the api keys the params select, with every field an audit record may hold and hashedSecretKey left out */
+export async function findApiKeys(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  params: FindApiKeysParams,
+) {
+  return prisma.apiKey.findMany({
+    where: toWhere(params),
+    select: {
+      id: true,
+      publicKey: true,
+      displaySecretKey: true,
+      fastHashedSecretKey: true,
+      note: true,
+      scope: true,
+      orgId: true,
+      projectId: true,
+      userId: true,
+      isInAppAgentKey: true,
+      createdAt: true,
+      expiresAt: true,
+      lastUsedAt: true,
+      createdByUserId: true,
+      createdByApiKeyId: true,
+      gatewayAssociation: { select: { metadata: true } },
+      // project keys carry no orgId of their own
+      project: { select: { orgId: true } },
+    },
+  });
+}
+
+/** deleteApiKeys deletes the api keys by id and invalidates their cache entries once the delete commits */
 export async function deleteApiKeys(
   prisma: PrismaClient | Prisma.TransactionClient,
-  params: DeleteApiKeysParams,
+  apiKeys: DeletedApiKey[],
 ) {
-  return withTransaction(prisma, async (tx) => {
-    const apiKeys = await tx.apiKey.findMany({
-      where: toWhere(params),
-      // every field an audit record may hold; hashedSecretKey stays out
-      select: {
-        id: true,
-        publicKey: true,
-        displaySecretKey: true,
-        fastHashedSecretKey: true,
-        note: true,
-        scope: true,
-        orgId: true,
-        projectId: true,
-        userId: true,
-        isInAppAgentKey: true,
-        createdAt: true,
-        expiresAt: true,
-        lastUsedAt: true,
-        createdByUserId: true,
-        createdByApiKeyId: true,
-        gatewayAssociation: { select: { metadata: true } },
-        // project keys carry no orgId of their own
-        project: { select: { orgId: true } },
-      },
-    });
-    if (apiKeys.length === 0) return apiKeys;
-    // by id, so a key created concurrently in scope survives
+  if (apiKeys.length === 0) return;
+  await withTransaction(prisma, async (tx) => {
     await tx.apiKey.deleteMany({
       where: { id: { in: apiKeys.map((apiKey) => apiKey.id) } },
     });
     afterCommit(tx, () => invalidateCachedApiKeys(apiKeys));
+  });
+}
+
+/** findAndDeleteApiKeys deletes the api keys the params select and returns them */
+export async function findAndDeleteApiKeys(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  params: FindApiKeysParams,
+) {
+  return withTransaction(prisma, async (tx) => {
+    const apiKeys = await findApiKeys(tx, params);
+    // by id, so a key created concurrently in scope survives
+    await deleteApiKeys(tx, apiKeys);
     return apiKeys;
   });
 }
 
 /** toWhere filters the api keys the params select */
-function toWhere(params: DeleteApiKeysParams): Prisma.ApiKeyWhereInput {
-  if (!("projectIds" in params)) return params;
-  return { projectId: { in: params.projectIds } };
+function toWhere(params: FindApiKeysParams): Prisma.ApiKeyWhereInput {
+  if ("projectIds" in params) return { projectId: { in: params.projectIds } };
+  if ("inOrg" in params) {
+    const { inOrg, ...rest } = params;
+    return { ...rest, OR: [{ orgId: inOrg }, { project: { orgId: inOrg } }] };
+  }
+  return params;
 }
 
-/** DeleteApiKeysParams selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
-export type DeleteApiKeysParams =
-  // a delete by id names the project or organization the key must belong to
+/** FindApiKeysParams selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
+export type FindApiKeysParams =
+  // a lookup by id names the project or organization the key must belong to
   | ({ id: string; isInAppAgentKey: boolean } & (
       | { projectId: string }
       | { orgId: string }
+      // inOrg also matches the keys of the organization's projects
+      | { inOrg: string }
     ))
   | { projectId: string }
   | { projectIds: string[] }
   | { userId: string; orgId?: string };
+
+/** DeletedApiKey is the api key fields a delete and its cache invalidation need */
+type DeletedApiKey = Pick<
+  Prisma.ApiKeyGetPayload<object>,
+  "id" | "fastHashedSecretKey" | "publicKey"
+>;

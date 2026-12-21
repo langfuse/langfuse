@@ -35,7 +35,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
 }));
 
 vi.mock("@langfuse/shared/src/server/auth/apiKeys", () => ({
-  deleteApiKeys: vi.fn(),
+  findAndDeleteApiKeys: vi.fn(),
 }));
 
 vi.mock("@langfuse/shared/src/db", () => ({
