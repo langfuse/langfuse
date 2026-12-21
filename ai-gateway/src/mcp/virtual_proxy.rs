@@ -7,6 +7,7 @@ use axum::{
 };
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::{
     correlation::RequestCorrelation,
@@ -20,9 +21,10 @@ use crate::{
 
 use super::{
     errors::{
-        CredentialErrorReason, PENDING_AUTH_SESSION_ID, ToolRejection, UpstreamCredentialContext,
-        accepted_response, build_discover_result, build_initialize_result, json_mcp_response,
-        mcp_http_error, missing_credential_instruction_hint, resolution_error_response,
+        CredentialErrorReason, ForwardedResponseHeaders, PENDING_AUTH_SESSION_ID, ToolRejection,
+        UpstreamCredentialContext, accepted_response, buffered_mcp_response, build_discover_result,
+        build_initialize_result, json_mcp_response, mcp_http_error,
+        missing_credential_instruction_hint, resolution_error_response,
         upstream_credential_error_response,
     },
     legacy_session::{
@@ -35,15 +37,16 @@ use super::{
         jsonrpc_result, rewrite_tools_call_name,
     },
     proxy::{
-        ForwardMode, McpPostHeaders, UpstreamBody, build_mcp_post_headers, forward_mcp_request,
-        is_sse_content_type, missing_credential_response, read_buffered_payload, send_upstream,
-        tool_rejection_response, validate_upstream_url,
+        ForwardMode, MAX_MCP_RESPONSE_BYTES, McpPostHeaders, UpstreamBody, build_mcp_post_headers,
+        delivery_deadline, forward_mcp_request, is_sse_content_type, missing_credential_response,
+        read_buffered_payload, send_upstream, tool_rejection_response, validate_upstream_url,
     },
 };
 
 // Matches `MAX_PAGES` in web's `gatewayMcpToolCatalogService.ts`, so every
 // allowlisted tool picked in the UI falls within the same pagination bound.
 const MAX_VIRTUAL_TOOLS_LIST_PAGES: usize = 10;
+const MAX_VIRTUAL_CURSOR_BYTES: usize = 64 * 1024;
 
 type HttpErr = (StatusCode, &'static str, &'static str);
 
@@ -106,10 +109,11 @@ impl<'a> VirtualCtx<'a> {
                     .tools()
                     .iter()
                     .filter(|tool| {
-                        policy.allows_tool(
-                            &lower_virtual,
-                            &format!("{}__{tool}", source.server().name()),
-                        )
+                        let qualified = format!("{}__{tool}", source.server().name());
+                        policy.allows_tool(&lower_virtual, &qualified)
+                            && self.server.find_source_for_tool(&qualified).is_some_and(
+                                |(owner, _)| owner.server().id() == source.server().id(),
+                            )
                     })
                     .cloned()
                     .collect();
@@ -141,12 +145,7 @@ impl<'a> VirtualCtx<'a> {
         let mut capabilities = Map::new();
         capabilities.insert("tools".into(), json!({}));
         let result = if is_discover {
-            build_discover_result(
-                self.server.name(),
-                capabilities,
-                instructions.as_deref(),
-                has_missing_auth,
-            )
+            build_discover_result(self.server.name(), capabilities, instructions.as_deref())
         } else {
             build_initialize_result(self.server.name(), capabilities, instructions.as_deref())
         };
@@ -209,8 +208,15 @@ impl<'a> VirtualCtx<'a> {
                 version,
             ),
             "tools/list" => {
-                self.handle_tools_list(&req_id, era, version, reservation, correlation)
-                    .await
+                self.handle_tools_list(
+                    &req_id,
+                    era,
+                    version,
+                    parsed.client_capabilities.as_ref(),
+                    reservation,
+                    correlation,
+                )
+                .await
             }
             "tools/call" => {
                 self.handle_tools_call(parsed, request_bytes, reservation, correlation)
@@ -229,12 +235,25 @@ impl<'a> VirtualCtx<'a> {
         req_id: &Value,
         era: McpProtocolEra,
         version: Option<&'static str>,
+        client_capabilities: Option<&Value>,
         mut reservation: MemoryReservation,
         correlation: &mut RequestCorrelation,
     ) -> Response {
         let sources = self.eligible_sources();
         if sources.is_empty() {
-            return ok_jsonrpc(req_id, &empty_list_result("tools", era), version);
+            let envelope = jsonrpc_result(req_id, &empty_list_result("tools", era));
+            let estimated_bytes = serialized_json_len(&envelope);
+            return self
+                .deliver_tools_list(
+                    envelope,
+                    version,
+                    estimated_bytes,
+                    Instant::now(),
+                    self.inference.mcp_execution_limits(),
+                    reservation,
+                    correlation,
+                )
+                .await;
         }
 
         let (ready, unauthed): (Vec<_>, Vec<_>) = sources
@@ -263,16 +282,29 @@ impl<'a> VirtualCtx<'a> {
         let ready_servers: Vec<&McpRemoteServerTarget> =
             ready.iter().map(|(source, _)| source.server()).collect();
         let outcomes = self
-            .fetch_ready_sources(ready, era, started, execution_limits.max_execution_time)
+            .fetch_ready_sources(
+                ready,
+                era,
+                client_capabilities,
+                started,
+                execution_limits.max_execution_time,
+            )
             .await;
 
-        let merged = match merge_source_tool_outcomes(&ready_servers, outcomes, &mut reservation) {
+        let mut envelope = jsonrpc_result(req_id, &empty_list_result("tools", era));
+        let envelope_bytes = serialized_json_len(&envelope);
+        let (tools, total_bytes) = match merge_source_tool_outcomes(
+            &ready_servers,
+            outcomes,
+            envelope_bytes,
+            &mut reservation,
+        ) {
             Ok(merged) => merged,
-            Err(MergeOutcomesError::Capacity) => {
+            Err(MergeOutcomesError::PayloadTooLarge) => {
                 return mcp_http_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "capacity",
-                    "Gateway is at capacity",
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_response_too_large",
+                    "Virtual MCP server tools/list response exceeded size limit",
                     correlation,
                 );
             }
@@ -295,26 +327,91 @@ impl<'a> VirtualCtx<'a> {
             }
         };
 
-        let is_partial = !unauthed.is_empty() || merged.succeeded < ready_servers.len();
-        let mut result = Map::new();
-        if era == McpProtocolEra::Modern {
-            result.insert("resultType".into(), json!("complete"));
-            if is_partial {
-                result.insert("ttlMs".into(), json!(0));
-                result.insert("cacheScope".into(), json!("private"));
-            }
+        if let Some(result_obj) = envelope.get_mut("result").and_then(Value::as_object_mut) {
+            result_obj.insert("tools".into(), Value::Array(tools));
         }
-        result.insert("tools".into(), Value::Array(merged.tools));
-        ok_jsonrpc(req_id, &Value::Object(result), version)
+        self.deliver_tools_list(
+            envelope,
+            version,
+            total_bytes,
+            started,
+            execution_limits,
+            reservation,
+            correlation,
+        )
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "serializes and delivers merged virtual tools/list response with reservation"
+    )]
+    async fn deliver_tools_list(
+        &self,
+        envelope: Value,
+        version: Option<&'static str>,
+        estimated_bytes: usize,
+        started: Instant,
+        execution_limits: crate::config::ExecutionLimits,
+        reservation: MemoryReservation,
+        correlation: &RequestCorrelation,
+    ) -> Response {
+        let (serialized, reservation) = match self
+            .inference
+            .run_cpu(
+                CpuJob::ParseRequest,
+                CpuClass::Standard,
+                estimated_bytes,
+                move || (serde_json::to_vec(&envelope).ok(), reservation),
+            )
+            .await
+        {
+            Ok((Some(bytes), reservation)) if bytes.len() <= MAX_MCP_RESPONSE_BYTES => {
+                (bytes, reservation)
+            }
+            Ok((Some(_), _)) => {
+                return mcp_http_error(
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_response_too_large",
+                    "Virtual MCP server tools/list response exceeded size limit",
+                    correlation,
+                );
+            }
+            Ok((None, _)) => {
+                return mcp_http_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "serialization_error",
+                    "Failed to serialize virtual MCP server tools/list response",
+                    correlation,
+                );
+            }
+            Err(error) => return resolution_error_response(error, correlation),
+        };
+        let forwarded_headers = ForwardedResponseHeaders {
+            content_type: Some(HeaderValue::from_static("application/json")),
+            retry_after: None,
+            allow: None,
+            protocol_version: version,
+            session_id: None,
+        };
+        buffered_mcp_response(
+            StatusCode::OK,
+            serialized,
+            forwarded_headers,
+            delivery_deadline(started, execution_limits),
+            execution_limits.stall_timeout,
+            reservation,
+        )
     }
 
     async fn fetch_ready_sources(
         &self,
         ready: Vec<(&'a McpVirtualSourceTarget, Arc<HashSet<String>>)>,
         era: McpProtocolEra,
+        client_capabilities: Option<&Value>,
         started: Instant,
         max_execution_time: std::time::Duration,
-    ) -> Vec<Result<(Vec<Value>, usize), SourceToolsError>> {
+    ) -> Vec<Result<SourceToolsBatch, SourceToolsError>> {
         join_all(ready.into_iter().map(|(source, allowed)| async move {
             let url = validate_upstream_url(self.inference, source.server().url()).map_err(
                 |(code, msg)| SourceToolsError::Http((StatusCode::BAD_GATEWAY, code, msg)),
@@ -327,7 +424,7 @@ impl<'a> VirtualCtx<'a> {
                 started,
                 max_execution_time,
             };
-            fetch_source_tools(&target, allowed, era).await
+            fetch_source_tools(&target, allowed, era, client_capabilities).await
         }))
         .await
     }
@@ -427,38 +524,44 @@ impl<'a> VirtualCtx<'a> {
     }
 }
 
-struct MergedTools {
-    tools: Vec<Value>,
-    succeeded: usize,
+struct SourceToolsBatch {
+    tools: Vec<(Value, usize)>,
+    reservation: MemoryReservation,
 }
 
 enum MergeOutcomesError<'a> {
-    Capacity,
+    PayloadTooLarge,
     AllAuthRejected(&'a McpRemoteServerTarget, StatusCode),
     AllHttpFailed(HttpErr),
 }
 
 fn merge_source_tool_outcomes<'a>(
     ready_servers: &[&'a McpRemoteServerTarget],
-    outcomes: Vec<Result<(Vec<Value>, usize), SourceToolsError>>,
+    outcomes: Vec<Result<SourceToolsBatch, SourceToolsError>>,
+    envelope_bytes: usize,
     reservation: &mut MemoryReservation,
-) -> Result<MergedTools, MergeOutcomesError<'a>> {
-    let (mut tools, mut succeeded) = (Vec::new(), 0usize);
+) -> Result<(Vec<Value>, usize), MergeOutcomesError<'a>> {
+    let (mut tools, mut total_bytes, mut succeeded) = (Vec::new(), envelope_bytes, 0usize);
     let mut seen_names = HashSet::new();
     let mut first_auth: Option<(&'a McpRemoteServerTarget, StatusCode)> = None;
     let mut first_http: Option<HttpErr> = None;
 
     for (server, outcome) in ready_servers.iter().zip(outcomes) {
         match outcome {
-            Ok((source_tools, estimated_bytes)) => {
-                reservation
-                    .try_reserve_additional(estimated_bytes, "mcp_virtual_tools_list")
-                    .map_err(|_| MergeOutcomesError::Capacity)?;
+            Ok(batch) => {
+                reservation.absorb(batch.reservation);
                 succeeded += 1;
-                for tool in source_tools {
+                for (tool, tool_bytes) in batch.tools {
                     if let Some(name) = tool.get("name").and_then(Value::as_str)
                         && seen_names.insert(name.to_owned())
                     {
+                        let comma_byte = usize::from(!tools.is_empty());
+                        total_bytes = total_bytes
+                            .saturating_add(tool_bytes)
+                            .saturating_add(comma_byte);
+                        if total_bytes > MAX_MCP_RESPONSE_BYTES {
+                            return Err(MergeOutcomesError::PayloadTooLarge);
+                        }
                         tools.push(tool);
                     }
                 }
@@ -488,31 +591,42 @@ fn merge_source_tool_outcomes<'a>(
         }
     }
 
-    Ok(MergedTools { tools, succeeded })
+    Ok((tools, total_bytes))
 }
 
 async fn fetch_source_tools(
     target: &EphemeralLegacyTarget<'_>,
     allowed: Arc<HashSet<String>>,
     client_era: McpProtocolEra,
-) -> Result<(Vec<Value>, usize), SourceToolsError> {
-    let mut reservation = target
-        .inference
-        .try_reserve_memory("mcp_virtual_tools_list")
-        .map_err(|_| {
-            SourceToolsError::Http((
-                StatusCode::SERVICE_UNAVAILABLE,
-                "capacity",
-                "Gateway is at capacity",
-            ))
-        })?;
+    client_capabilities: Option<&Value>,
+) -> Result<SourceToolsBatch, SourceToolsError> {
+    let capacity_err = |_| {
+        SourceToolsError::Http((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "capacity",
+            "Gateway is at capacity",
+        ))
+    };
+    // Start retained permits at zero overhead; each per-page reservation holds
+    // the request overhead while fetching and releases immediately after parse.
+    let mut retained_reservation = MemoryReservation::from_budget(
+        &target.inference.memory_budget(),
+        0,
+        "mcp_virtual_tools_list",
+    )
+    .map_err(capacity_err)?;
 
     let (mut era, mut legacy_guard, mut used_fallback) = (client_era, None, false);
-    let (mut collected, mut collected_bytes, mut seen_names, mut seen_cursors) =
-        (Vec::new(), 0usize, HashSet::new(), HashSet::new());
+    let (mut collected, mut seen_names) = (Vec::new(), HashSet::new());
+    let mut seen_cursors: HashSet<[u8; 32]> = HashSet::new();
+    let mut retained_bytes = 0usize;
     let mut cursor: Option<String> = None;
 
     for page in 1..=MAX_VIRTUAL_TOOLS_LIST_PAGES {
+        let mut page_reservation = target
+            .inference
+            .try_reserve_memory("mcp_virtual_tools_page")
+            .map_err(capacity_err)?;
         let allow_fallback = page == 1 && !used_fallback;
         let mut result = fetch_tools_page(
             target,
@@ -520,15 +634,16 @@ async fn fetch_source_tools(
             cursor.as_deref(),
             Arc::clone(&allowed),
             era,
+            client_capabilities,
             legacy_guard.as_ref().map(LegacySessionGuard::session_id),
             allow_fallback,
-            &mut reservation,
+            &mut page_reservation,
         )
         .await;
 
         if matches!(result, Err(SourceToolsError::NeedsLegacyFallback)) && allow_fallback {
             used_fallback = true;
-            legacy_guard = target.init_session(&mut reservation).await?;
+            legacy_guard = target.init_session(&mut page_reservation).await?;
             era = McpProtocolEra::Legacy;
             result = fetch_tools_page(
                 target,
@@ -536,14 +651,16 @@ async fn fetch_source_tools(
                 cursor.as_deref(),
                 Arc::clone(&allowed),
                 McpProtocolEra::Legacy,
+                None,
                 legacy_guard.as_ref().map(LegacySessionGuard::session_id),
                 false,
-                &mut reservation,
+                &mut page_reservation,
             )
             .await;
         }
+        drop(page_reservation);
 
-        let (tools, page_bytes, next_cursor) = match result {
+        let page_data = match result {
             Ok(data) => data,
             Err(err) => {
                 if let Some(guard) = legacy_guard {
@@ -553,33 +670,98 @@ async fn fetch_source_tools(
             }
         };
 
-        let mut kept_on_page = 0usize;
-        for tool in tools {
-            if let Some(name) = tool.get("name").and_then(Value::as_str)
-                && seen_names.insert(name.to_owned())
-            {
-                kept_on_page += 1;
-                collected.push(tool);
+        if let Err(err) = append_retained_tools(
+            page_data.tools,
+            &mut seen_names,
+            &mut collected,
+            &mut retained_bytes,
+            &mut retained_reservation,
+        ) {
+            if let Some(guard) = legacy_guard {
+                guard.close().await;
             }
-        }
-        if kept_on_page > 0 {
-            collected_bytes = collected_bytes.saturating_add(page_bytes);
+            return Err(err);
         }
         if collected.len() >= allowed.len() {
             break;
         }
-        match next_cursor {
-            Some(next) if !next.is_empty() && seen_cursors.insert(next.clone()) => {
-                cursor = Some(next);
+        match next_pagination_cursor(page_data.next_cursor, &mut seen_cursors) {
+            Ok(Some(next)) => cursor = Some(next),
+            Ok(None) => break,
+            Err(err) => {
+                if let Some(guard) = legacy_guard {
+                    guard.close().await;
+                }
+                return Err(err);
             }
-            _ => break,
         }
     }
 
     if let Some(guard) = legacy_guard {
         guard.close().await;
     }
-    Ok((collected, collected_bytes))
+    Ok(SourceToolsBatch {
+        tools: collected,
+        reservation: retained_reservation,
+    })
+}
+
+fn next_pagination_cursor(
+    next_cursor: Option<String>,
+    seen_cursors: &mut HashSet<[u8; 32]>,
+) -> Result<Option<String>, SourceToolsError> {
+    let Some(next) = next_cursor.filter(|c| !c.is_empty()) else {
+        return Ok(None);
+    };
+    if next.len() > MAX_VIRTUAL_CURSOR_BYTES {
+        return Err(SourceToolsError::Http((
+            StatusCode::BAD_GATEWAY,
+            "invalid_upstream_response",
+            "Upstream MCP server returned an oversized pagination cursor",
+        )));
+    }
+    Ok(seen_cursors
+        .insert(Sha256::digest(next.as_bytes()).into())
+        .then_some(next))
+}
+
+fn append_retained_tools(
+    page_tools: Vec<(Value, usize)>,
+    seen_names: &mut HashSet<String>,
+    collected: &mut Vec<(Value, usize)>,
+    retained_bytes: &mut usize,
+    retained_reservation: &mut MemoryReservation,
+) -> Result<(), SourceToolsError> {
+    for (tool, tool_bytes) in page_tools {
+        if let Some(name) = tool.get("name").and_then(Value::as_str)
+            && seen_names.insert(name.to_owned())
+        {
+            *retained_bytes = retained_bytes.saturating_add(tool_bytes);
+            if *retained_bytes > MAX_MCP_RESPONSE_BYTES {
+                return Err(SourceToolsError::Http((
+                    StatusCode::BAD_GATEWAY,
+                    "upstream_response_too_large",
+                    "Virtual MCP server tools/list response exceeded size limit",
+                )));
+            }
+            retained_reservation
+                .try_reserve_body(*retained_bytes, "mcp_virtual_tools_list")
+                .map_err(|_| {
+                    SourceToolsError::Http((
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "capacity",
+                        "Gateway is at capacity",
+                    ))
+                })?;
+            collected.push((tool, tool_bytes));
+        }
+    }
+    Ok(())
+}
+
+struct ToolsPage {
+    tools: Vec<(Value, usize)>,
+    next_cursor: Option<String>,
 }
 
 #[expect(
@@ -592,10 +774,11 @@ async fn fetch_tools_page(
     cursor: Option<&str>,
     allowed: Arc<HashSet<String>>,
     era: McpProtocolEra,
+    client_capabilities: Option<&Value>,
     session_id: Option<&str>,
     allow_fallback: bool,
     reservation: &mut MemoryReservation,
-) -> Result<(Vec<Value>, usize, Option<String>), SourceToolsError> {
+) -> Result<ToolsPage, SourceToolsError> {
     let remaining = target
         .max_execution_time
         .saturating_sub(target.started.elapsed());
@@ -614,7 +797,12 @@ async fn fetch_tools_page(
     if era == McpProtocolEra::Modern {
         params.insert(
             "_meta".into(),
-            json!({ "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION }),
+            json!({
+                "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
+                "io.modelcontextprotocol/clientCapabilities": client_capabilities
+                    .cloned()
+                    .unwrap_or_else(|| json!({})),
+            }),
         );
     }
     let body = Bytes::from(
@@ -676,14 +864,39 @@ async fn fetch_tools_page(
     .map_err(SourceToolsError::Http)?;
 
     let source_name = target.server.name().to_owned();
+    parse_tools_page_on_cpu(
+        target.inference,
+        bytes,
+        expected_id,
+        source_name,
+        allowed,
+        allow_fallback,
+        reservation,
+    )
+    .await
+}
+
+async fn parse_tools_page_on_cpu(
+    inference: &InferenceService,
+    bytes: Vec<u8>,
+    expected_id: Value,
+    source_name: String,
+    allowed: Arc<HashSet<String>>,
+    allow_fallback: bool,
+    reservation: &mut MemoryReservation,
+) -> Result<ToolsPage, SourceToolsError> {
     let page_len = bytes.len();
-    target
-        .inference
+    let page_guard = reservation.split_off(page_len);
+    let (parsed, page_guard) = inference
         .run_cpu(
             CpuJob::ParseRequest,
             CpuClass::Standard,
             page_len,
-            move || parse_tools_page(&bytes, &source_name, &allowed, allow_fallback),
+            move || {
+                let parsed =
+                    parse_tools_page(&bytes, &expected_id, &source_name, &allowed, allow_fallback);
+                (parsed, page_guard)
+            },
         )
         .await
         .map_err(|_| {
@@ -692,7 +905,11 @@ async fn fetch_tools_page(
                 "capacity",
                 "Gateway is at capacity",
             ))
-        })?
+        })?;
+    if let Some(page_guard) = page_guard {
+        reservation.absorb(page_guard);
+    }
+    parsed
 }
 
 async fn classify_tools_list_fallback_error(
@@ -725,12 +942,32 @@ async fn classify_tools_list_fallback_error(
     ))
 }
 
+struct JsonByteCounter(usize);
+
+impl std::io::Write for JsonByteCounter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn serialized_json_len(value: &Value) -> usize {
+    let mut counter = JsonByteCounter(0);
+    let _ = serde_json::to_writer(&mut counter, value);
+    counter.0
+}
+
 fn parse_tools_page(
     bytes: &[u8],
+    expected_id: &Value,
     source_name: &str,
     allowed_tools: &HashSet<String>,
     allow_fallback: bool,
-) -> Result<(Vec<Value>, usize, Option<String>), SourceToolsError> {
+) -> Result<ToolsPage, SourceToolsError> {
     let invalid = || {
         SourceToolsError::Http((
             StatusCode::BAD_GATEWAY,
@@ -739,8 +976,13 @@ fn parse_tools_page(
         ))
     };
     let mut payload: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
-    if allow_fallback && is_legacy_protocol_rejection(StatusCode::OK, bytes) {
+    let id_matches_or_null =
+        payload.get("id") == Some(expected_id) || payload.get("id") == Some(&Value::Null);
+    if allow_fallback && id_matches_or_null && is_legacy_protocol_rejection(StatusCode::OK, bytes) {
         return Err(SourceToolsError::NeedsLegacyFallback);
+    }
+    if payload.get("id") != Some(expected_id) {
+        return Err(invalid());
     }
     let result = payload
         .get_mut("result")
@@ -756,7 +998,7 @@ fn parse_tools_page(
         .and_then(Value::as_array_mut)
         .ok_or_else(invalid)?;
 
-    let tools: Vec<Value> = raw_tools
+    let tools: Vec<(Value, usize)> = raw_tools
         .drain(..)
         .filter_map(|mut tool| {
             let obj = tool.as_object_mut()?;
@@ -768,12 +1010,12 @@ fn parse_tools_page(
                 "name".into(),
                 Value::String(format!("{source_name}__{name}")),
             );
-            Some(tool)
+            let tool_bytes = serialized_json_len(&tool);
+            Some((tool, tool_bytes))
         })
         .collect();
-    let kept_bytes = if tools.is_empty() { 0 } else { bytes.len() };
 
-    Ok((tools, kept_bytes, next_cursor))
+    Ok(ToolsPage { tools, next_cursor })
 }
 
 fn ok_jsonrpc(req_id: &Value, result: &Value, version: Option<&'static str>) -> Response {
