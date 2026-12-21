@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { Ban, ListTree, Pencil, RotateCcw, Users } from "@langfuse/icons";
 
 import {
@@ -74,7 +74,7 @@ type GatewayBudgetsTableProps = Pick<TableProps<GatewayBudgetRow>, "data"> & {
   getGroupHref?: (groupId: string) => string;
   /** Right of the search and filter, e.g. the default budget. */
   toolbarActions?: TableCardProps<GatewayBudgetRow>["toolbarActions"];
-  selectionBar?: ReactNode;
+  selectionBar?: SelectionBarProps | null;
 };
 
 const statusOptions: { value: GatewayBudgetStatus; label: string }[] = [

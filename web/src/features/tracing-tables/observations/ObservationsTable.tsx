@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components, @typescript-eslint/no-use-before-define */
 import { api } from "@/src/utils/api";
 import { DataTable } from "@/src/components/table/data-table";
+import { type SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { TRACING_PAGE_SIZE_OPTIONS } from "@/src/components/table/DataTablePagination";
 import { DataTableToolbar } from "@/src/components/table/data-table-toolbar";
 import {
@@ -9,13 +10,14 @@ import {
 } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import {
+  cloneElement,
   useEffect,
   useLayoutEffect,
   useMemo,
   useState,
   useRef,
   useCallback,
-  type ReactNode,
+  type ReactElement,
 } from "react";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
 import {
@@ -112,7 +114,8 @@ import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSe
 
 import { useRouter } from "next/router";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import type { TableAction } from "@/src/features/table/types";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -1508,82 +1511,79 @@ export default function ObservationsTable({
               totalCount={totalCount}
               paginationState={paginationState}
             >
-              {(selectionBar) => (
-                <DataTable
-                  selectionBar={selectionBar}
-                  tableName="observations"
-                  columns={columns}
-                  peekView={peekConfig}
-                  selectionStore={observationsTableStore}
-                  data={
-                    generations.isPending || isViewLoading
-                      ? { isLoading: true, isError: false }
-                      : generations.error
-                        ? {
-                            isLoading: false,
-                            isError: true,
-                            error: generations.error.message,
-                          }
-                        : {
-                            isLoading: false,
-                            isError: false,
-                            data: rows,
-                          }
-                  }
-                  pagination={
-                    limitRows
-                      ? undefined
-                      : {
-                          totalCount,
-                          onChange: setPaginationState,
-                          state: paginationState,
-                          options: TRACING_PAGE_SIZE_OPTIONS,
+              <DataTable
+                tableName="observations"
+                columns={columns}
+                peekView={peekConfig}
+                selectionStore={observationsTableStore}
+                data={
+                  generations.isPending || isViewLoading
+                    ? { isLoading: true, isError: false }
+                    : generations.error
+                      ? {
+                          isLoading: false,
+                          isError: true,
+                          error: generations.error.message,
                         }
-                  }
-                  setOrderBy={handleOrderByChange}
-                  orderBy={orderBy}
-                  columnOrder={columnOrder}
-                  onColumnOrderChange={handleColumnOrderChange}
-                  columnVisibility={columnVisibility}
-                  onColumnVisibilityChange={handleColumnVisibilityChange}
-                  rowHeight={rowHeight}
-                  customRowHeightPx={
-                    hideControls ? undefined : rowHeights.activeHeightPx
-                  }
-                  onCustomRowHeightChange={
-                    hideControls ? undefined : rowHeights.setCustomPx
-                  }
-                  onSelectRowHeight={hideControls ? undefined : setRowHeight}
-                  onRowClick={(row, event) => {
-                    // Handle Command/Ctrl+click to open observation in new tab
-                    if (event && (event.metaKey || event.ctrlKey)) {
-                      // Prevent the default peek behavior
-                      event.preventDefault();
-
-                      // Construct the observation URL directly to avoid race conditions
-                      const observationId = row.id;
-                      const traceId = row.traceId;
-                      const timestamp = row.timestamp;
-
-                      if (traceId) {
-                        const observationUrl = buildTracePath({
-                          projectId,
-                          traceId,
-                          observationId,
-                          timestamp,
-                        });
-
-                        window.open(
-                          getSafeRedirectPath(observationUrl),
-                          "_blank",
-                          "noopener,noreferrer",
-                        );
+                      : {
+                          isLoading: false,
+                          isError: false,
+                          data: rows,
+                        }
+                }
+                pagination={
+                  limitRows
+                    ? undefined
+                    : {
+                        totalCount,
+                        onChange: setPaginationState,
+                        state: paginationState,
+                        options: TRACING_PAGE_SIZE_OPTIONS,
                       }
+                }
+                setOrderBy={handleOrderByChange}
+                orderBy={orderBy}
+                columnOrder={columnOrder}
+                onColumnOrderChange={handleColumnOrderChange}
+                columnVisibility={columnVisibility}
+                onColumnVisibilityChange={handleColumnVisibilityChange}
+                rowHeight={rowHeight}
+                customRowHeightPx={
+                  hideControls ? undefined : rowHeights.activeHeightPx
+                }
+                onCustomRowHeightChange={
+                  hideControls ? undefined : rowHeights.setCustomPx
+                }
+                onSelectRowHeight={hideControls ? undefined : setRowHeight}
+                onRowClick={(row, event) => {
+                  // Handle Command/Ctrl+click to open observation in new tab
+                  if (event && (event.metaKey || event.ctrlKey)) {
+                    // Prevent the default peek behavior
+                    event.preventDefault();
+
+                    // Construct the observation URL directly to avoid race conditions
+                    const observationId = row.id;
+                    const traceId = row.traceId;
+                    const timestamp = row.timestamp;
+
+                    if (traceId) {
+                      const observationUrl = buildTracePath({
+                        projectId,
+                        traceId,
+                        observationId,
+                        timestamp,
+                      });
+
+                      window.open(
+                        getSafeRedirectPath(observationUrl),
+                        "_blank",
+                        "noopener,noreferrer",
+                      );
                     }
-                    // For normal clicks, let the data-table handle opening the peek view
-                  }}
-                />
-              )}
+                  }
+                  // For normal clicks, let the data-table handle opening the peek view
+                }}
+              />
             </ObservationsSelectionMenu>
           </div>
         </SearchableTableFilterLayout>
@@ -1619,49 +1619,53 @@ export default function ObservationsTable({
 }
 
 function ObservationsSelectionMenu({
-  children,
   paginationState,
   projectId,
   tableActions,
   totalCount,
+  children,
 }: {
-  children: (selectionBar: ReactNode) => ReactNode;
   paginationState: { pageIndex: number; pageSize: number };
   projectId: string;
   tableActions: TableAction[];
   totalCount: number | null;
+  children: ReactElement<{ selectionBar: SelectionBarProps | null }>;
 }) {
   const selectedObservationIds = useObservationsTableStore(
     (state) => state.selectedPageRowIds,
   );
   const selectAll = useObservationsTableStore((state) => state.selectAll);
   const actions = useObservationsTableStore((state) => state.actions);
+  const menu = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Observations,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => actions.setSelectAll(true),
+      selectedCount: selectedObservationIds.length,
+      pageSelectedCount: selectedObservationIds.length,
+      pageSize: paginationState.pageSize,
+      pageIndex: paginationState.pageIndex,
+      totalCount,
+      hasNextPage: false,
+      isApproximate: false,
+    },
+    onClearSelection: actions.clearSelection,
+    onCustomAction: (actionType) => {
+      if (actionType === ActionId.ObservationAddToDataset) {
+        actions.setShowAddToDatasetDialog(true);
+      }
+    },
+  });
   return (
-    <TableActionMenu
-      projectId={projectId}
-      actions={tableActions}
-      tableName={BatchExportTableName.Observations}
-      selectionScope="crossPage"
-      selection={{
-        selectAll,
-        onSelectAll: () => actions.setSelectAll(true),
-        selectedCount: selectedObservationIds.length,
-        pageSelectedCount: selectedObservationIds.length,
-        pageSize: paginationState.pageSize,
-        pageIndex: paginationState.pageIndex,
-        totalCount,
-        hasNextPage: false,
-        isApproximate: false,
-      }}
-      onClearSelection={actions.clearSelection}
-      onCustomAction={(actionType) => {
-        if (actionType === ActionId.ObservationAddToDataset) {
-          actions.setShowAddToDatasetDialog(true);
-        }
-      }}
-    >
-      {children}
-    </TableActionMenu>
+    <>
+      {menu.dialogProps ? (
+        <TableActionMenuDialog {...menu.dialogProps} />
+      ) : null}
+      {cloneElement(children, { selectionBar: menu.selectionBar })}
+    </>
   );
 }
 

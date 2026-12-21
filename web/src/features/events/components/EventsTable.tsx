@@ -146,7 +146,8 @@ import {
 } from "@/src/features/events/lib/demoteViewOnUserFilterEdit";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import type { TableAction } from "@/src/features/table/types";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 import { scoreFilters } from "@/src/features/scores/lib/scoreColumns";
@@ -2253,6 +2254,40 @@ export default function ObservationsEventsTable({
     return undefined;
   }, [effectiveAgentScope?.requireRun]);
 
+  const openAnnotationQueue = useRef<(() => void) | null>(null);
+  const eventActions = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Observations,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount: selectedObservationIds.length,
+      pageSelectedCount: selectedObservationIds.length,
+      pageSize: paginationState.limit,
+      pageIndex: paginationState.page - 1,
+      totalCount,
+      hasNextPage: hasMore,
+      isApproximate: false,
+    },
+    onClearSelection: () => {
+      setSelectedRows({});
+      setSelectAll(false);
+    },
+    onCustomAction: (actionType) => {
+      if (actionType === ActionId.ObservationAddToAnnotationQueue) {
+        openAnnotationQueue.current?.();
+      }
+      if (actionType === ActionId.ObservationBatchEvaluation) {
+        setShowRunEvaluationDialog(true);
+      }
+      if (actionType === ActionId.ObservationAddToDataset) {
+        setShowAddToDatasetDialog(true);
+      }
+    },
+  });
+
   const table = (
     <DataTableControlsProvider tableName={eventsFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
@@ -2690,47 +2725,18 @@ export default function ObservationsEventsTable({
                   setSelectAll(false);
                 }}
               >
-                {({ openDialog }) => (
-                  <TableActionMenu
-                    projectId={projectId}
-                    actions={tableActions}
-                    tableName={BatchExportTableName.Observations}
-                    selectionScope="crossPage"
-                    selection={{
-                      selectAll,
-                      onSelectAll: () => setSelectAll(true),
-                      selectedCount: selectedObservationIds.length,
-                      pageSelectedCount: selectedObservationIds.length,
-                      pageSize: paginationState.limit,
-                      pageIndex: paginationState.page - 1,
-                      totalCount,
-                      hasNextPage: hasMore,
-                      isApproximate: false,
-                    }}
-                    onClearSelection={() => {
-                      setSelectedRows({});
-                      setSelectAll(false);
-                    }}
-                    onCustomAction={(actionType) => {
-                      if (
-                        actionType === ActionId.ObservationAddToAnnotationQueue
-                      ) {
-                        openDialog();
-                      }
-                      if (actionType === ActionId.ObservationBatchEvaluation) {
-                        setShowRunEvaluationDialog(true);
-                      }
-                      if (actionType === ActionId.ObservationAddToDataset) {
-                        setShowAddToDatasetDialog(true);
-                      }
-                    }}
-                  >
-                    {(selectionBar) => (
+                {({ openDialog }) => {
+                  openAnnotationQueue.current = openDialog;
+                  return (
+                    <>
+                      {eventActions.dialogProps ? (
+                        <TableActionMenuDialog {...eventActions.dialogProps} />
+                      ) : null}
                       <DataTable
                         selectionBar={
                           chartActive || effectiveAgentScope
                             ? null
-                            : selectionBar
+                            : eventActions.selectionBar
                         }
                         tableName="observations"
                         // The strip above carries the section line.
@@ -2867,9 +2873,9 @@ export default function ObservationsEventsTable({
                           // For normal clicks, let the data-table handle opening the peek view
                         }}
                       />
-                    )}
-                  </TableActionMenu>
-                )}
+                    </>
+                  );
+                }}
               </ConnectedAddTracesToAnnotationQueueDialogController>
             )}
           </div>

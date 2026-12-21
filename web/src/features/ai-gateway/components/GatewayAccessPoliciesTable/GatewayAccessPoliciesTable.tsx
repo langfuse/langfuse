@@ -1,4 +1,5 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { Pencil, Trash2 } from "@langfuse/icons";
 
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -26,7 +27,7 @@ export type GatewayAccessPoliciesTableProps<TRow extends AccessPolicyRow> = {
   pagination: PaginationBarProps;
   onEditPolicy: (policy: TRow) => void;
   onDeletePolicy: (policy: TRow) => void;
-  selectionBar?: ReactNode;
+  selectionBar?: SelectionBarProps | null;
 };
 
 /** Shared table shell for model and MCP access policy tables. */

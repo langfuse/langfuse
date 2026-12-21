@@ -1,6 +1,10 @@
-import type { ReactNode } from "react";
+import { useState } from "react";
 import { useStore } from "zustand";
-import { RulesOverviewSelectionBarView } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewSelectionBarView";
+import {
+  rulesOverviewSelectionBarProps,
+  type RulesOverviewSelectionBarViewProps,
+} from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewSelectionBarView";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import type { RulesTableStore } from "@/src/features/evals/v2/types/rules";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api } from "@/src/utils/api";
@@ -8,7 +12,7 @@ import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import type { FilterState } from "@langfuse/shared";
 import type { CrossPageSelection } from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
-export function RulesOverviewSelectionBar({
+export function useRulesOverviewSelectionBar({
   projectId,
   hasWriteAccess,
   searchQuery,
@@ -18,7 +22,6 @@ export function RulesOverviewSelectionBar({
   pageIndex,
   selectionStore,
   filterState,
-  children,
 }: {
   projectId: string;
   hasWriteAccess: boolean;
@@ -29,8 +32,16 @@ export function RulesOverviewSelectionBar({
   pageIndex: number;
   selectionStore: RulesTableStore;
   filterState: FilterState;
-  children: (selectionBar: ReactNode) => ReactNode;
-}) {
+}): {
+  selectionBar: SelectionBarProps | null;
+  dialogProps: Pick<
+    RulesOverviewSelectionBarViewProps,
+    "deletePending" | "onConfirmDelete"
+  > & {
+    deleteRequest: number | null;
+    onRequestConsumed: () => void;
+  };
+} {
   const capture = useEvalCapture();
   const utils = api.useUtils();
   const rowSelection = useStore(selectionStore, (state) => state.rowSelection);
@@ -78,6 +89,7 @@ export function RulesOverviewSelectionBar({
       ]);
     },
   });
+  const [deleteRequest, setDeleteRequest] = useState<number | null>(null);
   const selection = selectAll
     ? {
         projectId,
@@ -87,19 +99,28 @@ export function RulesOverviewSelectionBar({
       }
     : { projectId, ruleIds: selectedIds };
 
-  return (
-    <RulesOverviewSelectionBarView
-      selectedCount={selectedCount}
-      selection={selectionBar}
-      hasWriteAccess={hasWriteAccess}
-      statusChangePending={setEnabled.isPending}
-      deletePending={deleteMany.isPending}
-      onClear={selectionActions.clearSelection}
-      onEnable={() => setEnabled.mutate({ ...selection, enabled: true })}
-      onDisable={() => setEnabled.mutate({ ...selection, enabled: false })}
-      onConfirmDelete={() => deleteMany.mutateAsync(selection)}
-    >
-      {children}
-    </RulesOverviewSelectionBarView>
-  );
+  const viewProps = {
+    selectedCount,
+    selection: selectionBar,
+    hasWriteAccess,
+    statusChangePending: setEnabled.isPending,
+    deletePending: deleteMany.isPending,
+    onClear: selectionActions.clearSelection,
+    onEnable: () => setEnabled.mutate({ ...selection, enabled: true }),
+    onDisable: () => setEnabled.mutate({ ...selection, enabled: false }),
+    onConfirmDelete: () => deleteMany.mutateAsync(selection),
+  };
+
+  return {
+    selectionBar: rulesOverviewSelectionBarProps({
+      ...viewProps,
+      onDelete: () => setDeleteRequest(selectedCount),
+    }),
+    dialogProps: {
+      deleteRequest,
+      onRequestConsumed: () => setDeleteRequest(null),
+      deletePending: deleteMany.isPending,
+      onConfirmDelete: () => deleteMany.mutateAsync(selection),
+    },
+  };
 }

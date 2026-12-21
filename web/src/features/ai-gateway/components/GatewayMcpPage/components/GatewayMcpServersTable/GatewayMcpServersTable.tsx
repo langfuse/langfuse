@@ -6,7 +6,7 @@ import type { AsyncTableData } from "@/src/components/design-system/table/Table"
 import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
-import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import {
   resolveSelectionBarState,
@@ -127,9 +127,13 @@ export function GatewayMcpServersTable({
   return (
     <TableCard
       selectionBar={
-        resolved ? (
-          <SelectionBar {...resolved} actions={[]} onClear={onClearSelection} />
-        ) : null
+        resolved
+          ? ({
+              ...resolved,
+              actions: [],
+              onClear: onClearSelection,
+            } satisfies SelectionBarProps)
+          : null
       }
       tableName={
         isVirtual ? "gateway-mcp-virtual-servers" : "gateway-mcp-servers"

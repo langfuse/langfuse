@@ -73,7 +73,8 @@ import { BatchExportTableButton } from "@/src/components/BatchExportTableButton"
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { InfoIcon, Trash2 } from "@langfuse/icons";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import type { TableAction } from "@/src/features/table/types";
@@ -1506,6 +1507,34 @@ function TracesTableInternal({
     setInterval: setRefreshInterval,
   };
 
+  const openAnnotationQueue = useRef<(() => void) | null>(null);
+  const traceActions = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Traces,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount: selectedTraceIds.length,
+      pageSelectedCount: selectedTraceIds.length,
+      pageSize: paginationState.pageSize,
+      pageIndex: paginationState.pageIndex,
+      totalCount,
+      hasNextPage: false,
+      isApproximate: false,
+    },
+    onClearSelection: () => {
+      setSelectedRows({});
+      setSelectAll(false);
+    },
+    onCustomAction: (actionType) => {
+      if (actionType === ActionId.TraceAddToAnnotationQueue) {
+        openAnnotationQueue.current?.();
+      }
+    },
+  });
+
   return (
     <DataTableControlsProvider tableName={tracesFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
@@ -1611,36 +1640,15 @@ function TracesTableInternal({
               description={`Add ${displayCount} selected traces to an annotation queue.`}
               onAddToQueue={handleAddToAnnotationQueue}
             >
-              {({ openDialog }) => (
-                <TableActionMenu
-                  projectId={projectId}
-                  actions={tableActions}
-                  tableName={BatchExportTableName.Traces}
-                  selectionScope="crossPage"
-                  selection={{
-                    selectAll,
-                    onSelectAll: () => setSelectAll(true),
-                    selectedCount: selectedTraceIds.length,
-                    pageSelectedCount: selectedTraceIds.length,
-                    pageSize: paginationState.pageSize,
-                    pageIndex: paginationState.pageIndex,
-                    totalCount,
-                    hasNextPage: false,
-                    isApproximate: false,
-                  }}
-                  onClearSelection={() => {
-                    setSelectedRows({});
-                    setSelectAll(false);
-                  }}
-                  onCustomAction={(actionType) => {
-                    if (actionType === ActionId.TraceAddToAnnotationQueue) {
-                      openDialog();
-                    }
-                  }}
-                >
-                  {(selectionBar) => (
+              {({ openDialog }) => {
+                openAnnotationQueue.current = openDialog;
+                return (
+                  <>
+                    {traceActions.dialogProps ? (
+                      <TableActionMenuDialog {...traceActions.dialogProps} />
+                    ) : null}
                     <DataTable
-                      selectionBar={selectionBar}
+                      selectionBar={traceActions.selectionBar}
                       columns={columns}
                       hidePagination={hideControls}
                       isFetching={refreshConfig.isRefreshing}
@@ -1705,9 +1713,9 @@ function TracesTableInternal({
                       peekView={peekConfig}
                       tableName="traces"
                     />
-                  )}
-                </TableActionMenu>
-              )}
+                  </>
+                );
+              }}
             </ConnectedAddTracesToAnnotationQueueDialogController>
           </div>
         </SearchableTableFilterLayout>

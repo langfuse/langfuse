@@ -74,7 +74,8 @@ import { useTableViewManager } from "@/src/components/table/table-view-presets/h
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
 import type { TableAction } from "@/src/features/table/types";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import { type RowSelectionState } from "@tanstack/react-table";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -953,6 +954,28 @@ export default function SessionsTable({
     setColumnVisibility(next);
   };
 
+  const sessionActions = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Sessions,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount: selectedSessionIds.length,
+      pageSelectedCount: selectedSessionIds.length,
+      pageSize: paginationState.pageSize,
+      pageIndex: paginationState.pageIndex,
+      totalCount,
+      hasNextPage: false,
+      isApproximate: false,
+    },
+    onClearSelection: () => {
+      setSelectedRows({});
+      setSelectAll(false);
+    },
+  });
+
   return (
     <DataTableControlsProvider tableName={sessionsFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
@@ -1027,94 +1050,73 @@ export default function SessionsTable({
           />
 
           <div className="flex flex-1 flex-col overflow-hidden">
-            <TableActionMenu
-              projectId={projectId}
-              actions={tableActions}
-              tableName={BatchExportTableName.Sessions}
-              selectionScope="crossPage"
-              selection={{
-                selectAll,
-                onSelectAll: () => setSelectAll(true),
-                selectedCount: selectedSessionIds.length,
-                pageSelectedCount: selectedSessionIds.length,
-                pageSize: paginationState.pageSize,
-                pageIndex: paginationState.pageIndex,
+            {sessionActions.dialogProps ? (
+              <TableActionMenuDialog {...sessionActions.dialogProps} />
+            ) : null}
+            <DataTable
+              selectionBar={sessionActions.selectionBar}
+              tableName="sessions"
+              columns={columns}
+              data={
+                sessions.isPending || isViewLoading
+                  ? { isLoading: true, isError: false }
+                  : sessions.isError
+                    ? {
+                        isLoading: false,
+                        isError: true,
+                        error: sessions.error.message,
+                      }
+                    : {
+                        isLoading: false,
+                        isError: false,
+                        data: sessionRowData.rows?.map<SessionTableRow>(
+                          (session) => {
+                            return {
+                              id: session.id,
+                              createdAt: session.createdAt,
+                              userIds: session.userIds,
+                              countTraces: session.countTraces,
+                              sessionDuration: session.sessionDuration,
+                              inputCost: session.inputCost,
+                              outputCost: session.outputCost,
+                              totalCost: session.totalCost,
+                              inputTokens: session.promptTokens,
+                              outputTokens: session.completionTokens,
+                              totalTokens: session.totalTokens,
+                              traceTags: session.traceTags,
+                              environment: session.environment,
+                              scores: session.scores,
+                            };
+                          },
+                        ),
+                      }
+              }
+              pagination={{
                 totalCount,
-                hasNextPage: false,
-                isApproximate: false,
+                onChange: setPaginationState,
+                state: paginationState,
+                options: TRACING_PAGE_SIZE_OPTIONS,
               }}
-              onClearSelection={() => {
-                setSelectedRows({});
-                setSelectAll(false);
+              setOrderBy={handleOrderByChange}
+              orderBy={orderByState}
+              columnVisibility={columnVisibility}
+              onColumnVisibilityChange={handleColumnVisibilityChange}
+              columnOrder={columnOrder}
+              onColumnOrderChange={handleColumnOrderChange}
+              rowSelection={selectedRows}
+              highlightAllRows={selectAll}
+              setRowSelection={setSelectedRows}
+              help={{
+                description:
+                  "A session is a collection of related traces, such as a conversation or thread. To begin, add a sessionId to the trace.",
+                href: "https://langfuse.com/docs/observability/features/sessions",
               }}
-            >
-              {(selectionBar) => (
-                <DataTable
-                  selectionBar={selectionBar}
-                  tableName="sessions"
-                  columns={columns}
-                  data={
-                    sessions.isPending || isViewLoading
-                      ? { isLoading: true, isError: false }
-                      : sessions.isError
-                        ? {
-                            isLoading: false,
-                            isError: true,
-                            error: sessions.error.message,
-                          }
-                        : {
-                            isLoading: false,
-                            isError: false,
-                            data: sessionRowData.rows?.map<SessionTableRow>(
-                              (session) => {
-                                return {
-                                  id: session.id,
-                                  createdAt: session.createdAt,
-                                  userIds: session.userIds,
-                                  countTraces: session.countTraces,
-                                  sessionDuration: session.sessionDuration,
-                                  inputCost: session.inputCost,
-                                  outputCost: session.outputCost,
-                                  totalCost: session.totalCost,
-                                  inputTokens: session.promptTokens,
-                                  outputTokens: session.completionTokens,
-                                  totalTokens: session.totalTokens,
-                                  traceTags: session.traceTags,
-                                  environment: session.environment,
-                                  scores: session.scores,
-                                };
-                              },
-                            ),
-                          }
-                  }
-                  pagination={{
-                    totalCount,
-                    onChange: setPaginationState,
-                    state: paginationState,
-                    options: TRACING_PAGE_SIZE_OPTIONS,
-                  }}
-                  setOrderBy={handleOrderByChange}
-                  orderBy={orderByState}
-                  columnVisibility={columnVisibility}
-                  onColumnVisibilityChange={handleColumnVisibilityChange}
-                  columnOrder={columnOrder}
-                  onColumnOrderChange={handleColumnOrderChange}
-                  rowSelection={selectedRows}
-                  highlightAllRows={selectAll}
-                  setRowSelection={setSelectedRows}
-                  help={{
-                    description:
-                      "A session is a collection of related traces, such as a conversation or thread. To begin, add a sessionId to the trace.",
-                    href: "https://langfuse.com/docs/observability/features/sessions",
-                  }}
-                  rowHeight={rowHeight}
-                  customRowHeightPx={rowHeights.activeHeightPx}
-                  onCustomRowHeightChange={rowHeights.setCustomPx}
-                  onSelectRowHeight={setRowHeight}
-                  onRowClick={handleRowClick}
-                />
-              )}
-            </TableActionMenu>
+              rowHeight={rowHeight}
+              customRowHeightPx={rowHeights.activeHeightPx}
+              onCustomRowHeightChange={rowHeights.setCustomPx}
+              onSelectRowHeight={setRowHeight}
+              onRowClick={handleRowClick}
+            />
           </div>
         </StickySearchableTableFilterLayout>
       </div>

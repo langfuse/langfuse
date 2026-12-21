@@ -1,24 +1,16 @@
-import type { ReactNode } from "react";
+import { useState } from "react";
 import { Pause, Play, Trash2 } from "@langfuse/icons";
-import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import { RulesOverviewDeleteDialog } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewDeleteDialog";
+import {
+  SelectionBar,
+  type SelectionBarProps,
+} from "@/src/components/design-system/SelectionBar/SelectionBar";
 import {
   resolveSelectionBarState,
   type CrossPageSelection,
 } from "@/src/components/table/data-table-multi-select-actions/resolveSelectionBarState";
 
-export function RulesOverviewSelectionBarView({
-  selectedCount,
-  selection,
-  hasWriteAccess,
-  statusChangePending,
-  deletePending,
-  onClear,
-  onEnable,
-  onDisable,
-  onConfirmDelete,
-  children,
-}: {
+export type RulesOverviewSelectionBarViewProps = {
   selectedCount: number;
   selection: CrossPageSelection;
   hasWriteAccess: boolean;
@@ -28,60 +20,64 @@ export function RulesOverviewSelectionBarView({
   onEnable: () => void;
   onDisable: () => void;
   onConfirmDelete: () => Promise<unknown>;
-  children: (selectionBar: ReactNode) => ReactNode;
-}) {
-  const resolved = resolveSelectionBarState(selection);
+};
 
+export function rulesOverviewSelectionBarProps(
+  props: RulesOverviewSelectionBarViewProps & { onDelete: () => void },
+): SelectionBarProps | null {
+  const resolved = resolveSelectionBarState(props.selection);
+  if (!resolved) return null;
+  return {
+    ...resolved,
+    onClear: props.onClear,
+    actions: [
+      {
+        id: "enable",
+        label: "Enable",
+        icon: Play,
+        isDisabled: !props.hasWriteAccess || props.statusChangePending,
+        disabledReason: null,
+        onClick: props.onEnable,
+      },
+      {
+        id: "disable",
+        label: "Disable",
+        icon: Pause,
+        isDisabled: !props.hasWriteAccess || props.statusChangePending,
+        disabledReason: null,
+        onClick: props.onDisable,
+      },
+      {
+        id: "delete",
+        label: "Delete",
+        icon: Trash2,
+        tone: "destructive",
+        isDisabled: !props.hasWriteAccess,
+        disabledReason: null,
+        onClick: props.onDelete,
+      },
+    ],
+  };
+}
+
+/** Storybook surface: the bar and its delete dialog, with no slot. */
+export function RulesOverviewSelectionBarView(
+  props: RulesOverviewSelectionBarViewProps,
+) {
+  const [deleteRequest, setDeleteRequest] = useState<number | null>(null);
+  const selectionBar = rulesOverviewSelectionBarProps({
+    ...props,
+    onDelete: () => setDeleteRequest(props.selectedCount),
+  });
   return (
-    <ConfirmationDialogController<number>
-      title="Delete evaluation rules?"
-      text={(count) =>
-        `This permanently deletes ${count} rule${count === 1 ? "" : "s"} and its evaluator assignments.`
-      }
-      confirmLabel="Delete"
-      variant="destructive"
-      loading={deletePending}
-      onConfirm={async () => {
-        await onConfirmDelete();
-      }}
-    >
-      {({ openDialog }) =>
-        children(
-          resolved ? (
-            <SelectionBar
-              {...resolved}
-              onClear={onClear}
-              actions={[
-                {
-                  id: "enable",
-                  label: "Enable",
-                  icon: Play,
-                  isDisabled: !hasWriteAccess || statusChangePending,
-                  disabledReason: null,
-                  onClick: onEnable,
-                },
-                {
-                  id: "disable",
-                  label: "Disable",
-                  icon: Pause,
-                  isDisabled: !hasWriteAccess || statusChangePending,
-                  disabledReason: null,
-                  onClick: onDisable,
-                },
-                {
-                  id: "delete",
-                  label: "Delete",
-                  icon: Trash2,
-                  tone: "destructive",
-                  isDisabled: !hasWriteAccess,
-                  disabledReason: null,
-                  onClick: () => openDialog(selectedCount),
-                },
-              ]}
-            />
-          ) : null,
-        )
-      }
-    </ConfirmationDialogController>
+    <>
+      {selectionBar ? <SelectionBar {...selectionBar} /> : null}
+      <RulesOverviewDeleteDialog
+        deleteRequest={deleteRequest}
+        onRequestConsumed={() => setDeleteRequest(null)}
+        deletePending={props.deletePending}
+        onConfirmDelete={props.onConfirmDelete}
+      />
+    </>
   );
 }

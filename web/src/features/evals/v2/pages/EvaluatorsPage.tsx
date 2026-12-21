@@ -43,7 +43,6 @@ import {
 import { EvaluatorGalleryDialog } from "../components/EvaluatorGalleryDialog/EvaluatorGalleryDialog";
 import { EvaluatorStatusBadge } from "../components/Evaluators/EvaluatorStatusBadge/EvaluatorStatusBadge";
 import { EvaluatorTypeBadge } from "../components/Evaluators/EvaluatorTypeBadge/EvaluatorTypeBadge";
-import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import {
   resolveSelectionBarState,
   type CrossPageSelection,
@@ -125,7 +124,7 @@ function getRuleScopes({ assignments }: EvaluatorRow) {
   ].toSorted();
 }
 
-function EvaluatorsOverviewSelectionBar({
+function useEvaluatorsOverviewSelectionBar({
   selectionStore,
   pageRowIds,
   pageSize,
@@ -163,27 +162,22 @@ function EvaluatorsOverviewSelectionBar({
   };
   const resolved = resolveSelectionBarState(selection);
 
-  return (
-    <span className="contents">
-      {resolved ? (
-        <SelectionBar
-          {...resolved}
-          onClear={selectionActions.clearSelection}
-          actions={[
-            {
-              id: "delete",
-              label: "Delete",
-              icon: Trash2,
-              tone: "destructive",
-              isDisabled: false,
-              disabledReason: null,
-              onClick: () => onDeleteSelection({ selectAll, selectedIds }),
-            },
-          ]}
-        />
-      ) : null}
-    </span>
-  );
+  if (!resolved) return null;
+  return {
+    ...resolved,
+    onClear: selectionActions.clearSelection,
+    actions: [
+      {
+        id: "delete",
+        label: "Delete",
+        icon: Trash2,
+        tone: "destructive" as const,
+        isDisabled: false,
+        disabledReason: null,
+        onClick: () => onDeleteSelection({ selectAll, selectedIds }),
+      },
+    ],
+  };
 }
 
 function EvaluatorsTableToolbar({
@@ -679,6 +673,23 @@ function EvaluatorsPageContent({
     setColumnVisibility(next);
   };
 
+  const evaluatorsSelectionBar = useEvaluatorsOverviewSelectionBar({
+    selectionStore,
+    pageRowIds: evaluatorIds,
+    pageSize: pagination.limit,
+    pageIndex: pagination.page - 1,
+    totalCount: evaluators.data?.totalItems ?? null,
+    onDeleteSelection: ({ selectAll, selectedIds }) => {
+      const selection: EvaluatorDeleteSelection = selectAll
+        ? { scope: "allMatching" }
+        : {
+            scope: "selected",
+            evaluatorIds: selectedIds,
+          };
+      deleteDialog.openDialog(selection, confirmDelete);
+    },
+  });
+
   return (
     <DefaultModelChangeConfirmationDialog
       currentModel={projectDefaultModel.defaultModel}
@@ -831,25 +842,7 @@ function EvaluatorsPageContent({
                   />
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                     <DataTable
-                      selectionBar={
-                        <EvaluatorsOverviewSelectionBar
-                          selectionStore={selectionStore}
-                          pageRowIds={evaluatorIds}
-                          pageSize={pagination.limit}
-                          pageIndex={pagination.page - 1}
-                          totalCount={evaluators.data?.totalItems ?? null}
-                          onDeleteSelection={({ selectAll, selectedIds }) => {
-                            const selection: EvaluatorDeleteSelection =
-                              selectAll
-                                ? { scope: "allMatching" }
-                                : {
-                                    scope: "selected",
-                                    evaluatorIds: selectedIds,
-                                  };
-                            deleteDialog.openDialog(selection, confirmDelete);
-                          }}
-                        />
-                      }
+                      selectionBar={evaluatorsSelectionBar}
                       tableName="evaluators-v2-overview-v2"
                       columns={columns}
                       data={

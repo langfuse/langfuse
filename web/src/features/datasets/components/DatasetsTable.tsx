@@ -45,7 +45,8 @@ import {
 import { useDatasetsTableSelectionSync } from "@/src/features/datasets/hooks/useDatasetsTableSelectionSync";
 import { useStore } from "zustand";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
-import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { useTableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import { TableActionMenuDialog } from "@/src/features/table/components/TableActionMenuDialog";
 import type { TableAction } from "@/src/features/table/types";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Pen, Trash } from "@langfuse/icons";
@@ -103,7 +104,7 @@ function createRow(
   };
 }
 
-function DatasetsMultiSelectActionMenu({
+function useDatasetsMultiSelect({
   currentFolderPath,
   pageIndex,
   pageSize,
@@ -112,7 +113,6 @@ function DatasetsMultiSelectActionMenu({
   store,
   totalCount,
   onBatchDeleteQueued,
-  children,
 }: {
   currentFolderPath: string | undefined;
   pageIndex: number;
@@ -122,7 +122,6 @@ function DatasetsMultiSelectActionMenu({
   store: DatasetsTableStore;
   totalCount: number | null;
   onBatchDeleteQueued: () => void;
-  children: (selectionBar: React.ReactNode) => React.ReactNode;
 }) {
   const selectAll = useStore(store, (state) => state.selectAll);
   const setSelectAll = useStore(store, (state) => state.actions.setSelectAll);
@@ -171,28 +170,26 @@ function DatasetsMultiSelectActionMenu({
     },
   ];
 
-  return (
-    <TableActionMenu
-      projectId={projectId}
-      actions={tableActions}
-      tableName={BatchExportTableName.Datasets}
-      selectionScope="crossPage"
-      selection={{
-        selectAll,
-        onSelectAll: () => setSelectAll(true),
-        selectedCount,
-        pageSelectedCount: selectedCount,
-        pageSize,
-        pageIndex,
-        totalCount,
-        hasNextPage: false,
-        isApproximate: true,
-      }}
-      onClearSelection={clearSelection}
-    >
-      {children}
-    </TableActionMenu>
-  );
+  const menu = useTableActionMenu({
+    projectId,
+    actions: tableActions,
+    tableName: BatchExportTableName.Datasets,
+    selectionScope: "crossPage",
+    selection: {
+      selectAll,
+      onSelectAll: () => setSelectAll(true),
+      selectedCount,
+      pageSelectedCount: selectedCount,
+      pageSize,
+      pageIndex,
+      totalCount,
+      hasNextPage: false,
+      isApproximate: true,
+    },
+    onClearSelection: clearSelection,
+  });
+
+  return menu;
 }
 
 function DatasetsTableToolbar({
@@ -598,89 +595,90 @@ export function DatasetsTable(props: { projectId: string }) {
     setColumnVisibility(value);
   };
 
+  const datasetActions = useDatasetsMultiSelect({
+    currentFolderPath,
+    pageIndex: paginationState.pageIndex,
+    pageSize: paginationState.pageSize,
+    projectId: props.projectId,
+    searchQuery,
+    store: datasetsTableStore,
+    totalCount: datasets.data?.totalDatasets ?? null,
+    onBatchDeleteQueued: () => setBatchDeleteQueuedBanner(true),
+  });
+
   return (
-    <DatasetsMultiSelectActionMenu
-      currentFolderPath={currentFolderPath}
-      pageIndex={paginationState.pageIndex}
-      pageSize={paginationState.pageSize}
-      projectId={props.projectId}
-      searchQuery={searchQuery}
-      store={datasetsTableStore}
-      totalCount={datasets.data?.totalDatasets ?? null}
-      onBatchDeleteQueued={() => setBatchDeleteQueuedBanner(true)}
-    >
-      {(selectionBar) => (
-        <>
-          {currentFolderPath && (
-            <FolderBreadcrumb
-              currentFolderPath={currentFolderPath}
-              navigateToFolder={navigateToFolder}
-            />
-          )}
-          <DatasetsTableToolbar
-            key={`${props.projectId}:${viewControllers.filterEditorResetKey}`}
-            columns={columns}
-            columnVisibility={columnVisibility}
-            setColumnVisibility={handleColumnVisibilityChange}
-            columnOrder={columnOrder}
-            setColumnOrder={handleColumnOrderChange}
-            rowHeight={rowHeight}
-            setRowHeight={setRowHeight}
-            customRowHeight={customRowHeightMenu(rowHeights)}
-            projectId={props.projectId}
-            searchQuery={searchQuery}
-            setSearchQuery={handleSearchQueryChange}
-            viewControllers={viewControllers}
-          />
-          {batchDeleteQueuedBanner ? (
-            <div className="px-3 pb-2">
-              <Banner
-                variant="info"
-                role="status"
-                title="Dataset deletion queued"
-                onDismiss={() => setBatchDeleteQueuedBanner(false)}
-              >
-                Selected datasets are being deleted in the background.
-              </Banner>
-            </div>
-          ) : null}
-          <DataTable
-            selectionBar={selectionBar}
-            tableName="datasets"
-            columns={columns}
-            selectionStore={datasetsTableStore}
-            highlightAllRows={selectAll}
-            data={
-              datasets.isLoading || isViewLoading
-                ? { isLoading: true, isError: false }
-                : datasets.isError
-                  ? {
-                      isLoading: false,
-                      isError: true,
-                      error: datasets.error.message,
-                    }
-                  : {
-                      isLoading: false,
-                      isError: false,
-                      data: processedRowData.rows,
-                    }
-            }
-            pagination={{
-              totalCount: datasets.data?.totalDatasets ?? null,
-              onChange: setPaginationAndFolderState,
-              state: paginationState,
-            }}
-            columnVisibility={columnVisibility}
-            onColumnVisibilityChange={handleColumnVisibilityChange}
-            columnOrder={columnOrder}
-            onColumnOrderChange={handleColumnOrderChange}
-            rowHeight={rowHeight}
-            customRowHeightPx={rowHeights.activeHeightPx}
-            onCustomRowHeightChange={rowHeights.setCustomPx}
-            onSelectRowHeight={setRowHeight}
-          />
-        </>
+    <>
+      {datasetActions.dialogProps ? (
+        <TableActionMenuDialog {...datasetActions.dialogProps} />
+      ) : null}
+      {currentFolderPath && (
+        <FolderBreadcrumb
+          currentFolderPath={currentFolderPath}
+          navigateToFolder={navigateToFolder}
+        />
       )}
-    </DatasetsMultiSelectActionMenu>
+      <DatasetsTableToolbar
+        key={`${props.projectId}:${viewControllers.filterEditorResetKey}`}
+        columns={columns}
+        columnVisibility={columnVisibility}
+        setColumnVisibility={handleColumnVisibilityChange}
+        columnOrder={columnOrder}
+        setColumnOrder={handleColumnOrderChange}
+        rowHeight={rowHeight}
+        setRowHeight={setRowHeight}
+        customRowHeight={customRowHeightMenu(rowHeights)}
+        projectId={props.projectId}
+        searchQuery={searchQuery}
+        setSearchQuery={handleSearchQueryChange}
+        viewControllers={viewControllers}
+      />
+      {batchDeleteQueuedBanner ? (
+        <div className="px-3 pb-2">
+          <Banner
+            variant="info"
+            role="status"
+            title="Dataset deletion queued"
+            onDismiss={() => setBatchDeleteQueuedBanner(false)}
+          >
+            Selected datasets are being deleted in the background.
+          </Banner>
+        </div>
+      ) : null}
+      <DataTable
+        selectionBar={datasetActions.selectionBar}
+        tableName="datasets"
+        columns={columns}
+        selectionStore={datasetsTableStore}
+        highlightAllRows={selectAll}
+        data={
+          datasets.isLoading || isViewLoading
+            ? { isLoading: true, isError: false }
+            : datasets.isError
+              ? {
+                  isLoading: false,
+                  isError: true,
+                  error: datasets.error.message,
+                }
+              : {
+                  isLoading: false,
+                  isError: false,
+                  data: processedRowData.rows,
+                }
+        }
+        pagination={{
+          totalCount: datasets.data?.totalDatasets ?? null,
+          onChange: setPaginationAndFolderState,
+          state: paginationState,
+        }}
+        columnVisibility={columnVisibility}
+        onColumnVisibilityChange={handleColumnVisibilityChange}
+        columnOrder={columnOrder}
+        onColumnOrderChange={handleColumnOrderChange}
+        rowHeight={rowHeight}
+        customRowHeightPx={rowHeights.activeHeightPx}
+        onCustomRowHeightChange={rowHeights.setCustomPx}
+        onSelectRowHeight={setRowHeight}
+      />
+    </>
   );
 }

@@ -1,6 +1,6 @@
 import { Pencil, Trash2 } from "@langfuse/icons";
 
-import { SelectionBar } from "@/src/components/design-system/SelectionBar/SelectionBar";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import {
   resolveSelectionBarState,
   type CrossPageSelection,
@@ -19,7 +19,7 @@ type GatewayBudgetsSelectionBarProps = {
   onRemove: () => void;
 };
 
-export function GatewayBudgetsSelectionBar({
+export function gatewayBudgetsSelectionBarProps({
   selection,
   isSaving,
   editDisabledReason,
@@ -28,36 +28,30 @@ export function GatewayBudgetsSelectionBar({
   onClear,
   onEdit,
   onRemove,
-}: GatewayBudgetsSelectionBarProps) {
+}: GatewayBudgetsSelectionBarProps): SelectionBarProps | null {
   const resolved = resolveSelectionBarState(selection);
-
-  return (
-    <span className="contents">
-      {resolved ? (
-        <SelectionBar
-          {...resolved}
-          onClear={onClear}
-          actions={[
-            {
-              id: "edit",
-              label: "Edit budget",
-              icon: Pencil,
-              isDisabled: isSaving || editDisabledReason !== null,
-              disabledReason: editDisabledReason,
-              onClick: onEdit,
-            },
-            {
-              id: "remove",
-              label: removeLabel,
-              icon: Trash2,
-              tone: "destructive",
-              isDisabled: isSaving || removeDisabledReason !== null,
-              disabledReason: removeDisabledReason,
-              onClick: onRemove,
-            },
-          ]}
-        />
-      ) : null}
-    </span>
-  );
+  if (!resolved) return null;
+  return {
+    ...resolved,
+    onClear,
+    actions: [
+      {
+        id: "edit",
+        label: "Edit budget",
+        icon: Pencil,
+        isDisabled: isSaving || editDisabledReason !== null,
+        disabledReason: editDisabledReason,
+        onClick: onEdit,
+      },
+      {
+        id: "remove",
+        label: removeLabel,
+        icon: Trash2,
+        tone: "destructive",
+        isDisabled: isSaving || removeDisabledReason !== null,
+        disabledReason: removeDisabledReason,
+        onClick: onRemove,
+      },
+    ],
+  };
 }

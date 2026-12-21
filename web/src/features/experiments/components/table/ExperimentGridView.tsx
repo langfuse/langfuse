@@ -13,6 +13,7 @@ import {
   getExperimentColorStyles,
 } from "./types";
 import { useMemo, useState, type ReactNode } from "react";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { type RowHeight } from "@/src/components/table/data-table-row-height-switch";
 import {
   type OnChangeFn,
@@ -71,7 +72,7 @@ type ExperimentGridViewProps = {
   peekView?: DataTablePeekViewProps;
   // Selection props
   selectActionColumn?: LangfuseColumnDef<ExperimentItemsTableRow>;
-  selectionBar?: React.ReactNode;
+  selectionBar?: SelectionBarProps | null;
   rowSelection: RowSelectionState;
   setRowSelection: OnChangeFn<RowSelectionState>;
   highlightAllRows?: boolean;

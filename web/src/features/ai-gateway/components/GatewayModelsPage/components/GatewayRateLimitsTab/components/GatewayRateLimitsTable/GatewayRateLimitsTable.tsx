@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import { Pencil, Trash2 } from "@langfuse/icons";
 
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -23,7 +23,7 @@ export type GatewayRateLimitsTableProps = {
   pagination: PaginationBarProps;
   onEditRateLimit: (rateLimit: GatewayRateLimitRow) => void;
   onDeleteRateLimit: (rateLimit: GatewayRateLimitRow) => void;
-  selectionBar?: ReactNode;
+  selectionBar?: SelectionBarProps | null;
 };
 
 type RateLimitBadge = {
