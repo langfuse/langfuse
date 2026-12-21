@@ -347,13 +347,15 @@ function VirtualServerIdentityFields<
           ]}
         >
           {(field) => (
-            <Textarea
-              aria-label="Instructions"
-              value={String(field.value ?? "")}
-              placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
-              disabled={instructionsDisabled}
-              onChange={(e) => field.onChange(e.target.value)}
-            />
+            <div className="[&_textarea]:block [&_textarea]:h-7 [&_textarea]:min-h-7 [&_textarea]:resize-y [&_textarea]:py-[3px]">
+              <Textarea
+                aria-label="Instructions"
+                value={String(field.value ?? "")}
+                placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
+                disabled={instructionsDisabled}
+                onChange={(e) => field.onChange(e.target.value)}
+              />
+            </div>
           )}
         </Form.Field>
       </div>
