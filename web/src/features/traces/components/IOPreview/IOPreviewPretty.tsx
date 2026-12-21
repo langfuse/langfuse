@@ -471,9 +471,9 @@ export function IOPreviewPretty({
   )
     ? activeToolTab
     : (toolTabItems[0]?.value ?? "called");
-  const visibleTools = hasToolTabs
-    ? toolGroups.byTab[selectedToolTab]
-    : allTools;
+  // With one non-empty tab, the selected tab falls back to it, so the
+  // single list keeps the same order as the tabbed view.
+  const visibleTools = toolGroups.byTab[selectedToolTab];
 
   const characterLimit = useMarkdownRenderCharacterLimit();
 

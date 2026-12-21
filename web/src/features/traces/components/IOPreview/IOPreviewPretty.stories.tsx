@@ -850,6 +850,51 @@ export const ToolSearchContext = meta.story({
   },
 });
 
+export const DeferredToolsLastWithoutCalls = meta.story({
+  name: "(Test) Deferred tools sort last when no tool was called",
+  beforeEach: () => {
+    sessionStorage.setItem(TOOLS_COLLAPSED_KEY, "false");
+  },
+  args: {
+    ...toolPreviewArgs(toolSearchTools, new Map(), new Map()),
+    input: {
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "srv_1",
+              toolName: "toolSearch",
+              output: {
+                type: "json",
+                value: [{ type: "tool_reference", toolName: "listTraces" }],
+              },
+            },
+          ],
+        },
+      ],
+      tools: toolSearchTools.map(({ name }) => ({
+        type: "function",
+        name,
+        ...(deferredToolSearchNames.has(name)
+          ? { providerOptions: deferredToolOptions }
+          : {}),
+      })),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const rowLabels = canvas
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "");
+    // getTrace is declared before listTraces but was never loaded.
+    await expect(
+      rowLabels.findIndex((label) => label.includes("listTraces")),
+    ).toBeLessThan(rowLabels.findIndex((label) => label.includes("getTrace")));
+  },
+});
+
 export const ToolSearchResultNotRecorded = meta.story({
   name: "(Test) Deferred tools stay unresolved when a search result is missing",
   beforeEach: () => {
