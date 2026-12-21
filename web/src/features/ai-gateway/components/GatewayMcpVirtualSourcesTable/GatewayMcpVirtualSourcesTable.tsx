@@ -225,31 +225,33 @@ export function GatewayMcpVirtualSourcesTable({
 
   const emptySearchMessage = "No servers or tools match your search.";
 
-  const emptyStateDescription = (() => {
-    if (!canEdit) {
-      return "This virtual server doesn't include any MCP servers yet.";
-    }
-    if (serversError) return "Couldn't load MCP servers.";
-    return "Pick a server, then choose which of its tools this virtual server exposes.";
-  })();
-
-  const emptyStateAction = (() => {
-    if (!canEdit) return undefined;
-    if (serversError) {
+  const emptyState = (() => {
+    if (!isEmpty) return undefined;
+    if (canEdit && serversError) {
       return {
-        text: "Retry",
-        variant: "secondary" as const,
-        loading: serversError.isRetrying,
-        onClick: serversError.onRetry,
+        error: {
+          message: "Couldn't load MCP servers",
+          onRetry: serversError.onRetry,
+          isRetrying: serversError.isRetrying,
+        },
       };
     }
     return {
-      text: "Add server",
-      icon: Plus,
-      variant: "primary" as const,
-      disabled: !canAddMore,
-      disabledReason: addDisabledReason ?? undefined,
-      menu: buildServerPickerMenu("bottom"),
+      icons: EMPTY_STATE_SERVER_BADGES,
+      title: canEdit ? "Add your first server" : "No servers yet",
+      description: canEdit
+        ? "Pick a server, then choose which of its tools this virtual server exposes."
+        : "This virtual server doesn't include any MCP servers yet.",
+      action: canEdit
+        ? {
+            text: "Add server",
+            icon: Plus,
+            variant: "primary" as const,
+            disabled: !canAddMore,
+            disabledReason: addDisabledReason ?? undefined,
+            menu: buildServerPickerMenu("bottom"),
+          }
+        : undefined,
     };
   })();
 
@@ -351,16 +353,7 @@ export function GatewayMcpVirtualSourcesTable({
                   ]
                 : undefined
             }
-            emptyState={
-              isEmpty
-                ? {
-                    icons: EMPTY_STATE_SERVER_BADGES,
-                    title: canEdit ? "Add your first server" : "No servers yet",
-                    description: emptyStateDescription,
-                    action: emptyStateAction,
-                  }
-                : undefined
-            }
+            emptyState={emptyState}
             noResultsMessage={emptySearchMessage}
           />
         </TableCardContainer>

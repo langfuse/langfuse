@@ -9,7 +9,6 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
 import { GATEWAY_MCP_SERVER_NAME_MAX_LENGTH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import {
@@ -336,7 +335,7 @@ function VirtualServerIdentityFields<
       </div>
 
       <div className="min-w-0">
-        <Form.Field
+        <Form.InputField
           control={control}
           name={instructionsField}
           label="Instructions"
@@ -345,19 +344,10 @@ function VirtualServerIdentityFields<
             { type: "code", text: "instructions" },
             { type: "text", text: " when they connect." },
           ]}
-        >
-          {(field) => (
-            <div className="[&_textarea]:block [&_textarea]:h-7 [&_textarea]:min-h-7 [&_textarea]:resize-y [&_textarea]:py-[3px]">
-              <Textarea
-                aria-label="Instructions"
-                value={String(field.value ?? "")}
-                placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
-                disabled={instructionsDisabled}
-                onChange={(e) => field.onChange(e.target.value)}
-              />
-            </div>
-          )}
-        </Form.Field>
+          placeholder="Optional. e.g. Use these tools to triage support tickets. Never change issue state."
+          disabled={instructionsDisabled}
+          noCapture
+        />
       </div>
     </div>
   );

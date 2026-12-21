@@ -24,6 +24,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { useHorizontalOverflowEnd } from "@/src/components/design-system/table/hooks/useHorizontalOverflowEnd";
@@ -88,15 +89,26 @@ type TableEmptyStateAction = {
     }
 );
 
-type TableEmptyState = {
-  title: string;
-  description?: string;
-  /** Single icon rendered in a neutral badge above the title. */
-  icon?: IconComponent;
-  /** Fanned icon badges rendered above the title. */
-  icons?: readonly TableEmptyStateIconBadge[];
-  action?: TableEmptyStateAction;
-};
+type TableEmptyState =
+  | {
+      title: string;
+      description?: string;
+      /** Single icon rendered in a neutral badge above the title. */
+      icon?: IconComponent;
+      /** Fanned icon badges rendered above the title. */
+      icons?: readonly TableEmptyStateIconBadge[];
+      action?: TableEmptyStateAction;
+      error?: never;
+    }
+  | {
+      /** Renders `InlineErrorState` inside the empty row when a dependent query failed. */
+      error: ComponentProps<typeof InlineErrorState>;
+      title?: never;
+      description?: never;
+      icon?: never;
+      icons?: never;
+      action?: never;
+    };
 
 export interface TableProps<TData> {
   tableName: string;
@@ -549,11 +561,11 @@ const EMPTY_STATE_ICON_TONE_CLASSES: Record<TableEmptyStateIconTone, string> = {
 function getEmptyStateStackPositionClass(index: number, total: number): string {
   if (total === 3) {
     if (index === 0) return "-rotate-6";
-    if (index === 1) return "z-10";
+    if (index === 1) return "relative z-1";
     return "rotate-6";
   }
   if (total === 2) {
-    return index === 0 ? "-rotate-3" : "z-10 rotate-3";
+    return index === 0 ? "-rotate-3" : "relative z-1 rotate-3";
   }
   return "";
 }
@@ -658,6 +670,14 @@ function TableEmptyStateContent({
 }: {
   emptyState: TableEmptyState;
 }) {
+  if (emptyState.error) {
+    return (
+      <div className="flex items-center justify-center px-4 py-8 text-left">
+        <InlineErrorState {...emptyState.error} />
+      </div>
+    );
+  }
+
   const SingleIcon = emptyState.icon;
   const hasIconStack = Boolean(emptyState.icons && emptyState.icons.length > 0);
 
