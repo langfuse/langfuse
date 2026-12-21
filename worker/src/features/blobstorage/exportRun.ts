@@ -165,7 +165,6 @@ export const endEmptyBlobExportRun = async (
   }
 };
 
-// KMS SSE is not supported for this integration.
 type BlobStorageConnectionConfig = {
   bucketName: string;
   endpoint: string | null;
