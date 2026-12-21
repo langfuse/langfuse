@@ -18,6 +18,11 @@ import { getV4MigrationTopBannerState } from "@/src/features/v4-migration/server
 import { env } from "@/src/env.mjs";
 
 export const v4TransitionRouter = createTRPCRouter({
+  // Compatibility stub returning false for open client tabs during rolling deploys.
+  forceV3Experience: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(() => false),
+
   migrationData: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
     .query(({ input, ctx }) =>
