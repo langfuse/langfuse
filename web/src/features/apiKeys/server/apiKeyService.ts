@@ -226,9 +226,12 @@ export async function updateApiKey({
     const [apiKey] = await apiKeyRepository.findApiKeys(tx, {
       id,
       isInAppAgentKey: false,
-      inOrg: orgId,
     });
-    if (!apiKey || !isMember(txCtx.principal, orgId)) {
+    if (
+      !apiKey ||
+      owningOrgId(apiKey) !== orgId ||
+      !isMember(txCtx.principal, orgId)
+    ) {
       throw new LangfuseNotFoundError();
     }
     assertCanUpdateApiKey(txCtx, apiKey, orgId);
