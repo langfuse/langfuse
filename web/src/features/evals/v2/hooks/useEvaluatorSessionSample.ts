@@ -66,6 +66,7 @@ export function useEvaluatorSessionSample({
 
   return {
     session: selectedSession,
+    sessionsPending: sessionSamples.isPending,
     sourceObject,
     unavailableReason: query.data?.unavailableReason ?? null,
     error: sessionSamples.error?.message ?? query.error?.message ?? null,

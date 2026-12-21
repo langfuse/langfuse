@@ -15,7 +15,7 @@ const SESSION_SAMPLE_LIMIT = 10;
 export function selectSessionSample(
   sessions: SessionSample[],
   pickedSessionId: string | null,
-) {
+): SessionSample | null {
   return (
     sessions.find((session) => session.sessionId === pickedSessionId) ??
     sessions[0] ??

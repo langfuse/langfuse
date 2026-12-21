@@ -94,9 +94,10 @@ describe("useEvaluatorTestAvailability", () => {
       timestamp: new Date("2026-01-01T00:00:00.000Z"),
     } as ReturnType<typeof useEvaluatorSessionSample>["session"];
     sessionSample.current = {
-      session,
+      session: null,
+      sessionsPending: true,
       sourceObject: null,
-      unavailableReason: "too_large",
+      unavailableReason: null,
       error: null,
     };
     act(() => {
@@ -114,10 +115,21 @@ describe("useEvaluatorTestAvailability", () => {
       { wrapper },
     );
 
+    expect(result.current).toBe("Loading sample sessions.");
+
+    sessionSample.current = {
+      session,
+      sessionsPending: false,
+      sourceObject: null,
+      unavailableReason: "too_large",
+      error: null,
+    };
+    rerender();
     expect(result.current).toBe("This session is too large to evaluate.");
 
     sessionSample.current = {
       session,
+      sessionsPending: false,
       sourceObject: { threads: [] },
       unavailableReason: null,
       error: null,

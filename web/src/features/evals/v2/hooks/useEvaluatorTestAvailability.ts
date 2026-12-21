@@ -93,7 +93,11 @@ export function useEvaluatorTestAvailability({
     if (sessionSample.error) {
       return `Couldn't load the sample session: ${sessionSample.error}`;
     }
-    if (!sessionSample.session) return "Select a sample session first.";
+    if (!sessionSample.session) {
+      return sessionSample.sessionsPending
+        ? "Loading sample sessions."
+        : "Select a sample session first.";
+    }
     if (sessionSample.unavailableReason) {
       return SESSION_TEST_UNAVAILABLE_MESSAGES[sessionSample.unavailableReason];
     }
