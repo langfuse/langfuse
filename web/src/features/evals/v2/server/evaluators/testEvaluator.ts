@@ -28,6 +28,7 @@ import {
   unsupportedDecisionModelMessage,
   type DecisionModelRequest,
   type ExtractedVariable,
+  type Transcript,
 } from "@langfuse/shared/src/server";
 import { getObservationForEvalById } from "@/src/features/evals/server/getObservationForEvalById";
 import {
@@ -229,7 +230,7 @@ async function runTranscriptEvaluatorTest(params: {
   definition: NormalizedEvaluatorDefinition;
   targetType: "trace" | "session";
   targetTraceId: string | null;
-  threads: unknown;
+  threads: Transcript["threads"];
   variableMapping: ReturnType<typeof resolveTranscriptTestVariableMapping>;
   startedAt: number;
 }) {
@@ -295,27 +296,24 @@ async function runEvaluatorTest(params: {
     typeof buildEvalExecutionData
   >["evaluationContext"];
 }) {
-  switch (params.definition.type) {
+  const { definition, targetType, ...rest } = params;
+  switch (definition.type) {
     case "CODE":
-      if (params.targetType === "session") {
+      if (targetType === "session") {
         return {
           success: false as const,
           error: "Code evaluators are not supported on sessions yet.",
         };
       }
-      return testCodeEvaluator({
-        ...params,
-        targetType: params.targetType,
-        definition: params.definition,
-      });
+      return testCodeEvaluator({ ...rest, targetType, definition });
     case "DECISION_MODEL":
       return testDecisionModelEvaluator({
-        projectId: params.projectId,
-        definition: params.definition,
-        variables: params.variables,
+        projectId: rest.projectId,
+        definition,
+        variables: rest.variables,
       });
     case "LLM_AS_JUDGE":
-      return testLlmEvaluator({ ...params, definition: params.definition });
+      return testLlmEvaluator({ ...rest, definition });
   }
 }
 

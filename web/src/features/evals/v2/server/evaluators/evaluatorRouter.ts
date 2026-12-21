@@ -36,19 +36,18 @@ const TestEvaluatorBaseSchema = z.object({
   projectId: z.string(),
   evaluatorId: z.string(),
   definition: EvaluatorDefinitionInputSchema,
+  /** The sample observation's start time, or the sample session's timestamp; anchors the read. */
+  startTime: z.coerce.date(),
 });
 
 const TestEvaluatorSchema = z.union([
   TestEvaluatorBaseSchema.extend({
     sessionId: z.string().min(1),
-    /** Session anchor; observations from one day before it onwards are read. */
-    timestamp: z.coerce.date(),
   }),
   TestEvaluatorBaseSchema.extend({
     /** Absent when the test evaluates the trace transcript instead of one observation. */
     observationId: z.string().optional(),
     traceId: z.string(),
-    startTime: z.coerce.date(),
   }),
 ]);
 
@@ -338,7 +337,7 @@ export const evaluatorRouter = createTRPCRouter({
           evaluatorId: input.evaluatorId,
           definition: input.definition,
           sessionId: input.sessionId,
-          timestamp: input.timestamp,
+          timestamp: input.startTime,
         });
       }
       if (input.observationId === undefined) {

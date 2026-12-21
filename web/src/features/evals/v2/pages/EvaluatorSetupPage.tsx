@@ -894,7 +894,7 @@ export function EvaluatorSetupPage(
       if (state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
         const session = state.selectedSession;
         return session
-          ? { sessionId: session.sessionId, timestamp: session.timestamp }
+          ? { sessionId: session.sessionId, startTime: session.timestamp }
           : null;
       }
       const observation = state.selectedObservation;

@@ -317,7 +317,7 @@ describe("evalsV2 tRPC", () => {
         ],
       },
       sessionId: randomUUID(),
-      timestamp: new Date(),
+      startTime: new Date(),
     };
 
     await expect(
