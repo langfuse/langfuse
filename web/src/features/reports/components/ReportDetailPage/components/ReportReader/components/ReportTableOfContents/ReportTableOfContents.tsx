@@ -8,30 +8,43 @@ import {
   useRef,
   useState,
 } from "react";
+import { Sparkles, Terminal, type IconComponent } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
-import { type ReportHeading } from "../../fns/extractReportHeadings";
+import { assertUnreachable } from "@/src/utils/types";
+import {
+  type ReportTocCtaItem,
+  type ReportTocItem,
+} from "../../fns/extractReportTocItems";
 
 type HeadingDepth = 0 | 1 | 2 | 3 | 4;
+
+type PreviewState = {
+  index: number;
+  topPx: number;
+};
 
 const ACTIVATION_OFFSET_PX = 96;
 const SCROLL_MARGIN_TOP_PX = 24;
 const SCROLL_LOCK_MS = 600;
+const CTA_BASE_BAR_WIDTH_PX = 12;
 
-const idleBarWidthClasses = {
-  0: "w-2.5",
-  1: "w-2",
-  2: "w-1.5",
-  3: "w-1",
-  4: "w-1",
-} as const satisfies Record<HeadingDepth, string>;
+const headingBaseBarWidthPx = {
+  0: 12,
+  1: 10,
+  2: 8,
+  3: 6,
+  4: 6,
+} as const satisfies Record<HeadingDepth, number>;
 
-const expandedBarWidthClasses = {
-  0: "w-3.5",
-  1: "w-2.5",
-  2: "w-2",
-  3: "w-1.5",
-  4: "w-1",
-} as const satisfies Record<HeadingDepth, string>;
+const fisheyeBoostPx = [10, 6, 3, 1] as const;
+
+const ctaActionMeta = {
+  halo: { label: "Ask Halo", icon: Sparkles },
+  coding_agent: { label: "Coding agent", icon: Terminal },
+} as const satisfies Record<
+  ReportTocCtaItem["actionKind"],
+  { label: string; icon: IconComponent }
+>;
 
 function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>) {
   return (
@@ -49,32 +62,72 @@ function getHeadingDepth(level: number, minLevel: number): HeadingDepth {
   return 4;
 }
 
-function findActiveHeadingId(
+function getBarWidthPx(
+  item: ReportTocItem,
+  minHeadingLevel: number,
+  index: number,
+  previewIndex: number | null,
+): number {
+  const baseWidth =
+    item.kind === "cta"
+      ? CTA_BASE_BAR_WIDTH_PX
+      : headingBaseBarWidthPx[getHeadingDepth(item.level, minHeadingLevel)];
+  if (previewIndex === null) return baseWidth;
+  const distance = Math.abs(index - previewIndex);
+  const boost = fisheyeBoostPx[distance] ?? 0;
+  return baseWidth + boost;
+}
+
+function getBarColorClass(
+  item: ReportTocItem,
+  isActive: boolean,
+  isPreviewed: boolean,
+): string {
+  if (item.kind === "cta") {
+    return isActive || isPreviewed
+      ? "bg-primary-accent"
+      : "bg-primary-accent/55 group-hover/toc-item:bg-primary-accent group-focus-visible/toc-item:bg-primary-accent";
+  }
+  if (item.kind === "heading") {
+    return isActive || isPreviewed
+      ? "bg-foreground"
+      : "bg-muted-foreground/35 group-hover/toc-item:bg-foreground group-focus-visible/toc-item:bg-foreground";
+  }
+  return assertUnreachable(item);
+}
+
+function findElementById(
   container: HTMLElement,
-  headings: ReportHeading[],
+  id: string,
+): HTMLElement | null {
+  const escapedId = id.replace(/["\\]/g, "\\$&");
+  return container.querySelector<HTMLElement>(`[id="${escapedId}"]`);
+}
+
+function findActiveItemId(
+  container: HTMLElement,
+  items: ReportTocItem[],
 ): string | null {
-  if (headings.length === 0) return null;
+  if (items.length === 0) return null;
 
   const isScrollable = container.scrollHeight > container.clientHeight + 2;
   const isAtBottom =
     isScrollable &&
     container.scrollTop + container.clientHeight >= container.scrollHeight - 2;
   if (isAtBottom) {
-    return headings[headings.length - 1].id;
+    return items[items.length - 1].id;
   }
 
   const containerTop = container.getBoundingClientRect().top;
-  let activeId = headings[0].id;
-  for (const heading of headings) {
-    const element = container.querySelector<HTMLElement>(
-      `[id="${heading.id}"]`,
-    );
+  let activeId = items[0].id;
+  for (const item of items) {
+    const element = findElementById(container, item.id);
     if (!element) continue;
     if (
       element.getBoundingClientRect().top - containerTop <=
       ACTIVATION_OFFSET_PX
     ) {
-      activeId = heading.id;
+      activeId = item.id;
     } else {
       break;
     }
@@ -82,34 +135,53 @@ function findActiveHeadingId(
   return activeId;
 }
 
+function CtaPreviewBadge({
+  actionKind,
+}: {
+  actionKind: ReportTocCtaItem["actionKind"];
+}) {
+  const { label, icon: Icon } = ctaActionMeta[actionKind];
+  return (
+    <span className="text-primary-accent mb-1 inline-flex items-center gap-1 text-[11px] leading-none font-bold">
+      <Icon size="sm" aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
 export function ReportTableOfContents({
-  headings,
+  items,
   scrollContainerRef,
 }: {
-  headings: ReportHeading[];
+  items: ReportTocItem[];
   scrollContainerRef: RefObject<HTMLElement | null>;
 }) {
-  const [activeId, setActiveId] = useState<string | null>(
-    headings[0]?.id ?? null,
-  );
-  const [isHovered, setIsHovered] = useState(false);
-  const [isKeyboardFocused, setIsKeyboardFocused] = useState(false);
-  const isExpanded = isHovered || isKeyboardFocused;
+  const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const scrollLockUntilRef = useRef(0);
 
-  const effectiveActiveId = headings.some((heading) => heading.id === activeId)
+  const effectiveActiveId = items.some((item) => item.id === activeId)
     ? activeId
-    : (headings[0]?.id ?? null);
-  const minLevel = Math.min(...headings.map((heading) => heading.level));
+    : (items[0]?.id ?? null);
+  const headingLevels = items
+    .filter((item) => item.kind === "heading")
+    .map((item) => item.level);
+  const minHeadingLevel =
+    headingLevels.length > 0 ? Math.min(...headingLevels) : 1;
+  const previewedItem =
+    preview !== null && preview.index < items.length
+      ? items[preview.index]
+      : null;
 
   useEffect(() => {
     const container = scrollContainerRef.current;
-    if (!container || headings.length === 0) return;
+    if (!container || items.length === 0) return;
 
     let frameId: number | null = null;
-    const syncActiveHeading = () => {
+    const syncActiveItem = () => {
       if (Date.now() < scrollLockUntilRef.current) return;
-      const nextActiveId = findActiveHeadingId(container, headings);
+      const nextActiveId = findActiveItemId(container, items);
       if (nextActiveId !== null) {
         setActiveId((current) =>
           current === nextActiveId ? current : nextActiveId,
@@ -121,7 +193,7 @@ export function ReportTableOfContents({
       if (frameId !== null) return;
       frameId = window.requestAnimationFrame(() => {
         frameId = null;
-        syncActiveHeading();
+        syncActiveItem();
       });
     };
 
@@ -129,7 +201,7 @@ export function ReportTableOfContents({
       scrollLockUntilRef.current = 0;
     };
 
-    syncActiveHeading();
+    syncActiveItem();
     container.addEventListener("scroll", scheduleSync, { passive: true });
     container.addEventListener("wheel", releaseScrollLock, { passive: true });
     container.addEventListener("touchstart", releaseScrollLock, {
@@ -158,33 +230,44 @@ export function ReportTableOfContents({
       container.removeEventListener("pointerdown", releaseScrollLock);
       resizeObserver?.disconnect();
     };
-  }, [headings, scrollContainerRef]);
+  }, [items, scrollContainerRef]);
 
-  const handleSelectHeading = (
+  const updatePreviewForAnchor = (index: number, anchor: HTMLAnchorElement) => {
+    const wrapper = wrapperRef.current;
+    const topPx = wrapper
+      ? anchor.getBoundingClientRect().top -
+        wrapper.getBoundingClientRect().top +
+        anchor.getBoundingClientRect().height / 2
+      : anchor.offsetTop + anchor.offsetHeight / 2;
+    setPreview({ index, topPx });
+  };
+
+  const handleSelectItem = (
     event: MouseEvent<HTMLAnchorElement>,
-    headingId: string,
+    itemId: string,
   ) => {
     if (!isPlainLeftClick(event)) return;
     event.preventDefault();
     const container = scrollContainerRef.current;
     const target = container
-      ? container.querySelector<HTMLElement>(`[id="${headingId}"]`)
-      : document.getElementById(headingId);
+      ? findElementById(container, itemId)
+      : document.getElementById(itemId);
     if (!target) return;
 
-    setActiveId(headingId);
+    setActiveId(itemId);
     scrollLockUntilRef.current = Date.now() + SCROLL_LOCK_MS;
 
     if (
       typeof window !== "undefined" &&
-      window.location.hash !== `#${headingId}`
+      window.location.hash !== `#${itemId}`
     ) {
-      const nextUrl = `${window.location.pathname}${window.location.search}#${headingId}`;
+      const nextUrl = `${window.location.pathname}${window.location.search}#${itemId}`;
       window.history.replaceState(window.history.state, "", nextUrl);
     }
 
     const prefersReducedMotion =
       typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const behavior = prefersReducedMotion ? "auto" : "smooth";
 
@@ -204,22 +287,24 @@ export function ReportTableOfContents({
     }
   };
 
-  const handleFocus = (event: FocusEvent<HTMLElement>) => {
+  const handleItemFocus = (
+    event: FocusEvent<HTMLAnchorElement>,
+    index: number,
+  ) => {
     if (event.target.matches(":focus-visible")) {
-      setIsKeyboardFocused(true);
+      updatePreviewForAnchor(index, event.currentTarget);
     }
   };
 
-  const handleBlur = (event: FocusEvent<HTMLElement>) => {
+  const handleNavBlur = (event: FocusEvent<HTMLElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget)) {
-      setIsKeyboardFocused(false);
+      setPreview(null);
     }
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Escape") {
-      setIsHovered(false);
-      setIsKeyboardFocused(false);
+      setPreview(null);
     }
   };
 
@@ -241,71 +326,73 @@ export function ReportTableOfContents({
 
   return (
     <aside className="pointer-events-none absolute inset-y-0 right-0 z-10 hidden flex-col items-end py-4 pr-2 before:min-h-0 before:flex-1 before:content-[''] after:min-h-0 after:flex-[2] after:content-[''] @[32rem]/report:flex">
-      <nav
-        aria-label="Table of contents"
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-        onKeyDown={handleKeyDown}
-        onWheel={handleWheel}
-        className={cn(
-          "pointer-events-auto min-h-0 overflow-y-auto rounded-lg border pr-2.5 transition-[background-color,border-color,padding,box-shadow] duration-150 ease-out motion-reduce:transition-none",
-          isExpanded
-            ? "bg-popover/95 border-border/80 py-3.5 pl-6 shadow-md backdrop-blur-sm"
-            : "border-transparent bg-transparent py-2 pl-1.5",
-        )}
-      >
-        <ul
-          className={cn(
-            "flex flex-col items-end transition-[gap] duration-150 ease-out motion-reduce:transition-none",
-            isExpanded ? "gap-2.5" : "gap-0",
-          )}
+      <div ref={wrapperRef} className="relative flex min-h-0 items-center">
+        {previewedItem && preview ? (
+          <div
+            role="tooltip"
+            style={{ top: `${preview.topPx}px` }}
+            className="bg-popover/95 border-border/80 pointer-events-none absolute right-full mr-2.5 w-64 -translate-y-1/2 rounded-lg border px-3 py-2 shadow-md backdrop-blur-sm"
+          >
+            {previewedItem.kind === "cta" ? (
+              <CtaPreviewBadge actionKind={previewedItem.actionKind} />
+            ) : null}
+            <p className="text-foreground line-clamp-2 text-xs leading-snug font-bold">
+              {previewedItem.text}
+            </p>
+            {previewedItem.preview ? (
+              <p className="text-muted-foreground mt-1 line-clamp-2 text-[11px] leading-relaxed">
+                {previewedItem.preview}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        <nav
+          aria-label="Table of contents"
+          onMouseLeave={() => setPreview(null)}
+          onBlur={handleNavBlur}
+          onKeyDown={handleKeyDown}
+          onWheel={handleWheel}
+          className="pointer-events-auto max-h-full min-h-0 overflow-y-auto py-2 pr-1.5 pl-2"
         >
-          {headings.map((heading) => {
-            const depth = getHeadingDepth(heading.level, minLevel);
-            const isActive = heading.id === effectiveActiveId;
-            return (
-              <li key={heading.id}>
-                <a
-                  href={`#${heading.id}`}
-                  aria-current={isActive ? "location" : undefined}
-                  onClick={(event) => handleSelectHeading(event, heading.id)}
-                  className={cn(
-                    "group/toc-item focus-visible:ring-ring flex items-center justify-end gap-2.5 rounded-sm px-1 transition-[height,color] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden motion-reduce:transition-none",
-                    isExpanded ? "h-5" : "h-3.5",
-                    isActive
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground focus-visible:text-foreground",
-                  )}
-                >
-                  <span
-                    title={heading.text}
-                    className={cn(
-                      "max-w-48 truncate py-0.5 text-[11px] leading-normal transition-opacity duration-150 motion-reduce:transition-none",
-                      isExpanded ? "opacity-100" : "sr-only",
-                    )}
+          <ul className="flex flex-col items-end">
+            {items.map((item, index) => {
+              const isActive = item.id === effectiveActiveId;
+              const isPreviewed = preview?.index === index;
+              const barWidthPx = getBarWidthPx(
+                item,
+                minHeadingLevel,
+                index,
+                preview?.index ?? null,
+              );
+              return (
+                <li key={item.id}>
+                  <a
+                    href={`#${item.id}`}
+                    aria-current={isActive ? "location" : undefined}
+                    onMouseEnter={(event) =>
+                      updatePreviewForAnchor(index, event.currentTarget)
+                    }
+                    onFocus={(event) => handleItemFocus(event, index)}
+                    onClick={(event) => handleSelectItem(event, item.id)}
+                    className="group/toc-item focus-visible:ring-ring flex h-3.5 items-center justify-end rounded-sm px-1 focus-visible:ring-2 focus-visible:outline-hidden"
                   >
-                    {heading.text}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "block h-0.5 shrink-0 rounded-full transition-[width,background-color] duration-150 ease-out motion-reduce:transition-none",
-                      isExpanded
-                        ? expandedBarWidthClasses[depth]
-                        : idleBarWidthClasses[depth],
-                      isActive
-                        ? "bg-foreground"
-                        : "bg-muted-foreground/35 group-hover/toc-item:bg-foreground group-focus-visible/toc-item:bg-foreground",
-                    )}
-                  />
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+                    <span className="sr-only">{item.text}</span>
+                    <span
+                      aria-hidden="true"
+                      data-toc-kind={item.kind}
+                      style={{ width: `${barWidthPx}px` }}
+                      className={cn(
+                        "block h-0.5 shrink-0 rounded-full transition-[width,background-color] duration-150 ease-out motion-reduce:transition-none",
+                        getBarColorClass(item, isActive, isPreviewed),
+                      )}
+                    />
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </div>
     </aside>
   );
 }

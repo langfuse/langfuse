@@ -32,7 +32,8 @@ import { type ReportCtaConfig } from "./components/ReportDocument/components/Rep
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
 import { ReportTableOfContents } from "./components/ReportTableOfContents/ReportTableOfContents";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { extractReportHeadings } from "./fns/extractReportHeadings";
+import { extractReportTocItems } from "./fns/extractReportTocItems";
+import { useIsScrollable } from "./hooks/useIsScrollable";
 import { getReportProperties } from "../../../../fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
 import {
@@ -163,16 +164,18 @@ export function ReportReader({
   const scrollContainerRef = useRef<HTMLElement>(null);
   const documentJsonl =
     state.type === "ready" ? state.document?.jsonl : undefined;
-  const { headings, headingIdsByPath } = useMemo(
+  const { items: tocItems, tocIdsByPath } = useMemo(
     () =>
       documentJsonl
-        ? extractReportHeadings(documentJsonl)
+        ? extractReportTocItems(documentJsonl)
         : {
-            headings: [],
-            headingIdsByPath: new Map<string, string>(),
+            items: [],
+            tocIdsByPath: new Map<string, string>(),
           },
     [documentJsonl],
   );
+  const isScrollable = useIsScrollable(scrollContainerRef, documentJsonl);
+  const showToc = tocItems.length >= 2 && isScrollable;
   const title = state.type === "ready" ? state.report.title : "Report";
   const visibilityBadge =
     state.type === "ready"
@@ -349,8 +352,7 @@ export function ReportReader({
                   ref={scrollContainerRef}
                   className={cn(
                     "min-h-0 w-full min-w-0 flex-1 overflow-y-auto",
-                    headings.length > 0 &&
-                      "@[32rem]/report:pr-8 @[64rem]/report:pr-0",
+                    showToc && "@[32rem]/report:pr-8 @[64rem]/report:pr-0",
                   )}
                 >
                   <div
@@ -403,7 +405,7 @@ export function ReportReader({
                     <ReportDocument
                       key={`${state.report.number}:${state.document.id}`}
                       jsonl={state.document.jsonl}
-                      headingIdsByPath={headingIdsByPath}
+                      tocIdsByPath={tocIdsByPath}
                       renderBlock={renderBlock}
                       cta={cta}
                       promptContext={{
@@ -434,10 +436,10 @@ export function ReportReader({
                     />
                   </div>
                 </article>
-                {headings.length > 0 && (
+                {showToc && (
                   <ReportTableOfContents
                     key={`${state.report.number}:${state.document.id}`}
-                    headings={headings}
+                    items={tocItems}
                     scrollContainerRef={scrollContainerRef}
                   />
                 )}
