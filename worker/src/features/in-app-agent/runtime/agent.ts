@@ -1127,6 +1127,7 @@ function withModelTracing(
     onStreamPart?: (part: unknown) => void;
     toolInputRetry: ReturnType<typeof createToolInputRetry>;
   },
+  capabilityModelId?: string,
 ): InAppAgentLanguageModel {
   // Copy provider/supportedUrls after the spread: @ai-sdk/anthropic defines
   // them as prototype getters, and object spread only copies own enumerable
@@ -1144,6 +1145,7 @@ function withModelTracing(
         applyPromptCacheToCall({
           provider: String(model.provider ?? ""),
           modelId: model.modelId,
+          capabilityModelId,
           options: restoreProviderExecutedToolCalls(options),
         }),
       ),
@@ -1151,6 +1153,7 @@ function withModelTracing(
       const nextOptions = applyPromptCacheToCall({
         provider: String(model.provider ?? ""),
         modelId: model.modelId,
+        capabilityModelId,
         options: restoreProviderExecutedToolCalls(options),
       });
       callbacks.onStart?.(nextOptions);
@@ -1434,11 +1437,17 @@ async function createMastraAdapter(params: {
     );
 
     const toolInputRetry = createToolInputRetry();
-    const model = withModelTracing(languageModel, {
-      onStart: params.onModelCallStart,
-      onStreamPart: params.onModelStreamPart,
-      toolInputRetry,
-    });
+    const model = withModelTracing(
+      languageModel,
+      {
+        onStart: params.onModelCallStart,
+        onStreamPart: params.onModelStreamPart,
+        toolInputRetry,
+      },
+      params.options.model.provider === "bedrock"
+        ? params.options.model.capabilityModelId
+        : undefined,
+    );
     const workspace = new Workspace({
       skills: ["/skills"],
       skillSource: resolveRuntimeSkillSource({

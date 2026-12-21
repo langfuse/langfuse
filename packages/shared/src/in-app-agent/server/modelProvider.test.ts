@@ -16,6 +16,8 @@ const original = {
   LANGFUSE_AI_USE_RESPONSES_API: env.LANGFUSE_AI_USE_RESPONSES_API,
   LANGFUSE_AI_EXTRA_HEADERS: env.LANGFUSE_AI_EXTRA_HEADERS,
   LANGFUSE_AI_AWS_BEDROCK_REGION: env.LANGFUSE_AI_AWS_BEDROCK_REGION,
+  LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES:
+    env.LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES,
   LANGFUSE_AI_VERTEX_LOCATION: env.LANGFUSE_AI_VERTEX_LOCATION,
   LANGFUSE_IN_APP_AGENT_ENABLED: env.LANGFUSE_IN_APP_AGENT_ENABLED,
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
@@ -176,6 +178,71 @@ describe("getInAppAgentModelConfig", () => {
     );
 
     warn.mockRestore();
+  });
+
+  it("carries a trimmed capability hint on the Bedrock config for opaque inference profile ARNs", () => {
+    Object.assign(env, {
+      LANGFUSE_AI_PROVIDER: "bedrock",
+      LANGFUSE_AI_MODEL:
+        "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+      LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES: " us.anthropic.claude-opus-5\n",
+      LANGFUSE_AI_API_KEY: undefined,
+      LANGFUSE_AI_BASE_URL: undefined,
+      LANGFUSE_AI_EXTRA_HEADERS: undefined,
+      LANGFUSE_AI_AWS_BEDROCK_REGION: "us-east-1",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+    });
+
+    expect(getInAppAgentModelConfig()).toEqual({
+      provider: "bedrock",
+      modelId:
+        "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+      titleModelId:
+        "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+      region: "us-east-1",
+      capabilityModelId: "us.anthropic.claude-opus-5",
+    });
+  });
+
+  it("omits the capability hint when unset, empty, or whitespace-only", () => {
+    for (const hint of [undefined, "", "   "]) {
+      Object.assign(env, {
+        LANGFUSE_AI_PROVIDER: "bedrock",
+        LANGFUSE_AI_MODEL: "us.anthropic.claude-opus-5",
+        LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES: hint,
+        LANGFUSE_AI_API_KEY: undefined,
+        LANGFUSE_AI_BASE_URL: undefined,
+        LANGFUSE_AI_EXTRA_HEADERS: undefined,
+        LANGFUSE_AI_AWS_BEDROCK_REGION: "us-east-1",
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+      });
+
+      expect(getInAppAgentModelConfig()).toEqual({
+        provider: "bedrock",
+        modelId: "us.anthropic.claude-opus-5",
+        titleModelId: "us.anthropic.claude-opus-5",
+        region: "us-east-1",
+      });
+    }
+  });
+
+  it("does not carry the capability hint on non-Bedrock providers", () => {
+    Object.assign(env, {
+      LANGFUSE_AI_PROVIDER: "anthropic",
+      LANGFUSE_AI_MODEL: "claude-opus-4-8",
+      LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES: "us.anthropic.claude-opus-5",
+      LANGFUSE_AI_API_KEY: "sk-ant-test",
+      LANGFUSE_AI_BASE_URL: undefined,
+      LANGFUSE_AI_EXTRA_HEADERS: undefined,
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+    });
+
+    expect(getInAppAgentModelConfig()).toEqual({
+      provider: "anthropic",
+      modelId: "claude-opus-4-8",
+      titleModelId: "claude-opus-4-8",
+      apiKey: "sk-ant-test",
+    });
   });
 
   it("treats an invalid LANGFUSE_AI_AWS_BEDROCK_REGION as unconfigured", () => {

@@ -51,13 +51,20 @@ const OPENAI_PROMPT_CACHE_BREAKPOINT = { mode: "explicit" as const };
 export function applyPromptCacheToCall<T>({
   provider,
   modelId,
+  capabilityModelId,
   options,
 }: {
   provider: string;
   modelId: string;
+  /** Opaque model references (Bedrock inference profile ARNs) detect Claude against this id instead. */
+  capabilityModelId?: string;
   options: T;
 }): T {
-  const cacheProvider = resolvePromptCacheProvider(provider, modelId);
+  const cacheProvider = resolvePromptCacheProvider(
+    provider,
+    modelId,
+    capabilityModelId,
+  );
   if (
     cacheProvider == null ||
     !isRecord(options) ||
@@ -163,11 +170,13 @@ function canCarryPromptCache(
 function resolvePromptCacheProvider(
   provider: string,
   modelId: string,
+  capabilityModelId?: string,
 ): PromptCacheProvider | undefined {
-  // Also Claude on Bedrock, which reports `bedrock.anthropic.messages`.
+  // Also Claude on Bedrock, which reports `bedrock.anthropic.messages`. The
+  // capability hint covers inference profile ARNs, whose id hides the model.
   if (
     provider.includes("anthropic") &&
-    modelId.includes(ANTHROPIC_CLAUDE_MODEL_ID_PART)
+    (capabilityModelId ?? modelId).includes(ANTHROPIC_CLAUDE_MODEL_ID_PART)
   ) {
     return "anthropic";
   }
