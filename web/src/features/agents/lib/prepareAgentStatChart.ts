@@ -24,6 +24,9 @@ export type AgentStatChartInput = {
   };
 };
 
+// The chart's padding around a flat rate would leave 0–100%.
+const RATE_BOUNDS = { min: 0, max: 1 };
+
 /** Prepare the selected agent metric for the shared widget renderer. */
 export function prepareAgentStatChart({
   dashboard,
@@ -37,6 +40,7 @@ export function prepareAgentStatChart({
       config: ERROR_RATE_COLORS,
       label: "Error rate",
       missingValue: "gap",
+      yBounds: RATE_BOUNDS,
       metricFormatter: (value) => ({ main: percent.format(value) }),
       content: dashboard.errorRate.content,
     };
