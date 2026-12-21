@@ -26,6 +26,14 @@ import {
   findOrCreateProjectMembership,
 } from "@langfuse/shared/memberships";
 
+const ORG_ROLE_RANK: Partial<Record<Role, number>> = {
+  [Role.NONE]: 0,
+  [Role.VIEWER]: 1,
+  [Role.MEMBER]: 2,
+  [Role.ADMIN]: 3,
+  [Role.OWNER]: 4,
+};
+
 export async function createProjectMembershipsOnSignup(
   user: {
     id: string;
@@ -126,7 +134,7 @@ export async function createProjectMembershipsOnSignup(
     // Create org memberships for all default orgs, store mapping of orgId -> membership
     const orgMembershipMap = new Map<
       string,
-      { id: string; orgId: string; userId: string }
+      { id: string; orgId: string; userId: string; role: Role }
     >();
     for (const org of defaultOrgs) {
       const membership = await findOrCreateOrgMembership(prisma, {
@@ -150,44 +158,40 @@ export async function createProjectMembershipsOnSignup(
 
     // Project-level role assignments require the rbac-project-roles entitlement.
     // Without it, users inherit their org role for all projects, so we only need
-    // to ensure org membership exists (handled above and in path 2 below).
+    // to ensure org membership exists (handled above and in the fallback below).
     const hasProjectRolesEntitlement = hasEntitlementBasedOnPlan({
       plan: getOrganizationPlanServerSide(),
       entitlement: "rbac-project-roles",
     });
 
+    const defaultProjectRole = env.LANGFUSE_DEFAULT_PROJECT_ROLE ?? Role.VIEWER;
+    const defaultProjectRank = ORG_ROLE_RANK[defaultProjectRole];
     for (const project of defaultProjects) {
-      const existingOrgMembership = orgMembershipMap.get(project.orgId);
-      if (existingOrgMembership) {
-        // (1) project's org is in the default org list -> create project membership if entitled
-        if (hasProjectRolesEntitlement) {
-          await findOrCreateProjectMembership(prisma, {
-            orgId: project.orgId,
-            userId: user.id,
-            orgMembershipId: existingOrgMembership.id,
-            projectId: project.id,
-            role: env.LANGFUSE_DEFAULT_PROJECT_ROLE ?? "VIEWER",
-          });
-        }
-      } else {
-        // (2) project's org is NOT in the default org list (legacy behavior) -> create org membership for the project's org first
-        const orgMembership = await findOrCreateOrgMembership(prisma, {
+      const orgMembership =
+        orgMembershipMap.get(project.orgId) ??
+        (await findOrCreateOrgMembership(prisma, {
           orgId: project.orgId,
           userId: user.id,
-          role: env.LANGFUSE_DEFAULT_PROJECT_ROLE ?? "VIEWER",
-        });
-        // Add to map in case multiple projects belong to the same org
-        orgMembershipMap.set(project.orgId, orgMembership);
+          role: defaultProjectRole,
+        }));
+      orgMembershipMap.set(project.orgId, orgMembership);
 
-        if (hasProjectRolesEntitlement) {
-          await findOrCreateProjectMembership(prisma, {
-            orgId: project.orgId,
-            userId: user.id,
-            orgMembershipId: orgMembership.id,
-            projectId: project.id,
-            role: env.LANGFUSE_DEFAULT_PROJECT_ROLE ?? "VIEWER",
-          });
-        }
+      // Skip writing a lower default project override when the user's org role
+      // (e.g. from an explicit ADMIN/OWNER invitation) already grants higher
+      // access on the project.
+      const orgRank = ORG_ROLE_RANK[orgMembership.role];
+      const orgRoleExceedsDefaultProject =
+        orgRank !== undefined &&
+        defaultProjectRank !== undefined &&
+        orgRank > defaultProjectRank;
+      if (hasProjectRolesEntitlement && !orgRoleExceedsDefaultProject) {
+        await findOrCreateProjectMembership(prisma, {
+          orgId: project.orgId,
+          userId: user.id,
+          orgMembershipId: orgMembership.id,
+          projectId: project.id,
+          role: defaultProjectRole,
+        });
       }
     }
 
@@ -277,14 +281,6 @@ export function isProductionCloudRegion() {
   const region = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
   return region !== undefined && !["STAGING", "DEV"].includes(region);
 }
-
-const ORG_ROLE_RANK: Partial<Record<Role, number>> = {
-  [Role.NONE]: 0,
-  [Role.VIEWER]: 1,
-  [Role.MEMBER]: 2,
-  [Role.ADMIN]: 3,
-  [Role.OWNER]: 4,
-};
 
 function resolveInvitedOrgRole(
   invitedRole: Role,

@@ -807,6 +807,7 @@ describe("membership role assignments", () => {
       "LANGFUSE_DEFAULT_ORG_ID",
       "LANGFUSE_DEFAULT_ORG_ROLE",
       "LANGFUSE_DEFAULT_PROJECT_ID",
+      "LANGFUSE_DEFAULT_PROJECT_ROLE",
     ] as const;
     const savedEnv: Record<string, unknown> = {};
     const mutableEnv = env as Record<string, unknown>;
@@ -883,6 +884,8 @@ describe("membership role assignments", () => {
     it("lets invited roles win over default org config while preserving pre-existing memberships without rolling back", async () => {
       mutableEnv.LANGFUSE_DEFAULT_ORG_ID = [orgId];
       mutableEnv.LANGFUSE_DEFAULT_ORG_ROLE = Role.VIEWER;
+      mutableEnv.LANGFUSE_DEFAULT_PROJECT_ID = [projectId];
+      mutableEnv.LANGFUSE_DEFAULT_PROJECT_ROLE = Role.VIEWER;
       const existingOrg = await prisma.organization.create({
         data: { name: randomUUID() },
       });
