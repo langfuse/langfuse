@@ -1,35 +1,57 @@
 import { type RefObject, useEffect, useState } from "react";
 import { type ReportTocItem } from "../fns/extractReportTocItems";
-import { shouldShowReportToc } from "../fns/shouldShowReportToc";
+
+const SCROLL_OVERFLOW_EPSILON_PX = 2;
+const MIN_UNCONDITIONAL_TOC_ITEMS = 3;
+const TWO_ITEM_MIN_SPAN_PX = 900;
+const TWO_ITEM_MIN_VIEWPORT_RATIO = 1.25;
 
 type MeasuredVisibility = {
   contentKey: string;
   shouldShow: boolean;
 };
 
-function findElementById(
-  container: HTMLElement,
-  id: string,
-): HTMLElement | null {
-  const escapedId = id.replace(/["\\]/g, "\\$&");
-  return container.querySelector<HTMLElement>(`[id="${escapedId}"]`);
-}
-
 function measureVerticalSpanPx(
-  container: HTMLElement,
+  sectionTargets: ReadonlyMap<string, HTMLElement>,
   items: ReportTocItem[],
 ): number | null {
   if (items.length < 2) return null;
-  const first = findElementById(container, items[0].id);
-  const last = findElementById(container, items[items.length - 1].id);
+  const first = sectionTargets.get(items[0].id);
+  const last = sectionTargets.get(items[items.length - 1].id);
   if (!first || !last) return null;
   return Math.abs(
     last.getBoundingClientRect().top - first.getBoundingClientRect().top,
   );
 }
 
+function evaluateTocVisibility(
+  container: HTMLElement,
+  sectionTargets: ReadonlyMap<string, HTMLElement>,
+  items: ReportTocItem[],
+): boolean {
+  if (items.length < 2) return false;
+  if (
+    container.clientHeight > 0 &&
+    container.scrollHeight <=
+      container.clientHeight + SCROLL_OVERFLOW_EPSILON_PX
+  ) {
+    return false;
+  }
+  if (items.length >= MIN_UNCONDITIONAL_TOC_ITEMS) return true;
+
+  const verticalSpanPx = measureVerticalSpanPx(sectionTargets, items);
+  if (verticalSpanPx === null) return false;
+
+  const minDistancePx = Math.max(
+    TWO_ITEM_MIN_SPAN_PX,
+    container.clientHeight * TWO_ITEM_MIN_VIEWPORT_RATIO,
+  );
+  return verticalSpanPx >= minDistancePx;
+}
+
 export function useShouldShowReportToc(
   containerRef: RefObject<HTMLElement | null>,
+  sectionTargetsRef: RefObject<ReadonlyMap<string, HTMLElement>>,
   items: ReportTocItem[],
   contentKey: string | undefined,
 ): boolean {
@@ -41,13 +63,11 @@ export function useShouldShowReportToc(
 
     let frameId: number | null = null;
     const syncVisibility = () => {
-      const nextShouldShow = shouldShowReportToc({
-        itemCount: items.length,
-        scrollHeight: container.scrollHeight,
-        clientHeight: container.clientHeight,
-        verticalSpanPx:
-          items.length === 2 ? measureVerticalSpanPx(container, items) : null,
-      });
+      const nextShouldShow = evaluateTocVisibility(
+        container,
+        sectionTargetsRef.current,
+        items,
+      );
       setVisibility((current) =>
         current?.contentKey === contentKey &&
         current.shouldShow === nextShouldShow
@@ -81,7 +101,7 @@ export function useShouldShowReportToc(
       if (frameId !== null) window.cancelAnimationFrame(frameId);
       resizeObserver?.disconnect();
     };
-  }, [containerRef, items, contentKey]);
+  }, [containerRef, sectionTargetsRef, items, contentKey]);
 
   return (
     contentKey !== undefined &&

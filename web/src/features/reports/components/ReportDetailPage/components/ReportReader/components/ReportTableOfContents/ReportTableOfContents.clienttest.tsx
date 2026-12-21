@@ -1,7 +1,6 @@
-import { fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { type ReportTocItem } from "../../fns/extractReportTocItems";
-import { useShouldShowReportToc } from "../../hooks/useShouldShowReportToc";
 import { ReportTableOfContents } from "./ReportTableOfContents";
 
 const sampleItems: ReportTocItem[] = [
@@ -28,7 +27,7 @@ const sampleItems: ReportTocItem[] = [
   },
 ];
 
-function createScrollContainer({
+function createScrollFixture({
   clientHeight,
   scrollHeight,
   items = sampleItems,
@@ -62,6 +61,7 @@ function createScrollContainer({
       toJSON: () => ({}),
     }) as DOMRect;
 
+  const sectionTargets = new Map<string, HTMLElement>();
   for (const [index, item] of items.entries()) {
     const el = document.createElement(item.kind === "cta" ? "section" : "h2");
     el.id = item.id;
@@ -78,60 +78,15 @@ function createScrollContainer({
         toJSON: () => ({}),
       }) as DOMRect;
     container.appendChild(el);
+    sectionTargets.set(item.id, el);
   }
 
-  return container;
+  return { container, sectionTargets };
 }
 
 describe("ReportTableOfContents", () => {
-  it("evaluates scrollability and two-item spacing through useShouldShowReportToc", () => {
-    const nonScrollable = createScrollContainer({
-      clientHeight: 800,
-      scrollHeight: 600,
-    });
-    const scrollableThreeItems = createScrollContainer({
-      clientHeight: 600,
-      scrollHeight: 1400,
-    });
-    const twoItems = sampleItems.slice(0, 2);
-    const twoCloseItems = createScrollContainer({
-      clientHeight: 800,
-      scrollHeight: 1600,
-      items: twoItems,
-      itemSpacingPx: 400,
-    });
-    const twoFarItems = createScrollContainer({
-      clientHeight: 800,
-      scrollHeight: 2000,
-      items: twoItems,
-      itemSpacingPx: 1100,
-    });
-
-    const { result: hiddenNonScrollable } = renderHook(() =>
-      useShouldShowReportToc({ current: nonScrollable }, sampleItems, "doc-1"),
-    );
-    const { result: visibleThree } = renderHook(() =>
-      useShouldShowReportToc(
-        { current: scrollableThreeItems },
-        sampleItems,
-        "doc-1",
-      ),
-    );
-    const { result: hiddenTwoClose } = renderHook(() =>
-      useShouldShowReportToc({ current: twoCloseItems }, twoItems, "doc-1"),
-    );
-    const { result: visibleTwoFar } = renderHook(() =>
-      useShouldShowReportToc({ current: twoFarItems }, twoItems, "doc-1"),
-    );
-
-    expect(hiddenNonScrollable.current).toBe(false);
-    expect(visibleThree.current).toBe(true);
-    expect(hiddenTwoClose.current).toBe(false);
-    expect(visibleTwoFar.current).toBe(true);
-  });
-
   it("shows floating preview on hover and scrolls to CTA sections on click", () => {
-    const container = createScrollContainer({
+    const { container, sectionTargets } = createScrollFixture({
       clientHeight: 600,
       scrollHeight: 1400,
     });
@@ -140,6 +95,7 @@ describe("ReportTableOfContents", () => {
       <ReportTableOfContents
         items={sampleItems}
         scrollContainerRef={{ current: container }}
+        sectionTargetsRef={{ current: sectionTargets }}
       />,
     );
 

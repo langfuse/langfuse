@@ -96,16 +96,9 @@ function getBarColorClass(
   return assertUnreachable(item);
 }
 
-function findElementById(
-  container: HTMLElement,
-  id: string,
-): HTMLElement | null {
-  const escapedId = id.replace(/["\\]/g, "\\$&");
-  return container.querySelector<HTMLElement>(`[id="${escapedId}"]`);
-}
-
 function findActiveItemId(
   container: HTMLElement,
+  sectionTargets: ReadonlyMap<string, HTMLElement>,
   items: ReportTocItem[],
 ): string | null {
   if (items.length === 0) return null;
@@ -121,7 +114,7 @@ function findActiveItemId(
   const containerTop = container.getBoundingClientRect().top;
   let activeId = items[0].id;
   for (const item of items) {
-    const element = findElementById(container, item.id);
+    const element = sectionTargets.get(item.id);
     if (!element) continue;
     if (
       element.getBoundingClientRect().top - containerTop <=
@@ -152,9 +145,11 @@ function CtaPreviewBadge({
 export function ReportTableOfContents({
   items,
   scrollContainerRef,
+  sectionTargetsRef,
 }: {
   items: ReportTocItem[];
   scrollContainerRef: RefObject<HTMLElement | null>;
+  sectionTargetsRef: RefObject<ReadonlyMap<string, HTMLElement>>;
 }) {
   const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -181,7 +176,11 @@ export function ReportTableOfContents({
     let frameId: number | null = null;
     const syncActiveItem = () => {
       if (Date.now() < scrollLockUntilRef.current) return;
-      const nextActiveId = findActiveItemId(container, items);
+      const nextActiveId = findActiveItemId(
+        container,
+        sectionTargetsRef.current,
+        items,
+      );
       if (nextActiveId !== null) {
         setActiveId((current) =>
           current === nextActiveId ? current : nextActiveId,
@@ -230,7 +229,7 @@ export function ReportTableOfContents({
       container.removeEventListener("pointerdown", releaseScrollLock);
       resizeObserver?.disconnect();
     };
-  }, [items, scrollContainerRef]);
+  }, [items, scrollContainerRef, sectionTargetsRef]);
 
   const updatePreviewForAnchor = (index: number, anchor: HTMLAnchorElement) => {
     const wrapper = wrapperRef.current;
@@ -249,9 +248,7 @@ export function ReportTableOfContents({
     if (!isPlainLeftClick(event)) return;
     event.preventDefault();
     const container = scrollContainerRef.current;
-    const target = container
-      ? findElementById(container, itemId)
-      : document.getElementById(itemId);
+    const target = sectionTargetsRef.current.get(itemId);
     if (!target) return;
 
     setActiveId(itemId);

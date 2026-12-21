@@ -115,6 +115,8 @@ export const CodeBlocks = meta.story({
     renderBlock: () => null,
     links: defaultLinks,
     tocIdsByPath: new Map(),
+    sectionTargetsRef: { current: new Map() },
+    registerSectionTarget: () => () => undefined,
     cta: defaultCta,
     promptContext: defaultPromptContext,
   },

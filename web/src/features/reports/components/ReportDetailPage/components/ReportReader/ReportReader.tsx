@@ -19,7 +19,13 @@ import { DisabledActionTooltip } from "@/src/components/design-system/DisabledAc
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
-import { type ComponentProps, useMemo, useRef } from "react";
+import {
+  type ComponentProps,
+  type RefCallback,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
@@ -162,6 +168,20 @@ export function ReportReader({
   onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
   const scrollContainerRef = useRef<HTMLElement>(null);
+  const sectionTargetsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const registerSectionTarget = useCallback(
+    (id: string): RefCallback<HTMLElement> =>
+      (element) => {
+        if (!element) return;
+        sectionTargetsRef.current.set(id, element);
+        return () => {
+          if (sectionTargetsRef.current.get(id) === element) {
+            sectionTargetsRef.current.delete(id);
+          }
+        };
+      },
+    [],
+  );
   const documentJsonl =
     state.type === "ready" ? state.document?.jsonl : undefined;
   const { items: tocItems, tocIdsByPath } = useMemo(
@@ -176,6 +196,7 @@ export function ReportReader({
   );
   const showToc = useShouldShowReportToc(
     scrollContainerRef,
+    sectionTargetsRef,
     tocItems,
     documentJsonl,
   );
@@ -406,6 +427,8 @@ export function ReportReader({
                       key={`${state.report.number}:${state.document.id}`}
                       jsonl={state.document.jsonl}
                       tocIdsByPath={tocIdsByPath}
+                      sectionTargetsRef={sectionTargetsRef}
+                      registerSectionTarget={registerSectionTarget}
                       renderBlock={renderBlock}
                       cta={cta}
                       promptContext={{
@@ -441,6 +464,7 @@ export function ReportReader({
                     key={`${state.report.number}:${state.document.id}`}
                     items={tocItems}
                     scrollContainerRef={scrollContainerRef}
+                    sectionTargetsRef={sectionTargetsRef}
                   />
                 )}
               </div>
