@@ -377,10 +377,6 @@ function selectionWhere(selection: ApiKeySelection): Prisma.ApiKeyWhereInput {
   if ("projectIds" in selection) {
     return { projectId: { in: selection.projectIds } };
   }
-  if ("inOrg" in selection) {
-    const { inOrg, ...rest } = selection;
-    return { ...rest, OR: [{ orgId: inOrg }, { project: { orgId: inOrg } }] };
-  }
   return selection;
 }
 
@@ -390,15 +386,9 @@ export type FindApiKeysParams = ApiKeySelection & {
   isGatewayKey?: boolean;
 };
 
-/** ApiKeySelection selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
+/** ApiKeySelection selects one api key, optionally in one project or organization, the keys of one or several projects, or a user's keys, optionally in one organization */
 type ApiKeySelection =
-  // a lookup by id names the project or organization the key must belong to
-  | ({ id: string; isInAppAgentKey: boolean } & (
-      | { projectId: string }
-      | { orgId: string }
-      // inOrg also matches the keys of the organization's projects
-      | { inOrg: string }
-    ))
+  | { id: string; isInAppAgentKey: boolean; projectId?: string; orgId?: string }
   | { projectId: string }
   | { projectIds: string[] }
   | { userId: string; orgId?: string; id?: string };

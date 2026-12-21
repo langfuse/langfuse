@@ -28,8 +28,11 @@ export async function deleteApiKey({
   input: DeleteApiKeyInput;
 }) {
   await withTransaction(ctx, async (txCtx, tx) => {
-    const [apiKey] = await apiKeyRepository.findApiKeys(tx, byId(input));
-    if (!apiKey) throw new LangfuseNotFoundError();
+    const [apiKey] = await apiKeyRepository.findApiKeys(tx, {
+      id: input.id,
+      isInAppAgentKey: false,
+    });
+    if (!apiKey || !belongsTo(apiKey, input)) throw new LangfuseNotFoundError();
     const [deleted] = await deleteApiKeys({
       ctx: txCtx,
       input: scopedById(apiKey),
@@ -91,7 +94,7 @@ function assertCanDeleteApiKeys(ctx: ServerContext, input: DeleteApiKeysInput) {
       if (
         hasAccess({
           ctx,
-          action: "organization:CRUD_apiKeys",
+          action: "organizationMembers:CUD",
           orgId: input.orgId ?? "",
         })
       ) {
@@ -99,7 +102,7 @@ function assertCanDeleteApiKeys(ctx: ServerContext, input: DeleteApiKeysInput) {
       }
       return assertAccess({
         ctx,
-        action: "organizationMembers:CUD",
+        action: "organization:CRUD_apiKeys",
         orgId: input.orgId ?? "",
       });
     case "ORGANIZATION":
@@ -163,12 +166,10 @@ function projectSelection(input: DeleteProjectApiKeysInput) {
   return { id: input.id, isInAppAgentKey: false, projectId: input.projectId };
 }
 
-/** byId selects the api key input names in its project, or in its organization or one of the organization's projects */
-function byId(input: DeleteApiKeyInput): apiKeyRepository.FindApiKeysParams {
-  if ("projectId" in input) {
-    return { id: input.id, isInAppAgentKey: false, projectId: input.projectId };
-  }
-  return { id: input.id, isInAppAgentKey: false, inOrg: input.orgId };
+/** belongsTo tells whether the api key belongs to the project or organization the input names */
+function belongsTo(apiKey: FoundApiKey, input: DeleteApiKeyInput) {
+  if ("projectId" in input) return apiKey.projectId === input.projectId;
+  return owningOrgId(apiKey) === input.orgId;
 }
 
 /** scopedById selects exactly the found api key under its own scope */
