@@ -3305,6 +3305,15 @@ async fn mcp_virtual_dual_source_prefers_client_era_without_negative_caching() {
         "server/discover" if version == MODERN => json_ok(&json!({
             "jsonrpc": "2.0", "id": id, "result": {"capabilities": {"tools": {}}}
         })),
+        "initialize" => json_resp(
+            StatusCode::OK,
+            Some("legacy-sid"),
+            json!({
+                "jsonrpc": "2.0", "id": id, "error": null,
+                "result": {"protocolVersion": LEGACY, "capabilities": {"tools": {}}}
+            })
+            .to_string(),
+        ),
         "tools/call" => json_ok(&json!({"jsonrpc": "2.0", "id": id, "result": {
             "content": [{"type": "text", "text": version}]
         }})),

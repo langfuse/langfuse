@@ -40,7 +40,8 @@ use super::{
         DeleteHeaderRejection, JSONRPC_INVALID_HEADER_METADATA, JSONRPC_METHOD_NOT_FOUND,
         JSONRPC_UNSUPPORTED_PROTOCOL_VERSION, MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION,
         McpProtocolEra, ParsedDeleteRequest, ParsedMcpRequest, extract_response_session_id,
-        jsonrpc_error, modern_probe_meta, rewrite_virtual_tools_call_body, validate_delete_headers,
+        jsonrpc_error, jsonrpc_has_error, modern_probe_meta, rewrite_virtual_tools_call_body,
+        validate_delete_headers,
     },
     protocol_cache::SourceProtocolCache,
     proxy::{
@@ -658,16 +659,15 @@ fn validate_legacy_init_response(bytes: &[u8], expected_id: &Value) -> Result<()
             "Upstream MCP server returned an invalid initialize response",
         )
     })?;
-    let error = val.get("error");
     if matches!(
-        error
+        val.get("error")
             .and_then(|err| err.get("code"))
             .and_then(Value::as_i64),
         Some(JSONRPC_METHOD_NOT_FOUND | JSONRPC_UNSUPPORTED_PROTOCOL_VERSION)
     ) {
         return Err(LegacyInitError::ProtocolMismatch);
     }
-    if error.is_some() || val.get("id") != Some(expected_id) {
+    if jsonrpc_has_error(&val) || val.get("id") != Some(expected_id) {
         return Err(NegotiationError::Http(
             StatusCode::BAD_GATEWAY,
             "upstream_error",
