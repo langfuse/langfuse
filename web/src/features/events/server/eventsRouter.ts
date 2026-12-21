@@ -669,9 +669,12 @@ export const eventsRouter = createTRPCRouter({
           const { transcript, unavailableReason } =
             await loadSessionTranscript(input);
           audit.refs(
-            (transcript?.threads ?? []).flatMap((thread) =>
-              thread.currentTurn.messages.flatMap((message) =>
-                refsIf("observation", message.observationId),
+            observationRefs(
+              (transcript?.threads ?? []).flatMap((thread) =>
+                thread.currentTurn.messages.map((message) => ({
+                  id: message.observationId,
+                  traceId: message.traceId,
+                })),
               ),
             ),
           );
