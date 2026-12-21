@@ -290,7 +290,6 @@ export const auditLogExportRouter = createTRPCRouter({
 
         return {
           success: true,
-          message: "Validation successful! Test file uploaded.",
           testFileName,
           signedUrl,
         };

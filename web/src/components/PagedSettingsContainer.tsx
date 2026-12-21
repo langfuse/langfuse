@@ -102,12 +102,19 @@ export const PagedSettingsContainer = ({
           ))}
           <Select
             onValueChange={handleSelectPage}
-            value={currentNavPage ? pageKey(currentNavPage) : undefined}
+            value={currentPage ? pageKey(currentPage) : undefined}
           >
             <SelectTrigger>
               <SelectValue placeholder="Select a page" />
             </SelectTrigger>
             <SelectContent>
+              {currentPage?.hideInNav && (
+                // Names the open hidden page in the trigger, so picking its
+                // parent entry still counts as a change.
+                <SelectItem value={pageKey(currentPage)} className="hidden">
+                  {currentPage.title}
+                </SelectItem>
+              )}
               {groups.map((group) => (
                 <SelectGroup key={group.section ?? "default"}>
                   {group.section ? (

@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { ArrowLeft } from "@langfuse/icons";
 import Header from "@/src/components/layouts/header";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
@@ -11,12 +13,14 @@ import { BlobStorageExportActions } from "@/src/features/blobstorage-integration
 import { getBlobStorageStatus } from "@/src/features/blobstorage-integration/useBlobStorageIntegration";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useExternalIdReveal } from "@/src/ee/features/storage-role-auth/useExternalIdReveal";
-import { api, type RouterOutputs } from "@/src/utils/api";
-import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import {
+  api,
+  reportTrpcErrorWithoutToast,
+  type RouterOutputs,
+} from "@/src/utils/api";
 import { buildAuditLogExportFormValues } from "@/src/ee/features/audit-log-export/formValues";
 import { AuditLogExportForm } from "@/src/ee/features/audit-log-export/components/AuditLogExportForm";
 
@@ -124,34 +128,56 @@ export function AuditLogExportSettingsPage({
   );
 }
 
-function useDeleteAuditLogExport(orgId: string) {
+// Holds the error of the last failed action, shown inline instead of a toast.
+function useActionError() {
+  const [actionError, setActionError] = useState<string | null>(null);
+  const onActionError = (error: unknown, fallback: string) => {
+    reportTrpcErrorWithoutToast(error, "audit_log_export");
+    setActionError(formatActionError(error, fallback));
+  };
+  return { actionError, setActionError, onActionError };
+}
+
+function useDeleteAuditLogExport(
+  orgId: string,
+  onError: (error: unknown) => void,
+) {
   const utils = api.useUtils();
   return api.auditLogExport.delete.useMutation({
     onSuccess: () => {
       utils.auditLogExport.getExternalId.reset({ orgId });
       utils.auditLogExport.invalidate();
     },
+    onError,
   });
 }
 
 // The only action left once the plan no longer includes the export: removing
 // it and its stored credentials.
 function DeleteExportButton({ orgId }: { orgId: string }) {
-  const mutDelete = useDeleteAuditLogExport(orgId);
+  const { actionError, setActionError, onActionError } = useActionError();
+  const mutDelete = useDeleteAuditLogExport(orgId, (error) =>
+    onActionError(error, "Couldn't delete the export. Try again."),
+  );
   return (
-    <Button
-      text="Delete export"
-      variant="destructive"
-      loading={mutDelete.isPending}
-      onClick={() => {
-        if (
-          confirm(
-            "Are you sure you want to delete the audit log export for this organization?",
-          )
-        )
-          mutDelete.mutate({ orgId });
-      }}
-    />
+    <div className="flex flex-col items-start gap-2">
+      <Button
+        text="Delete export"
+        variant="destructive"
+        loading={mutDelete.isPending}
+        onClick={() => {
+          if (
+            confirm(
+              "Are you sure you want to delete the audit log export for this organization?",
+            )
+          ) {
+            setActionError(null);
+            mutDelete.mutate({ orgId });
+          }
+        }}
+      />
+      <FormError message={actionError} announce />
+    </div>
   );
 }
 
@@ -174,95 +200,105 @@ function AuditLogExportContainer({
   );
   const externalId = reveal.toRevealable(externalIdQuery);
 
+  const { actionError, setActionError, onActionError } = useActionError();
+  // The test file of the last successful validation.
+  const [validatedFile, setValidatedFile] = useState<string | null>(null);
+  // Each action replaces the outcome of the previous one.
+  const startAction = () => {
+    setActionError(null);
+    setValidatedFile(null);
+  };
+
   const mut = api.auditLogExport.update.useMutation({
+    onMutate: startAction,
     // Saving can replace or remove the external ID, so its cached value is
     // cleared before the refetch.
     onSuccess: async () => {
       await utils.auditLogExport.getExternalId.reset({ orgId });
       await utils.auditLogExport.invalidate();
     },
-    onError: (error) => {
-      showErrorToast(
-        "Failed to save audit log export",
-        error.message,
-        classifyTrpcToastError(error, "audit_log_export.save"),
-      );
-    },
+    onError: (error) =>
+      onActionError(error, "Couldn't save the audit log export. Try again."),
   });
-  const mutDelete = useDeleteAuditLogExport(orgId);
+  const mutDelete = useDeleteAuditLogExport(orgId, (error) =>
+    onActionError(error, "Couldn't reset the export. Try again."),
+  );
   const mutRunNow = api.auditLogExport.runNow.useMutation({
+    onMutate: startAction,
     onSuccess: () => {
       utils.auditLogExport.invalidate();
     },
+    onError: (error) =>
+      onActionError(error, "Couldn't start the export. Try again."),
   });
   const mutValidate = api.auditLogExport.validate.useMutation({
-    onSuccess: (data) => {
-      // oxlint-disable-next-line typescript/no-deprecated -- External storage validation reports generated test filename.
-      showSuccessToast({
-        operation: "audit_log_export.validate",
-        title: data.message,
-        description: `Test file: ${data.testFileName}`,
-      });
-    },
-    onError: (error) => {
-      showErrorToast(
-        "Validation failed",
-        error.message,
-        classifyTrpcToastError(error, "audit_log_export.validate"),
-      );
-    },
+    onMutate: startAction,
+    onSuccess: (data) => setValidatedFile(data.testFileName),
+    onError: (error) =>
+      onActionError(error, "Couldn't validate the storage. Try again."),
   });
 
   return (
     <DialogController renderDialog={() => <RoleAuthPausedDialog />}>
       {({ openDialog }) => (
-        <AuditLogExportForm
-          key={`${orgId}:${config ? "configured" : "new"}`}
-          initialValues={buildAuditLogExportFormValues(config ?? undefined)}
-          crossAccountRoleArn={crossAccountRoleArn}
-          roleAuthRequiresUpgrade={roleAuthRequiresUpgrade}
-          externalId={externalId}
-          isSaving={mut.isPending}
-          onSubmit={(values, onSaved) => {
-            capture("integrations:audit_log_export_form_submitted");
-            mut.mutate(
-              { orgId, ...values },
-              {
-                onSuccess: (saved) => {
-                  onSaved(saved);
-                  // A save that mints a new external ID comes back disabled.
-                  if (values.enabled && !saved.enabled) openDialog();
+        <>
+          <AuditLogExportForm
+            key={`${orgId}:${config ? "configured" : "new"}`}
+            initialValues={buildAuditLogExportFormValues(config ?? undefined)}
+            crossAccountRoleArn={crossAccountRoleArn}
+            roleAuthRequiresUpgrade={roleAuthRequiresUpgrade}
+            externalId={externalId}
+            isSaving={mut.isPending}
+            onSubmit={(values, onSaved) => {
+              capture("integrations:audit_log_export_form_submitted");
+              mut.mutate(
+                { orgId, ...values },
+                {
+                  onSuccess: (saved) => {
+                    onSaved(saved);
+                    // A save that mints a new external ID comes back disabled.
+                    if (values.enabled && !saved.enabled) openDialog();
+                  },
                 },
-              },
-            );
-          }}
-        >
-          {({ isDirty }) => (
-            <BlobStorageExportActions
-              isDirty={isDirty}
-              isConfigured={Boolean(config)}
-              isEnabled={Boolean(config?.enabled)}
-              validate={{
-                isPending: mutValidate.isPending,
-                onClick: () => mutValidate.mutate({ orgId }),
-              }}
-              runNow={{
-                isPending: mutRunNow.isPending,
-                onClick: () => mutRunNow.mutate({ orgId }),
-                title:
-                  "Trigger an immediate export of all audit logs since the last export",
-                confirmMessage:
-                  "Are you sure you want to run the audit log export now? This will export all audit logs since the last export.",
-              }}
-              reset={{
-                isPending: mutDelete.isPending,
-                onClick: () => mutDelete.mutate({ orgId }),
-                confirmMessage:
-                  "Are you sure you want to reset the audit log export for this organization?",
-              }}
-            />
+              );
+            }}
+          >
+            {({ isDirty }) => (
+              <BlobStorageExportActions
+                isDirty={isDirty}
+                isConfigured={Boolean(config)}
+                isEnabled={Boolean(config?.enabled)}
+                validate={{
+                  isPending: mutValidate.isPending,
+                  onClick: () => mutValidate.mutate({ orgId }),
+                }}
+                runNow={{
+                  isPending: mutRunNow.isPending,
+                  onClick: () => mutRunNow.mutate({ orgId }),
+                  title:
+                    "Trigger an immediate export of all audit logs since the last export",
+                  confirmMessage:
+                    "Are you sure you want to run the audit log export now? This will export all audit logs since the last export.",
+                }}
+                reset={{
+                  isPending: mutDelete.isPending,
+                  onClick: () => {
+                    startAction();
+                    mutDelete.mutate({ orgId });
+                  },
+                  confirmMessage:
+                    "Are you sure you want to reset the audit log export for this organization?",
+                }}
+              />
+            )}
+          </AuditLogExportForm>
+          <FormError message={actionError} announce />
+          {validatedFile && (
+            <p role="status" className="text-muted-foreground text-sm">
+              Validation succeeded. Uploaded the test file {validatedFile}.
+            </p>
           )}
-        </AuditLogExportForm>
+        </>
       )}
     </DialogController>
   );
