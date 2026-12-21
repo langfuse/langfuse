@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/router";
+import { useSession } from "next-auth/react";
 
 import { type FilterState } from "@langfuse/shared";
 
@@ -7,11 +8,12 @@ import Header from "@/src/components/layouts/header";
 import { apiKeySearchRegistry } from "@/src/features/apiKeys/apiKeySearchRegistry";
 import { CreateApiKeyButton } from "@/src/features/apiKeys/components/CreateApiKeyButton";
 import { ConnectedServiceAccountApiKeyTable } from "@/src/features/apiKeys/components/ServiceAccountApiKeyTable/ConnectedServiceAccountApiKeyTable";
+import { ConnectedUserApiKeyTable } from "@/src/features/apiKeys/components/UserApiKeyTable/ConnectedUserApiKeyTable";
 import { type ApiKeyResource } from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 import { withFieldOptions } from "@/src/features/search-bar/lib/fields";
 
-/** ApiKeysSettings is the organization settings page for every API key the member may see, optionally narrowed to a project */
+/** ApiKeysSettings is the organization settings page for every user and service account API key the member may see, optionally narrowed to a project */
 export function ApiKeysSettings({
   organization,
 }: {
@@ -42,7 +44,7 @@ export function ApiKeysSettings({
   );
 }
 
-/** ApiKeysSettingsContent holds the page's search and filter, starting narrowed to projectId */
+/** ApiKeysSettingsContent holds the search and filter both tables share, starting narrowed to projectId */
 function ApiKeysSettingsContent({
   organization,
   projectId,
@@ -59,6 +61,7 @@ function ApiKeysSettingsContent({
   );
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const registry = useSearchRegistry(organization.projects);
+  const { data: session } = useSession();
 
   return (
     <>
@@ -79,6 +82,20 @@ function ApiKeysSettingsContent({
           defaultResource={defaultResource(organization.id, projectId)}
         />
       </div>
+      <section className="flex flex-col gap-2">
+        <div className="flex flex-col gap-0.5">
+          <h4 className="text-primary text-lg font-bold">User API keys</h4>
+          <span className="text-muted-foreground text-xs">
+            Use for personal scripts and tools. Acts with your permissions.
+          </span>
+        </div>
+        <ConnectedUserApiKeyTable
+          orgId={organization.id}
+          userId={session?.user?.id}
+          filter={filter}
+          searchQuery={searchQuery}
+        />
+      </section>
       <section className="flex flex-col gap-2">
         <div className="flex flex-col gap-0.5">
           <h4 className="text-primary text-lg font-bold">
