@@ -26,7 +26,7 @@ const MCP_DIAGRAM_TARGETS: GatewayFanOutTargets = {
   footerLabel: "and any remote MCP server",
 };
 
-export function NoMcpServersDiagram() {
+export function GatewayMcpTrafficDiagram() {
   return (
     <GatewayPlaceholder.Diagram>
       <GatewayFanOutDiagram
@@ -48,7 +48,7 @@ function buildMcpDiagramPills(): readonly GatewayFanOutTargetPill[] {
     return [
       {
         id: template.id,
-        label: template.defaultName,
+        label: template.name,
         icon: template.logo.icon,
         iconClassName: GATEWAY_MCP_ICON_COLOR_CLASSES[template.id],
       },
