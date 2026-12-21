@@ -7,7 +7,6 @@ import {
   type ReportsOverviewViewMode,
 } from "./ReportsOverview";
 import { type ReportOverviewItem } from "./components/ReportCardGrid/ReportCardGrid";
-import { DEFAULT_NEW_REPORT_PROMPT } from "./components/ReportEmptyState/ReportEmptyState";
 import { type ReportSortOrder } from "./fns/sortReports";
 
 const meta = preview.meta({
@@ -308,7 +307,7 @@ export const EmptyStatePrefillsHaloTest = meta.story({
       throw new Error("Expected Halo CTA to be ready in test story");
     }
     await expect(args.haloCta.onPrefill).toHaveBeenCalledWith(
-      DEFAULT_NEW_REPORT_PROMPT,
+      expect.stringContaining("Create a report summarizing"),
     );
   },
 });

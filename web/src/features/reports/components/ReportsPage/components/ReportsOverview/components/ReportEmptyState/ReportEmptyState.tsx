@@ -4,7 +4,7 @@ import { DisabledActionTooltip } from "@/src/components/design-system/DisabledAc
 import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { assertUnreachable } from "@/src/utils/types";
 
-export const DEFAULT_NEW_REPORT_PROMPT =
+const DEFAULT_NEW_REPORT_PROMPT =
   "Create a report summarizing the most notable trends, latency changes, and error patterns in my recent traces over the past 7 days, with supporting charts and linked trace examples.";
 
 export type ReportOverviewHaloCta =
