@@ -100,6 +100,7 @@ export function TeamInviteFields({
             text="All existing members"
             secondaryText={String(memberSuggestions.memberCount)}
             icon={Users}
+            corners="nested"
             remove={{ onRemove: handleDeselectAll }}
           />
         ) : null}
