@@ -51,7 +51,17 @@ type TraceCodeEvalPayload = {
   };
 };
 
-export type CodeEvalPayload = ObservationCodeEvalPayload | TraceCodeEvalPayload;
+type SessionCodeEvalPayload = {
+  targetType: "session";
+  session: {
+    threads: CodeEvalTraceThread[];
+  };
+};
+
+export type CodeEvalPayload =
+  | ObservationCodeEvalPayload
+  | TraceCodeEvalPayload
+  | SessionCodeEvalPayload;
 
 /**
  * Compile-time lockstep between the canonical code-eval variable list and the
