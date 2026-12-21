@@ -122,9 +122,20 @@ describe("apiKeys.delete", () => {
       const key = await createUserKey(member);
 
       await expect(
-        callerFor(otherMember, "ADMIN").apiKeys.delete({ orgId, id: key.id }),
+        callerFor(otherMember, "MEMBER").apiKeys.delete({ orgId, id: key.id }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(exists(key.id)).resolves.toBe(true);
+    });
+
+    it("lets an org admin who manages members delete a member's key", async () => {
+      const key = await createUserKey(member);
+
+      await callerFor(otherMember, "ADMIN").apiKeys.delete({
+        orgId,
+        id: key.id,
+      });
+
+      await expect(exists(key.id)).resolves.toBe(false);
     });
 
     it("lets an org owner delete a member's key", async () => {
