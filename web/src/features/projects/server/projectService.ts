@@ -218,6 +218,7 @@ export class ProjectService {
         await deleteApiKeys({
           ctx: txCtx,
           input: {
+            scope: "PROJECT",
             projectId: params.projectId,
           },
         });

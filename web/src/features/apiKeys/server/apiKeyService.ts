@@ -27,22 +27,31 @@ export async function deleteApiKey({
   ctx: ServerContext;
   input: DeleteApiKeyInput;
 }) {
-  const [deleted] = await deleteApiKeys({ ctx, input: byId(input) });
-  if (!deleted) throw new LangfuseNotFoundError();
+  await withTransaction(ctx, async (txCtx, tx) => {
+    const [apiKey] = await apiKeyRepository.findApiKeys(tx, byId(input));
+    if (!apiKey) throw new LangfuseNotFoundError();
+    const [deleted] = await deleteApiKeys({
+      ctx: txCtx,
+      input: scopedById(apiKey),
+    });
+    if (!deleted) throw new LangfuseNotFoundError();
+  });
 }
 
-/** deleteApiKeys deletes the api keys the input selects that the caller may delete, and audits each delete as the caller */
+/** deleteApiKeys deletes the api keys of one scope the input selects once the caller may delete them, and audits each delete as the caller */
 export async function deleteApiKeys({
   ctx,
   input,
 }: {
   ctx: ServerContext;
-  input: apiKeyRepository.FindApiKeysParams;
+  input: DeleteApiKeysInput;
 }) {
+  assertCanDeleteApiKeys(ctx, input);
   return withTransaction(ctx, async (txCtx, tx) => {
-    const apiKeys = await apiKeyRepository.findApiKeys(tx, input);
-    for (const apiKey of apiKeys) assertCanDeleteApiKey(txCtx, apiKey);
-    await apiKeyRepository.deleteApiKeys(tx, apiKeys);
+    const apiKeys = await apiKeyRepository.findAndDeleteApiKeys(
+      tx,
+      toFindParams(input),
+    );
     for (const apiKey of apiKeys) {
       const orgId = owningOrgId(apiKey);
       if (!orgId) {
@@ -69,23 +78,21 @@ export async function deleteApiKeys({
   });
 }
 
-/** assertCanDeleteApiKey throws a 401 or 403 unless the caller may delete the api key */
-function assertCanDeleteApiKey(ctx: ServerContext, apiKey: FoundApiKey) {
-  const { scope, orgId, projectId, userId } = apiKey;
-  switch (scope) {
+/** assertCanDeleteApiKeys throws a 401 or 403 unless the caller may delete the keys the input selects */
+function assertCanDeleteApiKeys(ctx: ServerContext, input: DeleteApiKeysInput) {
+  switch (input.scope) {
     case "PROJECT":
-      return assertAccess({
-        ctx,
-        action: "apiKeys:CUD",
-        projectId: projectId ?? "",
-      });
+      for (const projectId of projectIdsOf(input)) {
+        assertAccess({ ctx, action: "apiKeys:CUD", projectId });
+      }
+      return;
     case "USER":
-      if (userId === principalUserId(ctx.principal)) return;
+      if (input.userId === principalUserId(ctx.principal)) return;
       if (
         hasAccess({
           ctx,
           action: "organization:CRUD_apiKeys",
-          orgId: orgId ?? "",
+          orgId: input.orgId ?? "",
         })
       ) {
         return;
@@ -93,22 +100,28 @@ function assertCanDeleteApiKey(ctx: ServerContext, apiKey: FoundApiKey) {
       return assertAccess({
         ctx,
         action: "organizationMembers:CUD",
-        orgId: orgId ?? "",
+        orgId: input.orgId ?? "",
       });
     case "ORGANIZATION":
       // gateway service-account keys stay revocable by gateway managers
       if (
-        apiKey.gatewayAssociation &&
-        hasAccess({ ctx, action: "gateway:manage", orgId: orgId ?? "" })
+        input.isGatewayKey &&
+        hasAccess({ ctx, action: "gateway:manage", orgId: input.orgId })
       ) {
         return;
       }
       return assertAccess({
         ctx,
         action: "organization:CRUD_apiKeys",
-        orgId: orgId ?? "",
+        orgId: input.orgId,
       });
   }
+}
+
+/** projectIdsOf lists the projects a project-scoped input selects keys of */
+function projectIdsOf(input: DeleteProjectApiKeysInput) {
+  if ("projectIds" in input) return input.projectIds;
+  return [input.projectId];
 }
 
 /** principalUserId is the user a signed-in or ephemeral principal acts as */
@@ -118,12 +131,69 @@ function principalUserId(principal: Principal): string | undefined {
   return undefined;
 }
 
+/** toFindParams selects the keys the input names, restricted to its scope */
+function toFindParams(
+  input: DeleteApiKeysInput,
+): apiKeyRepository.FindApiKeysParams {
+  switch (input.scope) {
+    case "PROJECT":
+      return { ...projectSelection(input), scope: "PROJECT" };
+    case "USER":
+      return {
+        userId: input.userId,
+        orgId: input.orgId,
+        id: input.id,
+        scope: "USER",
+      };
+    case "ORGANIZATION":
+      return {
+        id: input.id,
+        isInAppAgentKey: false,
+        orgId: input.orgId,
+        isGatewayKey: input.isGatewayKey,
+        scope: "ORGANIZATION",
+      };
+  }
+}
+
+/** projectSelection selects one key of a project, or every key of one or several projects */
+function projectSelection(input: DeleteProjectApiKeysInput) {
+  if ("projectIds" in input) return { projectIds: input.projectIds };
+  if (input.id === undefined) return { projectId: input.projectId };
+  return { id: input.id, isInAppAgentKey: false, projectId: input.projectId };
+}
+
 /** byId selects the api key input names in its project, or in its organization or one of the organization's projects */
 function byId(input: DeleteApiKeyInput): apiKeyRepository.FindApiKeysParams {
   if ("projectId" in input) {
     return { id: input.id, isInAppAgentKey: false, projectId: input.projectId };
   }
   return { id: input.id, isInAppAgentKey: false, inOrg: input.orgId };
+}
+
+/** scopedById selects exactly the found api key under its own scope */
+function scopedById(apiKey: FoundApiKey): DeleteApiKeysInput {
+  switch (apiKey.scope) {
+    case "PROJECT":
+      return {
+        scope: "PROJECT",
+        projectId: apiKey.projectId ?? "",
+        id: apiKey.id,
+      };
+    case "USER":
+      return {
+        scope: "USER",
+        userId: apiKey.userId ?? "",
+        orgId: apiKey.orgId ?? undefined,
+        id: apiKey.id,
+      };
+    case "ORGANIZATION":
+      return {
+        scope: "ORGANIZATION",
+        orgId: apiKey.orgId ?? "",
+        id: apiKey.id,
+      };
+  }
 }
 
 /** owningOrgId is the organization of an org or user key, or of a project key's project */
@@ -137,10 +207,10 @@ function owningOrgId(apiKey: FoundApiKey) {
   }
 }
 
-/** deletionReason is what deleting a user's keys records on each of them */
-function deletionReason(params: apiKeyRepository.FindApiKeysParams) {
-  if (!("userId" in params)) return undefined;
-  return { reason: "user_unbound", userId: params.userId };
+/** deletionReason is what unbinding a user records on each of their deleted keys */
+function deletionReason(input: DeleteApiKeysInput) {
+  if (input.scope !== "USER" || input.id !== undefined) return undefined;
+  return { reason: "user_unbound", userId: input.userId };
 }
 
 /** updateApiKey renames one api key the caller may rename and audits it as the caller */
@@ -243,6 +313,17 @@ export type DeleteApiKeyInput = { id: string } & (
 
 /** UpdateApiKeyInput names one api key in the organization and its new name */
 export type UpdateApiKeyInput = { orgId: string; id: string; name: string };
+
+/** DeleteApiKeysInput selects keys of one scope: one key, a project's or several projects' keys, or a user's keys */
+export type DeleteApiKeysInput =
+  | DeleteProjectApiKeysInput
+  | { scope: "ORGANIZATION"; orgId: string; id: string; isGatewayKey?: boolean }
+  | { scope: "USER"; userId: string; orgId?: string; id?: string };
+
+/** DeleteProjectApiKeysInput selects one key of a project, or every key of one or several projects */
+type DeleteProjectApiKeysInput =
+  | { scope: "PROJECT"; projectId: string; id?: string }
+  | { scope: "PROJECT"; projectIds: string[] };
 
 /** FoundApiKey is an api key as the repository finds it */
 type FoundApiKey = Awaited<

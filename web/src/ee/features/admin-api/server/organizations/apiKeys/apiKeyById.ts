@@ -29,8 +29,8 @@ export async function handleDeleteApiKey(
   const [deleted] = await deleteApiKeys({
     ctx: withPrisma(adminContext()),
     input: {
+      scope: "ORGANIZATION",
       id: apiKeyId,
-      isInAppAgentKey: false,
       orgId: organizationId,
     },
   });
