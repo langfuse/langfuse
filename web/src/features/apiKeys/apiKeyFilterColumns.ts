@@ -32,6 +32,13 @@ export const apiKeyFilterColumns: ColumnDefinition[] = [
     options: apiKeyPermissionValues.map((value) => ({ value })),
   },
   {
+    name: "Project",
+    id: "project",
+    type: "stringOptions",
+    internal: "COALESCE(ak.project_id, '')",
+    options: [],
+  },
+  {
     name: "User",
     id: "user",
     type: "string",

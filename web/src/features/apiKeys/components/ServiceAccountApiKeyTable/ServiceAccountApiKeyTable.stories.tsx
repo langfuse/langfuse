@@ -17,6 +17,7 @@ const organizationKey = {
     name: "Ada Lovelace",
     image: "https://i.pravatar.cc/150?u=ada@example.com",
   },
+  canWrite: true,
 };
 
 const projectKey = {
@@ -29,7 +30,6 @@ const projectKey = {
 };
 
 const callbacks = {
-  hasWriteAccess: true,
   onEditName: fn(),
   onViewPermissions: fn(),
   onDelete: fn(),
@@ -70,7 +70,16 @@ export const Default = meta.story({
 });
 
 export const ReadOnly = meta.story({
-  args: { ...Default.input.args, hasWriteAccess: false },
+  args: {
+    ...Default.input.args,
+    data: {
+      status: "success",
+      data: [
+        { ...projectKey, canWrite: false },
+        { ...projectKey, id: "key-5", name: "Batch jobs", canWrite: false },
+      ],
+    },
+  },
 });
 
 export const Loading = meta.story({

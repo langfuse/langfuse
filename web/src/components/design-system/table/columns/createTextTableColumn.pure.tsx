@@ -61,13 +61,17 @@ type TextTableColumnTrailingAction<TData extends RowData, TValue> =
       icon: IconComponent;
       label: string;
       onClick: (context: CellContext<TData, TValue | null | undefined>) => void;
+      /** Hides the action on rows it does not apply to. */
+      hidden?: (
+        context: CellContext<TData, TValue | null | undefined>,
+      ) => boolean;
     };
 
 export function createTextTableColumn<TData extends RowData, TValue = string>({
   mapValue,
   nullValue,
   variant = "default",
-  trailingAction,
+  trailingAction: columnTrailingAction,
   tooltip,
   status,
   ...options
@@ -100,6 +104,7 @@ export function createTextTableColumn<TData extends RowData, TValue = string>({
     loadingCell,
     renderCell: (value, context) => {
       const text = mapValue ? mapValue(value, context) : value;
+      const trailingAction = rowTrailingAction(columnTrailingAction, context);
 
       if (text === null || text === undefined) {
         if (!trailingAction)
@@ -190,6 +195,15 @@ export function createTextTableColumn<TData extends RowData, TValue = string>({
       return <Text value={text} variant={variant} />;
     },
   });
+}
+
+/** rowTrailingAction is the column's trailing action unless it is hidden on the row */
+function rowTrailingAction<TData extends RowData, TValue>(
+  action: TextTableColumnTrailingAction<TData, TValue> | undefined,
+  context: CellContext<TData, TValue | null | undefined>,
+): TextTableColumnTrailingAction<TData, TValue> | undefined {
+  if (action?.type === "custom" && action.hidden?.(context)) return undefined;
+  return action;
 }
 
 function TextWithTrailingAction<TData extends RowData, TValue>({
