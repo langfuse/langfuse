@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
-    resolution::{McpCapability, McpServerTarget},
+    resolution::{McpCapability, McpRemoteServerTarget},
     telemetry::McpObservationKind,
 };
 
@@ -23,7 +23,7 @@ pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
-const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
+pub(crate) const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const JSONRPC_INVALID_PARAMS: i64 = -32602;
 const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
@@ -88,11 +88,21 @@ pub(crate) enum DeleteHeaderRejection {
     Protocol(ProtocolRejection),
 }
 
+fn deserialize_present_raw_value<'de, D>(deserializer: D) -> Result<Option<Box<RawValue>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Box::<RawValue>::deserialize(deserializer).map(Some)
+}
+
+const MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES: usize = 64 * 1024;
+
 #[derive(Deserialize)]
 struct JsonRpcEnvelope {
     jsonrpc: Option<Value>,
     id: Option<Value>,
     method: Option<Value>,
+    #[serde(default, deserialize_with = "deserialize_present_raw_value")]
     params: Option<Box<RawValue>>,
     result: Option<Box<RawValue>>,
     error: Option<Box<RawValue>>,
@@ -103,11 +113,17 @@ struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
     #[serde(rename = "ref")]
-    completion_ref: Option<Value>,
+    completion_ref: Option<Box<RawValue>>,
     #[serde(rename = "protocolVersion")]
     protocol_version: Option<Value>,
     #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
+}
+
+#[derive(Deserialize)]
+struct CompletionRefHead {
+    #[serde(rename = "type")]
+    ref_type: Option<Value>,
 }
 
 pub(crate) struct ParsedMcpRequest {
@@ -121,6 +137,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) session_id: Option<String>,
     raw_body: Option<Bytes>,
     params_raw: Option<Box<RawValue>>,
+    pub(crate) client_capabilities_json: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
 }
 
@@ -144,6 +161,10 @@ impl ParsedMcpRequest {
 
     pub(crate) fn drop_params_raw(&mut self) {
         self.params_raw = None;
+    }
+
+    pub(crate) fn take_raw_body(&mut self) -> Bytes {
+        self.raw_body.take().unwrap_or_default()
     }
 }
 
@@ -295,29 +316,10 @@ pub(crate) fn parse_mcp_request(
         ));
     }
 
-    let params_head = match envelope.params.as_deref() {
-        Some(raw) => serde_json::from_str::<McpParamsHead>(raw.get()).map_err(|_| {
-            ProtocolRejection::jsonrpc(
-                StatusCode::BAD_REQUEST,
-                error_id,
-                JSONRPC_INVALID_PARAMS,
-                "Invalid params: must be a JSON object without duplicate metadata fields",
-                None,
-            )
-        })?,
-        None => McpParamsHead::default(),
-    };
+    let params_head = parse_params_head(envelope.params.as_deref(), error_id)?;
     let target_name = extract_target_name(&method, &params_head);
-    let completion_ref_type = (method == "completion/complete")
-        .then(|| {
-            params_head
-                .completion_ref
-                .as_ref()
-                .and_then(|reference| reference.get("type"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
-        .flatten();
+    let completion_ref_type =
+        extract_completion_ref_type(&method, params_head.completion_ref.as_deref(), error_id)?;
     let params_meta = params_head.meta.as_ref();
     let params_protocol_version = params_head
         .protocol_version
@@ -334,6 +336,12 @@ pub(crate) fn parse_mcp_request(
     )?;
 
     let trace_headers = effective_trace_headers(headers, params_meta);
+    let client_capabilities_json = params_meta
+        .and_then(|meta| meta.get("io.modelcontextprotocol/clientCapabilities"))
+        .filter(|val| val.is_object())
+        .and_then(|val| serde_json::to_string(val).ok())
+        .filter(|raw| raw.len() <= MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES)
+        .and_then(|raw| RawValue::from_string(raw).ok());
 
     Ok(ParsedMcpRequest {
         id: envelope.id,
@@ -346,6 +354,7 @@ pub(crate) fn parse_mcp_request(
         session_id,
         raw_body: Some(raw_body),
         params_raw: envelope.params,
+        client_capabilities_json,
         trace_headers,
     })
 }
@@ -419,6 +428,7 @@ fn try_parse_legacy_client_response(
         session_id,
         raw_body: Some(raw_body.clone()),
         params_raw: None,
+        client_capabilities_json: None,
         trace_headers: HeaderMap::new(),
     }))
 }
@@ -597,9 +607,21 @@ fn method_capability_gate(
     }
 }
 
+pub(crate) fn empty_list_result(field: &'static str, era: McpProtocolEra) -> Value {
+    match era {
+        McpProtocolEra::Modern => json!({
+            "resultType": "complete",
+            "ttlMs": 0,
+            "cacheScope": "private",
+            field: [],
+        }),
+        McpProtocolEra::Legacy => json!({ field: [] }),
+    }
+}
+
 pub(crate) fn check_request_capabilities(
     request: &mut ParsedMcpRequest,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
 ) -> CapabilityDecision {
     if let Some((capability, action)) = method_capability_gate(
         request.method.as_str(),
@@ -608,18 +630,10 @@ pub(crate) fn check_request_capabilities(
     {
         let response_id = request.id.as_ref().unwrap_or(&Value::Null);
         return match action {
-            DisabledAction::EmptyList(field) => {
-                let result = match request.era {
-                    McpProtocolEra::Modern => json!({
-                        "resultType": "complete",
-                        "ttlMs": 0,
-                        "cacheScope": "private",
-                        field: [],
-                    }),
-                    McpProtocolEra::Legacy => json!({ field: [] }),
-                };
-                CapabilityDecision::Synthetic(jsonrpc_result(response_id, &result))
-            }
+            DisabledAction::EmptyList(field) => CapabilityDecision::Synthetic(jsonrpc_result(
+                response_id,
+                &empty_list_result(field, request.era),
+            )),
             DisabledAction::MethodNotFound => CapabilityDecision::Synthetic(jsonrpc_error(
                 response_id,
                 JSONRPC_METHOD_NOT_FOUND,
@@ -636,7 +650,42 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-pub(crate) fn needs_capability_response_filtering(method: &str, server: &McpServerTarget) -> bool {
+/// Rewrites `params.name` in a JSON-RPC request body without copying the body:
+/// borrows the exact byte span of `params.name` via `&RawValue` and returns
+/// zero-copy `[prefix, encoded_name, suffix]` `Bytes` slices (strictly 1x peak memory).
+pub(crate) fn rewrite_tools_call_name(raw_body: &Bytes, new_tool_name: &str) -> Option<[Bytes; 3]> {
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: &'a RawValue,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow)]
+        name: &'a RawValue,
+    }
+
+    let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
+    let params: Params<'_> = serde_json::from_str(envelope.params.get()).ok()?;
+    let name_bytes = params.name.get().as_bytes();
+    let start = (name_bytes.as_ptr() as usize).checked_sub(raw_body.as_ptr() as usize)?;
+    let end = start.checked_add(name_bytes.len())?;
+    if raw_body.get(start..end) != Some(name_bytes) {
+        return None;
+    }
+
+    let encoded_name = serde_json::to_string(new_tool_name).ok()?;
+    Some([
+        raw_body.slice(..start),
+        Bytes::from(encoded_name),
+        raw_body.slice(end..),
+    ])
+}
+
+pub(crate) fn needs_capability_response_filtering(
+    method: &str,
+    server: &McpRemoteServerTarget,
+) -> bool {
     method == "initialize" || (method == "server/discover" && server.has_disabled_capabilities())
 }
 
@@ -663,7 +712,7 @@ pub(crate) fn jsonrpc_has_result(value: &Value) -> bool {
 pub(crate) fn filter_upstream_json_response(
     value: &mut Value,
     method: &str,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
 ) -> FilterOutcome {
     if !value.is_object() {
         return FilterOutcome::Invalid;
@@ -825,6 +874,60 @@ fn extract_tool_error_text(result: &Value) -> Option<String> {
         })
 }
 
+fn parse_params_head(
+    raw: Option<&RawValue>,
+    error_id: &Value,
+) -> Result<McpParamsHead, ProtocolRejection> {
+    let Some(raw) = raw else {
+        return Ok(McpParamsHead::default());
+    };
+    let invalid = || {
+        ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_PARAMS,
+            "Invalid params: must be a JSON object without duplicate metadata fields",
+            None,
+        )
+    };
+    if !raw.get().trim_start().starts_with('{') {
+        return Err(invalid());
+    }
+    serde_json::from_str::<McpParamsHead>(raw.get()).map_err(|_| invalid())
+}
+
+fn extract_completion_ref_type(
+    method: &str,
+    raw_ref: Option<&RawValue>,
+    error_id: &Value,
+) -> Result<Option<String>, ProtocolRejection> {
+    if method != "completion/complete" {
+        return Ok(None);
+    }
+    let invalid_ref = || {
+        ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_PARAMS,
+            "Invalid params.ref: must be a JSON object with a supported ref type",
+            None,
+        )
+    };
+    let raw_ref = raw_ref.ok_or_else(invalid_ref)?;
+    if !raw_ref.get().trim_start().starts_with('{') {
+        return Err(invalid_ref());
+    }
+    let parsed_ref: CompletionRefHead =
+        serde_json::from_str(raw_ref.get()).map_err(|_| invalid_ref())?;
+    let ref_type = parsed_ref
+        .ref_type
+        .as_ref()
+        .and_then(Value::as_str)
+        .filter(|value| matches!(*value, "ref/prompt" | "ref/resource"))
+        .ok_or_else(invalid_ref)?;
+    Ok(Some(ref_type.to_owned()))
+}
+
 fn extract_target_name(method: &str, params: &McpParamsHead) -> Option<String> {
     let raw = match method {
         "tools/call" | "prompts/get" => params.name.as_ref().and_then(Value::as_str),
@@ -919,4 +1022,37 @@ fn single_optional_header<'a>(
             None,
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_mcp_request_rejects_duplicate_type_key_in_completion_ref() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(
+            MCP_PROTOCOL_VERSION_HEADER,
+            HeaderValue::from_static(MCP_PROTOCOL_VERSION),
+        );
+        for invalid in [
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","type":"ref/other","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/unknown","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":123,"name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":null}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":[{"type":"ref/prompt"}]}"#.as_slice(),
+        ] {
+            assert!(parse_mcp_request(&headers, Bytes::copy_from_slice(invalid)).is_err());
+        }
+        let valid = Bytes::from_static(
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#,
+        );
+        assert!(parse_mcp_request(&headers, valid).is_ok());
+    }
 }

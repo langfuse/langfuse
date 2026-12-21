@@ -751,7 +751,7 @@ describe("evaluation rule v2 tRPC", () => {
       });
     });
 
-    it.each(["traces:read", "sessions:read"] as const)(
+    it.each(["evaluationRule:read", "traces:read", "sessions:read"] as const)(
       "rejects a caller without %s",
       async (scope) => {
         const session = sessionWithProjectRole(
@@ -984,6 +984,16 @@ describe("evaluation rule v2 tRPC", () => {
       sessionEvalsCaller.evalsV2.rules.createOrAttachFromEvaluatorFilters({
         ...foreignSessionTarget,
         evaluatorId: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    const now = Date.now();
+    await expect(
+      sessionEvalsCaller.evalsV2.rules.listMatchingSessions({
+        projectId: otherProjectId,
+        filter: [],
+        fromTimestamp: new Date(now - 3_600_000),
+        toTimestamp: new Date(now),
+        limit: 1,
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });

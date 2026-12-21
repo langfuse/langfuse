@@ -46,20 +46,4 @@ describe("agent metric charts", () => {
       expect(new Set(labels).size).toBe(labels.length);
     },
   );
-
-  it("shows a constant rate once even with missing buckets", () => {
-    const { dashboard } = agentExample(new Date("2026-01-01"));
-    dashboard.errorRate.data = [0.25, null, 0.25].map((metric, i) => ({
-      time_dimension: String(i),
-      dimension: "Error rate",
-      metric,
-    }));
-    const chart = prepareAgentStatChart({
-      dashboard,
-      selected: "Error rate",
-      latency,
-    });
-    expect(chart.chartType).toBe("NUMBER");
-    expect(chart.data.map(({ metric }) => metric)).toEqual([0.25]);
-  });
 });

@@ -77,4 +77,28 @@ describe("filterGatewayPolicyForServer", () => {
       ),
     ).toEqual({ includes: ["*ns:tool"], excludes: [] });
   });
+
+  it("carries over source excludes of any glob shape onto virtual server tools", () => {
+    expect(
+      filterGatewayPolicyForServer(
+        {
+          includes: ["*"],
+          excludes: ["linear*delete*", "sentry:*", "github:create_*"],
+        },
+        "support-tools",
+        [
+          { serverName: "linear", tools: ["list_issues", "delete_issue"] },
+          { serverName: "sentry", tools: ["search_issues"] },
+          { serverName: "github", tools: ["list_repos", "create_issue"] },
+        ],
+      ),
+    ).toEqual({
+      includes: ["*"],
+      excludes: [
+        "support-tools:linear__delete_issue",
+        "support-tools:sentry__search_issues",
+        "support-tools:github__create_issue",
+      ],
+    });
+  });
 });

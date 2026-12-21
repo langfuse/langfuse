@@ -51,6 +51,7 @@ export function GatewayMcpCallsChart({
       fromTimestamp: timeRange.from,
       toTimestamp: timeRange.to,
       granularity: interval,
+      type: table.type,
       selection: querySelection,
     },
     {

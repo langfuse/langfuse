@@ -33,6 +33,7 @@ import dynamic from "next/dynamic";
 import { canOpenPersonalFeaturePreviews } from "@/src/features/feature-previews/canOpenPersonalFeaturePreviews";
 import { ControlledFeaturePreviewModal } from "@/src/features/feature-previews/components/ControlledFeaturePreviewModal";
 import { InAppAgentDockLayout } from "@/src/features/in-app-agent/components/InAppAgentDockLayout";
+import { ConnectedHaloSectionShell } from "@/src/features/in-app-agent/components/HaloWorkspace/ConnectedHaloSectionShell";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
 import { findCurrentInstance } from "@/src/ee/features/ui-customization/instanceLinks";
@@ -253,7 +254,9 @@ export function AuthenticatedLayout({
   const content = (
     <>
       <InAppAgentDockLayout>
-        <AppContentWithRightDrawer>{children}</AppContentWithRightDrawer>
+        <AppContentWithRightDrawer>
+          <ConnectedHaloSectionShell>{children}</ConnectedHaloSectionShell>
+        </AppContentWithRightDrawer>
       </InAppAgentDockLayout>
       {/* Toasts render in the `toast` overlay layer — the last layer
             in LAYER_ORDER — so they paint above every overlay (incl. a

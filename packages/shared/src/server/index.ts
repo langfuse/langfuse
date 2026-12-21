@@ -17,6 +17,7 @@ export { getMediaBucketPath } from "./media/mediaService";
 export { getMediaDownloadUrl } from "./media/getMediaDownloadUrl";
 export { upsertMediaRecord } from "./media/mediaService";
 export { linkMediaToTraceOrObservation } from "./media/mediaService";
+export { findMediaByHash } from "./media/mediaService";
 export { type UploadMediaForTraceResult } from "./media/mediaService";
 export { uploadMediaForTrace } from "./media/mediaService";
 export { otelMediaUploads } from "./media/otelMediaUploads";

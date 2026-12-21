@@ -1,5 +1,3 @@
-import { AgentFilter } from "@/src/features/agents/components/AgentFilter";
-import { useAgentFilterSelection } from "@/src/features/agents/hooks/useAgentFilterSelection";
 import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
@@ -40,7 +38,6 @@ import {
 import { StringParam, useQueryParam } from "use-query-params";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
-  rangeToString,
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
@@ -182,8 +179,6 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     false,
   );
   const projectId = router.query.projectId as string;
-  const { agentName, agentScope, setAgentName, setRequireRun } =
-    useAgentFilterSelection(projectId);
   const { project } = useQueryProjectOrOrganization();
   const { hasTracingConfigured, isTracingCheckLoading } =
     useTracingCheck(projectId);
@@ -479,7 +474,6 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   return (
     <DashboardQuerySchedulerProvider
       store={schedulerStore}
-      agentScope={agentScope}
       keepsToPlanHistory
       shouldBucketQueriesByTimeRange={!("from" in timeRange)}
     >
@@ -650,18 +644,6 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
         }}
       >
         <PageHeaderControlsPortal>
-          {absoluteTimeRange && (
-            <AgentFilter
-              projectId={projectId}
-              dateRange={absoluteTimeRange}
-              rangeToken={rangeToString(timeRange)}
-
-              value={agentName}
-              onValueChange={setAgentName}
-              requireRun={agentScope?.requireRun === true}
-              onRequireRunChange={setRequireRun}
-            />
-          )}
           <TimeRangePicker
             presetLockedOn={presetLockedOn}
             presetsFooter={

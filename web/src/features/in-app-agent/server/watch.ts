@@ -115,6 +115,12 @@ export async function* watchConversationFrames(params: {
     for (const row of events) {
       const event = row.event as unknown as AgUiEvent;
 
+      // A reasoning signature only replays to the model in later runs.
+      if (event.type === EventType.REASONING_ENCRYPTED_VALUE) {
+        cursor = row.sequenceNumber;
+        continue;
+      }
+
       if (openRunId !== row.runId) {
         if (openRunId) {
           yield syntheticFrame(row.sequenceNumber - 1, {

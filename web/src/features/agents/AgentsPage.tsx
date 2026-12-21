@@ -6,6 +6,7 @@ import Page from "@/src/components/layouts/Page";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
+import { useIsMobile } from "@/src/hooks/use-mobile";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
@@ -98,10 +99,15 @@ function AgentsWorkspace({
     persistAsDefault: false,
   });
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
+  // Phone widths fold the title row's actions into a menu, so the search stays on the page there.
+  const isMobile = useIsMobile();
+  const [sortSlot, setSortSlot] = useState<HTMLElement | null>(null);
+  const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
   // The card gallery stays reachable for comparison while the list layout is reviewed.
   const query = useRouter().query;
   const cards = query.layout === "cards" && name === undefined;
   const all = name === undefined && !cards;
+  const titleRowSearch = all && !isMobile;
   // An agent's page has no heading of its own, so the top bar names the way back.
   const backParams = new URLSearchParams();
   for (const key of ["dateRange", ...AGENT_SWITCH_KEYS]) {
@@ -156,7 +162,15 @@ function AgentsWorkspace({
         hideTitleRow: name !== undefined,
         breadcrumb,
         titleBadges: <FeatureReleaseStatus status="internal" />,
-        actionButtonsLeft: showSwitcher ? <AgentViewToggle /> : undefined,
+        actionButtonsLeft:
+          isMobile && showSwitcher ? <AgentViewToggle /> : undefined,
+        actionButtonsRight: titleRowSearch ? (
+          <div className="flex items-center gap-2">
+            <div ref={setSortSlot} className="empty:hidden" />
+            {showSwitcher && <AgentViewToggle />}
+            <div ref={setSearchSlot} className="w-68 empty:hidden" />
+          </div>
+        ) : undefined,
       }}
     >
       <PageHeaderControlsPortal>
@@ -175,6 +189,9 @@ function AgentsWorkspace({
         scope={scope}
         range={range}
         discovery={discovery}
+        searchOnPage={isMobile}
+        sortSlot={sortSlot}
+        searchSlot={searchSlot}
         changePeriod={
           canExpandPeriod
             ? () => changeTimeRange({ range: "last30Days" })
@@ -193,6 +210,9 @@ function AgentPeriod({
   scope,
   range,
   discovery,
+  searchOnPage,
+  sortSlot,
+  searchSlot,
   changePeriod,
   onDateRangeChange,
 }: {
@@ -203,6 +223,9 @@ function AgentPeriod({
   range: AbsoluteTimeRange | null;
   /** The list's names, read by the page so its header can follow them. */
   discovery: AgentDiscovery;
+  searchOnPage: boolean;
+  sortSlot: HTMLElement | null;
+  searchSlot: HTMLElement | null;
   changePeriod?: () => void;
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
 }) {
@@ -224,6 +247,9 @@ function AgentPeriod({
       discovery={discovery}
       range={range}
       changePeriod={changePeriod}
+      searchOnPage={searchOnPage}
+      sortSlot={sortSlot}
+      searchSlot={searchSlot}
     />
   );
   return (

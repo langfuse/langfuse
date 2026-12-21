@@ -8,6 +8,7 @@ mod sse;
 mod telemetry;
 #[cfg(test)]
 mod tests;
+mod virtual_proxy;
 
 use axum::{
     Json,

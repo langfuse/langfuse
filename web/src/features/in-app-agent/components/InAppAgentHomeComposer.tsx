@@ -24,11 +24,11 @@ function focusNextFrame(field: HTMLTextAreaElement) {
 }
 
 /**
- * Home's entry to Halo and to things by name: asking opens the conversation in
- * full page, a picked result opens its page.
+ * Home's entry to Halo and to things by name: asking redirects to the
+ * conversation under Halo, a picked result opens its page.
  */
 export function InAppAgentHomeComposer() {
-  const { isAiFeaturesOff, setLayoutMode, setOpen, submit } = useInAppAiAgent();
+  const { isAiFeaturesOff, setOpen, submit } = useInAppAiAgent();
   const { organization, project } = useQueryProjectOrOrganization();
   const router = useRouter();
   const capture = usePostHogClientCapture();
@@ -42,15 +42,7 @@ export function InAppAgentHomeComposer() {
   const { request, setRequest, send } = useNewConversationRequest({
     entryPoint: "home_composer",
     submit,
-    // Opens before the request goes out: a refused request stays in the Ask
-    // box, with the reason in the window docked beside it.
-    onBeforeSend: () => {
-      setOpen(true);
-      return true;
-    },
     onAfterStart: (sentRequest) => {
-      setLayoutMode("full");
-
       const picked = pickedStarterRef.current;
       pickedStarterRef.current = null;
 
@@ -69,7 +61,15 @@ export function InAppAgentHomeComposer() {
   const results = useHomeSearchResults(project?.id, request);
 
   const sendRequest = () => {
-    send().catch(() => undefined);
+    send()
+      .then((started) => {
+        // A refused request (e.g. rate-limited) stays in the Ask box; open the
+        // docked window so the user sees why it did not start.
+        if (!started) {
+          setOpen(true);
+        }
+      })
+      .catch(() => undefined);
   };
 
   return (

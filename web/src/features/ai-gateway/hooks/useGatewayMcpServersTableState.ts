@@ -1,5 +1,9 @@
 import { useGatewayOrgTableControls } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableControls";
-import { getGatewayMcpServersTableStore } from "@/src/features/ai-gateway/stores/gatewayMcpServersTableStores";
+import {
+  getGatewayMcpServersTableStore,
+  getGatewayMcpVirtualServersTableStore,
+} from "@/src/features/ai-gateway/stores/gatewayMcpServersTableStores";
+import type { GatewayMcpServerType } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { api } from "@/src/utils/api";
 
 /**
@@ -7,13 +11,20 @@ import { api } from "@/src/utils/api";
  * selected rows filter or break down the chart. Selection clears when search or
  * pagination changes so it never outlives the listed rows.
  */
-export function useGatewayMcpServersTableState(organizationId: string) {
-  const store = getGatewayMcpServersTableStore(organizationId);
+export function useGatewayMcpServersTableState(
+  organizationId: string,
+  type: GatewayMcpServerType = "REMOTE",
+) {
+  const store =
+    type === "VIRTUAL"
+      ? getGatewayMcpVirtualServersTableStore(organizationId)
+      : getGatewayMcpServersTableStore(organizationId);
   const controls = useGatewayOrgTableControls(store);
 
   const servers = api.aiGateway.mcp.list.useQuery(
     {
       orgId: organizationId,
+      type,
       searchQuery: controls.trimmedSearch,
       page: controls.pagination.state.pageIndex,
       limit: controls.pagination.state.pageSize,
@@ -21,9 +32,10 @@ export function useGatewayMcpServersTableState(organizationId: string) {
     {
       placeholderData: (previousData, previousQuery) => {
         const previousInput = previousQuery?.queryKey[1] as
-          | { input?: { orgId?: string } }
+          | { input?: { orgId?: string; type?: GatewayMcpServerType } }
           | undefined;
-        return previousInput?.input?.orgId === organizationId
+        return previousInput?.input?.orgId === organizationId &&
+          previousInput?.input?.type === type
           ? previousData
           : undefined;
       },
@@ -31,6 +43,7 @@ export function useGatewayMcpServersTableState(organizationId: string) {
   );
 
   return {
+    type,
     servers,
     selectionStore: controls.selectionStore,
     matching: controls.matching,

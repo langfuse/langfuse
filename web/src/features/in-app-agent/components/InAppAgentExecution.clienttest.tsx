@@ -37,7 +37,9 @@ const providerMocks = vi.hoisted(() => {
     ) => activityQuery,
   );
 
+  const routerPush = vi.fn(() => Promise.resolve(true));
   return {
+    routerPush,
     capture: vi.fn(),
     startRun,
     cancelRun,
@@ -114,7 +116,7 @@ vi.mock("next/router", () => ({
     asPath: "/project/project-1/traces",
     pathname: "/project/[projectId]/traces",
     query: { projectId: "project-1" },
-    push: () => Promise.resolve(true),
+    push: providerMocks.routerPush,
     replace: () => Promise.resolve(true),
     back: () => undefined,
   }),
@@ -137,6 +139,7 @@ vi.mock("next-auth/react", () => ({
 }));
 
 vi.mock("@/src/features/entitlements/hooks", () => ({
+  useEntitlements: () => ["in-app-agent"],
   useHasEntitlement: () => true,
 }));
 
@@ -1290,6 +1293,7 @@ describe("in-app agent concurrent conversations", () => {
     await waitFor(() => {
       expect(providerMocks.startRun).toHaveBeenCalled();
     });
+    expect(providerMocks.routerPush).not.toHaveBeenCalled();
     await act(async () => undefined);
     expect(screen.getByTestId("messages")).toHaveTextContent(
       JSON.stringify(["New question"]),
