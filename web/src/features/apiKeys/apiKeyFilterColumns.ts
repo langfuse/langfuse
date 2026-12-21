@@ -1,9 +1,10 @@
 import { type ColumnDefinition } from "@langfuse/shared";
-import { SystemRole } from "@langfuse/shared/src/db";
+import { type SystemRole } from "@langfuse/shared/src/db";
 import {
   allOrganizationActions,
   allProjectActions,
   getSystemRoles,
+  systemRoleAccessRights,
 } from "@langfuse/shared/rbac";
 
 /** apiKeyFilterColumns are the filter builder columns of the API key list, over api_keys as ak */
@@ -22,7 +23,10 @@ export const apiKeyFilterColumns: ColumnDefinition[] = [
     options: getSystemRoles({ principal: "apiKey" }).map((value) => ({
       value,
     })),
-    postgresEnum: { typeName: "SystemRole", values: Object.values(SystemRole) },
+    postgresEnum: {
+      typeName: "SystemRole",
+      values: Object.keys(systemRoleAccessRights) as SystemRole[],
+    },
   },
   {
     name: "User",
