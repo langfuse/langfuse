@@ -300,9 +300,9 @@ export function HaloSecondaryNav({
     >
       {chatsSection !== null ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="shrink-0 pb-2">{renderNewChatAction()}</div>
+          <div className="shrink-0 pb-1.5">{renderNewChatAction()}</div>
 
-          <div className={`${SECTION_HEADING_CLASS} shrink-0 px-2 pt-1 pb-1.5`}>
+          <div className={`${SECTION_HEADING_CLASS} shrink-0 px-2 pb-1`}>
             Recent chats
           </div>
 
@@ -329,15 +329,15 @@ export function HaloSecondaryNav({
       {hasBottomSections ? (
         <div className="flex shrink-0 flex-col gap-2 pt-2">
           {showReportsSection ? (
-            <div className="flex flex-col gap-0.5">
-              <div className="flex items-center justify-between gap-2 px-2 pb-1">
+            <div className="flex flex-col">
+              <div className="flex items-center justify-between gap-2 px-2 pb-0.5">
                 <span className={SECTION_HEADING_CLASS}>Reports</span>
                 <FeatureReleaseStatus status="internal" />
               </div>
 
               {renderReportsList()}
 
-              <div className="flex items-center px-2 pt-0.5 pb-1">
+              <div className="flex items-center px-2">
                 <Link
                   href={reportsSection.viewAllHref}
                   onClick={onNavigate}
