@@ -847,6 +847,7 @@ model HaloAutomation {
   creator            User?                   @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
   name               String
   instruction        String
+  approvedTools      String[]                @default([]) @map("approved_tools")
   triggers           HaloAutomationTrigger[]
   scheduleCursor     DateTime                @map("schedule_cursor")
   pausedAt           DateTime?               @map("paused_at")
@@ -885,6 +886,7 @@ model HaloAutomationRun {
   manuallyTriggeredByUserId String?        @map("manually_triggered_by_user_id")
   manuallyTriggeredByUser   User?          @relation(fields: [manuallyTriggeredByUserId], references: [id], onDelete: SetNull)
   instruction               String
+  approvedTools             String[]       @default([]) @map("approved_tools")
   status                    String
   reason                    String?
   createdAt                 DateTime       @default(now()) @map("created_at")
