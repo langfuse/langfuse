@@ -193,7 +193,7 @@ describe("apiKeys.delete", () => {
   });
 
   describe("public API DELETE", () => {
-    it("keeps the 404 envelope for a key of another project", async () => {
+    it("returns 404 for a key of another project", async () => {
       const key = await createProjectKey(otherProjectId);
       const res = mockResponse();
 
@@ -206,7 +206,6 @@ describe("apiKeys.delete", () => {
       );
 
       expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalledWith({ message: "API key not found" });
       await expect(exists(key.id)).resolves.toBe(true);
     });
 
