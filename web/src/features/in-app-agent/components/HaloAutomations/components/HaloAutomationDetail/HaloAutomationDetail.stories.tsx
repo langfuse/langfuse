@@ -7,6 +7,7 @@ const automation = {
   id: "daily-summary",
   name: "Daily summary",
   instruction: "Summarize traces",
+  approvedTools: ["createScore", "upsertDatasetItem"],
   triggers: ["0 9 * * *"],
   timeZone: "UTC",
   deletedAt: null,
@@ -36,6 +37,8 @@ export const OwnerWithWriteAccess = meta.story({
     await expect(
       canvas.getByRole("heading", { name: "Run history" }),
     ).toBeVisible();
+    await expect(canvas.getByText("Create score")).toBeVisible();
+    await expect(canvas.getByText("Upsert dataset item")).toBeVisible();
   },
 });
 
