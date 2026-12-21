@@ -50,10 +50,24 @@ export const PresetSelectionAndTyping = meta.story({
     const canvas = within(canvasElement);
     const input = canvas.getByRole("combobox", { name: "Cron schedule" });
 
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Choose cron preset" }),
-    );
+    const toggleButton = canvas.getByRole("button", {
+      name: "Choose cron preset",
+    });
+    await userEvent.click(toggleButton);
     const body = within(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(
+        body.getByRole("option", { name: /Weekdays at 09:00/ }),
+      ).toBeVisible(),
+    );
+    await userEvent.click(toggleButton);
+    await waitFor(() =>
+      expect(
+        body.queryByRole("option", { name: /Weekdays at 09:00/ }),
+      ).not.toBeInTheDocument(),
+    );
+
+    await userEvent.click(toggleButton);
     await waitFor(() =>
       expect(
         body.getByRole("option", { name: /Weekdays at 09:00/ }),

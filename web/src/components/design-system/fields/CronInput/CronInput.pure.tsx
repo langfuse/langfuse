@@ -63,6 +63,7 @@ export function CronInput({
 }: CronInputProps) {
   const container = useLayerContainer("popover");
   const listId = React.useId();
+  const controlRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const [open, setOpen] = React.useState(false);
 
@@ -87,6 +88,7 @@ export function CronInput({
     >
       <PopoverPrimitive.Anchor asChild>
         <InputControl
+          ref={controlRef}
           contentLayout="text"
           error={error}
           disabled={disabled}
@@ -149,9 +151,9 @@ export function CronInput({
             }}
             onInteractOutside={(event) => {
               if (
-                inputRef.current &&
+                controlRef.current &&
                 event.target instanceof Node &&
-                inputRef.current.contains(event.target)
+                controlRef.current.contains(event.target)
               ) {
                 event.preventDefault();
               }

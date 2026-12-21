@@ -65,8 +65,20 @@ export const PickerAnd24hInput = meta.story({
     await userEvent.tab();
     await expect(input).toHaveValue("14:45");
 
-    await userEvent.click(canvas.getByRole("button", { name: "Choose time" }));
+    const toggleButton = canvas.getByRole("button", { name: "Choose time" });
+    await userEvent.click(toggleButton);
     const body = within(canvasElement.ownerDocument.body);
+    await waitFor(() =>
+      expect(body.getByRole("option", { name: "16:30" })).toBeVisible(),
+    );
+    await userEvent.click(toggleButton);
+    await waitFor(() =>
+      expect(
+        body.queryByRole("option", { name: "16:30" }),
+      ).not.toBeInTheDocument(),
+    );
+
+    await userEvent.click(toggleButton);
     await waitFor(() =>
       expect(body.getByRole("option", { name: "16:30" })).toBeVisible(),
     );

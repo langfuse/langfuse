@@ -50,6 +50,7 @@ export function TimeInput({
 }: TimeInputProps) {
   const container = useLayerContainer("popover");
   const listId = React.useId();
+  const controlRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<string | null>(null);
@@ -95,6 +96,7 @@ export function TimeInput({
     >
       <PopoverPrimitive.Anchor asChild>
         <InputControl
+          ref={controlRef}
           contentLayout="text"
           error={error}
           disabled={disabled}
@@ -173,9 +175,9 @@ export function TimeInput({
             }}
             onInteractOutside={(event) => {
               if (
-                inputRef.current &&
+                controlRef.current &&
                 event.target instanceof Node &&
-                inputRef.current.contains(event.target)
+                controlRef.current.contains(event.target)
               ) {
                 event.preventDefault();
               }
