@@ -14,7 +14,7 @@ export type AgentRecipe =
   | "latency"
   | "latencySeries"
   | "tools";
-/** Recipes that count recorded agent starts, not every named observation. */
+/** Recipes that require navigable traces. */
 export const AGENT_RUN_RECIPES: ReadonlySet<AgentRecipe> = new Set([
   "runs",
   "runsByLevel",
@@ -168,7 +168,7 @@ export function agentQuery(
 }
 
 /** The start of every interval `activityValues` counts, in the same order. */
-export function activityTimes(range: AbsoluteTimeRange): number[] {
+function activityTimes(range: AbsoluteTimeRange): number[] {
   const interval = agentActivityInterval(range).milliseconds;
   const times: number[] = [];
   for (

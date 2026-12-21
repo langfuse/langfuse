@@ -9,7 +9,7 @@ import {
 } from "@langfuse/shared";
 
 import { Codeblock as CodeBlock } from "@/src/components/design-system/Codeblock/Codeblock";
-import { normalizeCodeblockLanguage } from "@/src/utils/normalizeCodeblockLanguage";
+import { normalizeCodeblockLanguage } from "@/src/fns/normalizeCodeblockLanguage.pure";
 import { sourceCodeLanguageLabel } from "@/src/features/evals/v2/fns/evaluators/sourceCodeLanguageLabel";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Label } from "@/src/components/ui/label";

@@ -26,6 +26,7 @@ import {
   isTrpcResponseParseError,
   MAX_TRPC_GET_URL_BYTES,
   reportNonTrpcError,
+  reportTrpcError,
   reportTrpcErrorWithoutToast,
   shouldRetryQuery,
   shouldRetryResourceQuery,
@@ -1264,6 +1265,21 @@ describe("reportTrpcErrorWithoutToast", () => {
     reportTrpcErrorWithoutToast(new Error("boom"), "projects");
 
     expect(trpcErrorToastMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the fallback error toast when reportTrpcError is called with showToast: true", () => {
+    const trpcErr = trpcServerError({
+      code: "INTERNAL_SERVER_ERROR",
+      httpStatus: 500,
+      path: "automations.deleteAutomation",
+    });
+    reportTrpcError(trpcErr, "automations", { showToast: true });
+
+    expect(trpcErrorToastMock).toHaveBeenCalledTimes(1);
+    expect(trpcErrorToastMock).toHaveBeenCalledWith(
+      trpcErr,
+      "mutation.execute",
+    );
   });
 });
 

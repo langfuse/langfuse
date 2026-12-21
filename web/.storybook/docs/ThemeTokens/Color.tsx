@@ -565,7 +565,7 @@ function renderSample(
         >
           {/* checked checkbox */}
           <span
-            className="flex size-4 items-center justify-center rounded-sm text-[10px] font-bold"
+            className="flex size-4 items-center justify-center rounded-xs text-[10px] font-bold"
             style={{
               background: color("--control-fill"),
               color: color("--background"),
@@ -580,7 +580,7 @@ function renderSample(
           </span>
           {/* unchecked checkbox */}
           <span
-            className="size-4 rounded-sm border"
+            className="size-4 rounded-xs border"
             style={{
               borderColor: color("--control-border"),
               outline:

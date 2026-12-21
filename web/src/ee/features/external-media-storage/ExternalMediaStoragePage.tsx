@@ -53,6 +53,7 @@ export default function ExternalMediaStoragePage() {
       // Saving or deleting can replace or remove the external ID.
       await utils.externalMediaStorage.getExternalId.reset({ projectId });
       await utils.externalMediaStorage.invalidate();
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy external media storage save confirmation toast.
       showSuccessToast({
         operation: "external_media_storage.save",
         title: "External media storage saved",
@@ -72,6 +73,7 @@ export default function ExternalMediaStoragePage() {
       // Saving or deleting can replace or remove the external ID.
       await utils.externalMediaStorage.getExternalId.reset({ projectId });
       await utils.externalMediaStorage.invalidate();
+      // oxlint-disable-next-line typescript/no-deprecated -- Legacy external media storage delete confirmation toast.
       showSuccessToast({
         operation: "external_media_storage.delete",
         title: "External media storage deleted",

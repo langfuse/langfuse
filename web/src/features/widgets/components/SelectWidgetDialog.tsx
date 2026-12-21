@@ -15,7 +15,10 @@ import {
 } from "@langfuse/shared/query";
 import { getHomePresetMetadata } from "@/src/features/dashboard/components/home-preset-registry";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
-import { useDashboardHaloComposer } from "@/src/features/dashboard/hooks/useDashboardHaloComposer";
+import {
+  useHaloComposer,
+  visibleHaloComposer,
+} from "@/src/features/in-app-agent/lib/useHaloComposer";
 import { AddWidgetDialog } from "@/src/features/dashboard-blocks/AddWidgetDialog";
 import { chartOptions } from "@/src/features/dashboard-blocks/multi-query/ChartTypePicker";
 
@@ -62,7 +65,7 @@ export function SelectWidgetDialog({
 }: SelectWidgetDialogProps) {
   const authoring = useContext(DashboardBlocksContext);
   const capture = usePostHogClientCapture();
-  const halo = useDashboardHaloComposer();
+  const halo = useHaloComposer();
 
   const openCapturedRef = useRef(false);
   useEffect(() => {
@@ -139,11 +142,7 @@ export function SelectWidgetDialog({
       open={open}
       availability={availability}
       onOpenChange={onOpenChange}
-      halo={
-        halo.status === "ready" || halo.status === "aiFeaturesOff"
-          ? halo
-          : undefined
-      }
+      halo={visibleHaloComposer(halo)}
       chartTypes={[
         ...chartOptions
           // The editor offers bars over time as a switch on the bar chart.

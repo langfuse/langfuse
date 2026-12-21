@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { EvalTargetObject } from "@langfuse/shared";
 
+import { useCanViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { EvaluatorTestPanel } from "@/src/features/evals/v2/components/EvaluatorTestPanel/EvaluatorTestPanel";
 import { TestSectionContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestSectionContainer/TestSectionContainer";
@@ -12,6 +13,7 @@ export function EvaluatorTestPanelContainer({
   projectId,
   sampleSelector,
   traceSampleSelector,
+  sessionSampleSelector,
   heading,
   testResult,
   testPending,
@@ -20,15 +22,15 @@ export function EvaluatorTestPanelContainer({
   projectId: string;
   sampleSelector: ReactNode;
   traceSampleSelector: ReactNode;
+  sessionSampleSelector: ReactNode;
   heading: ReactNode;
   testResult: unknown;
   testPending: boolean;
   onRunTest: () => void;
 }) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
-  const isTraceTarget = useEvaluatorSetupStore(
-    (state) => state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
-  );
+  const sessionEvalsAvailable = useCanViewSessionEvals(projectId);
+  const targetObject = useEvaluatorSetupStore((state) => state.targetObject);
 
   if (!traceEvalsAvailable) {
     return (
@@ -46,11 +48,20 @@ export function EvaluatorTestPanelContainer({
     );
   }
 
+  const sampleSelectors = {
+    [EvalTargetObject.EVENT]: sampleSelector,
+    [EvalTargetObject.TRACE_TRANSCRIPT]: traceSampleSelector,
+    // Session evals can turn off while Sessions is selected, e.g. by leaving Internal view.
+    [EvalTargetObject.SESSION_TRANSCRIPT]: sessionEvalsAvailable
+      ? sessionSampleSelector
+      : null,
+  };
+
   return (
     <EvaluatorTestPanel
       pinTestSection
       heading={heading}
-      sampleSelector={isTraceTarget ? traceSampleSelector : sampleSelector}
+      sampleSelector={sampleSelectors[targetObject]}
       testSection={
         <EvaluatorTestStrip
           projectId={projectId}

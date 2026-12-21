@@ -2,6 +2,10 @@ import { createGatewayOrgTableStoreRegistry } from "@/src/features/ai-gateway/st
 
 const PAGE_SIZE = 20;
 
-/** Search and pagination state for an organization's MCP servers table. */
+/** Search and pagination state for an organization's remote MCP servers table. */
 export const getGatewayMcpServersTableStore =
+  createGatewayOrgTableStoreRegistry(PAGE_SIZE);
+
+/** Search and pagination state for an organization's virtual MCP servers table. */
+export const getGatewayMcpVirtualServersTableStore =
   createGatewayOrgTableStoreRegistry(PAGE_SIZE);

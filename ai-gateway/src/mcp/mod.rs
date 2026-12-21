@@ -1,5 +1,6 @@
-//! Stateless MCP 2026-07-28 Streamable HTTP gateway proxy.
+//! Dual-era MCP Streamable HTTP gateway proxy (2026-07-28 and 2025-11-25).
 mod errors;
+mod legacy_session;
 pub(crate) mod policy;
 mod protocol;
 mod proxy;
@@ -7,11 +8,12 @@ mod sse;
 mod telemetry;
 #[cfg(test)]
 mod tests;
+mod virtual_proxy;
 
 use axum::{
     Json,
     extract::{Path, Request, State},
-    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde_json::json;
@@ -33,8 +35,12 @@ pub(crate) async fn handle_mcp(
         .unwrap_or_default();
     correlation.observation().record_provider("mcp");
 
-    let mut response = if request.method() != Method::POST {
-        method_not_allowed_response(&correlation)
+    let mut response = if !matches!(*request.method(), Method::POST | Method::DELETE) {
+        errors::method_not_allowed_response(
+            &correlation,
+            "POST, DELETE",
+            "MCP gateway only supports POST and DELETE; standalone GET SSE streams are not supported",
+        )
     } else if !is_valid_server_name(&server_name) {
         correlation
             .observation()
@@ -51,6 +57,16 @@ pub(crate) async fn handle_mcp(
             .into_response()
     } else {
         match prepare_mcp_request(&state, request.headers()) {
+            Ok((inference, gateway_key)) if *request.method() == Method::DELETE => {
+                legacy_session::handle_mcp_delete(
+                    &inference,
+                    &gateway_key,
+                    &server_name,
+                    request,
+                    &mut correlation,
+                )
+                .await
+            }
             Ok((inference, gateway_key)) => {
                 proxy::handle_mcp_post(
                     &inference,
@@ -80,26 +96,6 @@ fn prepare_mcp_request(
     validate_gateway_hops(headers, inference.hop_token())?;
     let gateway_key = extract_gateway_key(headers, true)?;
     Ok((inference, gateway_key.to_owned()))
-}
-
-fn method_not_allowed_response(correlation: &RequestCorrelation) -> Response {
-    correlation
-        .observation()
-        .record_error(ErrorOrigin::Client, "method_not_allowed");
-    let mut response = (
-        StatusCode::METHOD_NOT_ALLOWED,
-        Json(json!({
-            "error": {
-                "code": "method_not_allowed",
-                "message": "MCP 2026-07-28 stateless transport only supports POST",
-            }
-        })),
-    )
-        .into_response();
-    response
-        .headers_mut()
-        .insert(header::ALLOW, HeaderValue::from_static("POST"));
-    response
 }
 
 fn is_valid_server_name(name: &str) -> bool {

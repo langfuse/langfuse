@@ -30,6 +30,7 @@ import {
   type InAppAgentMcpToolPolicy,
 } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
+import { IN_APP_AGENT_SANDBOX_COMMANDS } from "@langfuse/shared/in-app-agent/server/sandboxEnvironment";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
 import {
   createManualToolApprovalRunInput,
@@ -91,6 +92,8 @@ import {
 import { resolveRuntimeSkillSource } from "./skills";
 
 const ASSISTANT_TITLE = "Langfuse Halo";
+// Agent filters match traced runs by this exact name, so keep it stable.
+const TRACED_AGENT_NAME = "halo";
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
 const LANGFUSE_DOCS_MCP_URL = "https://langfuse.com/api/mcp";
 const IN_APP_AGENT_MCP_USER_AGENT = "langfuse-in-app-agent";
@@ -163,12 +166,12 @@ function formatSandboxContext(sandbox?: InAppAgentSandbox): string {
   }
 
   return `<sandbox_filesystem>
-The sandbox provides read, write, edit, and bash tools for the current task.
-The sandbox has no egress network connection, so the Langfuse CLI, Langfuse SDKs, and other application-specific CLIs or SDKs cannot act on the user's project or environment from there.
-Use the sandbox to inspect and edit files supplied for this task, write ad-hoc scripts, and efficiently process or prepare data locally.
-You may also process or transform data fetched through MCP tools in the sandbox; langfuse_batch saves large results under /workspace/batch, ready for bash and jq.
-When working in the sandbox, assume this layout:
-- "/workspace" is the current working directory for normal file operations and shell commands.
+The read, write, edit, and bash tools work in /workspace, for local scripts and data processing.
+bash is GNU bash with coreutils, ${IN_APP_AGENT_SANDBOX_COMMANDS.join(", ")}. python3 has only the standard library.
+Search with rg: grep and awk are BusyBox, so grep -P and other GNU-only flags fail.
+No network: no curl, pip install, or npm install, and Langfuse CLIs and SDKs cannot reach the user's project.
+Successful MCP results are saved as tool_calls/<toolName>_<toolCallId>.json with toolName, toolCallId, createdAt, request, and parsed response, e.g. jq '.response | keys' tool_calls/langfuse_listObservations_*.json. Read one only if a result points there or you need to process it. langfuse_batch writes large results to /workspace/batch.
+A sandbox reset keeps only tool_calls/, which is rebuilt before every call; re-create other files.
 </sandbox_filesystem>`;
 }
 
@@ -322,6 +325,7 @@ export async function createAgUiStream(params: {
       ? { ...params.options.langfuseTracing, prompt }
       : undefined,
     model: params.options.model.modelId,
+    agentName: TRACED_AGENT_NAME,
   });
   const recordInstrumentation = (
     operation: string,
@@ -1032,7 +1036,7 @@ export async function createAgUiStream(params: {
 // and `cache_control`, so these tools must never carry a cache marker.
 function withDeferredLoading<TTool extends object>(
   tools: Record<string, TTool>,
-  shouldDefer: (toolName: string) => boolean = () => true,
+  shouldDefer: (toolName: string) => boolean,
 ): Record<string, TTool> {
   return Object.fromEntries(
     Object.entries(tools).map(([toolName, tool]) => {
@@ -1278,7 +1282,7 @@ async function createMastraAdapter(params: {
     const toolSearchTool = getInAppAgentToolSearchTool(params.options.model);
     const deferMcpTools = <TTool extends object>(
       mcpTools: Record<string, TTool>,
-      shouldDefer?: (toolName: string) => boolean,
+      shouldDefer: (toolName: string) => boolean,
     ) =>
       toolSearchTool ? withDeferredLoading(mcpTools, shouldDefer) : mcpTools;
     const langfuseTools = withModelHiddenMcpResultMeta(
@@ -1327,16 +1331,13 @@ async function createMastraAdapter(params: {
               }),
               isDeferredLangfuseMcpTool,
             ),
-            ...deferMcpTools(
-              withOptionalSilentMcpOutput({
-                tools: prefixToolsetTools(
-                  "langfuseDocs",
-                  toolsets.langfuseDocs,
-                ),
-                sandbox: params.options.sandbox,
-                onToolCallCompleted: params.options.onMcpToolCallCompleted,
-              }),
-            ),
+            // The docs tools stay loaded: tool search matches keywords, so
+            // a general Langfuse question could otherwise miss them.
+            ...withOptionalSilentMcpOutput({
+              tools: prefixToolsetTools("langfuseDocs", toolsets.langfuseDocs),
+              sandbox: params.options.sandbox,
+              onToolCallCompleted: params.options.onMcpToolCallCompleted,
+            }),
             [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
               projectId: params.options.productUrl.projectId,
               isV4Enabled: params.options.productUrl.isV4Enabled,

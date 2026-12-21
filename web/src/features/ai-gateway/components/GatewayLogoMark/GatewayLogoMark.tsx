@@ -3,6 +3,11 @@ import type { IconComponent } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
 const ICON_SCALE_CLASSES = {
+  dropdown: {
+    default: undefined,
+    wide: undefined,
+    wordmark: undefined,
+  },
   tile: {
     default: undefined,
     wide: undefined,
@@ -16,6 +21,10 @@ const ICON_SCALE_CLASSES = {
 } as const;
 
 const IMAGE_SCALE_CLASSES = {
+  dropdown: {
+    default: "size-4",
+    wide: "size-4",
+  },
   tile: {
     default: "size-5",
     wide: "h-5 w-7",
@@ -27,6 +36,7 @@ const IMAGE_SCALE_CLASSES = {
 } as const;
 
 const ICON_SIZE = {
+  dropdown: "base",
   tile: "lg",
   preview: "xl",
 } as const;
@@ -49,7 +59,7 @@ export type GatewayLogo =
 
 export type GatewayLogoMarkProps = {
   logo: GatewayLogo;
-  size: "tile" | "preview";
+  size: "dropdown" | "tile" | "preview";
 };
 
 /** Renders a brand icon or light/dark SVG image mark at tile or template-preview scale. */

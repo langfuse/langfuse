@@ -1,6 +1,6 @@
 import {
   EvalTemplateTypeEnum,
-  TRACE_TRANSCRIPT_EVAL_TYPES,
+  TRANSCRIPT_EVAL_TYPES,
   type EvalTemplateType,
 } from "@langfuse/shared";
 import { prisma, JobExecutionStatus } from "@langfuse/shared/src/db";
@@ -212,7 +212,7 @@ async function loadTranscriptEvalAssignments(
       evaluator: {
         projectId,
         blockedAt: null,
-        type: { in: [...TRACE_TRANSCRIPT_EVAL_TYPES] },
+        type: { in: [...TRANSCRIPT_EVAL_TYPES] },
       },
     },
     select: {

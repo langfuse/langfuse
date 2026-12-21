@@ -1,4 +1,5 @@
 /* eslint-disable @repo/no-style-props */
+import { useState } from "react";
 import {
   DataCard,
   type DataCardActions,
@@ -9,7 +10,7 @@ import {
   getGenerationLikeTypes,
 } from "@langfuse/shared";
 
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 
 import { cn } from "@/src/utils/tailwind";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
+import { formatDashboardQueryError } from "@/src/features/dashboard/lib/formatDashboardError";
 
 export type LatencyTableKind = "traces" | "generations" | "observations";
 
@@ -240,6 +242,7 @@ export const LatencyTableCard = ({
 }) => {
   const { title, nameHeader, nameField, buildQuery } =
     LATENCY_TABLE_KINDS[kind];
+  const [retryCount, setRetryCount] = useState(0);
 
   const latencies = useScheduledDashboardExecuteQuery(
     {
@@ -258,6 +261,8 @@ export const LatencyTableCard = ({
           skipBatch: true,
         },
       },
+      meta: { silentAllErrors: true },
+      refreshKey: retryCount,
       queryId: schedulerId ?? `home:latency-table-${kind}`,
       enabled: !isLoading,
     },
@@ -273,6 +278,15 @@ export const LatencyTableCard = ({
         content={(() => {
           if (isLoading || latencies.isPending)
             return { type: "loading", progress: { type: "spinner" } };
+          if (latencies.isError && !latencies.data)
+            return {
+              type: "error",
+              title: "Couldn't load latencies",
+              message: formatDashboardQueryError(
+                latencies.errorCause ?? latencies.error,
+              ),
+              onRetry: () => setRetryCount((c) => c + 1),
+            };
           if (rows.length === 0) return { type: "empty" };
           return {
             type: "table",

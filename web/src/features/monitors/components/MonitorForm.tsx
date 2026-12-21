@@ -187,6 +187,10 @@ export const MonitorForm = ({
   const { organization } = useProject(projectId);
   const nameAIAssistanceAvailable =
     isLangfuseCloud && Boolean(organization?.aiFeaturesEnabled);
+  const unavailableAIAssistance =
+    isLangfuseCloud && organization && !organization.aiFeaturesEnabled
+      ? ({ state: "aiFeaturesOff", organizationId: organization.id } as const)
+      : ({ state: "unavailable" } as const);
   /** isEdit is true when the form is bound to an existing monitor. */
   const isEdit = Boolean(monitor);
   /** hasAccess gates write controls behind the alerts:CUD RBAC scope. */
@@ -738,7 +742,7 @@ export const MonitorForm = ({
                           fieldName="title"
                           aiAssistance={
                             !nameAIAssistanceAvailable
-                              ? { state: "unavailable" }
+                              ? unavailableAIAssistance
                               : suggestName.isPending
                                 ? { state: "generating" }
                                 : {
@@ -969,7 +973,7 @@ const ThresholdInput = ({
 }: Omit<React.ComponentProps<typeof Input>, "type" | "className"> & {
   unit?: string;
 }) => (
-  <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 min-w-0 flex-1 items-center rounded-md border pr-2 focus-within:ring-3">
+  <div className="border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-7 min-w-0 flex-1 items-center rounded-sm border pr-2 focus-within:ring-3">
     <Input
       type="number"
       className="h-full min-w-10 flex-1 appearance-none border-0 bg-transparent focus:ring-0"

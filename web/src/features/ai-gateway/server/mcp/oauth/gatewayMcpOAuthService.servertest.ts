@@ -45,7 +45,7 @@ vi.mock("@/src/features/ai-gateway/server/resolve/gatewayResolveCache", () => ({
   invalidateGatewayMcpUserCredentialCache: vi.fn(async () => {}),
 }));
 vi.mock(
-  "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService",
+  "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolsCache",
   () => ({ invalidateGatewayMcpToolsCache: vi.fn(async () => {}) }),
 );
 vi.mock("@/src/utils/base-url", () => ({
@@ -107,6 +107,7 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
   let server: Record<string, unknown> = {
     id: "srv-1",
     organizationId: "org-1",
+    type: "REMOTE",
     name: "linear",
     url: "https://mcp.example.com/mcp",
     authType: "OAUTH_USER",
@@ -115,6 +116,7 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
     oauthConfig: defaultStoredOAuthConfig("automatic"),
     encryptedCredential: null,
     disabledCapabilities: [],
+    instructions: null,
     createdBy: "user-1",
     createdAt: new Date(),
     updatedAt: new Date(),

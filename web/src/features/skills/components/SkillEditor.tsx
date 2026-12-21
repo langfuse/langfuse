@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import {
   type ComponentProps,
   useCallback,
@@ -178,7 +177,7 @@ export function SkillEditor({
     createsNewSkill && !nameError && nameAvailability.isPending;
   const createDisabledReason = useMemo(() => {
     if (!createsNewSkill || nameError) return nameError;
-    if (nameAvailability.data?.data.length) {
+    if ((nameAvailability.data?.data.length ?? 0) > 0) {
       return `A skill named "${draftName}" already exists. Choose a different name.`;
     }
     if (nameAvailability.isError) {
@@ -796,7 +795,7 @@ export function SkillEditor({
                             onUpload={() => setIsUploadOpen(true)}
                           />
                         </ResizablePanel>
-                        <ResizableHandle withHandle />
+                        <ResizableHandle />
                         <ResizablePanel
                           defaultSize={isDesktop ? "72%" : "68%"}
                           minSize={isDesktop ? "45%" : "42%"}

@@ -14,6 +14,7 @@ import { GatewayVirtualModelsHeaderActions } from "@/src/features/ai-gateway/com
 import { GatewayProvidersHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersHeaderActions/GatewayProvidersHeaderActions";
 import { GatewayNotDeployedNotice } from "@/src/features/ai-gateway/components/GatewayNotDeployedNotice/GatewayNotDeployedNotice";
 import { GatewayIngestionHeaderAction } from "@/src/features/ai-gateway/components/GatewayOverviewPage/components/GatewayIngestionHeaderAction/GatewayIngestionHeaderAction";
+import { buildGatewayOverviewTabs } from "@/src/features/ai-gateway/components/GatewayOverviewPage/fns/buildGatewayOverviewTabs";
 import { GatewayOverviewPage } from "@/src/features/ai-gateway/components/GatewayOverviewPage/GatewayOverviewPage";
 import { GatewayBudgetsPage } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/GatewayBudgetsPage";
 import { GatewayBudgetsHeaderActions } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsHeaderActions/GatewayBudgetsHeaderActions";
@@ -37,6 +38,7 @@ import {
 import { gatewayPageVisibility } from "@/src/features/ai-gateway/fns/gatewayPageAccess";
 import { useGatewayMcpPageTab } from "@/src/features/ai-gateway/hooks/useGatewayMcpPageTab";
 import { useGatewayOverviewSetupVisit } from "@/src/features/ai-gateway/hooks/useGatewayOverviewSetupVisit";
+import { useGatewayOverviewTab } from "@/src/features/ai-gateway/hooks/useGatewayOverviewTab";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useGatewaySetupRequiredReason } from "@/src/features/ai-gateway/hooks/useGatewaySetupRequiredReason";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
@@ -77,6 +79,7 @@ export function useGatewayPages(): GatewayPageEntry[] {
   });
   const { activeTab: modelsTab } = useGatewayModelsPageState();
   const mcpTab = useGatewayMcpPageTab();
+  const overviewTab = useGatewayOverviewTab(access.showMcp);
   const budgetsTab = useGatewayBudgetsTab(access.canManageGateway);
   const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
   const overviewSetup = useGatewayOverviewSetupVisit(organization?.id);
@@ -164,6 +167,13 @@ export function useGatewayPages(): GatewayPageEntry[] {
             projects={organization.projects}
           />
         ) : undefined,
+      tabsProps:
+        access.showMcp &&
+        showsOverviewHeaderControls &&
+        !showsNotSetUpNotice &&
+        access.isRecording !== false
+          ? buildGatewayOverviewTabs(organization.id, overviewTab)
+          : undefined,
       scrollable: true,
       hideTitle:
         overviewSetup.isSetupOpen ||
@@ -403,8 +413,13 @@ function getMcpPageHeaderActions({
   if (!canManageGateway || showNotDeployedNotice || showsNotSetUpNotice) {
     return undefined;
   }
-  if (mcpTab === GATEWAY_MCP_TABS.servers) {
-    return <GatewayMcpHeaderActions organizationId={organizationId} />;
+  if (
+    mcpTab === GATEWAY_MCP_TABS.servers ||
+    mcpTab === GATEWAY_MCP_TABS.virtualServers
+  ) {
+    return (
+      <GatewayMcpHeaderActions organizationId={organizationId} tab={mcpTab} />
+    );
   }
   if (mcpTab === GATEWAY_MCP_TABS.policies) {
     return (

@@ -4,25 +4,34 @@ import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
-import { OpenInAgentButton } from "@/src/features/open-in-agent/components/OpenInAgentButton/OpenInAgentButton";
+import { OpenInAgentButton } from "@/src/components/design-system/OpenInAgentButton/OpenInAgentButton";
 import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { AgentExample } from "./AgentExample";
 
 const SETUP_PROMPT =
-  "Inspect this project's existing Langfuse tracing integration. Trace one named agent using gen_ai.agent.name, or its existing agent.name or lc_agent_name convention. Carry the current agent name onto its model calls and tools, changing it when delegating. Run a small example and verify that Langfuse stores the name under attributes.gen_ai.agent.name, attributes.agent.name or lc_agent_name. If the name is missing, suggest the smallest change for this framework.";
+  "Inspect this project’s Langfuse integration and instrument one existing agent without changing its behavior. Reuse the framework’s native tracing. Record one start per invocation with a stable agent name. For OpenTelemetry, set gen_ai.agent.name and gen_ai.operation.name=invoke_agent together on the agent span. Propagate only the active agent name to its model calls and tools. Keep them nested under that run. Preserve any real delegation without adding agents or duplicate spans. Run a synthetic example locally and verify one recorded run, its timing, and any model usage and tool calls in Langfuse. Report anything you could not verify.";
 
 const SETUP_PROMPT_ID = "agents-setup";
 
 const DOCS_HREF =
   "https://langfuse.com/docs/observability/features/metadata#propagated-metadata";
 
-/** A filled agent page, shown under the empty state: set on a panel and faded out, so it reads as a sample. */
-function ExampleAgent() {
+/**
+ * A filled agent page, shown under the empty state: set on a panel and faded
+ * out, so it reads as a sample. With `flush` the panel sits on the bottom edge
+ * of a container that has no bottom padding.
+ */
+function ExampleAgent({ flush }: { flush: boolean }) {
   return (
-    <div className="mx-auto w-full max-w-6xl pb-6">
-      <div className="bg-muted flex flex-col gap-3 rounded-xl p-4">
+    <div className={"mx-auto w-full max-w-6xl " + (flush ? "mt-auto" : "pb-6")}>
+      <div
+        className={
+          "bg-muted flex flex-col gap-3 " +
+          (flush ? "rounded-t-xl px-4 pt-4" : "rounded-xl p-4")
+        }
+      >
         <Badge text="EXAMPLE" color="filled" />
         <div className="relative">
           <div className="max-h-192 overflow-hidden rounded-lg border">
@@ -41,9 +50,11 @@ function ExampleAgent() {
 export function AgentsEmptyState({
   emptyPeriod,
   changePeriod,
+  flush = false,
 }: {
   emptyPeriod: boolean;
   changePeriod?: () => void;
+  flush?: boolean;
 }) {
   const { copy, isCopied } = useCopyToClipboard();
   const [copyFailed, setCopyFailed] = useState(false);
@@ -92,6 +103,7 @@ export function AgentsEmptyState({
                 prompt={SETUP_PROMPT}
                 rememberedTool={rememberedTool}
                 onOpenIn={openInTool}
+                variant="primary"
               />
               <Button
                 text={isCopied ? "Copied" : "Copy prompt"}
@@ -116,7 +128,7 @@ export function AgentsEmptyState({
           </p>
         )}
       </EmptyState>
-      <ExampleAgent />
+      <ExampleAgent flush={flush} />
     </>
   );
 }
