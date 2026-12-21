@@ -826,6 +826,118 @@ describe("Media Upload API", () => {
     });
   });
 
+  describe("Upload URL deduplication", () => {
+    const uploadRequest = {
+      contentType: MediaContentType.PNG,
+      contentLength: validPNG.contentLength,
+      sha256Hash: validPNG.sha256Hash,
+      field: "input",
+    };
+
+    it("links reused media to the requesting trace or observation", async () => {
+      const first = await createMediaUploadUrl({
+        projectId,
+        body: { ...uploadRequest, traceId: `trace-${crypto.randomUUID()}` },
+      });
+      expect(first.uploadUrl).toEqual(expect.any(String));
+      expect(
+        await prisma.media.findUnique({
+          where: { projectId_id: { projectId, id: first.mediaId } },
+        }),
+      ).toMatchObject({
+        sha256Hash: validPNG.sha256Hash,
+        contentType: MediaContentType.PNG,
+        contentLength: BigInt(validPNG.contentLength),
+        bucketName: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
+        uploadHttpStatus: null,
+      });
+
+      await updateMediaUploadStatus({
+        projectId,
+        mediaId: first.mediaId,
+        body: { uploadedAt: new Date(), uploadHttpStatus: 200 },
+      });
+
+      const traceId = `trace-${crypto.randomUUID()}`;
+      const observationId = `observation-${crypto.randomUUID()}`;
+      const forTrace = await createMediaUploadUrl({
+        projectId,
+        body: { ...uploadRequest, traceId },
+      });
+      const forObservation = await createMediaUploadUrl({
+        projectId,
+        body: { ...uploadRequest, traceId, observationId, field: "output" },
+      });
+
+      expect(forTrace).toEqual({ mediaId: first.mediaId, uploadUrl: null });
+      expect(forObservation).toEqual({
+        mediaId: first.mediaId,
+        uploadUrl: null,
+      });
+      expect(
+        await prisma.traceMedia.findMany({ where: { projectId, traceId } }),
+      ).toEqual([
+        expect.objectContaining({
+          mediaId: first.mediaId,
+          field: "input",
+          origin: MediaAssociationOrigin.CLIENT_UPLOAD,
+        }),
+      ]);
+      expect(
+        await prisma.observationMedia.findMany({
+          where: { projectId, traceId },
+        }),
+      ).toEqual([
+        expect.objectContaining({
+          observationId,
+          mediaId: first.mediaId,
+          field: "output",
+          origin: MediaAssociationOrigin.CLIENT_UPLOAD,
+        }),
+      ]);
+    });
+
+    it("refreshes media that has not been uploaded instead of reusing it", async () => {
+      const first = await createMediaUploadUrl({
+        projectId,
+        body: { ...uploadRequest, traceId: `trace-${crypto.randomUUID()}` },
+      });
+      await updateMediaUploadStatus({
+        projectId,
+        mediaId: first.mediaId,
+        body: {
+          uploadedAt: new Date(),
+          uploadHttpStatus: 403,
+          uploadHttpError: "SignatureDoesNotMatch",
+        },
+      });
+
+      const traceId = `trace-${crypto.randomUUID()}`;
+      const retry = await createMediaUploadUrl({
+        projectId,
+        body: {
+          ...uploadRequest,
+          traceId,
+          contentType: MediaContentType.JPEG,
+        },
+      });
+
+      expect(retry.mediaId).toBe(first.mediaId);
+      expect(retry.uploadUrl).toEqual(expect.any(String));
+      expect(
+        await prisma.media.findUnique({
+          where: { projectId_id: { projectId, id: first.mediaId } },
+        }),
+      ).toMatchObject({
+        contentType: MediaContentType.JPEG,
+        bucketPath: expect.stringMatching(/\.jpeg$/),
+      });
+      expect(
+        await prisma.traceMedia.count({ where: { projectId, traceId } }),
+      ).toBe(1);
+    });
+  });
+
   describe("tRPC media reader", () => {
     it("ignores media link rows without a media parent", async () => {
       const traceId = `trace-${crypto.randomUUID()}`;
