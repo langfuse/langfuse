@@ -435,6 +435,130 @@ export const ToolLoopRootCause = meta.story({
   ),
 });
 
+export const LongTextTable = meta.story({
+  render: () => {
+    const blocks = [
+      {
+        id: "intro",
+        schema: "text@1",
+        props: {},
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "Error rates over the 30-day window, with the main cause and a suggested fix. Most errors are schema friction the server could absorb itself.",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "tool-reliability-table",
+        schema: "table@1",
+        props: {
+          columns: ["Tool", "Error rate", "Main cause", "Fix"],
+          rows: [
+            {
+              id: "row-1",
+              cells: [
+                "listObservations",
+                "8.3% (255)",
+                "Name-like columns need 'any of' instead of '=' in advanced filters",
+                "Accept '=' and coerce into single-value array on the server",
+              ],
+            },
+            {
+              id: "row-2",
+              cells: [
+                "queryMetrics",
+                "4.5% (98)",
+                "High-cardinality dimensions need an explicit row limit and sort order",
+                "Auto-fill default row limits and add concrete examples to tool schema",
+              ],
+            },
+            {
+              id: "row-3",
+              cells: [
+                "createScoreConfig",
+                "78% (81/104)",
+                "Wrong categories format passed when creating categorical score configs",
+                "Accept a plain list of labels and assign sequential numeric values",
+              ],
+            },
+            {
+              id: "row-4",
+              cells: [
+                "patchReportDraft",
+                "21%",
+                "Wrong block format when upserting nested row@1 children",
+                "Return the exact accepted block schema in validation error messages",
+              ],
+            },
+          ],
+        },
+      },
+    ] satisfies ReportBlock[];
+
+    return (
+      <ReportReader
+        reportPath="/project/project-1/reports/tool-reliability"
+        share={null}
+        cta={defaultStoryCta}
+        state={{
+          type: "ready",
+          history: [
+            {
+              number: 1,
+              editedAt: new Date("2026-12-18T16:47:00Z"),
+              documentIds: ["tool-reliability"],
+            },
+          ],
+          report: {
+            title: "Tool call reliability",
+            visibility: "PRIVATE",
+            number: 1,
+            layout: {
+              kind: "inbox",
+              documents: ["tool-reliability"],
+              propertyDisplay: [
+                { key: "area", label: "Area" },
+                {
+                  key: "impact",
+                  label: "Impact",
+                  options: [{ value: "High", tone: "danger" }],
+                },
+              ],
+            },
+            documents: [
+              {
+                documentId: "tool-reliability",
+                title: "Tool call reliability",
+                properties: { area: "Tools", impact: "High" },
+              },
+            ],
+          },
+          document: {
+            id: "tool-reliability",
+            title: "Tool call reliability",
+            jsonl: blocks.map((block) => JSON.stringify(block)).join("\n"),
+          },
+        }}
+        deleteAction={{ onDelete: () => {} }}
+        renderBlock={(block) =>
+          block.schema === "table@1" && !("source" in block.props) ? (
+            <ReportBlockView
+              kind="table"
+              state={{ ...block.props, type: "ready" }}
+            />
+          ) : null
+        }
+      />
+    );
+  },
+});
+
 export const SortReplayPrivacy = meta.story({
   name: "(Test) Replay excludes open report sort menu",
   render: () => (
