@@ -2167,8 +2167,8 @@ model BlobStorageIntegration {
   fileType          BlobStorageIntegrationFileType    @default(CSV) @map("file_type")
   exportMode        BlobStorageExportMode             @default(FULL_HISTORY) @map("export_mode")
   exportStartDate   DateTime?                         @map("export_start_date")
-  // Project exports only. ORGANIZATION rows leave the source null and the field
-  // groups empty. A CHECK constraint enforces this.
+  // Project exports only: ORGANIZATION rows leave the source null, which a CHECK
+  // constraint enforces. Their field groups are audit log field groups.
   exportSource      AnalyticsIntegrationExportSource? @map("export_source")
   exportFieldGroups String[]                          @default(["core", "basic", "time", "io", "metadata", "model", "usage", "prompt", "metrics", "tools", "trace_context"]) @map("export_field_groups")
   compressed        Boolean                           @default(true) @map("compressed")
