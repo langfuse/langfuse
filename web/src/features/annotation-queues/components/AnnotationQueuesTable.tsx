@@ -246,8 +246,17 @@ export function AnnotationQueuesTable({ projectId }: { projectId: string }) {
                   ),
                 }
         }
-        onRowClick={(row) => {
-          router.push(`/project/${projectId}/annotation-queues/${row.key.id}`);
+        onRowClick={(row, event) => {
+          const queueUrl = `/project/${projectId}/annotation-queues/${row.key.id}`;
+          if (event && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            window.open(
+              `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${queueUrl}`,
+              "_blank",
+            );
+            return;
+          }
+          router.push(queueUrl);
         }}
         pagination={{
           totalCount: queues.data?.totalCount ?? null,
