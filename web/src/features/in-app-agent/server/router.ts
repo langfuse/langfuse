@@ -50,9 +50,12 @@ import {
   getBackgroundConversationSnapshot,
   serializeConversationLatestRun,
   setBackgroundApprovalMode,
+  queueBackgroundMessage,
+  removeBackgroundQueuedMessage,
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
 import { captureInAppAgentApprovalModeChanged } from "@/src/features/in-app-agent/server/approvalModeEvents";
+import { captureInAppAgentQueueEvent } from "@/src/features/in-app-agent/server/queueEvents";
 
 const CONVERSATION_LIST_LIMIT = 50;
 const MAX_IN_APP_AGENT_MESSAGE_LENGTH = 32_000;
@@ -80,6 +83,15 @@ const StartRunInput = ConversationIdInput.extend({
   context: z.array(AgUiContextSchema).default([]),
   /** The mode picked before the first message; applied only to a new conversation. */
   approvalMode: InAppAgentApprovalModeSchema.optional(),
+});
+
+const QueueMessageInput = ConversationIdInput.extend({
+  message: z.string().trim().min(1).max(MAX_IN_APP_AGENT_MESSAGE_LENGTH),
+  context: z.array(AgUiContextSchema).default([]),
+});
+
+const RemoveQueuedMessageInput = ConversationIdInput.extend({
+  messageId: z.string(),
 });
 
 const CancelRunInput = ConversationIdInput.extend({
@@ -265,6 +277,71 @@ export const inAppAgentRouter = createTRPCRouter({
       }
 
       return result;
+    }),
+
+  /** Queue a follow-up that the worker sends once the active run succeeds. */
+  queueMessage: protectedProjectProcedureWithoutTracing
+    .input(QueueMessageInput)
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+      const accessScope = getInAppAgentApiAccessScope(
+        ctx.session.user,
+        input.projectId,
+      );
+      await assertInAppAgentRateLimit(accessScope, "in-app-agent-run");
+
+      const result = await queueBackgroundMessage({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        message: input.message,
+        context: input.context,
+        isV4Enabled: ctx.session.user.v4BetaEnabled === true,
+      });
+      if (result.queued) {
+        captureInAppAgentQueueEvent(
+          "in_app_agent:message_queued_server",
+          ctx.session.user.id,
+          { organizationId: accessScope.orgId, projectId: input.projectId },
+        );
+      }
+      return result;
+    }),
+
+  removeQueuedMessage: protectedProjectProcedureWithoutTracing
+    .input(RemoveQueuedMessageInput)
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+
+      const removed = await removeBackgroundQueuedMessage({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+        messageId: input.messageId,
+      });
+      if (removed) {
+        captureInAppAgentQueueEvent(
+          "in_app_agent:queued_message_removed_server",
+          ctx.session.user.id,
+          {
+            organizationId: getInAppAgentApiAccessScope(
+              ctx.session.user,
+              input.projectId,
+            ).orgId,
+            projectId: input.projectId,
+          },
+        );
+      }
     }),
 
   cancelRun: protectedProjectProcedureWithoutTracing

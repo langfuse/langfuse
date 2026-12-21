@@ -1177,7 +1177,7 @@ describe("AI gateway MCP end-to-end", () => {
           organizationId: ORGANIZATION_ID,
           server: {
             id: storedServer.id,
-            url: storedServer.url,
+            url: storedServer.url!,
             oauthConfig: storedServer.oauthConfig as never,
           },
           userId: memberUser.id,
@@ -1239,7 +1239,284 @@ describe("AI gateway MCP end-to-end", () => {
     },
     COMPLETION_TIMEOUT_MS,
   );
+
+  it(
+    "aggregates stateless 2026-07-28 and stateful 2025-11-25 sources behind a virtual MCP server and ingests virtual TOOL telemetry",
+    async () => {
+      const suffix = randomBytes(3).toString("hex");
+      const statelessName = `e2e-vsrc-stateless-${suffix}`;
+      const statefulName = `e2e-vsrc-stateful-${suffix}`;
+      const virtualName = `e2e-virtual-${suffix}`;
+      const statefulApiKey = `vsrc-key-${suffix}`;
+
+      const statelessMock = await startStateless2026McpServer();
+      const statefulMock = await startStateful2025McpServer(statefulApiKey);
+      const createdServerIds: string[] = [];
+
+      try {
+        const statelessServer = await suite.admin.caller.aiGateway.mcp.create({
+          orgId: ORGANIZATION_ID,
+          name: statelessName,
+          url: statelessMock.url,
+        });
+        createdServerIds.push(statelessServer.id);
+
+        const statefulServer = await suite.admin.caller.aiGateway.mcp.create({
+          orgId: ORGANIZATION_ID,
+          name: statefulName,
+          url: statefulMock.url,
+          auth: {
+            type: "API_KEY_SHARED",
+            headerName: "X-Api-Key",
+            headerPrefix: null,
+            value: statefulApiKey,
+          },
+        });
+        createdServerIds.push(statefulServer.id);
+
+        const virtualServer =
+          await suite.admin.caller.aiGateway.mcp.createVirtual({
+            orgId: ORGANIZATION_ID,
+            name: virtualName,
+            instructions: "Virtual E2E instructions",
+            sources: [
+              { serverId: statelessServer.id, tools: ["alpha_read"] },
+              { serverId: statefulServer.id, tools: ["echo_stateful"] },
+            ],
+          });
+        createdServerIds.push(virtualServer.id);
+        const deletesBeforeVirtualCalls = statefulMock.deletedSessionIds.length;
+
+        await withGatewayApiKey("openai.responses", async (key) => {
+          const endpoint = `${suite.gatewayBaseUrl}/mcp/${virtualName}`;
+          const postVirtual = (
+            body: Record<string, unknown>,
+            extraHeaders?: Record<string, string>,
+          ) =>
+            postMcpJson(endpoint, key.secretKey, body, {
+              "MCP-Protocol-Version": "2026-07-28",
+              ...extraHeaders,
+            });
+
+          // 1. server/discover returns virtual capabilities and configured instructions.
+          const discoverRes = await postVirtual(
+            {
+              jsonrpc: "2.0",
+              id: 1,
+              method: "server/discover",
+              params: { _meta: MCP_2026_META },
+            },
+            { "Mcp-Method": "server/discover" },
+          );
+          expect(discoverRes.status).toBe(200);
+          const discoverBody = (await discoverRes.json()) as {
+            result?: {
+              instructions?: string;
+              capabilities?: Record<string, unknown>;
+            };
+          };
+          expect(discoverBody.result?.instructions).toBe(
+            "Virtual E2E instructions",
+          );
+          expect(discoverBody.result?.capabilities?.tools).toBeDefined();
+
+          // 2. tools/list fans out across both modern stateless and legacy stateful sources.
+          const listRes = await postVirtual(
+            {
+              jsonrpc: "2.0",
+              id: 2,
+              method: "tools/list",
+              params: { _meta: MCP_2026_META },
+            },
+            { "Mcp-Method": "tools/list" },
+          );
+          expect(listRes.status).toBe(200);
+          const listBody = (await listRes.json()) as McpRpcBody;
+          expect(listBody.result?.tools?.map((t) => t.name)).toEqual([
+            `${statelessName}__alpha_read`,
+            `${statefulName}__echo_stateful`,
+          ]);
+
+          // 3. tools/call on the stateless source rewrites the name and ingests virtual TOOL telemetry.
+          const traceId = randomBytes(16).toString("hex");
+          const parentSpanId = randomBytes(8).toString("hex");
+          const alphaCallRes = await postVirtual(
+            {
+              jsonrpc: "2.0",
+              id: 3,
+              method: "tools/call",
+              params: {
+                name: `${statelessName}__alpha_read`,
+                arguments: { query: "hello-virtual" },
+                _meta: {
+                  ...MCP_2026_META,
+                  traceparent: `00-${traceId}-${parentSpanId}-01`,
+                },
+              },
+            },
+            {
+              "Mcp-Method": "tools/call",
+              "Mcp-Name": `${statelessName}__alpha_read`,
+            },
+          );
+          expect(alphaCallRes.status).toBe(200);
+          const observationId = alphaCallRes.headers.get(
+            "langfuse-observation-id",
+          );
+          expect(observationId).toBeTruthy();
+          const alphaCallBody = (await alphaCallRes.json()) as McpRpcBody;
+          expect(alphaCallBody.result?.content?.[0]?.text).toBe(
+            "alpha:hello-virtual",
+          );
+
+          await waitForExpect(
+            async () => {
+              const observation = await getObservationByIdFromEventsTable({
+                id: observationId!,
+                projectId: suite.projectId,
+                traceId,
+                fetchWithInputOutput: true,
+              });
+              expect(observation).toBeTruthy();
+              expect(observation?.type).toBe("TOOL");
+              expect(
+                observation?.metadata?.["langfuse.gateway.mcp.server.id"],
+              ).toBe(virtualServer.id);
+              expect(
+                observation?.metadata?.["langfuse.gateway.mcp.server.name"],
+              ).toBe(virtualName);
+              expect(
+                observation?.metadata?.["langfuse.gateway.mcp.server.virtual"],
+              ).toBe(true);
+            },
+            90_000,
+            POLL_INTERVAL_MS,
+          );
+
+          // 4. tools/call on the stateful 2025-11-25 source injects shared auth, runs, and closes its session.
+          const statefulCallRes = await postVirtual(
+            {
+              jsonrpc: "2.0",
+              id: 4,
+              method: "tools/call",
+              params: {
+                name: `${statefulName}__echo_stateful`,
+                arguments: { msg: "from-virtual" },
+                _meta: MCP_2026_META,
+              },
+            },
+            {
+              "Mcp-Method": "tools/call",
+              "Mcp-Name": `${statefulName}__echo_stateful`,
+            },
+          );
+          expect(statefulCallRes.status).toBe(200);
+          const statefulCallBody = (await statefulCallRes.json()) as McpRpcBody;
+          expect(statefulCallBody.result?.content?.[0]?.text).toContain(
+            "msg=from-virtual",
+          );
+          expect(statefulMock.deletedSessionIds.length).toBe(
+            deletesBeforeVirtualCalls + 2,
+          );
+          expect(statefulMock.activeSessions.size).toBe(0);
+
+          // 5. Unpicked tools on a source server are rejected without hitting upstream.
+          const hiddenCallRes = await postVirtual(
+            {
+              jsonrpc: "2.0",
+              id: 5,
+              method: "tools/call",
+              params: {
+                name: `${statelessName}__alpha_hidden`,
+                arguments: {},
+                _meta: MCP_2026_META,
+              },
+            },
+            { "Mcp-Method": "tools/call" },
+          );
+          expect(hiddenCallRes.status).toBe(200);
+          const hiddenBody = (await hiddenCallRes.json()) as {
+            error?: { code?: number; data?: { code?: string } };
+          };
+          expect(hiddenBody.error?.code).toBe(-32602);
+          expect(hiddenBody.error?.data?.code).toBe("mcp_tool_not_found");
+        });
+      } finally {
+        await Promise.all([statelessMock.close(), statefulMock.close()]);
+        for (const id of [...createdServerIds].reverse()) {
+          await suite.admin.caller.aiGateway.mcp
+            .delete({ orgId: ORGANIZATION_ID, id })
+            .catch(() => {});
+        }
+      }
+    },
+    COMPLETION_TIMEOUT_MS,
+  );
 });
+
+async function startStateless2026McpServer() {
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== "POST") {
+      res.writeHead(405, { Allow: "POST" });
+      res.end();
+      return;
+    }
+    const raw = await readIncomingBody(req);
+    const body = (raw.length > 0 ? JSON.parse(raw) : {}) as {
+      id?: unknown;
+      method?: string;
+      params?: { name?: string; arguments?: { query?: string } };
+    };
+    if (body.method === "tools/list") {
+      return sendJsonResponse(res, 200, {
+        jsonrpc: "2.0",
+        id: body.id ?? null,
+        result: {
+          resultType: "complete",
+          tools: [
+            { name: "alpha_read", inputSchema: { type: "object" } },
+            { name: "alpha_hidden", inputSchema: { type: "object" } },
+          ],
+        },
+      });
+    }
+    if (body.method === "tools/call" && body.params?.name === "alpha_read") {
+      const query = body.params.arguments?.query ?? "";
+      return sendJsonResponse(res, 200, {
+        jsonrpc: "2.0",
+        id: body.id ?? null,
+        result: {
+          content: [{ type: "text", text: `alpha:${query}` }],
+        },
+      });
+    }
+    return sendJsonResponse(res, 200, {
+      jsonrpc: "2.0",
+      id: body.id ?? null,
+      error: { code: -32601, message: "Method not found" },
+    });
+  };
+
+  const server = createServer((req, res) => {
+    handleRequest(req, res).catch(() => {
+      if (!res.headersSent) {
+        sendJsonResponse(res, 500, { error: "internal test server error" });
+      }
+    });
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, STATEFUL_MCP_LOCAL_HOST, () => resolve());
+  });
+  const address = server.address() as AddressInfo;
+  return {
+    url: `http://${STATEFUL_MCP_LOCAL_HOST}:${address.port}/mcp`,
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
+}
 
 function sendJsonResponse(
   res: ServerResponse,

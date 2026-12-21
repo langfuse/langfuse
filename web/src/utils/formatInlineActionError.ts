@@ -1,10 +1,11 @@
 import { TRPCClientError } from "@trpc/client";
-import { ZodError } from "zod";
-import { getTrpcErrorCode, isNetworkConnectivityError } from "@/src/utils/api";
 import {
-  formatTrpcZodValidationDescription,
-  isTrpcZodValidationError,
-} from "@/src/utils/trpcValidationError";
+  formatValidationIssueLine,
+  getValidationIssues,
+  isSerializedData,
+} from "@/src/features/form-validation/validationIssues";
+import { getTrpcErrorCode, isNetworkConnectivityError } from "@/src/utils/api";
+import { isTrpcZodValidationError } from "@/src/utils/trpcValidationError";
 
 const RAW_ERROR_TITLES = new Set([
   "bad request",
@@ -31,87 +32,12 @@ const FORBIDDEN_FALLBACK = "You don't have permission to do that.";
 const OPAQUE_FORBIDDEN_RE =
   /^(?:forbidden\b|unauthorized\b|user does not have access\b|access denied\b)/i;
 
-const VALIDATION_PATH_RE = /^[A-Za-z0-9_.$[\]-]+$/;
-
-function formatValidationField(path: string): string {
-  const words = path
-    .split(".")
-    .filter((segment) => segment.length > 0 && !/^\d+$/.test(segment))
-    .map((segment) =>
-      segment
-        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-        .replace(/[_-]+/g, " ")
-        .trim()
-        .toLowerCase(),
-    )
-    .filter(Boolean)
-    .join(" ");
-
-  if (!words) return "";
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-function formatValidationLine(line: string): string {
-  const trimmed = line.trim();
-  if (!trimmed) return "";
-
-  const colonIndex = trimmed.indexOf(": ");
-  if (colonIndex > 0) {
-    const prefix = trimmed.slice(0, colonIndex);
-    const rest = trimmed.slice(colonIndex + 2).trim();
-    if (VALIDATION_PATH_RE.test(prefix) && rest) {
-      const label = formatValidationField(prefix);
-      return label ? `${label}: ${rest}` : rest;
-    }
+/** Validation issues from a tRPC input validation error or a `ZodError`. */
+function getInlineValidationIssues(error: Error) {
+  if (error instanceof TRPCClientError && !isTrpcZodValidationError(error)) {
+    return null;
   }
-
-  return trimmed;
-}
-
-function formatValidationDescription(description: string): string {
-  return description
-    .split("\n")
-    .map(formatValidationLine)
-    .filter(Boolean)
-    .join("; ");
-}
-
-function getZodIssues(
-  error: unknown,
-): ReadonlyArray<{ path?: unknown; message?: unknown }> | null {
-  if (error instanceof ZodError) return error.issues;
-  if (
-    error instanceof Error &&
-    error.name === "ZodError" &&
-    "issues" in error &&
-    Array.isArray(error.issues)
-  ) {
-    return error.issues as ReadonlyArray<{ path?: unknown; message?: unknown }>;
-  }
-  return null;
-}
-
-function formatZodErrorIssues(error: unknown): string | null {
-  const issues = getZodIssues(error);
-  if (!issues || issues.length === 0) return null;
-
-  const lines: string[] = [];
-  for (const issue of issues) {
-    if (typeof issue.message !== "string") continue;
-    const message = issue.message.trim();
-    if (!message) continue;
-
-    const rawPath = Array.isArray(issue.path)
-      ? issue.path
-          .filter((part) => part !== undefined && part !== null && part !== "")
-          .map(String)
-          .join(".")
-      : "";
-    const label = rawPath ? formatValidationField(rawPath) : "";
-    lines.push(label ? `${label}: ${message}` : message);
-  }
-
-  return lines.length > 0 ? lines.join("; ") : null;
+  return getValidationIssues(error);
 }
 
 /**
@@ -126,16 +52,10 @@ export function formatInlineActionError(
   if (!(error instanceof Error)) return fallback;
   if (isNetworkConnectivityError(error)) return fallback;
 
-  if (isTrpcZodValidationError(error)) {
-    const validationMessage = formatTrpcZodValidationDescription(error);
-    const formatted = validationMessage
-      ? formatValidationDescription(validationMessage)
-      : "";
-    return formatted || fallback;
+  const validationIssues = getInlineValidationIssues(error);
+  if (validationIssues) {
+    return validationIssues.map(formatValidationIssueLine).join("; ");
   }
-
-  const zodValidationMessage = formatZodErrorIssues(error);
-  if (zodValidationMessage) return zodValidationMessage;
 
   const trpcCode = getTrpcErrorCode(error);
   if (error instanceof TRPCClientError && !trpcCode) return fallback;
@@ -146,7 +66,7 @@ export function formatInlineActionError(
       message === trpcCode ||
       RAW_ERROR_TITLES.has(message.toLowerCase()) ||
       OPAQUE_FORBIDDEN_RE.test(message) ||
-      (message.startsWith("[") && message.endsWith("]"))
+      isSerializedData(message)
     ) {
       return FORBIDDEN_FALLBACK;
     }
@@ -158,7 +78,7 @@ export function formatInlineActionError(
   if (!message) return fallback;
   if (trpcCode && message === trpcCode) return fallback;
   if (RAW_ERROR_TITLES.has(message.toLowerCase())) return fallback;
-  if (message.startsWith("[") && message.endsWith("]")) return fallback;
+  if (isSerializedData(message)) return fallback;
 
   return message;
 }

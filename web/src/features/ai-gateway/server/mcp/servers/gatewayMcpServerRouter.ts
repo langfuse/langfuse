@@ -18,7 +18,11 @@ import {
   GatewayMcpCapabilitySchema,
   GatewayMcpServerAuthInputSchema,
   GatewayMcpServerNameSchema,
+  GatewayMcpServerTypeSchema,
   GatewayMcpServerUrlSchema,
+  GatewayMcpVirtualInstructionsSchema,
+  GatewayMcpVirtualServerCreateSourcesInputSchema,
+  GatewayMcpVirtualServerSourcesInputSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
@@ -44,6 +48,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   list: protectedOrganizationProcedure
     .input(
       offsetPaginatedOrganizationInput.extend({
+        type: GatewayMcpServerTypeSchema.optional(),
         searchQuery: z.string().trim().optional(),
       }),
     )
@@ -51,6 +56,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).list({
         organizationId: input.orgId,
+        type: input.type,
         userId: ctx.session.user.id,
         searchQuery: input.searchQuery || undefined,
         page: input.page,
@@ -104,6 +110,43 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         id: input.id,
         auth: input.auth,
         disabledCapabilities: input.disabledCapabilities,
+        session: ctx.session,
+      });
+    }),
+
+  createVirtual: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        name: GatewayMcpServerNameSchema,
+        instructions: GatewayMcpVirtualInstructionsSchema.nullish(),
+        sources: GatewayMcpVirtualServerCreateSourcesInputSchema,
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).createVirtual({
+        organizationId: input.orgId,
+        name: input.name,
+        instructions: input.instructions,
+        sources: input.sources,
+        session: ctx.session,
+      });
+    }),
+
+  updateVirtual: protectedOrganizationProcedure
+    .input(
+      mcpServerIdInput.extend({
+        instructions: GatewayMcpVirtualInstructionsSchema.nullish(),
+        sources: GatewayMcpVirtualServerSourcesInputSchema.optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).updateVirtual({
+        organizationId: input.orgId,
+        id: input.id,
+        instructions: input.instructions,
+        sources: input.sources,
         session: ctx.session,
       });
     }),
@@ -250,6 +293,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   listMatching: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
+        type: GatewayMcpServerTypeSchema.optional(),
         searchQuery: z.string().trim().optional(),
       }),
     )
@@ -257,6 +301,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).listMatching({
         organizationId: input.orgId,
+        type: input.type,
         searchQuery: input.searchQuery || undefined,
       });
     }),
@@ -274,6 +319,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
             .min(MIN_TIME_SERIES_TIMESTAMP)
             .max(MAX_TIME_SERIES_TIMESTAMP),
           granularity: z.enum(["day", "week", "month"]),
+          type: GatewayMcpServerTypeSchema.optional(),
           selection: z
             .discriminatedUnion("type", [
               z.object({
@@ -301,6 +347,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         fromTimestamp: input.fromTimestamp,
         toTimestamp: input.toTimestamp,
         granularity: input.granularity,
+        type: input.type,
         selection: input.selection,
       });
     }),

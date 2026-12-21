@@ -51,10 +51,8 @@ import {
 import { type AggregatedTraceMetrics } from "@/src/features/traces/fns/aggregateTraceMetrics";
 import { resolveEvaluatorIdMetadata } from "@/src/features/traces/fns/resolveEvaluatorIdMetadata";
 import { api } from "@/src/utils/api";
-import {
-  buildLocalIsoDatePresentation,
-  formatIntervalSeconds,
-} from "@/src/utils/dates";
+import { buildLocalIsoDatePresentation } from "@/src/fns/dates/buildLocalIsoDatePresentation.pure";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 
 export interface ObservationDetailViewHeaderProps {
   observation: ObservationReturnTypeWithMetadata;

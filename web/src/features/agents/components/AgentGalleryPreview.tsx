@@ -45,7 +45,7 @@ function useAgentTrend(scope: GalleryScope, name: string) {
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId: scope.projectId,
-      agentScope: runs ? { name, requireRun: true } : { name },
+      agentScope: runs ? { name, selection: "runs" } : { name },
       version: "v2",
       query: agentQuery(scope.range, runs ? "runs" : "traces"),
     },
@@ -223,14 +223,10 @@ function LineTrend({
     </svg>
   );
 }
-function Metrics({ item, scope, cost }: ItemProps & { cost: string | null }) {
+function Metrics({ item, cost }: { item: GalleryItem; cost: string | null }) {
   return (
     <span className="text-muted-foreground flex gap-4 overflow-hidden text-xs whitespace-nowrap">
-      {item.count && (
-        <span>
-          {item.count} {scope.measure}
-        </span>
-      )}
+      {item.count && <span>{item.count}</span>}
       {cost && <span>{cost}</span>}
     </span>
   );
@@ -252,7 +248,7 @@ function SoftItem({ item, scope }: ItemProps) {
             <span className="truncate text-sm font-bold" title={item.name}>
               {item.name}
             </span>
-            <Metrics item={item} scope={scope} cost={cost} />
+            <Metrics item={item} cost={cost} />
           </span>
         </span>
         <LineTrend tone="lighter" values={trend.values} height="xs" />
@@ -290,7 +286,7 @@ function CompactItem({
           <span className="truncate text-sm font-bold" title={item.name}>
             {item.name}
           </span>
-          <Metrics item={item} scope={scope} cost={cost} />
+          <Metrics item={item} cost={cost} />
         </span>
         <FaintTrend values={trend.values} size="mini" />
       </Link>
@@ -367,9 +363,7 @@ function PlusRow({ item, scope }: ItemProps) {
               {item.name}
             </span>
             <p className="text-muted-foreground flex flex-wrap gap-x-2 gap-y-1 text-xs tabular-nums">
-              <span className={PLUS_CELLS.count}>
-                {item.count} {scope.measure}
-              </span>
+              <span className={PLUS_CELLS.count}>{item.count}</span>
               {trend.visible && <PlusNumbers item={item} scope={scope} />}
             </p>
           </div>

@@ -413,8 +413,13 @@ function getMcpPageHeaderActions({
   if (!canManageGateway || showNotDeployedNotice || showsNotSetUpNotice) {
     return undefined;
   }
-  if (mcpTab === GATEWAY_MCP_TABS.servers) {
-    return <GatewayMcpHeaderActions organizationId={organizationId} />;
+  if (
+    mcpTab === GATEWAY_MCP_TABS.servers ||
+    mcpTab === GATEWAY_MCP_TABS.virtualServers
+  ) {
+    return (
+      <GatewayMcpHeaderActions organizationId={organizationId} tab={mcpTab} />
+    );
   }
   if (mcpTab === GATEWAY_MCP_TABS.policies) {
     return (

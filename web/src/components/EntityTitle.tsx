@@ -1,10 +1,8 @@
 import { type ObservationLevelType } from "@langfuse/shared";
 import { type ReactNode } from "react";
 
-import {
-  ItemTypeTile,
-  type LangfuseItemType,
-} from "@/src/components/ItemBadge";
+import { ItemTypeTile } from "@/src/components/ItemBadge";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { TitleRenameField } from "@/src/components/TitleRenameField";
 import DocPopup, {

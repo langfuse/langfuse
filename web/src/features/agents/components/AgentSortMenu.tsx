@@ -11,7 +11,7 @@ const SORT_OPTIONS: { label: string; value: AgentSort }[] = [
 ];
 
 /** Picks what the agent list is ordered by; the pick lives in the address as `sort=`. */
-export function AgentSortMenu() {
+export function AgentSortMenu({ measure }: { measure: "runs" | "traces" }) {
   const router = useRouter();
   const value = agentSortOf(router.query);
   const pick = (next: AgentSort) => {
@@ -34,7 +34,10 @@ export function AgentSortMenu() {
       items={SORT_OPTIONS.map((option) => ({
         type: "radio" as const,
         id: option.value,
-        title: option.label,
+        title:
+          option.value === "traces" && measure === "runs"
+            ? "Runs"
+            : option.label,
         checked: value === option.value,
         onSelect: () => pick(option.value),
       }))}

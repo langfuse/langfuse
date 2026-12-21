@@ -63,7 +63,8 @@ export function CreateRuleDialogContent({
   initialTargetObject?: EvalTargetObject;
   requestedTargetObject?:
     | ObservationEvalTargetObject
-    | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+    | typeof EvalTargetObject.TRACE_TRANSCRIPT
+    | typeof EvalTargetObject.SESSION_TRANSCRIPT;
   lockScope?: boolean;
   evaluatorSearch: string;
   onCreated?: () => void;

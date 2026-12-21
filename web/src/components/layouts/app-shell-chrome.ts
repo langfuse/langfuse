@@ -8,7 +8,6 @@
  * (the divider has to reach the sidebar) while its *content* can be
  * container-capped on settings pages.
  */
-export const APP_SHELL_CHROME_ROW_CLASS =
-  "border-section flex min-h-11 items-center border-b";
+export const APP_SHELL_CHROME_ROW_CLASS = "flex min-h-11 items-center border-b";
 
 export const APP_SHELL_CHROME_ROW_TEST_ID = "app-shell-chrome-row";

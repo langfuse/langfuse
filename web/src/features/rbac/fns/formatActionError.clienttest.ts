@@ -21,7 +21,7 @@ describe("formatActionError", () => {
       ]),
     );
     expect(formatActionError(zodError, FALLBACK)).toBe(
-      "name: Name must be at least 1 character",
+      "Name must be at least 1 character",
     );
   });
 
