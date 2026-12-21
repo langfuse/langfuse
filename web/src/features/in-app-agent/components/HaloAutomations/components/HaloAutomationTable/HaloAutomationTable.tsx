@@ -32,7 +32,6 @@ const buildColumns = (
     ),
   },
   {
-    id: "status",
     accessorKey: "pausedAt",
     header: "Status",
     size: 96,
@@ -47,7 +46,6 @@ const buildColumns = (
     },
   },
   {
-    id: "schedule",
     accessorKey: "triggers",
     header: "Schedule",
     size: 280,
@@ -78,7 +76,6 @@ const buildColumns = (
     },
   },
   {
-    id: "latestRun",
     accessorKey: "runs",
     header: "Latest run",
     size: 120,
