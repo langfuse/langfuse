@@ -240,6 +240,11 @@ describe("langQ parser", () => {
     });
   });
 
+  it("quotes a literal and beside a group or a negation", () => {
+    expect(serialize(parse('(a b) "and" c').ast)).toBe('(a b) "and" c');
+    expect(serialize(parse('"and" NOT name:foo').ast)).toBe('"and" -name:foo');
+  });
+
   it("keeps quoted or, and, and not as literal text", () => {
     for (const word of ["or", "and", "not", "OR", "AND", "NOT"]) {
       const committed = planCommit(`"${word}"`);

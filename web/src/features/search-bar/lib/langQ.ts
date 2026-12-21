@@ -1199,21 +1199,6 @@ function serializeSameFieldOr(filters: FilterNode[], negated = false): string {
 // free-text word (part of a multi-word phrase like `type error`): those must
 // NOT be quoted per-word, or the phrase corrupts to `"type" error`. Mirror
 // invariant with validate.ts's standalone-field-token check.
-function nodeContainsFilter(node: ASTNode | undefined): boolean {
-  if (node === undefined) return false;
-  switch (node.kind) {
-    case "filter":
-      return true;
-    case "text":
-      return false;
-    case "not":
-      return nodeContainsFilter(node.child);
-    case "and":
-    case "or":
-      return node.children.some(nodeContainsFilter);
-  }
-}
-
 function serializeText(
   node: TextNode,
   phraseInternal: boolean,
@@ -1269,14 +1254,16 @@ export function serialize(
               prev?.kind === "text" || next?.kind === "text";
             // Keep a phrase's non-uppercase "and" bare, in the case the user
             // typed, so `terms and conditions` round-trips as that phrase.
-            // Next to a filter it must be quoted, or the next parse would
-            // read it as the operator and drop it. Exact `AND` is an operator
-            // and never reaches this text node.
+            // A group, negation, or filter beside it must stay quoted, or the
+            // next parse reads it as the operator and drops it. Exact `AND`
+            // is an operator and never reaches this text node.
+            const besideText = (node: ASTNode | undefined) =>
+              node === undefined || node.kind === "text";
             if (
               c.value.toLowerCase() === "and" &&
               c.value !== "AND" &&
-              !nodeContainsFilter(prev) &&
-              !nodeContainsFilter(next)
+              besideText(prev) &&
+              besideText(next)
             ) {
               return c.value;
             }
