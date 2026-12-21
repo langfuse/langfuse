@@ -823,7 +823,8 @@ fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<R
     let compiled = regex::pattern_matcher(pattern).unwrap();
     let mut caps = None;
     let mut spans = Vec::new();
-    regex::for_each_match(&compiled, &mut caps, text, |start, end| {
+    let mut elapsed = Duration::ZERO;
+    let status = regex::for_each_match(&compiled, &mut caps, text, &mut elapsed, |start, end| {
         if start < end {
             spans.push(RedactionSpan {
                 start,
@@ -832,7 +833,9 @@ fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<R
                 label,
             });
         }
+        ControlFlow::Continue(())
     });
+    assert_eq!(status, ScanStatus::Completed);
     spans
 }
 
@@ -1218,4 +1221,48 @@ fn tool_argument_json_corruption_fails_closed_and_compaction_skips_response_guar
     }
 
     assert!(!crate::providers::Route::OpenAiResponsesCompact.evaluates_response_guardrails());
+}
+
+#[test]
+fn redact_scan_budget_fails_closed_and_span_scratch_respects_memory_budget() {
+    // 1. Pathological leftmost-first alternation exceeds the 500ms scan deadline
+    //    and fails closed (`guardrail_evaluation_failed`) instead of running O(N^2).
+    let quad_rules = [redact_guardrail("quad", "[X]", &["foo.*bar|foo"])];
+    let repeated = "foo ".repeat(32 * 1024); // 128 KiB -> >4s unguarded in release, hits 500ms deadline
+    let quad_body =
+        serde_json::json!({"messages": [{"role": "user", "content": repeated}]}).to_string();
+    let quad_members = scanned(&quad_body, &["messages"]);
+    let outcome = check_request(
+        &quad_rules,
+        ApiFormat::OpenAiChatCompletions,
+        quad_body.as_bytes(),
+        &quad_members,
+    );
+    let rejection = outcome.rejection().unwrap();
+    assert_eq!(rejection.error_code(), "guardrail_evaluation_failed");
+
+    // 2. Dense 1-byte matches on 64 KiB with a 1-byte label ("X") would need only
+    //    ~128 KiB for the output buffer (fitting inside 512 KiB), but ~2.5 MiB for
+    //    `span_scratch`; charging `span_scratch` before growing must return Busy
+    //    and release all permits on exit.
+    let dot_rules = [redact_guardrail("dot", "X", &["."])];
+    let dense = "a".repeat(64 * 1024);
+    let dense_body =
+        serde_json::json!({"messages": [{"role": "user", "content": dense}]}).to_string();
+    let dense_members = scanned(&dense_body, &["messages"]);
+    let budget_512k = Arc::new(Semaphore::new(512 * 1024));
+    let dense_result = apply_local_guardrails(
+        &dot_rules,
+        dense_body.as_bytes(),
+        &dense_members,
+        &last_turn(
+            ApiFormat::OpenAiChatCompletions,
+            dense_body.as_bytes(),
+            &dense_members,
+        ),
+        TEST_MAX_SCAN_BYTES,
+        Some(&budget_512k),
+    );
+    assert!(matches!(dense_result, Err(ResolutionError::Busy)));
+    assert_eq!(budget_512k.available_permits(), 512 * 1024);
 }

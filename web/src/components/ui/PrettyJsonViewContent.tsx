@@ -39,7 +39,8 @@ import {
   getValueStringLength,
   isJsonRowExpandable,
 } from "@/src/components/table/ValueCell";
-import { ItemBadge, type LangfuseItemType } from "@/src/components/ItemBadge";
+import { LangfuseEntityBadge } from "@/src/components/design-system/LangfuseEntityBadge/LangfuseEntityBadge.pure";
+import { type LangfuseItemType } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 
 import { LargeStringFallback } from "@/src/components/ui/LargeStringFallback";
 
@@ -315,7 +316,7 @@ function JsonPrettyTable({
         >
           {itemBadgeType && (
             <span className="mr-1 inline-block align-middle">
-              <ItemBadge type={itemBadgeType} isSmall={true} />
+              <LangfuseEntityBadge type={itemBadgeType} isSmall={true} />
             </span>
           )}
           {renderKeyText(row.original.key)}
