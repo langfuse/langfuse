@@ -248,6 +248,9 @@ export const userAccountRouter = createTRPCRouter({
         await tx.sessionView.deleteMany({
           where: { createdBy: userId, ownership: "PRIVATE" },
         });
+        await tx.report.deleteMany({
+          where: { ownerId: userId, visibility: "PRIVATE" },
+        });
         await tx.user.delete({
           where: { id: userId },
         });

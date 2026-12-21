@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
+import type { MemberInviteSurface } from "@/src/features/rbac/types/memberInviteAnalytics";
 import type * as ApiModule from "@/src/utils/api";
 import type { LockState } from "@/src/features/plan-locks/types";
 
@@ -137,7 +138,10 @@ const trpcServerError = (opts: {
     },
   });
 
-function renderInviteDialog(defaultOrgRole?: Role) {
+function renderInviteDialog(
+  defaultOrgRole?: Role,
+  surface: MemberInviteSurface = "members_settings",
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -158,7 +162,7 @@ function renderInviteDialog(defaultOrgRole?: Role) {
             orgId: "org-1",
             project: { id: "project-1", name: "Support assistant" },
           }}
-          surface="members_settings"
+          surface={surface}
           defaultOrgRole={defaultOrgRole}
         >
           {({ openInviteDialog }) => (
@@ -282,7 +286,7 @@ describe("a retry after some addresses failed", () => {
     successToastMock.mockClear();
   });
 
-  it("counts the earlier send's invites in the toast", async () => {
+  it("retries only the failed addresses and skips the success toast in members settings", async () => {
     invite
       .mockResolvedValueOnce({
         invited: ["ada@example.com"],
@@ -296,7 +300,7 @@ describe("a retry after some addresses failed", () => {
         addedToProject: [],
         failed: [],
       });
-    renderInviteDialog();
+    renderInviteDialog(undefined, "members_settings");
     addAddresses("ada@example.com", "bob@example.com");
 
     sendInvites();
@@ -306,25 +310,21 @@ describe("a retry after some addresses failed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await vi.waitFor(() =>
-      expect(successToastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "2 invites sent" }),
-      ),
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+    expect(successToastMock).not.toHaveBeenCalled();
     expect(invite).toHaveBeenLastCalledWith(
       expect.objectContaining({ emails: ["bob@example.com"] }),
     );
   });
 
-  it("still counts the earlier send's invites after the list is edited", async () => {
+  it("counts the earlier send's invites in the toast when opened off members settings", async () => {
     invite
       .mockResolvedValueOnce({
         invited: ["ada@example.com"],
         added: [],
         addedToProject: [],
-        failed: [
-          { email: "bob@example.com", reason: "other" },
-          { email: "cyd@example.com", reason: "other" },
-        ],
+        failed: [{ email: "bob@example.com", reason: "other" }],
       })
       .mockResolvedValueOnce({
         invited: ["bob@example.com"],
@@ -332,17 +332,14 @@ describe("a retry after some addresses failed", () => {
         addedToProject: [],
         failed: [],
       });
-    renderInviteDialog();
-    addAddresses("ada@example.com", "bob@example.com", "cyd@example.com");
+    renderInviteDialog(undefined, "comments");
+    addAddresses("ada@example.com", "bob@example.com");
 
     sendInvites();
     expect(
-      await screen.findByText("1 invite sent. 2 weren't sent."),
+      await screen.findByText("1 invite sent. 1 wasn't sent."),
     ).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Remove cyd@example\.com/ }),
-    );
-    sendInvites();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await vi.waitFor(() =>
       expect(successToastMock).toHaveBeenCalledWith(

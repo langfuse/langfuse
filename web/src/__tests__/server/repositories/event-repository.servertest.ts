@@ -4,8 +4,10 @@ import {
   createEventsCh,
   getEventsDispatchEventStream,
   getObservationsForTraceFromEventsTable,
+  getObservationsWithIOForSessionFromEvents,
   getObservationsWithModelDataFromEventsTable,
   getObservationsCountFromEventsTable,
+  MAX_SESSION_EVENT_BYTES,
   getObservationsCountsFromEventsTable,
   getObservationByIdFromEventsTable,
   getObservationIdentityByIdFromEventsTable,
@@ -4909,6 +4911,89 @@ describe("Clickhouse Events Repository Test", () => {
           }),
         ]);
       });
+    });
+  });
+
+  maybe("getObservationsWithIOForSessionFromEvents", () => {
+    it("should read every observation of the session with its I/O", async () => {
+      const sessionId = randomUUID();
+      const traceId = randomUUID();
+      const spanId = randomUUID();
+      const generationId = randomUUID();
+      const start = new Date();
+
+      await createEventsCh([
+        createEvent({
+          id: spanId,
+          span_id: spanId,
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: sessionId,
+          type: "SPAN",
+          input: "span input",
+          output: "span output",
+          start_time: start,
+        }),
+        createEvent({
+          id: generationId,
+          span_id: generationId,
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: sessionId,
+          parent_span_id: spanId,
+          type: "GENERATION",
+          input: "generation input",
+          output: "generation output",
+          // The latest start, with microseconds past its last millisecond.
+          start_time: new Date(start.getTime() + 1000)
+            .toISOString()
+            .replace("T", " ")
+            .replace("Z", "456"),
+        }),
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: randomUUID(),
+          type: "GENERATION",
+          start_time: start,
+        }),
+      ]);
+
+      const result = await getObservationsWithIOForSessionFromEvents({
+        projectId,
+        sessionId,
+        timestamp: start,
+      });
+
+      const observations = "observations" in result ? result.observations : [];
+      expect(
+        Object.fromEntries(
+          observations.map(({ id, input, output }) => [id, [input, output]]),
+        ),
+      ).toEqual({
+        [spanId]: ["span input", "span output"],
+        [generationId]: ["generation input", "generation output"],
+      });
+    });
+
+    it("should report a session past the event byte cap as too large", async () => {
+      const sessionId = randomUUID();
+      await createEventsCh([
+        createEvent({
+          project_id: projectId,
+          trace_id: randomUUID(),
+          session_id: sessionId,
+          event_bytes: MAX_SESSION_EVENT_BYTES + 1,
+        }),
+      ]);
+
+      await expect(
+        getObservationsWithIOForSessionFromEvents({
+          projectId,
+          sessionId,
+          timestamp: new Date(),
+        }),
+      ).resolves.toEqual({ unavailableReason: "too_large" });
     });
   });
 

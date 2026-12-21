@@ -52,7 +52,7 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::ReasoningLevelNotAllowed => (ErrorOrigin::Client, "reasoning_level_not_allowed"),
         R::FastModeNotAllowed => (ErrorOrigin::Client, "fast_mode_not_allowed"),
         R::NoRoute => (ErrorOrigin::Client, "no_route"),
-        R::McpNotEnabled => (ErrorOrigin::Client, "mcp_not_enabled"),
+        R::McpServerNotAllowed => (ErrorOrigin::Client, "mcp_server_not_allowed"),
         R::McpServerNotFound => (ErrorOrigin::Client, "mcp_server_not_found"),
         R::RateLimited(limit) => (ErrorOrigin::Client, rate_limited_reason(limit.kind())),
         R::GatewayRateLimited(_) => (ErrorOrigin::Client, "gateway_rate_limited"),
@@ -169,6 +169,27 @@ impl MemoryReservation {
                 budget,
             }))
         })
+    }
+
+    /// Splits `bytes` already-held permits out into an independent reservation
+    /// so a blocking task can own them across cancellation and return them via
+    /// [`Self::absorb`].
+    pub(crate) fn split_off(&mut self, bytes: usize) -> Option<Self> {
+        let split = self.bytes.split(bytes)?;
+        Some(Self {
+            bytes: split,
+            overhead: 0,
+            budget: Arc::clone(&self.budget),
+        })
+    }
+
+    /// Transfers all already-held memory permits from `other` into `self`
+    /// without acquiring additional budget or double-counting.
+    pub(crate) fn absorb(&mut self, mut other: Self) {
+        let permits = other.bytes.num_permits();
+        if let Some(transferred) = other.bytes.split(permits) {
+            self.bytes.merge(transferred);
+        }
     }
 
     fn try_acquire(&mut self, bytes: usize, phase: &'static str) -> Result<(), ResolutionError> {
@@ -368,6 +389,10 @@ impl InferenceService {
             .ok_or(ResolutionError::Busy)
     }
 
+    pub(crate) fn memory_budget(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.memory_budget)
+    }
+
     pub(crate) fn max_request_bytes(&self) -> usize {
         self.request_limits.max_request_bytes
     }
@@ -385,6 +410,10 @@ impl InferenceService {
 
     pub(crate) fn hop_token(&self) -> &str {
         self.control_plane.hop_token()
+    }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        self.control_plane.mcp_session_key()
     }
 
     pub(crate) async fn fetch_model_catalog(

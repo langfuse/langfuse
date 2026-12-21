@@ -109,7 +109,7 @@ export const LockedEmbeddingExplainsWhy = meta.story({
     });
     await userEvent.clear(dimensions);
     await userEvent.type(dimensions, "512");
-    await expect(body.getByText(warning)).toBeVisible();
+    await waitFor(() => expect(body.getByText(warning)).toBeVisible());
     await expect(save).toBeDisabled();
     await userEvent.clear(dimensions);
     await userEvent.type(dimensions, "1024");

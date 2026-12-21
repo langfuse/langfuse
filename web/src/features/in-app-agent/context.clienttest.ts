@@ -128,6 +128,11 @@ describe("getInAppAgentScreenContextDescription", () => {
       expected: { type: "dashboard" },
     },
     {
+      name: "report detail",
+      url: "/project/project-1/reports/report-1/main?revision=2",
+      expected: { type: "report" },
+    },
+    {
       name: "section page without a specific screen description",
       url: "/project/project-1/scores/analytics",
       expected: { type: "page" },

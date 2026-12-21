@@ -15,11 +15,29 @@ use crate::{
 };
 
 use super::{
-    protocol::{MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_HEADER, extract_response_outcome},
+    errors::apply_mcp_response_headers, protocol::extract_response_outcome,
     telemetry::McpTelemetrySession,
 };
 
+pub(super) struct SseRelayConfig {
+    pub(super) protocol_version: Option<&'static str>,
+    pub(super) session_id: Option<HeaderValue>,
+    pub(super) max_execution_time: Duration,
+    pub(super) stall_timeout: Duration,
+    pub(super) on_finish: Option<Box<dyn FnOnce() + Send>>,
+}
+
 type SseOutcome = (bool, Option<String>, Option<Value>);
+
+struct OnDrop(Option<Box<dyn FnOnce() + Send>>);
+
+impl Drop for OnDrop {
+    fn drop(&mut self) {
+        if let Some(callback) = self.0.take() {
+            callback();
+        }
+    }
+}
 
 struct McpSseObserver {
     decoder: SseDecoder,
@@ -27,6 +45,7 @@ struct McpSseObserver {
     include_content: bool,
     final_outcome: Option<SseOutcome>,
     telemetry_session: McpTelemetrySession,
+    on_finish: OnDrop,
 }
 
 impl StreamObserver for McpSseObserver {
@@ -77,6 +96,7 @@ impl StreamObserver for McpSseObserver {
             ),
             _ => (McpObservationLevel::Default, None),
         };
+        drop(self.on_finish);
         self.telemetry_session
             .finish(Some(self.status.as_u16()), level, error_message, output);
     }
@@ -86,11 +106,12 @@ pub(super) fn relay_sse_response(
     upstream: reqwest::Response,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
-    max_execution_time: Duration,
-    stall_timeout: Duration,
+    config: SseRelayConfig,
 ) -> Response {
     let status = upstream.status();
-    let remaining = max_execution_time.saturating_sub(telemetry_session.started().elapsed());
+    let remaining = config
+        .max_execution_time
+        .saturating_sub(telemetry_session.started().elapsed());
     let deadline = tokio::time::Instant::now() + remaining;
     let observer = McpSseObserver {
         decoder: SseDecoder::default(),
@@ -98,6 +119,7 @@ pub(super) fn relay_sse_response(
         include_content: telemetry_session.is_full_ingestion(),
         final_outcome: None,
         telemetry_session,
+        on_finish: OnDrop(config.on_finish),
     };
 
     let upstream_chunks = upstream.bytes_stream().map(|chunk| {
@@ -115,7 +137,7 @@ pub(super) fn relay_sse_response(
         "mcp",
         deadline,
         remaining,
-        stall_timeout,
+        config.stall_timeout,
         reservation,
         observer,
     );
@@ -132,9 +154,6 @@ pub(super) fn relay_sse_response(
         HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
     );
-    headers.insert(
-        HeaderName::from_static(MCP_PROTOCOL_VERSION_HEADER),
-        HeaderValue::from_static(MCP_PROTOCOL_VERSION),
-    );
+    apply_mcp_response_headers(headers, config.protocol_version, config.session_id);
     response
 }

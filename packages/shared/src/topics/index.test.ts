@@ -3,7 +3,6 @@ import {
   orderByFacetIds,
   resolveBuiltInTopicFacetUpdate,
   sortTopicFacets,
-  topicFacetLabels,
   topicLabelColor,
 } from "./index";
 
@@ -76,19 +75,6 @@ describe("resolveBuiltInTopicFacetUpdate", () => {
       latestVersion: 3,
       changes: ["Second change", "Third change"],
     });
-  });
-
-  it("offers built-in versions with labels only while facet labels are enabled", () => {
-    const sentiment = { id: "sentiment", name: "Sentiment", version: 1 };
-    expect(resolveBuiltInTopicFacetUpdate(sentiment)).toBeNull();
-    topicFacetLabels.enabled = true;
-    try {
-      expect(resolveBuiltInTopicFacetUpdate(sentiment)).toMatchObject({
-        latestVersion: 2,
-      });
-    } finally {
-      topicFacetLabels.enabled = false;
-    }
   });
 
   it("does not offer an unreleased newer version or its changes", () => {

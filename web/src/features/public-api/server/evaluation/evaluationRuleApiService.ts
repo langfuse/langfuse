@@ -143,7 +143,7 @@ function createRuleForTarget(
   rule: ReturnType<typeof toInternalRuleInput>,
 ) {
   return target === "trace"
-    ? service.createTraceTranscriptRule(
+    ? service.createTranscriptRule(
         { ...rule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
         null,
       )

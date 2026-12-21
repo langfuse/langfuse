@@ -1,3 +1,4 @@
+import { Check } from "@langfuse/icons";
 import {
   type ComponentProps,
   type FormHTMLAttributes,
@@ -235,6 +236,11 @@ function FormPasswordInputField<
   );
 }
 
+/** Outcome of the last submit: a brief confirmation such as "Saved", or a form-level error. */
+export type FormSubmitFeedback =
+  | { variant: "success"; text: string }
+  | { variant: "error"; text: string };
+
 export type FormAction = {
   id: string;
   text: string;
@@ -245,6 +251,12 @@ export type FormAction = {
   | {
       type: "submit";
       onClick?: never;
+      /**
+       * Shown next to the actions without resizing the button. Pass `null`
+       * while there is nothing to report, so the live regions exist before
+       * the first message and it gets announced.
+       */
+      feedback?: FormSubmitFeedback | null;
     }
   | {
       type: "button";
@@ -260,6 +272,27 @@ export type FormProps = {
   onSubmit: FormHTMLAttributes<HTMLFormElement>["onSubmit"];
 };
 
+/** Polite live region beside the actions; empty until a submit succeeds. */
+function FormSubmitSuccess({
+  feedback,
+}: {
+  feedback: FormSubmitFeedback | null;
+}) {
+  return (
+    <p
+      role="status"
+      className="text-muted-foreground inline-flex items-center gap-1 text-sm empty:sr-only"
+    >
+      {feedback?.variant === "success" ? (
+        <>
+          <Check aria-hidden size="base" color="inherit" />
+          {feedback.text}
+        </>
+      ) : null}
+    </p>
+  );
+}
+
 function FormRoot({
   actions,
   children,
@@ -267,6 +300,10 @@ function FormRoot({
   id,
   onSubmit,
 }: FormProps) {
+  const submitFeedback = actions.find(
+    (action) => action.type === "submit",
+  )?.feedback;
+
   return (
     <form id={id} className="flex flex-col gap-8" onSubmit={onSubmit}>
       <div
@@ -277,33 +314,46 @@ function FormRoot({
         {children}
       </div>
       {actions.length > 0 && (
-        <div className="flex gap-2">
-          {actions.map((action) => {
-            if (action.type === "submit") {
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {actions.map((action) => {
+              if (action.type === "submit") {
+                return (
+                  <Button
+                    key={action.id}
+                    type="submit"
+                    text={action.text}
+                    variant={action.variant}
+                    disabled={action.disabled}
+                    loading={action.loading}
+                  />
+                );
+              }
+
               return (
                 <Button
                   key={action.id}
-                  type="submit"
+                  type="button"
                   text={action.text}
                   variant={action.variant}
                   disabled={action.disabled}
                   loading={action.loading}
+                  onClick={action.onClick}
                 />
               );
-            }
-
-            return (
-              <Button
-                key={action.id}
-                type="button"
-                text={action.text}
-                variant={action.variant}
-                disabled={action.disabled}
-                loading={action.loading}
-                onClick={action.onClick}
-              />
-            );
-          })}
+            })}
+            {submitFeedback !== undefined && (
+              <FormSubmitSuccess feedback={submitFeedback} />
+            )}
+          </div>
+          {submitFeedback !== undefined && (
+            <FormError
+              announce
+              message={
+                submitFeedback?.variant === "error" ? submitFeedback.text : null
+              }
+            />
+          )}
         </div>
       )}
     </form>

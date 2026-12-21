@@ -1,4 +1,5 @@
 export * from "./execution-store";
+export { STALE_OPEN_RUN_MS } from "./open-runs";
 export * from "./postgres";
 export * from "./clickhouse";
 export * from "./read-after-write";
@@ -25,4 +26,3 @@ export {
   renderStoredTopicText,
   TOPICS_TEXT_VERSION,
 } from "./render/model-input";
-export * from "./facet-labels";

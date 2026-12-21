@@ -1,4 +1,5 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { assertValidPricingTierPatterns } from "@/src/features/models/server/assertValidPricingTierPatterns";
 import { isValidPostgresRegex } from "@/src/features/models/server/isValidPostgresRegex";
 import {
   type DeleteModelV1Query,
@@ -241,6 +242,7 @@ export const createModelForApi = async ({
       "matchPattern is not a valid regex pattern (Postgres)",
     );
   }
+  assertValidPricingTierPatterns(input.pricingTiers);
 
   const { tokenizerConfig, pricingTiers: _pricingTiers, ...rest } = input;
 
@@ -311,6 +313,7 @@ export const upsertModelForApi = async ({
       "matchPattern is not a valid regex pattern (Postgres)",
     );
   }
+  assertValidPricingTierPatterns(input.pricingTiers);
 
   const modelWithTiers = await prisma.$transaction(async (tx) => {
     const existingModel = await tx.model.findUnique({

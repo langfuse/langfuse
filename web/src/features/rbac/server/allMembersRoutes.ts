@@ -217,9 +217,17 @@ async function getMembers(
     skip: query.page * query.limit,
   });
 
-  const totalCount = await prisma.organizationMembership.count({
-    where: whereClause,
-  });
+  const [totalCount, orgOwnerCount] = await Promise.all([
+    prisma.organizationMembership.count({
+      where: whereClause,
+    }),
+    prisma.organizationMembership.count({
+      where: {
+        orgId: query.orgId,
+        role: Role.OWNER,
+      },
+    }),
+  ]);
 
   const projectMemberships =
     "projectId" in query
@@ -269,6 +277,7 @@ async function getMembers(
         ?.role,
     })),
     totalCount,
+    orgOwnerCount,
   };
 }
 

@@ -5,12 +5,14 @@ import { GatewayMcpServersEmptyState } from "./GatewayMcpServersEmptyState";
 
 const meta = preview.meta({
   component: GatewayMcpServersEmptyState,
+  parameters: { layout: "padded" },
 });
 
 export const Admin = meta.story({
   args: {
     mode: "manage",
     onAddServer: fn(),
+    onSelectTemplate: fn(),
   },
 });
 

@@ -7,6 +7,7 @@ import React, {
   useState,
   useMemo,
   useCallback,
+  useContext,
   useRef,
   useEffect,
   useLayoutEffect,
@@ -30,6 +31,7 @@ import {
   rowHeightPresetForPx,
 } from "@/src/components/table/data-table-row-height-switch";
 import { RowHeightRenderingProvider } from "./RowHeightRenderingProvider";
+import { type TableTopRule, TableTopRuleContext } from "./tableTopRule";
 import {
   type AsyncTableData,
   type DataTableCellBackground,
@@ -166,6 +168,8 @@ interface DataTableProps<TData, TValue> {
   /** Used for row click handling and MemoizedTableBody snapshot only. Render <TablePeekView> as a sibling outside DataTable. */
   peekView?: DataTablePeekViewProps;
   footer?: React.ReactNode;
+  /** Line above the header row. Defaults to the surrounding layout's rule. */
+  topRule?: TableTopRule;
   hidePagination?: boolean;
   tableName: string;
   getRowClassName?: (row: TData) => string;
@@ -250,15 +254,18 @@ const getPinningClasses = <TData,>(
   { followRowHighlight = false }: { followRowHighlight?: boolean } = {},
 ): string => {
   const isPinned = column.getIsPinned();
-  const isLastLeftPinnedColumn =
-    isPinned === "left" && column.getIsLastColumn("left");
+  // A pinned checkbox column on its own needs no edge line.
+  const drawsLeftPinnedEdge =
+    isPinned === "left" &&
+    column.getIsLastColumn("left") &&
+    column.id !== "select";
 
   return cn(
     isPinned && "bg-surface",
     isPinned &&
       followRowHighlight &&
       "transition-colors group-hover/row:bg-accent group-data-[row-highlighted=true]/row:bg-accent",
-    isLastLeftPinnedColumn && "border-r border-border",
+    drawsLeftPinnedEdge && "border-r border-border",
   );
 };
 
@@ -314,6 +321,7 @@ export function DataTable<TData extends object, TValue>({
   renderRow,
   peekView,
   footer,
+  topRule: topRuleProp,
   hidePagination = false,
   tableName,
   getRowClassName,
@@ -560,6 +568,9 @@ export function DataTable<TData extends object, TValue>({
     return () => observer.disconnect();
   }, []);
 
+  const layoutTopRule = useContext(TableTopRuleContext);
+  const topRule = topRuleProp ?? layoutTopRule;
+
   const tableHeaders = shouldRenderGroupHeaders
     ? table.getHeaderGroups()
     : [table.getHeaderGroups().slice(-1)[0]];
@@ -580,6 +591,7 @@ export function DataTable<TData extends object, TValue>({
           // still clamps the cursor at the screen edge.
           className={cn(
             "relative min-h-full w-full overflow-auto border-t",
+            topRule === "section" && "border-section",
             table.getVisibleLeafColumns().at(-1)?.getCanResize() && "pr-2",
             // Room for the last row's resize strip, which hangs 3px below the table.
             onCustomRowHeightChange != null && "pb-[3px]",

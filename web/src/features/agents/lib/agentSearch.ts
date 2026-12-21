@@ -6,9 +6,13 @@ import {
 import { chartSearchFieldReason } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
 
-const AGENT_FIELD = "agentName";
-const RUN_FIELD = "isAgentRun";
+export const AGENT_FIELD = "agentName";
+export const RUN_FIELD = "isAgentRun";
 const RUN_COLUMNS = new Set([RUN_FIELD, "requireAgentRun"]);
+
+/** The scope's virtual columns, which no native table stores. */
+export const isAgentScopeColumn = (column: string) =>
+  column === AGENT_FIELD || RUN_COLUMNS.has(column);
 const SCOPE_ERROR =
   "Use one exact agentName value; negation and multiple agents are not supported.";
 

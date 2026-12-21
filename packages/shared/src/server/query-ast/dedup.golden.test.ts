@@ -1,10 +1,10 @@
 // Runs `dedup(…, "latest")` on ReplacingMergeTree tables whose rows have
 // unmerged versions, and pins that it returns the rows FINAL returns.
 
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
 import {
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   substituteNamedParams,
 } from "../repositories/__tests__/goldenHarness";
@@ -19,16 +19,6 @@ import {
 } from "./extensions";
 import type { LatestDedupTable } from "./schema";
 import { TEST_FIXTURE_REASON } from "./__tests__/testFixtureReason";
-
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseLocalAvailable()) {
-  console.warn(
-    "[dedup] `clickhouse local` unavailable — skipping row-level dedup checks.",
-  );
-}
 
 // One INSERT per version, merges stopped, so every version stays in its own
 // part and only FINAL or the lowering collapses them. Project `q` writes a
@@ -205,8 +195,9 @@ const SHAPES: ReadonlyArray<
   ],
 ];
 
-describeWithClickhouseLocal(
+describeGolden(
   'dedup(…, "latest") returns the rows FINAL returns',
+  { needs: "local" },
   () => {
     it.each(SHAPES)("%s", (_shape, build, rows) => {
       expect(rowsOf(build("final"))).toEqual(rows);
@@ -215,8 +206,9 @@ describeWithClickhouseLocal(
     });
 
     // The FROM item is null-extended for t3, so the WHERE narrows no seek.
-    // Read with FINAL, tenancy's `s.project_id` WHERE drops every
-    // null-extended row, so the reference is the same join written LEFT.
+    // Tenancy scopes the plain FINAL `s` in the right join's ON, which keeps
+    // the null-extended rows; `latest` scopes it inside its subquery. The
+    // reference is the same join written LEFT.
     it("a FROM item under a RIGHT JOIN", () => {
       const rightJoin = (mode: Mode) =>
         db
@@ -236,7 +228,7 @@ describeWithClickhouseLocal(
         .where("s.value", "<=", 1);
       expect(rowsOf(leftJoin)).toEqual(["t2\t1", "t3\t0"]);
       expect(rowsOf(rightJoin("latest"))).toEqual(["t2\t1", "t3\t0"]);
-      expect(rowsOf(rightJoin("final"))).toEqual(["t2\t1"]);
+      expect(rowsOf(rightJoin("final"))).toEqual(["t2\t1", "t3\t0"]);
     });
   },
 );

@@ -1,8 +1,8 @@
 import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@/src/utils/api";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
+import { isTrpcNotFoundError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   resolveWidgetRenderVersion,
@@ -24,6 +24,7 @@ import {
   toWidgetRenderChartConfig,
 } from "@/src/features/widgets/fns/widgetChartProps";
 import {
+  Check,
   PencilIcon,
   TrashIcon,
   CopyIcon,
@@ -44,7 +45,7 @@ import {
   downloadWidgetJson,
   type WidgetExportSource,
 } from "@/src/features/widgets/utils/import-export-utils";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import { useCaptureWidgetHighCardinalityError } from "@/src/features/widgets/hooks/useWidgetQueryErrorCapture";
 import {
   mergeWidgetAndDashboardFilters,
@@ -91,7 +92,11 @@ export function DashboardWidget(
   });
   const widget = api.dashboardWidgets.get.useQuery(
     { projectId: props.projectId, widgetId: props.placement.widgetId },
-    { enabled: Boolean(props.projectId) },
+    {
+      enabled: Boolean(props.projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
+    },
   );
   if (widget.isPending)
     return (
@@ -100,6 +105,67 @@ export function DashboardWidget(
         content={{ type: "loading", progress: { type: "spinner" } }}
       />
     );
+  if (widget.isError && isTrpcNotFoundError(widget.error)) {
+    const canRemove =
+      canEdit &&
+      !props.readOnly &&
+      (props.dashboardOwner === "PROJECT" ||
+        Boolean(props.onLockedEditAttempt));
+    const handleRemove = () => props.onDeleteWidget(props.placement.id);
+
+    return (
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={
+          canRemove
+            ? {
+                type: "confirmation",
+                title: "Widget not found",
+                description:
+                  "This widget was deleted or is no longer available.",
+                actionLabel: "Remove from dashboard",
+                onConfirm: handleRemove,
+              }
+            : {
+                type: "error",
+                title: "Widget not found",
+                message: "This widget was deleted or is no longer available.",
+              }
+        }
+        actions={
+          canRemove
+            ? {
+                menu: [
+                  {
+                    id: "remove",
+                    type: "item",
+                    title: "Remove from dashboard",
+                    icon: TrashIcon,
+                    variant: "destructive",
+                    onClick: handleRemove,
+                  },
+                ],
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  if (widget.isError && !widget.data) {
+    return (
+      <WidgetChartCard
+        title="Widget unavailable"
+        content={{
+          type: "error",
+          title: "Couldn't load widget",
+          message: "Please try again.",
+          onRetry: () => {
+            widget.refetch();
+          },
+        }}
+      />
+    );
+  }
   if (widget.data?.invalid)
     return (
       <InvalidWidgetCard
@@ -119,6 +185,12 @@ export function DashboardWidget(
       />
     );
   return <ClassicDashboardWidget {...props} />;
+}
+
+function getCopyWidgetTitle(status: "idle" | "copied" | "failed"): string {
+  if (status === "copied") return "Copied";
+  if (status === "failed") return "Couldn't copy";
+  return "Copy widget";
 }
 
 function ClassicDashboardWidget({
@@ -170,6 +242,11 @@ function ClassicDashboardWidget({
   const agentScope = useDashboardAgentScope();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
+  const {
+    copy: copyToClipboard,
+    copyStatus,
+    isCopied,
+  } = useCopyToClipboard({ successDuration: 2_000 });
   const isV4 = readPath === "v4";
   const widget = api.dashboardWidgets.get.useQuery(
     {
@@ -178,6 +255,8 @@ function ClassicDashboardWidget({
     },
     {
       enabled: Boolean(projectId),
+      retry: shouldRetryResourceQuery,
+      meta: { silentAllErrors: true },
       select: (widget) => (widget.invalid ? null : widget),
     },
   );
@@ -536,7 +615,7 @@ function ClassicDashboardWidget({
 
   const handleCopyToClipboard = async () => {
     try {
-      await copyTextToClipboard(
+      await copyToClipboard(
         JSON.stringify(buildWidgetExport(widgetExportSource), null, 2),
       );
       capture("dashboard:widget_copied_to_clipboard", {
@@ -545,19 +624,11 @@ function ClassicDashboardWidget({
         widget_id: placement.widgetId,
         dashboard_id: dashboardId,
       });
-      showSuccessToast({
-        operation: "widget.copy",
-        title: "Widget copied",
-        description: "Paste it on any dashboard with Cmd/Ctrl+V.",
-      });
     } catch {
-      showErrorToast("Copy failed", "Could not write to the clipboard.", {
-        operation: "widget.copy",
-        errorOrigin: "frontend",
-        errorCategory: "permission",
-      });
+      // Clipboard failure is reflected inline on the menu item.
     }
   };
+  const copyItemTitle = getCopyWidgetTitle(copyStatus.kind);
 
   const handleDownloadJson = () => {
     downloadWidgetJson(widgetExportSource);
@@ -665,9 +736,16 @@ function ClassicDashboardWidget({
             {
               type: "item",
               id: "copy",
-              title: "Copy widget",
-              icon: CopyIcon,
-              onClick: handleCopyToClipboard,
+              title: copyItemTitle,
+              description:
+                copyStatus.kind === "failed"
+                  ? "Clipboard unavailable"
+                  : undefined,
+              icon: isCopied ? Check : CopyIcon,
+              onClick: () => {
+                handleCopyToClipboard();
+                return false;
+              },
             },
             ...(!showDuplicateButton && duplicate
               ? [

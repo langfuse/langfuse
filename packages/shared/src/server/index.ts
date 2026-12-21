@@ -17,6 +17,7 @@ export { getMediaBucketPath } from "./media/mediaService";
 export { getMediaDownloadUrl } from "./media/getMediaDownloadUrl";
 export { upsertMediaRecord } from "./media/mediaService";
 export { linkMediaToTraceOrObservation } from "./media/mediaService";
+export { findMediaByHash } from "./media/mediaService";
 export { type UploadMediaForTraceResult } from "./media/mediaService";
 export { uploadMediaForTrace } from "./media/mediaService";
 export { otelMediaUploads } from "./media/otelMediaUploads";
@@ -101,6 +102,8 @@ export * from "./llm/testModelCall";
 export * from "./llm/baseUrlValidation";
 export { createSecureLlmFetch } from "./llm/secureLlmFetch";
 export { resolveUpdatedExtraHeaders } from "./llm/resolveUpdatedExtraHeaders";
+export { toAnthropicBaseURL } from "./llm/ai-sdk/providers/anthropic";
+export { trimTrailingSlashes } from "./llm/ai-sdk/providers/utils";
 export * from "./llm/ai-sdk/providers/azureAuth";
 export * from "./llm/ai-sdk/providers/bedrock";
 export * from "./llm/ai-sdk/providers/vertex";
@@ -281,7 +284,10 @@ export {
   lowerEventsSearch,
   type CompiledEventsCondition,
 } from "./repositories/events-predicate";
-export { agentScopeConditions } from "../features/agentScope/server/agentScopeConditions";
+export {
+  agentScopeConditions,
+  agentEventSelection,
+} from "../features/agentScope/server/agentScopeConditions";
 export * from "./clickhouse/queryOptions";
 export { searchExistingAnnotationScore } from "./repositories/scores";
 export { getScoreById } from "./repositories/scores";
@@ -341,7 +347,7 @@ export { scoreDomainToV3 } from "./repositories/scores";
 export { listScoresV3ForPublicApi } from "./repositories/scores";
 export { checkTraceExistsAndGetTimestamp } from "./repositories/traces";
 export { upsertTrace } from "./repositories/traces";
-export { getTracesByIds } from "./repositories/traces";
+export { getTracesByIds, getTraceNamesByIds } from "./repositories/traces";
 export { getTracesBySessionId } from "./repositories/traces";
 export { readProjectHasTracesFlag } from "./repositories/traces";
 export { persistProjectHasTracesFlag } from "./repositories/traces";
@@ -422,7 +428,9 @@ export { type ObservationIOSizeFields } from "./repositories/events";
 export { type EventsToolData } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_TRACE } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_SESSION } from "./repositories/events";
+export { MAX_SESSION_EVENT_BYTES } from "./repositories/events";
 export { getObservationsForSessionFromEventsTable } from "./repositories/events";
+export { getObservationsWithIOForSessionFromEvents } from "./repositories/events";
 export { getObservationsForTraceFromEventsTable } from "./repositories/events";
 export { getObservationsCountFromEventsTable } from "./repositories/events";
 export { getObservationsCountsFromEventsTable } from "./repositories/events";
@@ -476,7 +484,10 @@ export { getEventsForBlobStorageExportRaw } from "./repositories/events";
 export { getEventsForBlobStorageExportParquet } from "./repositories/events";
 export { getEventsForAnalyticsIntegrations } from "./repositories/events";
 export { hasAnySessionFromEventsTable } from "./repositories/events";
-export { getTraceMetadataByIdsFromEvents } from "./repositories/events";
+export {
+  getObservationMetadataByIdsFromEvents,
+  getTraceMetadataByIdsFromEvents,
+} from "./repositories/events";
 export { getAvgCostByEvaluatorIds } from "./repositories/events";
 export { getTotalCostByRule } from "./repositories/events";
 export { getTotalCostByEvaluatorIds } from "./repositories/events";
@@ -494,6 +505,7 @@ export { getSessionMetricsFromEvents } from "./repositories/events";
 export { type SdkMetadata } from "./repositories/events";
 export { getLatestSdkVersionInfoFromEvents } from "./repositories/events";
 export { getTracesIdentifierForSessionFromEvents } from "./repositories/events";
+export { getSessionIdsFromEvents } from "./repositories/events";
 export { getEventsStreamForEval } from "./repositories/events-stream";
 export {
   getEventsDispatchEventStream,

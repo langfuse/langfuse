@@ -1,7 +1,7 @@
 import {
   DecisionModelQuestionType,
   EvalTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   type FilterState,
 } from "@langfuse/shared";
 import { describe, expect, it } from "vitest";
@@ -9,9 +9,9 @@ import { describe, expect, it } from "vitest";
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 import { createEmptyQuestion } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import {
-  TRACE_TRANSCRIPT_DEFAULT_FIELD,
+  TRANSCRIPT_DEFAULT_FIELD,
   variableFieldsForTarget,
-} from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+} from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 import {
   createEvaluatorSetupStore,
   selectHasValidModel,
@@ -95,8 +95,8 @@ describe("createEvaluatorSetupStore", () => {
 
     actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().variableFields).toEqual({
-      input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
-      output: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      input: TRANSCRIPT_DEFAULT_FIELD,
+      output: TRANSCRIPT_DEFAULT_FIELD,
     });
 
     actions.setTargetObject(EvalTargetObject.EVENT);
@@ -116,7 +116,7 @@ describe("createEvaluatorSetupStore", () => {
       "{{messages}}",
     );
     expect(store.getState().variableFields).toEqual({
-      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      messages: TRANSCRIPT_DEFAULT_FIELD,
     });
 
     actions.setTargetObject(EvalTargetObject.EVENT);
@@ -139,12 +139,34 @@ describe("createEvaluatorSetupStore", () => {
     actions.setType("DECISION_MODEL");
     expect(store.getState().stateKeys).toEqual(["messages"]);
     expect(store.getState().variableFields).toEqual({
-      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      messages: TRANSCRIPT_DEFAULT_FIELD,
     });
 
     actions.setType("LLM_AS_JUDGE");
     expect(store.getState().variableFields).toEqual({
-      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      messages: TRANSCRIPT_DEFAULT_FIELD,
+    });
+  });
+
+  it("maps session messages to the transcript like trace messages", () => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      mode: "create",
+    });
+    const { actions } = store.getState();
+
+    actions.setTargetObject(EvalTargetObject.SESSION_TRANSCRIPT);
+    expect(store.getState().promptMessages[0]?.content).toContain(
+      "{{messages}}",
+    );
+    expect(store.getState().variableFields).toEqual({
+      messages: TRANSCRIPT_DEFAULT_FIELD,
+    });
+
+    actions.setType("DECISION_MODEL");
+    expect(store.getState().stateKeys).toEqual(["messages"]);
+    expect(store.getState().variableFields).toEqual({
+      messages: TRANSCRIPT_DEFAULT_FIELD,
     });
   });
 
@@ -201,7 +223,7 @@ describe("createEvaluatorSetupStore", () => {
       variableMapping: [
         {
           templateVariable: "threads",
-          selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+          selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
           jsonSelector: "$[1].messages",
         },
         { templateVariable: "input", selectedColumnId: "input" },
@@ -215,7 +237,7 @@ describe("createEvaluatorSetupStore", () => {
     const evaluator = { name: "Trace judge", description: null, definition };
     const storedFields = {
       threads: {
-        selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+        selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
         jsonSelector: "$[1].messages",
       },
       input: { selectedColumnId: "input", jsonSelector: null },
@@ -237,7 +259,7 @@ describe("createEvaluatorSetupStore", () => {
       ),
     ).toEqual({
       threads: storedFields.threads,
-      input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      input: TRANSCRIPT_DEFAULT_FIELD,
     });
 
     store.getState().actions.applyDefinition(definition);
@@ -247,7 +269,7 @@ describe("createEvaluatorSetupStore", () => {
     store.getState().actions.setTargetObject(EvalTargetObject.TRACE_TRANSCRIPT);
     expect(store.getState().variableFields).toEqual({
       threads: storedFields.threads,
-      input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      input: TRANSCRIPT_DEFAULT_FIELD,
     });
 
     const withoutTarget = createEvaluatorSetupStore({

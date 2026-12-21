@@ -1,9 +1,13 @@
 import { type ReactNode } from "react";
 import { DeleteMonitorDialogController } from "./DeleteMonitorDialogController";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { api } from "@/src/utils/api";
+import {
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} from "@/src/utils/api";
+import { formatInlineActionError } from "@/src/utils/formatInlineActionError";
 
 export function ConnectedDeleteMonitorDialogController({
   itemId,
@@ -27,22 +31,33 @@ export function ConnectedDeleteMonitorDialogController({
     : "You don't have permission to delete this alert.";
   const monitorMutation = api.monitors.delete.useMutation({
     onSuccess: () => {
-      showSuccessToast({
-        operation: "monitor.delete",
-        title: "Alert deleted",
-        description: "The alert has been deleted successfully",
-      });
       utils.monitors.invalidate();
     },
+    onError: (error) => {
+      reportTrpcErrorWithoutToast(error, "monitors");
+    },
   });
+  const deleteError = monitorMutation.error
+    ? formatInlineActionError(
+        monitorMutation.error,
+        "Couldn't delete the alert. Try again.",
+      )
+    : undefined;
 
   return (
     <DeleteMonitorDialogController
       monitorName={monitorName}
       disabled={!hasAccess}
       deleting={monitorMutation.isPending || monitorMutation.isSuccess}
+      error={deleteError}
+      onAfterDismiss={() => monitorMutation.reset()}
       onDelete={async () => {
-        await monitorMutation.mutateAsync({ id: itemId, projectId });
+        try {
+          await monitorMutation.mutateAsync({ id: itemId, projectId });
+        } catch (error) {
+          reportNonTrpcError(error, "monitors");
+          throw error;
+        }
         capture("monitors:delete_monitor_button_click", {
           source: "table-single-row",
         });
@@ -53,6 +68,7 @@ export function ConnectedDeleteMonitorDialogController({
           disabledReason,
           openDialog: () => {
             if (!hasAccess) return;
+            monitorMutation.reset();
             capture("monitors:delete_form_open", {
               source: "table-single-row",
             });

@@ -112,6 +112,9 @@ function extractUsageCounts(val: Record<string, unknown>) {
   return result;
 }
 
+const isNonNegativeInt = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
+
 /**
  * Native Anthropic usage nests cache writes by TTL under `cache_creation`.
  * The 5-minute and 1-hour writes are priced differently, so they are stored
@@ -126,18 +129,16 @@ function splitAnthropicCacheCreation(
   if (typeof cacheCreation !== "object" || cacheCreation === null) return;
 
   const split = cacheCreation as Record<string, unknown>;
-  const isCount = (value: unknown): value is number =>
-    typeof value === "number" && Number.isInteger(value) && value >= 0;
   const fiveMinute = split["ephemeral_5m_input_tokens"];
   const oneHour = split["ephemeral_1h_input_tokens"];
-  if (!isCount(fiveMinute) && !isCount(oneHour)) return;
+  if (!isNonNegativeInt(fiveMinute) && !isNonNegativeInt(oneHour)) return;
 
   let attributed = 0;
-  if (isCount(fiveMinute)) {
+  if (isNonNegativeInt(fiveMinute)) {
     result["input_cache_creation_5m"] = fiveMinute;
     attributed += fiveMinute;
   }
-  if (isCount(oneHour)) {
+  if (isNonNegativeInt(oneHour)) {
     result["input_cache_creation_1h"] = oneHour;
     attributed += oneHour;
   }
@@ -163,19 +164,17 @@ function splitOpenAICacheWriteDetails(
   if (typeof details !== "object" || details === null) return;
 
   const split = details as Record<string, unknown>;
-  const isCount = (value: unknown): value is number =>
-    typeof value === "number" && Number.isInteger(value) && value >= 0;
 
   const ttl30m = split["ttl_30m_tokens"];
   const ttl12h = split["ttl_12h_tokens"];
-  if (!isCount(ttl30m) && !isCount(ttl12h)) return;
+  if (!isNonNegativeInt(ttl30m) && !isNonNegativeInt(ttl12h)) return;
 
   let attributed = 0;
-  if (isCount(ttl30m)) {
+  if (isNonNegativeInt(ttl30m)) {
     result["input_cache_write_30m_tokens"] = ttl30m;
     attributed += ttl30m;
   }
-  if (isCount(ttl12h)) {
+  if (isNonNegativeInt(ttl12h)) {
     result["input_cache_write_12h_tokens"] = ttl12h;
     attributed += ttl12h;
   }
@@ -192,17 +191,11 @@ function splitOpenAICacheWriteDetails(
   }
 }
 
-const OpenAITokenDetailsSchema = z
-  .record(
-    z.string(),
-    z
-      .union([
-        z.number().int().nonnegative(),
-        z.record(z.string(), z.number().int().nonnegative().nullish()),
-      ])
-      .nullish(),
-  )
-  .nullish();
+// Accept arbitrary values inside OpenAI token-detail records so future upstream
+// fields (strings, booleans, arrays, floats, or deeply nested objects) are
+// ignored during normalization instead of failing validation and falling back
+// to `RawUsageDetails`.
+const OpenAITokenDetailsSchema = z.record(z.string(), z.unknown()).nullish();
 
 // The OpenAI schemas accept unknown top-level keys: OpenAI-compatible providers
 // add fields such as `cost`, and rejecting those would route the payload to
@@ -241,7 +234,7 @@ const OpenAICompletionUsageSchema = z
 
     if (prompt_tokens_details) {
       for (const [key, value] of Object.entries(prompt_tokens_details)) {
-        if (typeof value === "number") {
+        if (isNonNegativeInt(value)) {
           result[`input_${key}`] = value;
           result.input = Math.max(result.input - value, 0);
         }
@@ -254,7 +247,7 @@ const OpenAICompletionUsageSchema = z
 
     if (completion_tokens_details) {
       for (const [key, value] of Object.entries(completion_tokens_details)) {
-        if (typeof value === "number") {
+        if (isNonNegativeInt(value)) {
           result[`output_${key}`] = value;
           result.output = Math.max(result.output - value, 0);
         }
@@ -298,7 +291,7 @@ const OpenAIResponseUsageSchema = z
 
     if (input_tokens_details) {
       for (const [key, value] of Object.entries(input_tokens_details)) {
-        if (typeof value === "number") {
+        if (isNonNegativeInt(value)) {
           result[`input_${key}`] = value;
           result.input = Math.max(result.input - value, 0);
         }
@@ -311,7 +304,7 @@ const OpenAIResponseUsageSchema = z
 
     if (output_tokens_details) {
       for (const [key, value] of Object.entries(output_tokens_details)) {
-        if (typeof value === "number") {
+        if (isNonNegativeInt(value)) {
           result[`output_${key}`] = value;
           result.output = Math.max(result.output - value, 0);
         }

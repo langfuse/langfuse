@@ -330,6 +330,7 @@ export const useScheduledDashboardExecuteQuery = (
   fetchStatus: string;
   isPending: boolean;
   progress: QueryProgress | null;
+  errorCause: unknown;
   error: string | null;
 } => {
   const context = useContext(DashboardQuerySchedulerContext);
@@ -500,6 +501,7 @@ export const useScheduledDashboardExecuteQuery = (
     fetchStatus: activeResult.fetchStatus,
     isPending: !unsupportedAgentFilter && activeResult.isPending,
     progress: useSSE ? sseResult.progress : null,
+    errorCause: unsupportedAgentFilter || useSSE ? null : trpcResult.error,
     error: (() => {
       if (unsupportedAgentFilter)
         return "Clear the Agent filter to view this widget.";
