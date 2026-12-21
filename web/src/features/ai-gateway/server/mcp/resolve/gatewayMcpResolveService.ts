@@ -170,6 +170,19 @@ export class GatewayMcpResolveService {
       apiFormat: "openai.responses",
     });
 
+    // Enforce server-level access policy before touching Redis or Postgres so
+    // disallowed callers cannot enumerate server names or fill negative cache.
+    const serverAllowedByPolicy = context.mcpAccessPolicies.some(
+      (policy) =>
+        filterGatewayPolicyForServer(policy, params.serverName) !== null,
+    );
+    if (!serverAllowedByPolicy) {
+      throw new GatewayControlPlaneError(
+        `MCP server '${params.serverName}' is not allowed by your access policy`,
+        403,
+        "mcp_server_not_allowed",
+      );
+    }
     // Overlap the server cache lookup with rate limiting so a rate-limited
     // caller never falls through to Postgres.
     const cachedServerPromise = this.cache.getMcpServer({

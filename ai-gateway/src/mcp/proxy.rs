@@ -46,7 +46,7 @@ use super::{
     telemetry::McpTelemetrySession,
 };
 
-const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const FORWARDED_TRACE_HEADERS: &[&str] = &["traceparent", "tracestate", "baggage"];
 
 pub(super) struct EarlyResponse {
@@ -1329,8 +1329,13 @@ async fn read_bounded_sse_json_rpc_payload(
             if decoder.incomplete {
                 return Err(UpstreamReadError::Transport);
             }
-            if let Some(found) =
-                find_json_rpc_response_event(inference, &mut pending_events, expected_id).await?
+            if let Some(found) = find_json_rpc_response_event(
+                inference,
+                &mut pending_events,
+                expected_id,
+                reservation,
+            )
+            .await?
             {
                 return Ok(Some(found));
             }
@@ -1344,7 +1349,7 @@ async fn read_bounded_sse_json_rpc_payload(
         if decoder.incomplete {
             return Err(UpstreamReadError::Transport);
         }
-        find_json_rpc_response_event(inference, &mut pending_events, expected_id).await
+        find_json_rpc_response_event(inference, &mut pending_events, expected_id, reservation).await
     })
     .await
     .map_err(|_| UpstreamReadError::Timeout)?
@@ -1354,17 +1359,22 @@ async fn find_json_rpc_response_event(
     inference: &InferenceService,
     pending_events: &mut Vec<Vec<u8>>,
     expected_id: Option<&Value>,
+    reservation: &mut MemoryReservation,
 ) -> Result<Option<Vec<u8>>, UpstreamReadError> {
     for payload in pending_events.drain(..) {
         let len = payload.len();
         let expected_id_owned = expected_id.cloned();
-        let (matched, payload) = inference
+        let guard = reservation.split_off(len);
+        let (matched, payload, guard) = inference
             .run_cpu(CpuJob::ParseRequest, CpuClass::Standard, len, move || {
                 let matched = is_json_rpc_response_payload(&payload, expected_id_owned.as_ref());
-                (matched, payload)
+                (matched, payload, guard)
             })
             .await
             .map_err(|_| UpstreamReadError::Capacity)?;
+        if let Some(guard) = guard {
+            reservation.absorb(guard);
+        }
         if matched {
             return Ok(Some(payload));
         }

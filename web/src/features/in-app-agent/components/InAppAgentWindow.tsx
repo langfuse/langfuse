@@ -32,7 +32,7 @@ import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
-import { formatApproximateDuration } from "@/src/utils/dates";
+import { formatApproximateDuration } from "@/src/fns/formatting/formatApproximateDuration.pure";
 import {
   type InAppAgentMessageContent,
   type InAppAgentMessageRole,
@@ -51,7 +51,7 @@ import type { SettledActivityOutcome } from "@/src/features/in-app-agent/lib/bac
 import { ConversationActivityIndicator } from "@/src/features/in-app-agent/components/ConversationActivityIndicator";
 import { InAppAgentBackgroundHint } from "@/src/features/in-app-agent/components/InAppAgentBackgroundHint";
 import { InAppAgentNotice } from "@/src/features/in-app-agent/components/InAppAgentNotice";
-import { commitsImeComposition } from "@/src/utils/commitsImeComposition";
+import { commitsImeComposition } from "@/src/utils/commitsImeComposition.pure";
 import { useInAppAgentBackgroundHint } from "@/src/features/in-app-agent/lib/useInAppAgentBackgroundHint";
 import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/InAppAgentToolCallCard";
 import { InAppAgentApprovalModeMenu } from "./InAppAgentApprovalModeMenu";
