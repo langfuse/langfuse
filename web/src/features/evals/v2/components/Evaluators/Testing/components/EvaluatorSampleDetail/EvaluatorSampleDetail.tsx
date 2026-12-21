@@ -67,12 +67,6 @@ function TraceSampleUnavailableState({
   return (
     <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
       <EmptyState size="sm">
-        <EmptyState.Illustration
-          drawing="sessions"
-          motion="subtle"
-          backdrop="grid"
-          accent="none"
-        />
         <EmptyState.Title level="h4">{copy.title}</EmptyState.Title>
         <EmptyState.Description>{copy.description}</EmptyState.Description>
         <EmptyState.Actions>
