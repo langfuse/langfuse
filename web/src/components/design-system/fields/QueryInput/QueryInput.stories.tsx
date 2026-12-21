@@ -7,7 +7,7 @@ import {
   useQueryInputController,
   type QueryCompletionPlan,
 } from "./QueryInput";
-import { WORD_JOINER } from "../../QueryTokens/QueryTokens.constants";
+import { WORD_JOINER } from "../../QueryTokens/QueryTokens.constants.pure";
 import { Dialog } from "../../Dialog/Dialog";
 import { DialogController } from "../../DialogController/DialogController";
 import { Button } from "../../Button/Button";

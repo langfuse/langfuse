@@ -46,7 +46,7 @@ import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import {
   WORD_JOINER,
   QUERY_LABEL_COLORS,
-} from "../../QueryTokens/QueryTokens.constants";
+} from "../../QueryTokens/QueryTokens.constants.pure";
 import { QueryTokens } from "../../QueryTokens/QueryTokens";
 import {
   textFromRoot,

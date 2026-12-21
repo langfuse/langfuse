@@ -9,9 +9,18 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
+import { CodeHighlightingProvider } from "@/src/context/CodeHighlightingContext/CodeHighlightingProvider";
+
+function MigrationTestProviders({ children }: React.PropsWithChildren) {
+  return (
+    <ClipboardProvider>
+      <CodeHighlightingProvider>{children}</CodeHighlightingProvider>
+    </ClipboardProvider>
+  );
+}
 
 const render = (ui: React.ReactElement) =>
-  rtlRender(ui, { wrapper: ClipboardProvider });
+  rtlRender(ui, { wrapper: MigrationTestProviders });
 
 import {
   V4MigrationAgentUpgradeSection,
