@@ -324,8 +324,8 @@ pub(super) async fn check_buffered_response_guardrails(
             return Err(Box::new((response, rejection.message().to_owned())));
         }
         let final_bytes = match rewritten {
-            Some(rewritten) => rewritten.to_vec(),
-            None => body.to_vec(),
+            Some(rewritten) => Vec::from(rewritten),
+            None => Vec::from(body),
         };
         return Ok((final_bytes, reservations));
     } else {
@@ -389,6 +389,7 @@ struct GuardedSseTelemetryState {
     findings: Vec<Finding>,
     guardrail_error: Option<(ErrorOrigin, &'static str)>,
     guardrail_block_message: Option<String>,
+    passthrough: bool,
 }
 
 struct GuardedMcpSseObserver {
@@ -431,7 +432,7 @@ impl StreamObserver for GuardedMcpSseObserver {
                     McpObservationLevel::Warning,
                     Some("Client cancelled the response".to_owned()),
                 ),
-                RelayOutcome::Eof if !http_is_error && !has_rpc_outcome => (
+                RelayOutcome::Eof if !http_is_error && !has_rpc_outcome && !state.passthrough => (
                     McpObservationLevel::Error,
                     Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned()),
                 ),
@@ -471,44 +472,21 @@ pub(super) fn relay_guarded_sse_response(
     parsed: &ParsedMcpRequest,
     upstream: reqwest::Response,
     reservation: MemoryReservation,
-    mut telemetry_session: McpTelemetrySession,
+    telemetry_session: McpTelemetrySession,
     config: SseRelayConfig,
     correlation: &RequestCorrelation,
 ) -> Response {
     let status = upstream.status();
     if !transport::identity_encoding(upstream.headers()) {
-        correlation.observation().record_guardrails_evaluated();
-        let outcome =
-            fail_closed_response_outcome(resolved.response_guardrails(), BlockReason::Unreadable);
-        let rejection = outcome.rejection();
-        telemetry_session.record_guardrails(outcome.into_findings());
-        if let Some(rejection) = rejection {
-            telemetry_session
-                .record_guardrail_error(rejection.error_origin(), rejection.error_code());
-            let response = guardrail_rejection_response(
-                &rejection,
-                parsed.id.as_ref().unwrap_or(&Value::Null),
-                resolved.server().name(),
-                parsed.target_name.as_deref().unwrap_or(""),
-                config.protocol_version,
-                config.session_id,
-                correlation.observation(),
-            );
-            drop(config.source);
-            telemetry_session.finish(
-                Some(StatusCode::OK.as_u16()),
-                McpObservationLevel::Error,
-                Some(rejection.message().to_owned()),
-                None,
-            );
-            return response;
-        }
-        return super::sse::relay_sse_response(
+        return handle_non_identity_sse_guardrails(
             inference,
+            resolved,
+            parsed,
             upstream,
             reservation,
             telemetry_session,
             config,
+            correlation,
         );
     }
 
@@ -547,6 +525,7 @@ pub(super) fn relay_guarded_sse_response(
         telemetry_state,
         status,
         protocol_cache,
+        passthrough: false,
         done: false,
     };
 
@@ -606,6 +585,48 @@ fn build_guarded_sse_response(
     response
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "handles fail-closed response guardrails or plain relay fallback for non-identity-encoded SSE"
+)]
+fn handle_non_identity_sse_guardrails(
+    inference: &InferenceService,
+    resolved: &McpResolvedContext,
+    parsed: &ParsedMcpRequest,
+    upstream: reqwest::Response,
+    reservation: MemoryReservation,
+    mut telemetry_session: McpTelemetrySession,
+    config: SseRelayConfig,
+    correlation: &RequestCorrelation,
+) -> Response {
+    correlation.observation().record_guardrails_evaluated();
+    let outcome =
+        fail_closed_response_outcome(resolved.response_guardrails(), BlockReason::Unreadable);
+    let rejection = outcome.rejection();
+    telemetry_session.record_guardrails(outcome.into_findings());
+    if let Some(rejection) = rejection {
+        telemetry_session.record_guardrail_error(rejection.error_origin(), rejection.error_code());
+        let response = guardrail_rejection_response(
+            &rejection,
+            parsed.id.as_ref().unwrap_or(&Value::Null),
+            resolved.server().name(),
+            parsed.target_name.as_deref().unwrap_or(""),
+            config.protocol_version,
+            config.session_id,
+            correlation.observation(),
+        );
+        drop(config.source);
+        telemetry_session.finish(
+            Some(StatusCode::OK.as_u16()),
+            McpObservationLevel::Error,
+            Some(rejection.message().to_owned()),
+            None,
+        );
+        return response;
+    }
+    super::sse::relay_sse_response(inference, upstream, reservation, telemetry_session, config)
+}
+
 type UpstreamByteStream = std::pin::Pin<
     Box<dyn futures_util::Stream<Item = Result<Bytes, reqwest::Error>> + Send + 'static>,
 >;
@@ -626,6 +647,7 @@ struct GuardedSseDriver {
     telemetry_state: Arc<Mutex<GuardedSseTelemetryState>>,
     status: StatusCode,
     protocol_cache: Option<(McpProtocolEra, SourceProtocolCache)>,
+    passthrough: bool,
     done: bool,
 }
 
@@ -639,11 +661,40 @@ impl GuardedSseDriver {
                 return None;
             }
             match self.upstream.next().await {
+                Some(Ok(chunk)) if self.passthrough => {
+                    return Some(Ok(chunk));
+                }
                 Some(Ok(chunk)) => {
                     let events = match self.framer.push(&chunk) {
                         Ok(events) => events,
-                        Err(FrameError::Oversized) => {
-                            self.fail_closed_stream(BlockReason::InputTooLarge);
+                        Err(FrameError::Oversized(oversized)) => {
+                            for (raw_event, event_reservation) in oversized.completed {
+                                self.handle_event(raw_event, event_reservation).await;
+                                if self.done {
+                                    break;
+                                }
+                            }
+                            if !self.done
+                                && !self.fail_closed_stream(BlockReason::InputTooLarge, None)
+                            {
+                                self.passthrough = true;
+                                self.telemetry_state
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .passthrough = true;
+                                if let Some((buffered, reservation)) = oversized.buffered {
+                                    self.pending_out.push_back(Ok((
+                                        Bytes::from(buffered),
+                                        reservation.into_iter().collect(),
+                                    )));
+                                }
+                                if oversized.unconsumed_offset < chunk.len() {
+                                    self.pending_out.push_back(Ok((
+                                        chunk.slice(oversized.unconsumed_offset..),
+                                        Vec::new(),
+                                    )));
+                                }
+                            }
                             continue;
                         }
                         Err(FrameError::Busy) => {
@@ -671,7 +722,16 @@ impl GuardedSseDriver {
                     self.done = true;
                     if let Some((trailing, reservation)) = self.framer.take_trailing() {
                         if extract_sse_data(&trailing).is_some() {
-                            self.fail_closed_stream(BlockReason::Unreadable);
+                            if !self.fail_closed_stream(BlockReason::Unreadable, None) {
+                                self.telemetry_state
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .passthrough = true;
+                                self.pending_out.push_back(Ok((
+                                    Bytes::from(trailing),
+                                    reservation.into_iter().collect(),
+                                )));
+                            }
                         } else if !trailing.is_empty() {
                             let reservations = reservation.into_iter().collect();
                             self.pending_out
@@ -743,7 +803,13 @@ impl GuardedSseDriver {
                 return;
             }
             Err(_) => {
-                self.fail_closed_stream(BlockReason::Unavailable);
+                if !self.fail_closed_stream(BlockReason::Unavailable, Some(&raw_event)) {
+                    self.record_rpc_outcome(&payload);
+                    self.pending_out.push_back(Ok((
+                        Bytes::from(raw_event),
+                        event_reservation.into_iter().collect(),
+                    )));
+                }
                 return;
             }
         };
@@ -771,15 +837,15 @@ impl GuardedSseDriver {
         self.pending_out.push_back(Ok((emitted, reservations)));
     }
 
-    fn fail_closed_stream(&mut self, reason: BlockReason) {
+    fn fail_closed_stream(&mut self, reason: BlockReason, raw_event: Option<&[u8]>) -> bool {
         let outcome = fail_closed_response_outcome(&self.response_guardrails, reason);
         let rejection = outcome.rejection();
         self.record_findings(outcome.into_findings());
         if let Some(rejection) = rejection {
-            self.emit_block_frame(&rejection, None);
+            self.emit_block_frame(&rejection, raw_event);
+            true
         } else {
-            self.done = true;
-            self.pending_out.push_back(Err(ProviderError::Transport));
+            false
         }
     }
 
@@ -994,7 +1060,18 @@ fn is_jsonrpc_notification(data: &[u8]) -> bool {
         .is_ok_and(|is_notif| is_notif && de.end().is_ok())
 }
 
+struct OversizedFrame {
+    completed: Vec<FramedSseEvent>,
+    buffered: Option<FramedSseEvent>,
+    unconsumed_offset: usize,
+}
+
 enum FrameError {
+    Oversized(OversizedFrame),
+    Busy,
+}
+
+enum CapacityError {
     Oversized,
     Busy,
 }
@@ -1037,10 +1114,29 @@ impl SseEventFramer {
     fn push(&mut self, bytes: &[u8]) -> Result<Vec<FramedSseEvent>, FrameError> {
         let mut events = Vec::new();
         let (prefix, rest) = self.strip_bom(bytes);
-        if !prefix.is_empty() {
-            self.push_bytes(prefix, &mut events)?;
+        if !prefix.is_empty()
+            && let Err(error) = self.push_bytes(prefix, &mut events)
+        {
+            return Err(match error {
+                (CapacityError::Oversized, _) => FrameError::Oversized(OversizedFrame {
+                    completed: events,
+                    buffered: self.take_trailing(),
+                    unconsumed_offset: 0,
+                }),
+                (CapacityError::Busy, _) => FrameError::Busy,
+            });
         }
-        self.push_bytes(rest, &mut events)?;
+        let rest_start = bytes.len().saturating_sub(rest.len());
+        if let Err(error) = self.push_bytes(rest, &mut events) {
+            return Err(match error {
+                (CapacityError::Oversized, idx) => FrameError::Oversized(OversizedFrame {
+                    completed: events,
+                    buffered: self.take_trailing(),
+                    unconsumed_offset: rest_start.saturating_add(idx),
+                }),
+                (CapacityError::Busy, _) => FrameError::Busy,
+            });
+        }
         Ok(events)
     }
 
@@ -1067,10 +1163,10 @@ impl SseEventFramer {
         (&[], &[])
     }
 
-    fn ensure_capacity(&mut self, additional: usize) -> Result<(), FrameError> {
+    fn ensure_capacity(&mut self, additional: usize) -> Result<(), CapacityError> {
         let next_len = self.buf.len().saturating_add(additional);
         if next_len > MAX_MCP_RESPONSE_BYTES {
-            return Err(FrameError::Oversized);
+            return Err(CapacityError::Oversized);
         }
         if next_len <= self.reserved_bytes {
             return Ok(());
@@ -1084,12 +1180,12 @@ impl SseEventFramer {
                 Some(reservation) => {
                     reservation
                         .try_reserve_additional(delta, "mcp_sse_guardrails")
-                        .map_err(|_| FrameError::Busy)?;
+                        .map_err(|_| CapacityError::Busy)?;
                 }
                 None => {
                     self.reservation = Some(
                         MemoryReservation::from_budget(&self.budget, delta, "mcp_sse_guardrails")
-                            .map_err(|_| FrameError::Busy)?,
+                            .map_err(|_| CapacityError::Busy)?,
                     );
                 }
             }
@@ -1102,8 +1198,8 @@ impl SseEventFramer {
         &mut self,
         bytes: &[u8],
         events: &mut Vec<(Vec<u8>, Option<MemoryReservation>)>,
-    ) -> Result<(), FrameError> {
-        for &byte in bytes {
+    ) -> Result<(), (CapacityError, usize)> {
+        for (idx, &byte) in bytes.iter().enumerate() {
             if self.line_state == SseLineState::SwallowBlankLf {
                 self.line_state = SseLineState::LineStart;
                 if byte == b'\n' {
@@ -1112,14 +1208,14 @@ impl SseEventFramer {
             } else if self.line_state == SseLineState::AfterLineCr {
                 self.line_state = SseLineState::LineStart;
                 if byte == b'\n' {
-                    self.ensure_capacity(1)?;
+                    self.ensure_capacity(1).map_err(|err| (err, idx))?;
                     self.buf.push(b'\n');
                     continue;
                 }
             }
             if byte == b'\r' || byte == b'\n' {
                 if self.line_state == SseLineState::InLine {
-                    self.ensure_capacity(1)?;
+                    self.ensure_capacity(1).map_err(|err| (err, idx))?;
                     self.buf.push(byte);
                     self.line_state = if byte == b'\r' {
                         SseLineState::AfterLineCr
@@ -1130,18 +1226,18 @@ impl SseEventFramer {
                     // Emit immediately so bare-CR events do not stall waiting
                     // for another byte, normalizing the blank line to `\r\n`
                     // and swallowing any paired `\n` that follows.
-                    self.ensure_capacity(2)?;
+                    self.ensure_capacity(2).map_err(|err| (err, idx))?;
                     self.buf.extend_from_slice(b"\r\n");
                     events.push(self.take_event());
                     self.line_state = SseLineState::SwallowBlankLf;
                 } else {
-                    self.ensure_capacity(1)?;
+                    self.ensure_capacity(1).map_err(|err| (err, idx))?;
                     self.buf.push(b'\n');
                     events.push(self.take_event());
                     self.line_state = SseLineState::LineStart;
                 }
             } else {
-                self.ensure_capacity(1)?;
+                self.ensure_capacity(1).map_err(|err| (err, idx))?;
                 self.buf.push(byte);
                 self.line_state = SseLineState::InLine;
             }

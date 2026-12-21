@@ -899,10 +899,20 @@ export function resolveGuardrailTargets(record: {
   targets?: readonly GatewayGuardrailTarget[] | null;
   scope?: GatewayGuardrailScope | null;
 }): GatewayGuardrailTarget[] {
+  const mcpTargets = (record.targets ?? []).filter(
+    (target) =>
+      target === "TOOL_CALL_ARGUMENTS" || target === "TOOL_CALL_RESULTS",
+  );
+  if (record.scope != null) {
+    return normalizeGuardrailTargets([
+      ...guardrailScopeToTargets(record.scope),
+      ...mcpTargets,
+    ]);
+  }
   if (record.targets && record.targets.length > 0) {
     return normalizeGuardrailTargets(record.targets);
   }
-  return guardrailScopeToTargets(record.scope ?? "LAST_TURN");
+  return ["LAST_TURN"];
 }
 
 export function areGuardrailTargetsSupportedByAction(

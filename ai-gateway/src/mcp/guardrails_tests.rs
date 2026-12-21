@@ -622,3 +622,81 @@ async fn sse_response_guardrails_pass_progress_live_and_redact_or_block_final_re
         "block"
     );
 }
+
+#[tokio::test]
+async fn mcp_tool_call_sse_log_only_guardrail_relays_oversized_event_without_abort() {
+    use super::proxy::MAX_MCP_RESPONSE_BYTES;
+
+    let large_value = "a".repeat(MAX_MCP_RESPONSE_BYTES + 128);
+    let large_frame = format!(
+        "data: {{\"jsonrpc\":\"2.0\",\"id\":30,\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{large_value}\"}}]}}}}\n\n"
+    );
+    let expected_len = large_frame.len();
+    let frame_bytes = Bytes::from(large_frame);
+
+    let upstream = FakeServer::start(move |_| {
+        let frame_bytes = frame_bytes.clone();
+        async move {
+            let chunks: Vec<Result<Bytes, std::io::Error>> = frame_bytes
+                .chunks(256 * 1024)
+                .map(|slice| Ok(frame_bytes.slice_ref(slice)))
+                .collect();
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "text/event-stream")
+                .body(Body::from_stream(futures_util::stream::iter(chunks)))
+                .unwrap()
+        }
+    })
+    .await;
+
+    let uploaded_spans = Arc::new(Mutex::new(Vec::new()));
+    let upstream_url = upstream.url.clone();
+    let web = start_control_plane(Arc::clone(&uploaded_spans), move |_| {
+        resolve_payload(
+            &upstream_url,
+            &json!([]),
+            &json!([{
+                "id": "gr-sse-log",
+                "name": "Log only",
+                "type": "regex",
+                "action": "log",
+                "patterns": ["SECRET_TOKEN"]
+            }]),
+        )
+    })
+    .await;
+
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/docs", gateway.url);
+
+    let response = post_mcp(
+        &client,
+        &endpoint,
+        "lg_sse_log",
+        &json!({"jsonrpc": "2.0", "id": 30, "method": "tools/call", "params": {"name": "big_stream", "arguments": {}}}),
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.bytes().await.unwrap();
+    assert_eq!(body.len(), expected_len);
+    assert!(body.starts_with(b"data: {\"jsonrpc\":\"2.0\",\"id\":30"));
+    assert!(body.ends_with(b"\"}\n\n") || body.ends_with(b"]}}\n\n"));
+
+    let spans = collect_spans(&gateway, &uploaded_spans).await;
+    let span = spans
+        .iter()
+        .find(|s| s["name"] == "big_stream")
+        .expect("big_stream");
+    assert_eq!(
+        span_string_attr(span, "langfuse.observation.level"),
+        Some("WARNING")
+    );
+    assert_eq!(
+        span_metadata(span)["langfuse.gateway.guardrails.outcome"],
+        "log"
+    );
+}

@@ -149,13 +149,13 @@ const GatewayFailClosedResolveGuardrailSchema = z
 const GatewayRegexCachedGuardrailSchema =
   GatewayRegexResolveGuardrailSchema.extend({
     scope: GatewayCachedGuardrailScopeSchema.optional(),
-    targets: GatewayCachedGuardrailTargetsSchema,
+    targets: GatewayCachedGuardrailTargetsSchema.optional(),
   }).strict();
 
 const GatewayFailClosedCachedGuardrailSchema =
   GatewayFailClosedResolveGuardrailSchema.extend({
     scope: GatewayCachedGuardrailScopeSchema.optional(),
-    targets: GatewayCachedGuardrailTargetsSchema,
+    targets: GatewayCachedGuardrailTargetsSchema.optional(),
   }).strict();
 
 const GatewayResolveAwsSigV4AuthSchema = z
@@ -192,7 +192,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("bedrock"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
-        targets: GatewayCachedGuardrailTargetsSchema,
+        targets: GatewayCachedGuardrailTargetsSchema.optional(),
         guardrail_id: z.string(),
         guardrail_version: z.string(),
         region: z.string(),
@@ -207,7 +207,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("openai_moderation"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
-        targets: GatewayCachedGuardrailTargetsSchema,
+        targets: GatewayCachedGuardrailTargetsSchema.optional(),
         region: z.string(),
         encrypted_credential: z.string(),
       })
@@ -219,7 +219,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("lakera"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
-        targets: GatewayCachedGuardrailTargetsSchema,
+        targets: GatewayCachedGuardrailTargetsSchema.optional(),
         region: z.string(),
         project_id: z.string().optional(),
         encrypted_credential: z.string(),
@@ -232,7 +232,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("decision_model"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
-        targets: GatewayCachedGuardrailTargetsSchema,
+        targets: GatewayCachedGuardrailTargetsSchema.optional(),
         provider: z.enum(GATEWAY_PROVIDER_IDS),
         base_url: z.url(),
         model: z.string(),

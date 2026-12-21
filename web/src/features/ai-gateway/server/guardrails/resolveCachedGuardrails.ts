@@ -90,7 +90,7 @@ export async function resolveMcpGuardrails(
 function getEffectiveTargets(
   guardrail: GatewayCachedGuardrails[number],
 ): readonly GatewayCachedGuardrailTarget[] {
-  if (guardrail.targets.length > 0) {
+  if (guardrail.targets && guardrail.targets.length > 0) {
     return guardrail.targets;
   }
   switch (guardrail.scope ?? "last_turn") {
