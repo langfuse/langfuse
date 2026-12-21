@@ -58,9 +58,54 @@ pub(crate) struct McpAuthHeader {
     value: SecretString,
 }
 
+/// Reserved HTTP, MCP, trace, and gateway headers that an upstream auth header
+/// must never overwrite (note: `authorization` and `x-api-key` are intentionally
+/// allowed because MCP servers commonly authenticate via them).
+const RESERVED_MCP_AUTH_HEADERS: &[&str] = &[
+    "accept",
+    "accept-encoding",
+    "baggage",
+    "connection",
+    "content-length",
+    "content-type",
+    "host",
+    "keep-alive",
+    "langfuse-gateway-hop",
+    "mcp-method",
+    "mcp-name",
+    "mcp-protocol-version",
+    "mcp-session-id",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "proxy-connection",
+    "te", // codespell:ignore
+    "traceparent",
+    "tracestate",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+fn valid_mcp_auth_header_name(raw_name: &str) -> Option<HeaderName> {
+    let name = HeaderName::from_bytes(raw_name.as_bytes()).ok()?;
+    let lower = name.as_str();
+    if RESERVED_MCP_AUTH_HEADERS.contains(&lower)
+        || lower.starts_with("proxy-")
+        || lower.starts_with("mcp-param-")
+        || lower.starts_with("langfuse-")
+    {
+        return None;
+    }
+    Some(name)
+}
+
 impl McpAuthHeader {
+    pub(crate) fn has_valid_name(&self) -> bool {
+        valid_mcp_auth_header_name(&self.name).is_some()
+    }
+
     pub(crate) fn to_header_pair(&self) -> Option<(HeaderName, HeaderValue)> {
-        let name = HeaderName::from_bytes(self.name.as_bytes()).ok()?;
+        let name = valid_mcp_auth_header_name(&self.name)?;
         let secret = self.value.expose_secret();
         if secret.trim().is_empty() {
             return None;
@@ -182,13 +227,24 @@ impl McpVirtualServerTarget {
         &self,
         prefixed_name: &'a str,
     ) -> Option<(&McpVirtualSourceTarget, &'a str)> {
-        self.sources.iter().find_map(|source| {
-            let tool_name = prefixed_name
-                .strip_prefix(source.server.name.as_str())?
-                .strip_prefix("__")?;
-            (!source.server.is_disabled(McpCapability::Tools) && source.allows_tool(tool_name))
-                .then_some((source, tool_name))
-        })
+        let mut matched: Option<(&McpVirtualSourceTarget, &'a str)> = None;
+        for source in &self.sources {
+            let Some(tool_name) = prefixed_name
+                .strip_prefix(source.server.name.as_str())
+                .and_then(|rest| rest.strip_prefix("__"))
+            else {
+                continue;
+            };
+            if !source.server.is_disabled(McpCapability::Tools) && source.allows_tool(tool_name) {
+                if matched.is_some() {
+                    // Exclude ambiguous duplicate `<source>__<tool>` mappings
+                    // consistently across tools/list and tools/call.
+                    return None;
+                }
+                matched = Some((source, tool_name));
+            }
+        }
+        matched
     }
 }
 
@@ -273,6 +329,10 @@ fn valid_remote_target(server: &McpRemoteServerTarget) -> bool {
     !server.id.trim().is_empty()
         && !server.name.trim().is_empty()
         && valid_mcp_server_url(&server.url)
+        && server
+            .auth_header
+            .as_ref()
+            .is_none_or(McpAuthHeader::has_valid_name)
 }
 
 fn valid_server_target(server: &McpServerTarget) -> bool {
@@ -327,13 +387,22 @@ mod tests {
                 "type": "virtual",
                 "id": "vs-1",
                 "name": "bundle",
-                "sources": [{
-                    "id": "src-1",
-                    "name": "github_",
-                    "url": "https://example.com/mcp",
-                    "auth_type": "none",
-                    "tools": ["list_issues"],
-                }],
+                "sources": [
+                    {
+                        "id": "src-1",
+                        "name": "github_",
+                        "url": "https://example.com/mcp",
+                        "auth_type": "none",
+                        "tools": ["list_issues", "read"],
+                    },
+                    {
+                        "id": "src-2",
+                        "name": "github",
+                        "url": "https://example.com/mcp2",
+                        "auth_type": "none",
+                        "tools": ["_read"],
+                    },
+                ],
             },
             "tool_policies": [{"includes": ["*"], "excludes": []}],
             "attribution": {
@@ -354,5 +423,70 @@ mod tests {
             .expect("should match trailing-underscore source");
         assert_eq!(source.server().name(), "github_");
         assert_eq!(tool, "list_issues");
+        assert!(
+            virtual_server
+                .find_source_for_tool("github___read")
+                .is_none(),
+            "ambiguous colliding qualified tool name must be excluded"
+        );
+    }
+
+    #[test]
+    fn decode_mcp_rejects_reserved_auth_header_names_and_accepts_standard_auth_headers() {
+        let make_payload = |header_name: &str| {
+            json!({
+                "version": 1,
+                "server": {
+                    "type": "remote",
+                    "id": "mcp-1",
+                    "name": "github",
+                    "url": "https://example.com/mcp",
+                    "auth_type": "api_key_shared",
+                    "auth_header": { "name": header_name, "value": "Bearer tok" },
+                },
+                "tool_policies": [{"includes": ["*"], "excludes": []}],
+                "attribution": {
+                    "organization_id": "org-1",
+                    "project_id": "proj-1",
+                    "key_id": "key-1",
+                    "user_groups": [],
+                },
+                "ingestion_mode": "none",
+                "ingestion": null,
+            })
+        };
+
+        assert!(decode_mcp(make_payload("Authorization").to_string().as_bytes(), 0).is_ok());
+        assert!(decode_mcp(make_payload("X-Api-Key").to_string().as_bytes(), 0).is_ok());
+        for forbidden in [
+            "Host",
+            "Content-Length",
+            "Langfuse-Gateway-Hop",
+            "Mcp-Method",
+            "Mcp-Name",
+            "Mcp-Session-Id",
+            "Mcp-Param-Foo",
+            "Proxy-Authenticate",
+            "Proxy-Authorization",
+            "Traceparent",
+            "Tracestate",
+            "Baggage",
+        ] {
+            assert!(
+                decode_mcp(make_payload(forbidden).to_string().as_bytes(), 0).is_err(),
+                "expected {forbidden} to be rejected",
+            );
+        }
+
+        // Blank values with valid header names still decode cleanly so a single
+        // misconfigured virtual source does not fail the entire virtual server;
+        // `to_header_pair()` skips them at header-injection time.
+        let mut blank_value_payload = make_payload("Authorization");
+        blank_value_payload["server"]["auth_header"]["value"] = json!("   ");
+        let decoded = decode_mcp(blank_value_payload.to_string().as_bytes(), 0).unwrap();
+        let McpServerTarget::Remote(remote) = decoded.server() else {
+            panic!("expected remote server");
+        };
+        assert!(remote.auth_header().unwrap().to_header_pair().is_none());
     }
 }

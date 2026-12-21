@@ -5,7 +5,6 @@ import { cn } from "@/src/utils/tailwind";
 import { X } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
-import { METRIC_STRIP_BAR_COLORS } from "@/src/components/metric-strip/barColor";
 import {
   formatBucketRange,
   OUTLIER_STRIP_METRICS,
@@ -29,9 +28,9 @@ import {
  */
 
 const METRIC_COLOR: Record<OutlierStripMetricKey, string> = {
-  count: METRIC_STRIP_BAR_COLORS.indigo,
-  cost: METRIC_STRIP_BAR_COLORS.violet,
-  latency: METRIC_STRIP_BAR_COLORS.orange,
+  count: "hsl(var(--chart-1))",
+  cost: "hsl(var(--chart-4))",
+  latency: "hsl(var(--chart-2))",
 };
 
 /** Widest y-axis label in px at the strip's default height and scale. */
@@ -268,6 +267,7 @@ export function OutlierBarStrip({
               width={barWidth}
               height={h}
               fill={color}
+              opacity={0.8}
             />
           );
         })}

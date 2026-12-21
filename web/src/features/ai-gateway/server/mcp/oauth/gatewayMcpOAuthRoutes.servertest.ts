@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   mockGetSession,
-  mockIsMcpEnabled,
+  mockIsGatewayDeployed,
   mockRequireInvoke,
   mockRateLimit,
   mockStartAuth,
   mockCompleteCallback,
 } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
-  mockIsMcpEnabled: vi.fn(() => true),
+  mockIsGatewayDeployed: vi.fn(() => true),
   mockRequireInvoke: vi.fn(),
   mockRateLimit: vi.fn<
     (res: NextApiResponse, scope: unknown) => Promise<boolean>
@@ -22,13 +22,10 @@ const {
 
 vi.mock("@/src/server/auth", () => ({ getServerAuthSession: mockGetSession }));
 vi.mock("@/src/features/ai-gateway/server/availability", () => ({
-  requireGatewayMcpEnabledForOrganization: vi.fn(),
-}));
-vi.mock("@/src/features/ai-gateway/fns/isGatewayMcpEnabled", () => ({
-  isGatewayMcpEnabled: mockIsMcpEnabled,
+  isGatewayDeployedOnInstance: mockIsGatewayDeployed,
 }));
 vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
-  requireGatewayMcpInvoke: mockRequireInvoke,
+  requireGatewayInvoke: mockRequireInvoke,
 }));
 vi.mock("@/src/features/ai-gateway/server/resolve/gatewayRateLimit", () => ({
   rejectIfGatewayMcpOAuthRateLimited: mockRateLimit,
@@ -122,7 +119,7 @@ const sameOriginHeaders = {
 describe("MCP OAuth HTTP routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockIsMcpEnabled.mockReturnValue(true);
+    mockIsGatewayDeployed.mockReturnValue(true);
     mockGetSession.mockResolvedValue({
       user: {
         id: "user-1",
@@ -241,8 +238,8 @@ describe("MCP OAuth HTTP routes", () => {
     expect(limited.status()).toBe(429);
   });
 
-  it("client-metadata.json enforces feature flag and returns CIMD JSON", async () => {
-    mockIsMcpEnabled.mockReturnValueOnce(false);
+  it("client-metadata.json returns 404 when gateway is not deployed and returns CIMD JSON otherwise", async () => {
+    mockIsGatewayDeployed.mockReturnValueOnce(false);
     const disabled = mockReqRes({});
     await clientMetadataHandler(disabled.req, disabled.res);
     expect(disabled.status()).toBe(404);
