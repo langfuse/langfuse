@@ -19,10 +19,7 @@ import { ChartLegend } from "@/src/components/design-system/charts/internal/Char
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 import { TimeRangeSelectionBand } from "@/src/components/design-system/charts/internal/TimeRangeSelectionBand.pure";
 import { TimeRangeSelectionTarget } from "@/src/components/design-system/charts/internal/TimeRangeSelectionTarget.pure";
-import {
-  minimumBucketMs,
-  type TimeExtent,
-} from "@/src/components/design-system/charts/internal/timeRangeSelectionMath.pure";
+import type { TimeExtent } from "@/src/components/design-system/charts/internal/timeRangeSelectionMath.pure";
 import {
   timeRangeSelectionPointerStyle,
   useTimeRangeSelection,
@@ -571,15 +568,7 @@ function LineChartContent(
   const timeExtent: TimeExtent | null = hasTimeSpan
     ? {
         startMs: timeScale.domain()[0]!.getTime(),
-        // The drawn scale ends on the last point. The selectable domain
-        // continues one bucket past it, so the last point's bucket is included.
-        endMs:
-          timeScale.domain()[1]!.getTime() +
-          (minimumBucketMs(
-            data.flatMap((datum) =>
-              datum.x instanceof Date ? [datum.x.getTime()] : [],
-            ),
-          ) ?? 0),
+        endMs: timeScale.domain()[1]!.getTime(),
         startX: timeScale.range()[0]!,
         endX: timeScale.range()[1]!,
       }
