@@ -954,7 +954,7 @@ async fn example(web_base_url: &str, service_key: &str, gateway_key: &str)
 After extracting the model, inference sends
 `POST <base path>/api/internal/ai-gateway/v1/resolve` with
 `Authorization: Bearer <gateway key>`, the Web v2 HMAC header (binding timestamp, method, app-relative path/query, credential hash, and body hash), and exactly
-`{"apiFormat":"<format>","model":"<model>"}`, where the format is the one the public route serves
+`{"apiFormat":"<format>","model":"<model>","requestBytes":<bytes>}`, where the format is the one the public route serves
 (`openai.chat-completions` for `/openai/v1/chat/completions`, `openai.decisions` for `/openai/v1/decisions`, `openai.embeddings` for `/openai/v1/embeddings`, `openai.responses` for the other `/openai/v1` routes). The client neither receives nor
 parses an inference request body. Reuse the resolver across requests: its connection
 pool is shared, while credentials and execution contexts stay request-local.

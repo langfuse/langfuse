@@ -83,7 +83,7 @@ function ingestionRequest(input: {
   gatewayAuthorization?: string | string[];
   method?: string;
   url?: string;
-}): NextApiRequest {
+}): Pick<NextApiRequest, "headers" | "method" | "url"> {
   return {
     method: input.method ?? "POST",
     url: input.url ?? INGESTION_PATH,
@@ -91,7 +91,7 @@ function ingestionRequest(input: {
       authorization: input.authorization,
       "langfuse-gateway-authorization": input.gatewayAuthorization,
     },
-  } as unknown as NextApiRequest;
+  };
 }
 
 function signedRequest(

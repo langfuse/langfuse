@@ -111,7 +111,7 @@ function createGatewayIngestionTokenVerifier() {
 }
 
 export async function verifyGatewayIngestionAuthorization(
-  req: NextApiRequest,
+  req: Pick<NextApiRequest, "headers" | "method" | "url">,
   database: PrismaClient = prisma,
 ): Promise<GatewayProjectAuth | null> {
   const [scheme, token, ...additionalParts] = (req.headers.authorization ?? "")

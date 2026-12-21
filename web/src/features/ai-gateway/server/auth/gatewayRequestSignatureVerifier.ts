@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 
 import { context, propagation, trace, type Context } from "@opentelemetry/api";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -94,6 +94,7 @@ const mcpResolveBodySchema = z
   .strict();
 const GATEWAY_REQUEST_ID_HEADER = "langfuse-gateway-request-id";
 const GATEWAY_REQUEST_ID_KEY = "langfuse.gateway.request.id";
+const GATEWAY_REQUEST_ID_SCHEMA = z.uuid();
 const GATEWAY_RESOLVE_VERSION_HEADER = "langfuse-gateway-resolve-version";
 const gatewayAuthorizationSchema =
   /^HMAC (v=2,)?timestamp=(\d+),signature=([0-9a-f]{64})$/;
@@ -191,7 +192,9 @@ export function contextWithGatewayRequestId(
   parent: Context = context.active(),
 ): Context {
   const requestId = singleHeader(req.headers[GATEWAY_REQUEST_ID_HEADER]);
-  if (!requestId || !z.uuid().safeParse(requestId).success) return parent;
+  if (!requestId || !GATEWAY_REQUEST_ID_SCHEMA.safeParse(requestId).success) {
+    return parent;
+  }
 
   trace.getSpan(parent)?.setAttribute(GATEWAY_REQUEST_ID_KEY, requestId);
   const baggage = (
@@ -459,7 +462,7 @@ async function readRequestBody(req: NextApiRequest): Promise<Buffer> {
     if (size > 1024) throw new Error("Gateway request body is too large");
     chunks.push(buffer);
   }
-  return Buffer.concat(chunks);
+  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
 }
 
 function parseGatewayResolveVersion(
@@ -482,12 +485,5 @@ function singleHeader(
 }
 
 function sha256(value: string | Buffer): string {
-  if (value.length === 0) return EMPTY_SHA256_HEX;
-  const hash = createHash("sha256");
-  if (typeof value === "string") {
-    hash.update(value, "utf8");
-  } else {
-    hash.update(value);
-  }
-  return hash.digest("hex");
+  return value.length === 0 ? EMPTY_SHA256_HEX : hash("sha256", value, "hex");
 }

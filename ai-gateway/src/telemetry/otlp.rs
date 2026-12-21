@@ -107,7 +107,7 @@ impl Uploader {
             .filter(|duration| !duration.is_zero())
             .ok_or(ExportError::Expired)?;
         let mut authorization =
-            HeaderValue::from_str(&format!("Bearer {}", grant.access_token.expose_secret()))
+            HeaderValue::try_from(format!("Bearer {}", grant.access_token.expose_secret()))
                 .map_err(|_| ExportError::Payload)?;
         authorization.set_sensitive(true);
         // OTLP uploads can be up to 20 MiB and are already authenticated by a
