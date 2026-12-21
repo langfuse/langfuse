@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { onboardingApiKeyCreateInput } from "@/src/features/apiKey/fns/onboardingApiKey";
 import { showToast } from "@/src/features/notifications/showToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useQueryProject } from "@/src/features/projects/hooks";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
@@ -17,33 +18,37 @@ export function useSetupKeys(projectId: string): {
   keys: ProjectKeys;
   createKeys: (trigger: CreateTrigger) => void;
   retryKeys: () => void;
+  hasExistingKeys: () => Promise<boolean>;
 } {
   const capture = usePostHogClientCapture();
   const canCreate = useHasProjectAccess({ projectId, scope: "apiKeys:CUD" });
   const visit = useSetupVisitStore(useShallow(selectVisit(projectId)));
   const saveKeys = useSetupVisitStore((state) => state.actions.saveKeys);
   const utils = api.useUtils();
+  const orgId = useQueryProject().organization?.id;
+  const existingInput = existingKeysInput(orgId, projectId);
   // The projects with a key on its way, per project since the page stays mounted across projects; a ref, since two
   // picks from one render both see the mutation idle.
   const creatingFor = useRef(new Set<string>());
 
   // Read once, only to tell "no keys yet" from "already has keys"; the same call the API keys page makes.
-  const existing = api.projectApiKeys.byProjectId.useQuery(
-    { projectId },
-    { enabled: canCreate && visit.keys === null, staleTime: Infinity },
-  );
-  const create = api.projectApiKeys.create.useMutation({
+  const existing = api.apiKeys.list.useQuery(existingInput, {
+    enabled: canCreate && visit.keys === null && orgId !== undefined,
+    staleTime: Infinity,
+  });
+  const create = api.apiKeys.create.useMutation({
     // Saved under the project in the mutation's own input; that project's id authenticates as the public key.
     onSuccess: (created, input) => {
-      saveKeys(input.projectId, {
-        publicKey: input.projectId,
+      const createdFor = createdProjectId(input);
+      saveKeys(createdFor, {
+        publicKey: createdFor,
         secretKey: created.secretKey,
       });
-      utils.projectApiKeys.invalidate().catch(() => undefined);
+      utils.apiKeys.invalidate().catch(() => undefined);
     },
     // Runs before the mutation's new state renders, so a failed create never shows as still creating.
     onSettled: (_created, _error, input) => {
-      creatingFor.current.delete(input.projectId);
+      creatingFor.current.delete(createdProjectId(input));
     },
   });
 
@@ -55,21 +60,29 @@ export function useSetupKeys(projectId: string): {
       role: input.role,
       createTrigger: trigger,
     });
-    create.mutateAsync(input).catch((error: unknown) => {
-      reportNonTrpcError(error, "setup");
-      showToast({
-        type: "ERROR",
-        title: "Failed to create API keys",
-        analytics: classifyTrpcToastError(error, "project_api_key.create"),
+    create
+      .mutateAsync({ scope: "PROJECT", ...input, expiresAt: null })
+      .catch((error: unknown) => {
+        reportNonTrpcError(error, "setup");
+        showToast({
+          type: "ERROR",
+          title: "Failed to create API keys",
+          analytics: classifyTrpcToastError(error, "project_api_key.create"),
+        });
       });
-    });
   };
 
   const retryKeys = () => {
     existing.refetch().catch(() => undefined);
   };
 
-  return { keys: keysState(), createKeys, retryKeys };
+  const hasExistingKeys = async () => {
+    if (orgId === undefined) return true;
+    const page = await utils.apiKeys.list.fetch(existingInput);
+    return page.totalCount > 0;
+  };
+
+  return { keys: keysState(), createKeys, retryKeys, hasExistingKeys };
 
   function keysState(): ProjectKeys {
     if (visit.keys) return { status: "ready", keys: visit.keys };
@@ -77,8 +90,24 @@ export function useSetupKeys(projectId: string): {
     if (creatingFor.current.has(projectId)) return { status: "creating" };
     if (existing.isError) return { status: "error" };
     if (!existing.isSuccess) return { status: "loading" };
-    return existing.data.length > 0
+    return existing.data.totalCount > 0
       ? { status: "existing" }
       : { status: "none" };
   }
+}
+
+/** existingKeysInput reads at most one of the project's keys, enough to tell whether it has any */
+function existingKeysInput(orgId: string | undefined, projectId: string) {
+  return {
+    orgId: orgId ?? "",
+    scopes: ["PROJECT" as const],
+    projectId,
+    page: 0,
+    limit: 1,
+  };
+}
+
+/** createdProjectId is the project a create input issues its key on */
+function createdProjectId(input: { scope: string; projectId?: string }) {
+  return input.projectId ?? "";
 }

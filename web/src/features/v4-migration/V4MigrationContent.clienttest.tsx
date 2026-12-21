@@ -214,9 +214,9 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({
-      projectApiKeys: { invalidate: vi.fn() },
+      apiKeys: { invalidate: vi.fn() },
     }),
-    projectApiKeys: {
+    apiKeys: {
       create: {
         useMutation: () => ({
           mutateAsync: mocks.createProjectApiKey,
@@ -1521,8 +1521,11 @@ describe("V4MigrationHeaderContent", () => {
 
     fireEvent.click(createButton);
     expect(mocks.createProjectApiKey).toHaveBeenCalledWith({
+      scope: "PROJECT",
       projectId: "project-1",
       name: "v4-migration-key",
+      role: "MEMBER",
+      expiresAt: null,
     });
 
     await waitFor(() =>
@@ -1587,8 +1590,11 @@ describe("V4MigrationHeaderContent", () => {
       ).toBeInTheDocument(),
     );
     expect(mocks.createProjectApiKey).toHaveBeenLastCalledWith({
+      scope: "PROJECT",
       projectId: "project-2",
       name: "v4-migration-key",
+      role: "MEMBER",
+      expiresAt: null,
     });
   });
 });

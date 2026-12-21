@@ -4,9 +4,13 @@ const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
 
 vi.mock("@/src/utils/api", () => ({
   api: {
-    projectApiKeys: {
-      byProjectId: {
-        useQuery: () => ({ isSuccess: true, isError: false, data: [] }),
+    apiKeys: {
+      list: {
+        useQuery: () => ({
+          isSuccess: true,
+          isError: false,
+          data: { apiKeys: [], totalCount: 0 },
+        }),
       },
       create: {
         useMutation: (options: {
@@ -36,7 +40,7 @@ vi.mock("@/src/utils/api", () => ({
       },
     },
     useUtils: () => ({
-      projectApiKeys: { invalidate: () => Promise.resolve() },
+      apiKeys: { invalidate: () => Promise.resolve() },
     }),
   },
   reportNonTrpcError: vi.fn(),
@@ -44,6 +48,10 @@ vi.mock("@/src/utils/api", () => ({
 
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ data: null, status: "unauthenticated" }),
+}));
+
+vi.mock("@/src/features/projects/hooks", () => ({
+  useQueryProject: () => ({ organization: { id: "org-1" } }),
 }));
 
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
