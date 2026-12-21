@@ -128,7 +128,6 @@ export const validateCommentReferenceObject = async ({
       break;
     }
     case CommentObjectType.TRACE: {
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
       commentTarget = await getTraceById({
         traceId: objectId,
         projectId,
@@ -136,9 +135,9 @@ export const validateCommentReferenceObject = async ({
       break;
     }
     case CommentObjectType.SESSION: {
-      commentTarget =
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        (await getTracesIdentifierForSession(projectId, objectId)).shift();
+      commentTarget = (
+        await getTracesIdentifierForSession(projectId, objectId)
+      ).shift();
       break;
     }
     case CommentObjectType.PROMPT: {

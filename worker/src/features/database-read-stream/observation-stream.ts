@@ -532,7 +532,6 @@ const getObservationStreamFromEvents = async (
     searchType,
   });
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsQuery = new EventsQueryBuilder({ projectId })
     .selectFieldSet("base")
     .selectIO(false) // Full I/O, no truncation

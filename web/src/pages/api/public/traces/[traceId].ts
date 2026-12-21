@@ -65,7 +65,6 @@ export default withMiddlewares(
         const includeScores = requestedFields.includes("scores");
         const includeMetrics = requestedFields.includes("metrics");
 
-        // eslint-disable-next-line @typescript-eslint/no-deprecated -- Legacy public API endpoint reads from the legacy traces table.
         const trace = await getTraceById({
           traceId,
           projectId: auth.scope.projectId,

@@ -29,7 +29,6 @@ async function buildCommentLink(opts: {
 
   switch (comment.objectType) {
     case "OBSERVATION": {
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       const observation = await getObservationById({
         id: comment.objectId,
         projectId,
