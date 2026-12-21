@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { CircleAlert } from "@langfuse/icons";
 import { keepPreviousData } from "@tanstack/react-query";
 import { Spinner } from "@/src/components/layouts/Spinner";
@@ -5,50 +6,87 @@ import { api } from "@/src/utils/api";
 import { TopicsCenteredState } from "../TopicsCenteredState";
 import { type TopicMapScope } from "../useFacetTopicTraces";
 import { TopicSankey } from "./TopicSankey";
+import { type SankeyColumn, TopicSankeyControls } from "./TopicSankeyControls";
 
 /** As many columns as the chart draws. */
 const MAX_FACETS = 5;
 
-/** The map's facets side by side, in their tab order. */
+/** The map's facets side by side, in the order and selection the user picks. */
 export function TopicSankeyView({
   projectId,
   scope,
-  facetIds,
-  grouped,
+  facets,
   showUnassigned,
 }: {
   projectId: string;
   scope: TopicMapScope;
-  facetIds: string[];
-  /** Draw a facet's groups in place of their topics. */
-  grouped: boolean;
+  /** In tab order; the first MAX_FACETS start as columns. */
+  facets: { facetId: string; name: string; hasGroups: boolean }[];
   showUnassigned: boolean;
 }) {
+  const [picked, setPicked] = useState<SankeyColumn[]>([]);
+  const [grouped, setGrouped] = useState(true);
+  // The user's order and selection first; facets new to this map follow.
+  const columns: SankeyColumn[] = [
+    ...picked.flatMap((column) => {
+      const facet = facets.find((each) => each.facetId === column.facetId);
+      return facet ? [{ ...column, name: facet.name }] : [];
+    }),
+    ...facets
+      .filter((facet) => !picked.some((c) => c.facetId === facet.facetId))
+      .map((facet, index) => ({
+        facetId: facet.facetId,
+        name: facet.name,
+        shown: picked.length === 0 && index < MAX_FACETS,
+      })),
+  ];
+  const facetIds = columns
+    .filter((column) => column.shown)
+    .map((column) => column.facetId)
+    .slice(0, MAX_FACETS);
   const flows = api.topics.facetFlows.useQuery(
     {
       projectId,
       ruleId: scope.ruleId,
       analysisId: scope.analysisId,
-      facetIds: facetIds.slice(0, MAX_FACETS),
+      facetIds,
       grouped,
     },
-    { placeholderData: keepPreviousData },
+    { placeholderData: keepPreviousData, enabled: facetIds.length > 0 },
   );
-  if (flows.error) {
-    return (
-      <TopicsCenteredState
-        icon={<CircleAlert size="lg" color="destructive" aria-hidden />}
-        title="Couldn’t load topics"
-        body={flows.error.message}
-      />
-    );
-  }
-  if (!flows.data) {
-    return <Spinner message="Loading topics" />;
-  }
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6">
-      <TopicSankey flows={flows.data} showUnassigned={showUnassigned} />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="px-4 pt-3">
+        <TopicSankeyControls
+          columns={columns}
+          maxShown={MAX_FACETS}
+          onColumnsChange={setPicked}
+          grouped={
+            facets.some((facet) => facet.hasGroups) ? grouped : undefined
+          }
+          onGroupedChange={setGrouped}
+        />
+      </div>
+      {renderChart()}
     </div>
   );
+  function renderChart() {
+    if (flows.error) {
+      return (
+        <TopicsCenteredState
+          icon={<CircleAlert size="lg" color="destructive" aria-hidden />}
+          title="Couldn’t load topics"
+          body={flows.error.message}
+        />
+      );
+    }
+    if (!flows.data) {
+      return <Spinner message="Loading topics" />;
+    }
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-6">
+        <TopicSankey flows={flows.data} showUnassigned={showUnassigned} />
+      </div>
+    );
+  }
 }

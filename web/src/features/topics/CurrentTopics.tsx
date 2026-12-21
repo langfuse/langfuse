@@ -211,13 +211,12 @@ function CurrentFacet({
         <TopicSankeyView
           projectId={projectId}
           scope={scope}
-          facetIds={allFacets.map((each) => each.facetId)}
-          // Flat in the groups menu arrives as no group controls.
-          grouped={
-            groupControls !== undefined ||
-            (resultFacet.groups?.length ?? 0) === 0
-          }
-          showUnassigned={groupControls?.showUnassigned ?? showUnassigned}
+          facets={allFacets.map((each) => ({
+            facetId: each.facetId,
+            name: each.name,
+            hasGroups: (each.groups?.length ?? 0) > 0,
+          }))}
+          showUnassigned={showUnassigned}
         />
       );
     return (
