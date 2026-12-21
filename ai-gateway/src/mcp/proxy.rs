@@ -504,6 +504,7 @@ pub(super) async fn forward_mcp_request(
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
+    let send_started = Instant::now();
     let send_result = match mode {
         ForwardMode::Remote => {
             let headers = build_upstream_headers(
@@ -542,6 +543,9 @@ pub(super) async fn forward_mcp_request(
                 .await
         }
     };
+    correlation
+        .observation()
+        .record_wait(Wait::ProviderHeaders, send_started.elapsed());
 
     let (upstream_response, legacy_session) = match send_result {
         Ok(result) => result,
@@ -591,9 +595,7 @@ async fn finish_upstream_mcp_response(
         ctx.session_binding,
         correlation,
     ) {
-        if let Some(guard) = legacy_session {
-            guard.close().await;
-        }
+        close_legacy_session(legacy_session, correlation).await;
         telemetry_session.finish(Some(early.status), early.level, early.error_message, None);
         return early.response;
     }
@@ -607,6 +609,10 @@ async fn finish_upstream_mcp_response(
                 ctx.resolved.tool_policy(),
             ))
     {
+        crate::providers::record_provider_status(
+            correlation.observation(),
+            upstream_response.status(),
+        );
         let on_finish =
             legacy_session.map(super::legacy_session::LegacySessionGuard::into_callback);
         let config = build_sse_relay_config(
@@ -636,10 +642,21 @@ async fn finish_upstream_mcp_response(
         correlation,
     )
     .await;
-    if let Some(guard) = legacy_session {
-        guard.close().await;
-    }
+    close_legacy_session(legacy_session, correlation).await;
     response
+}
+
+async fn close_legacy_session(
+    legacy_session: Option<super::legacy_session::LegacySessionGuard>,
+    correlation: &RequestCorrelation,
+) {
+    if let Some(guard) = legacy_session {
+        let started = Instant::now();
+        guard.close().await;
+        correlation
+            .observation()
+            .record_wait(Wait::ProviderHeaders, started.elapsed());
+    }
 }
 
 fn build_sse_relay_config(
@@ -837,7 +854,8 @@ async fn handle_buffered_upstream_response(
     if ctx.is_sse {
         forwarded_headers.content_type = Some(HeaderValue::from_static("application/json"));
     }
-    let body_bytes = match read_buffered_payload(
+    let read_started = Instant::now();
+    let read_result = read_buffered_payload(
         inference,
         upstream_response,
         ctx.is_sse,
@@ -845,8 +863,11 @@ async fn handle_buffered_upstream_response(
         remaining_budget(telemetry_session.started(), ctx.execution_limits),
         &mut reservation,
     )
-    .await
-    {
+    .await;
+    correlation
+        .observation()
+        .record_wait(Wait::ProviderHeaders, read_started.elapsed());
+    let body_bytes = match read_result {
         Ok(bytes) => bytes,
         Err((status, code, message)) => {
             telemetry_session.finish(
@@ -949,6 +970,7 @@ fn finalize_buffered_response(
                 McpObservationLevel::Default
             };
             telemetry_session.finish(Some(upstream_status.as_u16()), level, error_message, output);
+            crate::providers::record_provider_status(correlation.observation(), upstream_status);
             forwarded_headers.content_type = Some(HeaderValue::from_static("application/json"));
             buffered_mcp_response(
                 upstream_status,
@@ -986,6 +1008,7 @@ fn finalize_buffered_response(
                 http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16())),
                 None,
             );
+            crate::providers::record_provider_status(correlation.observation(), upstream_status);
             buffered_mcp_response(
                 upstream_status,
                 raw_bytes,
