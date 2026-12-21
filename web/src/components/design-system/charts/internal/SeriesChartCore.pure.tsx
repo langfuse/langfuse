@@ -1099,6 +1099,7 @@ function LineChartContent(
                     width={Math.max(1, right - left)}
                     height={plotHeight}
                     fill="transparent"
+                    className={canSelectTime ? "cursor-crosshair" : undefined}
                     style={
                       canSelectTime ? timeRangeSelectionPointerStyle : undefined
                     }

@@ -38,24 +38,26 @@ export function TimeRangeSelectionBand({
         y={plot.top}
         width={width}
         height={Math.max(0, plot.height)}
-        fill="hsl(var(--chart-1))"
-        fillOpacity={0.16}
+        fill="hsl(var(--foreground))"
+        fillOpacity={0.08}
       />
       <line
         x1={left}
         x2={left}
         y1={plot.top}
         y2={plot.top + plot.height}
-        stroke="hsl(var(--chart-1))"
-        strokeWidth={1.5}
+        stroke="hsl(var(--muted-foreground))"
+        strokeOpacity={0.55}
+        strokeWidth={1}
       />
       <line
         x1={left + width}
         x2={left + width}
         y1={plot.top}
         y2={plot.top + plot.height}
-        stroke="hsl(var(--chart-1))"
-        strokeWidth={1.5}
+        stroke="hsl(var(--muted-foreground))"
+        strokeOpacity={0.55}
+        strokeWidth={1}
       />
       <rect
         x={labelX}
@@ -71,7 +73,7 @@ export function TimeRangeSelectionBand({
         y={labelY + labelHeight / 2 + 0.5}
         textAnchor="middle"
         dominantBaseline="middle"
-        fill="hsl(var(--foreground))"
+        fill="hsl(var(--muted-foreground))"
         fontSize={11}
       >
         {label}

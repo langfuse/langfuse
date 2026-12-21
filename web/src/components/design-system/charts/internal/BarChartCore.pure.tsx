@@ -818,6 +818,11 @@ function MultiSeriesBarChart({
                                   height={plot.height}
                                   fill="transparent"
                                   aria-hidden="true"
+                                  className={
+                                    canSelectTime
+                                      ? "cursor-crosshair"
+                                      : undefined
+                                  }
                                   style={
                                     canSelectTime
                                       ? timeRangeSelectionPointerStyle
@@ -910,8 +915,9 @@ function MultiSeriesBarChart({
                                     role: "graphics-symbol" as const,
                                     tabIndex: 0,
                                     "aria-label": `${item.label}: ${valueFormatter(value)}`,
-                                    className:
-                                      "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
+                                    className: canSelectTime
+                                      ? "cursor-crosshair outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2"
+                                      : "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
                                     style: {
                                       transitionDuration:
                                         CHART_TRANSITION_DURATION,

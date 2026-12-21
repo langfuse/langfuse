@@ -19,6 +19,7 @@ export function TimeRangeSelectionTarget({
       height={plot.height}
       fill="transparent"
       aria-hidden="true"
+      className="cursor-crosshair"
       style={timeRangeSelectionPointerStyle}
       onPointerDown={onPointerDown}
     />
