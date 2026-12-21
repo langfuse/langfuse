@@ -1,10 +1,10 @@
 import {
   ForbiddenError,
+  InternalServerError,
   InvalidRequestError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
 import { type Prisma } from "@langfuse/shared/src/db";
-import { logger } from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { GATEWAY_KEY_ROLES } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
@@ -13,7 +13,7 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type Principal } from "@/src/features/auth/policy/types";
 import { type ServerContext } from "@/src/features/context/server";
 import { withTransaction } from "@/src/features/context/withTransaction";
-import { assertAccess } from "@/src/features/rbac/utils/checkAccess";
+import { assertAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
 // Gateway traffic from keys without a bound user reports the key name as its user ID.
 const gatewayKeyNameRequired = "Gateway keys need a name";
@@ -27,16 +27,11 @@ export async function deleteApiKey({
   ctx: ServerContext;
   input: DeleteApiKeyInput;
 }) {
-  return withTransaction(ctx, async (txCtx, tx) => {
-    const [apiKey] = await apiKeyRepository.findApiKeys(tx, byId(input));
-    if (!apiKey) throw new LangfuseNotFoundError();
-    assertCanDeleteApiKey(txCtx, apiKey);
-    await apiKeyRepository.deleteApiKeys(tx, [apiKey]);
-    await auditDeletes(txCtx, [apiKey], undefined);
-  });
+  const [deleted] = await deleteApiKeys({ ctx, input: byId(input) });
+  if (!deleted) throw new LangfuseNotFoundError();
 }
 
-/** deleteApiKeys deletes the api keys a cascade selects and audits each delete as the caller */
+/** deleteApiKeys deletes the api keys the input selects that the caller may delete, and audits each delete as the caller */
 export async function deleteApiKeys({
   ctx,
   input,
@@ -45,8 +40,26 @@ export async function deleteApiKeys({
   input: apiKeyRepository.FindApiKeysParams;
 }) {
   return withTransaction(ctx, async (txCtx, tx) => {
-    const apiKeys = await apiKeyRepository.findAndDeleteApiKeys(tx, input);
-    await auditDeletes(txCtx, apiKeys, deletionReason(input));
+    const apiKeys = await apiKeyRepository.findApiKeys(tx, input);
+    for (const apiKey of apiKeys) assertCanDeleteApiKey(txCtx, apiKey);
+    await apiKeyRepository.deleteApiKeys(tx, apiKeys);
+    for (const apiKey of apiKeys) {
+      const orgId = owningOrgId(apiKey);
+      // rolls the delete back rather than delete a key without an audit record
+      if (!orgId) throw new InternalServerError("API key has no organization");
+      await auditLog({
+        ctx: txCtx,
+        input: {
+          resourceType: "apiKey",
+          resourceId: apiKey.id,
+          action: "delete",
+          before: apiKey,
+          after: deletionReason(input),
+          orgId,
+          projectId: apiKey.projectId ?? undefined,
+        },
+      });
+    }
     return apiKeys;
   });
 }
@@ -63,9 +76,18 @@ function assertCanDeleteApiKey(ctx: ServerContext, apiKey: FoundApiKey) {
       });
     case "USER":
       if (userId === principalUserId(ctx.principal)) return;
+      if (
+        hasAccess({
+          ctx,
+          action: "organization:CRUD_apiKeys",
+          orgId: orgId ?? "",
+        })
+      ) {
+        return;
+      }
       return assertAccess({
         ctx,
-        action: "organization:CRUD_apiKeys",
+        action: "organizationMembers:CUD",
         orgId: orgId ?? "",
       });
     case "ORGANIZATION":
@@ -92,33 +114,14 @@ function byId(input: DeleteApiKeyInput): apiKeyRepository.FindApiKeysParams {
   return { id: input.id, isInAppAgentKey: false, inOrg: input.orgId };
 }
 
-/** auditDeletes records each deleted api key's delete as the caller */
-async function auditDeletes(
-  ctx: ServerContext,
-  apiKeys: FoundApiKey[],
-  after: unknown,
-) {
-  for (const apiKey of apiKeys) {
-    const orgId = apiKey.orgId ?? apiKey.project?.orgId;
-    if (!orgId) {
-      logger.error("Deleted an api key without an owner, skipping audit", {
-        apiKeyId: apiKey.id,
-        publicKey: apiKey.publicKey,
-      });
-      continue;
-    }
-    await auditLog({
-      ctx,
-      input: {
-        resourceType: "apiKey",
-        resourceId: apiKey.id,
-        action: "delete",
-        before: apiKey,
-        after,
-        orgId,
-        projectId: apiKey.projectId ?? undefined,
-      },
-    });
+/** owningOrgId is the organization of an org or user key, or of a project key's project */
+function owningOrgId(apiKey: FoundApiKey) {
+  switch (apiKey.scope) {
+    case "PROJECT":
+      return apiKey.project?.orgId;
+    case "USER":
+    case "ORGANIZATION":
+      return apiKey.orgId;
   }
 }
 
