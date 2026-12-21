@@ -82,6 +82,7 @@ export function ReportTable({
       tableName="reports"
       columns={columns}
       data={reports}
+      topBorder={false}
       noResultsMessage="No reports yet."
       actions={(row) =>
         deleteDisabled

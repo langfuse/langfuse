@@ -50,7 +50,7 @@ export function ReportsOverview({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
+      <div className="border-section flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2">
         <span className="text-muted-foreground text-xs">
           {reportCountLabel ?? "\u00A0"}
         </span>
