@@ -55,6 +55,28 @@ describe("fillTimeSeriesGaps", () => {
     ]);
   });
 
+  it("averages a score when the first point in its bucket is null", () => {
+    const fromDate = new Date("2026-01-01T00:00:00Z");
+    const toDate = new Date("2026-01-05T00:00:00Z");
+    const data = alignedDailyPoints.map((point, index) => ({
+      ...point,
+      comparison: index === 2 ? null : point.count * 2,
+      missing: null,
+    }));
+
+    const result = fillTimeSeriesGaps(data, fromDate, toDate, {
+      count: 2,
+      unit: "day",
+    });
+
+    expect(result[1]).toEqual({
+      timestamp: toDate,
+      count: 40,
+      comparison: 90,
+      missing: null,
+    });
+  });
+
   it("handles single-unit intervals correctly without alteration", () => {
     const data = [
       { timestamp: new Date(2026, 0, 1), count: 10 },

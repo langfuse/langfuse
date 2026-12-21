@@ -279,11 +279,11 @@ function aggregateIntoMultiUnitBuckets<
       for (const key in sampleItem) {
         if (key === "timestamp") continue;
 
-        if (typeof sampleItem[key] === "number") {
-          // Average numeric values (excluding nulls)
+        const firstValue = sampleItem[key];
+        if (firstValue === null || typeof firstValue === "number") {
           const values = bucket.dataPoints
-            .map((dp) => dp[key] as number | null)
-            .filter((v): v is number => v !== null);
+            .map((point) => point[key])
+            .filter((value): value is number => typeof value === "number");
 
           if (values.length > 0) {
             const sum = values.reduce((acc, val) => acc + val, 0);
@@ -293,7 +293,7 @@ function aggregateIntoMultiUnitBuckets<
           }
         } else {
           // Non-numeric fields: use first value
-          (aggregated as any)[key] = sampleItem[key];
+          (aggregated as any)[key] = firstValue;
         }
       }
 
