@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { TRPCError } from "@trpc/server";
 import {
   AUDIT_LOG_EXPORT_ENTITLEMENTS,
+  AUDIT_LOG_EXPORT_FIELD_GROUPS,
   BlobStorageIntegrationFileType,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
@@ -31,6 +32,7 @@ import {
   toBlobStorageConfigResponse,
   recordRunNowFailure,
   recordValidationFailure,
+  toFormStorageData,
   withDecryptedSecret,
 } from "@/src/features/blobstorage-integration/routerOutcomes";
 import {
@@ -113,9 +115,12 @@ export const auditLogExportRouter = createTRPCRouter({
       auditLogExportFormSchemaBase
         .extend({
           orgId: z.string(),
-          // Drop the base default so an omitted value preserves the persisted
-          // fileType instead of rewriting it.
+          // Drop the base defaults so omitted values preserve the persisted
+          // file type and field groups instead of rewriting them.
           fileType: z.enum(BlobStorageIntegrationFileType).optional(),
+          exportFieldGroups: z
+            .array(z.enum(AUDIT_LOG_EXPORT_FIELD_GROUPS))
+            .optional(),
         })
         .superRefine(validateAzureContainerName)
         .superRefine(validateRoleAuth),
@@ -137,23 +142,8 @@ export const auditLogExportRouter = createTRPCRouter({
           request: getAuditRequestContext(ctx.headers),
         },
         data: {
-          type: rest.type,
-          bucketName: rest.bucketName,
-          endpoint: rest.endpoint || null,
-          region: rest.region,
-          authType: rest.authType,
-          accessKeyId: rest.accessKeyId ?? null,
-          secretAccessKey: rest.secretAccessKey ?? null,
-          roleArn: rest.roleArn ?? null,
-          prefix: rest.prefix ?? "",
-          exportFrequency: rest.exportFrequency,
-          enabled: rest.enabled,
-          forcePathStyle: rest.forcePathStyle,
-          fileType: rest.fileType,
-          exportMode: rest.exportMode,
-          exportStartDate: rest.exportStartDate ?? null,
+          ...toFormStorageData(rest),
           exportFieldGroups: rest.exportFieldGroups,
-          compressed: rest.compressed,
         },
       });
       return toBlobStorageConfigResponse(saved);
@@ -185,10 +175,6 @@ export const auditLogExportRouter = createTRPCRouter({
   runNow: protectedOrganizationProcedure
     .input(orgInput)
     .mutation(async ({ input, ctx }) => {
-      assertAuditLogExportAccess({
-        session: ctx.session,
-        orgId: input.orgId,
-      });
       // Failures before the row is loaded are recorded against the
       // organization.
       const audit = {
@@ -198,6 +184,10 @@ export const auditLogExportRouter = createTRPCRouter({
         label: "audit log export",
       };
       try {
+        assertAuditLogExportAccess({
+          session: ctx.session,
+          orgId: input.orgId,
+        });
         const integration = await ctx.prisma.blobStorageIntegration.findUnique({
           where: { orgId: input.orgId },
         });
@@ -254,10 +244,6 @@ export const auditLogExportRouter = createTRPCRouter({
   validate: protectedOrganizationProcedure
     .input(orgInput)
     .mutation(async ({ input, ctx }) => {
-      assertAuditLogExportAccess({
-        session: ctx.session,
-        orgId: input.orgId,
-      });
       const audit = {
         session: ctx.session,
         resourceId: input.orgId,
@@ -266,6 +252,10 @@ export const auditLogExportRouter = createTRPCRouter({
         subject: `organization ${input.orgId}`,
       };
       try {
+        assertAuditLogExportAccess({
+          session: ctx.session,
+          orgId: input.orgId,
+        });
         const integration = await ctx.prisma.blobStorageIntegration.findUnique({
           where: { orgId: input.orgId },
         });

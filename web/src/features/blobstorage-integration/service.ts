@@ -417,16 +417,9 @@ export async function upsertBlobStorageIntegration(params: {
       ? (existing?.externalId ?? encrypt(generateCustomerRoleExternalId()))
       : undefined;
 
-    // The CREATE payload always carries a concrete source, resolved by the
-    // caller through resolveExportSource. Applying it unconditionally (rather
-    // than behind a `!existing` guard) closes a TOCTOU: under READ COMMITTED,
-    // tx.findUnique and tx.upsert take independent snapshots, so a concurrent
-    // DELETE between the two could otherwise leave this undefined, and the
-    // INSERT would then fail the scope CHECK, which requires a source.
-    // ON CONFLICT decides CREATE vs UPDATE atomically regardless of what
-    // findUnique saw, and UPDATE uses writeData.exportSource (undefined → Prisma
-    // omits the column → preserves the existing value), so caller intent is
-    // honored on both paths.
+    // A project CREATE always carries the caller's resolved source, also when a
+    // concurrent delete turns this upsert into a CREATE. An UPDATE without a
+    // source keeps the stored one.
     const result = await tx.blobStorageIntegration.upsert({
       where: ownerWhere,
       create: {
@@ -488,8 +481,8 @@ export async function upsertBlobStorageIntegration(params: {
     // PostHog and Mixpanel routers. The pre-flight `existing` snapshot (and the
     // router's pre-flight gate) are racy under READ COMMITTED: a concurrent
     // DELETE can flip this upsert to a CREATE after those reads. Throwing here
-    // rolls the transaction back. See export-source-policy.ts.
-    // Organization rows have no export source.
+    // rolls the transaction back. See export-source-policy.ts. Organization
+    // rows have no export source to check.
     if (owner.scope === "PROJECT") {
       assertPersistedExportSourceAllowed({
         existingIntegration: existing && withProjectExportSource(existing),
@@ -528,23 +521,23 @@ export async function upsertBlobStorageIntegration(params: {
 
 /**
  * Deletes the owner's export and writes its audit row in one transaction.
- * Returns null when the owner has none, also when a concurrent delete won.
+ * Returns false when the owner has none, also when a concurrent delete won.
  */
 export async function deleteBlobStorageIntegration(params: {
   prisma: PrismaClient;
   owner: BlobStorageIntegrationOwnerKey;
   audit: { actor: AuditLogActor; request?: AuditRequestContext };
-}) {
+}): Promise<boolean> {
   const { owner } = params;
   return params.prisma.$transaction(async (tx) => {
     const existing = await tx.blobStorageIntegration.findUnique({
       where: toOwnerWhere(owner),
     });
-    if (!existing) return null;
+    if (!existing) return false;
     const { count } = await tx.blobStorageIntegration.deleteMany({
       where: { id: existing.id },
     });
-    if (count === 0) return null;
+    if (count === 0) return false;
     await auditLog(
       {
         ...params.audit.actor,
@@ -556,6 +549,6 @@ export async function deleteBlobStorageIntegration(params: {
       },
       tx,
     );
-    return existing;
+    return true;
   });
 }

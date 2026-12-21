@@ -28,13 +28,6 @@ export function getSessionPlanForOrg({
 }
 
 // Only the organization's plan grants IAM role auth; Langfuse admins get no bypass.
-export function canSessionUseStorageRoleAuth(params: {
-  sessionUser: NonNullable<Session["user"]>;
-  projectId: string;
-}) {
-  return canPlanUseStorageRoleAuth(getSessionPlanForProject(params));
-}
-
 export function canPlanUseStorageRoleAuth(plan: Plan | null) {
   return hasEntitlementBasedOnPlan({
     plan,

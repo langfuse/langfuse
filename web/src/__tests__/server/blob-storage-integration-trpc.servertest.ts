@@ -330,31 +330,61 @@ describe("Blob Storage Integration tRPC Router", () => {
         orderBy: { createdAt: "desc" },
       });
 
-    it("saves an Enterprise organization's export as an organization row", async () => {
-      const { caller, org } = await prepare({ plan: "cloud:enterprise" });
+    it.each(["OWNER", "ADMIN"] as const)(
+      "saves an Enterprise organization's export as an organization row (%s)",
+      async (orgRole) => {
+        const { caller, org } = await prepare({
+          plan: "cloud:enterprise",
+          orgRole,
+        });
 
-      const saved = await caller.auditLogExport.update({
+        const saved = await caller.auditLogExport.update({
+          orgId: org.id,
+          ...exportConfig,
+          exportFieldGroups: ["audit_changes"],
+        });
+        expect(saved).toMatchObject({ hasSecretAccessKey: true });
+        expect(saved).not.toHaveProperty("secretAccessKey");
+        expect(saved).not.toHaveProperty("externalId");
+
+        const row = await prisma.blobStorageIntegration.findUniqueOrThrow({
+          where: { orgId: org.id },
+        });
+        expect(row).toMatchObject({
+          scope: "ORGANIZATION",
+          projectId: null,
+          exportFieldGroups: ["audit_changes"],
+        });
+        const audit = await findOrgAuditLog(org.id, row.id, "update");
+        expect(audit).toMatchObject({ projectId: null });
+        const { config } = await caller.auditLogExport.get({ orgId: org.id });
+        expect(config).toMatchObject({
+          orgId: org.id,
+          hasSecretAccessKey: true,
+        });
+        expect(config).not.toHaveProperty("secretAccessKey");
+      },
+    );
+
+    it("keeps the stored file type and field groups when an update leaves them out", async () => {
+      const { caller, org } = await prepare({ plan: "cloud:enterprise" });
+      await caller.auditLogExport.update({
         orgId: org.id,
         ...exportConfig,
-        exportFieldGroups: ["audit_changes"],
+        fileType: "CSV",
+        exportFieldGroups: ["audit_access"],
       });
-      expect(saved).toMatchObject({ hasSecretAccessKey: true });
-      expect(saved).not.toHaveProperty("secretAccessKey");
-      expect(saved).not.toHaveProperty("externalId");
+
+      const { fileType: _fileType, ...withoutFileType } = exportConfig;
+      await caller.auditLogExport.update({ orgId: org.id, ...withoutFileType });
 
       const row = await prisma.blobStorageIntegration.findUniqueOrThrow({
         where: { orgId: org.id },
       });
       expect(row).toMatchObject({
-        scope: "ORGANIZATION",
-        projectId: null,
-        exportFieldGroups: ["audit_changes"],
+        fileType: "CSV",
+        exportFieldGroups: ["audit_access"],
       });
-      const audit = await findOrgAuditLog(org.id, row.id, "update");
-      expect(audit).toMatchObject({ projectId: null });
-      const { config } = await caller.auditLogExport.get({ orgId: org.id });
-      expect(config).toMatchObject({ orgId: org.id, hasSecretAccessKey: true });
-      expect(config).not.toHaveProperty("secretAccessKey");
     });
 
     it("lets an owner without audit logs in the plan read and delete the export but nothing else", async () => {
@@ -368,6 +398,13 @@ describe("Blob Storage Integration tRPC Router", () => {
         () => caller.auditLogExport.validate({ orgId: org.id }),
       ]) {
         await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+      // Denied manual runs and validations are audited as failures.
+      for (const action of ["runNow", "validate"]) {
+        const audit = await findOrgAuditLog(org.id, org.id, action);
+        expect(parseAuditLogAfter(audit?.after ?? null)).toMatchObject({
+          outcome: "failure",
+        });
       }
 
       const { config } = await caller.auditLogExport.get({ orgId: org.id });

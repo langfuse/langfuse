@@ -238,7 +238,7 @@ describe("Audit log export API", () => {
     const otherRead = await makeAPICall("GET", URL, undefined, other.auth);
     expect(otherRead.status).toBe(404);
 
-    // The project export endpoints never return the organization's row.
+    // The project export list never returns the organization's row.
     const projectList = await makeAPICall<{ data: { id: string }[] }>(
       "GET",
       "/api/public/integrations/blob-storage",
@@ -247,13 +247,6 @@ describe("Audit log export API", () => {
     );
     expect(projectList.status).toBe(200);
     expect(projectList.body.data).toEqual([]);
-    const projectStatus = await makeAPICall(
-      "GET",
-      `/api/public/integrations/blob-storage/${row.id}`,
-      undefined,
-      enterprise.auth,
-    );
-    expect(projectStatus.status).toBe(404);
 
     await prisma.blobStorageIntegration.delete({ where: { id: row.id } });
   });

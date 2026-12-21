@@ -25,6 +25,7 @@ import {
   toBlobStorageConfigResponse,
   recordRunNowFailure,
   recordValidationFailure,
+  toFormStorageData,
   withDecryptedSecret,
 } from "@/src/features/blobstorage-integration/routerOutcomes";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
@@ -37,7 +38,7 @@ import {
   QueueJobs,
 } from "@langfuse/shared/src/server";
 import {
-  canSessionUseStorageRoleAuth,
+  canPlanUseStorageRoleAuth,
   getSessionPlanForProject,
   getStorageRoleAuthAvailability,
 } from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
@@ -172,33 +173,20 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
         const saved = await upsertBlobStorageIntegration({
           prisma: ctx.prisma,
           owner: { scope: "PROJECT", projectId, createExportSource },
-          canUseRoleAuth: canSessionUseStorageRoleAuth({
-            sessionUser: ctx.session.user,
-            projectId,
-          }),
+          canUseRoleAuth: canPlanUseStorageRoleAuth(
+            getSessionPlanForProject({
+              sessionUser: ctx.session.user,
+              projectId,
+            }),
+          ),
           audit: {
             actor: { session: ctx.session },
             request: getAuditRequestContext(ctx.headers),
           },
           data: {
-            type: rest.type,
-            bucketName: rest.bucketName,
-            endpoint: rest.endpoint || null,
-            region: rest.region,
-            authType: rest.authType,
-            accessKeyId: rest.accessKeyId ?? null,
-            secretAccessKey: rest.secretAccessKey ?? null,
-            roleArn: rest.roleArn ?? null,
-            prefix: rest.prefix ?? "",
-            exportFrequency: rest.exportFrequency,
-            enabled: rest.enabled,
-            forcePathStyle: rest.forcePathStyle,
-            fileType: rest.fileType,
-            exportMode: rest.exportMode,
-            exportStartDate: rest.exportStartDate ?? null,
+            ...toFormStorageData(rest),
             exportSource: rest.exportSource,
             exportFieldGroups: rest.exportFieldGroups,
-            compressed: rest.compressed,
           },
         });
         return toBlobStorageConfigResponse(saved);
