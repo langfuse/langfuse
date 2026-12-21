@@ -24,7 +24,7 @@ export function useTraceDetailData({
   traceId?: string;
   timestamp?: Date;
   enabled?: boolean;
-  /** Silence global 404 error toasts when the caller renders an inline not-found state. */
+  /** Silence global 401 and 404 toasts when the caller renders them inline. */
   silenceNotFound?: boolean;
 }) {
   const { isV4 } = useReadPath();
@@ -60,7 +60,7 @@ export function useTraceDetailData({
       retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
       placeholderData: keepPreviousData,
-      meta: silenceNotFound ? { silentHttpCodes: [404] } : undefined,
+      meta: silenceNotFound ? { silentHttpCodes: [401, 404] } : undefined,
     },
   );
 
