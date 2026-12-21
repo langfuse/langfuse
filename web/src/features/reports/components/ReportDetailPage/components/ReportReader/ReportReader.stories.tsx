@@ -873,10 +873,39 @@ const longHeadingReport = [
       },
     ],
   },
+  {
+    id: "cta-edit-prompt",
+    schema: "cta@1",
+    props: {
+      title: "Update the checkout prompt to confirm missing order IDs",
+      description:
+        "Draft support/checkout-v2 and add a regression evaluator for retry loops.",
+      action: {
+        kind: "halo",
+        label: "Edit prompt with Halo",
+        prompt:
+          "Update support/checkout-v2 so the assistant asks customers to confirm their order ID when lookup_order returns not_found.",
+      },
+    },
+  },
+  {
+    id: "cta-fix-adapter",
+    schema: "cta@1",
+    props: {
+      title: "Treat not_found as terminal in the lookup_order adapter",
+      description:
+        "Update the retry classifier and add a replay test for missing orders.",
+      action: {
+        kind: "coding_agent",
+        prompt:
+          "In the lookup_order adapter, return not_found as a terminal result instead of a retryable error.",
+      },
+    },
+  },
 ] satisfies ReportBlock[];
 
 export const TableOfContentsNavigation = meta.story({
-  name: "(Test) Table of contents reveals labels on bar hover and scrolls to headings",
+  name: "(Test) Table of contents shows floating preview on bar hover and scrolls to headings and CTAs",
   render: () => {
     const jsonl = longHeadingReport
       .map((block) => JSON.stringify(block))
@@ -921,6 +950,9 @@ export const TableOfContentsNavigation = meta.story({
     const canaryLink = within(tocNav).getByRole("link", {
       name: "Canary metrics",
     });
+    const ctaLink = within(tocNav).getByRole("link", {
+      name: "Update the checkout prompt to confirm missing order IDs",
+    });
 
     const getBarWidth = (link: HTMLElement) =>
       link
@@ -934,20 +966,29 @@ export const TableOfContentsNavigation = meta.story({
       getBarWidth(canaryLink),
     );
 
-    const rolloutLink = within(tocNav).getByRole("link", {
-      name: "Rollout checklist",
+    const idleCtaWidth = getBarWidth(ctaLink);
+    await userEvent.hover(canaryLink);
+    await waitFor(() => {
+      expect(canvas.getByRole("tooltip")).toBeVisible();
+    });
+    const canaryTooltipLeft = canvas
+      .getByRole("tooltip")
+      .getBoundingClientRect().left;
+
+    await userEvent.hover(ctaLink);
+    await waitFor(() => {
+      expect(canvas.getByRole("tooltip")).toBeVisible();
+      expect(getBarWidth(ctaLink)).toBeGreaterThan(idleCtaWidth);
     });
     await expect(
-      rolloutLink.querySelector("span")!.getBoundingClientRect().width,
-    ).toBeLessThanOrEqual(1);
-    await userEvent.hover(rolloutLink);
-    await waitFor(() => {
-      expect(
-        rolloutLink.querySelector("span")!.getBoundingClientRect().width,
-      ).toBeGreaterThan(10);
-    });
-    await userEvent.click(rolloutLink);
-    await expect(rolloutLink).toHaveAttribute("aria-current", "location");
+      canvas.getByRole("tooltip").getBoundingClientRect().left,
+    ).toBeCloseTo(canaryTooltipLeft, 1);
+    await expect(canvas.getByRole("tooltip")).toHaveTextContent(
+      "Update the checkout prompt to confirm missing order IDs",
+    );
+
+    await userEvent.click(ctaLink);
+    await expect(ctaLink).toHaveAttribute("aria-current", "location");
     await waitFor(() => {
       expect(article.scrollTop).toBeGreaterThan(0);
     });
