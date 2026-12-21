@@ -211,9 +211,7 @@ function valueCollection(
       : segment.raw.length;
   while (to > from && /\s/.test(segment.raw[to - 1]!)) to--;
   const raw = segment.raw.slice(from, to);
-  const compact = segment.values.length > 2;
-  if (!compact && (!raw.startsWith("(") || !raw.endsWith(")")))
-    return undefined;
+  const compact = segment.values.length >= 2;
   const valueParts: TokenPart[] = [];
   if (relation !== "any of" && !segment.inheritedNegation)
     valueParts.push({

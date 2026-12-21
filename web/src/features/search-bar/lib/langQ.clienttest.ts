@@ -1,6 +1,11 @@
 // @vitest-environment node
 
 import type { ASTNode } from "@/src/features/search-bar/lib/ast";
+import { OR_NOT_SUPPORTED_MESSAGE } from "@/src/features/search-bar/lib/adapter";
+import {
+  classifySearchError,
+  planCommit,
+} from "@/src/features/search-bar/lib/commit";
 import { parse, serialize, termAt } from "@/src/features/search-bar/lib/langQ";
 import {
   removeToken,
@@ -169,6 +174,88 @@ describe("langQ parser", () => {
       op: "=",
       values: ["a", "b"],
       valueOp: "and",
+    });
+  });
+
+  it("accepts and, or, and not in any case inside groups and between filters", () => {
+    expect(strip(parse("level:(ERROR or WARNING)").ast)).toEqual({
+      kind: "filter",
+      key: "level",
+      op: "=",
+      values: ["ERROR", "WARNING"],
+    });
+    expect(strip(parse("tags:(a and b)").ast)).toEqual({
+      kind: "filter",
+      key: "traceTags",
+      op: "=",
+      values: ["a", "b"],
+      valueOp: "and",
+    });
+    expect(strip(parse("tags:(a And b)").ast)).toMatchObject({
+      valueOp: "and",
+      values: ["a", "b"],
+    });
+    expect(serialize(parse("name:foo or name:bar").ast)).toBe(
+      "name:(foo OR bar)",
+    );
+    expect(serialize(parse("name:foo OR name:bar").ast)).toBe(
+      "name:(foo OR bar)",
+    );
+    expect(strip(parse("name:foo and level:ERROR").ast)).toEqual({
+      kind: "and",
+      children: [
+        { kind: "filter", key: "name", op: "=", values: ["foo"] },
+        { kind: "filter", key: "level", op: "=", values: ["ERROR"] },
+      ],
+    });
+    expect(strip(parse("not name:foo").ast)).toEqual({
+      kind: "not",
+      child: { kind: "filter", key: "name", op: "=", values: ["foo"] },
+    });
+    expect(serialize(parse("not name:foo").ast)).toBe("-name:foo");
+    expect(serialize(parse("name:foo and level:ERROR").ast)).toBe(
+      "name:foo level:ERROR",
+    );
+  });
+
+  it("keeps a lowercase and inside a free-text phrase", () => {
+    expect(strip(parse("terms and conditions").ast)).toEqual({
+      kind: "and",
+      children: [
+        { kind: "text", value: "terms" },
+        { kind: "text", value: "and" },
+        { kind: "text", value: "conditions" },
+      ],
+    });
+    expect(serialize(parse("terms and conditions").ast)).toBe(
+      "terms and conditions",
+    );
+    const committed = planCommit("terms and conditions");
+    expect(committed.status).toBe("committed");
+    if (committed.status !== "committed") return;
+    expect(committed.searchQuery).toBe("terms and conditions");
+    expect(committed.filters).toEqual([]);
+  });
+
+  it("keeps quoted or, and, and not as literal text", () => {
+    for (const word of ["or", "and", "not", "OR", "AND", "NOT"]) {
+      const committed = planCommit(`"${word}"`);
+      expect(committed.status, word).toBe("committed");
+      if (committed.status !== "committed") return;
+      expect(committed.searchQuery, word).toBe(word);
+      expect(committed.filters, word).toEqual([]);
+    }
+  });
+
+  it("still rejects cross-field or and reports the attempt", () => {
+    const result = validateQuery("name:foo or level:ERROR");
+    expect(result.valid).toBe(false);
+    expect(result.diagnostics.map((d) => d.message)).toContain(
+      OR_NOT_SUPPORTED_MESSAGE,
+    );
+    expect(classifySearchError(result.ast, result.diagnostics)).toEqual({
+      orAttempted: true,
+      reason: "unsupported_or",
     });
   });
 
@@ -518,10 +605,8 @@ describe("validateQuery", () => {
       "traceScores.", // dot-prefix trace score with no key
       "tags:(a,b)", // bare comma inside a group (must use OR/AND)
       "level:(ERROR,WARNING)", // same, on an option field
-      "not level:ERROR", // lowercase `not` reserved (use -field:value)
       "!level:ERROR", // `!` reserved (use -field:value)
-      "level:ERROR or env:dev", // lowercase `or` reserved
-      "level:ERROR and env:dev", // lowercase `and` reserved
+      "level:ERROR or env:dev", // cross-field or, any case
     ]) {
       const r = validateQuery(text);
       expect(r.valid, `expected invalid: ${text}`).toBe(false);
@@ -562,7 +647,8 @@ describe("validateQuery", () => {
       (d) => d.severity === "error",
     );
     expect(errors).toHaveLength(1);
-    expect(errors[0]!.message).toMatch(/uppercase OR or AND/);
+    expect(errors[0]!.message).toMatch(/OR or AND/);
+    expect(errors[0]!.message).not.toMatch(/uppercase/);
   });
 
   it("emits a single Unclosed-paren diagnostic for `level:(`", () => {
@@ -572,15 +658,25 @@ describe("validateQuery", () => {
     expect(unclosed).toHaveLength(1);
   });
 
-  it("reserves operator-looking tokens with a 'not supported yet' diagnostic", () => {
+  it("reserves a leading ! and accepts a quoted not as text", () => {
     const msgOf = (q: string) =>
       validateQuery(q)
         .diagnostics.map((d) => d.message)
         .join(" | ");
-    expect(msgOf("not level:ERROR")).toMatch(/not.*not supported yet/i);
+    expect(validateQuery("not level:ERROR").valid).toBe(true);
     expect(msgOf("!level:ERROR")).toMatch(/not supported yet/i);
-    expect(msgOf("level:ERROR or env:dev")).toMatch(/not supported yet/i);
-    // quoting escapes the reserved word back into free text
+    expect(msgOf("level:ERROR or env:dev")).toBe(OR_NOT_SUPPORTED_MESSAGE);
     expect(validateQuery('"not" level:ERROR').valid).toBe(true);
+    expect(validateQuery("level:ERROR and env:dev").valid).toBe(true);
+  });
+
+  it("buckets an Expected OR group error as a parse error", () => {
+    const result = validateQuery("level:(ERROR WARNING)");
+    expect(
+      result.diagnostics.some((d) => d.message.includes("Expected OR")),
+    ).toBe(true);
+    expect(classifySearchError(result.ast, result.diagnostics).reason).toBe(
+      "parse_error",
+    );
   });
 });
