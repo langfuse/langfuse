@@ -187,6 +187,7 @@ export function ConnectedCreateProjectMemberDialog({
       }}
       onAllInvited={(result) => {
         if (surface !== "members_settings") {
+          // oxlint-disable-next-line typescript/no-deprecated -- Invite emails sent from non-settings surfaces after dialog closes.
           showSuccessToast({
             operation: "members.create",
             ...describeInvitesSent(result),

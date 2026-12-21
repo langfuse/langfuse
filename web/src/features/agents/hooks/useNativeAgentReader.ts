@@ -9,14 +9,14 @@ import {
 export function useNativeAgentReader(): NativeAgentReader {
   const { client } = api.useUtils();
   return {
-    list: (projectId, filter, limit, signal, agentScope) =>
+    list: (projectId, filter, limit, signal, agentScope, page = 1) =>
       client.events.all.query(
         {
           projectId,
           ...(agentScope ? { agentScope } : {}),
           filter,
           limit,
-          page: 1,
+          page,
           orderBy: { column: "startTime", order: "DESC" },
           searchQuery: null,
           searchType: [],

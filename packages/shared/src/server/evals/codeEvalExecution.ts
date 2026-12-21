@@ -27,7 +27,7 @@ import {
 import { z } from "zod";
 import type { ExtractedVariable } from "./extractObservationVariables";
 import { toolCallForEvalSchema } from "../../features/evals/observationForEval";
-import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "../../features/evals/traceTranscriptEval";
+import { TRANSCRIPT_EVAL_COLUMN } from "../../features/evals/traceTranscriptEval";
 import type { CodeEvalTraceThread } from "../transcript/eval-threads";
 
 const INTERNAL_CODE_EVAL_ERROR_MESSAGE = "An internal error occurred";
@@ -131,9 +131,7 @@ function buildCodeEvalPayload(params: {
     return {
       targetType: "trace",
       trace: {
-        threads: byName.get(
-          TRACE_TRANSCRIPT_EVAL_COLUMN,
-        ) as CodeEvalTraceThread[],
+        threads: byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalTraceThread[],
       },
     };
   }

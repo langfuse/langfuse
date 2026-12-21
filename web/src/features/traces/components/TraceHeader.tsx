@@ -10,7 +10,7 @@ import {
   formatMetricTokens,
   hasBreakdown,
 } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import {
   labeledTopicName,
   traceTopicColor,
@@ -374,6 +374,7 @@ function ConnectedTraceHeaderWorkflowActions({
     projectId,
   });
   const isMember = useIsAuthenticatedAndProjectMember(projectId);
+  const { selectedNodeId } = useSelection();
   const sessionId = scope.type === "session" ? scope.sessionId : null;
   const objectId = sessionId ?? trace?.id ?? "";
   const objectType = sessionId ? ("SESSION" as const) : ("TRACE" as const);
@@ -396,6 +397,7 @@ function ConnectedTraceHeaderWorkflowActions({
         <CommentDrawerController
           projectId={projectId}
           count={count}
+          pinnedNodeId={selectedNodeId}
           onCommentChange={() => counts.refetch().then(() => {})}
         >
           {({ disabled: commentDisabled, openDrawer: comment }) => {

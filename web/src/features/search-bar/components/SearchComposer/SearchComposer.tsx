@@ -37,12 +37,42 @@ import {
 import { composerPlaceholder } from "../presentation";
 import { FilterValuesPopover } from "./FilterValuesPopover";
 import type { ManagedEnvironmentPolicyConfig } from "@/src/features/filters/lib/managedEnvironmentPolicy";
+import { AiFeaturesOffHint } from "@/src/features/ai-features/components/AiFeaturesOffHint";
 import { PopoverController } from "@/src/components/ui/popover";
 import {
   applyTokenFacetAction,
   createTokenFacetState,
   type TokenFacetState,
 } from "../../lib/fns/tokenFacet";
+
+const ASK_AI = {
+  label: "Ask AI",
+  title: "Ask AI to build or refine filters",
+} as const;
+
+function askAiAction({
+  onActivateAi,
+  aiFeaturesOffOrganizationId,
+}: {
+  onActivateAi: (() => void) | undefined;
+  aiFeaturesOffOrganizationId: string | undefined;
+}) {
+  if (onActivateAi) return { ...ASK_AI, onClick: onActivateAi };
+  if (aiFeaturesOffOrganizationId === undefined) return undefined;
+  return {
+    ...ASK_AI,
+    renderDisabled: (button: React.ReactNode) => (
+      <AiFeaturesOffHint
+        organizationId={aiFeaturesOffOrganizationId}
+        entryPoint="search_ask_ai"
+        requirement="AI filters require AI features to be enabled for this organization."
+        label={ASK_AI.title}
+      >
+        {button}
+      </AiFeaturesOffHint>
+    ),
+  };
+}
 
 type ValuePickerState = {
   state: TokenFacetState;
@@ -67,6 +97,7 @@ export function SearchComposer({
   erroredColumns,
   retryingColumns,
   onActivateAi,
+  aiFeaturesOffOrganizationId,
   onRequestColumns,
   onRetryColumn,
   onQueryPresetPick,
@@ -88,6 +119,8 @@ export function SearchComposer({
   erroredColumns?: ReadonlySet<string>;
   retryingColumns?: ReadonlySet<string>;
   onActivateAi?: () => void;
+  /** Set while only the organization's AI features setting keeps Ask AI off. */
+  aiFeaturesOffOrganizationId?: string;
   onRequestColumns?: (columns: readonly string[]) => void;
   onRetryColumn?: (column: string) => void;
   presetSections?: QueryPresetSection[];
@@ -363,15 +396,7 @@ export function SearchComposer({
             tokens={tokens}
             locked={locked}
             placeholder={composerPlaceholder(registry)}
-            action={
-              onActivateAi
-                ? {
-                    label: "Ask AI",
-                    title: "Ask AI to build or refine filters",
-                    onClick: onActivateAi,
-                  }
-                : undefined
-            }
+            action={askAiAction({ onActivateAi, aiFeaturesOffOrganizationId })}
             onValueChange={(value) => store.getState().actions.setDraft(value)}
             onCommit={(value, reason) => {
               const state = store.getState();

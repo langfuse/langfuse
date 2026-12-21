@@ -266,6 +266,7 @@ function ConnectedDashboardWidgetTableContent({
           view: exportSource.view,
         });
         utils.dashboardWidgets.invalidate();
+        // oxlint-disable-next-line typescript/no-deprecated -- Legacy widget clone confirmation toast.
         showSuccessToast({
           operation: "widget.clone",
           title: "Widget cloned",

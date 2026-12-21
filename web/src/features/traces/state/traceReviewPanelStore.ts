@@ -13,8 +13,11 @@ export type TraceCommentsSession = {
   onCommentChange?: () => void | Promise<void>;
   hasDraft: boolean;
   mentionsOpen: boolean;
-  /** Node selected when a deep link opened this session. */
-  deepLinkNodeId?: string | null;
+  /**
+   * Node selected when this target was opened. The target stays put while
+   * that node stays selected, then this is dropped the first time selection leaves it.
+   */
+  pinnedNodeId?: string | null;
 };
 
 type TraceAnnotationSession = {
@@ -31,7 +34,11 @@ type TraceReviewPanelState = {
       target: CommentTarget;
       onCommentChange?: () => void | Promise<void>;
       confirmDiscard: () => boolean;
+      /** Selection that should keep `target` while that node stays selected. */
+      pinnedNodeId?: string | null;
     }) => void;
+    /** Drops a pinned target once selection leaves the node it was opened on. */
+    noteCommentsSelection: (selectedNodeId: string | null) => void;
     openAnnotation: (data: AnnotationPanelData) => void;
     rememberTrigger: (element: HTMLElement | null) => void;
     close: () => void;
@@ -105,8 +112,8 @@ export function getTraceCommentsDeepLink({
 
 /**
  * The thread the trace panel shows. A hidden panel, an unsent draft, a session
- * on the selected object, or a deep link still on its node keeps the session's
- * target; otherwise the panel follows the selected node.
+ * on the selected object, or a target pinned to the selected node keeps the
+ * session's target; otherwise the panel follows the selected node.
  */
 export function selectTraceCommentsTarget({
   session,
@@ -121,7 +128,7 @@ export function selectTraceCommentsTarget({
   const held =
     !active ||
     session.hasDraft ||
-    session.deepLinkNodeId === context.selectedNodeId ||
+    session.pinnedNodeId === context.selectedNodeId ||
     isSameCommentObject(session.target, selected);
   return held ? session.target : selected;
 }
@@ -129,11 +136,11 @@ export function selectTraceCommentsTarget({
 export function createTraceReviewPanelStore({
   projectId,
   initialComments,
-  deepLinkNodeId,
+  pinnedNodeId,
 }: {
   projectId: string;
   initialComments?: CommentTarget;
-  deepLinkNodeId?: string | null;
+  pinnedNodeId?: string | null;
 }) {
   let commentsKey = 0;
   const annotationFormRef: { current: AnnotationRefreshHandle | null } = {
@@ -168,33 +175,60 @@ export function createTraceReviewPanelStore({
   const store = createStore<TraceReviewPanelState>((set, get) => ({
     active: initialComments ? "comments" : null,
     comments: initialComments
-      ? { ...createCommentsSession(initialComments), deepLinkNodeId }
+      ? { ...createCommentsSession(initialComments), pinnedNodeId }
       : null,
     annotation: null,
     actions: {
-      openComments({ target, onCommentChange, confirmDiscard }) {
+      openComments({
+        target,
+        onCommentChange,
+        confirmDiscard,
+        pinnedNodeId: nextPinnedNodeId,
+      }) {
         const current = get().comments;
         if (current && isSameCommentObject(current.target, target)) {
           // Reopening an object keeps its composer and any unsent selection.
+          // A new pin retargets that composer at the node selected now.
           const nextTarget =
             !current.hasDraft && target.type === "inline-comment"
               ? target
               : current.target;
+          const pinnedNodeId =
+            nextPinnedNodeId !== undefined
+              ? nextPinnedNodeId
+              : current.pinnedNodeId;
           set({
             active: "comments",
             comments:
               current.target === nextTarget &&
-              current.onCommentChange === onCommentChange
+              current.onCommentChange === onCommentChange &&
+              current.pinnedNodeId === pinnedNodeId
                 ? current
-                : { ...current, target: nextTarget, onCommentChange },
+                : {
+                    ...current,
+                    target: nextTarget,
+                    onCommentChange,
+                    pinnedNodeId,
+                  },
           });
           return;
         }
         if (current?.hasDraft && !confirmDiscard()) return;
         set({
           active: "comments",
-          comments: createCommentsSession(target, onCommentChange),
+          comments: {
+            ...createCommentsSession(target, onCommentChange),
+            ...(nextPinnedNodeId !== undefined
+              ? { pinnedNodeId: nextPinnedNodeId }
+              : {}),
+          },
         });
+      },
+      noteCommentsSelection(selectedNodeId) {
+        const current = get().comments;
+        if (!current || current.pinnedNodeId === undefined) return;
+        if (current.pinnedNodeId === selectedNodeId) return;
+        set({ comments: { ...current, pinnedNodeId: undefined } });
       },
       openAnnotation(data) {
         const target = data.scoreTarget;

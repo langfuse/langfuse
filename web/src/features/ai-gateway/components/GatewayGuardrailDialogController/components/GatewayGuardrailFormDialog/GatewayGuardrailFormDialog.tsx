@@ -1871,7 +1871,7 @@ function ContainsWordListField({
         placeholder={"confidential\ninternal only\ndo not share"}
         aria-invalid={Boolean(errorMessage)}
         className={cn(
-          "ph-no-capture bg-background border-input placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10 min-h-24 w-full resize-y rounded-md border p-3 font-mono text-sm outline-hidden focus-visible:ring-3",
+          "ph-no-capture bg-background border-input placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10 min-h-24 w-full resize-y rounded-sm border p-3 font-mono text-sm outline-hidden focus-visible:ring-3",
           errorMessage &&
             "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/40",
         )}
@@ -2096,7 +2096,7 @@ function CustomRegexField({
         placeholder={String.raw`e.g. \bORD-\d{6}\b`}
         aria-invalid={Boolean(errorMessage)}
         className={cn(
-          "ph-no-capture bg-background border-input placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10 min-h-20 w-full resize-y rounded-md border p-3 font-mono text-sm outline-hidden focus-visible:ring-3",
+          "ph-no-capture bg-background border-input placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10 min-h-20 w-full resize-y rounded-sm border p-3 font-mono text-sm outline-hidden focus-visible:ring-3",
           errorMessage &&
             "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/40",
         )}

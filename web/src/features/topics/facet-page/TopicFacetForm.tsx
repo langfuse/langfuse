@@ -1,6 +1,5 @@
 import { cn } from "@/src/utils/tailwind";
 import { ChevronDown } from "@langfuse/icons";
-import { HaloMark } from "@langfuse/icons/brand";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
@@ -9,6 +8,9 @@ import { RadioGroup } from "@/src/components/design-system/RadioGroup/RadioGroup
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
+import { InAppAgentTopicFacetComposer } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetComposer";
+import { InAppAgentTopicFacetImproveButton } from "@/src/features/in-app-agent/components/InAppAgentTopicFacetImproveButton";
+import { type HaloComposerState } from "@/src/features/in-app-agent/lib/useHaloComposer";
 import { TopicFacetLabelTable } from "./TopicFacetLabelTable";
 import { type FacetDraft } from "./topic-facet-draft";
 
@@ -19,8 +21,15 @@ type TopicFacetFormProps = {
   onChange: (draft: FacetDraft) => void;
   /** Built-in facets only change their label display; viewers change nothing. */
   editable: "all" | "config" | "none";
-  /** New facets get Halo and "Copy from a facet"; existing ones keep their name. */
+  /** New facets can be named; existing ones keep their name. */
   isNew: boolean;
+  /** Shows the Halo prompt field, disabled with AI features off; left out when the assistant is unavailable. */
+  halo?: HaloComposerState;
+  /** Shows Improve with Halo beside the instructions title of an existing facet. */
+  improveWithHalo?: {
+    halo: HaloComposerState;
+    facet: { id: string; name: string; version: number };
+  };
   copyFrom?: {
     facets: CopyFromFacet[];
     copiedFrom: string | null;
@@ -53,6 +62,8 @@ export function TopicFacetForm({
   onChange,
   editable,
   isNew,
+  halo,
+  improveWithHalo,
   copyFrom,
   labelError,
   nameError,
@@ -66,7 +77,7 @@ export function TopicFacetForm({
 
   return (
     <div className="ph-no-capture flex flex-col gap-6">
-      {isNew && (
+      {halo && (
         <section className="bg-muted/40 flex flex-col gap-2 rounded-md border p-4">
           <h3 className="text-sm font-bold">Draft with Halo</h3>
           <p className="text-muted-foreground text-sm">
@@ -74,16 +85,10 @@ export function TopicFacetForm({
             instructions, suggests whether labels make sense, and can test the
             facet on relevant traces.
           </p>
-          <div className="flex items-center gap-2">
-            <Button
-              text="Draft with Halo"
-              icon={HaloMark}
-              variant="outline"
-              size="sm"
-              disabled
-            />
-            <span className="text-muted-foreground text-xs">Coming soon</span>
-          </div>
+          <InAppAgentTopicFacetComposer
+            halo={halo}
+            onSubmitted={() => undefined}
+          />
         </section>
       )}
 
@@ -131,7 +136,13 @@ export function TopicFacetForm({
                   )}
                 </DropdownMenu>
               </div>
-            ) : undefined
+            ) : (
+              improveWithHalo && (
+                <div className="flex flex-1 justify-end">
+                  <InAppAgentTopicFacetImproveButton {...improveWithHalo} />
+                </div>
+              )
+            )
           }
         >
           <div className="flex flex-col gap-2 pt-2">

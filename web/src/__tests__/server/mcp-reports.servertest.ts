@@ -387,6 +387,7 @@ it("denies Reports MCP tools access to another project's report for the same use
   const unchanged = await readLatestDraft({
     projectId: projectB.id,
     reportId: createdInB.reportId,
+    access: "owner",
     ownerId: user.id,
   });
   expect(unchanged.version).toBe(createdInB.revision);
@@ -462,4 +463,103 @@ it("requires an MCP tool grant to edit a report", () => {
   expect(
     canCallTool(tool, { ...context, inAppAgent: { permissions: "read" } }),
   ).toBe(false);
+});
+
+it("lets viewers read shared reports via MCP while keeping edits creator-only and disabling tools without reports:read", async () => {
+  const { caller, projectId, orgId, user: creator } = await prepare();
+  await createOrgMembership(prisma, {
+    userId: creator.id,
+    orgId,
+    role: "OWNER",
+  });
+  await prisma.user.update({
+    where: { id: creator.id },
+    data: { featureFlags: { push: "reports" } },
+  });
+  const creatorContext = await createHaloContext({
+    orgId,
+    projectId,
+    userId: creator.id,
+  });
+
+  const created = (await handlePatchReportDraft(
+    {
+      title: "Shared MCP report",
+      documents: [{ op: "upsert", documentId: "main", title: "Main" }],
+    },
+    creatorContext,
+  )) as { reportId: string; revision: number };
+
+  const viewer = await prisma.user.create({
+    data: {
+      email: `report-viewer-${randomUUID()}@langfuse.com`,
+      featureFlags: ["reports"],
+    },
+  });
+  userIds.push(viewer.id);
+  await createOrgMembership(prisma, {
+    userId: viewer.id,
+    orgId,
+    role: "MEMBER",
+  });
+  const viewerContext = await createHaloContext({
+    orgId,
+    projectId,
+    userId: viewer.id,
+  });
+
+  // Private report is invisible to non-owner via MCP.
+  await expect(
+    handleGetReport({ reportId: created.reportId }, viewerContext),
+  ).rejects.toThrow(LangfuseNotFoundError);
+
+  // After sharing, non-owner can read via getReport/getReportDocument/validateReport,
+  // but patchReportDraft stays creator-only.
+  await caller.share({ projectId, reportId: created.reportId });
+  await expect(
+    handleGetReport({ reportId: created.reportId }, viewerContext),
+  ).resolves.toMatchObject({ title: "Shared MCP report" });
+  await expect(
+    handleGetReportDocument(
+      { reportId: created.reportId, documentId: "main" },
+      viewerContext,
+    ),
+  ).resolves.toMatchObject({ documentId: "main", title: "Main" });
+  await expect(
+    handleValidateReport({ reportId: created.reportId }, viewerContext),
+  ).resolves.toEqual({ revision: created.revision });
+  await expect(
+    handlePatchReportDraft(
+      {
+        reportId: created.reportId,
+        baseRevision: created.revision,
+        documents: [{ op: "upsert", documentId: "main", title: "Hijacked" }],
+      },
+      viewerContext,
+    ),
+  ).rejects.toThrow(LangfuseNotFoundError);
+
+  // User with NONE role (no reports:read) has all report MCP tools disabled.
+  const noAccess = await prisma.user.create({
+    data: {
+      email: `report-none-${randomUUID()}@langfuse.com`,
+      featureFlags: ["reports"],
+    },
+  });
+  userIds.push(noAccess.id);
+  await createOrgMembership(prisma, {
+    userId: noAccess.id,
+    orgId,
+    role: "NONE",
+  });
+  const noAccessContext = await createHaloContext({
+    orgId,
+    projectId,
+    userId: noAccess.id,
+  });
+  const enabledForNoAccess = (await getEnabledTools(noAccessContext)).map(
+    ({ definition }) => definition.name,
+  );
+  expect(enabledForNoAccess).not.toContain("getReport");
+  expect(enabledForNoAccess).not.toContain("patchReportDraft");
 });

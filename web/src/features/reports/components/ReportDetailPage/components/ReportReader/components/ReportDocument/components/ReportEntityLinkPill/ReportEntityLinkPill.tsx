@@ -2,7 +2,7 @@ import { type MouseEvent } from "react";
 import Link from "next/link";
 import { type ObservationType } from "@langfuse/shared";
 import { FileText, FolderCode } from "@langfuse/icons";
-import { ItemTypeIcon } from "@/src/components/ItemBadge";
+import { LangfuseEntityTypeIcon } from "@/src/components/design-system/LangfuseEntityTypeIcon/LangfuseEntityTypeIcon.pure";
 import { assertUnreachable } from "@/src/utils/types";
 
 export type ReportEntityPillIcon =
@@ -15,16 +15,18 @@ export type ReportEntityPillIcon =
 
 function renderPillIcon(icon: ReportEntityPillIcon) {
   if (icon.kind === "trace") {
-    return <ItemTypeIcon type="TRACE" size="sm" />;
+    return <LangfuseEntityTypeIcon type="TRACE" size="sm" />;
   }
   if (icon.kind === "observation") {
-    return <ItemTypeIcon type={icon.observationType ?? "SPAN"} size="sm" />;
+    return (
+      <LangfuseEntityTypeIcon type={icon.observationType ?? "SPAN"} size="sm" />
+    );
   }
   if (icon.kind === "session") {
-    return <ItemTypeIcon type="SESSION" size="sm" />;
+    return <LangfuseEntityTypeIcon type="SESSION" size="sm" />;
   }
   if (icon.kind === "prompt") {
-    return <ItemTypeIcon type="PROMPT" size="sm" />;
+    return <LangfuseEntityTypeIcon type="PROMPT" size="sm" />;
   }
   if (icon.kind === "skill") {
     return <FolderCode size="sm" color="tertiary" aria-hidden />;

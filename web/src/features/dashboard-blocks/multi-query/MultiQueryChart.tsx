@@ -40,6 +40,9 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
   const active = singleChart(config);
   const runtime = useMultiQueryWidget(active, context, true);
   const capture = usePostHogClientCapture();
+  const canExploreSourceRecords = Boolean(
+    context.projectId && !context.fetchQuery,
+  );
   // Filters that do not reach every query, e.g. a query's own environment filter winning over the dashboard's.
   const scopeNotes = runtime.plan?.warnings ?? [];
   const plot = (
@@ -47,6 +50,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
       key={active.id}
       config={runtime.config}
       runtime={runtime}
+      sync={context.sync}
     />
   );
   return (
@@ -59,6 +63,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                 <MultiQueryResultView
                   config={runtime.config}
                   runtime={runtime}
+                  sync={context.sync}
                   asTable
                 />
               </div>
@@ -204,20 +209,24 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                         });
                       },
                     },
-                    {
-                      id: "source-records",
-                      type: "item",
-                      title: "Explore source records",
-                      icon: ListIcon,
-                      onClick: () => {
-                        openDialog("sources");
-                        capture("dashboard:block_interaction", {
-                          blockKind: "multiQuery",
-                          action: "explore_source_records",
-                          isV4: runtime.isV4,
-                        });
-                      },
-                    },
+                    ...(canExploreSourceRecords
+                      ? [
+                          {
+                            id: "source-records",
+                            type: "item" as const,
+                            title: "Explore source records",
+                            icon: ListIcon,
+                            onClick: () => {
+                              openDialog("sources");
+                              capture("dashboard:block_interaction", {
+                                blockKind: "multiQuery",
+                                action: "explore_source_records",
+                                isV4: runtime.isV4,
+                              });
+                            },
+                          },
+                        ]
+                      : []),
                     ...callerMenu.filter(isDownload),
                     {
                       id: "download-csv",

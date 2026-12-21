@@ -1317,7 +1317,88 @@ describe("Topics execution", () => {
     expect(state.numeric).toHaveBeenLastCalledWith(
       expect.any(Array),
       expect.objectContaining({ minClusterSize: 16 }),
+      undefined,
     );
+  });
+
+  it("continues the previous map's layout: kept traces start at their position, new ones without one", async () => {
+    seedSummaries(100);
+    // Each trace's first position is unique to it, so the refit's input shows whose position each row got.
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : 1)),
+      coordinates: vectors.map((vector) => [vector[3], vector[0]]),
+    }));
+    await updateSelection("first");
+    expect(state.numeric.mock.calls[0][2]).toBeUndefined();
+
+    seedSummaries(
+      20,
+      Array.from({ length: 20 }, (_, i) => `trace${102 + i}`),
+    );
+    await refitContinuing("second");
+
+    expect(state.runs.get("second")!.status).toBe("completed");
+    const [vectors, , previousLayout] = state.numeric.mock.calls.at(-1)!;
+    const kept = previousLayout.flatMap(
+      (point: [number, number] | null, row: number) =>
+        point ? [[point, vectors[row]]] : [],
+    );
+    expect(kept).toHaveLength(100);
+    for (const [point, vector] of kept)
+      expect(point).toEqual([vector[3], vector[0]]);
+    expect(
+      previousLayout.filter((point: unknown) => point === null),
+    ).toHaveLength(20);
+  });
+
+  it("starts a label fresh when its previous island was a placeholder, not a fitted layout", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [{ value: "Negative" }, { value: "Positive" }],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    const label = () => {
+      for (const summary of state.summaries.values())
+        summary.labels = [
+          Number(summary.traceId!.replace("trace", "")) % 5 === 0
+            ? "Negative"
+            : "Positive",
+        ];
+    };
+    // Negative starts below the single-topic size, so its island is the placeholder disc.
+    seedSummaries(100, undefined, [labeled]);
+    label();
+    state.executions.set("first", execution("first", 0, [labeled]));
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "first",
+    });
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+
+    seedSummaries(
+      100,
+      Array.from({ length: 100 }, (_, i) => `trace${200 + i}`),
+      [labeled],
+    );
+    label();
+    state.numeric.mockClear();
+    await refitContinuing("refit", [labeled]);
+
+    expect(state.runs.get("refit")!.status).toBe("completed");
+    const layoutBySize = new Map(
+      state.numeric.mock.calls.map(([vectors, , layout]) => [
+        vectors.length,
+        layout,
+      ]),
+    );
+    // Negative grew to 40 (20 kept from the disc); Positive kept its 80 fitted positions.
+    expect(layoutBySize.get(40)).toBeUndefined();
+    expect(layoutBySize.get(160).filter(Boolean)).toHaveLength(80);
   });
 
   it("with the claim rule, keeps every previous topic and adds only a novel, unclaimed fit topic", async () => {

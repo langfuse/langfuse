@@ -21,7 +21,29 @@ describe("formatActionError", () => {
       ]),
     );
     expect(formatActionError(zodError, FALLBACK)).toBe(
-      "name: Name must be at least 1 character",
+      "Name must be at least 1 character",
     );
+  });
+
+  it("rewrites generic FORBIDDEN messages when forbiddenMessage is provided", () => {
+    const forbiddenError = new TRPCClientError(
+      "Forbidden, user does not have access to this resource or action",
+      {
+        result: {
+          error: {
+            code: -32003,
+            message:
+              "Forbidden, user does not have access to this resource or action",
+            data: { code: "FORBIDDEN", httpStatus: 403 },
+          },
+        },
+      },
+    );
+
+    expect(
+      formatActionError(forbiddenError, FALLBACK, {
+        forbiddenMessage: "You don't have permission to remove this member.",
+      }),
+    ).toBe("You don't have permission to remove this member.");
   });
 });

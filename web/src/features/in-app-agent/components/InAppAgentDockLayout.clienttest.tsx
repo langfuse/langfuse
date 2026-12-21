@@ -142,6 +142,7 @@ describe("InAppAgentDockLayout", () => {
     mocks.setOpen.mockReset();
     mocks.setLayoutMode.mockReset();
     mocks.capture.mockReset();
+    window.localStorage.clear();
     window.history.replaceState(null, "", "/project/proj-1/traces?tab=all");
   });
 
@@ -151,6 +152,7 @@ describe("InAppAgentDockLayout", () => {
     // jsdom has no visual viewport, so leaving a stubbed one behind would hand
     // the next test a phone it never asked for.
     Reflect.deleteProperty(window, "visualViewport");
+    Reflect.deleteProperty(HTMLElement.prototype, "setPointerCapture");
   });
 
   it("docks beside the page on desktop and gives page overlays the area left of it", () => {
@@ -189,6 +191,35 @@ describe("InAppAgentDockLayout", () => {
     mocks.layoutMode = "dock-right";
     rerender(layout());
     expect(pageArea()).toBe("400px shown");
+  });
+
+  it("widens the docked window from its left edge, up to the page's share, and keeps the width", () => {
+    // jsdom lays nothing out and has no pointer capture.
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1400);
+    mocks.open = true;
+    const { unmount } = render(layout(), { wrapper: LayerProvider });
+    const dock = () => screen.getByTestId("window").closest("aside");
+    const handle = screen.getByRole("separator", { name: "Resize Halo" });
+
+    fireEvent.pointerDown(handle, { button: 0, clientX: 1000, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 840, pointerId: 1 });
+    expect(dock()).toHaveStyle({ width: "560px" });
+
+    // The page keeps 360px of the 1400px row.
+    fireEvent.pointerMove(handle, { clientX: 0, pointerId: 1 });
+    expect(dock()).toHaveStyle({ width: "1040px" });
+
+    fireEvent.pointerMove(handle, { clientX: 840, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientX: 840, pointerId: 1 });
+    expect(mocks.capture).toHaveBeenCalledWith("in_app_agent:dock_resized", {
+      widthPx: 560,
+    });
+
+    unmount();
+    render(layout(), { wrapper: LayerProvider });
+    expect(dock()).toHaveStyle({ width: "560px" });
   });
 
   it("renders a full-screen drawer instead of the inline window on a handheld", async () => {
@@ -261,5 +292,39 @@ describe("InAppAgentDockLayout", () => {
 
     unmount();
     await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it("suppresses the docked overlay on Halo chat routes while allowing it on Reports and Automations", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    mocks.open = true;
+
+    const haloChatPathnames = [
+      "/project/[projectId]/halo",
+      "/project/[projectId]/halo/chats/[conversationId]",
+    ] as const;
+
+    const overlayAllowedPathnames = [
+      "/project/[projectId]/reports",
+      "/project/[projectId]/reports/[reportId]/[[...documentPath]]",
+      "/project/[projectId]/halo/automations",
+      "/project/[projectId]/traces",
+    ] as const;
+
+    mocks.pathname = haloChatPathnames[0];
+    const { rerender } = render(layout(), { wrapper: LayerProvider });
+
+    for (const pathname of haloChatPathnames) {
+      mocks.pathname = pathname;
+      rerender(layout());
+      expect(screen.queryByTestId("window")).toBeNull();
+      expect(screen.getByTestId("page-area").textContent).toBe("0px shown");
+    }
+
+    for (const pathname of overlayAllowedPathnames) {
+      mocks.pathname = pathname;
+      rerender(layout());
+      expect(screen.getByTestId("window").closest("aside")).not.toBeNull();
+      expect(screen.getByTestId("page-area").textContent).toBe("400px shown");
+    }
   });
 });

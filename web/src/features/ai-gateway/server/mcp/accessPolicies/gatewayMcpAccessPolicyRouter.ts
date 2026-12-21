@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { requireGatewayMcpAdmin } from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGatewayAdmin } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { requireGroupsEntitlementIfAssigned } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { GatewayMcpAccessPolicyService } from "@/src/features/ai-gateway/server/mcp/accessPolicies/gatewayMcpAccessPolicyService";
 import {
@@ -18,15 +18,15 @@ import {
 
 export const gatewayMcpAccessPolicyRouter = createTRPCRouter({
   ...createGatewayPolicyCrudProcedures({
-    requireListAccess: requireGatewayMcpAdmin,
-    requireWriteAccess: requireGatewayMcpAdmin,
+    requireListAccess: requireGatewayAdmin,
+    requireWriteAccess: requireGatewayAdmin,
     getService: (prisma) => new GatewayMcpAccessPolicyService(prisma),
   }),
 
   listCatalog: protectedOrganizationProcedure
     .input(gatewayPolicyOrgInput)
     .query(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpAccessPolicyService(ctx.prisma).listCatalog({
         organizationId: input.orgId,
         userId: ctx.session.user.id,
@@ -42,7 +42,7 @@ export const gatewayMcpAccessPolicyRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       requireGroupsEntitlementIfAssigned({
         sessionUser: ctx.session.user,
         orgId: input.orgId,
@@ -67,7 +67,7 @@ export const gatewayMcpAccessPolicyRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       requireGroupsEntitlementIfAssigned({
         sessionUser: ctx.session.user,
         orgId: input.orgId,

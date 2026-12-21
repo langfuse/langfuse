@@ -52,7 +52,7 @@ catalog:
   # The official TS 6 side-by-side wrapper (resolves to typescript 6.0.3):
   # provides the JS compiler API for tooling that still needs it but
   # ships no `tsc` bin, so package scripts fall through to the workspace-root
-  # ts7 alias and build/typecheck with the native TypeScript 7 compiler.
+  # ts7 alias for builds that emit JavaScript and declarations.
   typescript: npm:@typescript/typescript6@^6.0.2
 # 5 day delay for new dep upgrades to reduce supply chain attack risk
 minimumReleaseAge: 7200
@@ -62,6 +62,8 @@ minimumReleaseAgeExclude:
   - undici@7.30.5
   - undici@6.29.2
   - axios@1.22.0
+  # CVE-2026-133937: grammar ReDoS fixes in 11.13.0.
+  - highlight.js@11.13.0
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -167,7 +169,8 @@ overrides:
   "@scalar/agent-chat@0.12.28>ai": 6.0.230
   "@ai-sdk/vue@3.0.33>ai": 6.0.230
   # CVE-2026-45820: fflate infinite loop DoS in unzipSync (GHSA-px8p-9vwx-vf98)
-  fflate@0.8.1: 0.8.3
+  # CVE-2026-142183: ZIP64 entry-count event-loop DoS in unzip/unzipSync, fixed in 0.8.4.
+  fflate@0.8.1: 0.8.4
   # CVE-2026-104844: quadratic flat-selector parsing, fixed in 6.1.5.
   # @tailwindcss/typography pins exactly 6.0.10, including at its latest release.
   "@tailwindcss/typography>postcss-selector-parser": 6.1.5
@@ -228,6 +231,10 @@ overrides:
   # at its latest 5.x release), so only an override moves them within the
   # same major.
   "semver@7": 7.8.6
+  # CVE-2026-133937: ReDoS in several language grammars, fixed in 11.13.0.
+  # lowlight pins ~11.11.0, including at its latest 3.x release, so only an
+  # override moves it within the same major.
+  "lowlight>highlight.js": 11.13.0
 patchedDependencies:
   # focusFirst crashes on null item refs (items unmounting while entry focus
   # runs), e.g. opening a row-actions dropdown while a table re-renders.

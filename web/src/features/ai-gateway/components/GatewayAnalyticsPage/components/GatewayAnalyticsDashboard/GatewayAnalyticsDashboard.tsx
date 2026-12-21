@@ -5,9 +5,11 @@ import {
 } from "@langfuse/shared";
 
 import { GatewayAnalyticsWidgetCard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsWidgetCard/GatewayAnalyticsWidgetCard";
+import { GatewayMcpAnalyticsWidgetCard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayMcpAnalyticsWidgetCard/GatewayMcpAnalyticsWidgetCard";
 import { GatewayUnpricedCancelledBanner } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayUnpricedCancelledBanner/GatewayUnpricedCancelledBanner";
 import { GatewayUnpricedUsageAlert } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayUnpricedUsageAlert/GatewayUnpricedUsageAlert";
 import { GATEWAY_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
+import { GATEWAY_MCP_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayMcpAnalyticsWidgets";
 import {
   type GatewayAnalyticsFetchQuery,
   useGatewayAnalyticsFetchQuery,
@@ -16,6 +18,10 @@ import { useGatewayAnalyticsFilters } from "@/src/features/ai-gateway/components
 import { useGatewayAnalyticsLabels } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsLabels";
 import { useGatewayUnpricedCancelledCount } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayUnpricedCancelledCount";
 import { useGatewayUnpricedUsage } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayUnpricedUsage";
+import {
+  GATEWAY_OVERVIEW_TABS,
+  type GatewayOverviewTab,
+} from "@/src/features/ai-gateway/constants/gatewayOverviewTabs";
 import { GATEWAY_UNPRICED_CANCELLED_DATE_RANGE } from "@/src/features/ai-gateway/constants/gatewayUnpricedCancelled";
 import { buildGatewayTracesHref } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
@@ -36,10 +42,12 @@ export function GatewayAnalyticsDashboard({
   organizationId,
   timeRange,
   canManageGateway,
+  activeTab,
 }: {
   organizationId: string;
   timeRange: TimeRange;
   canManageGateway: boolean;
+  activeTab: GatewayOverviewTab;
 }) {
   const absoluteTimeRange = useMemo(
     () => toAbsoluteTimeRange(timeRange),
@@ -63,6 +71,7 @@ export function GatewayAnalyticsDashboard({
           labels={labelState.labels}
           labelsPending={labelState.isPending}
           canManageGateway={canManageGateway}
+          activeTab={activeTab}
         />
       )}
     </div>
@@ -77,6 +86,7 @@ function GatewayAnalyticsWidgets({
   labels,
   labelsPending,
   canManageGateway,
+  activeTab,
 }: {
   organizationId: string;
   fetchQuery: GatewayAnalyticsFetchQuery;
@@ -85,18 +95,20 @@ function GatewayAnalyticsWidgets({
   labels: ReturnType<typeof useGatewayAnalyticsLabels>["labels"];
   labelsPending: boolean;
   canManageGateway: boolean;
+  activeTab: GatewayOverviewTab;
 }) {
+  const isLlmTab = activeTab === GATEWAY_OVERVIEW_TABS.llm;
   // Only gateway managers see org-wide unpriced usage; only users who can open
   // and edit organization models get the link to add missing prices.
   const unpricedUsage = useGatewayUnpricedUsage({
     fetchQuery,
     timeRange,
     filters,
-    enabled: canManageGateway,
+    enabled: canManageGateway && isLlmTab,
   });
   const unpricedCancelledCount = useGatewayUnpricedCancelledCount({
     organizationId,
-    enabled: canManageGateway,
+    enabled: canManageGateway && isLlmTab,
   });
   const organization = useQueryOrganization();
   const ingestionProjectId = useGatewayIngestionNavProjectId(organization);
@@ -120,6 +132,22 @@ function GatewayAnalyticsWidgets({
   });
   const canAddModelPrices =
     canReadOrganizationModels && canEditOrganizationModels;
+
+  if (!isLlmTab) {
+    return (
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">
+        {GATEWAY_MCP_ANALYTICS_WIDGETS.map((widget) => (
+          <GatewayMcpAnalyticsWidgetCard
+            key={widget.id}
+            fetchQuery={fetchQuery}
+            widget={widget}
+            timeRange={timeRange}
+            filters={filters}
+          />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <>

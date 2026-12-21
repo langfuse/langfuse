@@ -1,25 +1,40 @@
 import { useState } from "react";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import { EvaluatorTestStripView } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestStrip/EvaluatorTestStripView";
 import { toTestResultPanelState } from "@/src/features/evals/v2/fns/evaluatorTesting/toTestResultPanelState";
+import { useEvaluatorSessionSample } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSample";
 import { useEvaluatorTestAvailability } from "@/src/features/evals/v2/hooks/useEvaluatorTestAvailability";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 /** Connects the test strip to the setup store and the test availability check. */
 export function EvaluatorTestStrip({
   projectId,
+  timeRange,
   testResult,
   testPending,
   onRunTest,
 }: {
   projectId: string;
+  timeRange: AbsoluteTimeRange | null;
   testResult: unknown;
   testPending: boolean;
   onRunTest: () => void;
 }) {
   const type = useEvaluatorSetupStore((state) => state.type);
-  const disabledReason = useEvaluatorTestAvailability(projectId);
+  const isSessionTarget = useEvaluatorSetupStore(
+    (state) => state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT,
+  );
+  const setSelectedSession = useEvaluatorSetupStore(
+    (state) => state.actions.setSelectedSession,
+  );
+  const sessionSample = useEvaluatorSessionSample({ projectId, timeRange });
+  const disabledReason = useEvaluatorTestAvailability({
+    projectId,
+    timeRange,
+  });
   const { openPeek } = useSampleTracePeekNavigation(projectId);
   const [open, setOpen] = useState(false);
   const executionTraceId =
@@ -45,6 +60,8 @@ export function EvaluatorTestStrip({
       isPending={testPending}
       disabledReason={disabledReason}
       onRunTest={() => {
+        // The run reads the picked session, so pin the one on screen, which may be the newest match.
+        if (isSessionTarget) setSelectedSession(sessionSample.session);
         setOpen(true);
         onRunTest();
       }}

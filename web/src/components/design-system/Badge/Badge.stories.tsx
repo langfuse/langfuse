@@ -19,7 +19,6 @@ const colorFamily = {
   outline: "Neutral",
   filled: "Neutral",
   inverted: "Neutral",
-  neutral: "Status",
   error: "Status",
   warning: "Status",
   success: "Status",
@@ -160,7 +159,7 @@ export const InContext = meta.story({
         ),
       },
       {
-        title: "Categories: hue fill, hairline and text",
+        title: "Categories: hue fill and text",
         badges: (
           <>
             <Badge color="violet" text="Billing questions" />

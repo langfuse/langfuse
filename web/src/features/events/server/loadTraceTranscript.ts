@@ -151,38 +151,7 @@ export async function loadTraceTranscript(
   // them out beats rendering them as empty turns. `cutoff` tells the caller.
   const observations = structure.observations.flatMap((o) => {
     const withContent = contentById.get(o.id);
-    if (withContent) {
-      // Status-only executions still need a response row. Use normal assembly
-      // matching without recovering IDs from metadata or inventing calls.
-      if (
-        withContent.type === "TOOL" &&
-        (withContent.level === "ERROR" ||
-          withContent.level === "WARNING" ||
-          withContent.statusMessage) &&
-        normalizeIO({
-          kind: "io",
-          io: {
-            input: undefined,
-            output: withContent.output,
-            metadata: withContent.metadata,
-          },
-        }).messages.every((message) => message.parts.length === 0)
-      ) {
-        return [
-          {
-            ...withContent,
-            output: {
-              type: "tool-result",
-              toolCallId: null,
-              toolName: withContent.name,
-              output: null,
-              isError: withContent.level === "ERROR",
-            },
-          },
-        ];
-      }
-      return [withContent];
-    }
+    if (withContent) return [withStatusOnlyToolResult(withContent)];
     return TRANSCRIPT_OBSERVATION_TYPES.has(o.type) ? [] : [o];
   });
   const assembled = assembleTranscriptContext(orderObservations(observations));
@@ -234,7 +203,7 @@ export async function loadTraceTranscript(
     }
   }
   return {
-    transcript: withToolObservationStatus(transcript, contentById),
+    transcript: withToolObservationStatus(transcript, content.observations),
     executionIssues: assembled?.executionIssues ?? [],
     cutoff:
       structure.totalCount > MAX_OBSERVATIONS_PER_TRACE ||
@@ -317,18 +286,62 @@ function normalizeFilteredSessionObservation(
   ];
 }
 
-function withToolObservationStatus(
+/**
+ * Status-only executions still need a response row. Use normal assembly
+ * matching without recovering IDs from metadata or inventing calls.
+ */
+export function withStatusOnlyToolResult(
+  observation: Observation,
+): Observation {
+  if (
+    observation.type !== "TOOL" ||
+    !(
+      observation.level === "ERROR" ||
+      observation.level === "WARNING" ||
+      observation.statusMessage
+    ) ||
+    normalizeIO({
+      kind: "io",
+      io: {
+        input: undefined,
+        output: observation.output,
+        metadata: observation.metadata,
+      },
+    }).messages.some((message) => message.parts.length > 0)
+  )
+    return observation;
+  return {
+    ...observation,
+    output: {
+      type: "tool-result",
+      toolCallId: null,
+      toolName: observation.name,
+      output: null,
+      isError: observation.level === "ERROR",
+    },
+  };
+}
+
+/** Copy each TOOL observation's level and status message onto its messages. */
+export function withToolObservationStatus(
   transcript: Transcript | null,
-  observationsById: ReadonlyMap<string, Observation>,
+  observations: readonly Observation[],
 ): SessionTranscript | null {
   if (!transcript) return null;
-  const hasToolStatus = [...observationsById.values()].some(
-    (observation) =>
-      observation.type === "TOOL" &&
-      (observation.level !== undefined ||
-        observation.statusMessage !== undefined),
+  const tools = new Map(
+    observations
+      .filter(
+        (observation) =>
+          observation.type === "TOOL" &&
+          (observation.level !== undefined ||
+            observation.statusMessage !== undefined),
+      )
+      .map((observation) => [
+        `${observation.traceId}:${observation.id}`,
+        observation,
+      ]),
   );
-  if (!hasToolStatus) return transcript;
+  if (tools.size === 0) return transcript;
   return {
     ...transcript,
     threads: transcript.threads.map((thread) => ({
@@ -336,12 +349,11 @@ function withToolObservationStatus(
       currentTurn: {
         ...thread.currentTurn,
         messages: thread.currentTurn.messages.map((message) => {
-          const observation = observationsById.get(message.observationId);
-          if (
-            observation?.type !== "TOOL" ||
-            observation.traceId !== message.traceId
-          )
-            return message;
+          // Observation IDs repeat across the traces of a session.
+          const observation = tools.get(
+            `${message.traceId}:${message.observationId}`,
+          );
+          if (!observation) return message;
           return {
             ...message,
             level: observation.level,
