@@ -1,10 +1,5 @@
-import { useState } from "react";
 import { Pause, Play, Trash2 } from "@langfuse/icons";
-import { RulesOverviewDeleteDialog } from "@/src/features/evals/v2/components/Rules/RulesTable/components/RulesOverviewSelectionBar/RulesOverviewDeleteDialog";
-import {
-  SelectionBar,
-  type SelectionBarProps,
-} from "@/src/components/design-system/SelectionBar/SelectionBar";
+import { type SelectionBarProps } from "@/src/components/design-system/SelectionBar/SelectionBar";
 import {
   resolveSelectionBarState,
   type CrossPageSelection,
@@ -58,26 +53,4 @@ export function rulesOverviewSelectionBarProps(
       },
     ],
   };
-}
-
-/** Storybook surface: the bar and its delete dialog, with no slot. */
-export function RulesOverviewSelectionBarView(
-  props: RulesOverviewSelectionBarViewProps,
-) {
-  const [deleteRequest, setDeleteRequest] = useState<number | null>(null);
-  const selectionBar = rulesOverviewSelectionBarProps({
-    ...props,
-    onDelete: () => setDeleteRequest(props.selectedCount),
-  });
-  return (
-    <>
-      {selectionBar ? <SelectionBar {...selectionBar} /> : null}
-      <RulesOverviewDeleteDialog
-        deleteRequest={deleteRequest}
-        onRequestConsumed={() => setDeleteRequest(null)}
-        deletePending={props.deletePending}
-        onConfirmDelete={props.onConfirmDelete}
-      />
-    </>
-  );
 }
