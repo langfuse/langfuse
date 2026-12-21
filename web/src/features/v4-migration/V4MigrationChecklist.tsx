@@ -39,7 +39,7 @@ import {
   type MigrationCountState,
 } from "@/src/features/v4-migration/migrationData";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { encodeFiltersGeneric, type FilterState } from "@langfuse/shared";
 import {
   getApiMigrationGuidance,

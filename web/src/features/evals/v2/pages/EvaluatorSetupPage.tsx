@@ -46,6 +46,7 @@ import {
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
+import { toSessionSampleWindow } from "@/src/features/evals/v2/hooks/useEvaluatorSessionSamples";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
 import {
@@ -69,6 +70,7 @@ import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import {
   createEvaluatorSetupStore,
   type EvaluatorSetupStore,
+  type EvaluatorSetupStoreState,
   type EvaluatorTargetObject,
 } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
@@ -196,6 +198,33 @@ export function restoreEvaluatorVersion({
     .getState()
     .actions.applyDefinition(getEvaluatorVersionDefinition(version));
   resetTestState();
+}
+
+/** The sample a test runs on for the setup's target, or null until one is picked. */
+function toTestSample({
+  targetObject,
+  selectedSession,
+  selectedObservation,
+}: Pick<
+  EvaluatorSetupStoreState,
+  "targetObject" | "selectedSession" | "selectedObservation"
+>) {
+  if (targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    return selectedSession
+      ? {
+          sessionId: selectedSession.sessionId,
+          startTime: selectedSession.timestamp,
+        }
+      : null;
+  }
+  if (!selectedObservation?.traceId) return null;
+  return {
+    ...(targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? {}
+      : { observationId: selectedObservation.id }),
+    traceId: selectedObservation.traceId,
+    startTime: selectedObservation.startTime,
+  };
 }
 
 export function EvaluatorSetupPage(
@@ -416,6 +445,12 @@ export function EvaluatorSetupPage(
   const absoluteTimeRange = useMemo(
     () => toAbsoluteTimeRange(timeRange),
     [timeRange],
+  );
+  // One window for the test panel and Map variables, so both read the same
+  // session list even when the range has no end.
+  const sessionSampleWindow = useMemo(
+    () => toSessionSampleWindow(absoluteTimeRange),
+    [absoluteTimeRange],
   );
   const [, setObservationParam] = useQueryParam("observation", StringParam);
   const sampleTracePeekNavigation = useSampleTracePeekNavigation(projectId);
@@ -883,23 +918,14 @@ export function EvaluatorSetupPage(
         state.variableFields,
       ),
     });
-    const selectedObservation = state.selectedObservation;
-    if (!definition || !selectedObservation?.traceId) return;
-    const isTraceTest =
-      state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+    const sample = toTestSample(state);
+    if (!definition || !sample) return;
     capture("evaluators:test", {
       evaluatorType: state.type,
       targetObject: state.targetObject,
       isEditing: Boolean(initialEvaluator),
     });
-    testEvaluator.mutate({
-      projectId,
-      evaluatorId,
-      definition,
-      ...(isTraceTest ? {} : { observationId: selectedObservation.id }),
-      traceId: selectedObservation.traceId,
-      startTime: selectedObservation.startTime,
-    });
+    testEvaluator.mutate({ projectId, evaluatorId, definition, ...sample });
   };
 
   const reactivationDisabledReason = (() => {
@@ -921,6 +947,7 @@ export function EvaluatorSetupPage(
       {({ openDialog }) => (
         <EvaluatorSetupEditor
           projectId={projectId}
+          sessionWindow={sessionSampleWindow}
           isEditing={Boolean(initialEvaluator)}
           defaultModel={projectDefaultModel.defaultModel}
           providerGroups={projectDefaultModel.providerGroups}
@@ -1014,6 +1041,7 @@ export function EvaluatorSetupPage(
   const evaluatorTestPanel = (
     <EvaluatorTestPanelContainer
       projectId={projectId}
+      sessionWindow={sessionSampleWindow}
       sampleSelector={
         <SampleObservationSelectorContainer
           projectId={projectId}
@@ -1032,6 +1060,7 @@ export function EvaluatorSetupPage(
         <SessionSampleSelectorContainer
           projectId={projectId}
           timeRange={absoluteTimeRange}
+          sessionWindow={sessionSampleWindow}
         />
       }
       heading={

@@ -260,18 +260,19 @@ export class GatewayMcpServerRepository {
     return row ? toRecordWithCredentials(row) : null;
   }
 
-  async countRemoteServersByIds(
+  async findRemoteServerNamesByIds(
     organizationId: string,
     ids: readonly string[],
     db: PrismaClient | Prisma.TransactionClient = this.prisma,
-  ) {
-    if (ids.length === 0) return 0;
-    return db.gatewayMcpServer.count({
+  ): Promise<Array<{ id: string; name: string }>> {
+    if (ids.length === 0) return [];
+    return db.gatewayMcpServer.findMany({
       where: {
         organizationId,
         id: { in: [...ids] },
         type: "REMOTE",
       },
+      select: { id: true, name: true },
     });
   }
 
@@ -512,6 +513,36 @@ export class GatewayMcpServerRepository {
       select: { id: true, server: { select: { updatedAt: true } } },
     });
     return { id: row.id, serverUpdatedAt: row.server.updatedAt };
+  }
+
+  /**
+   * Conditionally updates a user credential only when the stored ciphertext
+   * still matches `expectedEncryptedCredential`, preventing an in-flight OAuth
+   * refresh from resurrecting a credential disconnected or rotated concurrently.
+   */
+  async updateUserCredentialIfUnchanged(params: {
+    organizationId: string;
+    serverId: string;
+    userId: string;
+    expectedEncryptedCredential: string;
+    encryptedCredential: string;
+    displaySecretKey: string | null;
+    expiresAt?: Date | null;
+  }): Promise<boolean> {
+    const result = await this.prisma.gatewayMcpUserCredential.updateMany({
+      where: {
+        organizationId: params.organizationId,
+        serverId: params.serverId,
+        userId: params.userId,
+        encryptedCredential: params.expectedEncryptedCredential,
+      },
+      data: {
+        encryptedCredential: params.encryptedCredential,
+        displaySecretKey: params.displaySecretKey,
+        expiresAt: params.expiresAt ?? null,
+      },
+    });
+    return result.count > 0;
   }
 
   async saveOAuthClientRegistration(params: {

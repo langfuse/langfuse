@@ -58,7 +58,7 @@ pub(crate) fn provider_status_reason(status: u16) -> &'static str {
 pub(crate) enum Wait {
     /// Buffering the caller's upload.
     RequestBody,
-    /// The provider send through response headers.
+    /// Waiting on the upstream provider (headers, and buffered body/teardown when applicable).
     ProviderHeaders,
 }
 
@@ -104,7 +104,14 @@ impl RequestObservation {
     pub(crate) fn record_wait(&self, wait: Wait, duration: Duration) {
         self.with_state(|state| match wait {
             Wait::RequestBody => state.request_body = Some(duration),
-            Wait::ProviderHeaders => state.provider_headers = Some(duration),
+            Wait::ProviderHeaders => {
+                state.provider_headers = Some(
+                    state
+                        .provider_headers
+                        .unwrap_or_default()
+                        .saturating_add(duration),
+                );
+            }
         });
     }
 

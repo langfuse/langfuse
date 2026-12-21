@@ -27,7 +27,7 @@ import { z } from "zod/v4";
 import { GATEWAY_MCP_OAUTH_CALLBACK_PATH } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
-import { requireGatewayMcpInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGatewayInvoke } from "@/src/features/ai-gateway/server/gatewayAccess";
 import {
   GatewayMcpServerRepository,
   type RemovedOAuthCredentialsSnapshot,
@@ -168,7 +168,7 @@ export class GatewayMcpOAuthService {
       throw new InvalidRequestError("This MCP server does not use OAuth.");
     }
     const serverUrl = server.url;
-    requireGatewayMcpInvoke({
+    requireGatewayInvoke({
       session: params.session,
       orgId: params.organizationId,
     });
@@ -453,7 +453,7 @@ export class GatewayMcpOAuthService {
         "OAuth callback must be completed by the user who started the flow.",
       );
     }
-    requireGatewayMcpInvoke({
+    requireGatewayInvoke({
       session: params.session,
       orgId: pending.organizationId,
     });
@@ -825,6 +825,7 @@ export class GatewayMcpOAuthService {
       server: { ...server, url: server.url },
       oauthConfig: server.oauthConfig,
       clientSecret: tryDecrypt(server.encryptedCredential),
+      encryptedCredential,
       token: decryptJson(
         encryptedCredential,
         GatewayMcpOAuthTokenPayloadSchema,
@@ -844,6 +845,7 @@ export class GatewayMcpOAuthService {
     });
     if (
       !latest ||
+      !latest.encryptedCredential ||
       !isValidUserTokenForServer(
         latest.token,
         latest.oauthConfig,
@@ -852,7 +854,11 @@ export class GatewayMcpOAuthService {
     ) {
       return { status: "missing" };
     }
-    const { oauthConfig, token } = latest;
+    const {
+      oauthConfig,
+      token,
+      encryptedCredential: previousEncrypted,
+    } = latest;
     const issuer = oauthConfig.issuer!;
     if (
       !canRefreshToken(token, oauthConfig) ||
@@ -902,14 +908,18 @@ export class GatewayMcpOAuthService {
         token.resource,
         token.refreshToken,
       );
-      await this.repo.upsertUserCredential({
+      const updated = await this.repo.updateUserCredentialIfUnchanged({
         organizationId,
         serverId,
         userId,
+        expectedEncryptedCredential: previousEncrypted,
         encryptedCredential: encrypt(JSON.stringify(nextToken)),
         displaySecretKey: null,
         expiresAt: nextToken.expiresAt ? new Date(nextToken.expiresAt) : null,
       });
+      if (!updated) {
+        return { status: "missing" };
+      }
       await invalidateGatewayMcpUserCredentialCache(
         organizationId,
         serverId,

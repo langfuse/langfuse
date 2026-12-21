@@ -52,7 +52,7 @@ catalog:
   # The official TS 6 side-by-side wrapper (resolves to typescript 6.0.3):
   # provides the JS compiler API for tooling that still needs it but
   # ships no `tsc` bin, so package scripts fall through to the workspace-root
-  # ts7 alias and build/typecheck with the native TypeScript 7 compiler.
+  # ts7 alias for builds that emit JavaScript and declarations.
   typescript: npm:@typescript/typescript6@^6.0.2
 # 5 day delay for new dep upgrades to reduce supply chain attack risk
 minimumReleaseAge: 7200

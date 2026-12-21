@@ -20,6 +20,21 @@ export type BlobExportManifestFile = {
   rowCount: number | null;
 };
 
+/** What an export belongs to. Its id follows the prefix in object keys. */
+export type BlobExportOwner = { projectId: string };
+
+const getBlobExportPathRoot = (owner: BlobExportOwner): string =>
+  owner.projectId;
+
+/** `project <id>`, for log lines. */
+export const describeBlobExportOwner = (owner: BlobExportOwner): string =>
+  `project ${owner.projectId}`;
+
+/** `{ projectId }`, for manifest fields and structured log fields. */
+export const getBlobExportOwnerFields = (
+  owner: BlobExportOwner,
+): { projectId: string } => ({ projectId: owner.projectId });
+
 export type BlobExportManifest = {
   version: number;
   projectId: string;
@@ -38,23 +53,25 @@ export const formatBlobExportTimestamp = (date: Date): string =>
   date.toISOString().replace(/:/g, "-").substring(0, 19);
 
 /** `{prefix}{projectId}/manifests/{maxTimestamp}.json` — prefix-filterable per run. */
-export const buildBlobExportManifestKey = (params: {
-  prefix?: string;
-  projectId: string;
-  maxTimestamp: Date;
-}): string =>
-  `${params.prefix ?? ""}${params.projectId}/manifests/${formatBlobExportTimestamp(
+export const buildBlobExportManifestKey = (
+  params: BlobExportOwner & {
+    prefix?: string;
+    maxTimestamp: Date;
+  },
+): string =>
+  `${params.prefix ?? ""}${getBlobExportPathRoot(params)}/manifests/${formatBlobExportTimestamp(
     params.maxTimestamp,
   )}.json`;
 
-export const buildBlobExportManifest = (params: {
-  projectId: string;
-  exportSource: string;
-  minTimestamp: Date;
-  maxTimestamp: Date;
-  createdAt: Date;
-  files: BlobExportManifestFile[];
-}): BlobExportManifest => ({
+export const buildBlobExportManifest = (
+  params: BlobExportOwner & {
+    exportSource: string;
+    minTimestamp: Date;
+    maxTimestamp: Date;
+    createdAt: Date;
+    files: BlobExportManifestFile[];
+  },
+): BlobExportManifest => ({
   version: BLOB_EXPORT_MANIFEST_VERSION,
   projectId: params.projectId,
   exportSource: params.exportSource,

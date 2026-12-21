@@ -17,6 +17,7 @@ import {
 import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
   declarePendingDatasetItemMedia,
+  findMediaByHash,
   getMediaBucketPath,
   getMediaDownloadUrl,
   getMediaId,
@@ -44,6 +45,18 @@ export async function createMediaUploadUrl(params: {
     field,
   } = body;
 
+  // Validation guarantees either a trace context (traceId + field) or a
+  // dataset item context.
+  const traceLink =
+    traceId && field
+      ? {
+          traceId,
+          observationId,
+          field,
+          origin: MediaAssociationOrigin.CLIENT_UPLOAD,
+        }
+      : undefined;
+
   const linkUploadedMedia = (mediaId: string) => {
     if (datasetId && datasetItemId) {
       return declarePendingDatasetItemMedia({
@@ -54,39 +67,31 @@ export async function createMediaUploadUrl(params: {
         field: field as DatasetItemMediaField,
       });
     }
-    // Validation guarantees a trace context here (traceId + field).
-    if (traceId && field) {
+    if (traceLink) {
       return linkMediaToTraceOrObservation({
         projectId,
-        traceId,
-        observationId,
         mediaId,
-        field,
-        origin: MediaAssociationOrigin.CLIENT_UPLOAD,
+        ...traceLink,
       });
     }
   };
 
   try {
-    const existingMedia = await prisma.media.findUnique({
-      where: {
-        projectId_sha256Hash: {
-          projectId,
-          sha256Hash,
-        },
-      },
+    const existingMedia = await findMediaByHash({
+      projectId,
+      sha256Hash,
+      contentType,
+      linkIfUploaded: traceLink,
     });
 
     const mediaId = existingMedia?.id ?? getMediaId(sha256Hash);
     getCurrentSpan()?.setAttribute("mediaId", mediaId);
 
-    if (
-      existingMedia &&
-      (existingMedia.uploadHttpStatus === 200 ||
-        existingMedia.uploadHttpStatus === 201) &&
-      existingMedia.contentType === contentType
-    ) {
-      await linkUploadedMedia(mediaId);
+    if (existingMedia?.isUploaded) {
+      // Trace and observation links were written by the lookup itself.
+      if (!traceLink) {
+        await linkUploadedMedia(mediaId);
+      }
 
       return GetMediaUploadUrlResponseSchema.parse({
         mediaId,

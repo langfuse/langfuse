@@ -200,6 +200,16 @@ export function ControlledFeaturePreviewModal({
           isToggling: isFlagToggling("reports"),
         }
       : undefined,
+    haloAutomations: isInternalViewEnabled(authSession.data)
+      ? {
+          enabled:
+            authSession.data?.user?.featureFlags.haloAutomations === true,
+          onToggle: onToggle("haloAutomations"),
+          isToggling:
+            setFeaturePreviewEnabled.isPending &&
+            setFeaturePreviewEnabled.variables?.flag === "haloAutomations",
+        }
+      : undefined,
     sessionTranscriptEvals: belongsToSessionEvalsProject(authSession.data?.user)
       ? {
           enabled:

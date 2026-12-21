@@ -5,7 +5,6 @@ import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gat
 import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayPolicyForServer";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
-import { isGatewayMcpEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
@@ -110,6 +109,7 @@ const GatewayMcpRemoteServerWireSchema =
 
 const GatewayMcpVirtualSourceWireSchema =
   GatewayMcpRemoteTargetFieldsSchema.extend({
+    updated_at: z.number().int().nonnegative(),
     tools: z.array(z.string()),
   }).strict();
 
@@ -171,14 +171,19 @@ export class GatewayMcpResolveService {
       apiFormat: "openai.responses",
     });
 
-    if (!isGatewayMcpEnabledForOrganization(context.organizationId)) {
+    // Enforce server-level access policy before touching Redis or Postgres so
+    // disallowed callers cannot enumerate server names or fill negative cache.
+    const serverAllowedByPolicy = context.mcpAccessPolicies.some(
+      (policy) =>
+        filterGatewayPolicyForServer(policy, params.serverName) !== null,
+    );
+    if (!serverAllowedByPolicy) {
       throw new GatewayControlPlaneError(
-        "MCP gateway is not enabled in this environment",
+        `MCP server '${params.serverName}' is not allowed by your access policy`,
         403,
-        "mcp_not_enabled",
+        "mcp_server_not_allowed",
       );
     }
-
     // Overlap the server cache lookup with rate limiting so a rate-limited
     // caller never falls through to Postgres.
     const cachedServerPromise = this.cache.getMcpServer({
@@ -307,6 +312,7 @@ export class GatewayMcpResolveService {
               : entry.server.id,
           loadedUserCredential: entry.userCredential,
         })),
+        updated_at: entry.server.updatedAt,
         tools: entry.tools,
       })),
     );
