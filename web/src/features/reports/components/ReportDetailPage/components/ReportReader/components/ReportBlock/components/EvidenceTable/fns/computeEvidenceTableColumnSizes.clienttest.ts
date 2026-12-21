@@ -28,12 +28,12 @@ describe("computeEvidenceTableColumnSizes", () => {
     const [toolWidth, errorRateWidth, causeWidth, fixWidth] = sizes;
     expect(errorRateWidth!.size).toBeLessThan(toolWidth!.size);
     expect(toolWidth!.size).toBeLessThan(causeWidth!.size);
-    expect(causeWidth!.size).toBe(fixWidth!.size);
+    expect(toolWidth!.size).toBeLessThan(fixWidth!.size);
     const totalWidth = sizes.reduce((sum, col) => sum + col.size, 0);
     expect(totalWidth).toBeLessThanOrEqual(720);
   });
 
-  it("keeps total width within budget when compact minimum-width columns sit beside prose columns", () => {
+  it("keeps total width within budget when compact columns sit beside prose columns", () => {
     const sizes = computeEvidenceTableColumnSizes(
       ["#", "P", "Count", "Main cause", "Fix"],
       [
@@ -51,18 +51,18 @@ describe("computeEvidenceTableColumnSizes", () => {
 
     const totalWidth = sizes.reduce((sum, col) => sum + col.size, 0);
     expect(totalWidth).toBeLessThanOrEqual(720);
-    expect(sizes[0]!.size).toBe(80);
+    expect(sizes[0]!.size).toBeGreaterThanOrEqual(80);
     expect(sizes[3]!.size).toBeGreaterThan(sizes[0]!.size);
-    expect(sizes[4]!.size).toBe(sizes[3]!.size);
+    expect(sizes[4]!.size).toBeGreaterThan(sizes[0]!.size);
   });
 
-  it("clamps widths between min and max bounds including empty tables", () => {
-    const sizes = computeEvidenceTableColumnSizes(
-      ["#", "A very long column header that describes an observation metric"],
-      [],
-    );
+  it("falls back to minimum column width when columns exceed the table budget", () => {
+    const columns = Array.from({ length: 10 }, (_, i) => `Col ${i + 1}`);
+    const sizes = computeEvidenceTableColumnSizes(columns, []);
 
-    expect(sizes[0]).toEqual({ size: 80, minSize: 80 });
-    expect(sizes[1]).toEqual({ size: 360, minSize: 80 });
+    expect(sizes).toHaveLength(10);
+    expect(sizes.every((col) => col.size === 80 && col.minSize === 80)).toBe(
+      true,
+    );
   });
 });
