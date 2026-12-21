@@ -291,8 +291,12 @@ async function processMembershipInvitations(email: string, userId: string) {
         },
       });
       if (deleted.count === 0) continue;
-      await acceptInvitation(tx, invitation, userId);
-      claimed.push(invitation);
+      const effectiveRoles = await acceptInvitation(tx, invitation, userId);
+      claimed.push({
+        ...invitation,
+        orgRole: effectiveRoles.orgRole,
+        projectRole: effectiveRoles.projectRole,
+      });
     }
     return claimed;
   });
@@ -347,17 +351,26 @@ async function acceptInvitation(
     orgId: invitation.orgId,
     role: invitation.orgRole,
   });
-  if (!invitation.projectId || !invitation.projectRole) return;
+  if (!invitation.projectId || !invitation.projectRole) {
+    return { orgRole: orgMembership.role, projectRole: null };
+  }
   try {
-    await findOrCreateProjectMembership(tx, {
+    const projectMembership = await findOrCreateProjectMembership(tx, {
       orgId: invitation.orgId,
       userId,
       orgMembershipId: orgMembership.id,
       projectId: invitation.projectId,
       role: invitation.projectRole,
     });
+    return {
+      orgRole: orgMembership.role,
+      projectRole: projectMembership.role,
+    };
   } catch (error) {
-    if (error instanceof LangfuseNotFoundError) return; // the project moved orgs after the invite
+    // the project moved orgs after the invite
+    if (error instanceof LangfuseNotFoundError) {
+      return { orgRole: orgMembership.role, projectRole: null };
+    }
     throw error;
   }
 }

@@ -1257,4 +1257,42 @@ describe("call site: createProjectMembershipsOnSignup", () => {
       role: "DEVELOPER", // MEMBER -> DEVELOPER
     });
   });
+
+  it("syncs the preserved org role instead of sending removeUser for a leftover NONE invite", async () => {
+    prismaMock.organizationMembership.findFirst.mockResolvedValueOnce({
+      id: "org-membership-existing",
+    });
+    prismaMock.membershipInvitation.findMany.mockResolvedValueOnce([
+      {
+        id: "inv-stale",
+        orgId: "org-9",
+        orgRole: "NONE",
+        projectId: null,
+        projectRole: null,
+        email: "existing@test.com",
+      },
+    ]);
+    prismaMock.organizationMembership.upsert.mockResolvedValueOnce({
+      id: "org-membership-existing",
+      orgId: "org-9",
+      userId: "user-existing",
+      role: "OWNER",
+    });
+
+    await createProjectMembershipsOnSignup({
+      id: "user-existing",
+      email: "existing@test.com",
+      name: "Existing",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const bridgeBody = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(bridgeBody).toMatchObject({
+      type: "setUserRole",
+      orgId: "org-9",
+      userId: "user-existing",
+      email: "existing@test.com",
+      role: "ADMIN", // preserved OWNER -> ADMIN, not removeUser
+    });
+  });
 });
