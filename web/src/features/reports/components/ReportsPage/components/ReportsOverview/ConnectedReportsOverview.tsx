@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
 import useLocalStorage from "@/src/components/useLocalStorage";
@@ -15,12 +15,14 @@ import { reportSearch } from "../../../../fns/reportSearch";
 import { withReportSearch } from "../../../../fns/withReportSearch";
 import { ConnectedDeleteReportDialogController } from "../../../ConnectedDeleteReportDialogController/ConnectedDeleteReportDialogController";
 import {
+  DEFAULT_REPORTS_ORDER_BY,
   REPORTS_OVERVIEW_VIEW_MODES,
   ReportsOverview,
   type ReportsOverviewViewMode,
 } from "./ReportsOverview";
 import { type ReportOverviewItem } from "./components/ReportCardGrid/ReportCardGrid";
 import { type ReportOverviewHaloCta } from "./components/ReportEmptyState/ReportEmptyState";
+import { type ReportSortOrder } from "./fns/sortReports";
 
 const REPORTS_OVERVIEW_VIEW_STORAGE_KEY = "langfuse-reports-overview-view";
 
@@ -51,6 +53,11 @@ export function ConnectedReportsOverview() {
   )
     ? storedViewMode
     : "cards";
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [orderBy, setOrderBy] = useState<ReportSortOrder>(
+    DEFAULT_REPORTS_ORDER_BY,
+  );
 
   const handleViewModeChange = (nextViewMode: ReportsOverviewViewMode) => {
     if (nextViewMode === viewMode) return;
@@ -87,12 +94,12 @@ export function ConnectedReportsOverview() {
   );
 
   const isHaloLauncherVisible = useIsInAppAgentLauncherVisible();
-  const { prefillAssistant } = useInAppAiAgent();
+  const { prefillAssistantFullPage } = useInAppAiAgent();
   const haloCta: ReportOverviewHaloCta = isHaloLauncherVisible
     ? {
         status: "ready",
         onPrefill: (prompt) => {
-          prefillAssistant(prompt, "reports_empty_state");
+          prefillAssistantFullPage(prompt, "reports_empty_state");
         },
       }
     : {
@@ -110,6 +117,10 @@ export function ConnectedReportsOverview() {
           reports={tableData}
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
+          orderBy={orderBy}
+          onOrderByChange={setOrderBy}
           getReportHref={getReportHref}
           currentUserId={currentUserId}
           deleteDisabled={deleteDisabled}

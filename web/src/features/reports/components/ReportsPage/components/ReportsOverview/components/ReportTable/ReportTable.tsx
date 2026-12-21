@@ -9,10 +9,14 @@ import { createActorTableColumn } from "@/src/components/design-system/table/col
 import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
+import { normalizeReportOrderBy } from "../../fns/normalizeReportOrderBy";
+import { type ReportSortOrder } from "../../fns/sortReports";
 import { type ReportOverviewItem } from "../ReportCardGrid/ReportCardGrid";
 
 type ReportTableProps = {
   reports: AsyncTableData<ReportOverviewItem[]>;
+  orderBy: ReportSortOrder;
+  onOrderByChange: (orderBy: ReportSortOrder) => void;
   getReportHref: (reportId: string) => string;
   currentUserId: string | undefined;
   deleteDisabled: { reason: string } | undefined;
@@ -29,6 +33,8 @@ const VISIBILITY_COLUMN_BADGES = {
 
 export function ReportTable({
   reports,
+  orderBy,
+  onOrderByChange,
   getReportHref,
   currentUserId,
   deleteDisabled,
@@ -40,6 +46,7 @@ export function ReportTable({
         accessorKey: "title",
         header: "Title",
         sensitive: true,
+        enableSorting: true,
         getCell: (title, { row }) => ({
           type: "link",
           props: {
@@ -52,6 +59,7 @@ export function ReportTable({
         accessorKey: "visibility",
         header: "Visibility",
         range: "neutral",
+        enableSorting: false,
         getBadge: (_value, { row }) =>
           VISIBILITY_COLUMN_BADGES[row.original.visibility],
       }),
@@ -60,6 +68,7 @@ export function ReportTable({
         header: "Owner",
         variant: "avatar",
         emptyValue: "Deleted user",
+        enableSorting: false,
         accessorFn: (row) =>
           row.owner ? { type: "USER", body: row.owner } : null,
       }),
@@ -67,11 +76,13 @@ export function ReportTable({
         accessorKey: "createdAt",
         header: "Created",
         mode: "relative",
+        enableSorting: true,
       }),
       createDateTableColumn<ReportOverviewItem>({
         accessorKey: "updatedAt",
         header: "Last edited",
         mode: "relative",
+        enableSorting: true,
       }),
     ],
     [getReportHref],
@@ -82,6 +93,8 @@ export function ReportTable({
       tableName="reports"
       columns={columns}
       data={reports}
+      orderBy={orderBy}
+      setOrderBy={(next) => onOrderByChange(normalizeReportOrderBy(next))}
       topBorder={false}
       noResultsMessage="No reports yet."
       actions={(row) =>

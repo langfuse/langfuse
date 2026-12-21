@@ -2,11 +2,13 @@ import { useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import {
+  DEFAULT_REPORTS_ORDER_BY,
   ReportsOverview,
   type ReportsOverviewViewMode,
 } from "./ReportsOverview";
 import { type ReportOverviewItem } from "./components/ReportCardGrid/ReportCardGrid";
 import { DEFAULT_NEW_REPORT_PROMPT } from "./components/ReportEmptyState/ReportEmptyState";
+import { type ReportSortOrder } from "./fns/sortReports";
 
 const meta = preview.meta({
   component: ReportsOverview,
@@ -105,54 +107,48 @@ const SAMPLE_REPORTS: ReportOverviewItem[] = [
 const getReportHref = (reportId: string) =>
   `/project/project-1/reports/${reportId}`;
 
+const baseArgs = {
+  searchQuery: "",
+  onSearchQueryChange: fn(),
+  orderBy: DEFAULT_REPORTS_ORDER_BY,
+  onOrderByChange: fn(),
+  onViewModeChange: fn(),
+  getReportHref,
+  currentUserId: "user-1",
+  deleteDisabled: undefined,
+  onRequestDelete: fn(),
+  haloCta: { status: "ready" as const, onPrefill: fn() },
+};
+
 export const CardsView = meta.story({
   args: {
+    ...baseArgs,
     reports: { status: "success", data: SAMPLE_REPORTS },
     viewMode: "cards",
-    onViewModeChange: fn(),
-    getReportHref,
-    currentUserId: "user-1",
-    deleteDisabled: undefined,
-    onRequestDelete: fn(),
-    haloCta: { status: "ready", onPrefill: fn() },
   },
 });
 
 export const TableView = meta.story({
   args: {
+    ...baseArgs,
     reports: { status: "success", data: SAMPLE_REPORTS },
     viewMode: "table",
-    onViewModeChange: fn(),
-    getReportHref,
-    currentUserId: "user-1",
-    deleteDisabled: undefined,
-    onRequestDelete: fn(),
-    haloCta: { status: "ready", onPrefill: fn() },
   },
 });
 
 export const Empty = meta.story({
   args: {
+    ...baseArgs,
     reports: { status: "success", data: [] },
     viewMode: "cards",
-    onViewModeChange: fn(),
-    getReportHref,
-    currentUserId: "user-1",
-    deleteDisabled: undefined,
-    onRequestDelete: fn(),
-    haloCta: { status: "ready", onPrefill: fn() },
   },
 });
 
 export const EmptyHaloUnavailable = meta.story({
   args: {
+    ...baseArgs,
     reports: { status: "success", data: [] },
     viewMode: "cards",
-    onViewModeChange: fn(),
-    getReportHref,
-    currentUserId: "user-1",
-    deleteDisabled: undefined,
-    onRequestDelete: fn(),
     haloCta: {
       status: "unavailable",
       reason: "Halo is unavailable in this project.",
@@ -162,34 +158,28 @@ export const EmptyHaloUnavailable = meta.story({
 
 export const LoadingCards = meta.story({
   args: {
+    ...baseArgs,
     reports: { status: "loading" },
     viewMode: "cards",
-    onViewModeChange: fn(),
-    getReportHref,
-    currentUserId: "user-1",
-    deleteDisabled: undefined,
-    onRequestDelete: fn(),
-    haloCta: { status: "ready", onPrefill: fn() },
   },
 });
 
 export const ErrorState = meta.story({
   args: {
+    ...baseArgs,
     reports: { status: "error", error: "Failed to fetch reports." },
     viewMode: "cards",
-    onViewModeChange: fn(),
-    getReportHref,
-    currentUserId: "user-1",
-    deleteDisabled: undefined,
-    onRequestDelete: fn(),
-    haloCta: { status: "ready", onPrefill: fn() },
   },
 });
 
-export const SwitchBetweenCardsAndTableTest = meta.story({
-  name: "(Test) Switches between cards and table views and triggers delete",
-  render: function RenderSwitchableOverview() {
+export const SwitchSearchSortAndDeleteTest = meta.story({
+  name: "(Test) Search, shared sort across views, and card actions",
+  render: function RenderInteractiveOverview() {
     const [viewMode, setViewMode] = useState<ReportsOverviewViewMode>("cards");
+    const [searchQuery, setSearchQuery] = useState("");
+    const [orderBy, setOrderBy] = useState<ReportSortOrder>(
+      DEFAULT_REPORTS_ORDER_BY,
+    );
     const [deletedTitle, setDeletedTitle] = useState<string | null>(null);
 
     return (
@@ -201,6 +191,10 @@ export const SwitchBetweenCardsAndTableTest = meta.story({
           reports={{ status: "success", data: SAMPLE_REPORTS }}
           viewMode={viewMode}
           onViewModeChange={setViewMode}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
+          orderBy={orderBy}
+          onOrderByChange={setOrderBy}
           getReportHref={getReportHref}
           currentUserId="user-1"
           deleteDisabled={undefined}
@@ -213,10 +207,13 @@ export const SwitchBetweenCardsAndTableTest = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    // Starts in Cards view with document preview excerpt visible.
+    // Starts in Cards view without a "New report" toolbar button.
     await expect(
       canvas.getByText(/Production p95 latency rose 34%/),
     ).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: "New report" }),
+    ).not.toBeInTheDocument();
 
     // Open card actions menu and click Delete on an owned report.
     const actionsButton = canvas.getByRole("button", {
@@ -234,38 +231,71 @@ export const SwitchBetweenCardsAndTableTest = meta.story({
       );
     });
 
-    // Switch to Table view and verify table headers appear.
+    // Sort by Title (Z-A) from the toolbar and verify order carries into Table view.
+    const sortButton = canvas.getByRole("combobox", { name: "Sort reports" });
+    await userEvent.click(sortButton);
+    const titleDescOption = await body.findByRole("option", {
+      name: "Title (Z–A)",
+    });
+    await userEvent.click(titleDescOption);
+
+    const cardLinks = canvas.getAllByRole("link");
+    await expect(cardLinks[0]).toHaveTextContent(
+      "Weekly support quality review",
+    );
+
     await userEvent.click(canvas.getByRole("tab", { name: "Table" }));
     await expect(
-      await canvas.findByRole("columnheader", { name: "Last edited" }),
+      await canvas.findByRole("columnheader", { name: /Last edited/ }),
     ).toBeVisible();
+    const tableLinks = canvas.getAllByRole("link");
+    await expect(tableLinks[0]).toHaveTextContent(
+      "Weekly support quality review",
+    );
 
-    // Switch back to Cards view.
+    // Search filters reports across views and shows no-results state with Clear search.
+    const searchInput = canvas.getByRole("searchbox", {
+      name: "Search reports",
+    });
+    await userEvent.type(searchInput, "Hallucination");
+    await waitFor(async () => {
+      await expect(canvas.getAllByRole("link")).toHaveLength(1);
+    });
+    await expect(canvas.getAllByRole("link")[0]).toHaveTextContent(
+      "Hallucination audit — December",
+    );
+
     await userEvent.click(canvas.getByRole("tab", { name: "Cards" }));
     await expect(
-      await canvas.findByText(/Production p95 latency rose 34%/),
+      await canvas.findByText(/Reviewed 18 high-severity traces/),
     ).toBeVisible();
+
+    await userEvent.clear(searchInput);
+    await userEvent.type(searchInput, "nonexistent-report-xyz");
+    await expect(
+      await canvas.findByRole("heading", { name: "No matching reports" }),
+    ).toBeVisible();
+
+    await userEvent.click(canvas.getByText("Clear search"));
+    await waitFor(async () => {
+      await expect(canvas.getAllByRole("link")).toHaveLength(4);
+    });
   },
 });
 
 export const EmptyStatePrefillsHaloTest = meta.story({
   name: "(Test) Empty state CTA prefills a report prompt into Halo",
   args: {
+    ...baseArgs,
     reports: { status: "success", data: [] },
     viewMode: "cards",
-    onViewModeChange: fn(),
-    getReportHref,
-    currentUserId: "user-1",
-    deleteDisabled: undefined,
-    onRequestDelete: fn(),
-    haloCta: { status: "ready", onPrefill: fn() },
   },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
 
     await expect(
       canvas.getByRole("heading", {
-        name: "Turn traces into shareable reports",
+        name: "No reports yet",
       }),
     ).toBeVisible();
 
