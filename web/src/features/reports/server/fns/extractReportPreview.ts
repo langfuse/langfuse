@@ -12,8 +12,8 @@ const MAX_EXCERPT_LENGTH = 200;
 export type ReportListPreview = {
   headings: string[];
   excerpt: string | null;
-  hasChart: boolean;
-  hasTable: boolean;
+  hasCharts: boolean;
+  hasTables: boolean;
   documentCount: number;
   layoutKind: "default" | "inbox";
 };
@@ -43,8 +43,8 @@ type PreviewCollector = {
   headings: string[];
   excerptParts: string[];
   excerptLength: number;
-  hasChart: boolean;
-  hasTable: boolean;
+  hasCharts: boolean;
+  hasTables: boolean;
 };
 
 function collectFromTextNodes(
@@ -106,11 +106,11 @@ function collectFromBlock(
     return;
   }
   if (block.schema === "chart@1") {
-    collector.hasChart = true;
+    collector.hasCharts = true;
     return;
   }
   if (block.schema === "table@1") {
-    collector.hasTable = true;
+    collector.hasTables = true;
     return;
   }
   if (block.schema === "cta@1") {
@@ -128,8 +128,8 @@ export function extractReportPreview(params: {
     headings: [],
     excerptParts: [],
     excerptLength: 0,
-    hasChart: false,
-    hasTable: false,
+    hasCharts: false,
+    hasTables: false,
   };
 
   if (Array.isArray(params.blocks)) {
@@ -145,8 +145,8 @@ export function extractReportPreview(params: {
     excerpt: joinedExcerpt
       ? truncateText(joinedExcerpt, MAX_EXCERPT_LENGTH)
       : null,
-    hasChart: collector.hasChart,
-    hasTable: collector.hasTable,
+    hasCharts: collector.hasCharts,
+    hasTables: collector.hasTables,
     documentCount: params.documentCount,
     layoutKind: params.layoutKind,
   };

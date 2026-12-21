@@ -93,8 +93,8 @@ describe("extractReportPreview", () => {
     ).toEqual({
       headings: ["Latency regression summary", "Root cause"],
       excerpt: "Production p95 latency rose 34% after the reranker rollout.",
-      hasChart: true,
-      hasTable: true,
+      hasCharts: true,
+      hasTables: true,
       documentCount: 4,
       layoutKind: "inbox",
     });
@@ -123,8 +123,8 @@ describe("extractReportPreview", () => {
 
     expect(preview.excerpt).toHaveLength(200);
     expect(preview.excerpt?.endsWith("\u2026")).toBe(true);
-    expect(preview.hasChart).toBe(false);
-    expect(preview.hasTable).toBe(false);
+    expect(preview.hasCharts).toBe(false);
+    expect(preview.hasTables).toBe(false);
 
     expect(
       extractReportPreview({
@@ -135,8 +135,8 @@ describe("extractReportPreview", () => {
     ).toEqual({
       headings: [],
       excerpt: null,
-      hasChart: false,
-      hasTable: false,
+      hasCharts: false,
+      hasTables: false,
       documentCount: 1,
       layoutKind: "default",
     });
