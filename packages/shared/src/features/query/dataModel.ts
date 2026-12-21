@@ -801,6 +801,8 @@ const scoreBaseDimensions = {
     type: "string",
     relationTable: "observations",
     description: "Name of the observation associated with the score.",
+    // Same column as observations.name: a missing name is ''.
+    emptyEqualsNull: true,
   },
   observationModelName: {
     sql: "observations.provided_model_name",

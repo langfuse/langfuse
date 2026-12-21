@@ -766,11 +766,18 @@ describe("v1 missing string filters", () => {
       value: "",
     }) as const;
 
-  it("matches a missing trace name stored as '' or NULL", async () => {
-    const { query } = await buildQueryWithFilter(isNull("name"), {
+  it("matches a missing trace or observation name stored as '' or NULL", async () => {
+    const traces = await buildQueryWithFilter(isNull("name"), {
       view: "traces",
     });
-    expect(query).toContain("(traces.name = '' OR traces.name IS NULL)");
+    expect(traces.query).toContain("(traces.name = '' OR traces.name IS NULL)");
+
+    const scores = await buildQueryWithFilter(isNull("observationName"), {
+      view: "scores-numeric",
+    });
+    expect(scores.query).toContain(
+      "(observations.name = '' OR observations.name IS NULL)",
+    );
   });
 });
 
