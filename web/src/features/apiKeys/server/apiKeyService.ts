@@ -1,6 +1,5 @@
 import {
   ForbiddenError,
-  InternalServerError,
   InvalidRequestError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
@@ -29,13 +28,20 @@ export async function deleteApiKey({
   input: DeleteApiKeyInput;
 }) {
   return withTransaction(ctx, async (txCtx, tx) => {
-    const apiKey = await findDeletableApiKey(tx, input);
-    assertCanDeleteApiKey(txCtx, apiKey);
-    const [deleted] = await deleteApiKeys({
-      ctx: txCtx,
-      input: { id: apiKey.id, isInAppAgentKey: false, ...apiKey.owner },
+    const apiKey = await tx.apiKey.findFirst({
+      where: { id: input.id, isInAppAgentKey: false, ...belongsTo(input) },
+      select: {
+        id: true,
+        scope: true,
+        orgId: true,
+        projectId: true,
+        userId: true,
+      },
     });
-    if (!deleted) throw apiKeyNotFoundError();
+    if (!apiKey) throw new LangfuseNotFoundError("API key not found");
+    assertCanDeleteApiKey(txCtx, apiKey);
+    const [deleted] = await deleteApiKeys({ ctx: txCtx, input: byId(apiKey) });
+    if (!deleted) throw new LangfuseNotFoundError("API key not found");
     return deleted;
   });
 }
@@ -82,28 +88,6 @@ function deletionReason(params: apiKeyRepository.DeleteApiKeysParams) {
   return { reason: "user_unbound", userId: params.userId };
 }
 
-/** findDeletableApiKey loads the api key input names with the resource it belongs to, or throws a 404 */
-async function findDeletableApiKey(
-  tx: Prisma.TransactionClient,
-  input: DeleteApiKeyInput,
-): Promise<DeletableApiKey> {
-  const apiKey = await tx.apiKey.findFirst({
-    where: { id: input.id, isInAppAgentKey: false, ...belongsTo(input) },
-    select: {
-      id: true,
-      scope: true,
-      orgId: true,
-      projectId: true,
-      userId: true,
-    },
-  });
-  if (!apiKey) throw apiKeyNotFoundError();
-  if (apiKey.projectId)
-    return { ...apiKey, owner: { projectId: apiKey.projectId } };
-  if (apiKey.orgId) return { ...apiKey, owner: { orgId: apiKey.orgId } };
-  throw apiKeyNotFoundError();
-}
-
 /** belongsTo filters api keys to the project or organization input names */
 function belongsTo(input: DeleteApiKeyInput): Prisma.ApiKeyWhereInput {
   if ("projectId" in input) return { projectId: input.projectId };
@@ -111,38 +95,34 @@ function belongsTo(input: DeleteApiKeyInput): Prisma.ApiKeyWhereInput {
 }
 
 /** assertCanDeleteApiKey throws a 401 or 403 unless the caller may delete the api key */
-function assertCanDeleteApiKey(ctx: ServerContext, apiKey: DeletableApiKey) {
-  if ("projectId" in apiKey.owner) {
-    return assertAccess({
-      ctx,
-      action: "apiKeys:CUD",
-      projectId: apiKey.owner.projectId,
-    });
+function assertCanDeleteApiKey(ctx: ServerContext, apiKey: ApiKeyRow) {
+  const { scope, orgId, projectId, userId } = apiKey;
+  if (projectId) {
+    return assertAccess({ ctx, action: "apiKeys:CUD", projectId });
   }
-  if (apiKey.scope === "USER" && isOwnKey(ctx.principal, apiKey)) return;
+  if (scope === "USER" && userId === principalUserId(ctx.principal)) return;
   assertAccess({
     ctx,
     action: "organization:CRUD_apiKeys",
-    orgId: apiKey.owner.orgId,
+    orgId: orgId ?? "",
   });
 }
 
-/** isOwnKey reports whether the api key is bound to the signed-in user */
-function isOwnKey(principal: Principal, apiKey: { userId: string | null }) {
-  const userId = principalUserId(principal);
-  return userId !== null && userId === apiKey.userId;
-}
-
 /** principalUserId is the user a signed-in or ephemeral principal acts as */
-function principalUserId(principal: Principal): string | null {
+function principalUserId(principal: Principal): string | undefined {
   if (principal.kind === "user") return principal.user.id;
   if (principal.kind === "ephemeral") return principal.userId;
-  return null;
+  return undefined;
 }
 
-/** apiKeyNotFoundError is the 404 for a key outside the caller's project or organization */
-function apiKeyNotFoundError() {
-  return new LangfuseNotFoundError("API key not found");
+/** byId selects the api key by id in the project or organization it belongs to */
+function byId({
+  id,
+  orgId,
+  projectId,
+}: ApiKeyRow): apiKeyRepository.DeleteApiKeysParams {
+  if (projectId) return { id, isInAppAgentKey: false, projectId };
+  return { id, isInAppAgentKey: false, orgId: orgId ?? "" };
 }
 
 /** updateApiKey renames one api key the caller may rename and audits it as the caller */
@@ -156,7 +136,7 @@ export async function updateApiKey({
   const apiKey = await withTransaction(ctx, async (txCtx, tx) => {
     const apiKey = await findUpdatableApiKey(tx, orgId, id);
     if (!apiKey || !isMember(txCtx.principal, orgId)) {
-      throw apiKeyNotFoundError();
+      throw new LangfuseNotFoundError("API key not found");
     }
     assertCanUpdateApiKey(txCtx, apiKey, orgId);
     assertValidName(apiKey, name);
@@ -215,30 +195,17 @@ function isMember(principal: Principal, orgId: string): boolean {
 /** assertCanUpdateApiKey throws a 401 or 403 unless the caller may rename the api key */
 function assertCanUpdateApiKey(
   ctx: ServerContext,
-  apiKey: UpdatableApiKey,
+  { scope, projectId, userId }: UpdatableApiKey,
   orgId: string,
 ): void {
-  if (apiKey.scope === "PROJECT") {
-    if (!apiKey.projectId) throw ownerlessProjectKeyError();
-    return assertAccess({
-      ctx,
-      action: "apiKeys:CUD",
-      projectId: apiKey.projectId,
-    });
+  if (projectId) {
+    return assertAccess({ ctx, action: "apiKeys:CUD", projectId });
   }
-  if (apiKey.scope === "USER") return assertOwnKey(ctx.principal, apiKey);
+  if (scope === "USER") {
+    if (userId === principalUserId(ctx.principal)) return;
+    throw new ForbiddenError(userKeyOwnerOnly);
+  }
   assertAccess({ ctx, action: "organization:CRUD_apiKeys", orgId });
-}
-
-/** ownerlessProjectKeyError is the 500 for a project api key without a project */
-function ownerlessProjectKeyError() {
-  return new InternalServerError("project api key has no owning project");
-}
-
-/** assertOwnKey throws a 403 unless the api key is bound to the signed-in user */
-function assertOwnKey(principal: Principal, apiKey: UpdatableApiKey): void {
-  if (isOwnKey(principal, apiKey)) return;
-  throw new ForbiddenError(userKeyOwnerOnly);
 }
 
 /** assertValidName throws a 400 for a blank name on a gateway key */
@@ -268,18 +235,19 @@ export type DeleteApiKeyInput = { id: string } & (
   | { projectId: string }
 );
 
-/** DeletableApiKey is an api key with the project or organization that owns it */
-type DeletableApiKey = {
+/** ApiKeyRow is the api key fields a delete is authorized on */
+type ApiKeyRow = {
   id: string;
   scope: ApiKeyScope;
+  orgId: string | null;
+  projectId: string | null;
   userId: string | null;
-  owner: { projectId: string } | { orgId: string };
 };
 
 /** UpdateApiKeyInput names one api key in the organization and its new name */
 export type UpdateApiKeyInput = { orgId: string; id: string; name: string };
 
-/** UpdatableApiKey is the api key fields a rename reads */
+/** UpdatableApiKey is the api key fields a rename is authorized and validated on */
 type UpdatableApiKey = NonNullable<
   Awaited<ReturnType<typeof findUpdatableApiKey>>
 >;
