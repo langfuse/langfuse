@@ -42,9 +42,14 @@ export const topicsWindowAssignmentQueueProcessor: Processor<
   TQueueJobTypes[QueueName.TopicsWindowAssignment]
 > = async (job) => {
   const { data } = job;
-  return withTopicsOrg(data.payload.projectId, () =>
+  const outcome = await withTopicsOrg(data.payload.projectId, () =>
     processTopicWindowAssignment(data.payload, (payload) =>
       job.updateData({ ...data, payload }),
     ),
   );
+  // A deploy stopped the job; its saved progress lets another worker resume it.
+  if (outcome === "interrupted") {
+    await job.moveToDelayed(Date.now() + INTERRUPTED_REFIT_DELAY_MS, job.token);
+    throw new DelayedError();
+  }
 };

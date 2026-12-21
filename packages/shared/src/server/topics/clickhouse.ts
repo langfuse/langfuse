@@ -714,6 +714,21 @@ const sampledReadOptions = {
   },
 };
 
+// The worker classifies and writes while the read stays open, and one slice can hold
+// all of a job's TOPICS_WINDOW_ASSIGNMENT_MAX_TRACES rows.
+const WINDOW_READ_TIMEOUT_SECONDS = 900;
+
+const windowReadOptions = {
+  ...sampledReadOptions,
+  clickhouseConfigs: {
+    request_timeout: (WINDOW_READ_TIMEOUT_SECONDS + 15) * 1000,
+  },
+  clickhouseSettings: {
+    ...sampledReadOptions.clickhouseSettings,
+    max_execution_time: WINDOW_READ_TIMEOUT_SECONDS,
+  },
+};
+
 function sampledReadParams(
   projectId: string,
   facet: TopicFacetRef,
@@ -860,13 +875,14 @@ type TopicWindowRead = {
 
 /**
  * Decodes the whole rows at the start of `bytes`, a RowBinary stream of
- * streamTopicWindowSummaries, into `rows`. Returns the bytes consumed; the
- * rest is a row whose end has not arrived yet.
+ * streamTopicWindowSummaries. `consumed` is where the first row whose end has
+ * not arrived yet starts.
  */
-export function decodeTopicWindowRows(
-  bytes: Buffer,
-  rows: TopicWindowSummary[],
-): number {
+export function decodeTopicWindowRows(bytes: Buffer): {
+  rows: TopicWindowSummary[];
+  consumed: number;
+} {
+  const rows: TopicWindowSummary[] = [];
   let at = 0;
   // LEB128 length; -1 when its bytes have not all arrived.
   const length = () => {
@@ -884,33 +900,38 @@ export function decodeTopicWindowRows(
     return bytes.toString("utf8", at, (at += size));
   };
   for (let consumed = 0; ; consumed = at) {
-    // trace_id String, environment LowCardinality(String), trace_name String
+    // trace_id String, session_id String, environment LowCardinality(String), trace_name String
     const traceId = text();
+    if (traceId === null) return { rows, consumed };
+    const sessionId = text();
+    if (sessionId === null) return { rows, consumed };
     const environment = text();
+    if (environment === null) return { rows, consumed };
     const traceName = text();
     // unit_start_time, created_at as Int64 milliseconds
-    if (traceName === null || at + 16 > bytes.length) return consumed;
+    if (traceName === null || at + 16 > bytes.length) return { rows, consumed };
     const unitStartTime = Number(bytes.readBigInt64LE(at));
     const createdAt = Number(bytes.readBigInt64LE(at + 8));
     at += 16;
     // labels Array(String)
     const labelCount = length();
-    if (labelCount < 0) return consumed;
+    if (labelCount < 0) return { rows, consumed };
     const labels: string[] = [];
     for (let index = 0; index < labelCount; index++) {
       const label = text();
-      if (label === null) return consumed;
+      if (label === null) return { rows, consumed };
       labels.push(label);
     }
     // embedding Array(Float32); copied because the chunk is not 4-byte aligned
     const dimensions = length();
-    if (dimensions < 0 || at + dimensions * 4 > bytes.length) return consumed;
+    if (dimensions < 0 || at + dimensions * 4 > bytes.length)
+      return { rows, consumed };
     const embedding = new Float32Array(dimensions);
     bytes.copy(new Uint8Array(embedding.buffer), 0, at, (at += dimensions * 4));
     rows.push({
       traceId,
-      sessionId: null,
-      environment: environment!,
+      sessionId: sessionId || null,
+      environment,
       traceName,
       unitStartTime: new Date(unitStartTime).toISOString(),
       createdAt: new Date(createdAt).toISOString(),
@@ -923,10 +944,10 @@ export function decodeTopicWindowRows(
 /**
  * Streams a window's compatible summaries, each unit's latest version, in
  * batches as they arrive. `sampleBound` keeps the stable subset of units whose
- * unit_hash falls below it; units the run's fit already assigned are skipped.
+ * unit_hash falls below it.
  */
 export async function* streamTopicWindowSummaries(
-  read: TopicWindowRead & { sampleBound: string | null; runId: string },
+  read: TopicWindowRead & { sampleBound: string | null },
 ): AsyncGenerator<TopicWindowSummary[]> {
   const { projectId, traces, sampleBound } = read;
   const sampleSql = sampleBound ? " AND unit_hash < {sampleBound:UInt64}" : "";
@@ -937,18 +958,13 @@ export async function* streamTopicWindowSummaries(
     sampleSql,
   );
   const { stream } = await queryClickhouseExecRaw({
-    query: `SELECT trace_id, environment, trace_name,
+    query: `SELECT trace_id, session_id, environment, trace_name,
         toUnixTimestamp64Milli(unit_start_time), toUnixTimestamp64Milli(created_at),
         labels, CAST(embedding AS Array(Float32))
       FROM topic_facet_summaries
       WHERE project_id = {projectId:String} AND ${unitTimeFilterSql}
         AND ${clusteringSummaryScopeSql}${sampleSql}
         AND (trace_id, unit_start_time, created_at) IN (${keysSql})
-        AND trace_id NOT IN (
-          SELECT trace_id FROM topic_assignments
-          WHERE project_id = {projectId:String} AND facet_id = {facetId:String}
-            AND clustering_run_id = {runId:String} AND origin = 'initial'
-        )
       LIMIT 1 BY ${sourceKeySql}`,
     format: "RowBinary",
     params: {
@@ -960,16 +976,15 @@ export async function* streamTopicWindowSummaries(
         traces,
       ),
       ...(sampleBound ? { sampleBound } : {}),
-      runId: read.runId,
     },
     tags: { route: "topics-window-assignment-summaries", projectId },
-    ...sampledReadOptions,
+    ...windowReadOptions,
   });
   let pending: Buffer = Buffer.alloc(0);
   for await (const chunk of stream) {
     pending = pending.length > 0 ? Buffer.concat([pending, chunk]) : chunk;
-    const rows: TopicWindowSummary[] = [];
-    pending = pending.subarray(decodeTopicWindowRows(pending, rows));
+    const { rows, consumed } = decodeTopicWindowRows(pending);
+    pending = pending.subarray(consumed);
     if (rows.length > 0) yield rows;
   }
   if (pending.length > 0)

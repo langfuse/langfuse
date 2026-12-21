@@ -21,7 +21,6 @@ import {
   writeTopicDefinitions,
   hasStoredTopicSummaries,
   decodeTopicWindowRows,
-  type TopicWindowSummary,
 } from "./clickhouse";
 import { selectTopicTracePreview } from "../repositories/topic-trace-preview";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
@@ -928,14 +927,28 @@ describe("Topics classifications", () => {
   });
 
   it("decodes window rows that arrive split at any byte", () => {
+    // LEB128 length, so a 200-character trace ID takes two bytes.
     const text = (value: string) =>
-      Buffer.concat([Buffer.from([value.length]), Buffer.from(value)]);
-    const row = (traceId: string, labels: string[], embedding: number[]) => {
+      Buffer.concat([
+        Buffer.from(
+          value.length < 128
+            ? [value.length]
+            : [(value.length % 128) + 128, Math.floor(value.length / 128)],
+        ),
+        Buffer.from(value),
+      ]);
+    const row = (
+      traceId: string,
+      sessionId: string,
+      labels: string[],
+      embedding: number[],
+    ) => {
       const times = Buffer.alloc(16);
       times.writeBigInt64LE(1_788_000_000_000n, 0);
       times.writeBigInt64LE(1_788_000_060_000n, 8);
       return Buffer.concat([
         text(traceId),
+        text(sessionId),
         text("default"),
         text("trace"),
         times,
@@ -950,13 +963,14 @@ describe("Topics classifications", () => {
       ]);
     };
     const vector = Array.from({ length: 300 }, (_, index) => index / 8);
+    const longTraceId = "a".repeat(200);
     const bytes = Buffer.concat([
-      row("a", [], vector),
-      row("b", ["billing", "refund"], vector.toReversed()),
+      row("a", "", [], vector),
+      row(longTraceId, "session", ["billing", "refund"], vector.toReversed()),
     ]);
-    const whole: TopicWindowSummary[] = [];
-    expect(decodeTopicWindowRows(bytes, whole)).toBe(bytes.length);
-    expect(whole).toEqual([
+    const whole = decodeTopicWindowRows(bytes);
+    expect(whole.consumed).toBe(bytes.length);
+    expect(whole.rows).toEqual([
       {
         traceId: "a",
         sessionId: null,
@@ -968,16 +982,16 @@ describe("Topics classifications", () => {
         embedding: Float32Array.from(vector),
       },
       expect.objectContaining({
-        traceId: "b",
+        traceId: longTraceId,
+        sessionId: "session",
         labels: ["billing", "refund"],
         embedding: Float32Array.from(vector.toReversed()),
       }),
     ]);
     for (let split = 0; split < bytes.length; split++) {
-      const rows: TopicWindowSummary[] = [];
-      const consumed = decodeTopicWindowRows(bytes.subarray(0, split), rows);
-      decodeTopicWindowRows(bytes.subarray(consumed), rows);
-      expect(rows).toEqual(whole);
+      const first = decodeTopicWindowRows(bytes.subarray(0, split));
+      const rest = decodeTopicWindowRows(bytes.subarray(first.consumed));
+      expect([...first.rows, ...rest.rows]).toEqual(whole.rows);
     }
   });
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TopicSummary } from "@langfuse/shared/topics";
 import {
   createTopicFacet,
@@ -12,6 +12,11 @@ import {
 import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";
 import { prisma } from "@langfuse/shared/src/db";
 import { processTopicWindowAssignment } from "./windowAssignment";
+
+const shutdown = vi.hoisted(() => ({ stopping: false }));
+vi.mock("./refitShutdown", () => ({
+  topicRefitsStopping: () => shutdown.stopping,
+}));
 
 describe("Topics window assignment", () => {
   const orgId = randomUUID();
@@ -89,12 +94,13 @@ describe("Topics window assignment", () => {
     const summary = (
       unitStartTime: string,
       embedding: number[],
+      sessionId: string | null = null,
     ): TopicSummary => ({
       projectId,
       facetId: facet.id,
       facetVersion: 1,
       traceId: randomUUID(),
-      sessionId: null,
+      sessionId,
       triggerType: "rule",
       ruleIds: [rule.id],
       executionId: null,
@@ -117,7 +123,7 @@ describe("Topics window assignment", () => {
       metadata: {},
     });
     const sampled = summary("2026-09-01T01:00:00.000Z", [1, 0]);
-    const early = summary("2026-08-31T02:00:00.000Z", [1, 0]);
+    const early = summary("2026-08-31T02:00:00.000Z", [1, 0], "session");
     const late = summary("2026-09-01T08:00:00.000Z", [1, 0]);
     const outlier = summary("2026-09-01T09:00:00.000Z", [0, 1]);
     const outside = summary("2026-09-02T01:00:00.000Z", [1, 0]);
@@ -146,7 +152,7 @@ describe("Topics window assignment", () => {
     ]);
     const assignments = async () => {
       const result = await clickhouseClient().query({
-        query: `SELECT trace_id, topic_stable_id, origin FROM topic_assignments FINAL
+        query: `SELECT trace_id, topic_stable_id, origin, session_id FROM topic_assignments FINAL
           WHERE project_id = {projectId:String} AND clustering_run_id = {runId:String}`,
         query_params: { projectId, runId: run.id },
         format: "JSONEachRow",
@@ -155,13 +161,33 @@ describe("Topics window assignment", () => {
         trace_id: string;
         topic_stable_id: string;
         origin: string;
+        session_id: string;
       }>();
       return rows
-        .map((row) => [row.trace_id, row.topic_stable_id, row.origin])
+        .map((row) => [
+          row.trace_id,
+          row.topic_stable_id,
+          row.origin,
+          row.session_id,
+        ])
         .sort();
     };
     const progress: (string | undefined)[] = [];
     const job = { projectId, runId: run.id };
+
+    // A worker shutting down stops before writing and keeps the stored progress.
+    shutdown.stopping = true;
+    expect(
+      await processTopicWindowAssignment(
+        { ...job, sampleBound: null },
+        async (payload) => void progress.push(payload.through),
+      ),
+    ).toBe("interrupted");
+    expect(progress).toEqual([]);
+    expect(await assignments()).toEqual([
+      [sampled.traceId, topicId, "initial", ""],
+    ]);
+    shutdown.stopping = false;
 
     // A retry whose newest slice is already stored only reads the older one.
     await processTopicWindowAssignment(
@@ -170,8 +196,8 @@ describe("Topics window assignment", () => {
     );
     expect(await assignments()).toEqual(
       [
-        [sampled.traceId, topicId, "initial"],
-        [early.traceId, topicId, "online"],
+        [sampled.traceId, topicId, "initial", ""],
+        [early.traceId, topicId, "online", "session"],
       ].sort(),
     );
     expect(progress).toEqual(["2026-08-31T00:00:00.000Z"]);
@@ -179,10 +205,10 @@ describe("Topics window assignment", () => {
     await processTopicWindowAssignment(job, async () => {});
     expect(await assignments()).toEqual(
       [
-        [sampled.traceId, topicId, "initial"],
-        [early.traceId, topicId, "online"],
-        [late.traceId, topicId, "online"],
-        [outlier.traceId, "", "online"],
+        [sampled.traceId, topicId, "initial", ""],
+        [early.traceId, topicId, "online", "session"],
+        [late.traceId, topicId, "online", ""],
+        [outlier.traceId, "", "online", ""],
       ].sort(),
     );
   });

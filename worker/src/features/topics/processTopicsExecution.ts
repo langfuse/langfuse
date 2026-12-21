@@ -128,7 +128,7 @@ type FitScope = Pick<
 type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig">;
 
 // Admission policy for full-cohort fitting; excludes child-process and runtime overhead.
-const MAX_CLUSTERING_ROWS = 20_000;
+export const MAX_CLUSTERING_ROWS = 20_000;
 // Share of a run's sources that must be readable before its map is published.
 const ASSIGNMENT_COVERAGE = 0.99;
 // Sized so a full cohort keeps the per-row room it had at 10,000 summaries.
