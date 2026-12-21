@@ -26,17 +26,17 @@ type PreviewState = {
 const ACTIVATION_OFFSET_PX = 96;
 const SCROLL_MARGIN_TOP_PX = 24;
 const SCROLL_LOCK_MS = 600;
-const CTA_BASE_BAR_WIDTH_PX = 12;
+const CTA_BASE_BAR_WIDTH_PX = 8;
 
 const headingBaseBarWidthPx = {
-  0: 12,
-  1: 10,
-  2: 8,
-  3: 6,
-  4: 6,
+  0: 8,
+  1: 6,
+  2: 5,
+  3: 4,
+  4: 4,
 } as const satisfies Record<HeadingDepth, number>;
 
-const fisheyeBoostPx = [10, 6, 3, 1] as const;
+const fisheyeBoostPx = [8, 5, 2, 1] as const;
 
 const ctaActionMeta = {
   halo: { label: "Ask Halo", icon: Sparkles },
@@ -325,7 +325,7 @@ export function ReportTableOfContents({
   };
 
   return (
-    <aside className="pointer-events-none absolute inset-y-0 right-0 z-10 hidden flex-col items-end py-4 pr-2 before:min-h-0 before:flex-1 before:content-[''] after:min-h-0 after:flex-[2] after:content-[''] @[32rem]/report:flex">
+    <aside className="pointer-events-none absolute inset-y-0 right-0 z-10 hidden flex-col items-end py-4 pr-2 before:min-h-0 before:flex-1 before:content-[''] after:min-h-0 after:flex-[2] after:content-[''] @[60rem]/report:flex">
       <div ref={wrapperRef} className="relative flex min-h-0 items-center">
         {previewedItem && preview ? (
           <div

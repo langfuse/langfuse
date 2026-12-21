@@ -33,7 +33,7 @@ import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxS
 import { ReportTableOfContents } from "./components/ReportTableOfContents/ReportTableOfContents";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { extractReportTocItems } from "./fns/extractReportTocItems";
-import { useIsScrollable } from "./hooks/useIsScrollable";
+import { useShouldShowReportToc } from "./hooks/useShouldShowReportToc";
 import { getReportProperties } from "../../../../fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
 import {
@@ -174,8 +174,11 @@ export function ReportReader({
           },
     [documentJsonl],
   );
-  const isScrollable = useIsScrollable(scrollContainerRef, documentJsonl);
-  const showToc = tocItems.length >= 2 && isScrollable;
+  const showToc = useShouldShowReportToc(
+    scrollContainerRef,
+    tocItems,
+    documentJsonl,
+  );
   const title = state.type === "ready" ? state.report.title : "Report";
   const visibilityBadge =
     state.type === "ready"
@@ -350,10 +353,7 @@ export function ReportReader({
               <div className="@container/report relative flex min-h-0 min-w-0 flex-1">
                 <article
                   ref={scrollContainerRef}
-                  className={cn(
-                    "min-h-0 w-full min-w-0 flex-1 overflow-y-auto",
-                    showToc && "@[32rem]/report:pr-8 @[64rem]/report:pr-0",
-                  )}
+                  className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
                 >
                   <div
                     className={cn(

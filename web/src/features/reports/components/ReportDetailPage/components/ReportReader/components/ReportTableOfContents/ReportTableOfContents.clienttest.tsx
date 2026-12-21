@@ -1,7 +1,7 @@
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { type ReportTocItem } from "../../fns/extractReportTocItems";
-import { useIsScrollable } from "../../hooks/useIsScrollable";
+import { useShouldShowReportToc } from "../../hooks/useShouldShowReportToc";
 import { ReportTableOfContents } from "./ReportTableOfContents";
 
 const sampleItems: ReportTocItem[] = [
@@ -31,9 +31,13 @@ const sampleItems: ReportTocItem[] = [
 function createScrollContainer({
   clientHeight,
   scrollHeight,
+  items = sampleItems,
+  itemSpacingPx = 400,
 }: {
   clientHeight: number;
   scrollHeight: number;
+  items?: ReportTocItem[];
+  itemSpacingPx?: number;
 }) {
   const container = document.createElement("article");
   Object.defineProperty(container, "clientHeight", {
@@ -58,19 +62,19 @@ function createScrollContainer({
       toJSON: () => ({}),
     }) as DOMRect;
 
-  for (const [index, item] of sampleItems.entries()) {
+  for (const [index, item] of items.entries()) {
     const el = document.createElement(item.kind === "cta" ? "section" : "h2");
     el.id = item.id;
     el.getBoundingClientRect = () =>
       ({
-        top: index * 400,
-        bottom: index * 400 + 80,
+        top: index * itemSpacingPx,
+        bottom: index * itemSpacingPx + 80,
         left: 0,
         right: 800,
         width: 800,
         height: 80,
         x: 0,
-        y: index * 400,
+        y: index * itemSpacingPx,
         toJSON: () => ({}),
       }) as DOMRect;
     container.appendChild(el);
@@ -80,25 +84,50 @@ function createScrollContainer({
 }
 
 describe("ReportTableOfContents", () => {
-  it("reports non-scrollable containers as not scrollable so the reader hides the TOC", () => {
+  it("evaluates scrollability and two-item spacing through useShouldShowReportToc", () => {
     const nonScrollable = createScrollContainer({
       clientHeight: 800,
       scrollHeight: 600,
     });
-    const scrollable = createScrollContainer({
+    const scrollableThreeItems = createScrollContainer({
       clientHeight: 600,
       scrollHeight: 1400,
     });
+    const twoItems = sampleItems.slice(0, 2);
+    const twoCloseItems = createScrollContainer({
+      clientHeight: 800,
+      scrollHeight: 1600,
+      items: twoItems,
+      itemSpacingPx: 400,
+    });
+    const twoFarItems = createScrollContainer({
+      clientHeight: 800,
+      scrollHeight: 2000,
+      items: twoItems,
+      itemSpacingPx: 1100,
+    });
 
-    const { result: hiddenResult } = renderHook(() =>
-      useIsScrollable({ current: nonScrollable }, "doc-1"),
+    const { result: hiddenNonScrollable } = renderHook(() =>
+      useShouldShowReportToc({ current: nonScrollable }, sampleItems, "doc-1"),
     );
-    const { result: visibleResult } = renderHook(() =>
-      useIsScrollable({ current: scrollable }, "doc-1"),
+    const { result: visibleThree } = renderHook(() =>
+      useShouldShowReportToc(
+        { current: scrollableThreeItems },
+        sampleItems,
+        "doc-1",
+      ),
+    );
+    const { result: hiddenTwoClose } = renderHook(() =>
+      useShouldShowReportToc({ current: twoCloseItems }, twoItems, "doc-1"),
+    );
+    const { result: visibleTwoFar } = renderHook(() =>
+      useShouldShowReportToc({ current: twoFarItems }, twoItems, "doc-1"),
     );
 
-    expect(hiddenResult.current).toBe(false);
-    expect(visibleResult.current).toBe(true);
+    expect(hiddenNonScrollable.current).toBe(false);
+    expect(visibleThree.current).toBe(true);
+    expect(hiddenTwoClose.current).toBe(false);
+    expect(visibleTwoFar.current).toBe(true);
   });
 
   it("shows floating preview on hover and scrolls to CTA sections on click", () => {
