@@ -82,11 +82,16 @@ export function MultiQueryResultView({
   const groups = new Set(
     visibleSeries.map((item) => chartUnitGroup(item.unit)),
   );
+  const heldChart =
+    result.pending && result.values.length === 0
+      ? settledChartRef.current
+      : null;
+  const tableValues = heldChart?.values ?? result.values;
   const groupedTable = useMemo(
     () =>
       showTable
         ? groupedMetricTable(
-            result.values,
+            tableValues,
             config.display.hideUnattributedRows,
             result.status === "complete"
               ? {
@@ -98,7 +103,7 @@ export function MultiQueryResultView({
         : undefined,
     [
       showTable,
-      result.values,
+      tableValues,
       result.status,
       config.display.hideUnattributedRows,
       config.display.rowLimit,
@@ -107,10 +112,10 @@ export function MultiQueryResultView({
   );
   const detailedValues =
     showTable && !groupedTable && config.display.hideUnattributedRows
-      ? result.values.filter(
+      ? tableValues.filter(
           (row) => !Object.values(row.dimensions).includes(null),
         )
-      : result.values;
+      : tableValues;
   const tableCount = groupedTable?.rows.length ?? detailedValues.length;
   const pageIndex = Math.min(
     page.pageIndex,
@@ -178,17 +183,13 @@ export function MultiQueryResultView({
   } else if (!result.pending && !failure) {
     settledChartRef.current = null;
   }
-  const settledChart =
-    result.pending && result.values.length === 0
-      ? settledChartRef.current
-      : null;
   const content: Visualization | undefined = (() => {
     if (failure)
       return { type: "error", message: failure, onRetry: runtime.refresh };
     if (result.pending && result.values.length === 0) {
-      if (!settledChart)
-        return { type: "loading", progress: { type: "spinner" } };
-      return undefined;
+      if (!heldChart) return { type: "loading", progress: { type: "spinner" } };
+      // A table keeps its rows. Only a chart falls through to the unit chart.
+      if (!showTable) return undefined;
     }
     if (!runtime.hasVisibleMetrics)
       return {
@@ -292,10 +293,10 @@ export function MultiQueryResultView({
         ) : (
           <MultiQueryUnitChart
             config={config}
-            unit={(settledChart?.series ?? visibleSeries)[0]?.unit}
-            series={settledChart?.series ?? visibleSeries}
-            values={settledChart?.values ?? visibleValues}
-            bucketTimes={settledChart?.bucketTimes ?? result.bucketTimes}
+            unit={(heldChart?.series ?? visibleSeries)[0]?.unit}
+            series={heldChart?.series ?? visibleSeries}
+            values={heldChart?.values ?? visibleValues}
+            bucketTimes={heldChart?.bucketTimes ?? result.bucketTimes}
           />
         )}
       </div>

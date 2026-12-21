@@ -85,9 +85,25 @@ describe("time range selection", () => {
       ),
     ).toEqual({
       startMs: Date.UTC(2026, 6, 1),
-      endMs: Date.UTC(2026, 6, 2),
-      startX: 20,
-      endX: 120,
+      endMs: Date.UTC(2026, 6, 3),
+      startX: 0,
+      endX: 140,
+    });
+    expect(
+      timeExtentForKeys(
+        [
+          "2026-07-01T00:00:00Z",
+          "2026-07-02T00:00:00Z",
+          "2026-07-04T00:00:00Z",
+        ],
+        (index) => index * 100,
+        40,
+      ),
+    ).toEqual({
+      startMs: Date.UTC(2026, 6, 1),
+      endMs: Date.UTC(2026, 6, 5),
+      startX: 0,
+      endX: 240,
     });
     expect(
       timeExtentForKeys(
@@ -97,9 +113,9 @@ describe("time range selection", () => {
       ),
     ).toEqual({
       startMs: Date.UTC(2026, 6, 1, 15, 4),
-      endMs: Date.UTC(2026, 6, 1, 18, 30),
-      startX: 20,
-      endX: 120,
+      endMs: Date.UTC(2026, 6, 1, 21, 56),
+      startX: 0,
+      endX: 140,
     });
     expect(
       timeExtentForKeys(["latency", "cost"], (index) => index, 10),

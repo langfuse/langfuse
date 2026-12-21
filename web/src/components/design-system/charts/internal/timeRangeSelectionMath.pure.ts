@@ -109,8 +109,11 @@ function parseTimeSeriesKey(raw: string): number | null {
 }
 
 /**
- * Linear time extent across bar centers. Keys must be strictly ascending
- * timestamps; anything else is not a time series and gets no selection.
+ * Time extent for a bar series. Keys must be strictly ascending timestamps;
+ * anything else is not a time series and gets no selection. The domain runs
+ * from the first bucket through the end of the last one, so a drag that
+ * covers the last bar includes that bucket. The pixel span is the left edge
+ * of the first bar through the right edge of the last bar.
  */
 export function timeExtentForKeys(
   keys: readonly string[],
@@ -124,15 +127,18 @@ export function timeExtentForKeys(
     if (time === null) return null;
     times.push(time);
   }
+  let step = Number.POSITIVE_INFINITY;
   for (let index = 1; index < times.length; index++) {
-    if (times[index]! <= times[index - 1]!) return null;
+    const gap = times[index]! - times[index - 1]!;
+    if (gap <= 0) return null;
+    if (gap < step) step = gap;
   }
-  const startX = xAtIndex(0) + bandwidth / 2;
-  const endX = xAtIndex(keys.length - 1) + bandwidth / 2;
-  if (!(endX > startX)) return null;
+  const startX = xAtIndex(0);
+  const endX = xAtIndex(keys.length - 1) + bandwidth;
+  if (!(endX > startX) || !(step > 0)) return null;
   return {
     startMs: times[0]!,
-    endMs: times[times.length - 1]!,
+    endMs: times[times.length - 1]! + step,
     startX,
     endX,
   };
