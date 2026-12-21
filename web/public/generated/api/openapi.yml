@@ -7624,7 +7624,15 @@ paths:
       security: *ref_0
   /api/public/traces/{traceId}:
     delete:
-      description: Delete a specific trace
+      description: >-
+        Delete a specific trace.
+
+
+        On Langfuse Cloud Core, this endpoint can delete traces older than 90
+        days when the trace ID is known. The 90-day data access window does not
+        delete the underlying data. For older data without retained trace IDs,
+        upgrade to a plan with data retention or delete the project and create a
+        new one.
       operationId: trace_delete
       tags:
         - Trace
@@ -7670,7 +7678,15 @@ paths:
       security: *ref_0
   /api/public/traces:
     delete:
-      description: Delete multiple traces
+      description: >-
+        Delete multiple traces.
+
+
+        On Langfuse Cloud Core, this endpoint can delete traces older than 90
+        days when the trace IDs are known. The 90-day data access window does
+        not delete the underlying data. For older data without retained trace
+        IDs, upgrade to a plan with data retention or delete the project and
+        create a new one.
       operationId: trace_deleteMultiple
       tags:
         - Trace
