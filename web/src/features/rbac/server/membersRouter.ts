@@ -161,6 +161,7 @@ export const membersRouter = createTRPCRouter({
         await deleteApiKeys({
           ctx: txCtx,
           input: {
+            scope: "USER",
             userId: orgMembership.userId,
             orgId: input.orgId,
           },

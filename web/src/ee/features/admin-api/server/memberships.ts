@@ -201,6 +201,7 @@ export async function handleDeleteMembership(
     await deleteApiKeys({
       ctx: txCtx,
       input: {
+        scope: "USER",
         userId: before.userId,
         orgId,
       },

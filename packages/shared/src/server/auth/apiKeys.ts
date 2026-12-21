@@ -364,16 +364,34 @@ export async function findAndDeleteApiKeys(
 
 /** toWhere filters the api keys the params select */
 function toWhere(params: FindApiKeysParams): Prisma.ApiKeyWhereInput {
-  if ("projectIds" in params) return { projectId: { in: params.projectIds } };
-  if ("inOrg" in params) {
-    const { inOrg, ...rest } = params;
-    return { ...rest, OR: [{ orgId: inOrg }, { project: { orgId: inOrg } }] };
-  }
-  return params;
+  const { scope, isGatewayKey, ...selection } = params;
+  return {
+    ...selectionWhere(selection),
+    ...(scope && { scope }),
+    ...(isGatewayKey && { gatewayAssociation: { isNot: null } }),
+  };
 }
 
-/** FindApiKeysParams selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
-export type FindApiKeysParams =
+/** selectionWhere filters the api keys a selection names */
+function selectionWhere(selection: ApiKeySelection): Prisma.ApiKeyWhereInput {
+  if ("projectIds" in selection) {
+    return { projectId: { in: selection.projectIds } };
+  }
+  if ("inOrg" in selection) {
+    const { inOrg, ...rest } = selection;
+    return { ...rest, OR: [{ orgId: inOrg }, { project: { orgId: inOrg } }] };
+  }
+  return selection;
+}
+
+/** FindApiKeysParams selects api keys, optionally only those of one scope or with a gateway association */
+export type FindApiKeysParams = ApiKeySelection & {
+  scope?: ApiKeyScope;
+  isGatewayKey?: boolean;
+};
+
+/** ApiKeySelection selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
+type ApiKeySelection =
   // a lookup by id names the project or organization the key must belong to
   | ({ id: string; isInAppAgentKey: boolean } & (
       | { projectId: string }
@@ -383,7 +401,7 @@ export type FindApiKeysParams =
     ))
   | { projectId: string }
   | { projectIds: string[] }
-  | { userId: string; orgId?: string };
+  | { userId: string; orgId?: string; id?: string };
 
 /** DeletedApiKey is the api key fields a delete and its cache invalidation need */
 type DeletedApiKey = Pick<

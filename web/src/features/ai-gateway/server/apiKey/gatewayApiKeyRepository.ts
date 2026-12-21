@@ -150,6 +150,22 @@ export class GatewayApiKeyRepository {
     });
   }
 
+  /** getGatewayApiKeyScope returns the scope and bound user of the organization's gateway key */
+  getGatewayApiKeyScope(params: {
+    organizationId: string;
+    ownerUserId?: string;
+    apiKeyId: string;
+  }) {
+    return this.prisma.apiKey.findFirst({
+      where: {
+        id: params.apiKeyId,
+        ...gatewayApiKeyWhere(params),
+        gatewayAssociation: { isNot: null },
+      },
+      select: { scope: true, userId: true },
+    });
+  }
+
   /** What a spend limit on the key needs: the hash its resolve cache is keyed by. */
   getGatewayApiKeyForSpendLimits(params: {
     organizationId: string;
