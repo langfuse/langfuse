@@ -2,6 +2,7 @@
 
 import type { PostHogConfig, CaptureResult } from "posthog-js";
 import type { eventWithTime } from "posthog-js/dist/rrweb";
+import type * as nextAuthReactModule from "next-auth/react";
 import {
   cleanup,
   fireEvent,
@@ -21,10 +22,18 @@ import { ComposerWithPreview } from "@/src/features/search-bar/components/Compos
 import { SearchComposer } from "@/src/features/search-bar/components/SearchComposer/SearchComposer";
 import { SearchBarStoreProvider } from "@/src/features/search-bar/store/SearchBarStoreProvider";
 import { createSearchBarStore } from "@/src/features/search-bar/store/searchBarStore";
+import { MediaReferenceTag } from "@/src/components/ui/media/MediaReferenceTag";
+import { classifyMediaValue } from "@/src/components/ui/media/mediaUtils";
 
 const { initMock, agentSentinel } = vi.hoisted(() => ({
   initMock: vi.fn(),
   agentSentinel: "qx7f3c9a2e-replay-sentinel",
+}));
+const mediaSentinel = "m4k8d2w7r1-replay-sentinel";
+
+vi.mock("next-auth/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof nextAuthReactModule>()),
+  useSession: () => ({ status: "unauthenticated", data: null }),
 }));
 
 vi.mock("posthog-js", () => ({
@@ -266,41 +275,73 @@ describe("PostHog session replay privacy", () => {
 
     await import("@/src/pages/_app");
     const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
-    const { record, EventType } = await import("posthog-js/dist/rrweb");
-    const events: eventWithTime[] = [];
-    const stop = record({
-      blockClass: config.session_recording?.blockClass,
-      maskAllInputs: config.session_recording?.maskAllInputs,
-      maskTextSelector: config.session_recording?.maskTextSelector ?? undefined,
-      inlineStylesheet: false,
-      emit: (event) => {
-        events.push(event);
-      },
-    });
-    try {
-      expect(window.location.href).toContain(agentSentinel);
-      await waitFor(() => {
-        expect(
-          events.some((event) => event.type === EventType.FullSnapshot),
-        ).toBe(true);
-        expect(events.some((event) => event.type === EventType.Meta)).toBe(
-          true,
-        );
-      });
-      // The recorder sees the identity. The emitted payload is what leaves
-      // after the page URL is masked and $snapshot_data is left unchanged.
-      expect(JSON.stringify(events)).toContain(agentSentinel);
-      const emitted = emittedReplay(events, config, EventType.Meta);
-      const serialized = JSON.stringify(emitted);
-      expect(serialized).not.toContain(agentSentinel);
-      expect(serialized).toContain("Public agents navigation");
-      expect(serialized).toContain("Top paths");
-      expect(serialized).toContain("/project/[projectId]/agents/[agent]");
-    } finally {
-      stop?.();
-    }
+    expect(window.location.href).toContain(agentSentinel);
+    const { recorded, emitted } = await recordEmittedReplay(config);
+    // The recorder sees the identity. The emitted payload is what leaves
+    // after the page URL is masked and $snapshot_data is left unchanged.
+    expect(JSON.stringify(recorded)).toContain(agentSentinel);
+    const serialized = JSON.stringify(emitted);
+    expect(serialized).not.toContain(agentSentinel);
+    expect(serialized).toContain("Public agents navigation");
+    expect(serialized).toContain("Top paths");
+    expect(serialized).toContain("/project/[projectId]/agents/[agent]");
+  });
+
+  it("keeps an external media URI fallback out of the emitted replay", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "https://eu.i.posthog.com");
+    vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "EU");
+    const uri = `https://media.example.com/${mediaSentinel}.png?token=${mediaSentinel}`;
+    const descriptor = classifyMediaValue(uri);
+    expect(descriptor?.kind).toBe("url");
+    cleanup();
+    render(
+      <>
+        <p>Public trace output</p>
+        <MediaReferenceTag descriptor={descriptor!} />
+      </>,
+    );
+
+    await import("@/src/pages/_app");
+    const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
+    expect(screen.getByTitle(uri)).toHaveTextContent(uri);
+    const { emitted } = await recordEmittedReplay(config);
+    const serialized = JSON.stringify(emitted);
+    expect(serialized).not.toContain(mediaSentinel);
+    expect(serialized).toContain("Public trace output");
   });
 });
+
+/** Records the current DOM with the app's replay settings until the initial snapshot is captured. */
+async function recordEmittedReplay(config: Partial<PostHogConfig>) {
+  const { record, EventType } = await import("posthog-js/dist/rrweb");
+  const recorded: eventWithTime[] = [];
+  const stop = record({
+    blockClass: config.session_recording?.blockClass,
+    maskAllInputs: config.session_recording?.maskAllInputs,
+    maskTextSelector: config.session_recording?.maskTextSelector ?? undefined,
+    inlineStylesheet: false,
+    emit: (event) => {
+      recorded.push(event);
+    },
+  });
+  try {
+    await waitFor(() => {
+      expect(
+        recorded.some((event) => event.type === EventType.FullSnapshot),
+      ).toBe(true);
+      expect(recorded.some((event) => event.type === EventType.Meta)).toBe(
+        true,
+      );
+    });
+  } finally {
+    stop?.();
+  }
+  return {
+    recorded,
+    emitted: emittedReplay(recorded, config, EventType.Meta),
+  };
+}
 
 /** Replay ships recorded events as `$snapshot_data`. The page URL is masked first. */
 function emittedReplay(
