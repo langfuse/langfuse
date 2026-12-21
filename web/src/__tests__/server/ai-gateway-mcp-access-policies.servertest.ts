@@ -499,6 +499,9 @@ describe("AI Gateway MCP access policies", () => {
       );
       expect(linearSource.tools).toEqual(["list_issues", "get_issue"]);
       expect(resolved.server.sources[1]!.credential_status).toBe("ready");
+      expect(resolved.server.sources[1]!.updated_at).toBe(
+        sentry.updatedAt.getTime(),
+      );
     }
 
     // Updating virtual server replaces sources and instructions.

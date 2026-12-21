@@ -1878,6 +1878,7 @@ function DashboardDetailView({
                           <DashboardWidgetsGrid
                             key={gridResetKey}
                             dashboardName={dashboard.data?.name}
+                            onTimeRangeSelect={setTimeRange}
                             gridProps={{
                               readPath,
                               widgets: dashboardDefinition.widgets,

@@ -1,4 +1,5 @@
 import { env } from "@/src/env.mjs";
+import { getMediaUploadErrorGroup } from "@/src/features/media/fns/getMediaUploadErrorGroup";
 import { getMediaStorageServiceClient } from "@/src/features/media/server/getMediaStorageClient";
 import {
   GetMediaResponseSchema,
@@ -216,6 +217,10 @@ export async function updateMediaUploadStatus(params: {
 
     recordIncrement("langfuse.media.upload_http_status", 1, {
       status_code: uploadHttpStatus,
+      upload_error_group: getMediaUploadErrorGroup({
+        uploadHttpStatus,
+        uploadHttpError,
+      }),
     });
 
     if (uploadTimeMs) {
