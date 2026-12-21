@@ -1,7 +1,8 @@
+/* oxlint-disable typescript/no-deprecated -- Keep the legacy metric picker until dataset analytics is migrated. */
 import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
 import { RESOURCE_METRICS } from "@/src/features/dashboard/lib/score-analytics-utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { MultiSelectKeyValues } from "@/src/features/scores/components/multi-select-key-values";
+import { MultiSelectKeyValues } from "@/src/features/scores/components/MultiSelectKeyValues";
 
 export function DatasetAnalytics(props: {
   scoreOptions: { key: string; value: string }[];
@@ -11,12 +12,9 @@ export function DatasetAnalytics(props: {
   const capture = usePostHogClientCapture();
   return (
     <MultiSelectKeyValues
-      className="max-w-fit focus:ring-0! focus:ring-offset-0!"
+      className="max-w-fit"
       placeholder="Search..."
       title="Charts"
-      variant="outline"
-      hideClearButton
-      showSelectedValueStrings={false}
       onValueChange={(values, changedValue, selectedKeys) => {
         if (values.length === 0) props.setSelectedMetrics([]);
 

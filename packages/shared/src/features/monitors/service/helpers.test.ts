@@ -1,8 +1,10 @@
+/* eslint-disable @repo/no-exotic-operators */
 import { MonitorView as PrismaMonitorView, Prisma } from "@prisma/client";
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 
-import { InvalidRequestError, LangfuseNotFoundError } from "../../../errors";
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { LangfuseNotFoundError } from "../../../errors/NotFoundError";
 import { singleFilter } from "../../../interfaces/filters";
 import {
   MonitorNoDataModeSchema,
@@ -184,6 +186,48 @@ describe("toPrismaWhere", () => {
     });
   });
 
+  it("translates evaluator IDs into monitor-filter JSON predicates", () => {
+    const filter: ListMonitorFilter = [
+      {
+        type: "stringOptions",
+        column: "evaluatorId",
+        operator: "any of",
+        value: ["eval-1", "eval-2"],
+      },
+    ];
+
+    expect(
+      toPrismaWhere("proj_01", filter, ["monitor-1", "monitor-2"]),
+    ).toEqual({
+      projectId: "proj_01",
+      AND: [
+        {
+          id: { in: ["monitor-1", "monitor-2"] },
+        },
+      ],
+    });
+  });
+
+  it("negates excluded evaluator IDs", () => {
+    const filter: ListMonitorFilter = [
+      {
+        type: "stringOptions",
+        column: "evaluatorId",
+        operator: "none of",
+        value: ["eval-1"],
+      },
+    ];
+
+    expect(toPrismaWhere("proj_01", filter, ["monitor-1"])).toEqual({
+      projectId: "proj_01",
+      AND: [
+        {
+          id: { notIn: ["monitor-1"] },
+        },
+      ],
+    });
+  });
+
   it("translates tags operators to Prisma array predicates", () => {
     const filter: ListMonitorFilter = [
       {
@@ -267,12 +311,6 @@ describe("calculateSchedulerBatchId", () => {
     ],
     windowMs: 5n * 60_000n,
   };
-
-  it("is deterministic across calls", () => {
-    expect(calculateSchedulerBatchId(base)).toBe(
-      calculateSchedulerBatchId(base),
-    );
-  });
 
   it("is filter-order-insensitive", () => {
     const reordered = {
@@ -498,6 +536,7 @@ describe("monitorFromPrisma", () => {
     warningThreshold: null,
     noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
     renotify: { mode: "OFF" as const },
+    notifyOnRecovery: true,
     severity: MonitorSeveritySchema.enum.UNKNOWN,
     severityChangedAt: null,
     alertedAt: null,

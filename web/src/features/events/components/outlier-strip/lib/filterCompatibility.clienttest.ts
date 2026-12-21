@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { type FilterState } from "@langfuse/shared";
 import { canApplyOutlierStripFilters } from "./filterCompatibility";
 
@@ -10,6 +12,20 @@ describe("canApplyOutlierStripFilters", () => {
         type: "datetime",
         operator: ">=",
         value: new Date("2025-01-01T00:00:00.000Z"),
+      },
+    ];
+
+    expect(canApplyOutlierStripFilters(filters, false)).toBe(true);
+  });
+
+  it("stays available under a keyed metadata filter", () => {
+    const filters: FilterState = [
+      {
+        column: "metadata",
+        type: "stringObject",
+        key: "langfuse_user_email",
+        operator: "does not contain",
+        value: "@langfuse.com",
       },
     ];
 

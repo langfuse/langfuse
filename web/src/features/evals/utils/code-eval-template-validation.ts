@@ -2,29 +2,24 @@ import type * as ts from "@typescript/typescript6";
 import type { Diagnostic as RuffDiagnostic } from "@astral-sh/ruff-wasm-web";
 import {
   PYTHON_CODE_EVAL_CONTRACT,
+  TRACE_PYTHON_CODE_EVAL_CONTRACT,
+  TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT,
   TYPESCRIPT_CODE_EVAL_CONTRACT,
   type CodeEvalSourceCodeLanguage,
 } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 
 export {
-  DEFAULT_PYTHON_CODE_EVAL_SOURCE,
-  DEFAULT_TYPESCRIPT_CODE_EVAL_SOURCE,
-  PREVIOUS_PYTHON_CODE_EVAL_CONTRACTS,
-  PREVIOUS_TYPESCRIPT_CODE_EVAL_CONTRACTS,
-  PYTHON_CODE_EVAL_CONTRACT,
-  TYPESCRIPT_CODE_EVAL_CONTRACT,
   formatAndStripCodeEvalSourceForSubmit,
   getCodeEvalSourceForEditor,
   getDefaultCodeEvalSource,
-  isDefaultCodeEvalSource,
   type CodeEvalSourceCodeLanguage,
 } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 
-export const CODE_EVAL_SOURCE_MAX_BYTES = 256 * 1024;
+const CODE_EVAL_SOURCE_MAX_BYTES = 256 * 1024;
 
-export type CodeEvalDiagnosticSeverity = "error" | "warning";
+type CodeEvalDiagnosticSeverity = "error" | "warning";
 
-export type CodeEvalDiagnostic = {
+type CodeEvalDiagnostic = {
   from: number;
   to: number;
   severity: CodeEvalDiagnosticSeverity;
@@ -50,6 +45,19 @@ type __LangfuseExpectedEvaluate = (
 const __langfuseEvaluateCheck: __LangfuseExpectedEvaluate = evaluate;
 `;
 
+const TARGET_AWARE_SYNTHETIC_ASSERTION = `
+type __LangfuseExpectedEvaluate<TTarget extends "observation" | "trace"> = (
+  ctx: EvaluationContext<TTarget>,
+) => EvaluationResult | Promise<EvaluationResult>;
+const __langfuseEvaluateCheck:
+  | __LangfuseExpectedEvaluate<"observation">
+  | __LangfuseExpectedEvaluate<"trace"> = evaluate;
+`;
+
+const TRACE_CONTRACT_DECLARATIONS = `
+type Extract<T, U> = T extends U ? T : never;
+`;
+
 const CONTRACT_DECLARATIONS = `
 type Awaited<T> = T extends PromiseLike<infer U> ? Awaited<U> : T;
 type PromiseSettledResult<T> =
@@ -70,6 +78,9 @@ interface Array<T> {
   flatMap<U>(
     callbackfn: (value: T, index: number, array: T[]) => U | U[],
   ): U[];
+  filter<S extends T>(
+    predicate: (value: T, index: number, array: T[]) => value is S,
+  ): S[];
   filter(callbackfn: (value: T, index: number, array: T[]) => unknown): T[];
   find(callbackfn: (value: T, index: number, array: T[]) => unknown): T | undefined;
   findIndex(callbackfn: (value: T, index: number, array: T[]) => unknown): number;
@@ -600,32 +611,40 @@ let ruffWorkspacePromise: Promise<RuffWorkspace> | null = null;
 export async function validateCodeEvalSourceWithLanguage({
   source,
   sourceCodeLanguage,
+  traceEvalsAvailable = false,
 }: {
   source: string;
   sourceCodeLanguage: CodeEvalSourceCodeLanguage;
+  traceEvalsAvailable?: boolean;
 }): Promise<CodeEvalValidationResult> {
   if (sourceCodeLanguage === "PYTHON") {
-    return validateCodeEvalSourceWithPython(source);
+    return validateCodeEvalSourceWithPython(source, traceEvalsAvailable);
   }
 
-  return validateCodeEvalSourceWithTypescript(source);
+  return validateCodeEvalSourceWithTypescript(source, traceEvalsAvailable);
 }
 
-export async function validateCodeEvalSourceWithTypescript(
+async function validateCodeEvalSourceWithTypescript(
   source: string,
+  traceEvalsAvailable: boolean,
 ): Promise<CodeEvalValidationResult> {
   const tsModule = await import("@typescript/typescript6");
-  return validateCodeEvalSource(source, tsModule);
+  return validateCodeEvalSource(source, tsModule, traceEvalsAvailable);
 }
 
+/** @internal */
 export async function validateCodeEvalSourceWithPython(
   source: string,
+  traceEvalsAvailable = false,
 ): Promise<CodeEvalValidationResult> {
   const sourceBytes = getUtf8ByteLength(source);
   const diagnostics: CodeEvalDiagnostic[] = [];
+  const contract = traceEvalsAvailable
+    ? TRACE_PYTHON_CODE_EVAL_CONTRACT
+    : PYTHON_CODE_EVAL_CONTRACT;
   const validationSource = hasPythonContractDeclarations(source)
     ? source
-    : `${PYTHON_CODE_EVAL_CONTRACT}\n\n${source}`;
+    : `${contract}\n\n${source}`;
 
   collectBasicSourceDiagnostics({
     source,
@@ -654,7 +673,7 @@ export async function validateCodeEvalSourceWithPython(
           source,
           locationSource: validationSource,
           diagnostic,
-          offset: validationSource === source ? 0 : -getValidationOffset(),
+          offset: validationSource === source ? 0 : -`${contract}\n\n`.length,
         }),
       ),
     );
@@ -684,9 +703,10 @@ export async function formatPythonCodeEvalSourceWithRuff(source: string) {
   return ruffWorkspace.format(source);
 }
 
-export function validateCodeEvalSource(
+function validateCodeEvalSource(
   source: string,
   tsModule: TypeScriptModule,
+  traceEvalsAvailable: boolean,
 ): CodeEvalValidationResult {
   const sourceBytes = getUtf8ByteLength(source);
   const diagnostics: CodeEvalDiagnostic[] = [];
@@ -725,6 +745,7 @@ export function validateCodeEvalSource(
       source,
       evaluatePosition,
       tsModule,
+      traceEvalsAvailable,
     }),
   );
 
@@ -741,19 +762,26 @@ function getTypeScriptDiagnostics({
   source,
   evaluatePosition,
   tsModule,
+  traceEvalsAvailable,
 }: {
   source: string;
   evaluatePosition: number;
   tsModule: TypeScriptModule;
+  traceEvalsAvailable: boolean;
 }): CodeEvalDiagnostic[] {
   const validationPrelude = [
     CONTRACT_DECLARATIONS,
-    getTypeScriptContractForValidation(source),
+    traceEvalsAvailable ? TRACE_CONTRACT_DECLARATIONS : "",
+    getTypeScriptContractForValidation(source, traceEvalsAvailable),
   ]
     .filter(Boolean)
     .join("\n");
   const contractOffset = validationPrelude.length;
-  const validationSource = `${validationPrelude}\n${source}\n${SYNTHETIC_ASSERTION_PREFIX}`;
+  const syntheticAssertion =
+    traceEvalsAvailable && !/\btype\s+EvaluationContext\s*=/.test(source)
+      ? TARGET_AWARE_SYNTHETIC_ASSERTION
+      : SYNTHETIC_ASSERTION_PREFIX;
+  const validationSource = `${validationPrelude}\n${source}\n${syntheticAssertion}`;
   const fileName = "code-eval-template.ts";
   const compilerOptions: ts.CompilerOptions = {
     target: tsModule.ScriptTarget.ES2022,
@@ -819,15 +847,25 @@ function getTypeScriptDiagnostics({
   });
 }
 
-function getTypeScriptContractForValidation(source: string) {
-  return hasTypeScriptContractDeclarations(source)
-    ? ""
+function getTypeScriptContractForValidation(
+  source: string,
+  traceEvalsAvailable: boolean,
+) {
+  if (hasTypeScriptContractDeclarations(source, traceEvalsAvailable)) return "";
+  return traceEvalsAvailable
+    ? TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT
     : TYPESCRIPT_CODE_EVAL_CONTRACT;
 }
 
-function hasTypeScriptContractDeclarations(source: string) {
+function hasTypeScriptContractDeclarations(
+  source: string,
+  traceEvalsAvailable: boolean,
+) {
+  const evaluationContextDeclaration = traceEvalsAvailable
+    ? /\btype\s+EvaluationContext\s*[<=]/
+    : /\btype\s+EvaluationContext\s*=/;
   return (
-    /\btype\s+EvaluationContext\s*=/.test(source) &&
+    evaluationContextDeclaration.test(source) &&
     /\btype\s+Score\s*=/.test(source) &&
     /\btype\s+EvaluationResult\s*=/.test(source)
   );
@@ -933,9 +971,11 @@ function hasEvaluateFunction(
     if (tsModule.isExportDeclaration(node) && !node.moduleSpecifier) {
       const exportClause = node.exportClause;
       if (exportClause && tsModule.isNamedExports(exportClause)) {
-        hasEvaluate ||= exportClause.elements.some(
-          (element) => element.name.text === "evaluate",
-        );
+        if (!hasEvaluate) {
+          hasEvaluate = exportClause.elements.some(
+            (element) => element.name.text === "evaluate",
+          );
+        }
       }
     }
 
@@ -1033,15 +1073,17 @@ function collectPythonContractDiagnostics(
 }
 
 async function getPythonRuffWorkspace(): Promise<RuffWorkspace> {
-  ruffWorkspacePromise ??= import("@astral-sh/ruff-wasm-web").then(
-    async (ruffModule) => {
-      await ruffModule.default();
-      return new ruffModule.Workspace(
-        PYTHON_RUFF_SETTINGS,
-        ruffModule.PositionEncoding.Utf16,
-      ) as RuffWorkspace;
-    },
-  );
+  if (ruffWorkspacePromise === null) {
+    ruffWorkspacePromise = import("@astral-sh/ruff-wasm-web").then(
+      async (ruffModule) => {
+        await ruffModule.default();
+        return new ruffModule.Workspace(
+          PYTHON_RUFF_SETTINGS,
+          ruffModule.PositionEncoding.Utf16,
+        ) as RuffWorkspace;
+      },
+    );
+  }
 
   return ruffWorkspacePromise;
 }
@@ -1092,10 +1134,6 @@ function mapRuffDiagnosticToCodeEvalDiagnostic({
   };
 }
 
-function getValidationOffset() {
-  return `${PYTHON_CODE_EVAL_CONTRACT}\n\n`.length;
-}
-
 function getRuffDiagnosticSeverity(
   diagnostic: RuffDiagnostic,
 ): CodeEvalDiagnosticSeverity {
@@ -1143,6 +1181,6 @@ function sortDiagnostics(diagnostics: CodeEvalDiagnostic[]) {
   return [...diagnostics].sort((a, b) => a.from - b.from || a.to - b.to);
 }
 
-export function getUtf8ByteLength(value: string) {
+function getUtf8ByteLength(value: string) {
   return new TextEncoder().encode(value).length;
 }

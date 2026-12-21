@@ -25,6 +25,7 @@ import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type { Session } from "next-auth";
 import { env } from "@/src/env.mjs";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 // Skip when events table is not enabled (v2 queries require events_core).
 const maybe =
@@ -122,15 +123,15 @@ function buildMatchingEvents(
           input: t.input ?? null,
           output: t.output ?? null,
           metadata: t.metadata ?? {},
-          start_time: t.timestamp * 1000,
+          start_time: t.timestamp,
           end_time: null,
           cost_details: {},
           provided_cost_details: {},
           usage_details: {},
           provided_usage_details: {},
-          created_at: t.created_at * 1000,
-          updated_at: t.updated_at * 1000,
-          event_ts: t.event_ts * 1000,
+          created_at: t.created_at,
+          updated_at: t.updated_at,
+          event_ts: t.event_ts,
         }),
       ),
     );
@@ -176,14 +177,12 @@ function buildMatchingEvents(
           tool_definitions: o.tool_definitions ?? {},
           tool_calls: o.tool_calls ?? [],
           tool_call_names: o.tool_call_names ?? [],
-          start_time: o.start_time * 1000,
-          end_time: o.end_time ? o.end_time * 1000 : null,
-          completion_start_time: o.completion_start_time
-            ? o.completion_start_time * 1000
-            : null,
-          created_at: o.created_at * 1000,
-          updated_at: o.updated_at * 1000,
-          event_ts: o.event_ts * 1000,
+          start_time: o.start_time,
+          end_time: o.end_time ?? null,
+          completion_start_time: o.completion_start_time ?? null,
+          created_at: o.created_at,
+          updated_at: o.updated_at,
+          event_ts: o.event_ts,
         }),
       ),
     );
@@ -482,48 +481,19 @@ describe("dashboard v1 vs v2 consistency", () => {
   }
 
   function makeCaller() {
-    const session: Session = {
-      expires: "1",
-      user: {
-        id: "user-1",
-        canCreateOrganizations: true,
-        name: "Test User",
-        organizations: [
-          {
-            id: orgId,
-            name: "Test Organization",
-            role: "OWNER",
-            plan: "cloud:hobby",
-            cloudConfig: undefined,
-            metadata: {},
-            aiFeaturesEnabled: false,
-            aiTelemetryEnabled: true,
-            projects: [
-              {
-                id: projectId,
-                role: "ADMIN",
-                retentionDays: 30,
-                deletedAt: null,
-                name: "Test Project",
-                hasTraces: true,
-                metadata: {},
-                createdAt: new Date().toISOString(),
-              },
-            ],
-          },
-        ],
-        featureFlags: {
-          excludeClickhouseRead: false,
-          templateFlag: true,
-          v4BetaToggleVisible: false,
-          observationEvals: false,
-          experimentsV4Enabled: false,
-          searchBar: false,
+    const session: Session = createSession({
+      user: { name: "Test User" },
+      organizations: [
+        {
+          id: orgId,
+          role: "OWNER",
+          // No history limit, so the fixed-date fixtures aren't cut to Hobby's 30 days.
+          plan: "cloud:pro",
+          aiTelemetryEnabled: true,
+          projects: [{ id: projectId, role: "ADMIN", hasTraces: true }],
         },
-        admin: true,
-      },
-      environment: {} as any,
-    };
+      ],
+    });
     const ctx = createInnerTRPCContext({ session, headers: {} });
     return appRouter.createCaller({ ...ctx, prisma });
   }
@@ -557,7 +527,15 @@ describe("dashboard v1 vs v2 consistency", () => {
 
   /** Assert v2 count is within a relative tolerance of v1 count. */
   function expectWithinFactor(v1Val: number, v2Val: number, maxFactor: number) {
-    const ratio = v1Val > 0 ? v2Val / v1Val : v2Val === 0 ? 1 : Infinity;
+    const ratio = (() => {
+      if (v1Val > 0) {
+        return v2Val / v1Val;
+      }
+      if (v2Val === 0) {
+        return 1;
+      }
+      return Infinity;
+    })();
     expect(ratio).toBeGreaterThan(1 / maxFactor);
     expect(ratio).toBeLessThan(maxFactor);
   }

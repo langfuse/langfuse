@@ -2,15 +2,16 @@ import { v4 } from "uuid";
 import {
   createObservationsCh,
   createTracesCh,
-} from "@langfuse/shared/src/server";
-import { createObservation, createTrace } from "@langfuse/shared/src/server";
-import {
+  createObservation,
+  createTrace,
   getTracesTable,
+  getTracesTableCount,
+  getTracesTableMetrics,
   type TracesTableUiReturnType,
   type ObservationRecordInsertType,
   type TraceRecordInsertType,
 } from "@langfuse/shared/src/server";
-import { type FilterState } from "@langfuse/shared";
+import { type FilterState, type TracingSearchType } from "@langfuse/shared";
 
 describe("Traces table API test", () => {
   it("should get a correct trace without observation", async () => {
@@ -106,6 +107,40 @@ describe("Traces table API test", () => {
     expect(tableRows[0].userId).toEqual(trace.user_id);
     expect(tableRows[0].sessionId).toEqual(trace.session_id);
     expect(tableRows[0].public).toEqual(trace.public);
+  });
+
+  it("accepts a timestamp filter in the first seconds after the Unix epoch", async () => {
+    const project_id = v4();
+    const trace = createTrace({ project_id });
+    await createTracesCh([trace]);
+    await createObservationsCh([
+      createObservation({ trace_id: trace.id, project_id }),
+    ]);
+
+    const filter: FilterState = [
+      {
+        column: "timestamp",
+        type: "datetime",
+        operator: ">=",
+        value: new Date(1),
+      },
+    ];
+
+    const [rows, count, metrics] = await Promise.all([
+      getTracesTable({ projectId: project_id, filter, limit: 10, page: 0 }),
+      getTracesTableCount({ projectId: project_id, filter, searchType: [] }),
+      getTracesTableMetrics({
+        projectId: project_id,
+        filter,
+        limit: 10,
+        page: 0,
+      }),
+    ]);
+
+    expect(rows.map((row) => row.id)).toEqual([trace.id]);
+    expect(count).toBe(1);
+    expect(metrics.map((row) => row.id)).toEqual([trace.id]);
+    expect(metrics[0].observationCount).toBe(BigInt(1));
   });
 
   type TestCase = {
@@ -248,4 +283,61 @@ describe("Traces table API test", () => {
       });
     });
   });
+
+  it.each(["ASC", "DESC"] as const)(
+    "pages past the first page with a metadata filter and content search (%s)",
+    async (order) => {
+      const project_id = v4();
+      const documentId = `doc-${v4()}`;
+      const needle = `needle-${v4()}`;
+      const traces = Array.from({ length: 12 }, (_, i) =>
+        createTrace({
+          id: `trace-${String(i).padStart(2, "0")}-${v4()}`,
+          project_id,
+          timestamp: Date.now() - i * 1_000,
+          metadata: { documentId },
+          input: `${needle} payload ${i}`,
+        }),
+      );
+      await createTracesCh(traces);
+
+      const filter: FilterState = [
+        {
+          column: "metadata",
+          type: "stringObject",
+          key: "documentId",
+          operator: "=",
+          value: documentId,
+        },
+      ];
+      const searchType: TracingSearchType[] = ["content"];
+      const query = {
+        projectId: project_id,
+        filter,
+        searchQuery: needle,
+        searchType,
+        orderBy: { column: "timestamp" as const, order },
+        limit: 5,
+      };
+
+      const [page0, page1, totalCount] = await Promise.all([
+        getTracesTable({ ...query, page: 0 }),
+        getTracesTable({ ...query, page: 1 }),
+        // Count matches the UI: orderBy is always null so the aggregate
+        // is not wrapped in a timestamp ORDER BY.
+        getTracesTableCount({
+          projectId: project_id,
+          filter,
+          searchQuery: needle,
+          searchType: ["content"],
+        }),
+      ]);
+
+      expect(totalCount).toBe(12);
+      expect(page0).toHaveLength(5);
+      expect(page1).toHaveLength(5);
+      const page0Ids = new Set(page0.map((row) => row.id));
+      expect(page1.every((row) => !page0Ids.has(row.id))).toBe(true);
+    },
+  );
 });

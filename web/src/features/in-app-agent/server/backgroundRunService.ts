@@ -3,8 +3,7 @@ import { randomUUID } from "crypto";
 
 import {
   BaseError,
-  InAppAgentRunErrorCode,
-  InAppAgentRunStatus,
+  InvalidRequestError,
   LangfuseNotFoundError,
   type Plan,
 } from "@langfuse/shared";
@@ -13,32 +12,44 @@ import {
   InAppAgentRunQueue,
   logger,
   QueueJobs,
-  redis,
 } from "@langfuse/shared/src/server";
-import { deleteApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
-  createInAppAgentMessageId,
-  createInAppAgentRunId,
+  InAppAgentRunErrorCode,
+  InAppAgentRunStatus,
+  InAppAgentRunStatusSchema,
   parseInAppAgentApprovalDecisionEvent,
-  type AgUiRunAgentInput,
+  parseInAppAgentInterruptEvent,
+  isInAppAgentAutoModeTool,
+  validateInAppAgentToolInputs,
+  type AgUiContext,
+  type InAppAgentApprovalMode,
+  type InAppAgentToolInputs,
 } from "@langfuse/shared/in-app-agent";
-import { parseInAppAgentInterruptEvent } from "@langfuse/shared/in-app-agent/server/human-in-the-loop";
-import { getInAppAgentPrefixedToolName } from "@langfuse/shared/in-app-agent/server/tools";
 import {
+  getInAppAgentApprovalMode,
+  getInAppAgentPrefixedToolName,
+  IN_APP_AGENT_AUTO_MODE_GRANT,
+} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import { createInAppAgentMessageId, createInAppAgentRunId } from "../ids";
+import {
+  deserializeConversationEvents,
   ensureOwnedConversation,
   getConversationEvents,
   getOwnedConversationOrThrow,
-  isInAppAgentConversationWriteLocked,
   maybeInferAndPersistConversationTitle,
+  queryConversationEvents,
   serializeConversation,
   type PersistedConversationEvent,
 } from "@langfuse/shared/in-app-agent/server/persistence";
 import {
   cancelConversationRunsInTransaction,
   cleanupTerminalRunMcpApiKeys,
+  classifyStaleRun,
   createQueuedRun,
   decideToolApproval,
   reconcileConversationRuns,
+  recordImmediateCancelOutcomes,
   requestRunCancellation,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 
@@ -46,9 +57,6 @@ import { serializeInAppAgentDisplayState } from "@/src/features/in-app-agent/lib
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
 import { resolveInAppAgentRunContext } from "@/src/features/in-app-agent/server/runContext";
 import { getConversationSnapshotFromEvents } from "@/src/features/in-app-agent/server/conversationSnapshot";
-
-const SANDBOX_CONVERSATION_WRITE_LOCK_MESSAGE =
-  "Sandbox-enabled conversations become read-only after 8 hours. Start a new conversation to continue.";
 
 export async function getBackgroundConversationSnapshot(params: {
   prisma: PrismaClient;
@@ -71,53 +79,45 @@ export async function getBackgroundConversationSnapshot(params: {
     projectId: params.projectId,
     conversationId: params.conversationId,
     deleteApiKey: async (apiKeyId) => {
-      await deleteApiKeyFromDb({
-        prisma: params.prisma,
+      await deleteApiKeys(params.prisma, {
         id: apiKeyId,
-        entityId: params.projectId,
-        scope: "PROJECT",
-        redis,
+        projectId: params.projectId,
+        isInAppAgentKey: true,
       });
     },
   });
 
   // The worker commits terminal status and its final events atomically. Keep
   // both reads on one version so the cursor cannot describe an older prefix.
-  const [events, runs] = await params.prisma.$transaction(
-    (tx) =>
-      Promise.all([
-        getConversationEvents({
-          prisma: tx,
+  const [eventRows, runs] = await params.prisma.$transaction(
+    [
+      queryConversationEvents(params),
+      params.prisma.inAppAgentRun.findMany({
+        where: {
           projectId: params.projectId,
           conversationId: params.conversationId,
-        }),
-        tx.inAppAgentRun.findMany({
-          where: {
-            projectId: params.projectId,
-            conversationId: params.conversationId,
-          },
-          orderBy: { createdAt: "asc" },
-          select: {
-            id: true,
-            status: true,
-            errorCode: true,
-            cancelRequestedAt: true,
-          },
-        }),
-      ]),
+        },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          status: true,
+          errorCode: true,
+          cancelRequestedAt: true,
+        },
+      }),
+    ],
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
+  const events = deserializeConversationEvents(eventRows);
   const { messages, displayState } = getConversationSnapshotFromEvents(events);
 
   const latestRun = runs.at(-1) ?? null;
 
   return {
-    conversation: serializeConversation(conversation, {
-      isWriteLocked: isInAppAgentConversationWriteLocked({
-        conversation,
-        events,
-      }),
-    }),
+    conversation: {
+      ...serializeConversation(conversation),
+      approvalMode: getInAppAgentApprovalMode(conversation.alwaysAllowedTools),
+    },
     messages,
     displayState: serializeInAppAgentDisplayState(displayState),
     eventCursor: events.reduce(
@@ -149,6 +149,48 @@ export async function getBackgroundConversationSnapshot(params: {
   };
 }
 
+export type ConversationLatestRunSummary = {
+  id: string;
+  status: InAppAgentRunStatus;
+  errorCode: string | null;
+  cancelRequested: boolean;
+};
+
+/** Compact newest-run summary for list rows. Stale overlay is read-only. */
+export function serializeConversationLatestRun(
+  run:
+    | {
+        id: string;
+        status: string | null;
+        errorCode: string | null;
+        cancelRequestedAt: Date | null;
+        createdAt: Date;
+        claimedAt: Date | null;
+        heartbeatAt: Date | null;
+        finishedAt: Date | null;
+      }
+    | null
+    | undefined,
+): ConversationLatestRunSummary | null {
+  if (!run) {
+    return null;
+  }
+
+  const parsedStatus = InAppAgentRunStatusSchema.safeParse(run.status);
+  if (!parsedStatus.success) {
+    return null;
+  }
+
+  const stale = classifyStaleRun(run, Date.now());
+
+  return {
+    id: run.id,
+    status: stale ? InAppAgentRunStatus.FAILED : parsedStatus.data,
+    errorCode: stale ? stale.errorCode : run.errorCode,
+    cancelRequested: Boolean(run.cancelRequestedAt),
+  };
+}
+
 export async function startBackgroundRun(params: {
   prisma: PrismaClient;
   projectId: string;
@@ -157,16 +199,20 @@ export async function startBackgroundRun(params: {
   conversationId: string;
   userId: string;
   message: string;
-  context: AgUiRunAgentInput["context"];
+  context: AgUiContext;
   isV4Enabled: boolean;
   model: string | undefined;
   aiTelemetryEnabled: boolean;
+  /** Applied only when this run creates the conversation. */
+  approvalMode?: InAppAgentApprovalMode;
 }) {
   const conversation = await ensureOwnedConversation({
     prisma: params.prisma,
     projectId: params.projectId,
     conversationId: params.conversationId,
     userId: params.userId,
+    initialAlwaysAllowedTools:
+      params.approvalMode === "auto" ? [IN_APP_AGENT_AUTO_MODE_GRANT] : [],
   });
 
   // Reconcile before counting capacity: this turn is allowed to replace a run
@@ -186,26 +232,11 @@ export async function startBackgroundRun(params: {
     userId: params.userId,
   });
 
-  const events = await getConversationEvents({
-    prisma: params.prisma,
-    projectId: params.projectId,
-    conversationId: params.conversationId,
-  });
-
-  if (isInAppAgentConversationWriteLocked({ conversation, events })) {
-    throw new BaseError(
-      "PreconditionFailedError",
-      412,
-      SANDBOX_CONVERSATION_WRITE_LOCK_MESSAGE,
-      true,
-    );
-  }
-
   if (!params.model) {
     throw new BaseError(
       "PreconditionFailedError",
       412,
-      "Assistant model is not configured.",
+      "Halo model is not configured.",
       true,
     );
   }
@@ -228,7 +259,10 @@ export async function startBackgroundRun(params: {
     conversationId: conversation.id,
     triggeredByUserId: params.userId,
     model: params.model,
-    request: { kind: "userMessage", context },
+    request: {
+      kind: "userMessage",
+      context,
+    },
     runStartedEvent: {
       type: EventType.RUN_STARTED,
       threadId: conversation.id,
@@ -276,7 +310,7 @@ export async function deleteBackgroundConversation(params: {
     userId: params.userId,
   });
 
-  const cancelledRunIds = await params.prisma.$transaction(async (tx) => {
+  const cancelledRuns = await params.prisma.$transaction(async (tx) => {
     const cancelledImmediately = await cancelConversationRunsInTransaction({
       tx,
       projectId: params.projectId,
@@ -299,8 +333,12 @@ export async function deleteBackgroundConversation(params: {
     return cancelledImmediately;
   });
 
+  recordImmediateCancelOutcomes(cancelledRuns);
+
   // Avoid spending a worker slot on jobs whose runs are already cancelled.
-  await Promise.all(cancelledRunIds.map(removeInAppAgentRunJob));
+  await Promise.all(
+    cancelledRuns.map((run) => removeInAppAgentRunJob(run.runId)),
+  );
 
   return { success: true };
 }
@@ -340,11 +378,12 @@ export async function decideBackgroundApproval(params: {
   runId: string;
   toolCallId: string;
   approved: boolean;
-  approvalScope?: "once" | "conversation";
+  approvalScope?: "once" | "conversation" | "auto";
+  toolInputs?: InAppAgentToolInputs;
   userId: string;
   model: string | undefined;
 }) {
-  const conversation = await getOwnedConversationOrThrow({
+  await getOwnedConversationOrThrow({
     prisma: params.prisma,
     projectId: params.projectId,
     conversationId: params.conversationId,
@@ -356,15 +395,6 @@ export async function decideBackgroundApproval(params: {
     projectId: params.projectId,
     conversationId: params.conversationId,
   });
-
-  if (isInAppAgentConversationWriteLocked({ conversation, events })) {
-    throw new BaseError(
-      "PreconditionFailedError",
-      412,
-      SANDBOX_CONVERSATION_WRITE_LOCK_MESSAGE,
-      true,
-    );
-  }
 
   let approvalRequest: ReturnType<typeof parseInAppAgentInterruptEvent>;
   for (const persisted of events) {
@@ -383,11 +413,19 @@ export async function decideBackgroundApproval(params: {
     throw new LangfuseNotFoundError("Approval request not found");
   }
 
-  // Resolve the granted tool from the persisted interrupt, never client input.
-  const alwaysAllowToolName =
-    params.approvalScope === "conversation" && params.approved
-      ? getInAppAgentPrefixedToolName(approvalRequest.toolName)
-      : undefined;
+  const toolInputsValidation = validateInAppAgentToolInputs({
+    toolName: approvalRequest.toolName,
+    args: approvalRequest.args,
+    approved: params.approved,
+    toolInputs: params.toolInputs,
+  });
+  if (!toolInputsValidation.success) {
+    throw new InvalidRequestError(toolInputsValidation.error);
+  }
+
+  const alwaysAllowGrant = params.approved
+    ? resolveAlwaysAllowGrant(params.approvalScope, approvalRequest.toolName)
+    : undefined;
 
   const continuationRun = await decideToolApproval({
     prisma: params.prisma,
@@ -397,7 +435,8 @@ export async function decideBackgroundApproval(params: {
     continuationRunId: createInAppAgentRunId(),
     toolCallId: params.toolCallId,
     approved: params.approved,
-    alwaysAllowToolName,
+    alwaysAllowGrant,
+    toolInputs: params.toolInputs,
     decidedByUserId: params.userId,
     model: params.model,
   });
@@ -409,6 +448,69 @@ export async function decideBackgroundApproval(params: {
   });
 
   return { runId: continuationRun.id };
+}
+
+/** Resolves the grant from the persisted interrupt, never client input. */
+function resolveAlwaysAllowGrant(
+  approvalScope: "once" | "conversation" | "auto" | undefined,
+  toolName: string,
+) {
+  if (approvalScope === "conversation") {
+    return getInAppAgentPrefixedToolName(toolName);
+  }
+  if (approvalScope === "auto") {
+    if (!isInAppAgentAutoModeTool(toolName)) {
+      throw new InvalidRequestError("Auto mode does not cover this tool");
+    }
+    return IN_APP_AGENT_AUTO_MODE_GRANT;
+  }
+  return undefined;
+}
+
+/**
+ * Turns auto mode on or off by adding or removing its grant; other grants are
+ * kept. Returns whether the stored mode changed.
+ */
+export async function setBackgroundApprovalMode(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  conversationId: string;
+  userId: string;
+  approvalMode: InAppAgentApprovalMode;
+}): Promise<{ changed: boolean }> {
+  const conversation = await getOwnedConversationOrThrow({
+    prisma: params.prisma,
+    projectId: params.projectId,
+    conversationId: params.conversationId,
+    userId: params.userId,
+  });
+
+  if (
+    getInAppAgentApprovalMode(conversation.alwaysAllowedTools) ===
+    params.approvalMode
+  ) {
+    return { changed: false };
+  }
+
+  await params.prisma.inAppAgentConversation.update({
+    where: {
+      id_projectId: { id: params.conversationId, projectId: params.projectId },
+      createdByUserId: params.userId,
+      deletedAt: null,
+    },
+    data: {
+      alwaysAllowedTools:
+        params.approvalMode === "auto"
+          ? { push: IN_APP_AGENT_AUTO_MODE_GRANT }
+          : {
+              set: conversation.alwaysAllowedTools.filter(
+                (grant) => grant !== IN_APP_AGENT_AUTO_MODE_GRANT,
+              ),
+            },
+    },
+  });
+
+  return { changed: true };
 }
 
 function getPendingToolApprovals(

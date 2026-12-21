@@ -11,66 +11,76 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { EventType, type AgentSubscriber } from "@ag-ui/client";
+import type { AgentSubscriber } from "@ag-ui/client";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 
 import useSessionStorage from "@/src/components/useSessionStorage";
+import { createInAppAgentConversationId } from "../ids";
 import {
-  createInAppAgentConversationId,
-  createInAppAgentMessageId,
-} from "@langfuse/shared/in-app-agent";
-import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "@langfuse/shared/in-app-agent";
-import {
+  IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
   AgUiMessageSchema,
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
-  isActiveInAppAgentRunStatus,
   type AgUiMessage,
-  type InAppAgentMessageFeedback,
-  type InAppAgentMessageFeedbackValue,
+  type InAppAgentApprovalMode,
+  type InAppAgentQuestionnaireAnswers,
+  type InAppAgentToolInputs,
   type InAppAgentToolApprovalRequest,
 } from "@langfuse/shared/in-app-agent";
+import { isActiveInAppAgentRunStatus } from "../watchFrames";
+import type {
+  InAppAgentMessageFeedback,
+  InAppAgentMessageFeedbackValue,
+  InAppAgentUiMessage,
+} from "../schema";
 import {
   createInAppAgentDisplayState,
   deserializeInAppAgentDisplayState,
   projectInAppAgentMessagesForDisplay,
   type InAppAgentDisplayState,
 } from "@/src/features/in-app-agent/lib/display";
-import { InAppAgentBackgroundClient } from "@/src/features/in-app-agent/lib/backgroundAgentClient";
+import { useInAppAgentActivity } from "@/src/features/in-app-agent/lib/useInAppAgentActivity";
+import {
+  getInAppAgentPendingNotificationCards,
+  type InAppAgentActivityByConversationId,
+} from "@/src/features/in-app-agent/lib/inAppAgentActivity";
+import { InAppAgentActivityNotifications } from "@/src/features/in-app-agent/components/InAppAgentActivityNotifications";
+import {
+  IN_APP_AGENT_TOOL_ERROR_METADATA_KEY,
+  InAppAgentBackgroundClient,
+} from "@/src/features/in-app-agent/lib/backgroundAgentClient";
 import {
   BackgroundExecutionSessionController,
   isCancellableBackgroundRun,
-  type AgentInput,
+  type ApprovalDecision,
   type BackgroundExecutionRunView,
   type BackgroundExecutionSession,
   type BackgroundExecutionView,
 } from "@/src/features/in-app-agent/lib/backgroundExecutionSession";
-import type { InAppAgentError } from "@/src/features/in-app-agent/components/utils/utils";
-import { useHasEntitlement } from "@/src/features/entitlements/hooks";
-import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
-import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
-import { api } from "@/src/utils/api";
 import {
-  createInAppAgentMessageEntryPointContext,
-  createInAppAgentQuickActionAttributionContext,
-  createInAppAgentScreenContext,
-  createInAppAgentUserContext,
-  type InAppAgentMessageEntryPoint,
-} from "@/src/features/in-app-agent/context";
-import type {
-  InAppAgentQuickActionAttribution,
-  InAppAgentSubmitOptions,
-} from "@/src/features/in-app-agent/quickActions";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import {
+  type InAppAgentError,
   getInAppAgentError,
   isInAppAgentRateLimited,
   type InAppAiAgentMessage,
 } from "@/src/features/in-app-agent/components/utils/utils";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
+import { api } from "@/src/utils/api";
+import {
+  createInAppAgentScreenContext,
+  createInAppAgentUserContext,
+} from "@/src/features/in-app-agent/context";
+import type { InAppAgentSubmitOptions } from "@/src/features/in-app-agent/quickActions";
+import {
+  useInAppAgentLayoutMode,
+  type InAppAgentLayoutMode,
+} from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { evaluateSetStateAction } from "@/src/utils/evaluate-set-state-action";
-import { InAppAgentDisabledDialog } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialog";
+import { EnableAiFeaturesDialogController } from "@/src/features/ai-features/components/EnableAiFeaturesDialogController";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   getCompletedToolCalls,
   performToolSideEffectsForCompletedToolCalls,
@@ -80,8 +90,6 @@ const SELECTED_CONVERSATION_STORAGE_KEY_PREFIX =
   "langfuse:in-app-ai-agent-selected-conversation";
 const OPEN_STORAGE_KEY_PREFIX = "langfuse:in-app-ai-agent-open";
 const FEEDBACK_STORAGE_KEY_PREFIX = "langfuse:in-app-ai-agent-feedback";
-const SANDBOX_CONVERSATION_WRITE_LOCK_MESSAGE =
-  "Sandbox-enabled conversations become read-only after 8 hours. Start a new conversation to continue.";
 const EMPTY_MESSAGES: AgUiMessage[] = [];
 const EMPTY_BACKGROUND_VIEW: BackgroundExecutionView = {
   messages: EMPTY_MESSAGES,
@@ -96,9 +104,15 @@ const EMPTY_BACKGROUND_VIEW: BackgroundExecutionView = {
 
 export type InAppAgentEntryPoint =
   | "top_nav"
+  | "sidebar"
   | "keyboard_shortcut"
+  | "command_menu"
   | "dashboard_widget"
-  | "v4_migration";
+  | "new_dashboard"
+  | "v4_migration"
+  | "evaluators_empty_state"
+  | "skill_editor"
+  | "home_composer";
 
 function useBackgroundExecutionView(
   session: BackgroundExecutionSession | null,
@@ -122,27 +136,36 @@ const NOOP_CONTEXT: InAppAiAgentContextType = {
   open: false,
   setOpen: () => undefined,
   openAssistant: () => false,
-  isExpanded: false,
-  setIsExpanded: () => undefined,
+  isAiFeaturesOff: false,
+  layoutMode: "dock-right",
+  setLayoutMode: () => undefined,
   isRunning: false,
   isSubmitting: false,
   pendingToolApprovals: [],
   isSelectedConversationHydrating: false,
+  isSelectedConversationPersisted: false,
   execution: { run: null, isCancelling: false, cancel: () => undefined },
   error: null,
   messages: [],
   liveMessageVersion: 0,
   conversations: [],
+  isLoadingConversations: false,
   hasMoreConversations: false,
   isLoadingMoreConversations: false,
+  activityByConversationId: new Map(),
+  attentionCount: 0,
   selectedConversationId: undefined,
-  selectedConversationIsWriteLocked: false,
+  selectedConversationTitle: null,
   loadMoreConversations: () => undefined,
   invalidateConversations: () => undefined,
   selectConversation: () => undefined,
   deleteConversation: async () => undefined,
   submit: async () => false,
   approveToolCall: async () => undefined,
+  approvalMode: undefined,
+  setApprovalMode: () => undefined,
+  approveWithAutoMode: async () => undefined,
+  answerQuestionnaire: async () => undefined,
   rejectToolCall: async () => undefined,
   submitFeedback: async () => undefined,
 };
@@ -160,11 +183,12 @@ export type InAppAgentPendingToolApproval = {
   runId?: string;
 };
 
-export type InAppAiAgentConversation = {
+type InAppAgentApprovalScope = NonNullable<ApprovalDecision["approvalScope"]>;
+
+type InAppAiAgentConversation = {
   id: string;
   title: string | null;
   updatedAt: Date;
-  isWriteLocked: boolean;
 };
 
 type InAppAiAgentExecution = {
@@ -179,21 +203,32 @@ type InAppAiAgentContextType = {
   setOpen: Dispatch<SetStateAction<boolean>>;
   /** Returns false and opens the disabled dialog when AI features are off. */
   openAssistant: (source: InAppAgentEntryPoint) => boolean;
-  isExpanded: boolean;
-  setIsExpanded: Dispatch<SetStateAction<boolean>>;
+  /** The organization has AI features off, so no run can start. */
+  isAiFeaturesOff: boolean;
+  /** Desktop only; a phone always shows the drawer. */
+  layoutMode: InAppAgentLayoutMode;
+  setLayoutMode: (layoutMode: InAppAgentLayoutMode) => void;
   isRunning: boolean;
   isSubmitting: boolean;
   pendingToolApprovals: InAppAgentPendingToolApproval[];
   isSelectedConversationHydrating: boolean;
+  /** False until the server acknowledges the selected conversation's first run. */
+  isSelectedConversationPersisted: boolean;
   execution: InAppAiAgentExecution;
   error: InAppAgentError | null;
   messages: InAppAiAgentMessage[];
   liveMessageVersion: number;
   conversations: InAppAiAgentConversation[];
+  isLoadingConversations: boolean;
   hasMoreConversations: boolean;
   isLoadingMoreConversations: boolean;
+  /** Conversations wanting attention, by id. */
+  activityByConversationId: InAppAgentActivityByConversationId;
+  /** Conversations the user still owes a look, for the launcher badge. */
+  attentionCount: number;
   selectedConversationId: string | undefined;
-  selectedConversationIsWriteLocked: boolean;
+  /** Server-given name of the selected conversation, null until it has one. */
+  selectedConversationTitle: string | null;
   loadMoreConversations: () => void;
   invalidateConversations: () => void;
   selectConversation: (conversationId: string | null) => void;
@@ -203,7 +238,14 @@ type InAppAiAgentContextType = {
     options?: InAppAgentSubmitOptions,
   ) => Promise<boolean>;
   approveToolCall: (approvalId: string) => Promise<void>;
-  alwaysAllowToolCall?: (approvalId: string) => Promise<void>;
+  /** The selected conversation's mode; undefined until it is persisted. */
+  approvalMode: InAppAgentApprovalMode | undefined;
+  setApprovalMode: (mode: InAppAgentApprovalMode) => void;
+  approveWithAutoMode: (approvalId: string) => Promise<void>;
+  answerQuestionnaire: (
+    approvalId: string,
+    answers: InAppAgentQuestionnaireAnswers,
+  ) => Promise<void>;
   rejectToolCall: (approvalId: string) => Promise<void>;
   submitFeedback: (params: {
     messageId: string;
@@ -214,6 +256,9 @@ type InAppAiAgentContextType = {
 };
 
 const InAppAiAgentContext = createContext<InAppAiAgentContextType | null>(null);
+
+/** Stable `true` while the project-scoped agent provider is mounted. */
+const InAppAiAgentAvailabilityContext = createContext(false);
 
 export type InAppAiAgentProviderProps = PropsWithChildren<{
   defaultOpen?: boolean;
@@ -230,7 +275,7 @@ export function InAppAiAgentProvider({
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");
 
   if (!projectId || !hasInAppAgentEntitlement) {
-    return <>{children}</>;
+    return children;
   }
 
   return (
@@ -251,14 +296,20 @@ function InAppAiAgentProjectProvider({
 }: InAppAiAgentProviderProps & {
   projectId: string;
 }) {
+  const session = useSession();
+  const userId = session.data?.user?.id ?? null;
   const [open, setOpen] = useSessionStorage<boolean>(
     `${OPEN_STORAGE_KEY_PREFIX}:${projectId}`,
     defaultOpen ?? false,
   );
 
+  // Remount when userId resolves so activity localStorage re-reads the
+  // user-scoped ledger key (useLocalStorage only loads on mount).
   return (
     <InAppAiAgentProviderInner
+      key={userId ?? "pending-session"}
       projectId={projectId}
+      userId={userId}
       open={open}
       setOpen={setOpen}
     >
@@ -269,6 +320,7 @@ function InAppAiAgentProjectProvider({
 
 type InAppAiAgentProviderInnerProps = PropsWithChildren<{
   projectId: string;
+  userId: string | null;
   open: boolean;
   setOpen: Dispatch<SetStateAction<boolean>>;
 }>;
@@ -276,14 +328,18 @@ type InAppAiAgentProviderInnerProps = PropsWithChildren<{
 function InAppAiAgentProviderInner({
   children,
   projectId,
+  userId,
   open,
   setOpen,
 }: InAppAiAgentProviderInnerProps) {
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const session = useSession();
+  const canUseAssistant = useCanUseInAppAgent();
   const { organization } = useQueryProjectOrOrganization();
-  const [enableDialogOpen, setEnableDialogOpen] = useState(false);
+  const openEnableDialogRef = useRef<
+    ((entryPoint: InAppAgentEntryPoint) => void) | null
+  >(null);
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -294,7 +350,18 @@ function InAppAiAgentProviderInner({
       `${FEEDBACK_STORAGE_KEY_PREFIX}:${projectId}`,
       {},
     );
-  const [isExpanded, setIsExpanded] = useState(false);
+  const { layoutMode, setLayoutMode, leaveFullPage } =
+    useInAppAgentLayoutMode();
+  // Remembers when the user minimizes from full-page mode so clicking the Halo
+  // launcher reopens in full-page mode instead of dropping back to the sidebar.
+  const reopenInFullPageRef = useRef(false);
+  const setAgentLayoutMode = useCallback(
+    (nextLayoutMode: InAppAgentLayoutMode) => {
+      reopenInFullPageRef.current = false;
+      setLayoutMode(nextLayoutMode);
+    },
+    [setLayoutMode],
+  );
   // Key by conversation so another conversation cannot release its submit lock.
   const [submittingConversationId, setSubmittingConversationId] = useState<
     string | null
@@ -302,11 +369,15 @@ function InAppAiAgentProviderInner({
   const [unpersistedConversationIds, setUnpersistedConversationIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
+  // The mode picked before the first message; new conversations start in it.
+  const [draftApprovalMode, setDraftApprovalMode] =
+    useState<InAppAgentApprovalMode>("ask");
+  // Auto mode for conversations whose first `startRun` has not landed yet.
+  const autoModeConversationIdsRef = useRef(new Set<string>());
   const [loadingEventIds, setLoadingEventIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const [error, setError] = useState<InAppAgentError | null>(null);
-  const agentRef = useRef<InAppAgentBackgroundClient | null>(null);
   const backgroundSessionRef = useRef<BackgroundExecutionSession | null>(null);
   const [backgroundSession, setBackgroundSession] =
     useState<BackgroundExecutionSession | null>(null);
@@ -318,7 +389,8 @@ function InAppAiAgentProviderInner({
     api.inAppAgent.listConversations.useInfiniteQuery(
       { projectId },
       {
-        enabled: open,
+        // The server rejects the query while AI features are off.
+        enabled: canUseAssistant && open,
         getNextPageParam: (lastPage) => lastPage.nextCursor,
       },
     );
@@ -330,6 +402,7 @@ function InAppAiAgentProviderInner({
     {
       // Provisional ids become fetchable after `startRun` acknowledges persistence.
       enabled:
+        canUseAssistant &&
         open &&
         Boolean(_selectedConversationId) &&
         !unpersistedConversationIds.has(_selectedConversationId ?? ""),
@@ -342,6 +415,13 @@ function InAppAiAgentProviderInner({
   const cancelRunMutation = api.inAppAgent.cancelRun.useMutation();
   const decideToolApprovalMutation =
     api.inAppAgent.decideToolApproval.useMutation();
+  const setApprovalModeMutation = api.inAppAgent.setApprovalMode.useMutation({
+    onSettled: (_data, _error, variables) =>
+      utils.inAppAgent.getConversation.invalidate({
+        projectId: variables.projectId,
+        conversationId: variables.conversationId,
+      }),
+  });
   const isSelectedConversationNotFound =
     conversationQuery.error?.data?.code === "NOT_FOUND";
   const selectedConversationId = isSelectedConversationNotFound
@@ -359,8 +439,6 @@ function InAppAiAgentProviderInner({
   );
   const hasMoreConversations = conversationListQuery.hasNextPage === true;
   const isLoadingMoreConversations = conversationListQuery.isFetchingNextPage;
-  const selectedConversationIsWriteLocked =
-    conversationQuery.data?.conversation.isWriteLocked ?? false;
 
   const bootstrapBackgroundView = useMemo<BackgroundExecutionView>(() => {
     if (
@@ -413,6 +491,42 @@ function InAppAiAgentProviderInner({
       ? getInAppAgentError(backgroundExecutionView.attachment.error)
       : error;
   const liveMessageVersion = backgroundExecutionView.liveMessageRevision;
+
+  const {
+    activityByConversationId,
+    attentionCount,
+    delivered,
+    refetchActivity,
+    markConversationHandled,
+    markDelivered,
+  } = useInAppAgentActivity({
+    projectId,
+    userId,
+    // Polling a project the server will reject turns every page load and
+    // window focus into a Forbidden toast.
+    enabled: canUseAssistant,
+    // Only what the user can actually see counts as looked at; a selected
+    // conversation behind a closed window has not been read.
+    visibleConversationId: open ? selectedConversationId : null,
+  });
+
+  // What the window titles itself by. Three sources, because no single one
+  // covers every way a conversation gets selected: the snapshot query is
+  // authoritative and runs for the selected id whatever the list has loaded,
+  // the recent list already holds the title when you pick one out of history,
+  // and the activity poll is the only one warm when a background-run
+  // notification opens a conversation the list has yet to fetch.
+  const selectedConversationTitle =
+    (conversationQuery.data?.conversation.id === selectedConversationId
+      ? conversationQuery.data.conversation.title
+      : null) ??
+    conversations.find(
+      (conversation) => conversation.id === selectedConversationId,
+    )?.title ??
+    (selectedConversationId
+      ? activityByConversationId.get(selectedConversationId)?.title
+      : null) ??
+    null;
 
   const effectivePendingToolApprovals = useMemo(() => {
     return backgroundExecutionView.pendingToolApprovals.map(
@@ -520,11 +634,13 @@ function InAppAiAgentProviderInner({
         ...message,
         isLoading:
           loadingEventIds.has(message.id) ||
+          (message.feedbackMessageId
+            ? loadingEventIds.has(message.feedbackMessageId)
+            : false) ||
           (message.toolCalls?.some(
             (toolCall) =>
-              toolCall.function.name !== IN_APP_AGENT_REDIRECT_TOOL_NAME &&
-              (loadingEventIds.has(toolCall.id) ||
-                unresolvedActiveRunToolCallIds.has(toolCall.id)),
+              loadingEventIds.has(toolCall.id) ||
+              unresolvedActiveRunToolCallIds.has(toolCall.id),
           ) ??
             false),
       };
@@ -544,7 +660,11 @@ function InAppAiAgentProviderInner({
 
     fetchNextConversationsPage().catch((error) => {
       const errorMessage = getAgentErrorMessage(error);
-      showErrorToast("Failed to load conversations", errorMessage);
+      showErrorToast(
+        "Failed to load conversations",
+        errorMessage,
+        classifyTrpcToastError(error, "in_app_agent_conversations.load"),
+      );
       console.error("Failed to load in-app agent conversations", error);
     });
   }, [
@@ -552,10 +672,12 @@ function InAppAiAgentProviderInner({
     hasMoreConversations,
     isLoadingMoreConversations,
   ]);
-  const invalidateConversations = useCallback(
-    () => utils.inAppAgent.listConversations.invalidate({ projectId }),
-    [projectId, utils.inAppAgent.listConversations],
-  );
+  const invalidateConversations = useCallback(() => {
+    Promise.resolve(
+      utils.inAppAgent.listConversations.invalidate({ projectId }),
+    ).catch(() => undefined);
+    Promise.resolve(refetchActivity()).catch(() => undefined);
+  }, [projectId, refetchActivity, utils.inAppAgent.listConversations]);
 
   useEffect(() => {
     if (!conversationListQuery.error) {
@@ -563,7 +685,14 @@ function InAppAiAgentProviderInner({
     }
 
     const errorMessage = getAgentErrorMessage(conversationListQuery.error);
-    showErrorToast("Failed to load conversations", errorMessage);
+    showErrorToast(
+      "Failed to load conversations",
+      errorMessage,
+      classifyTrpcToastError(
+        conversationListQuery.error,
+        "in_app_agent_conversations.load",
+      ),
+    );
     console.error("Failed to load in-app agent conversations", {
       error: conversationListQuery.error,
       projectId,
@@ -601,7 +730,6 @@ function InAppAiAgentProviderInner({
     backgroundSessionRef.current?.dispose();
     backgroundSessionRef.current = null;
     setBackgroundSession(null);
-    agentRef.current = null;
     toolCallNamesRef.current.clear();
     handledToolCallIdsRef.current.clear();
     clearLoadingEvents();
@@ -644,50 +772,42 @@ function InAppAiAgentProviderInner({
   const sharedAgentSubscriber = useMemo(
     () =>
       ({
-        onEvent: ({ event }) => {
-          if (
-            event.type === EventType.REASONING_MESSAGE_START ||
-            event.type === EventType.TEXT_MESSAGE_START
-          ) {
-            updateLoadingEvent(event.messageId, true);
-            return;
-          }
-
-          if (
-            event.type === EventType.REASONING_MESSAGE_END ||
-            event.type === EventType.TEXT_MESSAGE_END
-          ) {
-            updateLoadingEvent(event.messageId, false);
-            return;
-          }
-
-          if (event.type === EventType.TOOL_CALL_START) {
-            toolCallNamesRef.current.set(event.toolCallId, event.toolCallName);
-            updateLoadingEvent(event.toolCallId, true);
-            return;
-          }
-
-          // TOOL_CALL_END only finishes argument streaming. The tool remains
-          // active until its result arrives.
-          if (event.type === EventType.TOOL_CALL_RESULT) {
-            updateLoadingEvent(event.toolCallId, false);
-            return;
-          }
-
-          if (
-            event.type === EventType.RUN_FINISHED ||
-            event.type === EventType.RUN_ERROR
-          ) {
-            clearLoadingEvents();
-          }
+        onTextMessageStartEvent: ({ event }) => {
+          updateLoadingEvent(event.messageId, true);
+        },
+        onTextMessageEndEvent: ({ event }) => {
+          updateLoadingEvent(event.messageId, false);
+        },
+        onReasoningMessageStartEvent: ({ event }) => {
+          updateLoadingEvent(event.messageId, true);
+        },
+        onReasoningMessageEndEvent: ({ event }) => {
+          updateLoadingEvent(event.messageId, false);
+        },
+        onToolCallStartEvent: ({ event }) => {
+          toolCallNamesRef.current.set(event.toolCallId, event.toolCallName);
+          updateLoadingEvent(event.toolCallId, true);
+        },
+        onRunFinishedEvent: () => {
+          clearLoadingEvents();
         },
         onToolCallResultEvent: ({ event }) => {
+          // TOOL_CALL_END only finishes argument streaming.
+          updateLoadingEvent(event.toolCallId, false);
           const toolCallId = String(event.toolCallId);
           const toolName = toolCallNamesRef.current.get(toolCallId);
           toolCallNamesRef.current.delete(toolCallId);
           if (toolName) {
             performToolSideEffectsForCompletedToolCalls({
-              toolCalls: [{ toolCallId, toolName, toolError: event.error }],
+              toolCalls: [
+                {
+                  toolCallId,
+                  toolName,
+                  toolError:
+                    event.metadata?.[IN_APP_AGENT_TOOL_ERROR_METADATA_KEY],
+                  toolResult: event.content,
+                },
+              ],
               handledToolCallIds: handledToolCallIdsRef.current,
               utils,
             }).catch((error: unknown) => {
@@ -699,6 +819,7 @@ function InAppAiAgentProviderInner({
           }
         },
         onRunErrorEvent: ({ event }) => {
+          clearLoadingEvents();
           setError(getInAppAgentError(event));
         },
       }) satisfies AgentSubscriber,
@@ -718,10 +839,10 @@ function InAppAiAgentProviderInner({
     setSubmittingConversationId(null);
   }, []);
 
-  const getOrCreateAgent = useCallback(
+  const getOrCreateBackgroundSession = useCallback(
     (conversationId: string, initialMessages: AgUiMessage[]) => {
-      if (agentRef.current?.threadId === conversationId) {
-        return agentRef.current;
+      if (backgroundSessionRef.current?.conversationId === conversationId) {
+        return backgroundSessionRef.current;
       }
 
       resetAgent();
@@ -753,7 +874,11 @@ function InAppAiAgentProviderInner({
             conversationId,
             message: params.message,
             context: [...params.context],
+            approvalMode: autoModeConversationIdsRef.current.has(conversationId)
+              ? "auto"
+              : undefined,
           });
+          autoModeConversationIdsRef.current.delete(conversationId);
           setUnpersistedConversationIds((current) => {
             if (!current.has(started.conversationId)) {
               return current;
@@ -763,11 +888,10 @@ function InAppAiAgentProviderInner({
             next.delete(started.conversationId);
             return next;
           });
+          Promise.resolve(refetchActivity()).catch(() => undefined);
           return started;
         },
       });
-
-      agentRef.current = agent;
 
       const nextBackgroundSession = new BackgroundExecutionSessionController({
         agent,
@@ -824,6 +948,7 @@ function InAppAiAgentProviderInner({
             toolCallId: input.toolCallId,
             approved: input.approved,
             approvalScope: input.approvalScope,
+            toolInputs: input.toolInputs,
           }),
         onHydratedSnapshot: ({ messages }) => {
           performToolSideEffectsForCompletedToolCalls({
@@ -839,18 +964,23 @@ function InAppAiAgentProviderInner({
         },
         onSettled: () => {
           clearLoadingEvents();
-          utils.inAppAgent.listConversations.invalidate({ projectId });
-          utils.inAppAgent.getConversation.invalidate({
-            projectId,
-            conversationId,
-          });
+          Promise.resolve(
+            utils.inAppAgent.listConversations.invalidate({ projectId }),
+          ).catch(() => undefined);
+          Promise.resolve(
+            utils.inAppAgent.getConversation.invalidate({
+              projectId,
+              conversationId,
+            }),
+          ).catch(() => undefined);
+          Promise.resolve(refetchActivity()).catch(() => undefined);
           releaseSubmitLock(conversationId);
         },
       });
       backgroundSessionRef.current = nextBackgroundSession;
       setBackgroundSession(nextBackgroundSession);
 
-      return agent;
+      return nextBackgroundSession;
     },
     [
       cancelRunMutation,
@@ -858,6 +988,7 @@ function InAppAiAgentProviderInner({
       conversationQuery.data,
       decideToolApprovalMutation,
       projectId,
+      refetchActivity,
       releaseSubmitLock,
       resetAgent,
       sharedAgentSubscriber,
@@ -866,14 +997,9 @@ function InAppAiAgentProviderInner({
     ],
   );
 
-  const createRunInput = useCallback(
-    (
-      runParameters?: AgentInput,
-      quickActionAttribution?: InAppAgentQuickActionAttribution,
-      messageEntryPoint?: InAppAgentMessageEntryPoint,
-    ): AgentInput => ({
-      ...runParameters,
-      context: createInAppAgentScreenContext({
+  const createRunContext = useCallback(
+    () =>
+      createInAppAgentScreenContext({
         currentUrl: window.location.href,
       }).concat(
         createInAppAgentUserContext({
@@ -884,16 +1010,7 @@ function InAppAiAgentProviderInner({
               ? Array.from(navigator.languages)
               : [navigator.language],
         }),
-        quickActionAttribution
-          ? createInAppAgentQuickActionAttributionContext(
-              quickActionAttribution,
-            )
-          : [],
-        messageEntryPoint
-          ? createInAppAgentMessageEntryPointContext(messageEntryPoint)
-          : [],
       ),
-    }),
     [session.data?.user?.name],
   );
 
@@ -909,9 +1026,19 @@ function InAppAiAgentProviderInner({
       releaseSubmitLock(_selectedConversationId);
       resetAgent();
       setSelectedConversationId(conversationId);
+
+      if (conversationId && open) {
+        const entry = activityByConversationId.get(conversationId);
+        if (entry?.needsAttention) {
+          markConversationHandled(conversationId, entry.activityKey);
+        }
+      }
     },
     [
       _selectedConversationId,
+      activityByConversationId,
+      markConversationHandled,
+      open,
       releaseSubmitLock,
       resetAgent,
       setSelectedConversationId,
@@ -920,10 +1047,6 @@ function InAppAiAgentProviderInner({
 
   const deleteConversation = useCallback(
     async (conversationId: string) => {
-      if (isRunning) {
-        return;
-      }
-
       try {
         await deleteConversationMutation.mutateAsync({
           projectId,
@@ -954,14 +1077,17 @@ function InAppAiAgentProviderInner({
         ]);
       } catch (error) {
         const errorMessage = getAgentErrorMessage(error);
-        showErrorToast("Failed to delete conversation", errorMessage);
+        showErrorToast(
+          "Failed to delete conversation",
+          errorMessage,
+          classifyTrpcToastError(error, "in_app_agent_conversation.delete"),
+        );
         console.error("Failed to delete in-app agent conversation", error);
         throw error;
       }
     },
     [
       deleteConversationMutation,
-      isRunning,
       projectId,
       resetAgent,
       selectedConversationId,
@@ -1000,14 +1126,6 @@ function InAppAiAgentProviderInner({
         return false;
       }
 
-      if (!startsNewConversation && selectedConversationIsWriteLocked) {
-        setError({
-          type: "generic",
-          message: SANDBOX_CONVERSATION_WRITE_LOCK_MESSAGE,
-        });
-        return false;
-      }
-
       submitInFlightRef.current = conversationId;
       setSubmittingConversationId(conversationId);
       setError(null);
@@ -1019,6 +1137,9 @@ function InAppAiAgentProviderInner({
             new Set(current).add(conversationId),
           );
           setSelectedConversationId(conversationId);
+          if (draftApprovalMode === "auto") {
+            autoModeConversationIdsRef.current.add(conversationId);
+          }
         }
 
         const storedMessages =
@@ -1030,44 +1151,37 @@ function InAppAiAgentProviderInner({
           : [];
         // TODO: Avoid hydrating the full history once the agent client can send
         // only the latest user turn; the server rebuilds history from persistence.
-        const agent = getOrCreateAgent(conversationId, initialMessages);
-
-        if (agent.isRunning) {
+        const backgroundSession = getOrCreateBackgroundSession(
+          conversationId,
+          initialMessages,
+        );
+        const execution = backgroundSession.run({
+          message: content,
+          context: createRunContext(),
+        });
+        if (!execution) {
           return false;
         }
-
-        // Start background turns from the persisted transcript and cursor.
-        if (shouldRestorePersistedMessages) {
-          agent.setMessages(initialMessages);
-        }
-
-        const userMessage = {
-          id: createInAppAgentMessageId(),
-          role: "user",
-          content,
-        } satisfies AgUiMessage;
-
-        agent.addMessage(userMessage);
         const entryPoint = options?.entryPoint ?? "chat";
         if (startsNewConversation) {
-          capture("in_app_agent:new_chat_started", { entryPoint });
+          capture("in_app_agent:new_chat_started", {
+            entryPoint,
+            // Whether starting here means running two conversations at once.
+            hasOtherActiveRun: [...activityByConversationId.entries()].some(
+              ([otherId, activity]) =>
+                otherId !== conversationId &&
+                (activity.state === "running" || activity.state === "approval"),
+            ),
+          });
         }
         capture("in_app_agent:new_chat_turn", { entryPoint });
         startedRun = true;
-        const backgroundSession = backgroundSessionRef.current;
-
-        if (!backgroundSession) {
-          throw new Error("Background execution session is unavailable");
-        }
-
         clearLoadingEvents();
-        backgroundSession
-          .run(createRunInput(undefined, options?.quickAction, entryPoint))
-          .catch((error: unknown) => {
-            if (backgroundSession.getSnapshot().attachment.status !== "error") {
-              setError(getInAppAgentError(error));
-            }
-          });
+        execution.catch((error: unknown) => {
+          if (backgroundSession.getSnapshot().attachment.status !== "error") {
+            setError(getInAppAgentError(error));
+          }
+        });
         return true;
       } catch (error) {
         setError(getInAppAgentError(error));
@@ -1079,17 +1193,18 @@ function InAppAiAgentProviderInner({
       }
     },
     [
+      activityByConversationId,
       conversationQuery.data,
       capture,
       clearLoadingEvents,
       error,
-      createRunInput,
-      getOrCreateAgent,
+      createRunContext,
+      draftApprovalMode,
+      getOrCreateBackgroundSession,
       isSelectedConversationHydrating,
       isRunning,
       releaseSubmitLock,
       selectedConversationId,
-      selectedConversationIsWriteLocked,
       setSelectedConversationId,
       unpersistedConversationIds,
     ],
@@ -1138,7 +1253,11 @@ function InAppAiAgentProviderInner({
         });
       } catch (error) {
         const errorMessage = getAgentErrorMessage(error);
-        showErrorToast("Failed to save feedback", errorMessage);
+        showErrorToast(
+          "Failed to save feedback",
+          errorMessage,
+          classifyTrpcToastError(error, "in_app_agent_feedback.save"),
+        );
         console.error("Failed to save in-app agent feedback", error);
         throw error;
       }
@@ -1158,10 +1277,12 @@ function InAppAiAgentProviderInner({
         conversationQuery.data?.conversation.id === conversationId
           ? conversationQuery.data.messages.filter(isAgentConversationMessage)
           : [];
-      getOrCreateAgent(conversationId, initialMessages);
-      await backgroundSessionRef.current?.hydrateAndAttach();
+      await getOrCreateBackgroundSession(
+        conversationId,
+        initialMessages,
+      ).hydrateAndAttach();
     },
-    [conversationQuery.data, getOrCreateAgent],
+    [conversationQuery.data, getOrCreateBackgroundSession],
   );
   const attachToConversationRef = useRef(attachToConversation);
   attachToConversationRef.current = attachToConversation;
@@ -1194,41 +1315,57 @@ function InAppAiAgentProviderInner({
       const nextOpen = evaluateSetStateAction(action, open);
 
       if (!nextOpen) {
-        // Collapse the drawer when closing
-        setIsExpanded(false);
+        if (open) {
+          reopenInFullPageRef.current = layoutMode === "full";
+        }
+        leaveFullPage();
 
         backgroundSessionRef.current?.detach();
         releaseSubmitLock(selectedConversationId);
       }
 
-      if (nextOpen && selectedConversationId) {
-        attachToConversation(selectedConversationId).catch(() => undefined);
+      if (nextOpen) {
+        if (!open && reopenInFullPageRef.current) {
+          reopenInFullPageRef.current = false;
+          setLayoutMode("full");
+        }
+
+        if (selectedConversationId) {
+          attachToConversation(selectedConversationId).catch(() => undefined);
+        }
       }
 
       setOpen(nextOpen);
     },
     [
       attachToConversation,
+      layoutMode,
+      leaveFullPage,
       open,
       releaseSubmitLock,
       selectedConversationId,
+      setLayoutMode,
       setOpen,
     ],
+  );
+
+  const isAiFeaturesOff = Boolean(
+    organization && !organization.aiFeaturesEnabled,
   );
 
   const openAssistant = useCallback(
     (source: InAppAgentEntryPoint) => {
       capture("in_app_agent:entry_point_click", { source });
 
-      if (organization && !organization.aiFeaturesEnabled) {
-        setEnableDialogOpen(true);
+      if (isAiFeaturesOff) {
+        openEnableDialogRef.current?.(source);
         return false;
       }
 
       setAgentOpen(true);
       return true;
     },
-    [capture, organization, setAgentOpen],
+    [capture, isAiFeaturesOff, setAgentOpen],
   );
 
   const isCancellingRun = Boolean(
@@ -1254,20 +1391,22 @@ function InAppAiAgentProviderInner({
       conversationQuery.data?.conversation.id === selectedConversationId
         ? conversationQuery.data.messages.filter(isAgentConversationMessage)
         : [];
-    getOrCreateAgent(selectedConversationId, initialMessages);
-    const backgroundSession = backgroundSessionRef.current;
-
-    if (!backgroundSession) {
-      return;
-    }
+    const backgroundSession = getOrCreateBackgroundSession(
+      selectedConversationId,
+      initialMessages,
+    );
 
     backgroundSession.cancel().catch((error: unknown) => {
-      showErrorToast("Failed to stop the run", getAgentErrorMessage(error));
+      showErrorToast(
+        "Failed to stop the run",
+        getAgentErrorMessage(error),
+        classifyTrpcToastError(error, "in_app_agent_run.stop"),
+      );
     });
   }, [
     conversationQuery.data,
     currentBackgroundRun,
-    getOrCreateAgent,
+    getOrCreateBackgroundSession,
     selectedConversationId,
   ]);
 
@@ -1275,7 +1414,8 @@ function InAppAiAgentProviderInner({
     async (params: {
       approval: InAppAgentPendingToolApproval;
       approved: boolean;
-      approvalScope: "once" | "conversation";
+      approvalScope: InAppAgentApprovalScope;
+      toolInputs?: InAppAgentToolInputs;
       conversationId: string;
     }) => {
       const runId =
@@ -1288,18 +1428,17 @@ function InAppAiAgentProviderInner({
           conversationQuery.data?.conversation.id === params.conversationId
             ? conversationQuery.data.messages.filter(isAgentConversationMessage)
             : [];
-        getOrCreateAgent(params.conversationId, initialMessages);
-        const backgroundSession = backgroundSessionRef.current;
-
-        if (!backgroundSession) {
-          throw new Error("Background execution session is unavailable");
-        }
+        const backgroundSession = getOrCreateBackgroundSession(
+          params.conversationId,
+          initialMessages,
+        );
 
         await backgroundSession.decide({
           runId,
           toolCallId: params.approval.approvalRequest.toolCallId,
           approved: params.approved,
           approvalScope: params.approvalScope,
+          toolInputs: params.toolInputs,
         });
         return true;
       } catch (error) {
@@ -1307,23 +1446,16 @@ function InAppAiAgentProviderInner({
         return false;
       }
     },
-    [conversationQuery.data, getOrCreateAgent],
+    [conversationQuery.data, getOrCreateBackgroundSession],
   );
 
   const resumeToolApproval = useCallback(
     async (
       approvalId: string,
       approved: boolean,
-      approvalScope: "once" | "conversation" = "once",
+      approvalScope: InAppAgentApprovalScope = "once",
+      toolInputs?: InAppAgentToolInputs,
     ) => {
-      if (selectedConversationIsWriteLocked) {
-        setError({
-          type: "generic",
-          message: SANDBOX_CONVERSATION_WRITE_LOCK_MESSAGE,
-        });
-        return;
-      }
-
       const approval = effectivePendingToolApprovals.find(
         (approval) => approval.id === approvalId,
       );
@@ -1341,6 +1473,7 @@ function InAppAiAgentProviderInner({
         approval,
         approved,
         approvalScope,
+        toolInputs,
         conversationId: selectedConversationId,
       });
       if (decisionAccepted) {
@@ -1358,7 +1491,6 @@ function InAppAiAgentProviderInner({
       error,
       isRunning,
       selectedConversationId,
-      selectedConversationIsWriteLocked,
     ],
   );
 
@@ -1371,14 +1503,95 @@ function InAppAiAgentProviderInner({
     [cancelRun, currentBackgroundRun, isCancellingRun],
   );
 
+  /** Only outcomes and questions surface as cards; a run in progress is not news. */
+  const activityNotifications = useMemo(
+    () =>
+      getInAppAgentPendingNotificationCards({
+        activityByConversationId,
+        delivered,
+      }),
+    [activityByConversationId, delivered],
+  );
+
+  const openConversationFromActivity = useCallback(
+    (conversationId: string) => {
+      const state = activityByConversationId.get(conversationId)?.state;
+
+      capture("in_app_agent:activity_opened", {
+        source: "notification",
+        activityType: state ?? "unknown",
+      });
+      setAgentOpen(true);
+      selectConversation(conversationId);
+    },
+    [activityByConversationId, capture, selectConversation, setAgentOpen],
+  );
+
   const approveToolCall = useCallback(
     (approvalId: string) => resumeToolApproval(approvalId, true),
     [resumeToolApproval],
   );
 
-  const alwaysAllowToolCall = useCallback(
-    (approvalId: string) =>
-      resumeToolApproval(approvalId, true, "conversation"),
+  // A new chat, or one whose first message is still being saved, shows the
+  // draft mode; a saved one shows its stored mode, or the requested one while
+  // a switch is saving.
+  const isDraftConversation =
+    !selectedConversationId ||
+    unpersistedConversationIds.has(selectedConversationId);
+  const isSavingApprovalMode =
+    setApprovalModeMutation.isPending &&
+    setApprovalModeMutation.variables.conversationId === selectedConversationId;
+  const storedApprovalMode =
+    conversationQuery.data?.conversation.id === selectedConversationId
+      ? conversationQuery.data.conversation.approvalMode
+      : undefined;
+  const savedApprovalMode =
+    storedApprovalMode && isSavingApprovalMode
+      ? setApprovalModeMutation.variables.approvalMode
+      : storedApprovalMode;
+  const approvalMode = isDraftConversation
+    ? draftApprovalMode
+    : savedApprovalMode;
+
+  const { mutate: mutateApprovalMode } = setApprovalModeMutation;
+  const setApprovalMode = useCallback(
+    (mode: InAppAgentApprovalMode) => {
+      if (isDraftConversation || !selectedConversationId) {
+        setDraftApprovalMode(mode);
+        return;
+      }
+      mutateApprovalMode({
+        projectId,
+        conversationId: selectedConversationId,
+        approvalMode: mode,
+      });
+    },
+    [
+      isDraftConversation,
+      mutateApprovalMode,
+      projectId,
+      selectedConversationId,
+    ],
+  );
+
+  const approveWithAutoMode = useCallback(
+    async (approvalId: string) => {
+      await resumeToolApproval(approvalId, true, "auto");
+      if (selectedConversationId) {
+        await utils.inAppAgent.getConversation.invalidate({
+          projectId,
+          conversationId: selectedConversationId,
+        });
+      }
+    },
+    [projectId, resumeToolApproval, selectedConversationId, utils],
+  );
+
+  const answerQuestionnaire = useCallback(
+    (approvalId: string, answers: InAppAgentQuestionnaireAnswers) =>
+      resumeToolApproval(approvalId, true, "once", {
+        [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: { answers },
+      }),
     [resumeToolApproval],
   );
 
@@ -1393,44 +1606,61 @@ function InAppAiAgentProviderInner({
       open,
       setOpen: setAgentOpen,
       openAssistant,
-      isExpanded,
-      setIsExpanded,
+      isAiFeaturesOff,
+      layoutMode,
+      setLayoutMode: setAgentLayoutMode,
       isRunning,
       isSubmitting,
       pendingToolApprovals: isSelectedConversationNotFound
         ? []
         : effectivePendingToolApprovals,
       isSelectedConversationHydrating,
+      isSelectedConversationPersisted:
+        Boolean(selectedConversationId) &&
+        !unpersistedConversationIds.has(selectedConversationId ?? ""),
       execution,
       error: effectiveError,
       messages: messagesWithUiState,
       liveMessageVersion,
       conversations,
+      isLoadingConversations: conversationListQuery.isLoading,
       hasMoreConversations,
       isLoadingMoreConversations,
+      activityByConversationId,
+      attentionCount,
       selectedConversationId: selectedConversationId ?? undefined,
-      selectedConversationIsWriteLocked,
+      selectedConversationTitle,
       loadMoreConversations,
       invalidateConversations,
       selectConversation,
       deleteConversation,
       submit,
       approveToolCall,
-      alwaysAllowToolCall,
+      approvalMode,
+      setApprovalMode,
+      approveWithAutoMode,
+      answerQuestionnaire,
       rejectToolCall,
       submitFeedback,
     }),
     [
+      activityByConversationId,
       approveToolCall,
-      alwaysAllowToolCall,
-      isExpanded,
+      answerQuestionnaire,
+      attentionCount,
+      approvalMode,
+      setApprovalMode,
+      approveWithAutoMode,
+      layoutMode,
+      setAgentLayoutMode,
       conversations,
+      conversationListQuery.isLoading,
       effectiveError,
       hasMoreConversations,
       isLoadingMoreConversations,
       isRunning,
       isSelectedConversationHydrating,
-      selectedConversationIsWriteLocked,
+      selectedConversationTitle,
       isSubmitting,
       isSelectedConversationNotFound,
       deleteConversation,
@@ -1439,6 +1669,7 @@ function InAppAiAgentProviderInner({
       messagesWithUiState,
       open,
       openAssistant,
+      isAiFeaturesOff,
       execution,
       effectivePendingToolApprovals,
       rejectToolCall,
@@ -1448,18 +1679,34 @@ function InAppAiAgentProviderInner({
       selectedConversationId,
       submit,
       submitFeedback,
+      unpersistedConversationIds,
     ],
   );
 
   return (
-    <InAppAiAgentContext.Provider value={value}>
-      {children}
-      <InAppAgentDisabledDialog
-        open={enableDialogOpen}
-        onOpenChange={setEnableDialogOpen}
-        organizationId={organization?.id}
-      />
-    </InAppAiAgentContext.Provider>
+    <InAppAiAgentAvailabilityContext.Provider value>
+      <InAppAiAgentContext.Provider value={value}>
+        {children}
+        {/* Rendered here, not from the window host, which unmounts when the
+            assistant is closed — exactly when a notification matters most. */}
+        <InAppAgentActivityNotifications
+          notifications={activityNotifications}
+          onDelivered={markDelivered}
+          onOpenConversation={openConversationFromActivity}
+        />
+        <EnableAiFeaturesDialogController
+          organizationId={organization?.id}
+          onEnabled={() => {
+            setAgentOpen(true);
+          }}
+        >
+          {({ openDialog }) => {
+            openEnableDialogRef.current = openDialog;
+            return null;
+          }}
+        </EnableAiFeaturesDialogController>
+      </InAppAiAgentContext.Provider>
+    </InAppAiAgentAvailabilityContext.Provider>
   );
 }
 
@@ -1472,7 +1719,7 @@ function isAgentConversationMessage(message: unknown): message is AgUiMessage {
 function mergeMessagesWithFeedback(
   messages: readonly AgUiMessage[],
   feedbackByMessageId: Record<string, InAppAgentMessageFeedback> | undefined,
-): readonly AgUiMessage[] {
+): readonly InAppAgentUiMessage[] {
   if (!feedbackByMessageId || Object.keys(feedbackByMessageId).length === 0) {
     return messages;
   }
@@ -1526,7 +1773,7 @@ function getAgentErrorMessage(error: unknown): string {
     }
   }
 
-  return "Assistant request failed. Please try again.";
+  return "Halo request failed. Please try again.";
 }
 
 export function useInAppAiAgent() {
@@ -1537,18 +1784,41 @@ export function useInAppAiAgent() {
   return ctx;
 }
 
-/** Whether the current user/context may use the in-app assistant at all.
- * Shared gate for the launcher button and the window host. */
-export function useCanUseInAppAgent() {
-  const { isAvailable } = useInAppAiAgent();
+/** Whether a run would be admitted for this project. Client mirror of
+ * assertInAppAgentAvailable: instance switch, entitlement, and org AI
+ * Features. Use this for polling and other paths that must not hit the
+ * server when org AI Features is off. More restrictive than
+ * useIsInAppAgentLauncherVisible. */
+function useCanUseInAppAgent() {
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");
-  const { isLangfuseCloud } = useLangfuseCloudRegion();
   const { organization } = useQueryProjectOrOrganization();
+  const session = useSession();
+  const instanceEnabled = session.data?.environment.inAppAgentEnabled ?? false;
 
   return (
+    instanceEnabled &&
+    hasInAppAgentEntitlement &&
+    Boolean(organization?.aiFeaturesEnabled)
+  );
+}
+
+/** Whether to show Assistant entry points (nav launcher, v4/eval CTAs).
+ * Looser than useCanUseInAppAgent: with org AI Features off they still
+ * show, and clicking opens the dialog that turns it on. Hidden entirely
+ * when the instance-wide switch is off. The home Ask box stays hidden until
+ * AI Features is on; new dashboard and add widget show their prompt
+ * disabled. */
+export function useIsInAppAgentLauncherVisible() {
+  const isAvailable = useContext(InAppAiAgentAvailabilityContext);
+  const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");
+  const { organization } = useQueryProjectOrOrganization();
+  const session = useSession();
+  const instanceEnabled = session.data?.environment.inAppAgentEnabled ?? false;
+
+  return (
+    instanceEnabled &&
     isAvailable &&
     hasInAppAgentEntitlement &&
-    isLangfuseCloud &&
     Boolean(organization)
   );
 }

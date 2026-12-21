@@ -1,6 +1,8 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { z } from "zod";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { hasEntitlementLimit } from "@/src/features/entitlements/server/hasEntitlementLimit";
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import {
   createTRPCRouter,
@@ -19,6 +21,10 @@ import {
   CreatePromptTRPCSchema,
   LATEST_PROMPT_LABEL,
   optionalPaginationZod,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
+  PROMPT_TAGS_MAX_COUNT,
+  PROMPT_TAGS_MAX_COUNT_ERROR,
   paginationZod,
   PromptLabelSchema,
   PromptNameSchema,
@@ -26,8 +32,10 @@ import {
   PromptType,
   StringNoHTMLNonEmpty,
   TracingSearchType,
+  orderBy,
+  singleFilterList,
+  normalizeOrderByForTable,
 } from "@langfuse/shared";
-import { orderBy, singleFilter } from "@langfuse/shared";
 import {
   orderByToPrismaSql,
   PromptService,
@@ -45,8 +53,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 import { TRPCError } from "@trpc/server";
+import { promptExportLimitMessage } from "@/src/features/prompts/fns/promptExportLimit";
 import { promptChangeEventSourcing } from "@/src/features/prompts/server/promptChangeEventSourcing";
-import { hasEntitlementLimit } from "@/src/features/entitlements/server/hasEntitlementLimit";
 
 const buildPathPrefixFilter = (pathPrefix?: string): Prisma.Sql => {
   if (!pathPrefix) {
@@ -59,7 +67,7 @@ const buildPathPrefixFilter = (pathPrefix?: string): Prisma.Sql => {
 
 const PromptFilterOptions = z.object({
   projectId: z.string(), // Required for protectedProjectProcedure
-  filter: z.array(singleFilter),
+  filter: singleFilterList,
   orderBy: orderBy,
   ...paginationZod,
   pathPrefix: z.string().optional(),
@@ -114,7 +122,10 @@ export const promptRouter = createTRPCRouter({
       });
 
       const orderByCondition = orderByToPrismaSql(
-        input.orderBy,
+        normalizeOrderByForTable({
+          orderBy: input.orderBy ?? { column: "createdAt", order: "DESC" },
+          expectedTimeColumn: "createdAt",
+        }),
         promptsTableCols,
       );
 
@@ -129,7 +140,7 @@ export const promptRouter = createTRPCRouter({
 
       const additionalConditions = input.searchType?.includes("id")
         ? [
-            Prisma.sql`EXISTS (SELECT 1 FROM UNNEST(p.tags) AS tag WHERE tag ILIKE ${`%${input.searchQuery}%`})`,
+            Prisma.sql`EXISTS (SELECT 1 FROM UNNEST(p.tags) AS tag WHERE tag ILIKE ${`%${escapeSqlLikePattern(input.searchQuery ?? "")}%`})`,
           ]
         : [];
 
@@ -199,7 +210,7 @@ export const promptRouter = createTRPCRouter({
         searchQuery: z.string().optional(),
         searchType: z.array(TracingSearchType).optional(),
         pathPrefix: z.string().optional(),
-        filter: z.array(singleFilter).optional(),
+        filter: singleFilterList.optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -222,7 +233,7 @@ export const promptRouter = createTRPCRouter({
 
       const additionalConditions = input.searchType?.includes("id")
         ? [
-            Prisma.sql`EXISTS (SELECT 1 FROM UNNEST(p.tags) AS tag WHERE tag ILIKE ${`%${input.searchQuery}%`})`,
+            Prisma.sql`EXISTS (SELECT 1 FROM UNNEST(p.tags) AS tag WHERE tag ILIKE ${`%${escapeSqlLikePattern(input.searchQuery ?? "")}%`})`,
           ]
         : [];
 
@@ -260,7 +271,8 @@ export const promptRouter = createTRPCRouter({
       z
         .object({
           projectId: z.string(),
-          promptNames: z.array(z.string()),
+          // Allow longer legacy names when fetching metrics; new names are limited to 255 characters.
+          promptNames: z.array(z.string().max(1500)).max(50),
           ...promptMetricsTimeWindow,
         })
         .refine(isValidPromptMetricsTimeWindow, {
@@ -630,7 +642,15 @@ export const promptRouter = createTRPCRouter({
           },
         });
 
-        promptService.invalidateCache({ projectId });
+        // The deletion has committed; a cache failure must not skip webhooks.
+        try {
+          await promptService.invalidateCache({ projectId });
+        } catch (error) {
+          logger.error(
+            `Failed to invalidate prompt cache after deleting prompts in project ${projectId}`,
+            error,
+          );
+        }
 
         // Trigger webhooks for prompt deletion
         await Promise.all(
@@ -844,6 +864,16 @@ export const promptRouter = createTRPCRouter({
         const { name: promptName } = toBeLabeledPrompt;
         const newLabelSet = new Set(input.labels);
         const newLabels = [...newLabelSet];
+        // A version stored above the limit may shrink, but not grow.
+        if (
+          newLabels.length > PROMPT_LABELS_MAX_COUNT &&
+          newLabels.length > toBeLabeledPrompt.labels.length
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: PROMPT_LABELS_MAX_COUNT_ERROR,
+          });
+        }
 
         const removedLabels = [];
         for (const oldLabel of toBeLabeledPrompt.labels) {
@@ -923,6 +953,7 @@ export const promptRouter = createTRPCRouter({
             resourceType: "prompt",
             resourceId: toBeLabeledPrompt.id,
             action: "setLabel",
+            before: toBeLabeledPrompt,
             after: {
               ...toBeLabeledPrompt,
               labels: newLabels,
@@ -1103,6 +1134,20 @@ export const promptRouter = createTRPCRouter({
         projectId,
         scope: "objects:tag",
       });
+
+      // A prompt stored above the limit may shrink, but not grow.
+      if (input.tags.length > PROMPT_TAGS_MAX_COUNT) {
+        const current = await ctx.prisma.prompt.findFirst({
+          where: { projectId, name: promptName },
+          select: { tags: true },
+        });
+        if (input.tags.length > (current?.tags.length ?? 0)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: PROMPT_TAGS_MAX_COUNT_ERROR,
+          });
+        }
+      }
 
       try {
         await auditLog({
@@ -1408,12 +1453,8 @@ export const promptRouter = createTRPCRouter({
         scope: "prompts:read",
       });
 
-      throwIfNoEntitlement({
-        projectId,
-        entitlement: "prompt-protected-labels",
-        sessionUser: ctx.session.user,
-      });
-
+      // Read without the entitlement: labels protected before a downgrade are still enforced,
+      // so the settings page lists them. Adding and removing stay gated.
       const protectedLabels = await ctx.prisma.promptProtectedLabels.findMany({
         where: {
           projectId,
@@ -1538,10 +1579,11 @@ export const promptRouter = createTRPCRouter({
         where: { projectId: input.projectId },
       });
 
-      if (count > 10_000) {
+      const limitMessage = promptExportLimitMessage(count);
+      if (limitMessage !== null) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: `Project has ${count} prompt versions which exceeds the export limit of 10,000. Please contact support for bulk exports of large projects.`,
+          message: limitMessage,
         });
       }
 

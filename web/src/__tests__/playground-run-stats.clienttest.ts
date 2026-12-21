@@ -76,12 +76,20 @@ describe("computeRunStats", () => {
     const stats = computeRunStats([
       completedRun(0, {
         toolCalls: [
-          { id: "a", name: "generate_deal", args: { amount: 1, installments: 3 } },
+          {
+            id: "a",
+            name: "generate_deal",
+            args: { amount: 1, installments: 3 },
+          },
         ],
       }),
       completedRun(1, {
         toolCalls: [
-          { id: "b", name: "generate_deal", args: { installments: 3, amount: 1 } },
+          {
+            id: "b",
+            name: "generate_deal",
+            args: { installments: 3, amount: 1 },
+          },
         ],
       }),
     ]);

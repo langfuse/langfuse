@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import React, { useState } from "react";
 import { api } from "@/src/utils/api";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -12,7 +11,6 @@ type TagPromptPopverProps = {
   projectId: string;
   promptName: string;
   promptsFilter: RouterInput["prompts"]["all"];
-  className?: string;
 };
 
 export function TagPromptPopover({
@@ -21,7 +19,6 @@ export function TagPromptPopover({
   projectId,
   promptName,
   promptsFilter,
-  className,
 }: TagPromptPopverProps) {
   const [isLoading, setIsLoading] = useState(false);
   const hasAccess = useHasProjectAccess({ projectId, scope: "objects:tag" });
@@ -36,7 +33,7 @@ export function TagPromptPopover({
     },
     onError: (err, _newTags, context) => {
       utils.prompts.all.setData(promptsFilter, context?.prevPrompt);
-      trpcErrorToast(err);
+      trpcErrorToast(err, "prompt_tags.update");
       setIsLoading(false);
     },
     onSettled: (data, error, { name, tags }) => {
@@ -71,7 +68,6 @@ export function TagPromptPopover({
       hasAccess={hasAccess}
       isLoading={isLoading}
       mutateTags={mutateTags}
-      className={className}
       isTableCell
     />
   );

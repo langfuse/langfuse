@@ -1,3 +1,5 @@
+/* oxlint-disable eqeqeq -- subscription item arity checks mirror Stripe webhook edge cases */
+/* eslint-disable no-nested-ternary */
 import {
   getOrgIdFromStripeClientReference,
   isStripeClientReferenceFromCurrentCloudRegion,
@@ -11,7 +13,7 @@ import {
   CloudConfigSchema,
   InternalServerError,
   type Organization,
-  type Plan,
+  type ParsedOrganization,
   parseDbOrg,
 } from "@langfuse/shared";
 import {
@@ -21,9 +23,10 @@ import {
   startOfDayUTC,
 } from "@langfuse/shared/src/server";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { type StripeSubscriptionMetadata } from "@/src/ee/features/billing/utils/stripeSubscriptionMetadata";
-import { mapStripeProductIdToPlan } from "@/src/ee/features/billing/utils/stripeCatalogue";
-import { syncOrgPlanChangeToSfdc } from "@/src/ee/features/sfdc-sync/server";
+import { syncOrgPlanChangeToSfdc } from "@/src/ee/features/sfdc-sync/server/planChangeSync";
+import { createDefaultSpendAlertsForStripeProduct } from "@/src/ee/features/billing/server/defaultSpendAlerts";
 
 /**
  * Stripe webhook handler for managing subscription events, billing alerts, and invoice notifications.
@@ -169,6 +172,14 @@ async function getOrgBasedOnActiveSubscriptionId(
 }
 
 /**
+ * Whether a Stripe object names this cloud region, another one, or none at all.
+ * Only Stripe itself is shared between regions, so these markers are the only
+ * ownership information a region can read without access to another region's
+ * database.
+ */
+type RegionMarker = "own-region" | "other-region" | "none";
+
+/**
  * Fallback method to find an organization using the checkout session attached to a subscription.
  * Used primarily for new subscriptions where the subscription ID hasn't been saved to the org yet.
  *
@@ -179,11 +190,12 @@ async function getOrgBasedOnActiveSubscriptionId(
  * 4. Looks up the organization
  *
  * @param subscriptionId - The Stripe subscription ID to look up
- * @returns The organization associated with the checkout session, or null if not found
+ * @returns The organization associated with the checkout session (null if not
+ * found) plus the region marker the session carries
  */
 async function getOrgBasedOnCheckoutSessionAttachedToSubscription(
   subscriptionId: string,
-): Promise<Organization | null> {
+): Promise<{ organization: Organization | null; marker: RegionMarker }> {
   // get the checkout session from the subscription to retrieve the client reference for this subscription
   const checkoutSessionsResponse = await stripeClient?.checkout.sessions.list({
     subscription: subscriptionId,
@@ -191,7 +203,7 @@ async function getOrgBasedOnCheckoutSessionAttachedToSubscription(
   });
   if (!checkoutSessionsResponse || checkoutSessionsResponse.data.length !== 1) {
     logger.warn("[Stripe Webhook] No checkout session found");
-    return null;
+    return { organization: null, marker: "none" };
   }
   const checkoutSession = checkoutSessionsResponse.data[0];
 
@@ -199,13 +211,13 @@ async function getOrgBasedOnCheckoutSessionAttachedToSubscription(
   const clientReference = checkoutSession.client_reference_id;
   if (!clientReference) {
     logger.warn("[Stripe Webhook] No client reference");
-    return null;
+    return { organization: null, marker: "none" };
   }
   if (!isStripeClientReferenceFromCurrentCloudRegion(clientReference)) {
     logger.info(
       "[Stripe Webhook] Client reference not from current cloud region",
     );
-    return null;
+    return { organization: null, marker: "other-region" };
   }
   const orgId = getOrgIdFromStripeClientReference(clientReference);
 
@@ -215,8 +227,26 @@ async function getOrgBasedOnCheckoutSessionAttachedToSubscription(
       id: orgId,
     },
   });
-  return organization;
+  return { organization, marker: "own-region" };
 }
+
+/**
+ * Why the organization for a subscription could not be resolved. The
+ * distinction decides whether a human has to look: Stripe delivers every event
+ * to all cloud regions, so a miss in a region that does not own the
+ * subscription is the normal case, not a fault.
+ */
+type OrgLookupMiss =
+  /** A region marker exists and names a different region: expected fan-out. */
+  | "other-region"
+  /** A marker names this region, but the organization row is gone. */
+  | "org-row-missing"
+  /** No region marker at all, so no region can own this event. */
+  | "unattributable";
+
+type OrgLookupResult =
+  | { found: true; org: ParsedOrganization }
+  | { found: false; miss: OrgLookupMiss };
 
 /**
  * Resolve the organization for a given subscription using layered fallbacks:
@@ -224,17 +254,19 @@ async function getOrgBasedOnCheckoutSessionAttachedToSubscription(
  * 2) by Stripe customer id
  * 3) by checkout session attached to the subscription
  * 4) by subscription.metadata.orgId (last, because there might be a mismatch)
- * Returns parsed org or null if not found (caller should log/return).
+ *
+ * Never logs a miss itself: only the caller knows whether a missing
+ * organization is expected in its context. Use `logOrgLookupMiss` for that.
  */
 async function getOrgForSubscriptionWithFallbacks(
   subscription: Stripe.Subscription,
-) {
+): Promise<OrgLookupResult> {
   const subscriptionId = subscription.id;
 
   // 1) by active subscription id
   let organization = await getOrgBasedOnActiveSubscriptionId(subscriptionId);
   if (organization) {
-    return parseDbOrg(organization);
+    return { found: true, org: parseDbOrg(organization) };
   }
 
   // 2) by Stripe customer id
@@ -245,15 +277,15 @@ async function getOrgForSubscriptionWithFallbacks(
   if (customerId) {
     organization = await getOrgBasedOnCustomerId(customerId);
     if (organization) {
-      return parseDbOrg(organization);
+      return { found: true, org: parseDbOrg(organization) };
     }
   }
 
   // 3) by checkout session attached to the subscription
-  organization =
+  const checkoutSession =
     await getOrgBasedOnCheckoutSessionAttachedToSubscription(subscriptionId);
-  if (organization) {
-    return parseDbOrg(organization);
+  if (checkoutSession.organization) {
+    return { found: true, org: parseDbOrg(checkoutSession.organization) };
   }
 
   // 4) by metadata.orgId
@@ -261,17 +293,71 @@ async function getOrgForSubscriptionWithFallbacks(
   if (metadataOrgId) {
     organization = await getOrgById(metadataOrgId);
     if (organization) {
-      return parseDbOrg(organization);
+      return { found: true, org: parseDbOrg(organization) };
     }
   }
 
-  logger.error(
-    `[Stripe Webhook] getOrgForSubscriptionWithFallbacks: Organization not found for subscription ${subscriptionId}`,
-  );
-  traceException(
-    `[Stripe Webhook] getOrgForSubscriptionWithFallbacks: Organization not found for subscription ${subscriptionId}`,
-  );
-  return null;
+  // Subscription metadata is the stronger marker: it is written by the region
+  // that owns the subscription, while a checkout session only exists for
+  // subscriptions that went through our pricing page.
+  const metadataRegion = subscription.metadata?.cloudRegion;
+  const marker: RegionMarker = metadataRegion
+    ? metadataRegion === env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION
+      ? "own-region"
+      : "other-region"
+    : checkoutSession.marker;
+
+  switch (marker) {
+    case "own-region":
+      return { found: false, miss: "org-row-missing" };
+    case "other-region":
+      return { found: false, miss: "other-region" };
+    case "none":
+      return { found: false, miss: "unattributable" };
+  }
+}
+
+/**
+ * Report an unresolved organization at a severity that matches whether anyone
+ * has to act on it. Only `org-row-missing` raises a traced exception, so the
+ * webhook endpoint's error rate stays a signal rather than a background hum of
+ * expected cross-region misses.
+ *
+ * @param expected - Set by callers that know a missing organization needs no
+ * action in their context, e.g. a deletion event that has nothing left to write
+ */
+function logOrgLookupMiss({
+  miss,
+  subscriptionId,
+  context,
+  expected = false,
+}: {
+  miss: OrgLookupMiss;
+  subscriptionId: string;
+  context: string;
+  expected?: boolean;
+}) {
+  const message = `[Stripe Webhook] (${env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION}) ${context}: Organization not found for subscription ${subscriptionId} (${miss})`;
+
+  switch (miss) {
+    case "other-region":
+      logger.info(message);
+      return;
+    case "unattributable":
+      // Every region reports this same miss for the same subscription, so it is
+      // a fleet-wide fact about the Stripe object rather than a regional fault.
+      // Alerting belongs in billing reconciliation, not in one region's spans.
+      logger.warn(message);
+      return;
+    case "org-row-missing":
+      if (expected) {
+        logger.info(message);
+        return;
+      }
+      logger.error(message);
+      traceException(message);
+      return;
+  }
 }
 
 /**
@@ -310,15 +396,19 @@ async function ensureMetadataIsSetOnStripeSubscription(
   }
 
   try {
-    const parsedOrg = await getOrgForSubscriptionWithFallbacks(subscription);
-    if (!parsedOrg) {
+    const lookup = await getOrgForSubscriptionWithFallbacks(subscription);
+    if (!lookup.found) {
       // Note: all our production environments receive all webhooks from Stripe.
-      // Only one should handle the webhook; it is expected in 2/3 cases the organization is not found.
-      logger.info(
-        `[Stripe Webhook] (${currentEnvironment}) ensureMetadataIsSetOnStripeSubscription: Organization not found for subscription ${subscription.id} in Environment  ${currentEnvironment}`,
-      );
+      // Only one should handle the webhook, so all but one region are expected
+      // not to find the organization here.
+      logOrgLookupMiss({
+        miss: lookup.miss,
+        subscriptionId: subscription.id,
+        context: "ensureMetadataIsSetOnStripeSubscription",
+      });
       return;
     }
+    const parsedOrg = lookup.org;
     logger.info(
       `[Stripe Webhook]  (${currentEnvironment}) ensureMetadataIsSetOnStripeSubscription: Organization for subscription ${subscription.id} found in Environment  ${currentEnvironment}`,
     );
@@ -364,10 +454,7 @@ async function ensureMetadataIsSetOnStripeSubscription(
  * When no anchor is provided, sets to start of current day in UTC.
  * When an anchor is provided, stores it as-is (caller is responsible for UTC normalization).
  */
-export async function updateOrgBillingCycleAnchor(
-  orgId: string,
-  anchor?: Date,
-) {
+async function updateOrgBillingCycleAnchor(orgId: string, anchor?: Date) {
   return await prisma.organization.update({
     where: { id: orgId },
     data: {
@@ -376,95 +463,91 @@ export async function updateOrgBillingCycleAnchor(
   });
 }
 
-type PlanWithoutSpendAlerts =
-  | "oss"
-  | "cloud:hobby"
-  | "self-hosted:pro"
-  | "self-hosted:enterprise";
+/**
+ * Whether the event is for the Stripe subscription an org moves from on its
+ * way to ClickHouse billing, and must not touch the org. That subscription
+ * ends at the migration's start, when CHB's event switches the org. The two
+ * race, so the subscription may neither downgrade the org at its end nor write
+ * Stripe state back after the switch.
+ *
+ * A subscription that no longer ends at the start would bill the customer
+ * alongside CHB, so its events raise an error for a human to cancel it.
+ */
+function isHandledByBillingMigration(
+  parsedOrg: ParsedOrganization,
+  subscription: Stripe.Subscription,
+  action: "created" | "deleted" | "updated",
+): boolean {
+  const migration = parsedOrg.cloudConfig?.migration;
+  if (migration?.fromStripe.subscriptionId !== subscription.id) return false;
 
-const DEFAULT_SPEND_ALERT_THRESHOLDS: Record<
-  Exclude<Plan, PlanWithoutSpendAlerts>,
-  number
-> = {
-  "cloud:core": 200,
-  "cloud:pro": 1000,
-  "cloud:team": 1000,
-  "cloud:enterprise": 2000,
-};
+  const logPrefix = `[Stripe Webhook] (${env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION}) Subscription ${subscription.id} of org ${parsedOrg.id}`;
+  const startMs = Date.parse(migration.startDate);
 
-// Universal threshold applied to all plans in addition to the plan-specific threshold
-const UNIVERSAL_SPEND_ALERT_THRESHOLD = 4000;
-
-export async function createDefaultSpendAlerts({
-  orgId,
-  productId,
-}: {
-  orgId: string;
-  productId: string;
-}) {
-  const plan = mapStripeProductIdToPlan(productId) as Exclude<
-    Plan,
-    PlanWithoutSpendAlerts
-  >;
-  if (!plan) {
-    logger.error(
-      `[Stripe Webhook] createDefaultSpendAlerts: Unknown product ID ${productId}, skipping`,
-    );
-    return;
+  if (migration.status === "switched") {
+    if (endsAt(subscription, startMs)) {
+      logger.info(
+        `${logPrefix}: ignoring subscription.${action}, the org moved to ClickHouse billing`,
+      );
+    } else {
+      reportMigrationProblem(
+        `${logPrefix} is still ${subscription.status} after the org moved to ClickHouse billing, so the customer pays both; cancel it in Stripe`,
+      );
+    }
+    return true;
   }
 
-  const planThreshold = DEFAULT_SPEND_ALERT_THRESHOLDS[plan];
-  if (!planThreshold) {
-    logger.error(
-      `[Stripe Webhook] createDefaultSpendAlerts: No spend alerts configured for plan ${plan}, skipping`,
-    );
-    return;
+  if (action !== "deleted") {
+    if (!endsAt(subscription, startMs)) {
+      reportMigrationProblem(
+        `${logPrefix} no longer ends when its move to ClickHouse billing starts at ${migration.startDate}, so the customer would pay both; cancel it at that date in Stripe`,
+      );
+    }
+    return false;
   }
 
-  // Skip if org already has spend alerts (idempotency / don't overwrite user-configured alerts)
-  const existingAlerts = await prisma.cloudSpendAlert.findFirst({
-    where: { orgId },
-    select: { id: true },
-  });
-  if (existingAlerts) {
+  // Set to cancel at its period end, which the migration took as its start,
+  // the subscription ends no earlier than that.
+  const endedAt = subscription.ended_at
+    ? subscription.ended_at * 1000
+    : Date.now();
+  if (endedAt >= startMs) {
     logger.info(
-      `[Stripe Webhook] createDefaultSpendAlerts: Org ${orgId} already has spend alerts, skipping`,
+      `${logPrefix} ended at the start of its move to ClickHouse billing; the switch takes over`,
     );
-    return;
+    return true;
   }
-
-  // Create plan-specific alert plus the universal $4K alert (deduplicated)
-  const thresholds = [
-    ...new Set([planThreshold, UNIVERSAL_SPEND_ALERT_THRESHOLD]),
-  ];
-
-  for (const threshold of thresholds) {
-    const alert = await prisma.cloudSpendAlert.create({
-      data: {
-        orgId,
-        title: `Default Spend alert ($${threshold})`,
-        threshold,
-      },
-    });
-
-    await auditLog({
-      session: {
-        user: { id: "stripe-webhook" },
-        orgId,
-      },
-      orgId,
-      resourceType: "cloudSpendAlert",
-      resourceId: alert.id,
-      action: "create",
-      after: alert,
-    });
-
-    logger.info(
-      `[Stripe Webhook] createDefaultSpendAlerts: Created default alert over $${threshold} for org ${orgId} on plan ${plan}`,
-    );
-  }
+  // Cancelled early: the org drops to Hobby like any other, yet CHB still
+  // starts the plan at the migration's start, so a human has to look.
+  reportMigrationProblem(
+    `${logPrefix} ended before its move to ClickHouse billing starts at ${migration.startDate}`,
+  );
+  return false;
 }
 
+/**
+ * Whether the subscription has ended or is set to end at the given time,
+ * either at its period end or at an explicit cancel date.
+ */
+function endsAt(subscription: Stripe.Subscription, timeMs: number): boolean {
+  if (subscription.status === "canceled") return true;
+  if (subscription.cancel_at != null) {
+    return subscription.cancel_at * 1000 === timeMs;
+  }
+  return (
+    subscription.cancel_at_period_end &&
+    subscription.items.data.every(
+      (item) => item.current_period_end * 1000 === timeMs,
+    )
+  );
+}
+
+function reportMigrationProblem(message: string) {
+  logger.error(message);
+  traceException(message);
+}
+
+/** @internal */
 export async function handleSubscriptionChanged(
   subscription: Stripe.Subscription,
   action: "created" | "deleted" | "updated",
@@ -507,16 +590,22 @@ export async function handleSubscriptionChanged(
 
   const subscriptionId = subscription.id;
 
-  const parsedOrg = await getOrgForSubscriptionWithFallbacks(subscription);
-  if (!parsedOrg) {
-    logger.error(
-      `[Stripe Webhook] (${currentEnvironment}) Organization not found for subscription ${subscriptionId}`,
-    );
-    traceException(
-      `[Stripe Webhook] (${currentEnvironment}) Organization not found for subscription ${subscriptionId}`,
-    );
+  const lookup = await getOrgForSubscriptionWithFallbacks(subscription);
+  if (!lookup.found) {
+    logOrgLookupMiss({
+      miss: lookup.miss,
+      subscriptionId,
+      context: "handleSubscriptionChanged",
+      // Organization deletion cancels the subscription before deleting the row,
+      // so Stripe delivers customer.subscription.deleted once the row is
+      // already gone. There is nothing left to write, and nothing to fix.
+      expected: action === "deleted",
+    });
     return;
   }
+  const parsedOrg = lookup.org;
+
+  if (isHandledByBillingMigration(parsedOrg, subscription, action)) return;
 
   if (
     parsedOrg.cloudConfig?.stripe?.activeSubscriptionId &&
@@ -661,7 +750,7 @@ export async function handleSubscriptionChanged(
     // Auto-create default spend alerts for new subscriptions (best-effort)
     if (action === "created") {
       try {
-        await createDefaultSpendAlerts({
+        await createDefaultSpendAlertsForStripeProduct({
           orgId: parsedOrg.id,
           productId: productId,
         });
@@ -676,12 +765,10 @@ export async function handleSubscriptionChanged(
 
     // Invalidate API keys in Redis for it to be updated
     await invalidateCachedOrgApiKeys(parsedOrg.id);
+    await invalidateGatewayResolveCacheForOrganization(parsedOrg.id);
 
     auditLog({
-      session: {
-        user: { id: "stripe-webhook" },
-        orgId: parsedOrg.id,
-      },
+      userId: "stripe-webhook",
       orgId: parsedOrg.id,
       resourceType: "organization",
       resourceId: parsedOrg.id,
@@ -725,12 +812,10 @@ export async function handleSubscriptionChanged(
     // Reset billing cycle anchor on downgrade to hobby to start of today
     await updateOrgBillingCycleAnchor(parsedOrg.id);
     await invalidateCachedOrgApiKeys(parsedOrg.id);
+    await invalidateGatewayResolveCacheForOrganization(parsedOrg.id);
 
     auditLog({
-      session: {
-        user: { id: "stripe-webhook" },
-        orgId: parsedOrg.id,
-      },
+      userId: "stripe-webhook",
       orgId: parsedOrg.id,
       resourceType: "organization",
       resourceId: parsedOrg.id,

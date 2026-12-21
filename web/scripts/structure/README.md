@@ -8,8 +8,7 @@ many small, boring PRs, each visibly dropping the count:
 2. Mechanical part via `pnpm structure:move`; judgment part (splits, renames,
    authoring an `index.ts`) by hand.
 3. Re-run stats. The PR body is the item headline plus the before/after counts
-   from `--diff` ("rule 6: 104 → 63"). One item per PR; no baseline
-   regeneration unless it is the point of the PR.
+   ("rule 6: 104 → 63"). One item per PR.
 
 # structure:stats — the RFC dashboard
 
@@ -17,18 +16,14 @@ Counts violations of the [web project-structure RFC](https://linear.app/clickhou
 (meta LFE-14748) per rule, so migration progress is one visible number.
 
 ```sh
-pnpm structure:stats                          # per-rule counts (+ Δ vs baseline)
+pnpm structure:stats                          # per-rule counts
 pnpm structure:stats --rule 8                 # list rule 8's offending imports
 pnpm structure:stats --scope src/features/traces   # counts for one subtree
-pnpm structure:stats --diff                   # what got fixed / added vs baseline
-pnpm structure:stats --baseline               # re-snapshot .structure-baseline.json
 pnpm structure:stats --next [n]               # top n ranked work items (default 6)
 pnpm structure:stats --json                   # machine-readable (also with --next)
 ```
 
 A full run takes ~3s (dependency-cruiser graph) + ~1s (TS-parse census).
-`.structure-baseline.json` is committed; regenerate it deliberately after a
-fix batch so the Δ column and `--diff` track real progress.
 
 ## What to fix next
 
@@ -69,14 +64,9 @@ forces case-sensitive comparison — otherwise every importer keeps the old
 spelling and only breaks on Linux CI.
 
 Flags: `--dry-run` (print the plan and every rewrite, change nothing),
-`--no-siblings`, `--no-verify` (skip the closing `tsc` + `--diff`), `--no-color`.
+`--no-siblings`, `--no-verify` (skip the closing `tsc`), `--no-color`.
 
-The rewrites come from TypeScript's own
-`LanguageService.getEditsForFileRename` over `web/tsconfig.json` — the exact
-primitive VS Code's "move file" uses — so `@/src/...` aliases, extension-less
-specifiers, index resolution and literal dynamic `import()` are the compiler's
-problem, not ours. Booting the service costs ~5–15s and every move after that
-is instant, which is why the CLI is batch-shaped.
+The rewrites come from TypeScript's own `LanguageService.getEditsForFileRename` over the roots of `web/tsconfig.json` — the exact primitive VS Code's "move file" uses — so `@/src/...` aliases, extension-less specifiers, index resolution and literal dynamic `import()` are the compiler's problem, not ours. Booting the service costs ~5–15s and every move after that is instant, which is why the CLI is batch-shaped.
 
 - **Batch moves need a live layout.** The host is mutable: each rename bumps the
   affected script versions and the project version, so move #2 computes its
@@ -98,7 +88,7 @@ is instant, which is why the CLI is batch-shaped.
   would point a moved file at something left behind aborts the whole batch —
   move that sibling too, or do the move by hand.
 - **History is preserved**: `git mv`, so `log --follow` and `blame -C` keep
-  working. Importer rewrites go through prettier (a longer specifier can push a
+  working. Importer rewrites go through Oxfmt (a longer specifier can push a
   line past the print width) and are left **unstaged** — `git mv` stages the
   renames by nature, but staging edited importers would fold any unrelated work
   in them into this move's index entry. A rewrite target that already has
@@ -120,24 +110,24 @@ Splitting a file and directory renames are not part of the surface
 
 ## Rule → mechanism
 
-| Rule   | What                                                                                          | Counted by                                                               |
-| ------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| 1–4    | component/hook/fn/store/context file shape + naming; a `fns/` module folder groups one engine | census (TS parse)                                                        |
-| 5      | kind folders closed list (+ `constants`, `types`; `docs` anywhere)                            | census (dir walk)                                                        |
-| 6      | single-feature files live in the feature                                                      | graph (used-in inversion)                                                |
-| 7      | no importing another component's internals                                                    | graph + `.dependency-cruiser.js`                                         |
-| 8      | cross-feature imports via a feature surface (`index.ts`, `server/index.ts`)                   | graph + `.dependency-cruiser.js`                                         |
-| 9      | `index.ts` at a feature root and its `server/` root                                           | census                                                                   |
-| 10     | no client → `server/` (types excepted)                                                        | graph + `.dependency-cruiser.js`                                         |
-| 11     | no runtime import cycles                                                                      | graph + `.dependency-cruiser.js`                                         |
-| 12     | `src/pages` files import only a Page component                                                | graph + `.dependency-cruiser.js`                                         |
-| 13     | `components/ui` frozen                                                                        | census (file count, baseline ratchets adds)                              |
-| 14, 15 | design-system purity; git-mv moves                                                            | review / process — not counted                                           |
-| 16     | ESLint ignores at file level only                                                             | census (line-level disables)                                             |
-| 17     | baseline only shrinks                                                                         | this baseline + `--diff`                                                 |
-| 18     | fn/hook tests colocated flat                                                                  | census                                                                   |
-| 19     | only tests import `__tests__`                                                                 | graph + `.dependency-cruiser.js`                                         |
-| 20     | no unused exports                                                                             | graph (file-level orphans; symbol-level needs a knip config — follow-up) |
+| Rule   | What                                                                                                                                                                        | Counted by                                                               |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 1–4    | component/hook/fn/store/context file shape + naming; a `fns/` module folder groups one engine                                                                               | census (TS parse)                                                        |
+| 5      | kind folders closed list (+ `constants`, `types`; `docs` anywhere)                                                                                                          | census (dir walk)                                                        |
+| 6      | single-feature files live in the feature; **pages drive features** — a page route under `/sessions` owns `features/sessions`, even if another feature also imports the file | graph (used-in inversion + page slug)                                    |
+| 7      | no importing another component's internals                                                                                                                                  | graph + `.dependency-cruiser.js`                                         |
+| 8      | cross-feature imports via a feature surface (`index.ts`, `server/index.ts`)                                                                                                 | graph + `.dependency-cruiser.js`                                         |
+| 9      | `index.ts` at a feature root and its `server/` root                                                                                                                         | census                                                                   |
+| 10     | no client → `server/` (types excepted)                                                                                                                                      | graph + `.dependency-cruiser.js`                                         |
+| 11     | no runtime import cycles                                                                                                                                                    | graph + `.dependency-cruiser.js`                                         |
+| 12     | `src/pages` files import only a Page component                                                                                                                              | graph + `.dependency-cruiser.js`                                         |
+| 13     | `components/ui` frozen                                                                                                                                                      | census (file count)                                                      |
+| 14, 15 | design-system purity; git-mv moves                                                                                                                                          | review / process — not counted                                           |
+| 16     | ESLint ignores at file level only                                                                                                                                           | census (line-level disables)                                             |
+| 17     | new code follows the rules                                                                                                                                                  | review — not counted                                                     |
+| 18     | fn/hook tests colocated flat                                                                                                                                                | census                                                                   |
+| 19     | only tests import `__tests__`                                                                                                                                               | graph + `.dependency-cruiser.js`                                         |
+| 20     | no unused exports                                                                                                                                                           | graph (file-level orphans; symbol-level needs a knip config — follow-up) |
 
 `.dependency-cruiser.js` carries the import rules as CI-ready warnings; the
 detectors here are the exact reference implementation (the config's regex
@@ -149,6 +139,12 @@ Found by migrating `features/traces` and approved in-flight; the Linear RFC is
 the source of truth and carries the prose (handed over via the LFE-14804
 mailbox).
 
+- **Pages drive features (rule 6).** When placing a shared folder, the Next.js
+  page route that mounts it owns the destination feature — e.g. files used by
+  `pages/.../sessions/[sessionId]` belong in `features/sessions`, even if
+  `annotation-queues` also imports them. Do not filter pages out of the
+  consumer set and treat the remaining feature as the sole owner (that is how
+  ModernSession briefly lived under annotation-queues).
 - **`constants/` and `types/` are kind folders.** A constant is not a function,
   so it does not belong in `fns/`, and a per-feature `config/` or `shared/`
   folder is how predictability dies. `types/` holds one type per file, named

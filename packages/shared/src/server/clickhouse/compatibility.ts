@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
 import { createClient, type ClickHouseSettings } from "@clickhouse/client";
 import type { NodeClickHouseClientConfigOptions } from "@clickhouse/client/dist/config";
 
@@ -6,10 +7,11 @@ import { env } from "../../env";
 import { logger } from "../logger";
 import { compareParsedVersions } from "../utils/compareVersions";
 import { ClickHouseLogger, mapLogLevel } from "./clickhouse-logger";
+import { getClickhouseAuth } from "./auth";
 
 type ClickHouseVersionTuple = readonly [number, number, number, number];
 
-export type ClickHouseVersion = {
+type ClickHouseVersion = {
   raw: string;
   major: number;
   minor: number;
@@ -18,14 +20,16 @@ export type ClickHouseVersion = {
   tuple: ClickHouseVersionTuple;
 };
 
-export type ClickHouseVersionBand = {
+type ClickHouseVersionBand = {
   minInclusive: string;
   maxExclusive?: string;
 };
 
 type ClickHouseCompatibilityEnvKey =
   | "CLICKHOUSE_DISABLE_LAZY_MATERIALIZATION"
-  | "CLICKHOUSE_DISABLE_TOP_K_THROUGH_JOIN";
+  | "CLICKHOUSE_DISABLE_TOP_K_THROUGH_JOIN"
+  | "CLICKHOUSE_ENABLE_SKIP_INDEXES_ON_DATA_READ"
+  | "CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES";
 
 type ClickHouseCompatibilityEnvValue = "auto" | "true" | "false";
 
@@ -35,6 +39,12 @@ type ClickHouseCompatibilityRule = {
   value: ClickHouseSettings[string];
   reason: string;
   versionBands: ClickHouseVersionBand[];
+  /**
+   * In "auto", apply only if every configured server lists `setting` in
+   * `system.settings`: for settings in some patch releases only, which the
+   * version cannot tell.
+   */
+  requiresServerSetting?: boolean;
   overrideEnvKey: ClickHouseCompatibilityEnvKey;
 };
 
@@ -51,6 +61,11 @@ type ComputedClickHouseCompatibilityFlag = {
 
 type ResolveClickHouseCompatibilityParams = {
   version?: string | null;
+  /**
+   * The `requiresServerSetting` settings every server knows; null or missing
+   * if unknown, which keeps those rules off in "auto".
+   */
+  serverSettings?: ReadonlySet<string> | null;
   overrides?: Partial<
     Record<ClickHouseCompatibilityEnvKey, ClickHouseCompatibilityEnvValue>
   >;
@@ -87,11 +102,37 @@ const CLICKHOUSE_COMPATIBILITY_RULES: ClickHouseCompatibilityRule[] = [
     ],
     overrideEnvKey: "CLICKHOUSE_DISABLE_TOP_K_THROUGH_JOIN",
   },
+  {
+    id: "enable-skip-indexes-on-data-read",
+    setting: "use_skip_indexes_on_data_read",
+    value: 1,
+    reason:
+      "Evaluate skip indexes at granule read time to cut query startup latency. Held back below 26.2, where reading a column patched by a lightweight update fails with `Not found column _part_offset in block`.",
+    versionBands: [{ minInclusive: "26.2.0.0" }],
+    overrideEnvKey: "CLICKHOUSE_ENABLE_SKIP_INDEXES_ON_DATA_READ",
+  },
+  {
+    id: "disable-final-on-joined-tables",
+    setting: "analyzer_compatibility_apply_final_to_all_joined_tables",
+    value: 0,
+    reason:
+      "Apply FINAL only to the table it is written on. With `compatibility` below 26.6, FINAL on the left-most table of a JOIN also applies to the joined tables, e.g. `scores FINAL JOIN events_core` (ClickHouse #108979).",
+    versionBands: [{ minInclusive: "26.6.0.0" }],
+    requiresServerSetting: true,
+    overrideEnvKey: "CLICKHOUSE_DISABLE_FINAL_ON_JOINED_TABLES",
+  },
 ];
 
+/** The settings that rules with `requiresServerSetting` need the server to know. */
+const SERVER_SETTINGS_TO_DETECT = CLICKHOUSE_COMPATIBILITY_RULES.filter(
+  (rule) => rule.requiresServerSetting,
+).map((rule) => rule.setting);
+
 let detectedClickHouseVersion: string | null = null;
+let detectedServerSettings: ReadonlySet<string> | null = null;
 let initializationPromise: Promise<void> | null = null;
 
+/** @internal */
 export const parseClickHouseVersion = (
   rawVersion: string,
 ): ClickHouseVersion | null => {
@@ -133,6 +174,7 @@ const parseVersionBound = (version: string): ClickHouseVersion => {
   return parsed;
 };
 
+/** @internal */
 export const isClickHouseVersionInBand = (
   version: string | ClickHouseVersion,
   band: ClickHouseVersionBand,
@@ -154,8 +196,52 @@ export const isClickHouseVersionInBand = (
   return true;
 };
 
+// The setting was introduced in ClickHouse 24.4.
+const CLICKHOUSE_JSON_BAD_UNICODE_ESCAPE_MIN_VERSION = "24.4.0.0";
+
+type ClickHouseJsonBadUnicodeEscapeMode = NonNullable<
+  typeof env.LANGFUSE_JSON_BAD_UNICODE_ESCAPE
+>;
+
+type ResolvedClickHouseJsonBadUnicodeEscapeMode = Exclude<
+  ClickHouseJsonBadUnicodeEscapeMode,
+  "auto"
+>;
+
+/** @internal */
+export const resolveClickHouseJsonBadUnicodeEscapeMode = ({
+  version,
+  configuredMode,
+  applicationVersion = VERSION,
+}: {
+  version?: string | null;
+  configuredMode?: ClickHouseJsonBadUnicodeEscapeMode;
+  applicationVersion?: string;
+} = {}): ResolvedClickHouseJsonBadUnicodeEscapeMode => {
+  const mode =
+    configuredMode ??
+    (applicationVersion.startsWith("v4.") ? "no_throw" : "auto");
+
+  if (mode !== "auto") return mode;
+
+  return version &&
+    isClickHouseVersionInBand(version, {
+      minInclusive: CLICKHOUSE_JSON_BAD_UNICODE_ESCAPE_MIN_VERSION,
+    })
+    ? "no_throw"
+    : "sanitize";
+};
+
+export const getClickHouseJsonBadUnicodeEscapeMode = () =>
+  resolveClickHouseJsonBadUnicodeEscapeMode({
+    version: detectedClickHouseVersion,
+    configuredMode: env.LANGFUSE_JSON_BAD_UNICODE_ESCAPE,
+  });
+
+/** @internal */
 export const resolveClickHouseCompatibility = ({
   version,
+  serverSettings,
   overrides,
 }: ResolveClickHouseCompatibilityParams = {}): ResolvedClickHouseCompatibility => {
   const parsedVersion = version ? parseClickHouseVersion(version) : null;
@@ -172,8 +258,13 @@ export const resolveClickHouseCompatibility = ({
         isClickHouseVersionInBand(parsedVersion, band),
       );
 
+    const serverKnowsSetting =
+      !rule.requiresServerSetting ||
+      (serverSettings?.has(rule.setting) ?? false);
+
     const applied =
-      override === "true" || (override === "auto" && matchesVersionBand);
+      override === "true" ||
+      (override === "auto" && matchesVersionBand && serverKnowsSetting);
 
     flags.push({
       id: rule.id,
@@ -196,8 +287,17 @@ export const resolveClickHouseCompatibility = ({
 };
 
 export const getClickHouseCompatibilitySettings = (): ClickHouseSettings =>
-  resolveClickHouseCompatibility({ version: detectedClickHouseVersion })
-    .settings;
+  resolveClickHouseCompatibility({
+    version: detectedClickHouseVersion,
+    serverSettings: detectedServerSettings,
+  }).settings;
+
+/**
+ * ClickHouse server version detected at startup, or null when detection
+ * failed or has not run.
+ */
+export const getDetectedClickHouseVersion = (): string | null =>
+  detectedClickHouseVersion;
 
 export const initializeClickhouseCompatibility = async (): Promise<void> => {
   if (initializationPromise) return initializationPromise;
@@ -205,13 +305,16 @@ export const initializeClickhouseCompatibility = async (): Promise<void> => {
   initializationPromise = (async () => {
     try {
       const clickHouseVersion = await fetchClickHouseVersion();
+      const serverSettings = await fetchSettingsKnownByAllServers();
       const resolved = resolveClickHouseCompatibility({
         version: clickHouseVersion,
+        serverSettings,
       });
 
-      logger.info("Resolved ClickHouse compatibility from version", {
+      logger.info("Resolved ClickHouse compatibility", {
         clickhouseVersion: clickHouseVersion,
         parsedClickHouseVersion: resolved.parsedVersion,
+        detectedServerSettings: serverSettings ? [...serverSettings] : null,
         computedCompatibilityFlags: resolved.flags,
         settings: resolved.settings,
       });
@@ -223,6 +326,7 @@ export const initializeClickhouseCompatibility = async (): Promise<void> => {
       }
 
       detectedClickHouseVersion = clickHouseVersion;
+      detectedServerSettings = serverSettings;
 
       if (resolved.appliedRules.length > 0) {
         logger.info("Applying ClickHouse compatibility settings", {
@@ -253,7 +357,7 @@ export const initializeClickhouseCompatibility = async (): Promise<void> => {
 };
 
 const fetchClickHouseVersion = async (): Promise<string> => {
-  const client = createClient(getClickHouseVersionClientConfig());
+  const client = createClient(getProbeClientConfig(env.CLICKHOUSE_URL));
 
   try {
     const result = await client.query({
@@ -273,25 +377,79 @@ const fetchClickHouseVersion = async (): Promise<string> => {
   }
 };
 
-const getClickHouseVersionClientConfig =
-  (): NodeClickHouseClientConfigOptions => {
-    return {
-      url: env.CLICKHOUSE_URL,
-      username: env.CLICKHOUSE_USER,
-      password: env.CLICKHOUSE_PASSWORD,
-      database: env.CLICKHOUSE_DB,
-      application: `langfuse/${VERSION.replace("v", "")}`,
-      request_timeout: 10_000,
-      log: {
-        LoggerClass: ClickHouseLogger,
-        level: mapLogLevel(env.LANGFUSE_LOG_LEVEL ?? "info"),
-      },
-    };
+/**
+ * The SERVER_SETTINGS_TO_DETECT that the main and every read-only server know,
+ * since queries go to all of them; null if a lookup fails.
+ */
+const fetchSettingsKnownByAllServers =
+  async (): Promise<ReadonlySet<string> | null> => {
+    const urls = new Set([
+      env.CLICKHOUSE_URL,
+      ...[
+        env.CLICKHOUSE_READ_ONLY_URL,
+        env.CLICKHOUSE_EVENTS_READ_ONLY_URL,
+      ].filter((url): url is string => Boolean(url)),
+    ]);
+    let common: ReadonlySet<string> = new Set(SERVER_SETTINGS_TO_DETECT);
+    for (const known of await Promise.all(
+      [...urls].map(fetchKnownServerSettings),
+    )) {
+      if (!known) return null;
+      common = new Set([...common].filter((setting) => known.has(setting)));
+    }
+    return common;
   };
 
+/** The subset of SERVER_SETTINGS_TO_DETECT the server knows, or null if the lookup fails. */
+const fetchKnownServerSettings = async (
+  url: string,
+): Promise<ReadonlySet<string> | null> => {
+  const client = createClient(getProbeClientConfig(url));
+  try {
+    const result = await client.query({
+      query:
+        "SELECT name FROM system.settings WHERE name IN {names:Array(String)}",
+      query_params: { names: SERVER_SETTINGS_TO_DETECT },
+      format: "JSONEachRow",
+    });
+    const rows = await result.json<{ name: string }>();
+    return new Set(rows.map((row) => row.name));
+  } catch (error) {
+    logger.warn(
+      "Failed to read ClickHouse settings; compatibility rules that need a server setting stay off",
+      {
+        settings: SERVER_SETTINGS_TO_DETECT,
+        error: error instanceof Error ? error.message : String(error),
+      },
+    );
+    return null;
+  } finally {
+    await client.close();
+  }
+};
+
+const getProbeClientConfig = (
+  url: string,
+): NodeClickHouseClientConfigOptions => {
+  return {
+    url,
+    ...getClickhouseAuth().config,
+    database: env.CLICKHOUSE_DB,
+    application: `langfuse/${VERSION.replace("v", "")}`,
+    request_timeout: 10_000,
+    log: {
+      LoggerClass: ClickHouseLogger,
+      level: mapLogLevel(env.LANGFUSE_LOG_LEVEL ?? "info"),
+    },
+  };
+};
+
+/** @internal */
 export const setClickHouseCompatibilityVersionForTests = (
   version: string | null,
+  serverSettings: ReadonlySet<string> | null = null,
 ): void => {
   detectedClickHouseVersion = version;
+  detectedServerSettings = serverSettings;
   initializationPromise = null;
 };

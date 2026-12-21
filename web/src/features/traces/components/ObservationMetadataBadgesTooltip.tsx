@@ -1,67 +1,70 @@
-/**
- * Tooltip-based metadata badges for ObservationDetailView
- * These badges use BreakdownTooltip to show detailed cost/usage information
- */
+/* eslint-disable @repo/component-file-structure, @typescript-eslint/no-use-before-define */
+/** Cost and token metrics for the trace, observation and session headers; breakdowns open on hover. */
 
-import { type ObservationType, isGenerationLike } from "@langfuse/shared";
-import { Badge } from "@/src/components/ui/badge";
-import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { usdFormatter, formatTokenCounts } from "@/src/utils/numbers";
-import { InfoIcon } from "lucide-react";
+import { Metric } from "@/src/components/design-system/Metric/Metric";
+import { UsageCostWarningBadge } from "@/src/features/traces/components/UsageCostWarningBadge";
+import {
+  BreakdownTooltip,
+  type CostSource,
+  type PriceSource,
+} from "@/src/features/traces/components/BreakdownTooltip";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
-export function CostBadge({
-  totalCost,
-  costDetails,
-}: {
-  totalCost: number | null;
-  costDetails: Record<string, number> | undefined;
-}) {
-  // Don't show if no cost data or cost is 0
-  if (totalCost == null || totalCost === 0 || !costDetails) return null;
+/** Header cost: short, with the exact value on hover. */
+export const formatMetricCost = (cost: number) =>
+  formatUsd(cost, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
+/** Header tokens, e.g. "21k tokens". */
+export const formatMetricTokens = (tokens: number) =>
+  `${formatNumber(tokens, { notation: "compact", maximumFractionDigits: 0 }).toLowerCase()} tokens`;
+
+type CostBadgeProps =
+  | {
+      variant?: "cost";
+      totalCost: number;
+      costDetails: Record<string, number>;
+      priceSource?: PriceSource;
+      costSource?: CostSource;
+    }
+  /** A generation nothing priced; the tooltip differs when no usage was sent either. */
+  | { variant: "missing"; projectId: string; hasUsage: boolean };
+
+export function CostBadge(props: CostBadgeProps) {
+  if (props.variant === "missing") {
+    return (
+      <UsageCostWarningBadge
+        projectId={props.projectId}
+        label="no cost"
+        description={
+          props.hasUsage
+            ? "No model price matched this generation. Add a model definition, or submit costs directly."
+            : "No token usage or cost was submitted for this generation. Send token usage and a model name, or submit costs directly."
+        }
+      />
+    );
+  }
+  const { totalCost, costDetails, priceSource, costSource } = props;
+  if (!hasBreakdown(costDetails)) {
+    return (
+      <Metric
+        value={formatMetricCost(totalCost)}
+        title={`exact $${totalCost.toFixed(6)}`}
+      />
+    );
+  }
   return (
-    <BreakdownTooltip details={costDetails} isCost={true}>
-      <Badge variant="tertiary" className="flex items-center gap-1">
-        <span>{usdFormatter(totalCost)}</span>
-        <InfoIcon className="h-3 w-3" />
-      </Badge>
+    <BreakdownTooltip
+      details={costDetails}
+      isCost={true}
+      priceSource={priceSource}
+      costSource={costSource}
+    >
+      <Metric interactive value={formatMetricCost(totalCost)} />
     </BreakdownTooltip>
   );
 }
 
-export function UsageBadge({
-  type,
-  inputUsage,
-  outputUsage,
-  totalUsage,
-  usageDetails,
-}: {
-  type: ObservationType;
-  inputUsage: number;
-  outputUsage: number;
-  totalUsage: number;
-  usageDetails: Record<string, number> | undefined;
-}) {
-  // Only show for generation-like observations
-  if (!isGenerationLike(type) || !usageDetails) return null;
-
-  const tokenText = formatTokenCounts(
-    inputUsage,
-    outputUsage,
-    totalUsage,
-    true,
-  );
-  const hasText = tokenText.length > 0;
-
-  return (
-    <BreakdownTooltip details={usageDetails} isCost={false}>
-      <Badge
-        variant="tertiary"
-        className={`flex items-center gap-1 ${!hasText ? "h-6 pl-2" : ""}`}
-      >
-        {hasText && <span>{tokenText}</span>}
-        <InfoIcon className="h-3 w-3" />
-      </Badge>
-    </BreakdownTooltip>
-  );
-}
+/** A breakdown of nothing but zeros has nothing to say. */
+export const hasBreakdown = (details: Record<string, number>) =>
+  Object.values(details).some((value) => value > 0);

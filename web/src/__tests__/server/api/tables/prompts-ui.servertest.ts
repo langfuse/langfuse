@@ -5,14 +5,13 @@ import {
   createObservationsCh,
   createScoresCh,
   createTraceScore,
-} from "@langfuse/shared/src/server";
-import {
   getAggregatedScoresForPromptsFromEvents,
   buildAggregatedScoresForPromptsFromEventsQuery,
   getObservationMetricsForPrompts,
   getObservationMetricsForPromptsFromEvents,
   getObservationsWithPromptName,
   getObservationsWithPromptNameFromEvents,
+  toClickhouseDateTime,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { v4 } from "uuid";
@@ -444,6 +443,17 @@ describe("UI Prompts Table", () => {
           usage_details: { input: 100, output: 200, total: 300 },
           cost_details: { input: 1, output: 2, total: 3 },
         }),
+        createEvent({
+          project_id: projectId,
+          trace_id: v4(),
+          span_id: v4(),
+          type: "GENERATION",
+          prompt_id: promptId,
+          prompt_name: "folder/test-prompt",
+          prompt_version: 8,
+          start_time: startTime,
+          end_time: null,
+        }),
       ]);
 
       const result = await getObservationMetricsForPromptsFromEvents(
@@ -452,6 +462,7 @@ describe("UI Prompts Table", () => {
       );
 
       expect(result).toEqual([
+        expect.objectContaining({ promptVersion: 8, medianLatencyMs: null }),
         {
           count: 1,
           firstObservation: new Date("2026-07-16T13:42:33.028Z"),
@@ -474,7 +485,7 @@ describe("UI Prompts Table", () => {
       const promptId = v4();
       const traceId = v4();
       const spanId = v4();
-      const startTime = Date.parse("2026-07-16T13:42:33.028Z") * 1000;
+      const startTime = Date.parse("2026-07-16T13:42:33.028Z");
       const event = createEvent({
         project_id: projectId,
         trace_id: traceId,
@@ -484,7 +495,7 @@ describe("UI Prompts Table", () => {
         prompt_name: "folder/test-prompt",
         prompt_version: 7,
         start_time: startTime,
-        end_time: startTime + 1_000_000,
+        end_time: startTime + 1_000,
         event_ts: startTime,
         usage_details: { input: 100, output: 200, total: 300 },
         cost_details: { input: 1, output: 2, total: 3 },
@@ -494,8 +505,8 @@ describe("UI Prompts Table", () => {
       await createEventsCh([
         {
           ...event,
-          end_time: startTime + 4_000_000,
-          event_ts: startTime + 1_000_000,
+          end_time: toClickhouseDateTime(startTime + 4_000),
+          event_ts: toClickhouseDateTime(startTime + 1_000),
           usage_details: { input: 400, output: 500, total: 900 },
           cost_details: { input: 4, output: 5, total: 9 },
         },
@@ -570,6 +581,7 @@ describe("UI Prompts Table", () => {
         promptId,
         name: "observation-score",
         value: 1,
+        timestamp: expect.any(Date),
       }),
     ]);
     expect(traceScores).toEqual([
@@ -588,9 +600,9 @@ describe("UI Prompts Table", () => {
       "observation",
     );
 
-    expect(query).toContain("INNER JOIN prompt_events");
-    expect(query).toContain(
-      "(s.trace_id, s.observation_id) IN (SELECT trace_id, span_id FROM prompt_events",
+    expect(query).toMatch(/inner join prompt_events/i);
+    expect(query).toMatch(
+      /\(s\.trace_id, s\.observation_id\) in \(select trace_id, span_id from prompt_events/i,
     );
   });
 

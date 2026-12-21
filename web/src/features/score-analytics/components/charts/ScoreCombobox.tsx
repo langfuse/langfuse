@@ -1,11 +1,7 @@
-/* eslint-disable @repo/no-style-props */
 import { useMemo } from "react";
-import {
-  Combobox,
-  type ComboboxOptionGroup,
-} from "@/src/components/ui/combobox";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Button } from "@/src/components/ui/button";
-import { X } from "lucide-react";
+import { X } from "@langfuse/icons";
 
 export interface ScoreOption {
   value: string; // "name-dataType-source"
@@ -21,7 +17,6 @@ interface ScoreComboboxProps {
   placeholder?: string;
   filterByDataType?: string | string[];
   disabled?: boolean;
-  className?: string;
 }
 
 export function ScoreCombobox({
@@ -31,7 +26,6 @@ export function ScoreCombobox({
   placeholder = "Select score",
   filterByDataType,
   disabled = false,
-  className,
 }: ScoreComboboxProps) {
   // 1. Filter options by dataType
   const filteredOptions = useMemo(() => {
@@ -46,7 +40,7 @@ export function ScoreCombobox({
   }, [options, filterByDataType]);
 
   // 2. Group by dataType
-  const groupedOptions: ComboboxOptionGroup<string>[] = useMemo(() => {
+  const groupedOptions = useMemo(() => {
     const grouped = filteredOptions.reduce(
       (acc, opt) => {
         if (!acc[opt.dataType]) acc[opt.dataType] = [];
@@ -66,7 +60,9 @@ export function ScoreCombobox({
     return typeOrder
       .filter((type) => grouped[type]?.length > 0)
       .map((type) => ({
-        heading: typeLabels[type],
+        type: "group" as const,
+        id: type,
+        label: typeLabels[type],
         options: grouped[type].map((opt) => ({
           value: opt.value,
           label: `${opt.name} • ${opt.source}`,
@@ -85,16 +81,17 @@ export function ScoreCombobox({
 
   return (
     <div className="flex items-center gap-2">
-      <Combobox
-        value={value ?? ""}
-        onValueChange={handleValueChange}
-        options={groupedOptions}
-        placeholder={placeholder}
-        searchPlaceholder="Search scores..."
-        emptyText="No scores found."
-        disabled={disabled}
-        className={className}
-      />
+      <div className="h-8 w-[200px]">
+        <SelectInput
+          value={value ?? ""}
+          onValueChange={handleValueChange}
+          options={groupedOptions}
+          placeholder={placeholder}
+          search={{ placeholder: "Search scores..." }}
+          emptyMessage="No scores found."
+          disabled={disabled}
+        />
+      </div>
 
       {value && !disabled && (
         <Button
@@ -104,7 +101,7 @@ export function ScoreCombobox({
           title="Clear selection"
           className="h-6 w-6 shrink-0"
         >
-          <X className="h-3 w-3" />
+          <X size="base" color="default" />
         </Button>
       )}
     </div>

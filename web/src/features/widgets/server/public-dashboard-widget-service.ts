@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { isEqual } from "lodash";
 import { DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import {
   DashboardService,
@@ -6,21 +7,28 @@ import {
   queryViewToDashboardWidgetView,
   resolveDashboardWidgetMinVersion,
   type WidgetDomain,
+  type WidgetReadDomain,
+  type ApiAccessScope,
 } from "@langfuse/shared/src/server";
-import type { ApiAccessScope } from "@langfuse/shared/src/server";
 import {
   getValidAggregationsForMeasureType,
   getViewDeclaration,
   type ViewVersion,
 } from "@langfuse/shared/query";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { createUnstablePublicApiError } from "@/src/features/public-api/server/unstable-public-api-error-contract";
+import { createStructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
 import {
   PostUnstableDashboardWidgetResponse,
+  GetUnstableDashboardWidgetResponse,
   type DashboardWidgetViewOutputType,
   type PostUnstableDashboardWidgetBodyType,
 } from "@/src/features/public-api/types/unstable-dashboard-widgets";
-import { ChartConfigSchema, LangfuseNotFoundError } from "@langfuse/shared";
+
+import {
+  ChartConfigSchema,
+  LangfuseNotFoundError,
+  LangfuseConflictError,
+} from "@langfuse/shared";
 import {
   getWidgetImportFilterConfig,
   partitionStoredUiTableFiltersToView,
@@ -42,7 +50,7 @@ const throwInvalidWidget = (params: {
   field?: string;
   allowedValues?: string[];
 }): never => {
-  throw createUnstablePublicApiError({
+  throw createStructuredPublicApiError({
     httpCode: 400,
     code: "invalid_request",
     message: params.message,
@@ -106,15 +114,26 @@ type PublicDashboardWidgetInput = Omit<
 export function normalizePublicDashboardWidgetInput(
   input: PublicDashboardWidgetInput,
 ): NormalizedWidgetInput {
+  const filters = normalizePublicWidgetFilters(input.view, input.filters);
+  return {
+    ...input,
+    filters,
+    chartConfig: normalizePublicWidgetChartConfig(input),
+  };
+}
+
+/** Maps filters onto the widget's view and rejects columns it cannot filter on. */
+function normalizePublicWidgetFilters(
+  view: PublicDashboardWidgetInput["view"],
+  filters: PublicDashboardWidgetInput["filters"],
+): NormalizedWidgetInput["filters"] {
   const { mappedFilters, unsupportedFilters } =
-    partitionStoredUiTableFiltersToView(input.view, input.filters);
-  const { allowedColumns, columnAliases } = getWidgetImportFilterConfig(
-    input.view,
-  );
+    partitionStoredUiTableFiltersToView(view, filters);
+  const { allowedColumns, columnAliases } = getWidgetImportFilterConfig(view);
 
   if (unsupportedFilters.length > 0) {
     throwInvalidWidget({
-      message: `Unsupported filter column for view "${input.view}": ${unsupportedFilters.map((filter) => filter.column).join(", ")}`,
+      message: `Unsupported filter column for view "${view}": ${unsupportedFilters.map((filter) => filter.column).join(", ")}`,
       field: "filters",
     });
   }
@@ -126,11 +145,20 @@ export function normalizePublicDashboardWidgetInput(
 
   if (invalidFilterColumns.length > 0) {
     throwInvalidWidget({
-      message: `Unsupported filter column for view "${input.view}": ${invalidFilterColumns.join(", ")}`,
+      message: `Unsupported filter column for view "${view}": ${invalidFilterColumns.join(", ")}`,
       field: "filters",
     });
   }
 
+  return mappedFilters.map((filter) => ({
+    ...filter,
+    column: columnAliases[filter.column] ?? filter.column,
+  }));
+}
+
+function normalizePublicWidgetChartConfig(
+  input: Pick<PublicDashboardWidgetInput, "chartType" | "chartConfig">,
+): NormalizedWidgetInput["chartConfig"] {
   // chartConfig.type defaults to chartType; when given explicitly it must
   // match. Per-type option validation happens after the type is resolved.
   const chartConfigType = input.chartConfig?.type ?? input.chartType;
@@ -152,16 +180,7 @@ export function normalizePublicDashboardWidgetInput(
       field: "chartConfig",
     });
   }
-
-  const normalizedFilters = mappedFilters.map((filter) => ({
-    ...filter,
-    column: columnAliases[filter.column] ?? filter.column,
-  }));
-  return {
-    ...input,
-    filters: normalizedFilters,
-    chartConfig: chartConfig.data,
-  };
+  return chartConfig.data;
 }
 
 export function validatePublicDashboardWidgetInput(
@@ -255,20 +274,33 @@ export function validatePublicDashboardWidgetInput(
   }
 }
 
-export function toApiDashboardWidget(widget: WidgetDomain) {
-  return PostUnstableDashboardWidgetResponse.parse({
+function publicWidgetFields(widget: WidgetReadDomain) {
+  return {
+    invalid: widget.invalid,
     id: widget.id,
+    definition: widget.definition ?? null,
+    revision: widget.revision ?? 0,
     createdAt: widget.createdAt,
     updatedAt: widget.updatedAt,
     name: widget.name,
     description: widget.description,
-    view: dashboardWidgetViewToQueryView[widget.view],
+    view: widget.invalid
+      ? widget.view
+      : dashboardWidgetViewToQueryView[widget.view],
     dimensions: widget.dimensions,
     metrics: widget.metrics,
     filters: widget.filters,
     chartType: widget.chartType,
     chartConfig: widget.chartConfig,
-  });
+  };
+}
+
+function toApiDashboardWidget(widget: WidgetDomain) {
+  return PostUnstableDashboardWidgetResponse.parse(publicWidgetFields(widget));
+}
+
+function toApiDashboardWidgetRead(widget: WidgetReadDomain) {
+  return GetUnstableDashboardWidgetResponse.parse(publicWidgetFields(widget));
 }
 
 export async function createPublicDashboardWidget(params: {
@@ -297,7 +329,8 @@ export async function createPublicDashboardWidget(params: {
   return toApiDashboardWidget(widget);
 }
 
-function toPublicWidgetInput(widget: WidgetDomain) {
+/** A stored widget's definition in the public API shape, without its record fields. */
+export function toPublicWidgetInput(widget: WidgetDomain) {
   const {
     id: _id,
     createdAt: _createdAt,
@@ -305,6 +338,21 @@ function toPublicWidgetInput(widget: WidgetDomain) {
     ...input
   } = toApiDashboardWidget(widget);
   return input;
+}
+
+/**
+ * Stored filters are re-checked only when a patch changes them or moves the
+ * widget to another view, so a stored filter that has since become invalid
+ * does not block unrelated edits such as a rename.
+ */
+function patchKeepsStoredFilters(
+  current: ReturnType<typeof toPublicWidgetInput>,
+  patch: Partial<PostUnstableDashboardWidgetBodyType>,
+): boolean {
+  const sameView = patch.view === undefined || patch.view === current.view;
+  const sameFilters =
+    patch.filters === undefined || isEqual(patch.filters, current.filters);
+  return sameView && sameFilters;
 }
 
 async function getProjectWidgetOrThrow(projectId: string, widgetId: string) {
@@ -322,7 +370,7 @@ export async function listPublicDashboardWidgets(params: {
 }) {
   const result = await DashboardService.listWidgets(params);
   return {
-    data: result.widgets.map(toApiDashboardWidget),
+    data: result.widgets.map(toApiDashboardWidgetRead),
     meta: {
       page: params.page,
       limit: params.limit,
@@ -336,7 +384,7 @@ export async function getPublicDashboardWidget(params: {
   projectId: string;
   widgetId: string;
 }) {
-  return toApiDashboardWidget(
+  return toApiDashboardWidgetRead(
     await getProjectWidgetOrThrow(params.projectId, params.widgetId),
   );
 }
@@ -351,11 +399,15 @@ export async function updatePublicDashboardWidget(params: {
     params.projectId,
     params.widgetId,
   );
+  if (current.invalid)
+    throw new LangfuseConflictError(
+      "This widget has an unsupported configuration and cannot be edited",
+    );
   const currentPublic = toPublicWidgetInput(current);
   const chartTypeChanged =
     params.input.chartType !== undefined &&
     params.input.chartType !== currentPublic.chartType;
-  const input = normalizePublicDashboardWidgetInput({
+  const merged = {
     ...currentPublic,
     ...params.input,
     // A chartType change without an explicit chartConfig resets the config
@@ -366,7 +418,14 @@ export async function updatePublicDashboardWidget(params: {
       (chartTypeChanged
         ? { type: params.input.chartType }
         : currentPublic.chartConfig),
-  });
+  };
+  const input: NormalizedWidgetInput = {
+    ...merged,
+    filters: patchKeepsStoredFilters(currentPublic, params.input)
+      ? currentPublic.filters
+      : normalizePublicWidgetFilters(merged.view, merged.filters),
+    chartConfig: normalizePublicWidgetChartConfig(merged),
+  };
   const persistedMinVersion =
     current.view === queryViewToDashboardWidgetView[input.view]
       ? current.minVersion
@@ -411,6 +470,6 @@ export async function deletePublicDashboardWidget(params: {
     projectId: params.projectId,
     orgId: params.auditScope.orgId,
     apiKeyId: params.auditScope.apiKeyId,
-    before: toApiDashboardWidget(current),
+    before: toApiDashboardWidgetRead(current),
   });
 }

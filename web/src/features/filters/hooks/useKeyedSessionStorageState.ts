@@ -62,6 +62,13 @@ export function useKeyedSessionStorageState<T>(
             ? (next as (value: T) => T)(baseValue)
             : next;
 
+        if (
+          previous.key === storageKey &&
+          Object.is(previous.value, resolved)
+        ) {
+          return previous;
+        }
+
         return {
           key: storageKey,
           value: resolved,
@@ -86,5 +93,10 @@ export function useKeyedSessionStorageState<T>(
     });
   }, [storageKey, initialValue]);
 
-  return [state.value, setValue, clearValue] as const;
+  const value =
+    state.key === storageKey
+      ? state.value
+      : readSessionStorageValue({ storageKey, fallback: initialValue });
+
+  return [value, setValue, clearValue] as const;
 }

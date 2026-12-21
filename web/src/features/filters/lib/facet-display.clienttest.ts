@@ -1,4 +1,10 @@
-import { getFacetSummary, rankFacetOptions } from "./facet-display";
+// @vitest-environment node
+
+import {
+  getFacetSummary,
+  rankFacetOptions,
+  rankFacetsByName,
+} from "./facet-display";
 import type {
   CategoricalUIFilter,
   NumericUIFilter,
@@ -31,25 +37,12 @@ function categorical(
 }
 
 describe("getFacetSummary", () => {
-  it("reads 'All' for an inactive checkbox facet with options (all-checked = no filter)", () => {
+  it("stays quiet for an inactive checkbox facet, whatever it keeps checked", () => {
+    expect(getFacetSummary(categorical({}))).toBeNull();
     expect(
       getFacetSummary(categorical({ options: ["a", "b"], value: ["a", "b"] })),
-    ).toBe("All");
-  });
-
-  it("stays quiet for an inactive facet without options", () => {
-    expect(getFacetSummary(categorical({}))).toBeNull();
-  });
-
-  it("describes the kept subset of an inactive facet under an implicit default (managed environments)", () => {
-    expect(
-      getFacetSummary(
-        categorical({
-          options: ["default", "sdk-experiment", "langfuse-evaluation"],
-          value: ["default"],
-        }),
-      ),
-    ).toBe("default");
+    ).toBeNull();
+    // Managed environments keep a strict subset without an authored filter.
     expect(
       getFacetSummary(
         categorical({
@@ -57,7 +50,7 @@ describe("getFacetSummary", () => {
           value: ["default", "dev"],
         }),
       ),
-    ).toBe("2 selected");
+    ).toBeNull();
   });
 
   it("names a single selected value, honoring display labels", () => {
@@ -108,14 +101,6 @@ describe("getFacetSummary", () => {
     ).toBe("not 2 values");
   });
 
-  it("stays quiet on single-option facets instead of a meaningless 'All'", () => {
-    expect(
-      getFacetSummary(
-        categorical({ options: ["default"], value: ["default"] }),
-      ),
-    ).toBeNull();
-  });
-
   it("reports both checkbox and text parts when a column carries both", () => {
     expect(
       getFacetSummary(
@@ -158,7 +143,7 @@ describe("getFacetSummary", () => {
     ).toBe("not legacy");
   });
 
-  it("reads an explicit keep-everything filter as an active 'All' (managed env override)", () => {
+  it("counts a finite positive selection even when every loaded option is checked", () => {
     expect(
       getFacetSummary(
         categorical({
@@ -168,7 +153,7 @@ describe("getFacetSummary", () => {
           value: ["default", "dev"],
         }),
       ),
-    ).toBe("All");
+    ).toBe("2 selected");
   });
 
   it("says 'filtered' for a live none-of whose exclusions fell out of the option list", () => {
@@ -212,6 +197,11 @@ describe("getFacetSummary", () => {
       type: "numeric",
       isActive: true,
       value: [0.5, 30],
+      conditions: [
+        { column: "col", type: "number", operator: ">=", value: 0.5 },
+        { column: "col", type: "number", operator: "<=", value: 30 },
+      ],
+      onRemoveCondition: () => {},
       min: 0,
       max: 60,
       unit: "s",
@@ -273,5 +263,32 @@ describe("rankFacetOptions", () => {
 
   it("returns everything unchanged for an empty query", () => {
     expect(rankFacetOptions(["b", "a"], "")).toEqual(["b", "a"]);
+  });
+});
+
+describe("rankFacetsByName", () => {
+  const facets = [
+    { column: "userId", label: "User ID" },
+    { column: "sessionId", label: "Session ID" },
+    { column: "totalTokens", label: "Total Tokens" },
+  ];
+
+  it("matches the column key as well as the label", () => {
+    // The label's space defeats a label-only match on "userid".
+    expect(rankFacetsByName(facets, "userid")).toEqual([facets[0]]);
+    expect(rankFacetsByName(facets, "tokens")).toEqual([facets[2]]);
+  });
+
+  it("ranks prefix matches before substring matches", () => {
+    // "name" is the Trace Name facet's own key (prefix) and only part of the
+    // Prompt Name one (substring) — the traces sidebar's real shape.
+    const named = [
+      { column: "promptName", label: "Prompt Name" },
+      { column: "name", label: "Trace Name" },
+    ];
+    expect(rankFacetsByName(named, "name").map((f) => f.column)).toEqual([
+      "name",
+      "promptName",
+    ]);
   });
 });

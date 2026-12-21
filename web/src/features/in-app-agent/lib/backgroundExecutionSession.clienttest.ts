@@ -2,8 +2,12 @@ import { EventType } from "@ag-ui/core";
 import type { AgentSubscriber } from "@ag-ui/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { InAppAgentRunErrorCode, InAppAgentRunStatus } from "@langfuse/shared";
-import type { AgUiMessage } from "@langfuse/shared/in-app-agent";
+import {
+  IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
+  InAppAgentRunErrorCode,
+  InAppAgentRunStatus,
+  type AgUiMessage,
+} from "@langfuse/shared/in-app-agent";
 
 import { InAppAgentBackgroundClient } from "./backgroundAgentClient";
 import {
@@ -14,6 +18,8 @@ import {
 import { BackgroundExecutionConnectionError } from "./backgroundExecutionErrors";
 import {
   BackgroundExecutionSessionController,
+  getBackgroundRunNotice,
+  getSettledActivityOutcome,
   type BackgroundExecutionView,
 } from "./backgroundExecutionSession";
 
@@ -105,8 +111,10 @@ const finalMessage = {
 
 function createAgent() {
   return {
+    threadId: "conversation-1",
     messages: [],
-    setMessages: vi.fn(),
+    addMessage: vi.fn(),
+    setPersistedMessages: vi.fn(),
     setCursor: vi.fn(),
     runAgent: vi.fn().mockResolvedValue(undefined),
     connectAgent: vi.fn().mockResolvedValue(undefined),
@@ -129,7 +137,7 @@ describe("BackgroundExecutionSessionController", () => {
         subscriber = nextSubscriber;
         return { unsubscribe: vi.fn() };
       }),
-      setMessages: vi.fn((messages: AgUiMessage[]) => {
+      setPersistedMessages: vi.fn((messages: AgUiMessage[]) => {
         const onMessagesChanged = subscriber?.onMessagesChanged as
           | ((params: never) => void)
           | undefined;
@@ -148,10 +156,12 @@ describe("BackgroundExecutionSessionController", () => {
     await session.hydrateAndAttach();
     await session.hydrateAndAttach();
 
-    expect(agent.setMessages).toHaveBeenCalledWith([message]);
+    expect(agent.setPersistedMessages).toHaveBeenCalledWith([message]);
     expect(agent.setCursor).toHaveBeenCalledWith(7);
     expect(agent.connectAgent).toHaveBeenCalledOnce();
     expect(hydrate).toHaveBeenCalledOnce();
+    expect(session.run({ message: "ignored", context: [] })).toBeNull();
+    expect(agent.addMessage).not.toHaveBeenCalled();
     expect(session.getSnapshot()).toMatchObject({
       messages: [message],
       eventCursor: 7,
@@ -516,19 +526,24 @@ describe("BackgroundExecutionSessionController", () => {
 
   it("keeps run-start failures outside attachment state", async () => {
     const startError = new Error("start failed");
+    const agent = {
+      ...createAgent(),
+      runAgent: vi.fn().mockRejectedValue(startError),
+    };
     const session = new BackgroundExecutionSessionController({
-      agent: {
-        ...createAgent(),
-        runAgent: vi.fn().mockRejectedValue(startError),
-      },
+      agent,
       hydrate: vi.fn().mockResolvedValue(runningView),
       cancelRun: vi.fn(),
       decideApproval: vi.fn(),
     });
 
-    await expect(session.run({ context: [] } as never)).rejects.toBe(
+    await expect(session.run({ message: "hello", context: [] })).rejects.toBe(
       startError,
     );
+    expect(agent.addMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "user", content: "hello" }),
+    );
+    expect(agent.runAgent).toHaveBeenCalledWith({ context: [] });
     expect(session.getSnapshot().attachment).toEqual({
       status: "detached",
     });
@@ -548,7 +563,7 @@ describe("BackgroundExecutionSessionController", () => {
       decideApproval: vi.fn(),
     });
 
-    await expect(session.run({ context: [] } as never)).rejects.toBe(
+    await expect(session.run({ message: "hello", context: [] })).rejects.toBe(
       watchError,
     );
     expect(session.getSnapshot().attachment).toMatchObject({
@@ -625,7 +640,7 @@ describe("BackgroundExecutionSessionController", () => {
     }> = [];
     const agent = {
       ...createAgent(),
-      setMessages: vi.fn((messages: AgUiMessage[]) => {
+      setPersistedMessages: vi.fn((messages: AgUiMessage[]) => {
         installedMessages = messages;
       }),
       setCursor: vi.fn((cursor: number) => {
@@ -952,6 +967,82 @@ describe("BackgroundExecutionSessionController hydration", () => {
     ).toEqual([question.id, "assistant-tools"]);
   });
 
+  it("keeps a live tool result's error on the streamed tool message", async () => {
+    const toolError = JSON.stringify({
+      code: IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
+      message: "Tool call was not approved by the user.",
+    });
+    const hydrate = vi
+      .fn()
+      .mockResolvedValueOnce({
+        messages: [],
+        displayState: createInAppAgentDisplayState(),
+        eventCursor: 7,
+        currentRun: runningView.currentRun,
+        pendingToolApprovals: [],
+      })
+      // Keep the completed-run convergence open so this assertion observes
+      // the live projection rather than a subsequently hydrated snapshot.
+      .mockImplementation(() => new Promise<never>(() => undefined));
+    const events = [
+      {
+        type: EventType.RUN_STARTED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+      {
+        type: EventType.TOOL_CALL_START,
+        toolCallId: "tool-call-1",
+        toolCallName: "langfuse_createScoreConfig",
+        parentMessageId: "assistant-tools",
+      },
+      { type: EventType.TOOL_CALL_END, toolCallId: "tool-call-1" },
+      {
+        type: EventType.TOOL_CALL_RESULT,
+        messageId: "tool-result-1",
+        toolCallId: "tool-call-1",
+        content: "Guidance for the model only.",
+        role: "tool",
+        error: toolError,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+    ];
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        events
+          .map((event, index) =>
+            sseFrame({ type: "event", sequenceNumber: index + 8, event }),
+          )
+          .join("") + sseFrame({ type: "done" }),
+      ),
+    );
+
+    const session = new BackgroundExecutionSessionController({
+      agent: new InAppAgentBackgroundClient({
+        projectId: "project-1",
+        conversationId: "conversation-1",
+        cursor: -1,
+        startRun: vi.fn(),
+      }),
+      hydrate,
+      cancelRun: vi.fn(),
+      decideApproval: vi.fn(),
+    });
+
+    await session.hydrateAndAttach();
+    await vi.waitFor(() => {
+      expect(
+        session
+          .getSnapshot()
+          .messages.find((message) => message.id === "tool-result-1"),
+      ).toMatchObject({ role: "tool", error: toolError });
+    });
+  });
+
   it("continues a hydrated assistant message that already interleaved a thought", async () => {
     const question = {
       id: "user-question",
@@ -1105,6 +1196,175 @@ describe("BackgroundExecutionSessionController hydration", () => {
 });
 
 describe("InAppAgentBackgroundClient reconnect", () => {
+  it("replays a legacy tool response with reasoning and its final answer", async () => {
+    const events = [
+      {
+        type: EventType.RUN_STARTED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+      {
+        type: EventType.TOOL_CALL_START,
+        toolCallId: "tool-1",
+        toolCallName: "langfuse_listDatasets",
+        parentMessageId: "assistant-tools",
+      },
+      {
+        type: EventType.TOOL_CALL_ARGS,
+        delta: '{"page":1,"limit":50}',
+        toolCallId: "tool-1",
+      },
+      {
+        type: EventType.TOOL_CALL_END,
+        toolCallId: "tool-1",
+      },
+      {
+        name: "langfuse_tool_approval",
+        type: EventType.CUSTOM,
+        value: {
+          source: "auto",
+          toolName: "langfuse_listDatasets",
+          toolCallId: "tool-1",
+        },
+        toolCallId: "tool-1",
+      },
+      {
+        role: "tool",
+        type: EventType.TOOL_CALL_RESULT,
+        content:
+          '{"content":[{"type":"text","text":"{\\n  \\"data\\": [],\\n  \\"meta\\": {\\n    \\"page\\": 1,\\n    \\"limit\\": 50,\\n    \\"totalItems\\": 0,\\n    \\"totalPages\\": 0\\n  }\\n}"}]}',
+        messageId: "message-4",
+        toolCallId: "tool-1",
+      },
+      {
+        type: EventType.REASONING_START,
+      },
+      {
+        role: "reasoning",
+        type: EventType.REASONING_MESSAGE_START,
+        messageId: "message-5",
+      },
+      {
+        type: EventType.REASONING_MESSAGE_CONTENT,
+        delta:
+          "This project has no datasets, so I should give a short, direct answer.\n\n",
+        messageId: "message-5",
+      },
+      {
+        type: EventType.REASONING_MESSAGE_END,
+        messageId: "message-5",
+      },
+      {
+        type: EventType.REASONING_END,
+      },
+      {
+        role: "assistant",
+        type: EventType.TEXT_MESSAGE_CHUNK,
+        delta:
+          "The first page returned **0 datasets**. The project has no datasets yet.",
+        messageId: "assistant-tools-agui-text",
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+    ];
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        events
+          .map((event, index) =>
+            sseFrame({ type: "event", sequenceNumber: index + 15, event }),
+          )
+          .join("") + sseFrame({ type: "done" }),
+      ),
+    );
+    const client = new InAppAgentBackgroundClient({
+      projectId: "project-1",
+      conversationId: "conversation-1",
+      cursor: 14,
+      startRun: vi.fn(),
+    });
+    await client.connectAgent();
+    expect(
+      client.messages.find((message) => message.role === "reasoning"),
+    ).toMatchObject({
+      content:
+        "This project has no datasets, so I should give a short, direct answer.\n\n",
+    });
+    expect(client.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      content:
+        "The first page returned **0 datasets**. The project has no datasets yet.",
+    });
+  });
+
+  it("preserves rejected-tool details through AG-UI event validation", async () => {
+    const toolError = JSON.stringify({
+      code: IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
+      message: "The user rejected this tool call",
+    });
+    const events = [
+      {
+        type: EventType.RUN_STARTED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+      {
+        type: EventType.TOOL_CALL_START,
+        toolCallId: "tool-1",
+        toolCallName: "langfuse_createDashboardWidget",
+      },
+      { type: EventType.TOOL_CALL_ARGS, toolCallId: "tool-1", delta: "{}" },
+      { type: EventType.TOOL_CALL_END, toolCallId: "tool-1" },
+      {
+        type: EventType.TOOL_CALL_RESULT,
+        messageId: "result-1",
+        toolCallId: "tool-1",
+        content: toolError,
+        error: toolError,
+        metadata: { source: "persisted" },
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        runId: "run-1",
+        threadId: "conversation-1",
+      },
+    ];
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        events
+          .map((event, sequenceNumber) =>
+            sseFrame({ type: "event", sequenceNumber, event }),
+          )
+          .join("") + sseFrame({ type: "done" }),
+      ),
+    );
+    const client = new InAppAgentBackgroundClient({
+      projectId: "project-1",
+      conversationId: "conversation-1",
+      cursor: -1,
+      startRun: vi.fn(),
+    });
+    let resultMetadata: unknown;
+    client.subscribe({
+      onToolCallResultEvent: ({ event }) => {
+        resultMetadata = event.metadata;
+      },
+    });
+
+    await client.connectAgent();
+
+    expect(resultMetadata).toEqual({
+      source: "persisted",
+      "langfuse.toolError": toolError,
+    });
+    expect(client.messages.at(-1)).toMatchObject({
+      role: "tool",
+      content: toolError,
+    });
+  });
+
   it("publishes a cancellable queued run as soon as start succeeds", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(sseFrame({ type: "done" })),
@@ -1349,6 +1609,83 @@ describe("InAppAgentBackgroundClient reconnect", () => {
       message: "Assistant watch returned an invalid frame",
       retryable: false,
     });
+  });
+});
+
+describe("getBackgroundRunNotice", () => {
+  const failedRun = (errorCode: string | null) => ({
+    id: "run-1",
+    status: InAppAgentRunStatus.FAILED,
+    errorCode,
+    cancelRequested: false,
+  });
+
+  const assistantFailedContinue =
+    "Halo failed. Send another message to continue.";
+  const assistantFailedTryAgain =
+    "Halo failed. Send another message to try again.";
+
+  it.each([
+    [InAppAgentRunErrorCode.WORKER_LOST, assistantFailedContinue],
+    [InAppAgentRunErrorCode.STALE, assistantFailedContinue],
+    [InAppAgentRunErrorCode.QUEUE_TIMEOUT, assistantFailedContinue],
+    [InAppAgentRunErrorCode.WORKER_SHUTDOWN, assistantFailedContinue],
+    [InAppAgentRunErrorCode.OUTCOME_UNKNOWN, assistantFailedContinue],
+    [InAppAgentRunErrorCode.INIT_FAILED, assistantFailedTryAgain],
+    [InAppAgentRunErrorCode.ENQUEUE_FAILED, assistantFailedTryAgain],
+    [
+      InAppAgentRunErrorCode.APPROVAL_EXPIRED,
+      "The approval request expired. The action was not run. Send another message if you still want it.",
+    ],
+    [
+      InAppAgentRunErrorCode.RUN_TIMEOUT,
+      "The run hit the time limit. Send another message to continue.",
+    ],
+    [
+      InAppAgentRunErrorCode.AGENT_ERROR,
+      "Halo hit an error before finishing. Send another message to continue.",
+    ],
+    ["mystery_code", "The run failed. Try again."],
+  ] as const)("maps FAILED %s to the user-facing notice", (errorCode, text) => {
+    expect(getBackgroundRunNotice(failedRun(errorCode))).toEqual({
+      text,
+      tone: "info",
+    });
+  });
+
+  const truncatedRun = (errorCode: InAppAgentRunErrorCode) => ({
+    id: "run-1",
+    status: InAppAgentRunStatus.SUCCEEDED,
+    errorCode,
+    cancelRequested: false,
+  });
+
+  it.each([
+    [
+      InAppAgentRunErrorCode.STEP_LIMIT,
+      "Halo had to stop before finishing this answer. Too many steps in one turn. Send another message to continue.",
+    ],
+    [
+      InAppAgentRunErrorCode.OUTPUT_LIMIT,
+      "Halo had to stop before finishing this answer. The response hit the model's output limit. Send another message to continue.",
+    ],
+  ] as const)("warns and marks SUCCEEDED %s as stopped", (errorCode, text) => {
+    const run = truncatedRun(errorCode);
+
+    expect(getBackgroundRunNotice(run)).toEqual({ text, tone: "warning" });
+    expect(getSettledActivityOutcome(run)).toBe("stopped");
+  });
+
+  it("shows no notice and marks a plain SUCCEEDED run as worked", () => {
+    const run = {
+      id: "run-1",
+      status: InAppAgentRunStatus.SUCCEEDED,
+      errorCode: null,
+      cancelRequested: false,
+    };
+
+    expect(getBackgroundRunNotice(run)).toBeNull();
+    expect(getSettledActivityOutcome(run)).toBe("worked");
   });
 });
 

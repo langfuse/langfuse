@@ -1,239 +1,111 @@
+/* eslint-disable @repo/component-file-structure */
 /* eslint-disable @repo/no-style-props */
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/router";
-import Link from "next/link";
-import {
-  Bot,
-  BotMessageSquare,
-  Check,
-  ChevronRight,
-  Copy,
-  Info,
-} from "lucide-react";
-import { useCanUseInAppAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
-import { Button } from "@/src/components/ui/button";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardPortal,
-  HoverCardTrigger,
-} from "@/src/components/ui/hover-card";
-import { RainbowButton } from "@/src/components/magicui/rainbow-button";
-import { Separator } from "@/src/components/ui/separator";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/src/components/ui/collapsible";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/router";
+import { Check, Copy, Info } from "@langfuse/icons";
+import { env } from "@/src/env.mjs";
+import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
+import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { Button } from "@/src/components/ui/button";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
+import { RainbowButton } from "@/src/components/magicui/RainbowButton";
+import { Separator } from "@/src/components/ui/separator";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { cn } from "@/src/utils/tailwind";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 import {
-  formatSdkUpgradeRequirement,
-  formatSdkVersion,
   getCustomInstrumentationSectionState,
+  getMigratedKeySeries,
   getOtelSectionState,
   getSdkSectionState,
-  type V4MigrationSdkState,
-  type V4MigrationSdkUsageSeries,
 } from "@/src/features/v4-migration/sdkVersionStatus";
 import { V4MigrationStatusDot } from "@/src/features/v4-migration/V4MigrationBadgeContent";
 import { useProjectV4MigrationData } from "@/src/features/v4-migration/hooks/useV4MigrationData";
 import {
   getProjectMigrationReadiness,
   V4_MIGRATION_LOOKBACK_DAYS,
-  type MigrationActionState,
-  type MigrationCountState,
+  type ProjectMigrationReadiness,
+  type ProjectMigrationStatus,
 } from "@/src/features/v4-migration/migrationData";
-import { useV4Beta } from "@/src/features/events/hooks/useV4Beta";
-import { numberFormatter } from "@/src/utils/numbers";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
-import { useProject } from "@/src/features/projects/hooks";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4PreviewToggleRow } from "@/src/features/events/components/V4SidebarToggle";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import {
   useEvalUpgradeAssistantPlan,
   V4_CODING_AGENT_PROMPT,
 } from "@/src/features/v4-migration/useV4UpgradeAssistantSupport";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
-import { encodeFiltersGeneric, type FilterState } from "@langfuse/shared";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { EvaluatorMigrationDialog } from "@/src/features/v4-migration/EvaluatorMigrationDialog";
-import { buildDeprecatedEvaluatorsUrl } from "@/src/features/v4-migration/evaluatorMigrationUrls";
+import { buildDeprecatedRulesUrl } from "@/src/features/v4-migration/evaluatorMigrationUrls";
+import { V4MigrationChecklist } from "./V4MigrationChecklist";
+import { V4MigrationExternalLink } from "./V4MigrationExternalLink";
+import { V4_DOCS_URL } from "./constants";
 
 // Single source of truth for the v4-migration copy and content. Both surfaces
 // (side panel and modal) render these components — edit copy here only.
 
-const V4_DOCS_URL = "https://langfuse.com/docs/v4";
-// Consumed by the status page deadline copy.
-export const V4_MIGRATION_DEADLINE = "Oct 9";
-const SDK_UPGRADE_URL =
-  "https://langfuse.com/docs/observability/sdk/upgrade-path";
-const OTEL_V4_MIGRATION_URL =
-  "https://langfuse.com/integrations/native/opentelemetry/migration-to-v4";
-const DEPRECATED_API_MIGRATION_URL =
-  "https://langfuse.com/faq/all/deprecated-api-migration";
+const V4_TIMELINE_URL = `${V4_DOCS_URL}#timeline`;
 const OBSERVATIONS_DATA_MODEL_URL =
   "https://langfuse.com/docs/observability/data-model#observations-and-traces";
-const DEPRECATED_INTEGRATION_MIGRATION_URLS: Record<string, string> = {
-  PostHog:
-    "https://langfuse.com/integrations/analytics/posthog#migrate-export-source",
-  Mixpanel:
-    "https://langfuse.com/integrations/analytics/mixpanel#migrate-export-source",
-  "Blob Storage":
-    "https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage#upgrade-path",
-};
-const EXPERIMENT_OTEL_INGESTION_URL =
-  "https://langfuse.com/integrations/native/opentelemetry/experiments";
-// The docs ship one combined SDK page; Python and JS have no standalone
-// landing pages to deep-link.
-const SDK_OVERVIEW_URL = "https://langfuse.com/docs/observability/sdk/overview";
-const OTEL_INTEGRATION_URL =
-  "https://langfuse.com/integrations/native/opentelemetry";
+// Consumed by the status page and the legacy UI strip. Cloud removal date.
+export const V4_MIGRATION_DEADLINE = "November 19, 2026";
+// Headline form of the deadline; the year is noise in a title.
+const V4_MIGRATION_DEADLINE_SHORT = "November 19";
+// v4 feature docs linked from the upgrade header pitch.
+const FULL_TEXT_SEARCH_URL =
+  "https://langfuse.com/docs/observability/features/full-text-search";
+const FILTER_SEARCH_BAR_URL =
+  "https://langfuse.com/docs/observability/features/filter-search-bar";
+const ALERTS_URL = "https://langfuse.com/docs/metrics/features/alerts";
+const CODE_EVALUATORS_URL =
+  "https://langfuse.com/docs/evaluation/evaluation-methods/code-evaluators";
+const LANGFUSE_ASSISTANT_URL = "https://langfuse.com/docs/langfuse-assistant";
+// Hassieb's 2 minute walkthrough of the upgrade steps. Linked (not embedded)
+// from the Need help footer, so the panel stays free of YouTube player
+// chrome and the CSP frame-src stays untouched. Cloud only: the video covers
+// the steps as they apply to Langfuse Cloud projects.
+const WALKTHROUGH_VIDEO_URL = "https://www.youtube.com/watch?v=g3YbbqVGt4g";
 
-// Copies the agent migration prompt to the clipboard with toast + analytics;
-// shared by the panel/modal header CTA and the status page.
+// Copies the agent migration prompt to the clipboard with in-place feedback +
+// analytics; shared by the panel/modal header CTA and the status page.
 export function useCopyMigrationPrompt() {
   const capture = usePostHogClientCapture();
+  const { copy, copyStatus, isCopied } = useCopyToClipboard({
+    successDuration: 2_000,
+  });
 
-  return async () => {
-    // Falls back to a hidden textarea on non-secure contexts (plain-HTTP
-    // self-hosted) where navigator.clipboard is unavailable.
-    await copyTextToClipboard(V4_CODING_AGENT_PROMPT);
-    capture("v4_migration:coding_agent_prompt_copied");
-    showSuccessToast({
-      title: "Prompt copied",
-      description: "Paste it into Cursor, Codex, or another coding agent.",
-    });
+  const copyPrompt = async () => {
+    try {
+      // Falls back to a hidden textarea on non-secure contexts (plain-HTTP
+      // self-hosted) where navigator.clipboard is unavailable.
+      await copy(V4_CODING_AGENT_PROMPT);
+      capture("v4_migration:coding_agent_prompt_copied");
+    } catch {
+      // Clipboard failure is reflected inline via copyStatus.
+    }
   };
+
+  return { copyPrompt, copyStatus, isCopied };
 }
 
-function Section({
-  title,
-  count,
-  meta,
-  children,
-  defaultOpen,
-  analyticsSection,
-}: {
-  title: string;
-  /** Number of affected items, shown muted after the title. */
-  count?: number;
-  /** Right-aligned muted text for transient states (checking, failed). */
-  meta?: ReactNode;
-  children: ReactNode;
-  defaultOpen?: boolean;
-  /** Funnel dimension for the section_expanded event (snake_case). */
-  analyticsSection: string;
-}) {
-  const capture = usePostHogClientCapture();
-  return (
-    <Collapsible
-      defaultOpen={defaultOpen}
-      onOpenChange={(isOpen) => {
-        // User expansions only — defaultOpen does not fire onOpenChange.
-        if (isOpen)
-          capture("v4_migration:section_expanded", {
-            section: analyticsSection,
-          });
-      }}
-    >
-      <CollapsibleTrigger className="group flex w-full items-center gap-2.5 py-2.5 text-left">
-        {/* A rendered section always needs the user to act (clean ones hide
-            themselves); same dot as the action-required badge. */}
-        <V4MigrationStatusDot variant="action" />
-        <span className="text-muted-foreground flex items-center gap-1.5 text-sm">
-          {title}
-          {typeof count === "number" && (
-            // Same count-badge recipe as the "My Views" table button.
-            <span className="bg-input rounded-sm px-1 text-xs">{count}</span>
-          )}
-        </span>
-        <span className="flex-1" />
-        {meta && <span className="text-muted-foreground text-xs">{meta}</span>}
-        <ChevronRight className="text-muted-foreground h-4 w-4 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="pt-0.5 pb-4 pl-4.25">{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
-  );
+function getCodeBlockCopyLabel(
+  copyLabel: string,
+  isCopied: boolean,
+  isFailed: boolean,
+): string {
+  if (isCopied) return "Copied";
+  if (isFailed) return "Couldn't copy";
+  return copyLabel;
 }
 
-function MonoValue({ children }: { children: ReactNode }) {
-  return <span className="text-foreground font-bold">{children}</span>;
-}
-
-function ExternalLink({
-  href,
-  children,
-  className,
-  analytics,
-}: {
-  href: string;
-  children: ReactNode;
-  className?: string;
-  /** Which guidance link in which section — for section_link_clicked. */
-  analytics?: { section: string; link: string };
-}) {
-  const capture = usePostHogClientCapture();
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={cn("underline", className)}
-      onClick={
-        analytics
-          ? () => capture("v4_migration:section_link_clicked", analytics)
-          : undefined
-      }
-    >
-      {children}
-    </a>
-  );
-}
-
-// Evidence deep-link filter for one SDK usage series: always the exact public
-// key (including the empty value used by raw OTel ingestion), plus the
-// ingestion SDK name/version when the series carries exact values — so two SDK
-// versions on the same key link to distinct result sets.
-// "unknown" is the attribution fallback bucket, not an exact value, so those
-// dimensions fall back to key-only. The delayed-OTel `source` dimension is
-// deliberately not linked either: it is a prefix match, not an exact one.
-function buildSdkUsageEvidenceFilter(usage: V4MigrationSdkUsageSeries): string {
-  const filters: FilterState = [
-    {
-      column: "ingestionApiKey",
-      type: "stringOptions",
-      operator: "any of",
-      value: [usage.publicKey],
-    },
-  ];
-  if (usage.sdkName !== "unknown") {
-    filters.push({
-      column: "ingestionSdkName",
-      type: "stringOptions",
-      operator: "any of",
-      value: [usage.sdkName],
-    });
-  }
-  if (usage.sdkVersion !== "unknown") {
-    filters.push({
-      column: "ingestionSdkVersion",
-      type: "stringOptions",
-      operator: "any of",
-      value: [usage.sdkVersion],
-    });
-  }
-  return encodeFiltersGeneric(filters);
-}
-
-// Bordered code block with a corner copy button that swaps to a check for 2s
-// as inline feedback. The agent prompt and the generated .env block both
-// render through this so the copy affordance stays consistent.
 function CodeBlockWithCopy({
   text,
   copyLabel,
@@ -249,725 +121,174 @@ function CodeBlockWithCopy({
   scrollable?: boolean;
   className?: string;
 }) {
-  const [copied, setCopied] = useState(false);
-  const copiedTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The timeout is an external system: clear it so a panel closed right
-  // after copying cannot fire a state update on an unmounted component.
-  useEffect(
-    () => () => {
-      if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
-    },
-    [],
+  const { copy, copyStatus, isCopied } = useCopyToClipboard({
+    successDuration: 2_000,
+  });
+  const buttonLabel = getCodeBlockCopyLabel(
+    copyLabel,
+    isCopied,
+    copyStatus.kind === "failed",
   );
 
   return (
-    <div className={cn("bg-muted/50 relative rounded-md border", className)}>
-      {/* The button anchors to the outer wrapper so it stays in the corner
-          while the content scrolls. */}
-      <div className={cn("p-3", scrollable && "max-h-32 overflow-y-auto")}>
-        <code className="text-muted-foreground font-mono text-[10px] leading-4 break-words whitespace-pre-wrap">
-          {text}
-        </code>
+    <div className={cn("flex flex-col gap-1", className)}>
+      <div className="bg-muted/50 relative rounded-md border">
+        {/* The button anchors to the outer wrapper so it stays in the corner
+            while the content scrolls. */}
+        <div className={cn("p-3", scrollable && "max-h-32 overflow-y-auto")}>
+          <code className="text-muted-foreground font-mono text-[10px] leading-4 break-words whitespace-pre-wrap">
+            {text}
+          </code>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={async () => {
+            try {
+              // Falls back to a hidden textarea on non-secure contexts
+              // (plain-HTTP self-hosted) where navigator.clipboard is
+              // unavailable.
+              await copy(text);
+              onCopy?.();
+            } catch {
+              // Clipboard failure is reflected inline via copyStatus.
+            }
+          }}
+          aria-label={buttonLabel}
+          title={buttonLabel}
+          className="text-muted-foreground absolute top-1 right-1 h-6 w-6"
+        >
+          {isCopied ? (
+            <Check size="base" color="default" />
+          ) : (
+            <Copy size="base" color="default" />
+          )}
+        </Button>
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={async () => {
-          // Falls back to a hidden textarea on non-secure contexts
-          // (plain-HTTP self-hosted) where navigator.clipboard is
-          // unavailable.
-          await copyTextToClipboard(text);
-          onCopy?.();
-          setCopied(true);
-          if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
-          copiedTimeout.current = setTimeout(() => setCopied(false), 2000);
-        }}
-        aria-label={copied ? "Copied" : copyLabel}
-        title={copied ? "Copied" : copyLabel}
-        className="text-muted-foreground absolute top-1 right-1 h-6 w-6"
-      >
-        {copied ? (
-          <Check className="h-3.5 w-3.5" />
-        ) : (
-          <Copy className="h-3.5 w-3.5" />
-        )}
-      </Button>
+      <FormError
+        announce
+        message={
+          copyStatus.kind === "failed"
+            ? "Couldn't copy to clipboard."
+            : undefined
+        }
+      />
     </div>
   );
 }
 
-function SdkUsageSeriesRows({
-  series,
-  needsAction,
-  suffix,
-  unknownSeriesLabel = "OTLP exporter",
-  projectId,
-  analyticsSection,
-}: {
-  series: V4MigrationSdkUsageSeries[];
-  /** Drives the per-row status emoji; the suffix carries the text meaning. */
-  needsAction: (series: V4MigrationSdkUsageSeries) => boolean;
-  suffix: (series: V4MigrationSdkUsageSeries) => ReactNode;
-  /** Row label when the series carries no usable SDK name. */
-  unknownSeriesLabel?: string;
-  /** Enables the evidence deep link. */
-  projectId?: string;
-  /** Funnel dimension for the evidence_link_clicked event (snake_case). */
-  analyticsSection: string;
-}) {
-  const capture = usePostHogClientCapture();
-  if (series.length === 0) return null;
-
-  return (
-    <ul className="mt-2 flex flex-col gap-2">
-      {series.map((usage) => {
-        const sdkLabel =
-          usage.canonicalSdkName === null && usage.sdkName === "unknown"
-            ? unknownSeriesLabel
-            : formatSdkVersion({
-                language: usage.canonicalSdkName ?? usage.sdkName,
-                version: usage.sdkVersion,
-              });
-        const publicKey =
-          usage.publicKey.length > 18
-            ? `${usage.publicKey.slice(0, 9)}…${usage.publicKey.slice(-6)}`
-            : usage.publicKey || "No API key";
-        const evidenceHref =
-          projectId && usage.eventsCount > 0
-            ? `/project/${projectId}/observations?filter=${encodeURIComponent(
-                buildSdkUsageEvidenceFilter(usage),
-              )}&dateRange=${V4_MIGRATION_LOOKBACK_DAYS}d`
-            : null;
-
-        return (
-          <li
-            key={`${usage.sdkName}:${usage.sdkVersion}:${usage.publicKey}`}
-            // Message-box style: soft fill + a thicker left edge to group the
-            // two lines of one item.
-            className="bg-muted/50 border-border rounded-md border-l-4 p-2 text-sm"
-          >
-            {/* Action line: what it is and what to do about it. */}
-            <div className="text-muted-foreground flex items-center gap-1.5">
-              <span aria-hidden="true">{needsAction(usage) ? "⚠️" : "✅"}</span>
-              <MonoValue>{sdkLabel}</MonoValue>
-              {suffix(usage)}
-            </div>
-            {/* Metadata line, indented under the label (emoji + gap). */}
-            <div className="text-muted-foreground flex flex-wrap items-baseline gap-x-1.5 pl-5">
-              <span title={usage.publicKey || undefined}>{publicKey}</span>
-              <span>
-                · last seen{" "}
-                {formatCompactRelativeTime(new Date(usage.lastSeen))}
-              </span>
-              {/* Deep link to the exact evidence: the events table filtered by
-                  this public key, plus SDK name and version when attributed,
-                  over the detection lookback. An empty public key is an exact
-                  filter value for raw OTel ingestion; scores-only offenders
-                  stay unlinked because their target would be empty. */}
-              {evidenceHref ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <Link
-                    // The events page's `filter` param carries the semicolon
-                    // filter encoding (column;type;key;operator;value), not the
-                    // search-bar grammar; the bar re-derives its text from it.
-                    href={evidenceHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => {
-                      // Bounded values only: raw sdkName/sdkVersion are
-                      // client-supplied ingestion headers (user-controlled,
-                      // unbounded cardinality) and must not reach PostHog.
-                      capture("v4_migration:evidence_link_clicked", {
-                        section: analyticsSection,
-                        sdkName: usage.canonicalSdkName ?? "other",
-                        v4MigrationStatus: usage.v4MigrationStatus,
-                        attributionStatus: usage.attributionStatus,
-                      });
-                    }}
-                    className="underline"
-                  >
-                    View observations
-                  </Link>
-                </>
-              ) : null}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-// Renders only while there is at least one recognized SDK with a pending
-// upgrade (unrecognized SDKs live in the custom instrumentation section).
-// Also carries the transient
-// checking/error states so they are not silently lost.
-// Exported for the state-gallery story.
-export function V4MigrationSdkSection({
-  sdk,
-  defaultOpen,
-  projectId,
-}: {
-  sdk: V4MigrationSdkState;
-  defaultOpen?: boolean;
-  projectId?: string;
-}) {
-  const section = getSdkSectionState(sdk);
-  if (section.status === "latest" || section.status === "no_data") return null;
-
-  const isTransient =
-    section.status === "checking" || section.status === "error";
-
-  return (
-    <Section
-      title="Update SDK"
-      analyticsSection="sdk"
-      count={isTransient ? undefined : section.actionableCount}
-      meta={
-        section.status === "checking"
-          ? "Checking…"
-          : section.status === "error"
-            ? "Check failed"
-            : undefined
-      }
-      defaultOpen={defaultOpen}
-    >
-      <p className="text-muted-foreground text-sm leading-relaxed">
-        {section.status === "checking" ? (
-          "Checking the latest traces for this project…"
-        ) : section.status === "error" ? (
-          "We could not check the latest traces for this project. Try again later."
-        ) : (
-          <>
-            {section.actionableCount} detected SDK{" "}
-            {section.actionableCount === 1
-              ? "configuration needs"
-              : "configurations need"}{" "}
-            an update. See{" "}
-            <ExternalLink
-              href={SDK_UPGRADE_URL}
-              analytics={{ section: "sdk", link: "sdk_upgrade_docs" }}
-            >
-              upgrade path
-            </ExternalLink>
-            .
-          </>
-        )}
-      </p>
-      <SdkUsageSeriesRows
-        series={section.series}
-        projectId={projectId}
-        analyticsSection="sdk"
-        needsAction={(usage) =>
-          (usage.v4MigrationStatus === "upgrade_required" &&
-            !usage.upgradeCompleted) ||
-          usage.v4MigrationStatus === "unknown"
-        }
-        suffix={(usage) =>
-          usage.v4MigrationStatus === "upgrade_required" &&
-          !usage.upgradeCompleted ? (
-            <span>· {formatSdkUpgradeRequirement(usage.canonicalSdkName)}</span>
-          ) : usage.upgradeCompleted ? (
-            <span>· upgrade completed</span>
-          ) : usage.v4MigrationStatus === "unknown" ? (
-            <span>· version not recognized</span>
-          ) : null
-        }
-      />
-    </Section>
-  );
-}
-
-// Renders only while at least one OTel exporter still ingests through the
-// delayed path; the SDK section above owns the checking/error states.
-// Exported for the state-gallery story.
-export function V4MigrationOtelSection({
-  sdk,
-  defaultOpen,
-  projectId,
-}: {
-  sdk: V4MigrationSdkState;
-  defaultOpen?: boolean;
-  projectId?: string;
-}) {
-  const section = getOtelSectionState(sdk);
+// True when the only checklist rows still inside the lookback are keys that
+// already send on the new ingestion API. Readiness and the banner stay as
+// they are; this only changes the panel copy.
+export function allRemainingActionsAreMigratedKeys(
+  status: ProjectMigrationStatus,
+): boolean {
+  if (getMigratedKeySeries(status.sdk).length === 0) return false;
   if (
-    sdk.status === "checking" ||
-    sdk.status === "error" ||
-    section.delayedCount === 0
-  )
-    return null;
-
+    status.sdk.status === "checking" ||
+    status.sdk.status === "error" ||
+    getSdkSectionState(status.sdk).actionableCount > 0 ||
+    getOtelSectionState(status.sdk).pendingCount > 0 ||
+    getCustomInstrumentationSectionState(status.sdk).actionableCount > 0
+  ) {
+    return false;
+  }
   return (
-    <Section
-      title="Update OTel Instrumentation"
-      analyticsSection="otel"
-      count={section.delayedCount}
-      defaultOpen={defaultOpen}
+    status.evals.status === "loaded" &&
+    status.evals.count === 0 &&
+    status.experiments.status === "loaded" &&
+    status.experiments.result === "not_required" &&
+    status.apis.status === "loaded" &&
+    status.apis.count === 0 &&
+    status.exports.status === "loaded" &&
+    status.exports.count === 0
+  );
+}
+
+/**
+ * Whether this deployment is bound by the dated v3 sunset.
+ *
+ * `V4_MIGRATION_DEADLINE` is a Langfuse Cloud commitment. On a self-hosted
+ * deployment nothing happens on that date — the legacy surfaces keep working
+ * until the operator moves the write mode off `dual`, so quoting a date would
+ * be plainly wrong. The Fern deprecation messages scope the same date to Cloud
+ * for the same reason (see `deprecations.ts`).
+ */
+export function useHasV4MigrationDeadline(): boolean {
+  return useLangfuseCloudRegion().isLangfuseCloud;
+}
+
+// Docs link and deadline note are shared by the panel/modal header and the
+// account-level status page so both surfaces read the same.
+export function V4MigrationDocsLink() {
+  return (
+    <V4MigrationExternalLink
+      href={V4_DOCS_URL}
+      analytics={{ section: "header", link: "v4_docs" }}
     >
-      <p className="text-muted-foreground text-sm leading-relaxed">
-        OTel data is arriving through the delayed ingestion path. Set the{" "}
-        <MonoValue>x-langfuse-ingestion-version</MonoValue> header to{" "}
-        <MonoValue>4</MonoValue> on the OTLP exporter to use real-time
-        ingestion.{" "}
-        <ExternalLink
-          href={OTEL_V4_MIGRATION_URL}
-          analytics={{ section: "otel", link: "otel_migration_docs" }}
-        >
-          OpenTelemetry migration guide
-        </ExternalLink>
-        .
+      See docs.
+    </V4MigrationExternalLink>
+  );
+}
+
+/**
+ * Headline for the migration surfaces. It names the compatibility deadline
+ * rather than a version: the app shell already shows a v4 build number, so a
+ * "upgrade to v4" title reads as a contradiction to users whose integrations,
+ * not their deployment, are the thing left to update.
+ */
+export function useV4MigrationTitle(): string {
+  return useHasV4MigrationDeadline()
+    ? `Ensure compatibility after ${V4_MIGRATION_DEADLINE_SHORT}`
+    : "Ensure compatibility";
+}
+
+export function V4MigrationDeadlineNote() {
+  const hasDeadline = useHasV4MigrationDeadline();
+
+  if (!hasDeadline) {
+    return (
+      <p>
+        Some features may stop working if you don&apos;t update integrations
+        before your administrator disables the legacy mode.
       </p>
-      <SdkUsageSeriesRows
-        series={section.series}
-        projectId={projectId}
-        analyticsSection="otel"
-        needsAction={(usage) => usage.hasDelayedOtelEvents === true}
-        suffix={(usage) =>
-          usage.hasDelayedOtelEvents === true ? (
-            <span>· delayed</span>
-          ) : (
-            <span>· real-time</span>
-          )
-        }
-      />
-    </Section>
-  );
-}
-
-// Renders only while ingestion-API traffic without a Langfuse SDK header is
-// detected: custom instrumentation against POST /api/public/ingestion, or an
-// SDK too old to send attribution headers. Exported for the gallery story.
-export function V4MigrationCustomInstrumentationSection({
-  sdk,
-  defaultOpen,
-  projectId,
-}: {
-  sdk: V4MigrationSdkState;
-  defaultOpen?: boolean;
-  projectId?: string;
-}) {
-  const section = getCustomInstrumentationSectionState(sdk);
-  if (
-    sdk.status === "checking" ||
-    sdk.status === "error" ||
-    section.series.length === 0
-  )
-    return null;
+    );
+  }
 
   return (
-    <Section
-      title="Upgrade Instrumentation"
-      analyticsSection="custom_instrumentation"
-      count={section.series.length}
-      defaultOpen={defaultOpen}
-    >
-      <p className="text-muted-foreground text-sm leading-relaxed">
-        Data is arriving through the ingestion API without a Langfuse SDK
-        header, so this looks like custom instrumentation or a very old SDK
-        version. Please upgrade to one of our latest{" "}
-        <ExternalLink
-          href={SDK_OVERVIEW_URL}
-          analytics={{
-            section: "custom_instrumentation",
-            link: "sdk_overview_docs",
-          }}
-        >
-          Python or JS SDK
-        </ExternalLink>{" "}
-        versions, or use the{" "}
-        <ExternalLink
-          href={OTEL_INTEGRATION_URL}
-          analytics={{
-            section: "custom_instrumentation",
-            link: "otel_integration_docs",
-          }}
-        >
-          OpenTelemetry endpoint
-        </ExternalLink>
-        .
-      </p>
-      <SdkUsageSeriesRows
-        series={section.series}
-        projectId={projectId}
-        unknownSeriesLabel="Custom instrumentation"
-        analyticsSection="custom_instrumentation"
-        needsAction={() => true}
-        suffix={() => null}
-      />
-    </Section>
-  );
-}
-
-// The four checker sections below are presentational (data via props) so the
-// state gallery story can render every variant without tRPC or router mocks.
-
-export function V4MigrationEvalsSection({
-  state,
-  assistant,
-  evalsUrl,
-  onNavigate,
-  defaultOpen,
-}: {
-  state: MigrationCountState;
-  /** Assistant CTA; null hides the button. */
-  assistant: { onMigrate: () => void } | null;
-  evalsUrl?: string;
-  onNavigate?: () => void;
-  defaultOpen?: boolean;
-}) {
-  const capture = usePostHogClientCapture();
-  return (
-    <Section
-      title="Repoint Evals"
-      analyticsSection="evals"
-      count={state.status === "loaded" ? state.count : undefined}
-      meta={
-        state.status === "loading"
-          ? "Checking…"
-          : state.status === "error"
-            ? "Check failed"
-            : undefined
-      }
-      defaultOpen={defaultOpen}
-    >
-      {state.status === "loading" ? (
-        <p className="text-muted-foreground text-sm">
-          Checking configured evals…
-        </p>
-      ) : state.status === "error" ? (
-        <p className="text-muted-foreground text-sm">
-          We could not check configured evals. Try again later.
-        </p>
-      ) : state.count > 0 ? (
-        <>
-          <p className="text-muted-foreground mb-2 text-sm">
-            {evalsUrl ? (
-              <Link
-                href={evalsUrl}
-                onClick={() => {
-                  capture("v4_migration:section_link_clicked", {
-                    section: "evals",
-                    link: "evals_table",
-                  });
-                  onNavigate?.();
-                }}
-                className="underline"
-              >
-                {state.count}{" "}
-                {state.count === 1 ? "eval targets" : "evals target"} trace
-                input/output
-              </Link>
-            ) : (
-              <>
-                {state.count}{" "}
-                {state.count === 1 ? "eval targets" : "evals target"} trace
-                input/output
-              </>
-            )}
-            , which v4 no longer sets. Repoint{" "}
-            {state.count === 1 ? "it" : "them"} at observations.
-          </p>
-          {assistant && (
-            <Button variant="outline" size="sm" onClick={assistant.onMigrate}>
-              <BotMessageSquare className="mr-1.5 h-4 w-4" />
-              Use Assistant
-            </Button>
-          )}
-        </>
-      ) : (
-        <p className="text-muted-foreground text-sm">
-          No deprecated evals detected.
-        </p>
-      )}
-    </Section>
-  );
-}
-
-export function V4MigrationExperimentsSection({
-  state,
-  upgradePath,
-  defaultOpen,
-}: {
-  state: MigrationActionState;
-  upgradePath: "sdk" | "api" | null;
-  defaultOpen?: boolean;
-}) {
-  return (
-    <Section
-      title="Update Experiments"
-      analyticsSection="experiments"
-      meta={
-        state.status === "loading"
-          ? "Checking…"
-          : state.status === "error"
-            ? "Check failed"
-            : undefined
-      }
-      defaultOpen={defaultOpen}
-    >
-      {state.status === "loading" ? (
-        <p className="text-muted-foreground text-sm">
-          Checking experiment instrumentation…
-        </p>
-      ) : state.status === "error" ? (
-        <p className="text-muted-foreground text-sm">
-          We could not check experiment instrumentation. Try again later.
-        </p>
-      ) : state.result !== "not_required" ? (
-        <p className="text-muted-foreground text-sm">
-          {upgradePath === "api" ? (
-            <>
-              This project called the deprecated{" "}
-              <MonoValue>POST /dataset-run-items</MonoValue>. Replace this
-              direct API call with OTel experiment instrumentation. See the{" "}
-              <ExternalLink
-                href={EXPERIMENT_OTEL_INGESTION_URL}
-                analytics={{
-                  section: "experiments",
-                  link: "experiments_otel_docs",
-                }}
-              >
-                OTel experiment instrumentation guide
-              </ExternalLink>{" "}
-              for more details.
-            </>
-          ) : state.result === "sdk_usage_inconclusive" ? (
-            <>
-              This project called <MonoValue>POST /dataset-run-items</MonoValue>{" "}
-              with an SDK version that supports the experiment runner. Review
-              that you are using the experiment runner SDK and not the
-              deprecated{" "}
-              <>
-                <>
-                  <code className="bg-muted px-1 font-mono text-sm">
-                    .link()
-                  </code>{" "}
-                  method. This warning will{" "}
-                </>
-                disappear once you{" "}
-              </>
-              upgrade to latest SDK version.
-            </>
-          ) : (
-            <>
-              This project called <MonoValue>POST /dataset-run-items</MonoValue>{" "}
-              with an outdated SDK.{" "}
-              <ExternalLink
-                href={SDK_UPGRADE_URL}
-                analytics={{ section: "experiments", link: "sdk_upgrade_docs" }}
-              >
-                Upgrade the SDK
-              </ExternalLink>{" "}
-              and use the experiment runner method.
-            </>
-          )}
-        </p>
-      ) : (
-        <p className="text-muted-foreground text-sm">
-          No experiment instrumentation updates required.
-        </p>
-      )}
-    </Section>
-  );
-}
-
-export function V4MigrationApisSection({
-  state,
-  usage,
-  defaultOpen,
-}: {
-  state: MigrationCountState;
-  usage: { endpoint: string; count: number; lastSeen: string }[];
-  defaultOpen?: boolean;
-}) {
-  return (
-    <Section
-      title="Migrate APIs"
-      analyticsSection="apis"
-      count={state.status === "loaded" ? state.count : undefined}
-      meta={
-        state.status === "loading"
-          ? "Checking…"
-          : state.status === "error"
-            ? "Check failed"
-            : undefined
-      }
-      defaultOpen={defaultOpen}
-    >
-      {state.status === "loading" ? (
-        <p className="text-muted-foreground text-sm">
-          Checking public API usage…
-        </p>
-      ) : state.status === "error" ? (
-        <p className="text-muted-foreground text-sm">
-          We could not check public API usage. Try again later.
-        </p>
-      ) : usage.length > 0 ? (
-        <>
-          <p className="text-muted-foreground mb-2 text-sm">
-            You&apos;ve called these deprecated endpoints in the last{" "}
-            {V4_MIGRATION_LOOKBACK_DAYS} days. They stop working soon; the{" "}
-            <ExternalLink
-              href={DEPRECATED_API_MIGRATION_URL}
-              analytics={{ section: "apis", link: "deprecated_api_docs" }}
-            >
-              migration guide
-            </ExternalLink>{" "}
-            maps each endpoint to its replacement.
-          </p>
-          <div className="flex flex-col">
-            {usage.map((row) => (
-              <div
-                key={row.endpoint}
-                className="text-muted-foreground flex flex-wrap items-baseline justify-between gap-x-2 py-0.5"
-              >
-                <ExternalLink
-                  href={DEPRECATED_API_MIGRATION_URL}
-                  className="text-sm"
-                  analytics={{ section: "apis", link: "deprecated_api_docs" }}
-                >
-                  {row.endpoint}
-                </ExternalLink>
-                <span
-                  className="text-muted-foreground text-sm whitespace-nowrap"
-                  title={`Last seen at ${row.lastSeen}`}
-                >
-                  {numberFormatter(row.count, 0, 2)} calls · last seen{" "}
-                  {formatCompactRelativeTime(new Date(row.lastSeen))}
-                </span>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        <p className="text-muted-foreground text-sm">
-          No deprecated public API usage detected in the last{" "}
-          {V4_MIGRATION_LOOKBACK_DAYS} days.
-        </p>
-      )}
-    </Section>
-  );
-}
-
-export function V4MigrationIntegrationsSection({
-  state,
-  integrations,
-  integrationsUrl,
-  onNavigate,
-  defaultOpen,
-}: {
-  state: MigrationCountState;
-  integrations: string[];
-  integrationsUrl?: string;
-  onNavigate?: () => void;
-  defaultOpen?: boolean;
-}) {
-  const capture = usePostHogClientCapture();
-  return (
-    <Section
-      title="Migrate Integrations"
-      analyticsSection="integrations"
-      count={state.status === "loaded" ? state.count : undefined}
-      meta={
-        state.status === "loading"
-          ? "Checking…"
-          : state.status === "error"
-            ? "Check failed"
-            : undefined
-      }
-      defaultOpen={defaultOpen}
-    >
-      {state.status === "loading" ? (
-        <p className="text-muted-foreground text-sm">Checking integrations…</p>
-      ) : state.status === "error" ? (
-        <p className="text-muted-foreground text-sm">
-          We could not check integrations. Try again later.
-        </p>
-      ) : integrations.length > 0 ? (
-        <>
-          <p className="text-muted-foreground mb-2 text-sm">
-            These exports still read from the old data source. Switching them
-            over can change what downstream consumers receive, so worth a quick
-            check.
-          </p>
-          <div className="flex flex-col">
-            {integrations.map((name) => (
-              <div
-                key={name}
-                className="text-muted-foreground flex items-baseline gap-1.5 py-0.5"
-              >
-                {integrationsUrl ? (
-                  <Link
-                    href={integrationsUrl}
-                    onClick={() => {
-                      capture("v4_migration:section_link_clicked", {
-                        section: "integrations",
-                        link: "integrations_settings",
-                      });
-                      onNavigate?.();
-                    }}
-                    className="text-sm underline"
-                  >
-                    {name}
-                  </Link>
-                ) : (
-                  <span className="text-sm">{name}</span>
-                )}
-                <span className="text-muted-foreground text-sm">·</span>
-                <ExternalLink
-                  href={
-                    DEPRECATED_INTEGRATION_MIGRATION_URLS[name] ?? V4_DOCS_URL
-                  }
-                  className="text-sm"
-                  analytics={{
-                    section: "integrations",
-                    link: "integration_migration_docs",
-                  }}
-                >
-                  Migration guide
-                </ExternalLink>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        <p className="text-muted-foreground text-sm">
-          No deprecated integration exports detected.
-        </p>
-      )}
-    </Section>
+    <p>
+      After{" "}
+      <V4MigrationExternalLink
+        href={V4_TIMELINE_URL}
+        analytics={{ section: "header", link: "v4_timeline" }}
+      >
+        {V4_MIGRATION_DEADLINE}
+      </V4MigrationExternalLink>{" "}
+      some features may stop working if you don&apos;t update integrations.
+    </p>
   );
 }
 
 // Title, status link, and the v4 pitch. The agent CTA lives in
 // V4MigrationAgentUpgradeSection, rendered by the details content.
 export function V4MigrationHeaderContent({
-  projectName,
-  projectId,
   titleRowClassName,
+  readiness,
+  remainingActionsAreMigrated = false,
 }: {
-  projectName?: string;
-  projectId?: string;
   /** Extra classes on the title row. The modal host passes a right gutter:
    *  its dialog floats a fallback close button over the body's top-right
    *  corner (the title is sr-only, so there is no DialogHeader row), which
    *  would otherwise overlap the title. */
   titleRowClassName?: string;
+  /** Known readiness from the organization status page or an action-only entry point. */
+  readiness?: ProjectMigrationReadiness;
+  /** Keys already on the new API are the only rows left in the lookback. */
+  remainingActionsAreMigrated?: boolean;
 }) {
-  // Same queries as V4MigrationDetailsContent below, so react-query dedupes
-  // them. Only claim the project needs migrating once the checks confirm it —
-  // a fully migrated project shows the v4 value prop without a status claim.
-  const { organization } = useProject(projectId ?? null);
-  const migrationData = useProjectV4MigrationData({
-    projectId,
-    orgId: organization?.id,
-    enabled: Boolean(projectId),
-  });
-  const needsMigration =
-    Boolean(projectId) &&
-    getProjectMigrationReadiness(migrationData) === "action-needed";
+  const actionNeeded = readiness === "action-needed";
+  const showActionPrompt = actionNeeded && !remainingActionsAreMigrated;
+  const title = useV4MigrationTitle();
 
   return (
     <>
@@ -977,45 +298,86 @@ export function V4MigrationHeaderContent({
           titleRowClassName,
         )}
       >
-        <p className="min-w-0 text-lg font-bold">
-          {projectName ? <>Migrate {projectName} to v4</> : "Migrate to v4"}
-        </p>
+        <p className="min-w-0 text-lg font-bold">{title}</p>
       </div>
-      <p className="text-muted-foreground text-sm leading-relaxed">
-        {/* Only claim the setup is outdated once the checks confirm it. */}
-        {needsMigration && "Your setup is outdated. "}
-        Upgrade to Langfuse v4 for{" "}
-        <ExternalLink
-          href={V4_DOCS_URL}
-          analytics={{ section: "header", link: "v4_docs" }}
-        >
-          real-time ingestion
-        </ExternalLink>{" "}
-        and up to 165× faster queries.
-      </p>
+      <div className="text-muted-foreground flex flex-col gap-2 text-sm leading-relaxed">
+        <p>
+          Langfuse v4 is live: a re-architecture of our data model and database
+          tables. It is up to 165× more performant in UI and on APIs. It also
+          enables new features such as{" "}
+          <V4MigrationExternalLink
+            href={FULL_TEXT_SEARCH_URL}
+            analytics={{ section: "header", link: "full_text_search_docs" }}
+          >
+            full-text search
+          </V4MigrationExternalLink>
+          , a{" "}
+          <V4MigrationExternalLink
+            href={FILTER_SEARCH_BAR_URL}
+            analytics={{ section: "header", link: "filter_search_bar_docs" }}
+          >
+            new filter search bar
+          </V4MigrationExternalLink>
+          ,{" "}
+          <V4MigrationExternalLink
+            href={ALERTS_URL}
+            analytics={{ section: "header", link: "alerts_docs" }}
+          >
+            alerts
+          </V4MigrationExternalLink>
+          ,{" "}
+          <V4MigrationExternalLink
+            href={CODE_EVALUATORS_URL}
+            analytics={{ section: "header", link: "code_evaluators_docs" }}
+          >
+            code evaluators
+          </V4MigrationExternalLink>
+          , and the{" "}
+          <V4MigrationExternalLink
+            href={LANGFUSE_ASSISTANT_URL}
+            analytics={{ section: "header", link: "langfuse_assistant_docs" }}
+          >
+            Langfuse Halo
+          </V4MigrationExternalLink>
+          .
+          {showActionPrompt
+            ? " Complete the action items below to avoid disruption."
+            : ""}{" "}
+          <V4MigrationDocsLink />
+        </p>
+        {remainingActionsAreMigrated ? (
+          <Banner variant="success">
+            Migration complete. This banner disappears after{" "}
+            {V4_MIGRATION_LOOKBACK_DAYS} days without legacy traffic.
+          </Banner>
+        ) : null}
+        {showActionPrompt && <V4MigrationDeadlineNote />}
+      </div>
     </>
   );
 }
 
-// The primary agent CTA as its own group. The CTA is two-step: the first
-// click reveals the prompt so users can see what they hand to their agent,
-// the second click copies it. Project API keys are NOT created as a side
-// effect: credentials only exist after an explicit click on the separate
-// "Create keys for project access" action, and secrets never enter the
-// agent prompt.
+// The primary agent CTA as its own group. The prompt is always visible so a
+// single click on the CTA (or the code block's corner button) copies it.
+// Project API keys are NOT created as a side effect: credentials only exist
+// after an explicit click on the separate "Create keys for project access"
+// action, and secrets never enter the agent prompt.
+/** @internal */
 export function V4MigrationAgentUpgradeSection({
   projectId,
 }: {
   projectId?: string;
 }) {
   const capture = usePostHogClientCapture();
-  const handleCopyPrompt = useCopyMigrationPrompt();
-  const [promptVisible, setPromptVisible] = useState(false);
+  const {
+    copyPrompt: handleCopyPrompt,
+    copyStatus: promptCopyStatus,
+    isCopied: isPromptCopied,
+  } = useCopyMigrationPrompt();
 
   const [generatedKeys, setGeneratedKeys] = useState<{
     projectId: string;
     secretKey: string;
-    publicKey: string;
   } | null>(null);
   const generatedKeysForProject =
     generatedKeys?.projectId === projectId ? generatedKeys : null;
@@ -1028,11 +390,6 @@ export function V4MigrationAgentUpgradeSection({
     projectId,
     scope: "apiKeys:CUD",
   });
-
-  const handleShowPrompt = () => {
-    capture("v4_migration:coding_agent_prompt_viewed");
-    setPromptVisible(true);
-  };
 
   const handleCreateKeys = () => {
     // Guards double-clicks and re-creation once keys exist for this project.
@@ -1048,14 +405,10 @@ export function V4MigrationAgentUpgradeSection({
     mutCreateProjectApiKey
       .mutateAsync({
         projectId,
-        note: "v4-migration-key",
+        name: "v4-migration-key",
       })
-      .then(({ secretKey, publicKey }) => {
-        setGeneratedKeys({
-          projectId,
-          secretKey,
-          publicKey,
-        });
+      .then(({ secretKey }) => {
+        setGeneratedKeys({ projectId, secretKey });
         capture(`project_settings:api_key_create`);
       })
       .catch((error) => {
@@ -1063,6 +416,7 @@ export function V4MigrationAgentUpgradeSection({
         showErrorToast(
           "Could not create API keys",
           "Something went wrong. Please try again.",
+          classifyTrpcToastError(error, "project_api_key.create"),
         );
       });
   };
@@ -1083,7 +437,7 @@ export function V4MigrationAgentUpgradeSection({
   const envBlock = generatedKeysForProject
     ? [
         `LANGFUSE_BASE_URL=${typeof window === "undefined" ? "" : window.location.origin}`,
-        `LANGFUSE_PUBLIC_KEY=${generatedKeysForProject.publicKey}`,
+        `LANGFUSE_PUBLIC_KEY=${generatedKeysForProject.projectId}`,
         `LANGFUSE_SECRET_KEY=${generatedKeysForProject.secretKey}`,
       ].join("\n")
     : null;
@@ -1092,36 +446,42 @@ export function V4MigrationAgentUpgradeSection({
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2 text-base font-bold">
-          Auto-upgrade with agents
+          Upgrade using coding agents
         </div>
         <p className="text-muted-foreground text-sm">
           Paste prompt into Claude Code or other coding agents
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <RainbowButton
-          className="w-full"
-          onClick={promptVisible ? handleCopyPrompt : handleShowPrompt}
-        >
-          {promptVisible ? (
-            <Copy className="mr-1.5 h-4 w-4 shrink-0" />
+        <RainbowButton fullWidth onClick={handleCopyPrompt}>
+          {isPromptCopied ? (
+            <Check size="base" __rawClassName="mr-1.5" />
           ) : (
-            <Bot className="mr-1.5 h-4 w-4 shrink-0" />
+            <Copy size="base" __rawClassName="mr-1.5" />
           )}
-          <span className="min-w-0 truncate" title="Copy prompt">
-            Copy prompt
+          <span
+            className="min-w-0 truncate"
+            title={isPromptCopied ? "Copied" : "Copy prompt"}
+          >
+            {isPromptCopied ? "Copied" : "Copy prompt"}
           </span>
         </RainbowButton>
-        {promptVisible && (
-          <CodeBlockWithCopy
-            text={V4_CODING_AGENT_PROMPT}
-            copyLabel="Copy prompt to clipboard"
-            onCopy={() => capture("v4_migration:coding_agent_prompt_copied")}
-            scrollable
-            className="my-3"
-          />
-        )}
-        {promptVisible && projectId && (
+        <FormError
+          announce
+          message={
+            promptCopyStatus.kind === "failed"
+              ? "Couldn't copy to clipboard. Copy the prompt below instead."
+              : undefined
+          }
+        />
+        <CodeBlockWithCopy
+          text={V4_CODING_AGENT_PROMPT}
+          copyLabel="Copy prompt to clipboard"
+          onCopy={() => capture("v4_migration:coding_agent_prompt_copied")}
+          scrollable
+          className="my-3"
+        />
+        {projectId && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-muted-foreground min-w-0 text-sm leading-relaxed">
@@ -1131,16 +491,24 @@ export function V4MigrationAgentUpgradeSection({
                 (missingApiKeyAccess ? (
                   // Disabled buttons swallow pointer events, so the hover
                   // reason needs a span trigger, same pattern as ActionButton.
-                  <HoverCard openDelay={200}>
-                    <HoverCardTrigger asChild>
-                      <span className="shrink-0">{createKeysButton}</span>
-                    </HoverCardTrigger>
-                    <HoverCardPortal>
-                      <HoverCardContent className="w-80 text-sm">
+                  <HoverCard
+                    openDelay={200}
+                    content={
+                      <div className="w-80 p-3 text-sm">
                         Only users with admin access can create project API
                         keys. Please contact your admins.
-                      </HoverCardContent>
-                    </HoverCardPortal>
+                      </div>
+                    }
+                  >
+                    {({ getTriggerProps }) => (
+                      <span
+                        className="shrink-0"
+                        tabIndex={0}
+                        {...getTriggerProps()}
+                      >
+                        {createKeysButton}
+                      </span>
+                    )}
                   </HoverCard>
                 ) : (
                   createKeysButton
@@ -1174,23 +542,28 @@ export function V4MigrationDetailsContent({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const { openWithMode: openSupportDrawerWithMode } = useSupportDrawer();
+  const hasUiCustomization = useHasEntitlement("self-host-ui-customization");
+  const uiCustomization = useUiCustomization();
+  const customBookACallHref = uiCustomization?.bookACallHref;
+  const bookACallHref =
+    hasUiCustomization && (!uiCustomization || customBookACallHref === "NONE")
+      ? undefined
+      : (customBookACallHref ?? "https://cal.com/team/langfuse/v4-upgrade");
 
   const routeProjectId = router.query.projectId;
   const projectId =
     projectIdProp ??
     (typeof routeProjectId === "string" ? routeProjectId : undefined);
-  const { organization } = useProject(projectId ?? null);
   const migrationData = useProjectV4MigrationData({
     projectId,
-    orgId: organization?.id,
     enabled: Boolean(projectId),
   });
-  const { canToggleV4, isBetaEnabled } = useV4Beta();
+  const { canToggleV4, isV4 } = useReadPath();
   // Evidence links target the v4 events table; with the v4 preview off the
   // route renders the v3 observations table, which cannot express the
   // ingestionApiKey filter — the link would open an unfiltered table. Keep
   // the key as plain text there instead of a misleading link.
-  const evidenceProjectId = isBetaEnabled ? projectId : undefined;
+  const evidenceProjectId = isV4 ? projectId : undefined;
 
   // PostHog is the external system here: the panel's checks resolve
   // asynchronously after open, so the "how much work was shown" event can
@@ -1220,8 +593,8 @@ export function V4MigrationDetailsContent({
       readiness,
       sdkStatus: migrationData.sdk.status,
       sdkActionableCount: sdkSection.actionableCount,
-      delayedOtelCount: otelSection.delayedCount,
-      customInstrumentationCount: customSection.series.length,
+      delayedOtelCount: otelSection.pendingCount,
+      customInstrumentationCount: customSection.actionableCount,
       evalsCount:
         migrationData.evals.status === "loaded"
           ? migrationData.evals.count
@@ -1241,47 +614,24 @@ export function V4MigrationDetailsContent({
     });
   }, [checksSettled, readiness, migrationData, capture]);
 
-  // Sections in a good state collapse into one summary sentence instead of
-  // rendering their own (green) rows. Loading and error states keep the row.
-  const evalsClean =
-    migrationData.evals.status === "loaded" && migrationData.evals.count === 0;
-  const experimentsClean =
-    migrationData.experiments.status === "loaded" &&
-    migrationData.experiments.result === "not_required";
-  const apisClean =
-    migrationData.apis.status === "loaded" && migrationData.apis.count === 0;
-  const exportsClean =
-    migrationData.exports.status === "loaded" &&
-    migrationData.exports.count === 0;
-  const cleanSectionLabels = [
-    evalsClean ? "evals" : null,
-    experimentsClean ? "experiments" : null,
-    apisClean ? "APIs" : null,
-    exportsClean ? "integrations" : null,
-  ].filter((label): label is string => label !== null);
-  const joinedCleanLabels =
-    cleanSectionLabels.length > 1
-      ? `${cleanSectionLabels.slice(0, -1).join(", ")} and ${cleanSectionLabels[cleanSectionLabels.length - 1]}`
-      : cleanSectionLabels[0];
-  const cleanSummary = joinedCleanLabels
-    ? `${joinedCleanLabels.charAt(0).toUpperCase()}${joinedCleanLabels.slice(1)} are up to date.`
-    : null;
-
   const handleEmailEngineer = () => {
     capture("v4_migration:contact_support_clicked");
     onNavigate?.();
     openSupportDrawerWithMode("form", { topic: "V4 Migration" });
   };
-  const canUseAssistant = useCanUseInAppAgent();
+  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
+  // Same org source as EvaluatorMigrationDialog's gating, so the button
+  // branding and the dialog's preselect can't disagree.
+  const { organization: routeOrganization } = useQueryProjectOrOrganization();
+  const aiFeaturesEnabled = Boolean(routeOrganization?.aiFeaturesEnabled);
   const [evalMigrationDialogOpen, setEvalMigrationDialogOpen] = useState(false);
   const upgradePlan = useEvalUpgradeAssistantPlan({
     projectId,
-    orgId: organization?.id,
     enabled: Boolean(projectId),
   });
   const evalsUrl =
     typeof projectId === "string"
-      ? buildDeprecatedEvaluatorsUrl(projectId)
+      ? buildDeprecatedRulesUrl(projectId)
       : undefined;
   const handleMigrateEvalsWithAgent = () => {
     capture("v4_migration:migrate_evals_with_agent_clicked");
@@ -1305,61 +655,68 @@ export function V4MigrationDetailsContent({
         <div className="flex items-center gap-2 text-base font-bold">
           Action items
         </div>
+        <p className="text-muted-foreground text-sm">
+          SDK, instrumentation, experiment, and API checks cover activity from
+          the last {V4_MIGRATION_LOOKBACK_DAYS} days. API and experiment usage
+          counts refresh about every 15 minutes, so recent calls may not appear
+          yet.
+        </p>
         <div>
-          <V4MigrationSdkSection
-            sdk={migrationData.sdk}
-            projectId={evidenceProjectId}
+          <V4MigrationChecklist
+            migrationData={migrationData}
+            evidenceProjectId={evidenceProjectId}
+            assistant={
+              isInAppAgentLauncherVisible
+                ? { onMigrate: handleMigrateEvalsWithAgent, aiFeaturesEnabled }
+                : null
+            }
+            evalsUrl={evalsUrl}
+            integrationsUrl={integrationsUrl}
+            onNavigate={onNavigate}
           />
-          <V4MigrationOtelSection
-            sdk={migrationData.sdk}
-            projectId={evidenceProjectId}
-          />
-          <V4MigrationCustomInstrumentationSection
-            sdk={migrationData.sdk}
-            projectId={evidenceProjectId}
-          />
 
-          {!evalsClean && (
-            <V4MigrationEvalsSection
-              state={migrationData.evals}
-              assistant={
-                canUseAssistant
-                  ? { onMigrate: handleMigrateEvalsWithAgent }
-                  : null
-              }
-              evalsUrl={evalsUrl}
-              onNavigate={onNavigate}
-            />
-          )}
-
-          {!experimentsClean && (
-            <V4MigrationExperimentsSection
-              state={migrationData.experiments}
-              upgradePath={migrationData.experimentInstrumentationUpgradePath}
-            />
-          )}
-
-          {!apisClean && (
-            <V4MigrationApisSection
-              state={migrationData.apis}
-              usage={migrationData.apiUsage}
-            />
-          )}
-
-          {!exportsClean && (
-            <V4MigrationIntegrationsSection
-              state={migrationData.exports}
-              integrations={migrationData.legacyIntegrations}
-              integrationsUrl={integrationsUrl}
-              onNavigate={onNavigate}
-            />
-          )}
-
-          {cleanSummary && (
-            <p className="text-muted-foreground flex items-center gap-2.5 py-2.5 text-sm">
-              <V4MigrationStatusDot variant="done" />
-              {cleanSummary}
-            </p>
+          {/* Always the last checklist row. Hides itself when the session
+              cannot toggle v4 (legacy/events_only write mode, post-rollout
+              auto-enrollment). Neutral dot + muted text: an optional helper
+              in the settled-summary style, not pending work. */}
+          {canToggleV4 && (
+            <div className="flex w-full items-center gap-2.5 py-2.5">
+              <V4MigrationStatusDot variant="neutral" />
+              <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm">
+                Compare traces while you upgrade
+                <HoverCard
+                  openDelay={200}
+                  content={
+                    <div className="w-80 p-3 text-sm">
+                      The latest SDK no longer sets trace input and output;{" "}
+                      <V4MigrationExternalLink
+                        href={OBSERVATIONS_DATA_MODEL_URL}
+                        analytics={{
+                          section: "compare_row",
+                          link: "observations_data_model_docs",
+                        }}
+                      >
+                        v4 infers them from observations
+                      </V4MigrationExternalLink>
+                      .
+                    </div>
+                  }
+                >
+                  {({ getTriggerProps }) => (
+                    <button
+                      type="button"
+                      aria-label="Why compare traces?"
+                      className="shrink-0"
+                      {...getTriggerProps()}
+                    >
+                      <Info size="base" />
+                    </button>
+                  )}
+                </HoverCard>
+              </span>
+              <span className="flex-1" />
+              <V4PreviewToggleRow projectId={projectId} />
+            </div>
           )}
         </div>
       </div>
@@ -1368,82 +725,68 @@ export function V4MigrationDetailsContent({
 
       <V4MigrationAgentUpgradeSection projectId={projectId} />
 
-      {/* The toggle row hides itself when the session cannot toggle v4
-          (legacy/events_only write mode, post-rollout auto-enrollment), so the
-          copy describing it must hide on the same condition. */}
-      {canToggleV4 && (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm">
-              Compare traces while you upgrade
-              <HoverCard openDelay={200}>
-                <HoverCardTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Why compare traces?"
-                    className="shrink-0"
-                  >
-                    <Info className="h-3.5 w-3.5" />
-                  </button>
-                </HoverCardTrigger>
-                <HoverCardPortal>
-                  <HoverCardContent className="w-80 text-sm">
-                    The latest SDK no longer sets trace input and output;{" "}
-                    <ExternalLink
-                      href={OBSERVATIONS_DATA_MODEL_URL}
-                      analytics={{
-                        section: "compare_row",
-                        link: "observations_data_model_docs",
-                      }}
-                    >
-                      v4 infers them from observations
-                    </ExternalLink>
-                    .
-                  </HoverCardContent>
-                </HoverCardPortal>
-              </HoverCard>
-            </p>
-            <V4PreviewToggleRow projectId={projectId} />
-          </div>
-        </>
-      )}
-
       <Separator />
 
-      <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <a
-          href={V4_DOCS_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => capture("v4_migration:panel_docs_link_clicked")}
-          className="underline"
-        >
-          Docs
-        </a>
-        <span>·</span>
-        <button
-          type="button"
-          onClick={handleEmailEngineer}
-          className="underline"
-        >
-          Email an engineer
-        </button>
-        <span>·</span>
-        <a
-          href="https://cal.com/team/langfuse/v4-upgrade"
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => capture("v4_migration:contact_book_call_clicked")}
-          className="underline"
-        >
-          Book a call
-        </a>
+      <div className="flex flex-col gap-2">
+        <p className="text-base font-bold">Need help?</p>
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <a
+            href={V4_DOCS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => capture("v4_migration:panel_docs_link_clicked")}
+            className="underline"
+          >
+            Docs
+          </a>
+          <span>·</span>
+          <button
+            type="button"
+            onClick={handleEmailEngineer}
+            className="underline"
+          >
+            Email an engineer
+          </button>
+          {bookACallHref && (
+            <>
+              <span>·</span>
+              <a
+                href={bookACallHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  capture("v4_migration:contact_book_call_clicked")
+                }
+                className="underline"
+              >
+                Book a call
+              </a>
+            </>
+          )}
+          {env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && (
+            <>
+              <span>·</span>
+              <a
+                href={WALKTHROUGH_VIDEO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  capture("v4_migration:walkthrough_video_clicked")
+                }
+                className="underline"
+              >
+                Walkthrough video
+              </a>
+            </>
+          )}
+        </div>
       </div>
       {projectId ? (
         <EvaluatorMigrationDialog
           open={evalMigrationDialogOpen}
           onOpenChange={setEvalMigrationDialogOpen}
           scope={{ type: "all" }}
+          initialAction="assistant"
           assistantPrompt={upgradePlan.assistantPrompt}
           onManualUpgrade={handleManualEvalUpgrade}
           onAssistantStarted={() => onNavigate?.()}

@@ -2,6 +2,32 @@ name: Build Sandbox MicroVM Image
 
 on:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to publish the MicroVM image to
+        required: true
+        type: choice
+        default: staging
+        options:
+          - preview
+          - staging
+          - all-production
+          - prod-eu
+          - prod-us
+          - prod-hipaa
+          - prod-jp
+          - prod-in
+      ref:
+        description: "Branch, tag, or SHA to build — keep 'Use workflow from' on main and enter your branch here (blank = main; non-main on prod-* needs Repo Admin)"
+        required: false
+        type: string
+        default: ""
+  push:
+    branches:
+      - main
+      - production
+    paths:
+      - packages/in-app-agent-sandbox-runtime/**
 
 permissions: {}
 
@@ -10,8 +36,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve-ref:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Resolve deploy ref
+        id: resolve
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TARGET_REF: ${{ inputs.ref || '' }}
+        with:
+          script: |
+            const rawRef = (process.env.TARGET_REF || "").trim();
+            if (rawRef === "") {
+              core.setOutput("sha", context.sha);
+              return;
+            }
+            const apiRef =
+              rawRef === "main"
+                ? "refs/heads/main"
+                : rawRef === "production"
+                  ? "refs/heads/production"
+                  : rawRef;
+            const { data: sha } = await github.rest.repos.getCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: apiRef,
+              mediaType: { format: "sha" },
+            });
+            core.setOutput("sha", String(sha).trim());
+
   build:
     name: Build & Publish (${{ matrix.environment }})
+    needs: [resolve-ref]
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 60
     environment: ${{ matrix.environment }}
@@ -21,12 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - environment: staging
-          - environment: prod-eu
-          - environment: prod-us
-          - environment: prod-hipaa
-          - environment: prod-jp
+        environment: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["staging","preview"]' || github.event_name == 'push' && '["prod-eu","prod-us","prod-hipaa","prod-jp","prod-in"]' || inputs.environment == 'all-production' && '["prod-eu","prod-us","prod-hipaa","prod-jp","prod-in"]' || format('["{0}"]', inputs.environment)) }}
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_MICROVM_BUILD_ROLE_ARN: ${{ vars.AWS_MICROVM_BUILD_ROLE_ARN }}
@@ -35,18 +90,94 @@ jobs:
       BASE_IMAGE_ARN: arn:aws:lambda:${{ vars.AWS_REGION }}:aws:microvm-image:al2023-1
       BASE_IMAGE_VERSION: "0"
     steps:
+      - name: Authorize deploy ref
+        id: authorize
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_ENVIRONMENT: ${{ matrix.environment }}
+          TARGET_REF: ${{ inputs.ref || '' }}
+          TARGET_SHA: ${{ needs.resolve-ref.outputs.sha }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        with:
+          script: |
+            const environment = (process.env.DEPLOY_ENVIRONMENT || "").trim();
+            const rawRef = (process.env.TARGET_REF || "").trim();
+            const resolvedSha = (process.env.TARGET_SHA || "").trim() || context.sha;
+            const triggeringActor = (process.env.TRIGGERING_ACTOR || "").trim();
+            const isNonProdEnv = environment === "staging" || environment === "preview";
+            const isProtectedWorkflowRef =
+              context.ref === "refs/heads/main" ||
+              context.ref === "refs/heads/production";
+            const isMainRef = rawRef === "main" || rawRef === "refs/heads/main";
+            const isProdRef = rawRef === "production" || rawRef === "refs/heads/production";
+            const isProtectedTargetRef = rawRef === "" || isMainRef || isProdRef;
+
+            if (!/^[0-9a-f]{40}$/i.test(resolvedSha)) {
+              core.setFailed(`Invalid commit SHA '${resolvedSha}'.`);
+              return;
+            }
+
+            if (!isNonProdEnv) {
+              if (!isProtectedWorkflowRef) {
+                core.setFailed(
+                  `Publishing MicroVM image to '${environment}' is only allowed from workflows running on 'main' or 'production' (got '${context.ref}'). Dispatch from 'main' and pass the branch in the 'ref' input instead.`
+                );
+                return;
+              }
+
+              let requiresAdmin = !isProtectedTargetRef;
+              if (!requiresAdmin && resolvedSha !== context.sha) {
+                const allowedBase = isProdRef ? "refs/heads/production" : "refs/heads/main";
+                const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  basehead: `${allowedBase}...${resolvedSha}`,
+                });
+                if (cmp.status !== "identical" && cmp.status !== "behind") {
+                  requiresAdmin = true;
+                }
+              }
+
+              if (requiresAdmin) {
+                if (!triggeringActor) {
+                  core.setFailed("Could not determine triggering actor for break-glass build authorization.");
+                  return;
+                }
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  username: triggeringActor,
+                });
+                if (data.permission !== "admin") {
+                  core.setFailed(
+                    `Publishing non-main/production ref '${rawRef || resolvedSha}' to '${environment}' requires temporary Repository Admin access (actor '${triggeringActor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
+                  );
+                  return;
+                }
+                core.notice(
+                  `Break-glass MicroVM build authorized: admin '${triggeringActor}' building '${rawRef || resolvedSha}' (${resolvedSha}) for '${environment}'.`
+                );
+              }
+            }
+
+            core.setOutput("sha", resolvedSha);
+
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.authorize.outputs.sha }}
           persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
+        with:
+          install: false
+          cache: false
 
       - name: Setup Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "24"
+          node-version: "26"
           package-manager-cache: false
 
       - name: Install dependencies
@@ -198,10 +329,11 @@ jobs:
 
       - name: Write job summary
         env:
+          DEPLOYMENT_ENVIRONMENT: ${{ matrix.environment }}
           IMAGE_ARN: ${{ steps.publish.outputs.image_arn }}
           IMAGE_VERSION: ${{ steps.wait.outputs.image_version }}
         run: |
-          printf '## Sandbox MicroVM image (%s)\n\n' '${{ matrix.environment }}' >> "$GITHUB_STEP_SUMMARY"
+          printf '## Sandbox MicroVM image (%s)\n\n' "$DEPLOYMENT_ENVIRONMENT" >> "$GITHUB_STEP_SUMMARY"
           printf -- '- Region: `%s`\n' "$AWS_REGION" >> "$GITHUB_STEP_SUMMARY"
           printf -- '- ARN: `%s`\n' "$IMAGE_ARN" >> "$GITHUB_STEP_SUMMARY"
           printf -- '- Version: `%s`\n' "$IMAGE_VERSION" >> "$GITHUB_STEP_SUMMARY"

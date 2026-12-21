@@ -41,12 +41,27 @@ class ExperimentContext:
 
 
 @dataclass
+class TraceContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
 class EvaluationContext:
-    observation: ObservationContext
+    observation: ObservationContext | None = None
     experiment: ExperimentContext | None = None
+    trace: TraceContext | None = None
+    target_type: str = "observation"
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]):
+        # Only the target's own context is set, so code written for the other
+        # scope fails on None instead of scoring empty data.
+        if payload.get("targetType") == "trace":
+            trace = payload.get("trace") or {}
+            return cls(
+                target_type="trace",
+                trace=TraceContext(threads=trace.get("threads") or []),
+            )
         observation = payload.get("observation") or {}
         experiment = payload.get("experiment")
         return cls(
@@ -100,6 +115,9 @@ _DATACLASS_FIELD_NAME_OVERRIDES: dict[str, str] = {
 def handler(event, context):
     namespace = {
         "EvaluationContext": EvaluationContext,
+        "ObservationContext": ObservationContext,
+        "ExperimentContext": ExperimentContext,
+        "TraceContext": TraceContext,
         "EvaluationResult": EvaluationResult,
         "Score": Score,
         "ToolCall": ToolCall,
@@ -125,7 +143,15 @@ def handler(event, context):
     except Exception as error:
         return runner_error("USER_CODE_ERROR", format_error(error))
 
-    return normalize_result(result)
+    # Cycles raise RecursionError, or ValueError from json.dumps.
+    try:
+        return normalize_result(result)
+    except (RecursionError, ValueError) as error:
+        return runner_error(
+            "INVALID_RESULT",
+            "Evaluator returned a result that could not be serialized: "
+            f"{format_error(error)}",
+        )
 
 
 def normalize_result(result):

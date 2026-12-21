@@ -7,16 +7,14 @@
 //   score_categories[.<name>]       → categorical score names / their values
 //   (metadata key paths are not enumerated by the API — they are merged in
 //   client-side from the observed-metadata store by withMetadataPathOptions
-//   below; see fns/observedMetadata/metadataPaths.ts)
+//   below; see fns/observedMetadata/collectMetadataPathTypes.ts)
 
 import type { ScoreTypeContext } from "./adapter";
 import { SCORE_COLUMNS } from "./fields";
-import {
-  observedMetadataOptions,
-  type StoredKeyInfo,
-} from "../../../fns/observedMetadata/metadataPaths";
+import { getObservedMetadataOptions } from "../../../fns/observedMetadata/getObservedMetadataOptions";
+import { type StoredKeyInfo } from "../../../fns/observedMetadata/collectMetadataPathTypes";
 
-export type ObservedValue = {
+type ObservedValue = {
   value: string;
   count?: number;
   /** Display-only type hint (observed metadata paths: "number", "string", …). */
@@ -24,11 +22,13 @@ export type ObservedValue = {
 };
 export type ObservedOptions = Record<string, ObservedValue[]>;
 
-type RawOption = string | { value: string; count?: number };
+type RawOption =
+  | string
+  | { value: string; displayValue?: string; count?: number };
 
 type RawFilterOptions = Record<
   string,
-  RawOption[] | Record<string, string[]> | undefined
+  RawOption[] | Record<string, RawOption[]> | undefined
 >;
 
 function toObservedValues(options: RawOption[]): ObservedValue[] {
@@ -77,14 +77,17 @@ function normalizeScoreTypes(out: ObservedOptions): void {
 
 /**
  * Flatten the sidebar filter-options shape into observed-value lists keyed
- * the way the completion planner looks them up. Returns undefined while the
- * source is still loading so value stages can show a loading row.
+ * the way the completion planner looks them up. Returns undefined only while
+ * the source is still loading, so value stages can show a loading row. A
+ * settled source with no payload (the request errored) is an empty map: a
+ * bare word must not keep spinning after the request has ended.
  */
 export function toObservedOptions(
   raw: RawFilterOptions | undefined,
   loading: boolean,
 ): ObservedOptions | undefined {
-  if (loading || raw === undefined) return undefined;
+  if (loading) return undefined;
+  if (raw === undefined) return {};
 
   const out: ObservedOptions = {};
   for (const [column, options] of Object.entries(raw)) {
@@ -93,12 +96,10 @@ export function toObservedOptions(
       out[column] = toObservedValues(options);
       continue;
     }
-    // Keyed columns (score_categories & friends): Record<name, values[]>.
+    // Keyed columns (score_categories, topics & friends): Record<name, values[]>.
     out[column] = Object.keys(options).map((name) => ({ value: name }));
     for (const [name, values] of Object.entries(options)) {
-      out[`${column}.${name}`] = values
-        .filter((v) => v.length > 0)
-        .map((v) => ({ value: v }));
+      out[`${column}.${name}`] = toObservedValues(values);
     }
   }
   normalizeScoreTypes(out);
@@ -107,7 +108,7 @@ export function toObservedOptions(
 
 /**
  * Merge the observed-metadata suggestions into the map the completion planner
- * reads (see fns/observedMetadata/metadataPaths.ts). `undefined` observed
+ * reads (see fns/observedMetadata/collectMetadataPathTypes.ts). `undefined` observed
  * (filter options still loading) stays `undefined` so the planner's loading
  * semantics are untouched.
  */
@@ -116,7 +117,7 @@ export function withMetadataPathOptions(
   paths: Record<string, StoredKeyInfo> | undefined,
 ): ObservedOptions | undefined {
   if (observed === undefined) return observed;
-  const suggestions = observedMetadataOptions(paths);
+  const suggestions = getObservedMetadataOptions(paths);
   return Object.keys(suggestions).length === 0
     ? observed
     : { ...observed, ...suggestions };

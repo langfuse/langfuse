@@ -1,4 +1,6 @@
 import { createSearchBarStore } from "@/src/features/search-bar/store/searchBarStore";
+import { EVALUATOR_FIELD_REGISTRY } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
+import { withFieldOptions } from "@/src/features/search-bar/lib/fields";
 
 describe("searchBarStore (draft-only)", () => {
   it("validates the draft on setDraft", () => {
@@ -136,6 +138,34 @@ describe("searchBarStore (draft-only)", () => {
     expect(store.getState().draft).toBe("statusMessage:foo");
   });
 
+  it("resetTo re-seeds when only the quotes of a metadata equality differ (text vs number)", () => {
+    const store = createSearchBarStore();
+    store.getState().actions.setDraft("metadata.attempt:=2");
+    store.getState().actions.resetTo('metadata.attempt:="2"');
+    expect(store.getState().draft).toBe('metadata.attempt:="2"');
+    // Quotes around a value that is no number change nothing: keep the draft.
+    store.getState().actions.setDraft('metadata.region:="eu"');
+    store.getState().actions.resetTo("metadata.region:=eu");
+    expect(store.getState().draft).toBe('metadata.region:="eu"');
+  });
+
+  it("resetTo keeps a typed numeric metadata equality whose number is canonicalized", () => {
+    for (const [typed, derived] of [
+      ["metadata.attempt:2.0", "metadata.attempt:=2"],
+      ["metadata.attempt:=2.50", "metadata.attempt:=2.5"],
+    ] as const) {
+      const s = createSearchBarStore();
+      s.getState().actions.setDraft(typed);
+      s.getState().actions.resetTo(derived);
+      expect(s.getState().draft, typed).toBe(typed);
+    }
+    // Quoted text equality stays verbatim, so `"2.0"` vs `"2"` re-seeds.
+    const text = createSearchBarStore();
+    text.getState().actions.setDraft('metadata.attempt:="2.0"');
+    text.getState().actions.resetTo('metadata.attempt:="2"');
+    expect(text.getState().draft).toBe('metadata.attempt:="2"');
+  });
+
   it("resetTo Number-normalizes a numeric score value (not categorical)", () => {
     // accuracy is numeric → `scores.accuracy:2.0` lowers + re-derives to `:2`;
     // keep the typed `.0`, mirroring `latency:2.0`.
@@ -240,6 +270,24 @@ describe("searchBarStore (draft-only)", () => {
     st = { ...st, numericScoreNames: new Set<string>(["accuracy"]) };
     store.getState().actions.revalidate();
     expect(store.getState().draftValid).toBe(false);
+  });
+
+  it("revalidates drafts against the latest dynamic registry", () => {
+    let registry = withFieldOptions(
+      EVALUATOR_FIELD_REGISTRY,
+      "datasetName",
+      [],
+    );
+    const store = createSearchBarStore(undefined, () => registry);
+    store.getState().actions.setDraft('datasetName:"Filter QA Dataset"');
+    expect(store.getState().draftValid).toBe(false);
+
+    registry = withFieldOptions(EVALUATOR_FIELD_REGISTRY, "datasetName", [
+      { value: "dataset-id", displayValue: "Filter QA Dataset" },
+    ]);
+    store.getState().actions.revalidate();
+
+    expect(store.getState().draftValid).toBe(true);
   });
 
   it("revalidate reveals the red state when a valid draft flips invalid", () => {

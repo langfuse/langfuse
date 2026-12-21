@@ -1,3 +1,4 @@
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import type { Session } from "next-auth";
 import * as z from "zod";
 
@@ -15,6 +16,7 @@ import {
   protectedOrganizationProcedure,
   protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const activityRouter = createTRPCRouter({
   project: protectedProjectProcedureWithoutTracing
@@ -25,37 +27,21 @@ const activityRouter = createTRPCRouter({
     .query(() => ({ ok: true })),
 });
 
-const session = {
-  expires: "1",
+const session = createSession({
   user: {
-    id: "user-1",
     email: "user@example.com",
     name: "Example User",
-    admin: false,
-    canCreateOrganizations: true,
-    featureFlags: {},
-    organizations: [
-      {
-        id: "org-1",
-        name: "Example Organization",
-        role: "MEMBER",
-        plan: "cloud:hobby",
-        cloudConfig: undefined,
-        metadata: {},
-        projects: [
-          {
-            id: "project-1",
-            name: "Example Project",
-            role: "MEMBER",
-            retentionDays: 30,
-            deletedAt: null,
-          },
-        ],
-      },
-    ],
+    featureFlags: testFeatureFlags({ templateFlag: false }),
   },
-  environment: {},
-} as Session;
+  organizations: [
+    {
+      id: "org-1",
+      role: "MEMBER",
+      name: "Example Organization",
+      projects: [{ id: "project-1", name: "Example Project" }],
+    },
+  ],
+});
 
 const createCaller = (callerSession: Session | null = session) =>
   activityRouter.createCaller(

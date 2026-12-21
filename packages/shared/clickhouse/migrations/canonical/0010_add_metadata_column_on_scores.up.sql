@@ -1,0 +1,1 @@
+ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE} ADD COLUMN metadata Map(LowCardinality(String), String) AFTER comment SETTINGS alter_sync = 2;{CLICKHOUSE_HISTORICAL_FINAL_NEWLINES:0}

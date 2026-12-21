@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getInAppAgentScreenContextDescription } from "./context";
 
 describe("getInAppAgentScreenContextDescription", () => {
@@ -35,22 +37,17 @@ describe("getInAppAgentScreenContextDescription", () => {
     {
       name: "trace list without filters",
       url: "/project/project-1/traces",
-      expected: { type: "trace-list", hasAppliedFilters: false },
+      expected: { type: "trace-list" },
     },
     {
       name: "trace list with structured filters",
       url: "/project/project-1/traces?filter=level%3BstringOptions%3B%3Bany+of%3BERROR",
-      expected: { type: "trace-list", hasAppliedFilters: true },
+      expected: { type: "trace-list" },
     },
     {
       name: "observations list with full-text search",
       url: "/project/project-1/observations?search=checkout&searchType=id",
-      expected: { type: "observations-list", hasAppliedFilters: true },
-    },
-    {
-      name: "trace setup page",
-      url: "/project/project-1/traces/setup",
-      expected: { type: "page" },
+      expected: { type: "observations-list" },
     },
     {
       name: "prompt version",
@@ -88,12 +85,12 @@ describe("getInAppAgentScreenContextDescription", () => {
     {
       name: "sessions list",
       url: "/project/project-1/sessions",
-      expected: { type: "sessions-list", hasAppliedFilters: false },
+      expected: { type: "sessions-list" },
     },
     {
       name: "prompts list",
       url: "/project/project-1/prompts?filter=type%3BstringOptions%3B%3D%3Bchat",
-      expected: { type: "prompts-list", hasAppliedFilters: true },
+      expected: { type: "prompts-list" },
     },
     {
       name: "dataset detail",
@@ -113,11 +110,36 @@ describe("getInAppAgentScreenContextDescription", () => {
     {
       name: "datasets list",
       url: "/project/project-1/datasets",
-      expected: { type: "datasets-list", hasAppliedFilters: false },
+      expected: { type: "datasets-list" },
+    },
+    {
+      name: "topics page with a selected map and facet",
+      url: "/project/project-1/topics?map=live_rule-1&topicFacet=facet-1",
+      expected: { type: "topics" },
+    },
+    {
+      name: "project home",
+      url: "/project/project-1?dateRange=7d",
+      expected: { type: "home" },
+    },
+    {
+      name: "dashboard detail",
+      url: "/project/project-1/dashboards/dashboard-1",
+      expected: { type: "dashboard" },
+    },
+    {
+      name: "section page without a specific screen description",
+      url: "/project/project-1/scores/analytics",
+      expected: { type: "page" },
+    },
+    {
+      name: "new prompt form",
+      url: "/project/project-1/prompts/new",
+      expected: { type: "page" },
     },
     {
       name: "unknown project page",
-      url: "/project/project-1/scores",
+      url: "/project/project-1/not-a-section",
       expected: { type: "page" },
     },
     {

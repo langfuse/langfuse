@@ -1,18 +1,15 @@
 import { useCallback } from "react";
-import { ExternalLink } from "lucide-react";
-import { ScoreCombobox } from "./charts/ScoreCombobox";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
+import { ScoreCombobox, type ScoreOption } from "./charts/ScoreCombobox";
 import { ObjectTypeFilter } from "./charts/ObjectTypeFilter";
 import { TimeRangePicker } from "@/src/components/date-picker";
-import { DASHBOARD_AGGREGATION_OPTIONS } from "@/src/utils/date-range-utils";
-import { useAnalyticsUrlState } from "@/src/features/score-analytics/lib/analytics-url-state";
-import { type TimeRange } from "@/src/utils/date-range-utils";
-import { type ScoreOption } from "./charts/ScoreCombobox";
-import { Badge } from "@/src/components/ui/badge";
 import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/src/components/ui/hover-card";
+  DASHBOARD_AGGREGATION_OPTIONS,
+  type TimeRange,
+} from "@/src/utils/date-range-utils";
+import { useAnalyticsUrlState } from "@/src/features/score-analytics/lib/analytics-url-state";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
+import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 
 export interface ScoreAnalyticsHeaderProps {
   scoreOptions: ScoreOption[];
@@ -68,7 +65,6 @@ export function ScoreAnalyticsHeader({
           onChange={setScore1}
           options={scoreOptions}
           placeholder="First score"
-          className="h-8 w-[200px]"
         />
         <ScoreCombobox
           value={urlState.score2}
@@ -77,32 +73,34 @@ export function ScoreAnalyticsHeader({
           placeholder="Second score"
           filterByDataType={compatibleScore2DataTypes}
           disabled={!urlState.score1}
-          className="h-8 w-[200px]"
         />
-        <HoverCard>
-          <HoverCardTrigger asChild>
-            <Badge variant="warning" className="cursor-help">
-              Beta Feature
-            </Badge>
-          </HoverCardTrigger>
-          <HoverCardContent className="w-80">
-            <div className="space-y-2">
-              <h4 className="text-sm font-bold">Beta Feature</h4>
-              <p className="text-muted-foreground text-sm">
-                Score analytics is currently in beta. We&apos;re actively
-                improving this feature and would love to hear your feedback.
-              </p>
-              <a
-                href="https://langfuse.com/discussions"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary inline-flex items-center gap-1 text-sm font-bold hover:underline"
-              >
-                Share feedback on GitHub Discussions
-                <ExternalLink className="h-3 w-3" />
-              </a>
+        <HoverCard
+          content={
+            <div className="w-80 p-3">
+              <div className="space-y-2">
+                <h4 className="text-sm font-bold">Beta Feature</h4>
+                <p className="text-muted-foreground text-sm">
+                  Score analytics is currently in beta. We&apos;re actively
+                  improving this feature and would love to hear your feedback.
+                </p>
+                <a
+                  href="https://langfuse.com/discussions"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-primary inline-flex items-center gap-1 text-sm font-bold hover:underline"
+                >
+                  Share feedback on GitHub Discussions
+                  <SquareArrowOutUpRight size="sm" />
+                </a>
+              </div>
             </div>
-          </HoverCardContent>
+          }
+        >
+          {({ getTriggerProps }) => (
+            <span tabIndex={0} {...getTriggerProps()} className="inline-flex">
+              <FeatureReleaseStatus status="beta" />
+            </span>
+          )}
         </HoverCard>
       </div>
 
@@ -111,11 +109,12 @@ export function ScoreAnalyticsHeader({
 
       {/* Right: Filters */}
       <div className="flex items-center gap-2">
-        <ObjectTypeFilter
-          value={urlState.objectType}
-          onChange={setObjectType}
-          className="h-8 w-[140px]"
-        />
+        <div className="w-[140px]">
+          <ObjectTypeFilter
+            value={urlState.objectType}
+            onChange={setObjectType}
+          />
+        </div>
         <TimeRangePicker
           timeRange={timeRange}
           onTimeRangeChange={onTimeRangeChange}

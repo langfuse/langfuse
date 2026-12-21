@@ -1,15 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Loader2, Wrench } from "lucide-react";
+import { Check, Loader2, Wrench } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/utils/tailwind";
-import { InAppAgentToolPayload } from "./InAppAgentToolPayload";
-import { InAppAgentToolResultPayload } from "./InAppAgentToolResultPayload";
+import { InAppAgentToolCallDetails } from "./InAppAgentToolCallDetails";
+import {
+  isInAppAgentAutoModeTool,
+  isInAppAgentBatchToolName,
+  type InAppAgentApprovalMode,
+} from "@langfuse/shared/in-app-agent";
 import {
   getInAppAgentToolDisplayName,
   type InAppAgentToolCallContent,
 } from "@/src/features/in-app-agent/components/utils/utils";
+import { parseInAppAgentBatchArgs } from "./InAppAgentBatchToolCallDetails";
 
 export function InAppAgentToolCallCard({
   tool,
@@ -18,6 +23,8 @@ export function InAppAgentToolCallCard({
   onApproveToolCall,
   onAlwaysAllowToolCall,
   onRejectToolCall,
+  approvalMode,
+  onApproveWithAutoMode,
 }: {
   tool: InAppAgentToolCallContent;
   isCompact?: boolean;
@@ -25,17 +32,38 @@ export function InAppAgentToolCallCard({
   onApproveToolCall?: (approvalId: string) => Promise<void>;
   onAlwaysAllowToolCall?: (approvalId: string) => Promise<void>;
   onRejectToolCall?: (approvalId: string) => Promise<void>;
+  /** When set, replaces "Always approve" with turning on auto mode. */
+  approvalMode?: InAppAgentApprovalMode;
+  onApproveWithAutoMode?: (approvalId: string) => Promise<void>;
 }) {
   const [activeDecision, setActiveDecision] = useState<
-    "once" | "conversation" | "reject" | null
+    "once" | "conversation" | "auto" | "reject" | null
   >(null);
   const approval = tool.approval;
   const isApprovalPending = approval?.status === "pending";
   const isApprovalSubmitting = approval?.status === "submitting";
   const isDecisionSubmitting = isApprovalSubmitting || activeDecision !== null;
   const displayName = getInAppAgentToolDisplayName(tool.name);
-  const approveLabel = `Approve ${displayName}?`;
-  const usedLabel = `Used ${displayName}`;
+  const batchStepCount = isInAppAgentBatchToolName(tool.name)
+    ? parseInAppAgentBatchArgs(tool.args)?.steps.length
+    : undefined;
+  const approveLabel =
+    batchStepCount !== undefined
+      ? `Approve ${batchStepCount} ${batchStepCount === 1 ? "step" : "steps"}?`
+      : `Approve ${displayName}?`;
+  const usedLabel =
+    batchStepCount !== undefined
+      ? `Ran ${batchStepCount} ${batchStepCount === 1 ? "step" : "steps"}`
+      : `Used ${displayName}`;
+  const isAutoModeTool = isInAppAgentAutoModeTool(tool.name);
+  const canTurnOnAutoMode =
+    approvalMode === "ask" && isAutoModeTool && onApproveWithAutoMode;
+  // A batch grant would cover arbitrary future steps, so batches are approved
+  // one at a time.
+  const showAlwaysAllow =
+    onAlwaysAllowToolCall &&
+    approvalMode === undefined &&
+    batchStepCount === undefined;
 
   const decide = async (
     decision: NonNullable<typeof activeDecision>,
@@ -65,7 +93,7 @@ export function InAppAgentToolCallCard({
       {approval ? (
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs leading-none font-bold">
-            <Wrench className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+            <Wrench size="base" color="muted" />
             <span
               className="min-w-0 flex-1 truncate py-0.5"
               title={approveLabel}
@@ -74,11 +102,7 @@ export function InAppAgentToolCallCard({
             </span>
           </div>
           <div className="mt-2 space-y-2">
-            <InAppAgentToolPayload
-              label="Arguments"
-              value={tool.args}
-              variant="default"
-            />
+            <InAppAgentToolCallDetails tool={tool} />
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
@@ -94,13 +118,38 @@ export function InAppAgentToolCallCard({
                 }}
               >
                 {activeDecision === "once" ? (
-                  <Loader2 className="mr-1 size-3 animate-spin" />
+                  <Loader2 size="base" __rawClassName="mr-1 animate-spin" />
                 ) : (
-                  <Check className="mr-1 size-3" />
+                  <Check size="base" __rawClassName="mr-1" />
                 )}
                 Approve
               </Button>
-              {onAlwaysAllowToolCall ? (
+              {canTurnOnAutoMode ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  title="Also approves most later changes in this conversation"
+                  disabled={isDisabled || isDecisionSubmitting}
+                  aria-busy={activeDecision === "auto"}
+                  onClick={() => {
+                    decide("auto", onApproveWithAutoMode).catch(
+                      () => undefined,
+                    );
+                  }}
+                >
+                  {activeDecision === "auto" ? (
+                    <Loader2
+                      size="base"
+                      color="default"
+                      __rawClassName="mr-1 animate-spin"
+                    />
+                  ) : null}
+                  Approve and turn on auto
+                </Button>
+              ) : null}
+              {showAlwaysAllow ? (
                 <Button
                   type="button"
                   size="sm"
@@ -117,7 +166,11 @@ export function InAppAgentToolCallCard({
                   }}
                 >
                   {activeDecision === "conversation" ? (
-                    <Loader2 className="mr-1 size-3 animate-spin" />
+                    <Loader2
+                      size="base"
+                      color="default"
+                      __rawClassName="mr-1 animate-spin"
+                    />
                   ) : null}
                   Always approve*
                 </Button>
@@ -136,14 +189,23 @@ export function InAppAgentToolCallCard({
                 }}
               >
                 {activeDecision === "reject" ? (
-                  <Loader2 className="mr-1 size-3 animate-spin" />
+                  <Loader2
+                    size="base"
+                    color="default"
+                    __rawClassName="mr-1 animate-spin"
+                  />
                 ) : null}
                 Decline
               </Button>
             </div>
-            {onAlwaysAllowToolCall ? (
+            {showAlwaysAllow ? (
               <p className="text-muted-foreground text-xs">
                 * Approves every use of this tool in this conversation.
+              </p>
+            ) : null}
+            {approvalMode === "auto" && !isAutoModeTool ? (
+              <p className="text-muted-foreground text-xs">
+                Always asks, even in auto mode.
               </p>
             ) : null}
           </div>
@@ -151,7 +213,7 @@ export function InAppAgentToolCallCard({
       ) : (
         <details className="group/tool min-w-0">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-xs leading-none font-bold [&::-webkit-details-marker]:hidden">
-            <Wrench className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+            <Wrench size="base" color="muted" />
             <span className="min-w-0 flex-1 truncate py-0.5" title={usedLabel}>
               {usedLabel}
             </span>
@@ -163,12 +225,7 @@ export function InAppAgentToolCallCard({
             </span>
           </summary>
           <div className="mt-2 space-y-2">
-            <InAppAgentToolPayload
-              label="Arguments"
-              value={tool.args}
-              variant="default"
-            />
-            <InAppAgentToolResultPayload tool={tool} />
+            <InAppAgentToolCallDetails tool={tool} />
           </div>
         </details>
       )}

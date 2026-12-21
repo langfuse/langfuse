@@ -1,6 +1,9 @@
-import { api } from "@/src/utils/api";
-import { useV4Beta } from "@/src/features/events/hooks/useV4Beta";
+import { useCallback } from "react";
+import { api, shouldRetryResourceQuery } from "@/src/utils/api";
+import { keepPreviousData } from "@tanstack/react-query";
 import { useEventsTraceData } from "@/src/features/events/hooks/useEventsTraceData";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { useLatched } from "@/src/hooks/useLatched";
 import { useSession } from "next-auth/react";
 
 /**
@@ -15,13 +18,16 @@ export function useTraceDetailData({
   traceId,
   timestamp,
   enabled = true,
+  silenceNotFound = false,
 }: {
   projectId: string;
   traceId?: string;
   timestamp?: Date;
   enabled?: boolean;
+  /** Silence global 404 error toasts when the caller renders an inline not-found state. */
+  silenceNotFound?: boolean;
 }) {
-  const { isBetaEnabled } = useV4Beta();
+  const { isV4 } = useReadPath();
   const { status: sessionStatus } = useSession();
   const isUnauthenticated = sessionStatus === "unauthenticated";
   const traceReadConfig = api.public.traceReadConfig.useQuery(undefined, {
@@ -35,7 +41,7 @@ export function useTraceDetailData({
     traceReadConfig.data?.v4WriteMode === "dual" ||
     traceReadConfig.data?.v4WriteMode === "events_only";
   const useEventsTraceSource =
-    isBetaEnabled || (isUnauthenticated && unauthenticatedEventsReadEnabled);
+    isV4 || (isUnauthenticated && unauthenticatedEventsReadEnabled);
 
   // Old path: traces table (beta OFF).
   const tracesQuery = api.traces.byIdWithObservationsAndScores.useQuery(
@@ -46,16 +52,15 @@ export function useTraceDetailData({
     },
     {
       enabled:
-        enabled && !!traceId && !isTraceSourceLoading && !useEventsTraceSource,
-      retry(failureCount, error) {
-        if (
-          error.data?.code === "UNAUTHORIZED" ||
-          error.data?.code === "NOT_FOUND"
-        )
-          return false;
-        return failureCount < 3;
-      },
+        enabled &&
+        !!traceId &&
+        !!projectId &&
+        !isTraceSourceLoading &&
+        !useEventsTraceSource,
+      retry: shouldRetryResourceQuery,
       staleTime: 60 * 1000,
+      placeholderData: keepPreviousData,
+      meta: silenceNotFound ? { silentHttpCodes: [404] } : undefined,
     },
   );
 
@@ -65,53 +70,91 @@ export function useTraceDetailData({
     traceId: traceId ?? "",
     timestamp,
     enabled:
-      enabled && !!traceId && !isTraceSourceLoading && useEventsTraceSource,
+      enabled &&
+      !!traceId &&
+      !!projectId &&
+      !isTraceSourceLoading &&
+      useEventsTraceSource,
+    silenceNotFound,
   });
+
+  const { refetch: refetchTraces } = tracesQuery;
+  const refetchLegacyTrace = useCallback(() => {
+    refetchTraces();
+  }, [refetchTraces]);
+
+  const eventsErrorCode = (
+    eventsData.error as { data?: { code?: string } } | null | undefined
+  )?.data?.code;
+  const eventsIsNotFound =
+    !eventsData.isLoading &&
+    !eventsData.data &&
+    (eventsErrorCode === "NOT_FOUND" || !eventsData.error);
+  let rawIsNotFound = false;
+  let isFetching = false;
+  if (!isTraceSourceLoading && enabled && !!traceId && !!projectId) {
+    rawIsNotFound = useEventsTraceSource
+      ? eventsIsNotFound
+      : tracesQuery.error?.data?.code === "NOT_FOUND";
+    isFetching = useEventsTraceSource
+      ? Boolean(eventsData.isFetching)
+      : Boolean(tracesQuery.isFetching);
+  }
+  // Hold the not-found state across an in-place retry of the same trace id:
+  // refetching an errored query with no data resets TanStack Query v5 back to
+  // `pending` with `error: null` until the retry settles.
+  const notFoundTraceId = useLatched(
+    rawIsNotFound ? (traceId ?? null) : null,
+    isFetching,
+  );
+  const isNotFound =
+    rawIsNotFound || (isFetching && notFoundTraceId === traceId);
 
   if (isTraceSourceLoading) {
     return {
       data: undefined,
       isLoading: true,
+      isFetching: false,
       error: null,
       isError: false,
       isNotFound: false,
       isUnauthorized: false,
       truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      rootIOStatus: undefined,
+      refetch: () => {},
     };
   }
 
   if (useEventsTraceSource) {
-    // useEventsTraceData types its error as `unknown`; narrow to the trpc shape
-    // to read the code (the non-beta branch gets this for free from the typed
-    // tracesQuery.error).
-    const eventsErrorCode = (
-      eventsData.error as { data?: { code?: string } } | null | undefined
-    )?.data?.code;
     const isUnauthorized = eventsErrorCode === "UNAUTHORIZED";
     return {
       data: eventsData.data,
       isLoading: eventsData.isLoading,
+      isFetching,
       error: eventsData.error,
       isError: !!eventsData.error,
-      // The events path surfaces "missing" as no-data after loading rather than
-      // a NOT_FOUND error code. Any error (UNAUTHORIZED, a 500, a network blip)
-      // also lands as no-data, so "not found" must mean no-data AND no-error —
-      // else a transient failure is mislabeled as a deleted/missing trace.
-      isNotFound:
-        !eventsData.isLoading && !eventsData.data && !eventsData.error,
+      isNotFound,
       isUnauthorized,
       truncatedAtObservations: eventsData.truncatedAtObservations,
+      isPlaceholderData: eventsData.isPlaceholderData,
+      rootIOStatus: eventsData.rootIOStatus,
+      refetch: eventsData.refetch,
     };
   }
 
   return {
     data: tracesQuery.data,
     isLoading: tracesQuery.isLoading,
+    isFetching,
     error: tracesQuery.error,
     isError: tracesQuery.isError,
-    isNotFound: tracesQuery.error?.data?.code === "NOT_FOUND",
+    isNotFound,
     isUnauthorized: tracesQuery.error?.data?.code === "UNAUTHORIZED",
     // The traces-table read path has no row cap.
     truncatedAtObservations: undefined,
+    isPlaceholderData: tracesQuery.isPlaceholderData,
+    rootIOStatus: undefined,
+    refetch: refetchLegacyTrace,
   };
 }

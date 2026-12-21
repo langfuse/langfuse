@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import React, { useState } from "react";
 import { api } from "@/src/utils/api";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -12,7 +11,6 @@ type TagPromptDetailsPopoverProps = {
   projectId: string;
   promptName: string;
   includeCommentCounts: boolean;
-  className?: string;
 };
 
 export function TagPromptDetailsPopover({
@@ -21,7 +19,6 @@ export function TagPromptDetailsPopover({
   projectId,
   promptName,
   includeCommentCounts,
-  className,
 }: TagPromptDetailsPopoverProps) {
   const [isLoading, setIsLoading] = useState(false);
   const hasAccess = useHasProjectAccess({ projectId, scope: "objects:tag" });
@@ -44,7 +41,7 @@ export function TagPromptDetailsPopover({
       return { prev };
     },
     onError: (err, _newTags, context) => {
-      trpcErrorToast(err);
+      trpcErrorToast(err, "prompt_tags.update");
       // Rollback to the previous value if mutation fails
       utils.prompts.allVersions.setData(allVersionsInput, context?.prev);
     },
@@ -89,7 +86,6 @@ export function TagPromptDetailsPopover({
       hasAccess={hasAccess}
       isLoading={isLoading}
       mutateTags={mutateTags}
-      className={className}
     />
   );
 }

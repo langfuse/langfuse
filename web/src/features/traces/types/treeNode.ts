@@ -5,7 +5,10 @@
  * TraceSearchListItem: Flattened representation of tree nodes for search/list views.
  */
 
-import { type ObservationType } from "@langfuse/shared";
+import {
+  type ObservationLevelType,
+  type ObservationType,
+} from "@langfuse/shared";
 import type Decimal from "decimal.js";
 
 /**
@@ -14,11 +17,13 @@ import type Decimal from "decimal.js";
  */
 export type TreeNode = {
   id: string;
+  /** Real observation id when the session node id needs trace qualification. */
+  observationId?: string;
   type: "TRACE" | ObservationType;
   name: string;
   startTime: Date;
   endTime?: Date | null;
-  level?: string;
+  level?: ObservationLevelType;
   children: TreeNode[];
   // Token usage
   inputUsage?: number | null;

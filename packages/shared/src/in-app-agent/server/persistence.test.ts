@@ -2,10 +2,14 @@ import { EventType } from "@ag-ui/core";
 import { describe, expect, it } from "vitest";
 
 import type { PrismaClient } from "../../db";
-import { IN_APP_AGENT_SILENT_MCP_OUTPUT_MESSAGE } from "../constants";
+import type { AgUiEvent } from "../schema";
+import { IN_APP_AGENT_PRODUCT_URL_TOOL_NAME } from "../constants";
+import { dropUnpairedAssistantToolCalls } from "../messages";
 import {
+  createConversationMessageAccumulator,
   createSandboxToolCallFileAccumulator,
   getConversationMessages,
+  toPersistableAgentEvent,
 } from "./persistence";
 
 describe("getConversationMessages", () => {
@@ -13,6 +17,8 @@ describe("getConversationMessages", () => {
     const content = JSON.stringify({
       type: "silent-mcp-output",
       output: { data: [{ id: "observation-1" }] },
+      toolCallId: "tool-call-1",
+      toolName: "langfuse_getHealth",
     });
     const prisma = {
       inAppAgentEvent: {
@@ -43,7 +49,8 @@ describe("getConversationMessages", () => {
         id: "tool-result-1",
         role: "tool",
         toolCallId: "tool-call-1",
-        content: IN_APP_AGENT_SILENT_MCP_OUTPUT_MESSAGE,
+        content:
+          "Output saved to /workspace/tool_calls/langfuse_getHealth_tool-call-1.json",
       },
     ]);
   });
@@ -93,7 +100,7 @@ describe("createSandboxToolCallFileAccumulator", () => {
 
     expect(accumulator.getFiles()).toEqual([
       {
-        path: "tool_calls/2026-08-05T00-00-00.000Z_langfuse_getHealth_tool-call-1.json",
+        path: "tool_calls/langfuse_getHealth_tool-call-1.json",
         content: JSON.stringify(
           {
             request: { projectId: "project-1" },
@@ -103,7 +110,143 @@ describe("createSandboxToolCallFileAccumulator", () => {
           null,
           2,
         ),
+        mtimeMs: createdAt.getTime(),
       },
+    ]);
+  });
+
+  it("gives files strictly increasing mtimes in call order", () => {
+    // Results flushed in one insert share a Postgres `now()` timestamp.
+    const createdAt = new Date("2026-08-05T00:00:00.000Z");
+    const events = ["tool-call-1", "tool-call-2"].flatMap((toolCallId) => [
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_START,
+          toolCallId,
+          toolCallName: "langfuse_getHealth",
+        },
+      },
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_RESULT,
+          messageId: `result-${toolCallId}`,
+          toolCallId,
+          content: '{"status":"ok"}',
+        },
+      },
+    ]);
+    const accumulator = createSandboxToolCallFileAccumulator(events);
+
+    accumulator.processToolCall({
+      toolCallId: "tool-call-3",
+      toolName: "langfuse_getHealth",
+      request: {},
+      response: { status: "ok" },
+      error: null,
+      createdAt,
+    });
+
+    expect(accumulator.getFiles().map((file) => file.mtimeMs)).toEqual([
+      createdAt.getTime(),
+      createdAt.getTime() + 1,
+      expect.any(Number),
+    ]);
+    const [, second, third] = accumulator.getFiles();
+    expect(third!.mtimeMs).toBeGreaterThan(second!.mtimeMs);
+  });
+});
+
+describe("dropUnpairedAssistantToolCalls", () => {
+  it("drops orphaned tool results that have no matching assistant tool call", () => {
+    const messages = [
+      { id: "user-1", role: "user" as const, content: "open traces" },
+      {
+        id: "assistant-1",
+        role: "assistant" as const,
+        content: "Here are your traces.",
+        toolCalls: [
+          {
+            id: "paired-call",
+            type: "function" as const,
+            function: {
+              name: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+              arguments: "{}",
+            },
+          },
+          {
+            id: "unpaired-call",
+            type: "function" as const,
+            function: { name: "langfuse_getTraces", arguments: "{}" },
+          },
+        ],
+      },
+      {
+        id: "paired-result",
+        role: "tool" as const,
+        toolCallId: "paired-call",
+        content: '{"url":"/project/p-1/traces"}',
+      },
+      {
+        id: "orphan-result",
+        role: "tool" as const,
+        toolCallId: "legacy-missing-call",
+        content: '{"label":"Open traces","href":"/project/p-1/traces"}',
+      },
+    ];
+
+    expect(dropUnpairedAssistantToolCalls(messages)).toEqual([
+      { id: "user-1", role: "user", content: "open traces" },
+      {
+        id: "assistant-1",
+        role: "assistant",
+        content: "Here are your traces.",
+        toolCalls: [
+          {
+            id: "paired-call",
+            type: "function",
+            function: {
+              name: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+              arguments: "{}",
+            },
+          },
+        ],
+      },
+      {
+        id: "paired-result",
+        role: "tool",
+        toolCallId: "paired-call",
+        content: '{"url":"/project/p-1/traces"}',
+      },
+    ]);
+  });
+});
+
+describe("retired AG-UI events", () => {
+  it("ignores legacy thinking events while preserving the transcript", () => {
+    const accumulator = createConversationMessageAccumulator([]);
+    for (const type of [
+      "THINKING_START",
+      "THINKING_END",
+      "THINKING_TEXT_MESSAGE_START",
+      "THINKING_TEXT_MESSAGE_CONTENT",
+      "THINKING_TEXT_MESSAGE_END",
+    ]) {
+      // Historical wire values are intentionally outside the current enum.
+      const event = { type } as AgUiEvent;
+      expect(toPersistableAgentEvent(event)).toBeNull();
+      expect(accumulator.processEvent(event)).toBe(false);
+    }
+    accumulator.processEvent({
+      type: EventType.TEXT_MESSAGE_CHUNK,
+      messageId: "message-1",
+      delta: "Visible response",
+    });
+    expect(accumulator.getMessages()).toEqual([
+      { id: "message-1", role: "assistant", content: "Visible response" },
     ]);
   });
 });

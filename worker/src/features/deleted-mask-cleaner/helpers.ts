@@ -3,7 +3,7 @@ import {
   qualifiedClickhouseTableName,
   quoteClickhouseIdentifier,
   quoteClickhouseString,
-} from "../../utils/clickhouseIdentifiers";
+} from "@langfuse/shared/src/server/clickhouse/clickhouseIdentifiers";
 
 export const DELETED_MASK_CLEANER_TABLES = [
   "events_core",
@@ -11,6 +11,9 @@ export const DELETED_MASK_CLEANER_TABLES = [
   "traces",
   "observations",
   "scores",
+  "topic_facet_summaries",
+  "topic_assignments",
+  "topic_assignments_by_trace",
 ] as const;
 
 const DELETED_MASK_CLEANER_TABLE_SET = new Set<string>(
@@ -62,7 +65,7 @@ export const DELETED_MASK_CLEANER_WORK_QUERY = `
   LIMIT 1 BY table
 `;
 
-export function isDeletedMaskCleanerTable(table: string): boolean {
+function isDeletedMaskCleanerTable(table: string): boolean {
   return DELETED_MASK_CLEANER_TABLE_SET.has(table);
 }
 

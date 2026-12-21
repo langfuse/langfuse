@@ -5,26 +5,29 @@ import {
   duplicateNameIndexes,
   PricingTierConditionSchema,
   PricingTierInputSchema,
+  type ModelScope,
   tiersMissingConditions,
   validatePricingTiers,
 } from "@langfuse/shared";
 
-const USAGE_TYPE_PATTERN = /^[a-zA-Z0-9_-]+$/;
-export const UsageTypeSchema = z.string().regex(USAGE_TYPE_PATTERN);
-export const PriceSchema = z.number().nonnegative();
-export const TokenizerSchema = z.enum(["openai", "claude"]).nullish();
+// Usage keys follow the shared write contract (`PricingTierInputSchema`), which
+// accepts any string. Narrowing them here makes rows written through the
+// public API unreadable, and one such row fails the whole model list.
+const UsageTypeSchema = z.string();
+const PriceSchema = z.number().nonnegative();
+const TokenizerSchema = z.enum(["openai", "claude"]).nullish();
 // Input version: allows optional prices for form
 const PriceMapInputSchema = z.record(UsageTypeSchema, PriceSchema.optional());
 
 // Output version: filtered to only defined prices. A price of 0 is a real,
 // deliberate price — dropping it deleted the usage type on the next save.
-export const PriceMapSchema = PriceMapInputSchema.transform((obj) => {
+const PriceMapSchema = PriceMapInputSchema.transform((obj) => {
   return Object.fromEntries(
     Object.entries(obj).filter(([_, value]) => value != null),
   ) as Record<string, number>;
 }).pipe(z.record(UsageTypeSchema, PriceSchema));
 
-export const PricingTierSchema = z.object({
+const PricingTierSchema = z.object({
   id: z.string(),
   name: z.string(),
   isDefault: z.boolean(),
@@ -32,8 +35,6 @@ export const PricingTierSchema = z.object({
   conditions: z.array(PricingTierConditionSchema),
   prices: PriceMapSchema,
 });
-
-export type PricingTier = z.infer<typeof PricingTierSchema>;
 
 /**
  * A usage type row is identified by its opaque `key`, never by its name: the
@@ -44,21 +45,14 @@ const FormUsageTypeSchema = z.object({
   key: z.string(),
   // Trimmed here, so every later check and the submitted payload see one
   // normalised name. The value in the input is untouched while typing.
-  name: z
-    .string()
-    .trim()
-    .min(1, "Usage type required")
-    .regex(
-      USAGE_TYPE_PATTERN,
-      "Only letters, numbers, hyphens and underscores",
-    ),
+  name: z.string().trim().min(1, "Usage type required"),
 });
 
 export type FormUsageType = z.infer<typeof FormUsageTypeSchema>;
 
 // Form-level tier schema. Prices are keyed by usage type row key and held as
 // strings, so a half-typed "0." or "0.0000025" survives every keystroke.
-export const FormPricingTierSchema = z.object({
+const FormPricingTierSchema = z.object({
   name: z.string().trim().min(1, "Tier name is required"),
   isDefault: z.boolean(),
   conditions: z.array(PricingTierConditionSchema),
@@ -68,8 +62,9 @@ export const FormPricingTierSchema = z.object({
 // Use input type for form (allows optional/default fields)
 export type FormPricingTier = z.input<typeof FormPricingTierSchema>;
 
-export const GetModelResultSchema = z.object({
+const GetModelResultSchema = z.object({
   id: z.string(),
+  scope: z.enum(["LANGFUSE", "ORGANIZATION", "PROJECT"] satisfies ModelScope[]),
   projectId: z.string().nullable(),
   modelName: z.string(),
   matchPattern: z.string(),
@@ -83,35 +78,63 @@ export const GetModelResultSchema = z.object({
 
 export type GetModelResult = z.infer<typeof GetModelResultSchema>;
 
-export const UpsertModelSchema = z
-  .object({
-    modelId: z.string().nullable(),
-    projectId: z.string(),
-    modelName: z.string().min(1),
-    matchPattern: z.string().min(1),
-    tokenizerId: z
-      .enum(["openai", "claude", "None"])
-      .nullish()
-      .transform((value) => {
-        return value === "None" ? null : value;
-      })
-      .pipe(TokenizerSchema.nullish()),
-    tokenizerConfig: z
-      .record(z.string(), z.union([z.string(), z.coerce.number()]))
-      .optional(),
-    pricingTiers: z.array(PricingTierInputSchema),
-  })
-  .refine(
-    (data) => {
-      const result = validatePricingTiers(data.pricingTiers);
-      return result.valid;
-    },
-    {
-      message: "Invalid pricing tiers configuration",
-      path: ["pricingTiers"],
-    },
-  );
-export type UpsertModel = z.infer<typeof UpsertModelSchema>;
+export const ModelDefinitionSchema = GetModelResultSchema.extend({
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+});
+export type ModelDefinition = z.infer<typeof ModelDefinitionSchema>;
+
+export const ModelListItemSchema = ModelDefinitionSchema.extend({
+  isOverridden: z.boolean(),
+});
+export type ModelListItem = z.infer<typeof ModelListItemSchema>;
+
+const UpsertModelFieldsSchema = z.object({
+  modelId: z.string().nullable(),
+  modelName: z.string().min(1),
+  matchPattern: z.string().min(1),
+  tokenizerId: z
+    .enum(["openai", "claude", "None"])
+    .nullish()
+    .transform((value) => {
+      return value === "None" ? null : value;
+    })
+    .pipe(TokenizerSchema.nullish()),
+  tokenizerConfig: z
+    .record(z.string(), z.union([z.string(), z.coerce.number()]))
+    .optional(),
+  pricingTiers: z.array(PricingTierInputSchema),
+});
+
+export type UpsertModelInput = z.infer<typeof UpsertModelFieldsSchema>;
+export type UpsertModelRequest = z.input<typeof UpsertModelFieldsSchema>;
+
+export const TestModelMatchInputSchema = z.object({
+  modelName: z.string().min(1),
+  usageDetails: z.record(z.string(), z.number()).optional(),
+  modelParameters: z.record(z.string(), z.string()).optional(),
+  metadata: z.record(z.string(), z.string()).optional(),
+});
+export type TestModelMatchInput = z.infer<typeof TestModelMatchInputSchema>;
+
+const validTiersMessage = {
+  message: "Invalid pricing tiers configuration",
+  path: ["pricingTiers"],
+};
+
+export const UpsertModelSchema = UpsertModelFieldsSchema.extend({
+  projectId: z.string(),
+}).refine(
+  (data) => validatePricingTiers(data.pricingTiers).valid,
+  validTiersMessage,
+);
+
+export const UpsertOrganizationModelSchema = UpsertModelFieldsSchema.extend({
+  orgId: z.string(),
+}).refine(
+  (data) => validatePricingTiers(data.pricingTiers).valid,
+  validTiersMessage,
+);
 
 export const FormUpsertModelSchema = z
   .object({

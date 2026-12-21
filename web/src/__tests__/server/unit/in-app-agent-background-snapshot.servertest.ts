@@ -1,9 +1,11 @@
 import { EventType } from "@ag-ui/core";
 import { describe, expect, it, vi } from "vitest";
 
-import { InAppAgentRunStatus } from "@langfuse/shared";
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
-import { IN_APP_AGENT_SILENT_MCP_OUTPUT_MESSAGE } from "@langfuse/shared/in-app-agent";
+import {
+  IN_APP_AGENT_SILENT_MCP_OUTPUT_MESSAGE,
+  InAppAgentRunStatus,
+} from "@langfuse/shared/in-app-agent";
 
 vi.mock("@langfuse/shared/src/server", () => ({
   ClickHouseClientManager: {
@@ -58,6 +60,7 @@ describe("getBackgroundConversationSnapshot", () => {
       projectId,
       createdByUserId: userId,
       title: "Snapshot consistency",
+      alwaysAllowedTools: [],
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -89,27 +92,29 @@ describe("getBackgroundConversationSnapshot", () => {
       errorCode: null,
       cancelRequestedAt: null,
     });
-    const createReadView = (snapshotRunStatus: InAppAgentRunStatus) => ({
+    const prisma = {
       inAppAgentEvent: {
         findMany: vi.fn().mockResolvedValue(eventsBeforeCommit),
       },
       inAppAgentRun: {
         findMany: vi.fn(async (args?: { orderBy?: unknown }) =>
-          args?.orderBy ? [runRow(snapshotRunStatus)] : [],
+          args?.orderBy ? [runRow(InAppAgentRunStatus.SUCCEEDED)] : [],
         ),
       },
-    });
-    const rootReadView = createReadView(InAppAgentRunStatus.SUCCEEDED);
-    const prisma = {
-      ...rootReadView,
       inAppAgentConversation: {
         findFirst: vi.fn().mockResolvedValue(conversation),
       },
       $transaction: vi.fn(
         async (
-          callback: (tx: ReturnType<typeof createReadView>) => Promise<unknown>,
+          queries:
+            | Promise<unknown>[]
+            | ((tx: Prisma.TransactionClient) => Promise<unknown>),
           options?: { isolationLevel?: Prisma.TransactionIsolationLevel },
         ) => {
+          if (typeof queries === "function") {
+            return queries(prisma);
+          }
+
           // Independent READ COMMITTED statements can straddle the worker's
           // atomic terminal commit: events see RUNNING while runs see SUCCEEDED.
           // A repeatable snapshot must keep both reads on the earlier version.
@@ -118,13 +123,13 @@ describe("getBackgroundConversationSnapshot", () => {
               Prisma.TransactionIsolationLevel.RepeatableRead ||
             options?.isolationLevel ===
               Prisma.TransactionIsolationLevel.Serializable;
-          return callback(
-            createReadView(
-              hasRepeatableSnapshot
-                ? InAppAgentRunStatus.RUNNING
-                : InAppAgentRunStatus.SUCCEEDED,
-            ),
-          );
+          const [events, runs] = await Promise.all(queries);
+          return [
+            events,
+            hasRepeatableSnapshot
+              ? [runRow(InAppAgentRunStatus.RUNNING)]
+              : runs,
+          ];
         },
       ),
     } as unknown as PrismaClient;

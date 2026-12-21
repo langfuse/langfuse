@@ -1,7 +1,7 @@
 import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
 import { TraceRecordExtraFieldsType, TraceRecordReadType } from "./definitions";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
-import { TraceDomain } from "../../domain";
+import { TraceDomain } from "../../domain/traces";
 import { parseMetadataCHRecordToDomain } from "../utils/metadata_conversion";
 import {
   RenderingProps,
@@ -36,7 +36,7 @@ export const convertTraceDomainToClickhouse = (
 };
 
 export const convertClickhouseToDomain = (
-  record: TraceRecordReadType,
+  record: Omit<TraceRecordReadType, "event_ts">,
   renderingProps: RenderingProps = DEFAULT_RENDERING_PROPS,
 ): TraceDomain => {
   return {

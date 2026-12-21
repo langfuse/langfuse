@@ -64,8 +64,7 @@ export function computeRunStats(runs: PlaygroundRunResult[]): RunStats {
       ? {
           min: Math.min(...latencies),
           avg: Math.round(
-            latencies.reduce((sum, value) => sum + value, 0) /
-              latencies.length,
+            latencies.reduce((sum, value) => sum + value, 0) / latencies.length,
           ),
           max: Math.max(...latencies),
         }

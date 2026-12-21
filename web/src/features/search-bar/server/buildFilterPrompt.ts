@@ -17,7 +17,18 @@
 // `../lib/filter-state-to-query.ts` (the reverse direction), so the two cannot
 // diverge.
 
-import { FIELDS, SCORE_COLUMNS, type FieldDef } from "../lib/fields";
+import {
+  EVENTS_FIELD_REGISTRY,
+  SCORE_COLUMNS,
+  type FieldDef,
+  type FieldRegistry,
+} from "../lib/fields";
+
+// A catalog line rather than prompt prose, so the managed prompt gets it
+// through `{{catalog}}` too. It restates the bar grammar: comparisons on
+// metadata are numeric, and `:=` is numeric only for an unquoted value that
+// `metadataNumberLiteral` accepts; every other `:=` value is text.
+const NUMERIC_METADATA_CATALOG_LINE = `- metadata.<key> (numeric): a metadata value compared as a number; matches stored "2" and "2.0" alike. Emit as {"type":"numberObject","column":"metadata","key":"<key>","operator":"=" | ">" | "<" | ">=" | "<=","value":<number>} when the request compares a metadata key with a number, and for every current metadata comparison (metadata.k:>2, metadata.k:<=1.5). Use "=" only with a plain decimal of at most 15 significant digits, without a leading zero, "+", exponent or bare point (2, -1.5, 0.25). A current equality is numeric only when its value is such a plain decimal and unquoted (metadata.k:=2). Every other equality is exact text, quoted (metadata.k:="2") or not (metadata.k:=007, metadata.k:=1e3, metadata.k:=1234567890123456789): keep it as type "stringObject" with operator "=" and a string value.`;
 
 /** The flat-FilterState `type`, operators, and value shape a field lowers to. */
 type FilterSpec = {
@@ -26,6 +37,7 @@ type FilterSpec = {
   value: string;
 };
 
+/** @internal */
 export function specForField(field: FieldDef): FilterSpec {
   switch (field.kind) {
     case "number":
@@ -82,14 +94,23 @@ function fieldCatalogLine(field: FieldDef): string {
 /**
  * The column catalog block: one line per registry field with its id,
  * aliases, unit, description, and the exact type/operators/value shape it
- * lowers to. Registry-derived so it can never drift from the grammar.
+ * lowers to, plus the numeric metadata shape on registries with
+ * `numericMetadata`. Registry-derived so it can never drift from the grammar.
  *
  * Shared by the code-built system prompt (`buildFilterSystemPrompt`) AND the
  * managed-prompt compile path (`{{catalog}}` in the Langfuse-hosted prompt)
  * — both must see the identical catalog text.
  */
-export function buildFieldCatalog(): string {
-  return FIELDS.map(fieldCatalogLine).join("\n");
+export function buildFieldCatalog(
+  registry: FieldRegistry = EVENTS_FIELD_REGISTRY,
+): string {
+  const lines = registry.fields
+    .filter((field) => field.directFilter !== false)
+    .map(fieldCatalogLine);
+  if (registry.metadata && registry.numericMetadata) {
+    lines.push(NUMERIC_METADATA_CATALOG_LINE);
+  }
+  return lines.join("\n");
 }
 
 /**
@@ -98,8 +119,11 @@ export function buildFieldCatalog(): string {
  * — shared verbatim by the code-built prompt and the `{{nullable_ids}}`
  * managed-prompt variable.
  */
-export function nullableFieldIds(): string {
-  return FIELDS.filter((f) => f.nullable)
+export function nullableFieldIds(
+  registry: FieldRegistry = EVENTS_FIELD_REGISTRY,
+): string {
+  return registry.fields
+    .filter((f) => f.nullable)
     .map((f) => f.id)
     .join(", ");
 }
@@ -134,9 +158,31 @@ export function nullableFieldIds(): string {
  * Langfuse); only the registry-derived catalog/nullable-ids stay identical
  * across both, via `buildFieldCatalog` / `nullableFieldIds`.
  */
-export function buildFilterSystemPrompt(currentDatetime: string): string {
-  const catalog = buildFieldCatalog();
-  const nullableIds = nullableFieldIds();
+export function buildFilterSystemPrompt(
+  currentDatetime: string,
+  registry: FieldRegistry = EVENTS_FIELD_REGISTRY,
+): string {
+  const catalog = buildFieldCatalog(registry);
+  const nullableIds = nullableFieldIds(registry);
+
+  if (registry.id === "evaluationRules" || registry.id === "ruleSamples") {
+    return `You generate observation filters for a Langfuse evaluation rule.
+Respond with ONLY a JSON array of flat FilterState objects. Use only canonical
+columns from this catalog and only the documented type/operator/value shape:
+
+${catalog}
+
+Metadata uses {"type":"stringObject","column":"metadata","key":"<key>","operator":"="|"contains"|"does not contain"|"starts with"|"ends with","value":"<string>"}.
+Nullable columns (${nullableIds}) use type "null", operator "is null" or "is not null", and value "".
+Tags use the canonical "tags" column. Never emit full-text search, score filters,
+time-range filters, or a column not present in the catalog. Prefer observed values
+and metadata keys when supplied. Return [] when the request has no concrete match.
+
+When current filters are supplied, return the complete updated filter set: keep
+existing filters unless the request explicitly removes or contradicts them.
+
+Current datetime: ${currentDatetime}`;
+  }
 
   return `## Role
 
@@ -201,7 +247,14 @@ If the request names a domain-specific attribute that is NOT a catalog column
 step"), filter on metadata: \`{"type":"stringObject","column":"metadata","key":"<key>",...}\`.
 When the observed project data lists a metadata key that matches the user's
 phrase (e.g. "routing queue" → metadata.routing.queue), use that exact key. Use
-"contains" when the user gives a fuzzy/partial value, "=" for an exact value.
+"contains" when the user gives a fuzzy/partial value, "=" for an exact value.${
+    registry.numericMetadata
+      ? `
+To compare a metadata value as a number, or for a current filter that the
+"metadata.<key> (numeric)" catalog line marks as numeric, use that line (type
+"numberObject").`
+      : ""
+  }
 
 ## Scores (evaluation results)
 

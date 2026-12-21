@@ -6,8 +6,14 @@ import {
 } from "react";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
+import type { ProjectMigrationReadiness } from "@/src/features/v4-migration/migrationData";
+import { useQueryProject } from "@/src/features/projects/hooks";
 
-export type V4MigrationTargetProject = { id: string; name: string };
+export type V4MigrationTargetProject = {
+  id: string;
+  name: string;
+  readiness?: ProjectMigrationReadiness;
+};
 
 /** Which surface opened the panel; the funnel's entry dimension. */
 export type V4MigrationPanelOpenSource =
@@ -30,18 +36,12 @@ type V4MigrationPanelContextType = {
 const V4MigrationPanelContext =
   createContext<V4MigrationPanelContextType | null>(null);
 
-interface V4MigrationPanelProviderProps extends PropsWithChildren {
-  defaultOpen?: boolean;
-}
-
 // V4MigrationPanelProvider to allow us to open the panel from anywhere in the app
-export function V4MigrationPanelProvider({
-  children,
-  defaultOpen = false,
-}: V4MigrationPanelProviderProps) {
-  const v4UpgradeUiEnabled = useV4UpgradeUiEnabled();
+export function V4MigrationPanelProvider({ children }: PropsWithChildren) {
+  const { project: routeProject } = useQueryProject();
+  const v4UpgradeUiEnabled = useV4UpgradeUiEnabled(routeProject?.id);
   const capture = usePostHogClientCapture();
-  const [requestedOpen, setRequestedOpen] = useState(defaultOpen);
+  const [requestedOpen, setRequestedOpen] = useState(false);
   const [targetProject, setTargetProject] =
     useState<V4MigrationTargetProject | null>(null);
 
@@ -60,7 +60,13 @@ export function V4MigrationPanelProvider({
     if (!v4UpgradeUiEnabled) return;
     if (!open || project.id !== targetProject?.id)
       capture("v4_migration:panel_opened", { source });
-    setTargetProject(project);
+    // Entry points that only appear for actionable projects may omit readiness.
+    // Normalize them here so a later route change can distinguish that known
+    // state from an unrelated project whose readiness has not been loaded.
+    setTargetProject({
+      ...project,
+      readiness: project.readiness ?? "action-needed",
+    });
     setRequestedOpen(true);
   };
 

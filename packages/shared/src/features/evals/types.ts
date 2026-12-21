@@ -1,12 +1,90 @@
 import {
-  EvalTemplateSourceCodeLanguage,
-  EvalTemplateType,
+  type EvalTemplateSourceCodeLanguage,
+  type EvalTemplateType,
   type EvalTemplate,
 } from "@prisma/client";
 import z from "zod";
 
+/**
+ * Client-safe mirrors of the Prisma enums. The barrel only reaches the Prisma
+ * values through `export * from "@prisma/client"`, which bundlers that resolve
+ * this package from source (Vite/Storybook) cannot turn into named ESM exports,
+ * so browser code must use these instead of importing the Prisma values. The
+ * `satisfies` keeps them exhaustive: a new schema member fails the build here.
+ */
+export const EvalTemplateTypeEnum = {
+  LLM_AS_JUDGE: "LLM_AS_JUDGE",
+  CODE: "CODE",
+  DECISION_MODEL: "DECISION_MODEL",
+  FACET: "FACET",
+} as const satisfies Record<EvalTemplateType, EvalTemplateType>;
+
+export const EvalTemplateSourceCodeLanguageEnum = {
+  PYTHON: "PYTHON",
+  TYPESCRIPT: "TYPESCRIPT",
+} as const satisfies Record<
+  EvalTemplateSourceCodeLanguage,
+  EvalTemplateSourceCodeLanguage
+>;
+
+export const EvaluatorPromptMessageRoleSchema = z.enum([
+  "system",
+  "user",
+  "assistant",
+]);
+
+export const EvaluatorPromptMessageSchema = z
+  .object({
+    role: EvaluatorPromptMessageRoleSchema,
+    content: z.string().refine((content) => content.trim().length > 0, {
+      message: "Prompt messages cannot be empty",
+    }),
+  })
+  .strict();
+export type EvaluatorPromptMessage = z.infer<
+  typeof EvaluatorPromptMessageSchema
+>;
+
+export const EvaluatorPromptMessagesSchema = z
+  .array(EvaluatorPromptMessageSchema)
+  .min(1)
+  .refine(
+    (messages) =>
+      !messages.some(
+        (message, index) => index > 0 && message.role === "system",
+      ),
+    {
+      message: "System messages are only allowed as the first prompt message",
+    },
+  );
+export type EvaluatorPromptMessages = z.infer<
+  typeof EvaluatorPromptMessagesSchema
+>;
+
+/** Compatibility alias for messages persisted with the legacy prompt. */
+export type PersistedEvaluatorPromptMessages = EvaluatorPromptMessages;
+
+const LEGACY_EMPTY_PROMPT_PLACEHOLDER = "No prompt provided";
+
+export function getEvaluatorPromptMessages(params: {
+  prompt: string | null;
+  promptMessages?: unknown;
+}): PersistedEvaluatorPromptMessages {
+  const parsed = EvaluatorPromptMessagesSchema.safeParse(params.promptMessages);
+  if (parsed.success) return parsed.data;
+
+  // Historical evaluator rows may contain blank prompts that do not satisfy
+  // the current message schema. Keep those rows readable with valid content.
+  const legacyPrompt = params.prompt?.trim()
+    ? params.prompt
+    : LEGACY_EMPTY_PROMPT_PLACEHOLDER;
+  return [{ role: "user", content: legacyPrompt }];
+}
+
 export type EvalTemplateLlmAsAJudge = EvalTemplate & {
   type: typeof EvalTemplateType.LLM_AS_JUDGE;
+  /** Present when an evaluator-v2 version is adapted to the legacy runtime. */
+  promptMessages?: unknown;
   prompt: string;
   outputDefinition: NonNullable<EvalTemplate["outputDefinition"]>;
   sourceCode: null;
@@ -21,21 +99,68 @@ export type EvalTemplateCodeBased = EvalTemplate & {
   sourceCodeLanguage: EvalTemplateSourceCodeLanguage;
 };
 
+export type EvalTemplateDecisionModel = EvalTemplate & {
+  type: typeof EvalTemplateType.DECISION_MODEL;
+  prompt: null;
+  outputDefinition: null;
+  sourceCode: null;
+  sourceCodeLanguage: null;
+  questions: unknown;
+};
+
 export type EvalTemplateWithType =
   | EvalTemplateLlmAsAJudge
-  | EvalTemplateCodeBased;
+  | EvalTemplateCodeBased
+  | EvalTemplateDecisionModel;
 
 export const EvalTargetObject = {
   TRACE: "trace",
   DATASET: "dataset",
   EVENT: "event",
   EXPERIMENT: "experiment",
+  TRACE_TRANSCRIPT: "trace_transcript",
+  SESSION_TRANSCRIPT: "session_transcript",
 } as const;
+
+/** The only column transcript evaluators can map variables to. */
+export const TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID = "threads";
 
 export type EvalTargetObject =
   (typeof EvalTargetObject)[keyof typeof EvalTargetObject];
 
-export const EvalTargetObjectSchema = z.enum(Object.values(EvalTargetObject));
+export const TRANSCRIPT_TARGET_OBJECTS = [
+  EvalTargetObject.TRACE_TRANSCRIPT,
+  EvalTargetObject.SESSION_TRANSCRIPT,
+] as const;
+
+export function isTranscriptTargetObject(
+  targetObject: string,
+): targetObject is (typeof TRANSCRIPT_TARGET_OBJECTS)[number] {
+  return (TRANSCRIPT_TARGET_OBJECTS as readonly string[]).includes(
+    targetObject,
+  );
+}
+
+/** Targets of the deprecated trace- and dataset-run-level evaluators. */
+export const LegacyEvalTargetObjectSchema = z.enum([
+  EvalTargetObject.TRACE,
+  EvalTargetObject.DATASET,
+]);
+export type LegacyEvalTargetObject = z.infer<
+  typeof LegacyEvalTargetObjectSchema
+>;
+
+/**
+ * Targets of observation-level evaluators. An experiment target evaluates the
+ * root observation of each experiment item.
+ */
+export const ObservationEvalTargetObjectSchema = z.enum([
+  EvalTargetObject.EVENT,
+  EvalTargetObject.EXPERIMENT,
+]);
+export type ObservationEvalTargetObject = z.infer<
+  typeof ObservationEvalTargetObjectSchema
+>;
 
 // Batch action source tables that support evaluation
 export const BatchEvalSourceTable = {
@@ -240,4 +365,17 @@ export const observationVariableMappingList = z.array(
 );
 export type ObservationVariableMapping = z.infer<
   typeof observationVariableMapping
+>;
+
+/**
+ * Per-evaluator mapping override for a one-shot batch evaluation. `null`
+ * inherits the evaluator version's mapping. Absent from the payload means
+ * every selected evaluator inherits.
+ */
+export const BatchEvalEvaluatorMappingSchema = z.object({
+  evaluatorId: z.string().min(1),
+  variableMapping: observationVariableMappingList.nullable(),
+});
+export type BatchEvalEvaluatorMapping = z.infer<
+  typeof BatchEvalEvaluatorMappingSchema
 >;

@@ -12,11 +12,13 @@ import {
   createPeekPanelStore,
   PEEK_EXPAND_ENTER_FRACTION,
   PEEK_MIN_WIDTH_FRACTION,
+  resolveEffectiveWidthFraction,
   selectDraftExpanded,
   selectIsResizing,
   selectWidgetWidth,
 } from "@/src/components/table/peek/store/peekPanelStore";
 import { beginPeekResize } from "@/src/components/table/peek/actions/resizePeekPanel";
+import { usePageArea } from "@/src/context/PageAreaContext/PageAreaContext";
 
 // A burst of keyboard nudges is one resize action — trailing-debounce it into
 // a single onResized notification.
@@ -29,6 +31,8 @@ export type PeekPanelView = {
   isResizing: boolean;
   /** Inline style (width) for the docked panel. */
   panelStyle: CSSProperties;
+  /** Read the host's live width for mount-time layouts without subscribing to drag updates. */
+  getPanelWidthPx: () => number;
   /** Toggle the expanded view (writes the URL via `onExpandedChange`). */
   toggleExpanded: () => void;
   /** Props to spread onto the left-edge resize handle. */
@@ -71,10 +75,16 @@ export function usePeekPanelState({
   isExpanded,
   onExpandedChange,
   onResized,
+  defaultWidthTarget,
+  widthStorageKey,
 }: {
   isOpen: boolean;
   isExpanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  /** Match a layout panel's width until this host has an explicit width preference. */
+  defaultWidthTarget?: HTMLElement | null;
+  /** Isolate a host's resize preference from the shared peek width. */
+  widthStorageKey?: string;
   /**
    * Notified once per user resize gesture that lands on a widget width — a
    * completed drag, or a burst of keyboard nudges (debounced). The host's
@@ -82,11 +92,45 @@ export function usePeekPanelState({
    */
   onResized?: (widthFraction: number, trigger: "drag" | "keyboard") => void;
 }): PeekPanelView {
-  const [store] = useState(() => createPeekPanelStore());
+  const { rightInsetPx } = usePageArea();
+  const [store] = useState(() =>
+    createPeekPanelStore({
+      widthStorageKey,
+      allowLayoutWidths: defaultWidthTarget !== undefined,
+    }),
+  );
 
   const isResizing = useStore(store, selectIsResizing);
   const draftExpanded = useStore(store, selectDraftExpanded);
   const widgetWidth = useStore(store, selectWidgetWidth);
+  const minimumWidthFraction = useStore(
+    store,
+    (state) => state.minimumWidthFraction,
+  );
+
+  useEffect(() => {
+    if (!defaultWidthTarget) return;
+    const measure = () => {
+      if (window.innerWidth > 0)
+        store
+          .getState()
+          .actions.setDefaultWidth(
+            defaultWidthTarget.getBoundingClientRect().width /
+              window.innerWidth,
+          );
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(measure)
+        : null;
+    observer?.observe(defaultWidthTarget);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
+  }, [defaultWidthTarget, store, isResizing]);
 
   // Keep the latest callback in a ref so drag/keyboard closures never go
   // stale and the memoized handlers don't churn on a new callback identity.
@@ -159,10 +203,25 @@ export function usePeekPanelState({
   // (`viewport − sidebar`). Capping the widget too means dragging to the max
   // lands on the exact same width as expanded — no snap-back jump — and the
   // panel never paints over the sidebar even if a stored fraction is large.
-  const maxWidth = `calc(100vw - ${sidebarOffset}px)`;
-  const panelStyle: CSSProperties = {
+  // The panel stays inside the page area: it starts at the area's right edge
+  // and gives up that much of its maximum width.
+  const maxWidth = `calc(100vw - ${sidebarOffset}px - ${rightInsetPx}px)`;
+  const panelStyle: CSSProperties & { "--peek-max-width": string } = {
+    "--peek-max-width": maxWidth,
+    right: rightInsetPx,
     width: effectiveExpanded ? maxWidth : `min(${widgetWidth}, ${maxWidth})`,
   };
+  const getPanelWidthPx = useCallback(() => {
+    if (typeof window === "undefined") return 0;
+    const { draftFraction, widthFraction } = store.getState();
+    return (
+      resolveEffectiveWidthFraction({
+        widgetWidthFraction: draftFraction ?? widthFraction,
+        isExpanded: effectiveExpanded,
+        sidebarOffsetPx: sidebarOffset + rightInsetPx,
+      }) * window.innerWidth
+    );
+  }, [store, effectiveExpanded, sidebarOffset, rightInsetPx]);
 
   // End an in-flight drag (drop listeners, restore body styles, clear drag
   // state) on unmount and whenever the peek closes — the host outlives
@@ -184,14 +243,18 @@ export function usePeekPanelState({
   const onPointerDown = useCallback(
     (event: ReactPointerEvent) => {
       cancelKeyboardResizeNotify();
-      // The drag flips to expanded at the sidebar edge (viewport − sidebar),
-      // clamped to the widget bounds, so it can't overshoot onto the sidebar.
+      // The drag flips to expanded at the sidebar edge (viewport − sidebar −
+      // right inset), clamped to the widget bounds, so it can't overshoot
+      // onto the sidebar.
       const vw = typeof window === "undefined" ? 0 : window.innerWidth;
       const expandAtFraction =
         vw > 0
           ? Math.min(
               PEEK_EXPAND_ENTER_FRACTION,
-              Math.max(PEEK_MIN_WIDTH_FRACTION, (vw - sidebarOffset) / vw),
+              Math.max(
+                PEEK_MIN_WIDTH_FRACTION,
+                (vw - sidebarOffset - rightInsetPx) / vw,
+              ),
             )
           : PEEK_EXPAND_ENTER_FRACTION;
       dragTeardownRef.current = beginPeekResize(
@@ -201,12 +264,14 @@ export function usePeekPanelState({
         expandAtFraction,
         effectiveExpanded,
         (fraction) => onResizedRef.current?.(fraction, "drag"),
+        rightInsetPx,
       );
     },
     [
       store,
       commitExpanded,
       sidebarOffset,
+      rightInsetPx,
       effectiveExpanded,
       cancelKeyboardResizeNotify,
     ],
@@ -252,12 +317,13 @@ export function usePeekPanelState({
     isExpanded: effectiveExpanded,
     isResizing,
     panelStyle,
+    getPanelWidthPx,
     toggleExpanded,
     resizeHandleProps: {
       role: "separator",
       "aria-orientation": "vertical",
       "aria-label": "Resize peek view",
-      "aria-valuemin": Math.round(PEEK_MIN_WIDTH_FRACTION * 100),
+      "aria-valuemin": Math.round(minimumWidthFraction * 100),
       "aria-valuemax": 100,
       "aria-valuenow": widthPercent,
       tabIndex: 0,

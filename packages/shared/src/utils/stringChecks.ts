@@ -17,6 +17,23 @@ export const MULTILINE_VARIABLE_REGEX = /{{[^{}\n]*\n[^{}]*}}/g;
 // Regex to find unclosed variables
 export const UNCLOSED_VARIABLE_REGEX = /{{(?!{)(?![^{]*}})/g;
 
+// Smithy host-label check used by S3-compatible clients. AWS, GCS XML/S3,
+// Cloudflare R2, MinIO, Azure location IDs (eastus), and OCI region ids all
+// fit this pattern. Spaces, underscores, and GCP dual-region `+` syntax are
+// rejected because they throw inside the AWS SDK and can terminate the process.
+export const BLOB_STORAGE_REGION_REGEX = /^(?!.*-$)(?!-)[a-zA-Z0-9-]{1,63}$/;
+
+export const BLOB_STORAGE_REGION_INVALID_MESSAGE =
+  "Region must be 1-63 letters, numbers, or hyphens, and cannot start or end with a hyphen";
+
+export function normalizeBlobStorageRegion(region: string): string {
+  const normalizedRegion = region.trim();
+  if (!BLOB_STORAGE_REGION_REGEX.test(normalizedRegion)) {
+    throw new Error(BLOB_STORAGE_REGION_INVALID_MESSAGE);
+  }
+  return normalizedRegion;
+}
+
 export function isValidVariableName(variable: string): boolean {
   return VARIABLE_REGEX.test(variable);
 }
@@ -43,9 +60,40 @@ export function stringifyValue(value: unknown) {
 }
 
 export function truncate(str: string, n = 16) {
-  // '...' suffix if the string is longer than n
-  if (str.length > n) {
-    return str.substring(0, n) + "...";
+  const codePoints = Array.from(str);
+  return codePoints.length > n ? codePoints.slice(0, n).join("") + "..." : str;
+}
+
+const graphemeSegmenter = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
+
+function splitGraphemes(str: string): string[] {
+  return Array.from(graphemeSegmenter.segment(str), ({ segment }) => segment);
+}
+
+export function countGraphemes(str: string): number {
+  return splitGraphemes(str).length;
+}
+
+export function truncateWithSuffix(
+  str: string,
+  n: number,
+  {
+    suffix,
+    limitIncludesSuffix,
+  }: { suffix: string; limitIncludesSuffix: boolean },
+) {
+  const graphemes = splitGraphemes(str);
+  if (graphemes.length > n) {
+    if (!limitIncludesSuffix) return graphemes.slice(0, n).join("") + suffix;
+
+    const limit = Math.max(0, Math.floor(n));
+    const suffixGraphemes = splitGraphemes(suffix).slice(0, limit);
+    return (
+      graphemes.slice(0, limit - suffixGraphemes.length).join("") +
+      suffixGraphemes.join("")
+    );
   }
   return str;
 }

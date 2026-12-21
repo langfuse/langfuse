@@ -5,7 +5,7 @@ const DEPRECATED_EVALUATOR_FILTERS: FilterState = [
     column: "status",
     type: "stringOptions",
     operator: "any of",
-    value: ["ACTIVE"],
+    value: ["ACTIVE", "PAUSED"],
   },
   {
     column: "target",
@@ -13,38 +13,45 @@ const DEPRECATED_EVALUATOR_FILTERS: FilterState = [
     operator: "any of",
     value: ["trace", "dataset"],
   },
-];
-
-const MODERN_EVALUATOR_FILTERS: FilterState = [
   {
-    column: "status",
-    type: "stringOptions",
+    column: "timeScope",
+    type: "arrayOptions",
     operator: "any of",
-    value: ["ACTIVE"],
-  },
-  {
-    column: "target",
-    type: "stringOptions",
-    operator: "any of",
-    // The UI calls `event` evaluators observations.
-    value: ["event", "experiment"],
+    value: ["NEW"],
   },
 ];
 
-function buildEvaluatorListUrl(projectId: string, filter: FilterState) {
-  return `/project/${projectId}/evals?filter=${encodeURIComponent(
+const DEPRECATED_RULE_FILTERS: FilterState = [
+  {
+    column: "upgradeRequired",
+    type: "boolean",
+    operator: "=",
+    value: true,
+  },
+];
+
+function buildLegacyEvaluatorListUrl(projectId: string, filter: FilterState) {
+  return `/project/${projectId}/evals/legacy?filter=${encodeURIComponent(
     encodeFiltersGeneric(filter),
   )}`;
 }
 
 /** Opens the evaluator list with only the deprecated target types visible. */
+/** @internal */
 export function buildDeprecatedEvaluatorsUrl(projectId: string) {
-  return buildEvaluatorListUrl(projectId, DEPRECATED_EVALUATOR_FILTERS);
+  return buildLegacyEvaluatorListUrl(projectId, DEPRECATED_EVALUATOR_FILTERS);
+}
+
+/** Opens the rules table with only active legacy rules that process new data. */
+export function buildDeprecatedRulesUrl(projectId: string) {
+  return `/project/${projectId}/evals/rules?filter=${encodeURIComponent(
+    encodeFiltersGeneric(DEPRECATED_RULE_FILTERS),
+  )}`;
 }
 
 /** Opens the evaluator list with only active observation and experiment targets visible. */
 export function buildModernEvaluatorsUrl(projectId: string) {
-  return buildEvaluatorListUrl(projectId, MODERN_EVALUATOR_FILTERS);
+  return `/project/${projectId}/evals`;
 }
 
 export function buildEvaluatorUpgradeUrl(

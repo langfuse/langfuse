@@ -2,7 +2,7 @@ import { env } from "../../env";
 import {
   qualifiedClickhouseTableName,
   quoteClickhouseIdentifier,
-} from "../../utils/clickhouseIdentifiers";
+} from "@langfuse/shared/src/server/clickhouse/clickhouseIdentifiers";
 
 /**
  * Scratch table created by M2, read by M3/M4, dropped by M5. Single source of
@@ -22,7 +22,7 @@ export interface ClickhouseDdlTarget {
   clusterName: string;
 }
 
-export function clickhouseDdlTarget(): ClickhouseDdlTarget {
+function clickhouseDdlTarget(): ClickhouseDdlTarget {
   return {
     database: env.CLICKHOUSE_DB,
     clusterEnabled: env.CLICKHOUSE_CLUSTER_ENABLED === "true",

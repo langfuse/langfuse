@@ -5,21 +5,21 @@ import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailDa
 
 // Created via vi.hoisted so they exist before the hoisted vi.mock factories run.
 const {
-  mockUseV4Beta,
+  mockUseReadPath,
   mockUseSession,
   mockUseEventsTraceData,
   mockTracesQuery,
   mockTraceReadConfigQuery,
 } = vi.hoisted(() => ({
-  mockUseV4Beta: vi.fn(),
+  mockUseReadPath: vi.fn(),
   mockUseSession: vi.fn(),
   mockUseEventsTraceData: vi.fn(),
   mockTracesQuery: vi.fn(),
   mockTraceReadConfigQuery: vi.fn(),
 }));
 
-vi.mock("@/src/features/events/hooks/useV4Beta", () => ({
-  useV4Beta: () => mockUseV4Beta(),
+vi.mock("@/src/features/events/hooks/useReadPath", () => ({
+  useReadPath: () => mockUseReadPath(),
 }));
 vi.mock("next-auth/react", () => ({
   useSession: () => mockUseSession(),
@@ -30,6 +30,7 @@ vi.mock("@/src/features/events/hooks/useEventsTraceData", () => ({
 // The traces-table query hook always runs (it's a hook; enabled:false on the
 // beta path), so it only needs to return a query-shaped object.
 vi.mock("@/src/utils/api", () => ({
+  shouldRetryResourceQuery: vi.fn(),
   api: {
     public: {
       traceReadConfig: {
@@ -53,7 +54,7 @@ const render = () =>
 describe("useTraceDetailData (beta / events path)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseV4Beta.mockReturnValue({ isBetaEnabled: true });
+    mockUseReadPath.mockReturnValue({ isV4: true });
     mockUseSession.mockReturnValue({ status: "authenticated" });
     mockTraceReadConfigQuery.mockReturnValue({
       data: undefined,
@@ -95,6 +96,42 @@ describe("useTraceDetailData (beta / events path)", () => {
     expect(r.isError).toBe(true);
   });
 
+  it("surfaces a NOT_FOUND error on the events path as isNotFound and holds it during an in-place retry", () => {
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isFetching: false,
+      error: { data: { code: "NOT_FOUND" } },
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    const { result, rerender } = renderHook(
+      ({ traceId }) => useTraceDetailData({ projectId: "p", traceId }),
+      { initialProps: { traceId: "t" } },
+    );
+    expect(result.current.isNotFound).toBe(true);
+    expect(result.current.isUnauthorized).toBe(false);
+
+    // Refetching an errored query in TanStack Query v5 resets to pending/error:null while fetching.
+    mockUseEventsTraceData.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      error: null,
+      truncatedAtObservations: undefined,
+      isPlaceholderData: false,
+      refetch: vi.fn(),
+    });
+    rerender({ traceId: "t" });
+    expect(result.current.isNotFound).toBe(true);
+    expect(result.current.isFetching).toBe(true);
+
+    // Navigating to a different trace id must not reuse the previous trace's not-found state.
+    rerender({ traceId: "other" });
+    expect(result.current.isNotFound).toBe(false);
+  });
+
   it("treats no-data-after-loading (no error) as a genuine not-found", () => {
     mockUseEventsTraceData.mockReturnValue({
       data: undefined,
@@ -111,7 +148,7 @@ describe("useTraceDetailData (beta / events path)", () => {
 describe("useTraceDetailData endpoint routing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUseV4Beta.mockReturnValue({ isBetaEnabled: false });
+    mockUseReadPath.mockReturnValue({ isV4: false });
     mockTraceReadConfigQuery.mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -162,6 +199,7 @@ describe("useTraceDetailData endpoint routing", () => {
     expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
       enabled: true,
     });
+    expect(mockTracesQuery.mock.calls[0]?.[1]?.meta).toBeUndefined();
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
       expect.objectContaining({ enabled: false }),
     );
@@ -169,7 +207,7 @@ describe("useTraceDetailData endpoint routing", () => {
 
   it("uses events endpoints for authenticated beta users", () => {
     mockUseSession.mockReturnValue({ status: "authenticated" });
-    mockUseV4Beta.mockReturnValue({ isBetaEnabled: true });
+    mockUseReadPath.mockReturnValue({ isV4: true });
 
     render();
 
@@ -188,6 +226,41 @@ describe("useTraceDetailData endpoint routing", () => {
 
     expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
       enabled: true,
+    });
+    expect(mockTracesQuery.mock.calls[0]?.[1]?.meta).toBeUndefined();
+    expect(mockUseEventsTraceData).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: false }),
+    );
+  });
+
+  it("silences 404 on both endpoints only when silenceNotFound is enabled", () => {
+    mockUseSession.mockReturnValue({ status: "authenticated" });
+
+    renderHook(() =>
+      useTraceDetailData({
+        projectId: "p",
+        traceId: "t",
+        silenceNotFound: true,
+      }),
+    );
+
+    expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
+      meta: { silentHttpCodes: [404] },
+    });
+    expect(mockUseEventsTraceData).toHaveBeenCalledWith(
+      expect.objectContaining({ silenceNotFound: true }),
+    );
+  });
+
+  it("does not fetch while the trace id is missing (deep-link first render)", () => {
+    mockUseSession.mockReturnValue({ status: "authenticated" });
+
+    renderHook(() =>
+      useTraceDetailData({ projectId: "p", traceId: undefined }),
+    );
+
+    expect(mockTracesQuery.mock.calls[0]?.[1]).toMatchObject({
+      enabled: false,
     });
     expect(mockUseEventsTraceData).toHaveBeenCalledWith(
       expect.objectContaining({ enabled: false }),

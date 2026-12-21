@@ -5,14 +5,13 @@ import {
   type EventsObservation,
   OBSERVATION_FIELD_GROUPS_PUBLIC_API,
   ObservationLevel,
-  eventsTableSingleFilter,
+  eventsTableSingleFilterList,
   optionalCommaSeparatedStringArray,
   optionalJsonParam,
   paginationMetaResponseZod,
   publicApiPaginationZod,
-  singleFilter,
+  singleFilterList,
   InvalidRequestError,
-  type ObservationFieldGroupPublicApi,
 } from "@langfuse/shared";
 import {
   reduceUsageOrCostDetails,
@@ -23,11 +22,6 @@ import { z } from "zod";
 import { useEventsTableSchema } from "@langfuse/shared/query";
 
 // Re-export for convenience
-export {
-  OBSERVATION_FIELD_GROUPS_PUBLIC_API,
-  type ObservationFieldGroupPublicApi,
-};
-
 /**
  * Objects
  */
@@ -174,6 +168,10 @@ export const transformDbToApiObservation = (
 
     toolCallNames,
 
+    // Exclude skill data from the legacy public API.
+    skillsAvailable,
+    skillsResourceLoaded,
+
     // Exclude publish/bookmark flags from V1 public observations API.
     // V2 observations already exposes these on the events-based contract.
     bookmarked,
@@ -232,7 +230,7 @@ export const GetObservationsV1Query = z.object({
   fromStartTime: stringDateTime,
   toStartTime: stringDateTime,
   useEventsTable: useEventsTableSchema,
-  filter: optionalJsonParam(z.array(singleFilter), "filter"),
+  filter: optionalJsonParam(singleFilterList, "filter"),
 });
 export const GetObservationsV1Response = z
   .object({
@@ -245,6 +243,10 @@ export const GetObservationsV1Response = z
 // GET /observations/{observationId}
 export const GetObservationV1Query = z.object({
   observationId: z.string(),
+  // Optional timestamp on the observation's start (ISO 8601 with offset).
+  // When provided, it bounds the lookup to that UTC day, making the query
+  // dramatically cheaper. Omit it for the default full lookup.
+  startTime: stringDateTime,
   useEventsTable: useEventsTableSchema,
 });
 // `_deprecation` at the response level, not on the shared `APIObservation`
@@ -258,7 +260,7 @@ export const GetObservationV1Response = APIObservation.extend({
  * Encodes the position in the result set using the table's ordering:
  * (start_time, xxHash32(trace_id), span_id)
  */
-export const ObservationsCursorV2 = z.object({
+const ObservationsCursorV2 = z.object({
   lastStartTimeTo: z.coerce.date(),
   lastTraceId: z.string(),
   lastId: z.string(),
@@ -313,16 +315,22 @@ export const encodeCursor = (
 export const GetObservationsV2Query = z.object({
   // Field groups parameter (optional - defaults to all groups)
   // Comma-separated list of field groups: fields=basic,metadata,io
+  // A list left empty after dropping unknown groups falls back to the default.
   fields: commaSeparatedEnumArray(OBSERVATION_FIELD_GROUPS_PUBLIC_API, null, {
     unknownValues: "filter",
-  }),
+  }).transform((groups) =>
+    groups !== null && groups.length > 0 ? groups : null,
+  ),
   // Metadata expansion keys (optional)
   // Comma-separated list of metadata keys to return non-truncated: expandMetadata=transcript,steps
   expandMetadata: optionalCommaSeparatedStringArray.transform(
     (keys) => keys ?? null,
   ),
   // Pagination
-  limit: z.coerce.number().nonnegative().lte(1000).default(50),
+  limit: z.preprocess(
+    (x) => (x === "" ? undefined : x),
+    z.coerce.number().int().nonnegative().lte(1000).default(50),
+  ),
   cursor: EncodedObservationsCursorV2.optional(),
   // Parsing behavior - parseIoAsJson=true is retired, IO is always returned as raw strings
   parseIoAsJson: z
@@ -348,7 +356,7 @@ export const GetObservationsV2Query = z.object({
   environment: z.union([z.array(z.string()), z.string()]).nullish(),
   fromStartTime: stringDateTime.optional(),
   toStartTime: stringDateTime.optional(),
-  filter: optionalJsonParam(z.array(eventsTableSingleFilter), "filter"),
+  filter: optionalJsonParam(eventsTableSingleFilterList, "filter"),
 });
 
 /**
@@ -392,7 +400,7 @@ const APIObservationV2 = z
     metadata: z.any().optional(),
 
     // Model fields (field group: model)
-    providedModelName: z.string().nullable().optional(),
+    model: z.string().nullable().optional(),
     internalModelId: z.string().nullable().optional(),
     modelParameters: z.any().optional(),
 
@@ -432,6 +440,7 @@ export const GetObservationsV2Response = z
     data: z.array(APIObservationV2),
     meta: z.object({
       cursor: EncodedObservationsCursorV2String.optional(),
+      comment: z.string().optional(),
     }),
   })
   .strict();

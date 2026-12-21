@@ -6,14 +6,31 @@ import {
   CardHeader,
   CardTitle,
 } from "@/src/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/src/components/ui/tabs";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { useScoreAnalytics } from "../ScoreAnalyticsProvider";
 import { ScoreDistributionCategoricalChart } from "../charts/ScoreDistributionCategoricalChart";
 import { getScoreCategoryColors } from "../../lib/color-scales";
 import { SamplingDetailsHoverCard } from "../SamplingDetailsHoverCard";
-import Spinner from "@/src/components/design-system/Spinner/Spinner";
+import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 
 type DistributionTab = "score1" | "score2" | "all" | "matched";
+
+function resolveDualScoreChartProps(
+  activeTab: DistributionTab,
+  mode: "single" | "two",
+  score2: { name: string; source: string } | undefined,
+): { score2Name?: string; score2Source?: string } {
+  if (activeTab === "score1" || activeTab === "score2") {
+    return {};
+  }
+  if (mode !== "two" || !score2) {
+    return {};
+  }
+  return {
+    score2Name: `${score2.name} (${score2.source})`,
+    score2Source: score2.source,
+  };
+}
 
 /**
  * Calculate score2 items that have no matching score1 items
@@ -246,12 +263,11 @@ export function DistributionCategoricalCard() {
     (chartData.distribution1 && chartData.distribution1.length > 0) ||
     (chartData.stackedDistribution && chartData.stackedDistribution.length > 0);
   const showTabs = mode === "two";
-
-  // Helper function to truncate tab labels with max character limit
-  const truncateLabel = (label: string): string => {
-    if (label.length <= 20) return label;
-    return label.substring(0, 17) + "...";
-  };
+  const dualScoreChartProps = resolveDualScoreChartProps(
+    activeTab,
+    mode,
+    score2,
+  );
 
   // Build full tab labels for title attribute (hover tooltip)
   const score1FullLabel =
@@ -259,11 +275,15 @@ export function DistributionCategoricalCard() {
       ? `${score1.source} · ${score1.name}`
       : score1.name;
 
-  const score2FullLabel = score2
-    ? score2.name === score1.name
-      ? `${score2.source} · ${score2.name}`
-      : score2.name
-    : "Score 2";
+  const score2FullLabel = (() => {
+    if (score2) {
+      if (score2.name === score1.name) {
+        return `${score2.source} · ${score2.name}`;
+      }
+      return score2.name;
+    }
+    return "Score 2";
+  })();
 
   return (
     <Card>
@@ -288,28 +308,12 @@ export function DistributionCategoricalCard() {
               value={activeTab}
               onValueChange={(v) => setActiveTab(v as DistributionTab)}
             >
-              <TabsList className="h-7">
-                <TabsTrigger
-                  value="score1"
-                  title={score1FullLabel}
-                  className="h-5 px-2 text-xs"
-                >
-                  {truncateLabel(score1FullLabel)}
-                </TabsTrigger>
-                <TabsTrigger
-                  value="score2"
-                  title={score2FullLabel}
-                  className="h-5 px-2 text-xs"
-                >
-                  {truncateLabel(score2FullLabel)}
-                </TabsTrigger>
-                <TabsTrigger value="all" className="h-5 px-2 text-xs">
-                  all
-                </TabsTrigger>
-                <TabsTrigger value="matched" className="h-5 px-2 text-xs">
-                  matched
-                </TabsTrigger>
-              </TabsList>
+              <Tabs.List variant="inset" size="md">
+                <Tabs.Trigger value="score1" label={score1FullLabel} />
+                <Tabs.Trigger value="score2" label={score2FullLabel} />
+                <Tabs.Trigger value="all" label="all" />
+                <Tabs.Trigger value="matched" label="matched" />
+              </Tabs.List>
             </Tabs>
           )}
         </div>
@@ -326,20 +330,8 @@ export function DistributionCategoricalCard() {
             }
             stackedDistribution={chartData.stackedDistribution}
             score2Categories={chartData.score2Categories}
-            score2Name={
-              activeTab === "score1" || activeTab === "score2"
-                ? undefined
-                : mode === "two" && score2
-                  ? `${score2.name} (${score2.source})`
-                  : undefined
-            }
-            score2Source={
-              activeTab === "score1" || activeTab === "score2"
-                ? undefined
-                : mode === "two" && score2
-                  ? score2.source
-                  : undefined
-            }
+            score2Name={dualScoreChartProps.score2Name}
+            score2Source={dualScoreChartProps.score2Source}
             colors={chartColors}
           />
         ) : (

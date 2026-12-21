@@ -12,6 +12,7 @@ import { instrumentAsync } from "@langfuse/shared/src/server";
 export default withMiddlewares({
   POST: createAuthedProjectAPIRoute({
     name: "Get Media Upload URL",
+    action: "media:create",
     bodySchema: GetMediaUploadUrlQuerySchema,
     responseSchema: GetMediaUploadUrlResponseSchema,
     successStatusCode: 201,
@@ -23,8 +24,6 @@ export default withMiddlewares({
           "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
         );
       }
-
-      if (auth.scope.accessLevel !== "project") throw new ForbiddenError();
 
       const { projectId } = auth.scope;
       const {

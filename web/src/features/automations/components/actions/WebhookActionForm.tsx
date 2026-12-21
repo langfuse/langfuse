@@ -1,14 +1,17 @@
-import { Input } from "@/src/components/ui/input";
+/* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
+import { Form } from "@/src/components/design-system/Form/Form";
+import { Button as DesignButton } from "@/src/components/design-system/Button/Button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Button } from "@/src/components/ui/button";
 import {
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/src/components/ui/form";
-import { X, Plus, RefreshCw, Lock, LockOpen } from "lucide-react";
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/src/components/ui/card";
+import { X, Plus, RefreshCw, Lock, LockOpen } from "@langfuse/icons";
 import { useFieldArray, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -18,8 +21,9 @@ import {
   WebhookDefaultHeaders,
   WebhookProtectedHeaders,
 } from "@langfuse/shared";
-import { api, reportNonTrpcError } from "@/src/utils/api";
-import { useState } from "react";
+import { api, reportNonTrpcError, reportTrpcError } from "@/src/utils/api";
+import { formatActionError } from "@/src/features/rbac/fns/formatActionError";
+import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogBody,
@@ -35,8 +39,11 @@ import {
   PopoverTrigger,
 } from "@/src/components/ui/popover";
 import { WebhookSecretRender } from "../WebhookSecretRender";
-import { CodeView } from "@/src/components/ui/CodeJsonViewer";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
+import { areDestinationUrlsEquivalent } from "@/src/features/automations/destinationUrl";
+import { cn } from "@/src/utils/tailwind";
 
 export const webhookSchema = z.object({
   url: z.url(),
@@ -58,12 +65,11 @@ export const webhookSchema = z.object({
       wasSecret: z.boolean(),
     }),
   ),
+  originalUrl: z.string().optional(),
 });
 
-export type WebhookFormValues = z.infer<typeof webhookSchema>;
-
 interface WebhookActionFormProps {
-  form: UseFormReturn<any>;
+  form: UseFormReturn<{ webhook: z.infer<typeof webhookSchema> }>;
   disabled: boolean;
   projectId: string;
   action?: ActionDomain | ActionDomainWithSecrets;
@@ -83,6 +89,12 @@ export const WebhookActionForm: React.FC<WebhookActionFormProps> = ({
     control: form.control,
     name: "webhook.headers",
   });
+
+  const currentUrl = form.watch("webhook.url");
+  const originalUrl = form.watch("webhook.originalUrl");
+  const isUrlChanged =
+    originalUrl !== undefined &&
+    !areDestinationUrlsEquivalent(currentUrl, originalUrl);
 
   // Filter out headers managed by Langfuse from the user-editable headers
   const customHeaderFields = headerFields.filter((field, index) => {
@@ -109,206 +121,177 @@ export const WebhookActionForm: React.FC<WebhookActionFormProps> = ({
 
   return (
     <div className="space-y-4">
-      <FormField
+      <Form.InputField
         control={form.control}
         name="webhook.url"
-        rules={{ required: "Webhook URL is required" }}
-        render={({ field }) => (
-          <FormItem>
-            <FormLabel className="flex items-center">
-              Webhook URL <span className="text-destructive ml-1">*</span>
-            </FormLabel>
-            <FormControl>
-              <Input
-                placeholder="https://example.com/webhook"
-                {...field}
-                disabled={disabled}
-              />
-            </FormControl>
-            <FormDescription>
-              The HTTP URL to call when the trigger fires. We will send a POST
-              request to this URL. Only HTTPS URLs are allowed for security.
-            </FormDescription>
-            <FormMessage />
-          </FormItem>
-        )}
+        label="Webhook URL"
+        required
+        placeholder="https://example.com/webhook"
+        disabled={disabled}
+        description={`The HTTP URL to call when the trigger fires. We will send a POST request to this URL. Only HTTPS URLs are allowed for security.${
+          isUrlChanged
+            ? " Re-enter the values of secret headers when changing the URL."
+            : ""
+        }`}
       />
 
-      <div>
-        <FormLabel>Headers</FormLabel>
-
-        {/* Default Headers Section */}
-        <div className="mb-4">
-          <FormDescription className="mb-2">
+      <Card>
+        <CardHeader>
+          <CardTitle>Headers</CardTitle>
+          <CardDescription>
             Default headers (automatically added by Langfuse):
-          </FormDescription>
-          {Object.entries({
-            ...WebhookDefaultHeaders,
-            "x-langfuse-signature": `t=<timestamp>,v1=<signature>`,
-          }).map(([key, value]) => (
-            <div
-              key={key}
-              className="mb-2 grid grid-cols-[1fr_1fr_auto_auto] gap-2"
-            >
-              <FormItem>
-                <FormControl>
-                  <Input value={key} disabled={true} className="bg-muted/50" />
-                </FormControl>
-              </FormItem>
-              <FormItem>
-                <FormControl>
-                  <Input
-                    value={value}
-                    disabled={true}
-                    className="bg-muted/50"
-                  />
-                </FormControl>
-              </FormItem>
-            </div>
-          ))}
-        </div>
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <dl className="space-y-1 text-sm">
+            {Object.entries({
+              ...WebhookDefaultHeaders,
+              "x-langfuse-signature": "t=<timestamp>,v1=<signature>",
+            }).map(([name, value]) => (
+              <div key={name} className="grid grid-cols-2 gap-2 wrap-anywhere">
+                <dt>
+                  <code>{name}</code>
+                </dt>
+                <dd>
+                  <code>{value}</code>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <CardDescription>
+            Optional custom headers to include in the webhook request:
+          </CardDescription>
 
-        {/* Custom Headers Section */}
-        <FormDescription className="mb-2">
-          Optional custom headers to include in the webhook request:
-        </FormDescription>
+          {customHeaderFields.map((field) => {
+            // Find the original index in the headerFields array
+            const originalIndex = headerFields.findIndex(
+              (f) => f.id === field.id,
+            );
+            const isSecret = form.watch(
+              `webhook.headers.${originalIndex}.isSecret`,
+            );
+            const displayValue = form.watch(
+              `webhook.headers.${originalIndex}.displayValue`,
+            );
+            const wasSecret = form.watch(
+              `webhook.headers.${originalIndex}.wasSecret`,
+            );
+            const valuePlaceholder =
+              wasSecret && isUrlChanged
+                ? "Re-enter secret value"
+                : displayValue || "Value";
 
-        {customHeaderFields.map((field) => {
-          // Find the original index in the headerFields array
-          const originalIndex = headerFields.findIndex(
-            (f) => f.id === field.id,
-          );
-          const isSecret = form.watch(
-            `webhook.headers.${originalIndex}.isSecret`,
-          );
-          const displayValue = form.watch(
-            `webhook.headers.${originalIndex}.displayValue`,
-          );
-
-          return (
-            <div
-              key={field.id}
-              className="mb-2 grid grid-cols-[1fr_1fr_auto_auto] gap-2"
-            >
-              <FormField
-                control={form.control}
-                name={`webhook.headers.${originalIndex}.name`}
-                render={({ field }) => (
-                  <FormItem>
-                    <FormControl>
+            return (
+              <div
+                key={field.id}
+                className="grid grid-cols-2 items-start gap-2"
+              >
+                <Form.InputField
+                  control={form.control}
+                  name={`webhook.headers.${originalIndex}.name`}
+                  label="Header name"
+                  placeholder="Header name"
+                  disabled={disabled}
+                />
+                <Form.Field
+                  control={form.control}
+                  name={`webhook.headers.${originalIndex}.value`}
+                  label="Value"
+                >
+                  {(valueField) => (
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
                       <Input
-                        placeholder="Header Name"
-                        {...field}
-                        disabled={disabled}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name={`webhook.headers.${originalIndex}.value`}
-                render={({ field }) => (
-                  <FormItem>
-                    <FormControl>
-                      <Input
-                        placeholder={
-                          isSecret && displayValue
-                            ? displayValue
-                            : displayValue || "Value"
-                        }
-                        {...field}
+                        id={valueField.id}
+                        name={valueField.name}
+                        ref={valueField.ref}
+                        value={valueField.value}
+                        onChange={valueField.onChange}
+                        onBlur={valueField.onBlur}
+                        aria-describedby={valueField.inputDescribedById}
+                        aria-invalid={Boolean(valueField.error)}
+                        error={Boolean(valueField.error)}
+                        placeholder={valuePlaceholder}
                         disabled={disabled}
                         type={isSecret ? "password" : "text"}
                       />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => toggleHeaderSecret(originalIndex)}
-                disabled={disabled}
-                title={isSecret ? "Make header public" : "Make header secret"}
-              >
-                {isSecret ? (
-                  <Lock className="h-4 w-4 text-orange-500" />
-                ) : (
-                  <LockOpen className="text-muted-foreground h-4 w-4" />
-                )}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => removeHeader(originalIndex)}
-                disabled={disabled}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-          );
-        })}
-
-        <Button
-          type="button"
-          variant="outline"
-          onClick={addHeader}
-          disabled={disabled}
-          className="mt-2"
-        >
-          <Plus className="mr-1 h-4 w-4" />
-          Add Custom Header
-        </Button>
-      </div>
-
-      {/* Webhook Secret Section */}
-      <div>
-        <FormLabel>Webhook Secret</FormLabel>
-        <FormDescription className="mb-2">
-          Use this secret to verify webhook signatures for security. The secret
-          is automatically included in the x-langfuse-signature header.
-        </FormDescription>
-
-        {action?.id ? (
-          <div className="rounded-md border p-3">
-            <div className="flex items-center gap-2">
-              <div className="flex-1">
-                <CodeView
-                  className="bg-muted/50"
-                  content={
-                    (action.config as SafeWebhookActionConfig).displaySecretKey
-                  }
-                  defaultCollapsed={false}
-                />
+                      <IconButton
+                        icon={isSecret ? Lock : LockOpen}
+                        label="Secret header"
+                        aria-pressed={isSecret}
+                        title={
+                          isSecret ? "Make header public" : "Make header secret"
+                        }
+                        onClick={() => toggleHeaderSecret(originalIndex)}
+                        disabled={disabled}
+                      />
+                      <IconButton
+                        icon={X}
+                        label="Remove header"
+                        onClick={() => removeHeader(originalIndex)}
+                        disabled={disabled}
+                      />
+                    </div>
+                  )}
+                </Form.Field>
               </div>
-              <div className="flex gap-2">
-                <RegenerateWebhookSecretButton
-                  projectId={projectId}
-                  action={action}
-                />
+            );
+          })}
+
+          <DesignButton
+            variant="outline"
+            onClick={addHeader}
+            disabled={disabled}
+            icon={Plus}
+            text="Add custom header"
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Webhook secret</CardTitle>
+          <CardDescription>
+            Use this secret to verify webhook signatures for security. The
+            secret is automatically included in the x-langfuse-signature header.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {action?.id ? (
+            <div className="rounded-md border p-3">
+              <div className="flex items-center gap-2">
+                <div className="flex-1">
+                  <CodeSection
+                    variant="outline"
+                    content={
+                      (action.config as SafeWebhookActionConfig)
+                        .displaySecretKey
+                    }
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <RegenerateWebhookSecretButton
+                    projectId={projectId}
+                    action={action}
+                  />
+                </div>
               </div>
+              <CardDescription>
+                Secret is encrypted and can only be viewed when generated or
+                regenerated
+              </CardDescription>
             </div>
-            <div className="text-muted-foreground mt-1 text-xs">
-              Secret is encrypted and can only be viewed when generated or
-              regenerated
-            </div>
-          </div>
-        ) : (
-          <div className="bg-muted/50 text-muted-foreground rounded-md border p-3 text-sm">
-            Webhook secret will be generated when the automation is created.
-          </div>
-        )}
-      </div>
+          ) : (
+            <Banner>
+              Webhook secret will be generated when the automation is created.
+            </Banner>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 };
 
-export const RegenerateWebhookSecretButton = ({
+const RegenerateWebhookSecretButton = ({
   projectId,
   action,
 }: {
@@ -320,30 +303,57 @@ export const RegenerateWebhookSecretButton = ({
   const [regeneratedSecret, setRegeneratedSecret] = useState<string | null>(
     null,
   );
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
+  const popoverSessionRef = useRef(0);
+  const pendingSessionRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      popoverSessionRef.current += 1;
+    };
+  }, []);
 
   const utils = api.useUtils();
   const regenerateSecretMutation =
     api.automations.regenerateWebhookSecret.useMutation({
       onSuccess: (data) => {
-        showSuccessToast({
-          title: "Webhook Secret Regenerated",
-          description: "Your webhook secret has been successfully regenerated.",
-        });
+        setRegenerateError(null);
         setRegeneratedSecret(data.webhookSecret);
         setShowRegenerateDialog(true);
         utils.automations.invalidate();
+      },
+      onError: (error) => {
+        const isInlineVisible =
+          pendingSessionRef.current === popoverSessionRef.current;
+        reportTrpcError(error, "automations", {
+          showToast: !isInlineVisible,
+        });
+        if (isInlineVisible) {
+          setRegenerateError(
+            formatActionError(
+              error,
+              "Couldn't regenerate webhook secret. Try again.",
+            ),
+          );
+        }
       },
     });
 
   // Function to regenerate webhook secret
   const handleRegenerateSecret = async () => {
     if (!action?.id) return;
+    setRegenerateError(null);
+    const requestSession = popoverSessionRef.current;
+    pendingSessionRef.current = requestSession;
     try {
       await regenerateSecretMutation.mutateAsync({
         projectId,
         actionId: action.id,
       });
-      setShowConfirmPopover(false);
+      if (popoverSessionRef.current === requestSession) {
+        popoverSessionRef.current += 1;
+        setShowConfirmPopover(false);
+      }
     } catch (error) {
       reportNonTrpcError(error, "automations");
     }
@@ -351,7 +361,16 @@ export const RegenerateWebhookSecretButton = ({
 
   return (
     <>
-      <Popover open={showConfirmPopover} onOpenChange={setShowConfirmPopover}>
+      <Popover
+        open={showConfirmPopover}
+        onOpenChange={(open) => {
+          setShowConfirmPopover(open);
+          if (!open) {
+            popoverSessionRef.current += 1;
+            setRegenerateError(null);
+          }
+        }}
+      >
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -360,7 +379,12 @@ export const RegenerateWebhookSecretButton = ({
             disabled={regenerateSecretMutation.isPending}
           >
             <RefreshCw
-              className={`mr-2 h-4 w-4 ${regenerateSecretMutation.isPending ? "animate-spin" : ""}`}
+              size="base"
+              color="default"
+              __rawClassName={cn(
+                "mr-2",
+                regenerateSecretMutation.isPending && "animate-spin",
+              )}
             />
             Regenerate
           </Button>
@@ -372,11 +396,18 @@ export const RegenerateWebhookSecretButton = ({
             a new one. Any existing integrations using the old secret will stop
             working until updated.
           </p>
+          <div className={regenerateError ? "mb-3" : undefined}>
+            <FormError message={regenerateError} announce />
+          </div>
           <div className="flex justify-end space-x-4">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setShowConfirmPopover(false)}
+              onClick={() => {
+                popoverSessionRef.current += 1;
+                setRegenerateError(null);
+                setShowConfirmPopover(false);
+              }}
               disabled={regenerateSecretMutation.isPending}
             >
               Cancel

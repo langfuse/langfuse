@@ -1,14 +1,17 @@
 import { AbstractAgent, type RunAgentInput } from "@ag-ui/client";
-import { EventType, type BaseEvent } from "@ag-ui/core";
+import { EventType, type BaseEvent, type Message } from "@ag-ui/core";
 import { Observable } from "rxjs";
 
-import { InAppAgentRunStatus } from "@langfuse/shared";
+import {
+  AgUiMessageSchema,
+  InAppAgentRunStatus,
+  type AgUiContext,
+  type AgUiMessage,
+} from "@langfuse/shared/in-app-agent";
 import {
   InAppAgentWatchFrameSchema,
-  type AgUiMessage,
-  type AgUiRunAgentInput,
   type InAppAgentWatchFrame,
-} from "@langfuse/shared/in-app-agent";
+} from "../watchFrames";
 
 import { env } from "@/src/env.mjs";
 import { parseSSEBuffer } from "@/src/hooks/useSSEDashboardQuery";
@@ -18,6 +21,9 @@ export type InAppAgentRunStatusUpdate = Extract<
   InAppAgentWatchFrame,
   { type: "status" }
 >;
+
+/** Where a streamed tool result carries its persisted `error` field. */
+export const IN_APP_AGENT_TOOL_ERROR_METADATA_KEY = "langfuse.toolError";
 
 const WATCH_RECONNECT_ATTEMPTS = 5;
 const WATCH_RECONNECT_BASE_DELAY_MS = 500;
@@ -44,17 +50,12 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 type StartRunFn = (params: {
   message: string;
-  context: AgUiRunAgentInput["context"];
+  context: AgUiContext;
 }) => Promise<{ runId: string }>;
 
 type RunFramingState = {
   openRunId: string | null;
 };
-
-// AG-UI's Zod v3 declarations resolve as unknown against this repo's Zod v4.
-function asAgUiRunAgentInput(input: RunAgentInput): AgUiRunAgentInput {
-  return input as unknown as AgUiRunAgentInput;
-}
 
 // AG-UI transport backed by a tRPC start mutation and persisted event tail.
 export class InAppAgentBackgroundClient extends AbstractAgent {
@@ -78,7 +79,9 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
   }) {
     super({
       threadId: config.threadId,
-      initialMessages: config.initialMessages as never,
+      initialMessages: config.initialMessages
+        ? toAgentMessages(config.initialMessages)
+        : undefined,
     });
 
     this.projectId = config.projectId;
@@ -92,15 +95,17 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
     return new Observable<BaseEvent>((subscriber) => {
       const controller = this.resetAbortController();
 
-      const runInput = asAgUiRunAgentInput(input);
-      const message = getLastUserMessageContent(runInput.messages);
+      const message = getLastUserMessageContent(input.messages);
 
       if (!message) {
         subscriber.error(new Error("A user message is required"));
         return;
       }
 
-      this.startRun({ message, context: runInput.context })
+      this.startRun({
+        message,
+        context: input.context,
+      })
         .then(({ runId }) => {
           this.onStatus?.({
             type: "status",
@@ -149,6 +154,10 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
   abortRun(): void {
     this.abortController.abort();
     super.abortRun();
+  }
+
+  setPersistedMessages(messages: AgUiMessage[]): void {
+    super.setMessages(toAgentMessages(messages));
   }
 
   // Hydration must set messages and cursor from the same persisted snapshot.
@@ -284,7 +293,7 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
     const reader = response.body?.getReader();
 
     if (!reader) {
-      throw new Error("The assistant stream is unavailable");
+      throw new Error("The Halo stream is unavailable");
     }
 
     const decoder = new TextDecoder();
@@ -331,7 +340,31 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
           throw new Error(frame.data.message);
         }
 
-        const event = frame.data.event;
+        let event = frame.data.event;
+        if (
+          event.type === EventType.TOOL_CALL_RESULT &&
+          typeof event.error === "string"
+        ) {
+          const { error, ...toolResult } = event;
+          const metadata = toolResult.metadata;
+          if (
+            metadata !== undefined &&
+            (!metadata ||
+              typeof metadata !== "object" ||
+              Array.isArray(metadata))
+          ) {
+            throw new InvalidWatchFrameError();
+          }
+          // The persisted error is an application field. AG-UI preserves
+          // namespaced metadata through its protocol enforcement boundary.
+          event = {
+            ...toolResult,
+            metadata: {
+              ...metadata,
+              [IN_APP_AGENT_TOOL_ERROR_METADATA_KEY]: error,
+            },
+          };
+        }
 
         if (
           event.type === EventType.RUN_STARTED &&
@@ -348,12 +381,56 @@ export class InAppAgentBackgroundClient extends AbstractAgent {
 
         this.cursor = frame.data.sequenceNumber;
         this.onCursor?.(this.cursor);
+        if (
+          (event.type === EventType.REASONING_START ||
+            event.type === EventType.REASONING_END) &&
+          event.messageId === undefined
+        ) {
+          // Historical span markers lack IDs. The REASONING_MESSAGE_* events
+          // carry the transcript and loading state independently of these spans.
+          continue;
+        }
         subscriber.next(event as unknown as BaseEvent);
       }
     }
 
     return false;
   }
+}
+
+/**
+ * A streamed tool message keeps its error in metadata, which the transcript
+ * schema drops. Moving it back to `error` lets live tool messages read like
+ * hydrated ones, so a denied or failed call shows its error rather than the
+ * model-facing content.
+ */
+export function withToolErrorFromMetadata(message: unknown): unknown {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("role" in message) ||
+    message.role !== "tool" ||
+    ("error" in message && message.error !== undefined) ||
+    !("metadata" in message) ||
+    typeof message.metadata !== "object" ||
+    message.metadata === null
+  ) {
+    return message;
+  }
+
+  const error: unknown = (message.metadata as Record<string, unknown>)[
+    IN_APP_AGENT_TOOL_ERROR_METADATA_KEY
+  ];
+  return typeof error === "string" ? { ...message, error } : message;
+}
+
+function toAgentMessages(messages: AgUiMessage[]): Message[] {
+  // The native Message type omits legacy binary shapes in historical rows,
+  // including id-only attachments unsupported by its compatibility middleware.
+  // Preserve the validated transcript bytes here; Halo only creates text input.
+  return messages.map((message) =>
+    AgUiMessageSchema.parse(message),
+  ) as Message[];
 }
 
 function getErrorMessage(error: unknown): string {
@@ -363,7 +440,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 function getLastUserMessageContent(
-  messages: AgUiRunAgentInput["messages"],
+  messages: readonly Message[],
 ): string | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
@@ -392,5 +469,5 @@ async function readErrorMessage(response: Response): Promise<string> {
     // Fall through to the generic message below.
   }
 
-  return "The assistant is unavailable right now";
+  return "Halo is unavailable right now";
 }

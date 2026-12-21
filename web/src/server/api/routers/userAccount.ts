@@ -4,18 +4,37 @@ import {
   authenticatedProcedure,
 } from "@/src/server/api/trpc";
 import { TRPCError } from "@trpc/server";
-import { StringNoHTML } from "@langfuse/shared";
-import { Role, Prisma } from "@langfuse/shared/src/db";
-import type { PrismaClient } from "@langfuse/shared/src/db";
-import { canToggleV4 } from "@/src/features/events/lib/v4Rollout";
+import { ForbiddenError, StringNoHTML } from "@langfuse/shared";
+import { Role, Prisma, type PrismaClient } from "@langfuse/shared/src/db";
+import {
+  canToggleV4,
+  hasV4CutoffExemptProject,
+} from "@/src/features/events/lib/v4Rollout";
+import { belongsToSessionEvalsProject } from "@/src/features/evals/sessionEvalsAccess";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { env } from "@/src/env.mjs";
-import { getSfdcService } from "@/src/ee/features/sfdc-sync/server";
+import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import {
-  getFeaturePreviewOptOutFlag,
-  receivesFeaturePreviewsByDefault,
+  isInternalFeaturePreviewFlag,
+  isFeaturePreviewFlag,
+  isFeaturePreviewAvailable,
+  personalFeaturePreviewFlags,
+  INTERNAL_FEATURE_FLAG,
+} from "@/src/features/feature-flags/available-flags";
+import { setUserFeaturePreview } from "@/src/features/feature-flags/server/organizationFeatureFlags";
+import {
+  hasInternalAccess,
+  isInternalViewEnabled,
 } from "@/src/features/feature-flags/utils";
-import { featurePreviewFlags } from "@/src/features/feature-flags/available-flags";
+import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
+
+// Deleting a user fires a foreign-key action on every table that references
+// users, and many of those columns are unindexed, so the delete scans those
+// tables. On a cold cache that exceeds Prisma's 5s interactive default.
+const DELETE_ACCOUNT_TRANSACTION_TIMEOUT_MS = 30_000;
 
 const updateDisplayNameSchema = z.object({
   name: StringNoHTML.min(1, "Name cannot be empty").max(
@@ -79,6 +98,30 @@ async function checkUserCanBeDeleted(
 }
 
 export const userAccountRouter = createTRPCRouter({
+  setViewMode: authenticatedProcedure
+    .input(z.object({ mode: z.enum(["INTERNAL", "EXTERNAL"]) }))
+    .mutation(async ({ input, ctx }) => {
+      if (
+        input.mode === "INTERNAL" &&
+        !hasInternalAccess({
+          email: ctx.session.user.email,
+          isExperimentalFeaturesEnabled:
+            env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
+        })
+      ) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Internal view is only available to eligible users.",
+        });
+      }
+      await setUserFeaturePreview({
+        prisma: ctx.prisma,
+        userId: ctx.session.user.id,
+        flag: INTERNAL_FEATURE_FLAG,
+        enabled: input.mode === "INTERNAL",
+      });
+      return { success: true };
+    }),
   checkCanDelete: authenticatedProcedure.query(async ({ ctx }) => {
     const userId = ctx.session.user.id;
     return checkUserCanBeDeleted(userId, ctx.prisma);
@@ -102,61 +145,64 @@ export const userAccountRouter = createTRPCRouter({
       };
     }),
 
+  signOutAllSessions: authenticatedProcedure.mutation(async ({ ctx }) => {
+    await advanceSessionsExpiredAtForUser(ctx.session.user.id, ctx.prisma);
+
+    return { success: true };
+  }),
+
   setFeaturePreviewEnabled: authenticatedProcedure
     .input(
       z.object({
         // Allowlist of user-toggleable Feature Preview flags (the Feature
         // Preview modal). Keep in sync with the modal's preview registry.
-        flag: z.enum(featurePreviewFlags),
+        flag: z.enum(personalFeaturePreviewFlags),
         enabled: z.boolean(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.session.user.id;
+      const canOptIntoSessionEvals =
+        input.flag === "sessionTranscriptEvals" &&
+        belongsToSessionEvalsProject(ctx.session.user);
+
+      if (
+        isInternalFeaturePreviewFlag(input.flag) &&
+        !isInternalViewEnabled(ctx.session) &&
+        !ctx.session.user.featureFlags[input.flag] &&
+        !canOptIntoSessionEvals
+      ) {
+        throw new ForbiddenError(
+          "This feature preview requires Internal view or an existing feature grant.",
+        );
+      }
 
       const canEnableFeaturePreviews =
         Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
-        ctx.session.user.v4BetaEnabled === true;
+        (isFeaturePreviewFlag(input.flag) &&
+          isFeaturePreviewAvailable(input.flag, {
+            v4BetaEnabled: ctx.session.user.v4BetaEnabled === true,
+          }));
 
-      if (input.enabled && !canEnableFeaturePreviews) {
+      if (
+        input.enabled &&
+        !isInternalFeaturePreviewFlag(input.flag) &&
+        !canEnableFeaturePreviews
+      ) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message: `Feature previews require ${V4_PREVIEW_LABEL} on self-hosted deployments.`,
         });
       }
 
-      // Serializable transaction: the read-modify-write of the featureFlags
-      // array is not atomic on its own, so two parallel toggles of DIFFERENT
-      // flags from one tab (the modal only disables the in-flight row) would
-      // last-write-wins and silently drop one. Mirrors the `delete` mutation.
-      await ctx.prisma.$transaction(
-        async (tx) => {
-          const currentUser = await tx.user.findUnique({
-            where: { id: userId },
-            select: { featureFlags: true, email: true },
-          });
-          if (!currentUser) {
-            throw new TRPCError({
-              code: "NOT_FOUND",
-              message: "User not found",
-            });
-          }
-          const optOutFlag = getFeaturePreviewOptOutFlag(input.flag);
-          const featureFlagsWithoutOverride = currentUser.featureFlags.filter(
-            (flag) => flag !== input.flag && flag !== optOutFlag,
-          );
-          const nextFeatureFlags = input.enabled
-            ? [...featureFlagsWithoutOverride, input.flag]
-            : receivesFeaturePreviewsByDefault(currentUser.email)
-              ? [...featureFlagsWithoutOverride, optOutFlag]
-              : featureFlagsWithoutOverride;
-          await tx.user.update({
-            where: { id: userId },
-            data: { featureFlags: { set: nextFeatureFlags } },
-          });
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      );
+      // The helper serializes and retries the read-modify-write so parallel
+      // toggles of different flags cannot silently drop one another.
+      await setUserFeaturePreview({
+        prisma: ctx.prisma,
+        userId,
+        flag: input.flag,
+        enabled: input.enabled,
+      });
 
       return {
         success: true,
@@ -170,8 +216,9 @@ export const userAccountRouter = createTRPCRouter({
 
     // Wrap check and delete in a serializable transaction to prevent race conditions
     // when organization owners are removed concurrently
-    const sfdcRemovals = await ctx.prisma.$transaction(
-      async (tx) => {
+    const { sfdcRemovals } = await withTransaction(
+      withPrisma(ctx.session, ctx.prisma),
+      async (txCtx, tx) => {
         // Verify user can be deleted
         const { canDelete } = await checkUserCanBeDeleted(userId, tx);
 
@@ -195,18 +242,26 @@ export const userAccountRouter = createTRPCRouter({
           select: { orgId: true },
         });
 
+        await deleteApiKeys(txCtx, { userId });
+
         // Delete the user (cascade will handle related records)
+        await tx.sessionView.deleteMany({
+          where: { createdBy: userId, ownership: "PRIVATE" },
+        });
         await tx.user.delete({
           where: { id: userId },
         });
 
-        return memberships.map(({ orgId }) => ({
-          orgId,
-          email: user?.email,
-        }));
+        return {
+          sfdcRemovals: memberships.map(({ orgId }) => ({
+            orgId,
+            email: user?.email,
+          })),
+        };
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeout: DELETE_ACCOUNT_TRANSACTION_TIMEOUT_MS,
       },
     );
 
@@ -255,8 +310,8 @@ export const userAccountRouter = createTRPCRouter({
         };
       }
 
-      // dual mode. On Cloud the date-based rollout applies (handled below) —
-      // users auto-enabled by the rollout are locked on and cannot toggle off.
+      // dual mode. On Cloud only users with access to a cutoff-exempt project
+      // may toggle off — non-exempt users can only recover a missing opt-in.
       // Self-hosted deployments are opt-in, but only once they have also set
       // ALLOW_PREVIEW_OPT_IN=true; otherwise feature paths still gated on that
       // flag would fall back to legacy tables while the core UI reads events,
@@ -285,18 +340,7 @@ export const userAccountRouter = createTRPCRouter({
       const userRolloutState = await ctx.prisma.user.findUnique({
         where: { id: ctx.session.user.id },
         select: {
-          createdAt: true,
           v4BetaEnabled: true,
-          organizationMemberships: {
-            select: {
-              organization: {
-                select: {
-                  id: true,
-                  createdAt: true,
-                },
-              },
-            },
-          },
         },
       });
 
@@ -307,23 +351,21 @@ export const userAccountRouter = createTRPCRouter({
         });
       }
 
-      const userCanToggleV4 = canToggleV4(
-        {
-          userCreatedAt: userRolloutState.createdAt,
-          organizations: userRolloutState.organizationMemberships.map(
-            (membership) => ({
-              id: membership.organization.id,
-              createdAt: membership.organization.createdAt,
-            }),
-          ),
-          excludedOrganizationIds: env.NEXT_PUBLIC_DEMO_ORG_ID
-            ? [env.NEXT_PUBLIC_DEMO_ORG_ID]
-            : [],
-        },
-        { isLangfuseCloudAdmin: ctx.session.user.admin === true },
+      const accessibleProjectIds = ctx.session.user.organizations.flatMap(
+        (org) => org.projects.map((project) => project.id),
       );
+      const userCanToggleV4 = canToggleV4({
+        isLangfuseCloud,
+        v4WriteMode,
+        dualPreviewAvailable: true,
+        hasExemptProject: hasV4CutoffExemptProject(
+          accessibleProjectIds,
+          env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
+        ),
+      });
 
-      if (!userCanToggleV4) {
+      // Non-exempt Cloud users may recover a missing opt-in, but cannot opt out.
+      if (!userCanToggleV4 && !input.enabled) {
         return {
           success: true,
           v4BetaEnabled: userRolloutState.v4BetaEnabled,
@@ -339,7 +381,7 @@ export const userAccountRouter = createTRPCRouter({
       return {
         success: true,
         v4BetaEnabled: input.enabled,
-        canToggleV4: true,
+        canToggleV4: userCanToggleV4,
       };
     }),
 });

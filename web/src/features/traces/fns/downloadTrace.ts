@@ -1,3 +1,4 @@
+/* eslint-disable @repo/export-rules */
 import { stringify } from "@langfuse/shared";
 
 export interface ServerTraceDownloadParams {
@@ -5,7 +6,7 @@ export interface ServerTraceDownloadParams {
   projectId: string;
 }
 
-export function buildTraceDownloadUrl({
+function buildTraceDownloadUrl({
   traceId,
   projectId,
 }: ServerTraceDownloadParams): string {

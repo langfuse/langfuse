@@ -1,17 +1,24 @@
+import { LangfuseConflictError } from "../../index";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
   InAppAgentRunStatusSchema,
-  LangfuseConflictError,
-} from "../../index";
-import { Prisma } from "../../db";
-import type { InAppAgentRun, PrismaClient } from "../../db";
+} from "../../features/inAppAgent/types";
+import { Prisma, type InAppAgentRun, type PrismaClient } from "../../db";
 import { logger } from "../../server";
-import { buildInAppAgentApprovalDecisionEvent } from "../backgroundWatch";
+import { recordRunTerminalOutcome } from "./runMetrics";
+import { buildInAppAgentApprovalDecisionEvent } from "../approvalEvents";
 import type { AgUiEvent } from "../schema";
-import type { InAppAgentPrefixedLangfuseMcpToolName } from "./tools";
+import type { InAppAgentToolInputs } from "../toolInputs";
 import {
+  IN_APP_AGENT_AUTO_MODE_GRANT,
+  type InAppAgentPrefixedLangfuseMcpToolName,
+} from "./mcpPolicy";
+import {
+  IN_APP_AGENT_UNSETTLED_RUN_STATUSES,
   InAppAgentRunRequestSchema,
+  isSettledInAppAgentRunStatus,
+  resolveInAppAgentRootRunId,
   type InAppAgentRunRequest,
 } from "../../features/inAppAgent/types";
 import {
@@ -28,6 +35,11 @@ import {
 
 /** Postgres-owned CAS transitions shared by web and worker execution. */
 
+// Legacy interactive runs can have neither a request nor a conversation owner.
+export const interactiveRunWhere = {
+  haloAutomationRun: { is: null },
+} satisfies Prisma.InAppAgentRunWhereInput;
+
 export async function claimQueuedRun(params: {
   prisma: PrismaClient;
   projectId: string;
@@ -40,6 +52,7 @@ export async function claimQueuedRun(params: {
       projectId: params.projectId,
       status: InAppAgentRunStatus.QUEUED,
       finishedAt: null,
+      ...interactiveRunWhere,
     },
     data: {
       status: InAppAgentRunStatus.RUNNING,
@@ -107,6 +120,13 @@ export async function finishClaimedRun(params: {
     },
   });
 
+  if (count > 0 && isSettledInAppAgentRunStatus(params.status)) {
+    recordRunTerminalOutcome({
+      status: params.status,
+      errorCode: params.errorCode ?? null,
+    });
+  }
+
   return count > 0;
 }
 
@@ -136,61 +156,73 @@ export async function createQueuedRun(params: {
   request: InAppAgentRunRequest;
   runStartedEvent: AgUiEvent;
 }): Promise<InAppAgentRun> {
-  return params.prisma.$transaction(async (tx) => {
-    await lockConversation(tx, params.projectId, params.conversationId);
+  const { run, reconciled, supersededCount } = await params.prisma.$transaction(
+    async (tx) => {
+      await lockConversation(tx, params.projectId, params.conversationId);
 
-    await reconcileConversationRunsInTransaction({
-      tx,
-      projectId: params.projectId,
-      conversationId: params.conversationId,
-    });
-
-    // New input supersedes a parked approval.
-    await tx.inAppAgentRun.updateMany({
-      where: {
+      const reconciled = await reconcileConversationRunsInTransaction({
+        tx,
         projectId: params.projectId,
         conversationId: params.conversationId,
-        status: InAppAgentRunStatus.AWAITING_APPROVAL,
-      },
-      data: {
-        status: InAppAgentRunStatus.CANCELLED,
-        errorCode: InAppAgentRunErrorCode.APPROVAL_SUPERSEDED,
-        errorMessage: "Replaced by a newer message",
-      },
-    });
+      });
 
-    const activeRun = await tx.inAppAgentRun.findFirst({
-      where: {
+      // New input supersedes a parked approval.
+      const superseded = await tx.inAppAgentRun.updateMany({
+        where: {
+          projectId: params.projectId,
+          conversationId: params.conversationId,
+          status: InAppAgentRunStatus.AWAITING_APPROVAL,
+        },
+        data: {
+          status: InAppAgentRunStatus.CANCELLED,
+          errorCode: InAppAgentRunErrorCode.APPROVAL_SUPERSEDED,
+          errorMessage: "Replaced by a newer message",
+        },
+      });
+
+      const activeRun = await tx.inAppAgentRun.findFirst({
+        where: {
+          projectId: params.projectId,
+          conversationId: params.conversationId,
+          finishedAt: null,
+        },
+        select: { id: true },
+      });
+
+      if (activeRun) {
+        throw new LangfuseConflictError(ACTIVE_RUN_CONFLICT_MESSAGE);
+      }
+
+      const run = await createRunRow(tx, {
+        runId: params.runId,
         projectId: params.projectId,
         conversationId: params.conversationId,
-        finishedAt: null,
-      },
-      select: { id: true },
+        triggeredByUserId: params.triggeredByUserId,
+        model: params.model,
+        request: params.request,
+      });
+
+      await appendConversationEventInTransaction({
+        tx,
+        projectId: params.projectId,
+        conversationId: params.conversationId,
+        runId: params.runId,
+        event: params.runStartedEvent,
+      });
+
+      return { run, reconciled, supersededCount: superseded.count };
+    },
+  );
+
+  recordReconciledOutcomes(reconciled);
+  for (let i = 0; i < supersededCount; i++) {
+    recordRunTerminalOutcome({
+      status: InAppAgentRunStatus.CANCELLED,
+      errorCode: InAppAgentRunErrorCode.APPROVAL_SUPERSEDED,
     });
+  }
 
-    if (activeRun) {
-      throw new LangfuseConflictError(ACTIVE_RUN_CONFLICT_MESSAGE);
-    }
-
-    const run = await createRunRow(tx, {
-      runId: params.runId,
-      projectId: params.projectId,
-      conversationId: params.conversationId,
-      triggeredByUserId: params.triggeredByUserId,
-      model: params.model,
-      request: params.request,
-    });
-
-    await appendConversationEventInTransaction({
-      tx,
-      projectId: params.projectId,
-      conversationId: params.conversationId,
-      runId: params.runId,
-      event: params.runStartedEvent,
-    });
-
-    return run;
-  });
+  return run;
 }
 
 /** Record one approval decision and create its continuation under the lock. */
@@ -203,8 +235,15 @@ export async function decideToolApproval(params: {
   toolCallId: string;
   approved: boolean;
   decidedByUserId: string;
-  /** Prefixed tool resolved from the persisted interrupt, never client input. */
-  alwaysAllowToolName?: InAppAgentPrefixedLangfuseMcpToolName;
+  /**
+   * Prefixed tool resolved from the persisted interrupt, never client input,
+   * or the auto mode grant.
+   */
+  alwaysAllowGrant?:
+    | InAppAgentPrefixedLangfuseMcpToolName
+    | typeof IN_APP_AGENT_AUTO_MODE_GRANT;
+  /** Tool input, already validated against the persisted interrupt. */
+  toolInputs?: InAppAgentToolInputs;
   model?: string;
 }): Promise<InAppAgentRun> {
   const outcome = await params.prisma.$transaction(async (tx) => {
@@ -216,7 +255,13 @@ export async function decideToolApproval(params: {
         projectId: params.projectId,
         conversationId: params.conversationId,
       },
-      select: { status: true, finishedAt: true, request: true },
+      select: {
+        status: true,
+        finishedAt: true,
+        claimedAt: true,
+        createdAt: true,
+        request: true,
+      },
     });
 
     if (
@@ -233,7 +278,7 @@ export async function decideToolApproval(params: {
       parkedAt &&
       Date.now() - parkedAt.getTime() > IN_APP_AGENT_APPROVAL_TTL_MS
     ) {
-      await tx.inAppAgentRun.updateMany({
+      const { count } = await tx.inAppAgentRun.updateMany({
         where: {
           id: params.parentRunId,
           projectId: params.projectId,
@@ -246,7 +291,7 @@ export async function decideToolApproval(params: {
         },
       });
 
-      return { type: "expired" as const };
+      return { type: "expired" as const, expired: count > 0 };
     }
 
     // The parent CAS is the exactly-once decision guarantee.
@@ -268,9 +313,24 @@ export async function decideToolApproval(params: {
     const parentRequest = InAppAgentRunRequestSchema.safeParse(
       parentRun.request,
     );
+    // Preserve tracing lineage across durable approval continuation runs.
+    const continuationNumber =
+      parentRequest.success && parentRequest.data.kind === "approvalDecision"
+        ? (parentRequest.data.continuationNumber ?? 1) + 1
+        : 1;
+    const rootRunId = resolveInAppAgentRootRunId(
+      parentRun.request,
+      params.parentRunId,
+    );
+    const traceStartedAt =
+      parentRequest.success &&
+      parentRequest.data.kind === "approvalDecision" &&
+      parentRequest.data.traceStartedAt
+        ? parentRequest.data.traceStartedAt
+        : (parentRun.claimedAt ?? parentRun.createdAt).toISOString();
 
     // Persist the grant in the same transaction as the exactly-once decision CAS.
-    if (params.alwaysAllowToolName) {
+    if (params.alwaysAllowGrant) {
       const conversation = await tx.inAppAgentConversation.findUnique({
         where: {
           id_projectId: {
@@ -281,9 +341,7 @@ export async function decideToolApproval(params: {
         select: { alwaysAllowedTools: true },
       });
 
-      if (
-        !conversation?.alwaysAllowedTools.includes(params.alwaysAllowToolName)
-      ) {
+      if (!conversation?.alwaysAllowedTools.includes(params.alwaysAllowGrant)) {
         await tx.inAppAgentConversation.update({
           where: {
             id_projectId: {
@@ -291,7 +349,7 @@ export async function decideToolApproval(params: {
               projectId: params.projectId,
             },
           },
-          data: { alwaysAllowedTools: { push: params.alwaysAllowToolName } },
+          data: { alwaysAllowedTools: { push: params.alwaysAllowGrant } },
         });
       }
     }
@@ -305,8 +363,11 @@ export async function decideToolApproval(params: {
         toolCallId: params.toolCallId,
         approved: params.approved,
         decidedByUserId: params.decidedByUserId,
-        ...(params.alwaysAllowToolName
-          ? { scope: "conversation" as const }
+        ...(params.alwaysAllowGrant
+          ? {
+              alwaysAllow: true as const,
+              toolName: params.alwaysAllowGrant,
+            }
           : {}),
       }),
     });
@@ -322,8 +383,15 @@ export async function decideToolApproval(params: {
         request: {
           kind: "approvalDecision",
           parentRunId: params.parentRunId,
+          rootRunId,
+          traceStartedAt,
+          ...(parentRun.finishedAt
+            ? { approvalRequestedAt: parentRun.finishedAt.toISOString() }
+            : {}),
+          continuationNumber,
           toolCallId: params.toolCallId,
           approved: params.approved,
+          ...(params.toolInputs ? { toolInputs: params.toolInputs } : {}),
           context: parentRequest.success ? parentRequest.data.context : [],
         },
       }),
@@ -331,8 +399,18 @@ export async function decideToolApproval(params: {
   });
 
   if (outcome.type === "expired") {
+    if (outcome.expired) {
+      recordRunTerminalOutcome({
+        status: InAppAgentRunStatus.FAILED,
+        errorCode: InAppAgentRunErrorCode.APPROVAL_EXPIRED,
+      });
+    }
     throw new LangfuseConflictError("The approval request expired.");
   }
+
+  recordRunTerminalOutcome({
+    status: InAppAgentRunStatus.SUCCEEDED,
+  });
 
   return outcome.run;
 }
@@ -340,6 +418,12 @@ export async function decideToolApproval(params: {
 export type CancelRunResult = {
   cancelledImmediately: boolean;
   status: InAppAgentRunStatus | null;
+  errorCode?: InAppAgentRunErrorCode;
+};
+
+export type ImmediateCancel = {
+  runId: string;
+  errorCode: InAppAgentRunErrorCode;
 };
 
 /** Cancel every run that is executing or waiting on user approval. */
@@ -347,7 +431,7 @@ export async function cancelConversationRunsInTransaction(params: {
   tx: InAppAgentTx;
   projectId: string;
   conversationId: string;
-}): Promise<string[]> {
+}): Promise<ImmediateCancel[]> {
   await lockConversation(params.tx, params.projectId, params.conversationId);
 
   const runs = await params.tx.inAppAgentRun.findMany({
@@ -355,18 +439,12 @@ export async function cancelConversationRunsInTransaction(params: {
       projectId: params.projectId,
       conversationId: params.conversationId,
       // Parked approvals have finishedAt set but remain unsettled.
-      status: {
-        in: [
-          InAppAgentRunStatus.QUEUED,
-          InAppAgentRunStatus.RUNNING,
-          InAppAgentRunStatus.AWAITING_APPROVAL,
-        ],
-      },
+      status: { in: [...IN_APP_AGENT_UNSETTLED_RUN_STATUSES] },
     },
     select: { id: true, status: true },
   });
 
-  const cancelledImmediately: string[] = [];
+  const cancelledImmediately: ImmediateCancel[] = [];
 
   for (const run of runs) {
     const parsedStatus = InAppAgentRunStatusSchema.safeParse(run.status);
@@ -380,12 +458,26 @@ export async function cancelConversationRunsInTransaction(params: {
       runStatus: parsedStatus.data,
     });
 
-    if (result.cancelledImmediately) {
-      cancelledImmediately.push(run.id);
+    if (result.cancelledImmediately && result.errorCode) {
+      cancelledImmediately.push({
+        runId: run.id,
+        errorCode: result.errorCode,
+      });
     }
   }
 
   return cancelledImmediately;
+}
+
+export function recordImmediateCancelOutcomes(
+  cancellations: ReadonlyArray<ImmediateCancel>,
+): void {
+  for (const cancellation of cancellations) {
+    recordRunTerminalOutcome({
+      status: InAppAgentRunStatus.CANCELLED,
+      errorCode: cancellation.errorCode,
+    });
+  }
 }
 
 /** Cancel idle states immediately; signal RUNNING workers cooperatively. */
@@ -395,7 +487,7 @@ export async function requestRunCancellation(params: {
   conversationId: string;
   runId: string;
 }): Promise<CancelRunResult> {
-  return params.prisma.$transaction(async (tx) => {
+  const result = await params.prisma.$transaction(async (tx) => {
     await lockConversation(tx, params.projectId, params.conversationId);
 
     const run = await tx.inAppAgentRun.findFirst({
@@ -420,6 +512,17 @@ export async function requestRunCancellation(params: {
       runStatus: parsedStatus.data,
     });
   });
+
+  // A RUNNING run is only signalled here; the worker writes its own terminal
+  // state, so only an immediate cancel settles the run in this call.
+  if (result.cancelledImmediately) {
+    recordRunTerminalOutcome({
+      status: InAppAgentRunStatus.CANCELLED,
+      errorCode: result.errorCode ?? null,
+    });
+  }
+
+  return result;
 }
 
 async function cancelRunInTransaction(params: {
@@ -429,18 +532,21 @@ async function cancelRunInTransaction(params: {
   runId: string;
   runStatus: InAppAgentRunStatus;
 }): Promise<CancelRunResult> {
-  const immediateCancel =
-    params.runStatus === InAppAgentRunStatus.QUEUED
-      ? {
-          errorCode: InAppAgentRunErrorCode.CANCELLED,
-          errorMessage: "Cancelled before a worker picked the run up",
-        }
-      : params.runStatus === InAppAgentRunStatus.AWAITING_APPROVAL
-        ? {
-            errorCode: InAppAgentRunErrorCode.APPROVAL_CANCELLED,
-            errorMessage: "Approval cancelled",
-          }
-        : null;
+  const immediateCancel = (() => {
+    if (params.runStatus === InAppAgentRunStatus.QUEUED) {
+      return {
+        errorCode: InAppAgentRunErrorCode.CANCELLED,
+        errorMessage: "Cancelled before a worker picked the run up",
+      };
+    }
+    if (params.runStatus === InAppAgentRunStatus.AWAITING_APPROVAL) {
+      return {
+        errorCode: InAppAgentRunErrorCode.APPROVAL_CANCELLED,
+        errorMessage: "Approval cancelled",
+      };
+    }
+    return null;
+  })();
 
   if (immediateCancel) {
     const { count } = await params.tx.inAppAgentRun.updateMany({
@@ -461,6 +567,7 @@ async function cancelRunInTransaction(params: {
       return {
         cancelledImmediately: true,
         status: InAppAgentRunStatus.CANCELLED,
+        errorCode: immediateCancel.errorCode,
       };
     }
   } else if (params.runStatus !== InAppAgentRunStatus.RUNNING) {
@@ -525,7 +632,18 @@ export async function reconcileConversationRuns(params: {
     }),
   );
 
+  recordReconciledOutcomes(reconciled);
+
   return reconciled;
+}
+
+function recordReconciledOutcomes(reconciled: ReconciledRun[]): void {
+  for (const run of reconciled) {
+    recordRunTerminalOutcome({
+      status: InAppAgentRunStatus.FAILED,
+      errorCode: run.errorCode,
+    });
+  }
 }
 
 async function reconcileConversationRunsInTransaction(params: {
@@ -540,12 +658,9 @@ async function reconcileConversationRunsInTransaction(params: {
     where: {
       projectId,
       conversationId,
+      ...interactiveRunWhere,
       status: {
-        in: [
-          InAppAgentRunStatus.QUEUED,
-          InAppAgentRunStatus.RUNNING,
-          InAppAgentRunStatus.AWAITING_APPROVAL,
-        ],
+        in: [...IN_APP_AGENT_UNSETTLED_RUN_STATUSES],
       },
     },
     select: {
@@ -592,7 +707,16 @@ async function reconcileConversationRunsInTransaction(params: {
   return reconciled;
 }
 
-function classifyStaleRun(
+/**
+ * Decide whether a non-terminal run has already missed every deadline that
+ * should have failed it. Pure: callers choose whether to act on the verdict.
+ *
+ * Reconciliation writes the verdict; read paths that only need to render a run
+ * may apply it without writing, so a dead worker does not leave a conversation
+ * spinning until someone opens it (`reconcileConversationRuns` is the only
+ * authority that persists the transition).
+ */
+export function classifyStaleRun(
   run: {
     status: string | null;
     createdAt: Date;
@@ -645,6 +769,36 @@ function classifyStaleRun(
   return null;
 }
 
+export function isMissingInAppAgentMcpApiKeyError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2025"
+  );
+}
+
+/** Keep the pointer retryable until revocation succeeds, including concurrent cleanup. */
+export async function cleanupRunMcpApiKey(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  runId: string;
+  apiKeyId: string;
+  deleteApiKey: (apiKeyId: string) => Promise<void>;
+}): Promise<void> {
+  try {
+    await params.deleteApiKey(params.apiKeyId);
+  } catch (error) {
+    if (!isMissingInAppAgentMcpApiKeyError(error)) throw error;
+  }
+  await params.prisma.inAppAgentRun.updateMany({
+    where: {
+      id: params.runId,
+      projectId: params.projectId,
+      mcpApiKeyId: params.apiKeyId,
+    },
+    data: { mcpApiKeyId: null },
+  });
+}
+
 /** Retry terminal-run MCP-key cleanup outside the lifecycle transaction. */
 export async function cleanupTerminalRunMcpApiKeys(params: {
   prisma: PrismaClient;
@@ -668,11 +822,12 @@ export async function cleanupTerminalRunMcpApiKeys(params: {
     if (!run.mcpApiKeyId) continue;
 
     try {
-      await params.deleteApiKey(run.mcpApiKeyId);
-      await clearRunMcpApiKeyPointer({
+      await cleanupRunMcpApiKey({
         prisma: params.prisma,
         projectId: params.projectId,
         runId: run.id,
+        apiKeyId: run.mcpApiKeyId,
+        deleteApiKey: params.deleteApiKey,
       });
       cleaned += 1;
     } catch (error) {

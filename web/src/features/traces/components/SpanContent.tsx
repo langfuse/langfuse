@@ -5,7 +5,7 @@
  * Responsibilities:
  * - Render span-specific data (name, metrics, badges, scores)
  * - Apply view preferences (show/hide features)
- * - Format and display metrics with color coding
+ * - Format metrics; a row that is most of the trace reads in foreground
  *
  * Does NOT know about:
  * - Tree structure (indents, lines, collapse buttons)
@@ -19,90 +19,116 @@
  */
 
 import { type TreeNode } from "../types/treeNode";
-import { GroupedScoreBadges } from "@/src/components/grouped-score-badge";
-import { getLevelColors } from "@/src/components/level-colors";
+import { GroupedScoreBadges } from "@/src/components/GroupedScoreBadges";
+import { ObservationLevelBadge } from "@/src/features/traces/components/ObservationLevelBadge";
 import { CommentCountIcon } from "@/src/features/comments/CommentCountIcon";
 import { cn } from "@/src/utils/tailwind";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { usdFormatter, formatTokenCounts } from "@/src/utils/numbers";
-import { getSubtreeDurationOverflowMs } from "@/src/features/traces/fns/getSubtreeDurationOverflowMs";
-import { heatMapTextColor } from "@/src/features/traces/fns/heatMapTextColor";
-import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesContext";
-import { useTraceData } from "@/src/features/traces/contexts/TraceDataContext";
-import { selectNodeScores } from "@/src/features/traces/fns/nodeScores";
-import type Decimal from "decimal.js";
-
-// How many distinct score groups to show inline on a tree/search row before
-// collapsing the rest into a "+N" pill. Keeps dense-score rows compact; the
-// full set is always on the node's Scores tab. (The timeline caps at 3.)
-const MAX_INLINE_SCORE_GROUPS = 3;
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import {
+  isEmphasizedShare,
+  type MetricEmphasisContext,
+} from "@/src/features/traces/fns/metricEmphasis";
+import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
+import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
+import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
+import {
+  selectNodeCorrections,
+  selectNodeScores,
+} from "@/src/features/traces/fns/nodeScores";
 
 interface SpanContentProps {
   node: TreeNode;
-  parentTotalCost?: Decimal;
-  parentTotalDuration?: number;
+  emphasis?: MetricEmphasisContext;
   commentCount?: number;
+  /** The observation an embedder tests on. */
+  isSelectedObservation?: boolean;
   onSelect?: () => void;
   onHover?: () => void;
   className?: string;
 }
 
-export function SpanContent({
+const rootClassName =
+  "peer relative flex min-w-0 flex-1 items-start gap-2 rounded-md py-1 pr-2 pl-1 text-left";
+
+export function SpanContent(props: SpanContentProps | { isLoading: true }) {
+  if ("isLoading" in props) return <SpanContentLoading />;
+  return <LoadedSpanContent {...props} />;
+}
+
+/** Name and metrics lines at their text heights, so rows keep their height. */
+function SpanContentLoading() {
+  return (
+    <div className={rootClassName}>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex h-5 items-center">
+          <div className="bg-skeleton h-3.5 w-32 rounded-md" />
+        </div>
+        <div className="flex h-4 items-center">
+          <div className="bg-skeleton h-3 w-10 rounded-md" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LoadedSpanContent({
   node,
-  parentTotalCost,
-  parentTotalDuration,
+  emphasis,
   commentCount,
+  isSelectedObservation = false,
   onSelect,
   onHover,
   className,
 }: SpanContentProps) {
-  const { mergedScores, traceLevelScoreOwnerIds } = useTraceData();
-  const {
-    showDuration,
-    showCostTokens,
-    showScores,
-    colorCodeMetrics,
-    showComments,
-  } = useViewPreferences();
+  const { mergedScores, corrections } = useTraceData();
+  const { showDuration, showCostTokens, showScores, showComments } =
+    useViewPreferences();
 
-  // Use pre-computed cost from the TreeNode
-  const totalCost = node.totalCost;
+  // Own cost only; sums over children belong to the detail panel, not the row.
+  const ownCost =
+    node.calculatedTotalCost ??
+    (node.calculatedInputCost ?? 0) + (node.calculatedOutputCost ?? 0);
 
-  const duration =
-    node.endTime && node.startTime
-      ? node.endTime.getTime() - node.startTime.getTime()
-      : node.latency
-        ? node.latency * 1000
-        : undefined;
+  const duration = (() => {
+    if (node.endTime && node.startTime) {
+      return node.endTime.getTime() - node.startTime.getTime();
+    }
+    if (node.latency) {
+      return node.latency * 1000;
+    }
+    return undefined;
+  })();
 
-  const shouldRenderDuration =
-    showDuration && Boolean(duration || node.latency);
+  const durationMs = duration || (node.latency ? node.latency * 1000 : 0);
 
-  // Wall-clock duration of the whole subtree, surfaced as a second badge beside
-  // the own-span badge when async descendants outlive the parent span (so the
-  // own-span duration above understates the real elapsed time). See LFE-10475.
-  // It only complements the own-span badge — never renders alone — so a node
-  // with no own-span duration (e.g. an in-flight/crashed observation with no
-  // endTime) shows nothing rather than an orphaned "∑" with no anchor.
-  const subtreeWallClockOverflowMs = showDuration
-    ? getSubtreeDurationOverflowMs(duration, node.subtreeWallClockDurationMs)
-    : null;
-  const shouldRenderSubtreeDuration =
-    shouldRenderDuration && subtreeWallClockOverflowMs != null;
+  const shouldRenderDuration = showDuration && Boolean(durationMs);
+  const emphasizeDuration = isEmphasizedShare(
+    durationMs,
+    emphasis?.traceTotalDurationMs,
+  );
+  const emphasizeCost = isEmphasizedShare(ownCost, emphasis?.traceTotalCost);
 
+  // Tokens stand in for cost only when there is no cost to show.
+  const tokenTotal = ownCost ? 0 : (node.totalUsage ?? 0);
   const shouldRenderCostTokens =
-    showCostTokens &&
-    Boolean(
-      node.inputUsage || node.outputUsage || node.totalUsage || totalCost,
-    );
+    showCostTokens && Boolean(ownCost || tokenTotal);
 
   const shouldRenderAnyMetrics = shouldRenderDuration || shouldRenderCostTokens;
 
   const nodeScores = selectNodeScores(
     mergedScores,
-    node.id,
-    traceLevelScoreOwnerIds,
-  );
+    node.observationId ?? node.id,
+  ).filter((score) => node.traceId != null && score.traceId === node.traceId);
+  const shouldRenderScores = showScores && nodeScores.length > 0;
+  // Observation-scoped corrections only; trace-scoped ones stay on the trace header.
+  const shouldRenderCorrection =
+    showScores &&
+    selectNodeCorrections(corrections, node.observationId ?? node.id).some(
+      (correction) =>
+        node.traceId != null && correction.traceId === node.traceId,
+    );
 
   const nodeDisplayName = node.name || `Unnamed ${node.type.toLowerCase()}`;
 
@@ -117,48 +143,43 @@ export function SpanContent({
       // No row-level title: it would pop a native tooltip from ANYWHERE in the
       // row — stacking on the score chips' own titles and the ScoreTag level
       // tooltip. The truncating name span below carries its own title.
-      className={cn(
-        "peer relative flex min-w-0 flex-1 items-center rounded-md py-0.5 pr-2 pl-1 text-left",
-        className,
-      )}
+      className={cn(rootClassName, !onSelect && "cursor-default", className)}
     >
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {/* Name and badges row */}
         <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-          <span className="shrink truncate text-xs" title={nodeDisplayName}>
+          <span
+            className="min-w-0 shrink truncate text-sm"
+            title={nodeDisplayName}
+          >
             {nodeDisplayName}
           </span>
 
           <div className="flex items-center gap-x-2">
+            {isSelectedObservation ? (
+              <span className="sr-only">Will be evaluated</span>
+            ) : null}
             {/* Comment count */}
-            {showComments && commentCount !== undefined && (
-              <CommentCountIcon count={commentCount} />
-            )}
+            {showComments &&
+              commentCount !== undefined &&
+              commentCount !== 0 && <CommentCountIcon count={commentCount} />}
 
             {/* Level badge */}
             {node.type !== "TRACE" &&
               node.level &&
               node.level !== "DEFAULT" && (
-                <div className="flex">
-                  <span
-                    className={cn(
-                      "rounded-sm p-0.5 text-xs",
-                      getLevelColors(node.level).bg,
-                      getLevelColors(node.level).text,
-                    )}
-                  >
-                    {node.level}
-                  </span>
-                </div>
+                <ObservationLevelBadge level={node.level} />
               )}
           </div>
         </div>
 
-        {/* Metrics row */}
-        {shouldRenderAnyMetrics && (
-          <div className="flex flex-wrap gap-x-2">
+        {/* Metrics and scores row */}
+        {(shouldRenderAnyMetrics ||
+          shouldRenderScores ||
+          shouldRenderCorrection) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 font-mono">
             {/* Duration (own span) */}
-            {shouldRenderDuration && (duration || node.latency) ? (
+            {shouldRenderDuration ? (
               <span
                 title={
                   node.type === "TRACE"
@@ -166,80 +187,52 @@ export function SpanContent({
                     : "Own span duration"
                 }
                 className={cn(
-                  "text-foreground-tertiary text-xs",
-                  parentTotalDuration &&
-                    colorCodeMetrics &&
-                    heatMapTextColor({
-                      max: parentTotalDuration,
-                      value:
-                        duration || (node.latency ? node.latency * 1000 : 0),
-                    }),
+                  "text-xs",
+                  emphasizeDuration
+                    ? "text-foreground"
+                    : "text-muted-foreground",
                 )}
               >
-                {formatIntervalSeconds(
-                  (duration || (node.latency ? node.latency * 1000 : 0)) / 1000,
-                )}
+                {formatIntervalSeconds(durationMs / 1000)}
               </span>
             ) : null}
 
-            {/* Subtree wall-clock duration — async descendants outlive the parent span */}
-            {shouldRenderSubtreeDuration ? (
+            {/* Tokens, only without a cost */}
+            {shouldRenderCostTokens && tokenTotal ? (
               <span
-                title="Subtree wall-clock duration (first start → last end)"
-                className="text-foreground-tertiary text-xs"
+                title="Total tokens"
+                className="text-muted-foreground text-xs"
               >
-                {"∑ "}
-                {formatIntervalSeconds(subtreeWallClockOverflowMs / 1000)}
-              </span>
-            ) : null}
-
-            {/* Token counts */}
-            {shouldRenderCostTokens &&
-            (node.inputUsage || node.outputUsage || node.totalUsage) ? (
-              <span className="text-foreground-tertiary text-xs">
-                {formatTokenCounts(
-                  node.inputUsage,
-                  node.outputUsage,
-                  node.totalUsage,
-                )}
+                {formatNumber(tokenTotal, {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 0,
+                })}{" "}
+                tokens
               </span>
             ) : null}
 
             {/* Cost */}
-            {shouldRenderCostTokens && totalCost ? (
+            {shouldRenderCostTokens && ownCost ? (
               <span
-                title={
-                  node.children.length > 0 || node.type === "TRACE"
-                    ? "Aggregated cost of all child observations"
-                    : undefined
-                }
                 className={cn(
-                  "text-foreground-tertiary text-xs",
-                  parentTotalCost &&
-                    colorCodeMetrics &&
-                    heatMapTextColor({
-                      max: parentTotalCost,
-                      value: totalCost,
-                    }),
+                  "text-xs",
+                  emphasizeCost ? "text-foreground" : "text-muted-foreground",
                 )}
               >
-                {node.children.length > 0 || node.type === "TRACE" ? "∑ " : ""}
-                {usdFormatter(totalCost.toNumber())}
+                {formatUsd(ownCost)}
               </span>
             ) : null}
-          </div>
-        )}
 
-        {/* Scores row. Cap the inline badges and roll the rest into a "+N"
-            pill (hover to see them) so a node with many scores stays a compact
-            one/two-line row instead of a tall wrapping grid. */}
-        {showScores && nodeScores.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            <GroupedScoreBadges
-              compact
-              scores={nodeScores}
-              maxVisible={MAX_INLINE_SCORE_GROUPS}
-            />
+            {/* Scores: one badge inline; the rest roll into a "+N" pill that
+                opens a table of all scores. Correction presence sits beside. */}
+            {(shouldRenderScores || shouldRenderCorrection) && (
+              <span className="flex min-w-0 items-center gap-1">
+                {shouldRenderScores && (
+                  <GroupedScoreBadges maxVisible={1} scores={nodeScores} />
+                )}
+                {shouldRenderCorrection && <CorrectionBadge />}
+              </span>
+            )}
           </div>
         )}
       </div>

@@ -1,11 +1,15 @@
+/* eslint-disable no-nested-ternary */
 import {
   asRecord,
   convertEventRecordToObservationForEval,
   DatasetItemDomain,
   Prisma,
+  validateDatasetItem,
+  normalizeDatasetItemInput,
 } from "@langfuse/shared";
 import {
   ChatMessage,
+  compileLangfuseMediaMessages,
   convertDateToClickhouseDateTime,
   createLLMOutput,
   createLLMToolSet,
@@ -21,6 +25,7 @@ import {
   logger,
   mapLegacyLLMCompletionParams,
   processEventBatch,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   QueueJobs,
   redis,
@@ -34,12 +39,9 @@ import {
   validateAndSetupExperiment,
   type PromptExperimentConfig,
 } from "./utils";
-import {
-  validateDatasetItem,
-  normalizeDatasetItemInput,
-} from "@langfuse/shared";
+
 import { randomUUID } from "crypto";
-import { createW3CTraceId } from "../utils";
+import { createW3CTraceId } from "../utils/utilities";
 import { scheduleExperimentObservationEvals } from "./scheduleExperimentEvals";
 import { createInternalEventsWriter } from "../internal-tracing/createInternalEventsWriter";
 
@@ -100,7 +102,6 @@ async function processItem(
     validKey: true as const,
     scope: {
       projectId: config.projectId,
-      accessLevel: "project" as const,
     },
   };
 
@@ -219,15 +220,23 @@ async function processLLMCall(
       ...config.model_params,
     },
   });
+  const { providerMessages, traceMessages } =
+    await compileLangfuseMediaMessages({
+      projectId: config.projectId,
+      messages,
+      adapter: config.validatedApiKey.adapter,
+    });
 
   await generateLLMText({
     ...llmParams,
+    messages: providerMessages,
+    traceInput: traceMessages,
     maxRetries: 1,
     // Setup rejects the unsupported tools + structured-output combination.
     ...(config.structuredOutputSchema
       ? { output: createLLMOutput(config.structuredOutputSchema) }
       : config.tools.length > 0
-        ? { tools: createLLMToolSet(config.tools) }
+        ? { tools: { ...llmParams.tools, ...createLLMToolSet(config.tools) } }
         : {}),
     trace: traceSinkParams,
   }).catch(() => undefined); // catch errors and do not retry
@@ -269,7 +278,7 @@ async function getItemsToProcess(
       };
     });
 
-  if (!validatedDatasetItems.length) {
+  if (validatedDatasetItems.length === 0) {
     logger.info(
       `No Dataset ${datasetId} item input matches expected prompt variable format`,
     );
@@ -474,7 +483,6 @@ async function createAllDatasetRunItemsWithConfigError(
       validKey: true as const,
       scope: {
         projectId,
-        accessLevel: "project" as const,
       },
     };
 

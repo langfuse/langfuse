@@ -1,14 +1,19 @@
-import { Dataset, DatasetItem, DatasetStatus, prisma, Prisma } from "../../db";
+import {
+  Dataset,
+  DatasetItem,
+  DatasetStatus,
+  prisma,
+  Prisma,
+  withPostgresQueryName,
+} from "../../db";
 import type { FilterState } from "../../types";
 import { tableColumnsToSqlFilterAndPrefix } from "../filterToPrisma";
 import { datasetItemsFilterCols } from "./dataset-items-columns";
-import {
-  InternalServerError,
-  InvalidRequestError,
-  LangfuseConflictError,
-  LangfuseNotFoundError,
-} from "../../errors";
-import { DatasetItemValidator } from "../services/DatasetService";
+import { InternalServerError } from "../../errors/InternalServerError";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseConflictError } from "../../errors/ConflictError";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
+import { DatasetItemValidator } from "../services/DatasetService/DatasetItemValidator";
 import {
   executeWithDatasetServiceStrategy,
   Implementation,
@@ -27,12 +32,14 @@ import {
   DatasetItemDomain,
   DatasetItemDomainWithoutIO,
   type DatasetItemMediaField,
-} from "../../domain";
+} from "../../domain/dataset-items";
+
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "./clickhouse";
-import { postgresSearchCondition } from "../queries";
+import { postgresSearchCondition } from "../queries/postgres-sql/search";
 import { TracingSearchType } from "../../interfaces/search";
 
 const emptyNormalizeOpts: { sanitizeControlChars?: boolean } = {};
@@ -704,19 +711,15 @@ export async function createManyDatasetItems(props: {
         failedCount++;
 
         // Validation failed - add errors with original index
-        if (result.cause?.inputErrors) {
-          validationErrors.push({
-            itemIndex: item.originalIndex,
-            field: "input",
-            errors: result.cause.inputErrors,
-          });
-        }
-        if (result.cause?.expectedOutputErrors) {
-          validationErrors.push({
-            itemIndex: item.originalIndex,
-            field: "expectedOutput",
-            errors: result.cause.expectedOutputErrors,
-          });
+        for (const field of ["input", "expectedOutput", "metadata"] as const) {
+          const errors = result.cause?.[`${field}Errors`];
+          if (errors) {
+            validationErrors.push({
+              itemIndex: item.originalIndex,
+              field,
+              errors,
+            });
+          }
         }
       } else {
         successCount++;
@@ -742,12 +745,13 @@ export async function createManyDatasetItems(props: {
   // unresolvable reference (missing or not-yet-uploaded media) against its item
   // and drop the item, so the early return below handles schema and media
   // failures uniformly.
-  const unresolvableMedia = preparedItems.length
-    ? await findUnresolvableMediaReferences({
-        projectId: props.projectId,
-        items: preparedItems,
-      })
-    : [];
+  const unresolvableMedia =
+    preparedItems.length > 0
+      ? await findUnresolvableMediaReferences({
+          projectId: props.projectId,
+          items: preparedItems,
+        })
+      : [];
   if (unresolvableMedia.length > 0) {
     const failedItemIndices = new Set(
       unresolvableMedia.map((r) => r.itemIndex),
@@ -924,6 +928,7 @@ export type PayloadError = {
   cause?: {
     inputErrors?: FieldValidationError[];
     expectedOutputErrors?: FieldValidationError[];
+    metadataErrors?: FieldValidationError[];
   };
 };
 
@@ -956,8 +961,6 @@ export type CreateManyItemsInsert = {
  */
 export type CreateManyValidationError = {
   itemIndex: number;
-  // "metadata" only occurs for media-reference errors; schema validation
-  // reports input/expectedOutput.
   field: DatasetItemMediaField;
   errors: Array<{
     path: string;
@@ -1119,7 +1122,11 @@ function buildPrismaWhereFromFilterState(filterState: FilterState): any {
         break;
       case "status":
         if (filter.type === "stringOptions" && filter.value.length > 0) {
-          where.status = { in: filter.value.map((v) => v as DatasetStatus) };
+          const statuses = filter.value.map((v) => v as DatasetStatus);
+          where.status =
+            filter.operator === "none of"
+              ? { notIn: statuses }
+              : { in: statuses };
         }
         break;
       case "createdAt":
@@ -1233,10 +1240,13 @@ function buildStatefulDatasetItemsCountQuery(
     },
   });
 
+  // Match VERSIONED / countDatasetItemVariableMatches: current, non-deleted rows only.
   return Prisma.sql`
     SELECT COUNT(*) as count
     FROM dataset_items di
     WHERE di.project_id = ${projectId}
+      AND di.is_deleted = false
+      AND di.valid_to IS NULL
     ${filterCondition}
     ${searchCondition}
   `;
@@ -1486,7 +1496,10 @@ async function getDatasetItemsInternal<
     params.offset,
   );
 
-  const result = await prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query);
+  const result = await withPostgresQueryName(
+    "dataset_items.list_at_version",
+    () => prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query),
+  );
 
   // Deduplicate by id in application code (keep first occurrence, which is most recent due to ORDER BY valid_from DESC)
   // This is needed because during migration transition, there may be multiple rows with valid_to IS NULL for the same id.
@@ -1528,7 +1541,10 @@ async function getDatasetItemsCountAtVersionInternal(params: {
     params.searchType,
   );
 
-  const result = await prisma.$queryRaw<Array<{ count: bigint }>>(query);
+  const result = await withPostgresQueryName(
+    "dataset_items.count_at_version",
+    () => prisma.$queryRaw<Array<{ count: bigint }>>(query),
+  );
 
   return result.length > 0 ? Number(result[0].count) : 0;
 }
@@ -1592,8 +1608,8 @@ export async function getDatasetItemById<
     [Implementation.VERSIONED]: async () => {
       // VERSIONED: Get version at or before specified timestamp, returns null if doesn't exist
       const selectFields = includeIO
-        ? 'id, project_id AS "projectId", dataset_id AS "datasetId", input, expected_output AS "expectedOutput", metadata, source_trace_id AS "sourceTraceId", source_observation_id AS "sourceObservationId", status, created_at AS "createdAt", updated_at AS "updatedAt", valid_from AS "validFrom"'
-        : 'id, project_id AS "projectId", dataset_id AS "datasetId", source_trace_id AS "sourceTraceId", source_observation_id AS "sourceObservationId", status, created_at AS "createdAt", updated_at AS "updatedAt", valid_from AS "validFrom"';
+        ? 'id, project_id AS "projectId", dataset_id AS "datasetId", input, expected_output AS "expectedOutput", metadata, source_trace_id AS "sourceTraceId", source_observation_id AS "sourceObservationId", status, created_at AS "createdAt", updated_at AS "updatedAt", valid_from AS "validFrom", is_deleted AS "isDeleted"'
+        : 'id, project_id AS "projectId", dataset_id AS "datasetId", source_trace_id AS "sourceTraceId", source_observation_id AS "sourceObservationId", status, created_at AS "createdAt", updated_at AS "updatedAt", valid_from AS "validFrom", is_deleted AS "isDeleted"';
 
       const datasetFilter = props.datasetId
         ? Prisma.sql`AND dataset_id = ${props.datasetId}`
@@ -1610,22 +1626,25 @@ export async function getDatasetItemById<
           `
         : Prisma.sql`AND valid_to IS NULL`;
 
+      // Newest open row wins, including a delete marker. Filtering
+      // is_deleted first would skip that marker and return an older open row.
       const result = await prisma.$queryRaw<DatasetItem[]>(
         Prisma.sql`
           SELECT ${Prisma.raw(selectFields)}
           FROM dataset_items
           WHERE project_id = ${props.projectId}
             AND id = ${props.datasetItemId}
-            AND is_deleted = false
             ${datasetFilter}
             ${statusFilter}
             ${versionFilter}
+          ORDER BY valid_from DESC
           LIMIT 1
         `,
       );
 
       const item = result[0];
-      return item ? toDomainType(item, includeIO) : null;
+      if (!item || item.isDeleted) return null;
+      return toDomainType(item, includeIO);
     },
   });
 }
@@ -1690,8 +1709,10 @@ export async function getDatasetItems<
           offset,
         );
 
-        const result =
-          await prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query);
+        const result = await withPostgresQueryName(
+          "dataset_items.list_stateful",
+          () => prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query),
+        );
 
         return result.map((row) =>
           convertLatestRowToDomain(row, includeIO, includeDatasetName),
@@ -1783,13 +1804,19 @@ export async function getDatasetItemsCount(props: {
           props.searchType,
         );
 
-        const result = await prisma.$queryRaw<Array<{ count: bigint }>>(query);
+        const result = await withPostgresQueryName(
+          "dataset_items.count_stateful",
+          () => prisma.$queryRaw<Array<{ count: bigint }>>(query),
+        );
         return result.length > 0 ? Number(result[0].count) : 0;
       }
 
-      // Otherwise use Prisma
+      // Otherwise use Prisma. Same current-row rules as
+      // countDatasetItemVariableMatchesInternal (is_deleted / valid_to).
       const where = {
         projectId: props.projectId,
+        isDeleted: false,
+        validTo: null,
         ...buildPrismaWhereFromFilterState(props.filterState),
       };
 
@@ -1806,6 +1833,109 @@ export async function getDatasetItemsCount(props: {
       });
     },
   });
+}
+
+/**
+ * Counts dataset items whose input contains each prompt variable, without
+ * transferring item IO to the Node process.
+ *
+ * Must stay aligned with `validateDatasetItem` in
+ * `packages/shared/src/features/experiments/utils.ts`:
+ * - object inputs: top-level key presence (`variable in input`)
+ * - string inputs: counted only when there is exactly one variable
+ * - arrays, null, empty string: not counted
+ *
+ * Used by `experiments.validateConfig`, which previously loaded every item's
+ * input/output/metadata into memory and 500'd on large datasets.
+ */
+export async function countDatasetItemVariableMatches(props: {
+  projectId: string;
+  filterState: FilterState;
+  variables: string[];
+  version?: Date;
+}): Promise<Record<string, number>> {
+  if (props.variables.length === 0) {
+    return {};
+  }
+
+  return executeWithDatasetServiceStrategy(OperationType.READ, {
+    [Implementation.STATEFUL]: async () =>
+      countDatasetItemVariableMatchesInternal({
+        ...props,
+        version: undefined,
+      }),
+    [Implementation.VERSIONED]: async () =>
+      countDatasetItemVariableMatchesInternal(props),
+  });
+}
+
+async function countDatasetItemVariableMatchesInternal(params: {
+  projectId: string;
+  filterState: FilterState;
+  variables: string[];
+  version?: Date;
+}): Promise<Record<string, number>> {
+  const filterCondition = tableColumnsToSqlFilterAndPrefix(
+    params.filterState,
+    datasetItemsFilterCols,
+    "dataset_item_events",
+  );
+
+  const versionCondition = params.version
+    ? Prisma.sql`
+        AND di.valid_from <= ${params.version}
+        AND (di.valid_to IS NULL OR di.valid_to > ${params.version})
+      `
+    : Prisma.sql`AND di.valid_to IS NULL`;
+
+  const variableList = Prisma.join(
+    params.variables.map((variable) => Prisma.sql`${variable}`),
+  );
+
+  const objectKeyCounts = await prisma.$queryRaw<
+    Array<{ obj_key: string; count: bigint }>
+  >(Prisma.sql`
+    SELECT obj_key, COUNT(*)::bigint AS count
+    FROM dataset_items di
+    CROSS JOIN LATERAL jsonb_object_keys(di.input::jsonb) AS obj_key
+    WHERE di.project_id = ${params.projectId}
+      AND di.is_deleted = false
+      AND di.input IS NOT NULL
+      AND jsonb_typeof(di.input::jsonb) = 'object'
+      AND obj_key IN (${variableList})
+      ${versionCondition}
+      ${filterCondition}
+    GROUP BY obj_key
+  `);
+
+  const variablesMap: Record<string, number> = {};
+  for (const row of objectKeyCounts) {
+    variablesMap[row.obj_key] = Number(row.count);
+  }
+
+  if (params.variables.length === 1) {
+    const variable = params.variables[0];
+    const stringCounts = await prisma.$queryRaw<Array<{ count: bigint }>>(
+      Prisma.sql`
+        SELECT COUNT(*)::bigint AS count
+        FROM dataset_items di
+        WHERE di.project_id = ${params.projectId}
+          AND di.is_deleted = false
+          AND di.input IS NOT NULL
+          AND jsonb_typeof(di.input::jsonb) = 'string'
+          AND coalesce(di.input #>> '{}', '') <> ''
+          ${versionCondition}
+          ${filterCondition}
+      `,
+    );
+    const stringCount =
+      stringCounts.length > 0 ? Number(stringCounts[0].count) : 0;
+    if (stringCount > 0) {
+      variablesMap[variable] = (variablesMap[variable] ?? 0) + stringCount;
+    }
+  }
+
+  return variablesMap;
 }
 
 export async function getDatasetItemsCountGrouped(props: {

@@ -1,13 +1,12 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
+/* eslint-disable @repo/no-abstracted-overlay-trigger */
 import { Button } from "@/src/components/ui/button";
-import { CopyIcon, CheckIcon } from "lucide-react";
+import { CopyIcon, CheckIcon } from "@langfuse/icons";
 import { useState } from "react";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
-import { cn } from "@/src/utils/tailwind";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 
 interface IdItem {
@@ -15,13 +14,7 @@ interface IdItem {
   id: string;
 }
 
-export const CopyIdsPopover = ({
-  idItems,
-  className,
-}: {
-  idItems: IdItem[];
-  className?: string;
-}) => {
+export const CopyIdsPopover = ({ idItems }: { idItems: IdItem[] }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleCopy = (textToCopy: string) => {
@@ -36,13 +29,13 @@ export const CopyIdsPopover = ({
       <Button
         variant="ghost"
         title="Copy ID"
-        className={cn("h-fit p-1", className)}
+        className="h-fit p-1"
         onClick={() => handleCopy(idItems[0].id)}
       >
         {copiedId === idItems[0].id ? (
-          <CheckIcon className="text-muted-green h-3 w-3" />
+          <CheckIcon size="base" __rawClassName="text-muted-green" />
         ) : (
-          <CopyIcon className="h-3 w-3" />
+          <CopyIcon size="base" color="default" />
         )}
         <span className="ml-1 text-xs">ID</span>
       </Button>
@@ -52,12 +45,8 @@ export const CopyIdsPopover = ({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          title="Copy ID"
-          className={cn("h-fit px-1", className)}
-        >
-          <CopyIcon className="h-3 w-3" />
+        <Button variant="ghost" title="Copy ID" className="h-fit px-1">
+          <CopyIcon size="base" color="default" />
           <span className="ml-1 text-xs">ID</span>
         </Button>
       </PopoverTrigger>
@@ -89,9 +78,9 @@ export const CopyIdsPopover = ({
                 onClick={() => handleCopy(item.id)}
               >
                 {copiedId === item.id ? (
-                  <CheckIcon className="text-muted-green h-3 w-3" />
+                  <CheckIcon size="base" __rawClassName="text-muted-green" />
                 ) : (
-                  <CopyIcon className="h-3 w-3" />
+                  <CopyIcon size="base" color="default" />
                 )}
               </Button>
             </div>

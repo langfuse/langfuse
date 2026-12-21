@@ -1,7 +1,9 @@
-import { scoresTableCols } from "@/src/server/api/definitions/scoresTable";
-import type { FilterConfig } from "@/src/features/filters/lib/filter-config";
+import { scoresTableCols, type FilterState } from "@langfuse/shared";
+import {
+  dropNumericMetadataFilters,
+  type FilterConfig,
+} from "@/src/features/filters/lib/filter-config";
 import type { ColumnToBackendKeyMap } from "@/src/features/filters/lib/filter-transform";
-import { type FilterState } from "@langfuse/shared";
 
 // Maps frontend column IDs to backend-expected column IDs
 // Frontend uses "tags" but backend CH mapping expects "trace_tags" for trace tags on scores table
@@ -23,7 +25,7 @@ const SCORES_HIDDEN_COLUMN_TO_FILTER_COLUMN: Partial<
   traceTags: "tags",
 };
 
-export const scoreFilterConfig: FilterConfig = {
+const scoreFilterConfig: FilterConfig = {
   tableName: "scores",
 
   columnDefinitions: scoresTableCols,
@@ -31,6 +33,8 @@ export const scoreFilterConfig: FilterConfig = {
   defaultExpanded: ["environment", "name"],
 
   defaultSidebarCollapsed: true,
+
+  migrateFilterState: dropNumericMetadataFilters,
 
   facets: [
     {
@@ -49,9 +53,19 @@ export const scoreFilterConfig: FilterConfig = {
       label: "Source",
     },
     {
+      type: "boolean" as const,
+      column: "isEvaluatorTest",
+      label: "Evaluator Test",
+    },
+    {
       type: "categorical" as const,
       column: "dataType",
       label: "Data Type",
+    },
+    {
+      type: "stringKeyValue" as const,
+      column: "metadata",
+      label: "Metadata",
     },
     {
       type: "numeric" as const,

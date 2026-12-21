@@ -1,7 +1,7 @@
 import { useMemo } from "react";
-import { Download } from "lucide-react";
+import { Download } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 /** How much of the raw payload the preview head shows. Bounded regardless of
@@ -30,7 +30,6 @@ export function LargeJsonFieldFallback({
   charCount,
   rowCount,
   downloadFileBase,
-  hideTitle = false,
   downloadOnly = false,
 }: {
   title: string;
@@ -47,9 +46,6 @@ export function LargeJsonFieldFallback({
   rowCount?: number;
   /** File name without extension. */
   downloadFileBase: string;
-  /** Omit the field-name heading — used when the surrounding section already
-   *  renders the title (JSON Beta section footer). */
-  hideTitle?: boolean;
   /** Render just the download escape hatch (size note + button), no "too large"
    *  message or preview. Used when the field IS being rendered lazily above and
    *  the download is only a secondary escape hatch. */
@@ -61,8 +57,8 @@ export function LargeJsonFieldFallback({
   // Beta viewer (node/tree-build cost), characters for the plain view.
   const sizeSummary =
     rowCount != null
-      ? `${compactNumberFormatter(rowCount, 1)} rows`
-      : `${compactNumberFormatter(charCount, 1)} characters`;
+      ? `${formatNumber(rowCount, { notation: "compact", maximumFractionDigits: 1 })} rows`
+      : `${formatNumber(charCount, { notation: "compact", maximumFractionDigits: 1 })} characters`;
 
   const previewText = useMemo(
     () =>
@@ -91,7 +87,7 @@ export function LargeJsonFieldFallback({
         <div className="text-muted-foreground flex items-center gap-2 px-1 py-1 text-xs">
           <span>{sizeSummary}</span>
           <Button variant="outline" size="sm" onClick={onDownload}>
-            <Download className="mr-1 h-3.5 w-3.5" />
+            <Download size="base" color="default" __rawClassName="mr-1" />
             Download {title}
           </Button>
         </div>
@@ -100,12 +96,9 @@ export function LargeJsonFieldFallback({
   }
 
   return (
-    <div className="io-message-content">
+    <div className="io-message-content ph-no-capture">
       <div className="my-2 flex flex-col gap-2 rounded-sm border border-dashed p-3">
         <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
-          {!hideTitle && (
-            <span className="text-foreground font-bold">{title}</span>
-          )}
           <span>{sizeSummary} — too large to render in JSON view</span>
         </div>
         <p className="text-muted-foreground text-xs">
@@ -118,7 +111,7 @@ export function LargeJsonFieldFallback({
         </pre>
         <div>
           <Button variant="outline" size="sm" onClick={onDownload}>
-            <Download className="mr-1 h-3.5 w-3.5" />
+            <Download size="base" color="default" __rawClassName="mr-1" />
             Download {title}
           </Button>
         </div>

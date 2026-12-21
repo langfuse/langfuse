@@ -162,14 +162,14 @@ const DOUBLE_SAFE_SIG_DIGITS = 15;
 // WASM seam: low-level byte scanner
 // ============================================================================
 
-export interface ScanResult {
+interface ScanResult {
   /** Exclusive end byte offset of the scanned value. */
   end: number;
   /** Compact type tag (T_*). */
   type: number;
 }
 
-export interface ScannedContainer {
+interface ScannedContainer {
   isObject: boolean;
   /** Start byte offset of each child value (Uint32 => docs up to 4GB). */
   starts: Uint32Array;
@@ -245,7 +245,7 @@ class U8Builder {
 /**
  * Pure-TS UTF-8 byte scanner. This is the piece a WASM module would replace.
  */
-export class JsByteScanner implements ByteScanner {
+class JsByteScanner implements ByteScanner {
   readonly bytes: Uint8Array;
   private readonly decoder = new TextDecoder();
 
@@ -474,6 +474,7 @@ function significantDigitCount(text: string): number {
  *   - big integers    -> `bigint`   (lossy=true: JSON.parse would round it)
  *   - long fractions  -> raw string (lossy=true)
  *   - everything else -> `number`
+ * @internal
  */
 export function parseNumberPreservePrecision(text: string): {
   value: number | bigint | string;
@@ -728,7 +729,8 @@ export class ByteJsonIndexEngine {
     if (sliceEnd < node.valueEnd) {
       while (
         sliceEnd > node.valueStart &&
-        (this.bytes[sliceEnd]! & 0xc0) === 0x80
+        this.bytes[sliceEnd]! >= 0x80 &&
+        this.bytes[sliceEnd]! <= 0xbf
       ) {
         sliceEnd--;
       }
@@ -745,6 +747,7 @@ export class ByteJsonIndexEngine {
 }
 
 /** Convenience factory mirroring the worker `load(bytes)` entry point. */
+/** @internal */
 export function loadByteJsonIndex(bytes: Uint8Array): {
   engine: ByteJsonIndexEngine;
   root: NodeDescriptor;
