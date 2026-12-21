@@ -38,14 +38,38 @@ export function computeEvidenceTableColumnSizes(
     );
   });
 
-  // Keep total initial width within the reading column so `w-full table-fixed`
-  // distributes available width proportionally without horizontal clipping.
+  // Scale only the surplus above each column's minimum width so compact columns
+  // already at the minimum cannot push the summed width past TARGET_TABLE_WIDTH.
   const totalRawWidth = rawSizes.reduce((sum, width) => sum + width, 0);
-  const scale =
-    totalRawWidth > TARGET_TABLE_WIDTH ? TARGET_TABLE_WIDTH / totalRawWidth : 1;
+  if (totalRawWidth <= TARGET_TABLE_WIDTH) {
+    return rawSizes.map((size) => ({
+      size,
+      minSize: MIN_EVIDENCE_COLUMN_WIDTH,
+    }));
+  }
 
-  return rawSizes.map((rawWidth) => ({
-    size: Math.max(MIN_EVIDENCE_COLUMN_WIDTH, Math.round(rawWidth * scale)),
-    minSize: MIN_EVIDENCE_COLUMN_WIDTH,
-  }));
+  const remainingBudget =
+    TARGET_TABLE_WIDTH - columns.length * MIN_EVIDENCE_COLUMN_WIDTH;
+  if (remainingBudget <= 0) {
+    return rawSizes.map(() => ({
+      size: MIN_EVIDENCE_COLUMN_WIDTH,
+      minSize: MIN_EVIDENCE_COLUMN_WIDTH,
+    }));
+  }
+
+  const totalSurplus = rawSizes.reduce(
+    (sum, width) => sum + (width - MIN_EVIDENCE_COLUMN_WIDTH),
+    0,
+  );
+  return rawSizes.map((rawWidth) => {
+    const surplus = rawWidth - MIN_EVIDENCE_COLUMN_WIDTH;
+    const allocatedSurplus =
+      totalSurplus > 0
+        ? Math.floor((surplus / totalSurplus) * remainingBudget)
+        : 0;
+    return {
+      size: MIN_EVIDENCE_COLUMN_WIDTH + allocatedSurplus,
+      minSize: MIN_EVIDENCE_COLUMN_WIDTH,
+    };
+  });
 }
