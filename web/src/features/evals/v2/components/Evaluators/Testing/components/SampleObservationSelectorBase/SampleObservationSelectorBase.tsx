@@ -1,6 +1,12 @@
 /* eslint-disable no-nested-ternary */
 /* eslint-disable @repo/no-style-props */
-import { useCallback, useMemo, useState, type UIEvent } from "react";
+import {
+  useCallback,
+  useMemo,
+  useState,
+  type ReactNode,
+  type UIEvent,
+} from "react";
 import {
   CircleAlert,
   Database,
@@ -54,7 +60,6 @@ import {
   useSampleObservationFilterOptions,
 } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/hooks/useSampleObservationFilterOptions";
 import { EvaluatorSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleDetail/EvaluatorSampleDetail";
-import { EvaluatorSessionSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSessionSampleDetail/EvaluatorSessionSampleDetail";
 import { useReusableRuleFilterPresets } from "@/src/features/evals/v2/hooks/useReusableRuleFilterPresets";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -182,6 +187,8 @@ export type SampleObservationSelectorBaseProps = {
   mapObservedOptions: MapSampleObservedOptions;
   /** "detail" shows one sample in the trace view instead of the table. */
   samplePresentation?: "table" | "detail";
+  /** Replaces the matching observations in the "detail" presentation. */
+  renderSampleDetail?: (title: string) => ReactNode;
   /** Transcript targets keep the filter and list no matching observations. */
   targetObject: EvalTargetObject;
 };
@@ -230,6 +237,7 @@ export function SampleObservationSelectorBase(
     formatCount,
     mapObservedOptions,
     samplePresentation = "table",
+    renderSampleDetail,
     targetObject,
   } = props;
   const showTraceDetail = samplePresentation === "detail";
@@ -707,13 +715,8 @@ export function SampleObservationSelectorBase(
           aria-label={sampleTitle}
           className="flex min-h-0 flex-1 flex-col"
         >
-          {targetObject === EvalTargetObject.SESSION_TRANSCRIPT ? (
-            <EvaluatorSessionSampleDetail
-              projectId={projectId}
-              title={sampleTitle}
-              timeRange={timeRange}
-              filter={previewFilters}
-            />
+          {renderSampleDetail ? (
+            renderSampleDetail(sampleTitle)
           ) : (
             <>
               <div

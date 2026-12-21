@@ -16,14 +16,14 @@ import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 /**
  * The transcript of the session the test panel shows while the setup targets
  * sessions, keyed like the eval reads it. Reads the panel's session list with
- * the same time range and filter, so both resolve to the same session.
+ * the same session window and filter, so both resolve to the same session.
  */
 export function useEvaluatorSessionSample({
   projectId,
-  timeRange,
+  sessionWindow,
 }: {
   projectId: string;
-  timeRange: AbsoluteTimeRange | null;
+  sessionWindow: AbsoluteTimeRange;
 }) {
   const pickedSessionId = useEvaluatorSetupStore(
     (state) => state.selectedSession?.sessionId ?? null,
@@ -34,7 +34,7 @@ export function useEvaluatorSessionSample({
   );
   const sessionSamples = useEvaluatorSessionSamples({
     projectId,
-    timeRange,
+    sessionWindow,
     filter,
     enabled: isSessionTarget,
   });

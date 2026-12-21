@@ -12,7 +12,7 @@ import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function EvaluatorSetupEditor({
   projectId,
-  timeRange,
+  sessionWindow,
   isEditing,
   defaultModel,
   providerGroups,
@@ -27,7 +27,7 @@ export function EvaluatorSetupEditor({
   codeValidationResult,
 }: {
   projectId: string;
-  timeRange: AbsoluteTimeRange | null;
+  sessionWindow: AbsoluteTimeRange;
   isEditing: boolean;
   defaultModel: JudgeModel | null;
   providerGroups: Array<[string, string[]]>;
@@ -63,7 +63,7 @@ export function EvaluatorSetupEditor({
       {type === "LLM_AS_JUDGE" || type === "DECISION_MODEL" ? (
         <VariableMappingStepContainer
           projectId={projectId}
-          timeRange={timeRange}
+          sessionWindow={sessionWindow}
           onStepOpenChange={onStepOpenChange}
         />
       ) : null}

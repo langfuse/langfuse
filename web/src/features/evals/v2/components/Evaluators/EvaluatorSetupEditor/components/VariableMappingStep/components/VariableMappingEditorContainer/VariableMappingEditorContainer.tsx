@@ -58,14 +58,14 @@ const TRACE_UNAVAILABLE_MESSAGES: Record<
 
 export function VariableMappingEditorContainer({
   projectId,
-  timeRange,
+  sessionWindow,
 }: {
   projectId: string;
-  timeRange: AbsoluteTimeRange | null;
+  sessionWindow: AbsoluteTimeRange;
 }) {
   const resolvedSample = useEvaluatorSetupSample(projectId);
   const traceSample = useEvaluatorTraceSample(projectId);
-  const sessionSample = useEvaluatorSessionSample({ projectId, timeRange });
+  const sessionSample = useEvaluatorSessionSample({ projectId, sessionWindow });
   const sourceColumns = useEvalVariableSourceColumns();
   const state = useEvaluatorSetupStore(
     useShallow((state) => ({

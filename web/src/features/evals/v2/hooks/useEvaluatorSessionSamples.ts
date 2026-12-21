@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import {
   MATCHING_SESSIONS_MAX_WINDOW_MS,
   type FilterState,
@@ -24,29 +23,31 @@ export function selectSessionSample(
   );
 }
 
-/** The newest sessions matching the filter within the last 30 days of the time range. */
+/** The last 30 days of the time range. A range without an end ends now. */
+export function toSessionSampleWindow(
+  timeRange: AbsoluteTimeRange | null,
+): AbsoluteTimeRange {
+  const to = timeRange?.to ?? new Date();
+  const earliest = to.getTime() - MATCHING_SESSIONS_MAX_WINDOW_MS;
+  const from =
+    timeRange && timeRange.from.getTime() > earliest
+      ? timeRange.from
+      : new Date(earliest);
+  return { from, to };
+}
+
+/** The newest sessions matching the filter within the session window. */
 export function useEvaluatorSessionSamples({
   projectId,
-  timeRange,
+  sessionWindow,
   filter,
   enabled,
 }: {
   projectId: string;
-  timeRange: AbsoluteTimeRange | null;
+  sessionWindow: AbsoluteTimeRange;
   filter: FilterState;
   enabled?: boolean;
 }) {
-  // All time has no end, so "now" is fixed once per range to keep the query key stable.
-  const sessionWindow = useMemo(() => {
-    const to = timeRange?.to ?? new Date();
-    const earliest = to.getTime() - MATCHING_SESSIONS_MAX_WINDOW_MS;
-    const from =
-      timeRange && timeRange.from.getTime() > earliest
-        ? timeRange.from
-        : new Date(earliest);
-    return { from, to };
-  }, [timeRange]);
-
   return api.evalsV2.rules.listMatchingSessions.useQuery(
     {
       projectId,
