@@ -52,14 +52,38 @@ export function TimeInput({
   const listId = React.useId();
   const controlRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const optionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
 
   const options = React.useMemo(
     () => buildTimeOptions(stepMinutes),
     [stepMinutes],
   );
   const displayValue = draft ?? value;
+  const selectedIndex = options.indexOf(value);
+
+  const openWithIndex = (index: number) => {
+    setOpen(true);
+    setActiveIndex(index);
+    requestAnimationFrame(() => {
+      optionRefs.current[index]?.scrollIntoView({ block: "nearest" });
+    });
+  };
+
+  const moveActiveIndex = (nextIndex: number) => {
+    setActiveIndex(nextIndex);
+    optionRefs.current[nextIndex]?.scrollIntoView({ block: "nearest" });
+  };
+
+  const selectOption = (option: string) => {
+    onValueChange(option);
+    setDraft(null);
+    setOpen(false);
+    setActiveIndex(null);
+    inputRef.current?.focus();
+  };
 
   const setInputRef = (node: HTMLInputElement | null) => {
     inputRef.current = node;
@@ -92,6 +116,9 @@ export function TimeInput({
       onOpenChange={(nextOpen) => {
         if (disabled) return;
         setOpen(nextOpen);
+        if (!nextOpen) {
+          setActiveIndex(null);
+        }
       }}
     >
       <PopoverPrimitive.Anchor asChild>
@@ -107,7 +134,12 @@ export function TimeInput({
             appearance: "inline",
             pressed: open && !disabled,
             onClick: () => {
-              setOpen((previous) => !previous);
+              if (open) {
+                setOpen(false);
+                setActiveIndex(null);
+              } else {
+                openWithIndex(selectedIndex >= 0 ? selectedIndex : 0);
+              }
               inputRef.current?.focus();
             },
           }}
@@ -124,6 +156,11 @@ export function TimeInput({
             aria-autocomplete="list"
             aria-expanded={open && !disabled}
             aria-controls={open && !disabled ? listId : undefined}
+            aria-activedescendant={
+              open && !disabled && activeIndex !== null
+                ? `${listId}-option-${activeIndex}`
+                : undefined
+            }
             aria-label={ariaLabel}
             aria-describedby={ariaDescribedBy}
             aria-invalid={ariaInvalid ?? (error || undefined)}
@@ -135,6 +172,7 @@ export function TimeInput({
             onChange={(event) => {
               const next = event.target.value;
               setDraft(next);
+              setActiveIndex(null);
               if (/^\d{2}:\d{2}$/.test(next.trim())) {
                 const parsed = parseTimeInput(next);
                 if (parsed) {
@@ -143,17 +181,51 @@ export function TimeInput({
               }
             }}
             onKeyDown={(event) => {
-              if (event.key === "ArrowDown" && !open) {
+              if (event.key === "ArrowDown") {
                 event.preventDefault();
-                setOpen(true);
+                if (!open) {
+                  openWithIndex(selectedIndex >= 0 ? selectedIndex : 0);
+                } else if (options.length > 0) {
+                  moveActiveIndex(
+                    activeIndex === null
+                      ? 0
+                      : (activeIndex + 1) % options.length,
+                  );
+                }
+              } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                if (!open) {
+                  openWithIndex(
+                    selectedIndex >= 0 ? selectedIndex : options.length - 1,
+                  );
+                } else if (options.length > 0) {
+                  moveActiveIndex(
+                    activeIndex === null
+                      ? options.length - 1
+                      : (activeIndex - 1 + options.length) % options.length,
+                  );
+                }
+              } else if (event.key === "Home" && open && options.length > 0) {
+                event.preventDefault();
+                moveActiveIndex(0);
+              } else if (event.key === "End" && open && options.length > 0) {
+                event.preventDefault();
+                moveActiveIndex(options.length - 1);
               } else if (event.key === "Enter") {
+                if (open && activeIndex !== null && options[activeIndex]) {
+                  event.preventDefault();
+                  selectOption(options[activeIndex]);
+                  return;
+                }
                 if (draft !== null) {
                   commitDraft(draft);
                 }
                 setOpen(false);
+                setActiveIndex(null);
               } else if (event.key === "Escape") {
                 setDraft(null);
                 setOpen(false);
+                setActiveIndex(null);
               }
             }}
             onBlur={() => {
@@ -192,8 +264,9 @@ export function TimeInput({
                       role="listbox"
                       aria-label={ariaLabel ?? "Time options"}
                     >
-                      {options.map((option) => {
+                      {options.map((option, index) => {
                         const isSelected = option === value;
+                        const isActive = index === activeIndex;
                         return (
                           <InputDropdown.Option
                             key={option}
@@ -201,18 +274,25 @@ export function TimeInput({
                             checked={isSelected}
                           >
                             <button
+                              ref={(node) => {
+                                optionRefs.current[index] = node;
+                              }}
+                              id={`${listId}-option-${index}`}
                               type="button"
                               role="option"
                               aria-selected={isSelected}
-                              className="text-left tabular-nums"
+                              className={clsx(
+                                "text-left tabular-nums",
+                                isActive && "bg-accent text-accent-foreground",
+                              )}
+                              onMouseEnter={() => {
+                                setActiveIndex(index);
+                              }}
                               onMouseDown={(event) => {
                                 event.preventDefault();
                               }}
                               onClick={() => {
-                                onValueChange(option);
-                                setDraft(null);
-                                setOpen(false);
-                                inputRef.current?.focus();
+                                selectOption(option);
                               }}
                             >
                               <InputDropdown.SingleSelectOptionContent

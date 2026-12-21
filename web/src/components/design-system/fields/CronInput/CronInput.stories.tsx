@@ -78,6 +78,10 @@ export const PresetSelectionAndTyping = meta.story({
     );
     await expect(input).toHaveValue("0 9 * * 1-5");
 
+    // Keyboard navigation: ArrowDown opens at current preset, next ArrowDown moves to Weekly on Monday, Enter selects it
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await expect(input).toHaveValue("0 9 * * 1");
+
     await userEvent.clear(input);
     await userEvent.type(input, "*/15 * * * *");
     await expect(input).toHaveValue("*/15 * * * *");

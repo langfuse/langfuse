@@ -84,5 +84,9 @@ export const PickerAnd24hInput = meta.story({
     );
     await userEvent.click(body.getByRole("option", { name: "16:30" }));
     await expect(input).toHaveValue("16:30");
+
+    // Keyboard navigation: ArrowDown opens at 16:30, next ArrowDown moves to 17:00, Enter selects it
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await expect(input).toHaveValue("17:00");
   },
 });

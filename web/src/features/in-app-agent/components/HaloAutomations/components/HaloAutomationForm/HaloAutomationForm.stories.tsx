@@ -34,7 +34,7 @@ export const Edit = meta.story({
     mode: "edit",
     initialValues: {
       name: "Daily error digest",
-      triggers: ["45 14 * * *", "0 9 * * 1", "0 */6 * * *"],
+      triggers: ["45 14 * * *", "0 9 * * 1", "0 */8 * * *"],
       timeZone: "Europe/Berlin",
       instruction: "Summarize error traces from the past 24 hours.",
     },
@@ -73,9 +73,9 @@ export const TriggerInputsAndSubmission = meta.story({
       canvas.getByRole("button", { name: "Choose cron preset" }),
     );
     await waitFor(() =>
-      expect(body.getByRole("option", { name: /Every 6 hours/ })).toBeVisible(),
+      expect(body.getByRole("option", { name: /Every 8 hours/ })).toBeVisible(),
     );
-    await userEvent.click(body.getByRole("option", { name: /Every 6 hours/ }));
+    await userEvent.click(body.getByRole("option", { name: /Every 8 hours/ }));
 
     await userEvent.type(
       canvas.getByLabelText(/Instruction/),
@@ -88,7 +88,7 @@ export const TriggerInputsAndSubmission = meta.story({
     await waitFor(() =>
       expect(args.onSubmit).toHaveBeenCalledWith({
         name: "Daily error digest",
-        triggers: ["45 14 * * *", "0 */6 * * *"],
+        triggers: ["45 14 * * *", "0 */8 * * *"],
         timeZone: "Europe/Berlin",
         instruction: "Summarize yesterday's errors.",
       }),

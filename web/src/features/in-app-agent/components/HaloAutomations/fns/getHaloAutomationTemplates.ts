@@ -44,13 +44,13 @@ const HALO_AUTOMATION_TEMPLATES: readonly HaloAutomationTemplate[] = [
       "Compare active prompt versions used over the last 7 days by request volume, error rate, median and p95 latency, cost per trace, and evaluation scores. Summarize which versions improved or regressed.",
   },
   {
-    id: "hourly-incident-watch",
-    name: "Hourly incident watch",
+    id: "incident-watch",
+    name: "Incident watch",
     description:
-      "Check the last hour of traces for sudden error-rate spikes or latency anomalies outside normal baselines.",
-    triggers: ["0 * * * *"],
+      "Check traces every 8 hours for sudden error-rate spikes or latency anomalies outside normal baselines.",
+    triggers: ["0 */8 * * *"],
     instruction:
-      "Inspect traces from the last hour and compare error rate and p95 latency against the trailing 24-hour baseline. If there are no anomalies, report that everything looks healthy; otherwise list affected trace names and sample failing trace IDs.",
+      "Inspect traces from the last 8 hours and compare error rate and p95 latency against the trailing 24-hour baseline. If there are no anomalies, report that everything looks healthy; otherwise list affected trace names and sample failing trace IDs.",
   },
 ];
 

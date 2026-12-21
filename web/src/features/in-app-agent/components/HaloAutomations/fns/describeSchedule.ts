@@ -6,6 +6,16 @@ export function describeSchedule(cron: string) {
   if (normalized === "0 * * * *") {
     return "Every hour";
   }
+  const intervalHoursMatch = /^0 \*\/(\d+) \* \* \*$/.exec(normalized);
+  if (intervalHoursMatch) {
+    const hours = Number(intervalHoursMatch[1]);
+    if (hours === 1) {
+      return "Every hour";
+    }
+    if (hours > 1 && hours < 24) {
+      return `Every ${hours} hours`;
+    }
+  }
   const match =
     /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* (\*|[0-7](?:,[0-7])*)$/.exec(
       normalized,

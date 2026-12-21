@@ -344,6 +344,15 @@ function getTriggerLabel(isCustom: boolean, repeat: string | undefined) {
   return "Weekly";
 }
 
+const haloCronPresets = [
+  { label: "Every 8 hours", value: "0 */8 * * *" },
+  { label: "Every 12 hours", value: "0 */12 * * *" },
+  { label: "Daily at 09:00", value: "0 9 * * *" },
+  { label: "Weekdays at 09:00", value: "0 9 * * 1-5" },
+  { label: "Weekly on Monday at 09:00", value: "0 9 * * 1" },
+  { label: "Monthly on the 1st at 09:00", value: "0 9 1 * *" },
+] as const;
+
 function HaloAutomationTrigger({
   control,
   index,
@@ -383,6 +392,7 @@ function HaloAutomationTrigger({
             <CronInput
               ref={ref}
               name={name}
+              presets={haloCronPresets}
               aria-label={`Cron expression for trigger ${index + 1}`}
               aria-describedby={error ? errorId : undefined}
               aria-invalid={Boolean(error)}

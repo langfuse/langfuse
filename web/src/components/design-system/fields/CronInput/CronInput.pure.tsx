@@ -65,7 +65,9 @@ export function CronInput({
   const listId = React.useId();
   const controlRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const optionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const [open, setOpen] = React.useState(false);
+  const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
 
   const setInputRef = (node: HTMLInputElement | null) => {
     inputRef.current = node;
@@ -77,6 +79,29 @@ export function CronInput({
   };
 
   const normalizedValue = value.trim().replace(/\s+/g, " ");
+  const selectedIndex = presets.findIndex(
+    (preset) => preset.value === normalizedValue,
+  );
+
+  const openWithIndex = (index: number) => {
+    setOpen(true);
+    setActiveIndex(index);
+    requestAnimationFrame(() => {
+      optionRefs.current[index]?.scrollIntoView({ block: "nearest" });
+    });
+  };
+
+  const moveActiveIndex = (nextIndex: number) => {
+    setActiveIndex(nextIndex);
+    optionRefs.current[nextIndex]?.scrollIntoView({ block: "nearest" });
+  };
+
+  const selectPreset = (presetValue: string) => {
+    onValueChange(presetValue);
+    setOpen(false);
+    setActiveIndex(null);
+    inputRef.current?.focus();
+  };
 
   return (
     <PopoverPrimitive.Root
@@ -84,6 +109,9 @@ export function CronInput({
       onOpenChange={(nextOpen) => {
         if (disabled) return;
         setOpen(nextOpen);
+        if (!nextOpen) {
+          setActiveIndex(null);
+        }
       }}
     >
       <PopoverPrimitive.Anchor asChild>
@@ -99,7 +127,12 @@ export function CronInput({
             appearance: "inline",
             pressed: open && !disabled,
             onClick: () => {
-              setOpen((previous) => !previous);
+              if (open) {
+                setOpen(false);
+                setActiveIndex(null);
+              } else {
+                openWithIndex(selectedIndex >= 0 ? selectedIndex : 0);
+              }
               inputRef.current?.focus();
             },
           }}
@@ -115,6 +148,11 @@ export function CronInput({
             aria-autocomplete="list"
             aria-expanded={open && !disabled}
             aria-controls={open && !disabled ? listId : undefined}
+            aria-activedescendant={
+              open && !disabled && activeIndex !== null
+                ? `${listId}-option-${activeIndex}`
+                : undefined
+            }
             aria-label={ariaLabel}
             aria-describedby={ariaDescribedBy}
             aria-invalid={ariaInvalid ?? (error || undefined)}
@@ -125,14 +163,51 @@ export function CronInput({
             value={value}
             className={clsx("font-mono", noCapture && "ph-no-capture")}
             onChange={(event) => {
+              setActiveIndex(null);
               onValueChange(event.target.value);
             }}
             onKeyDown={(event) => {
-              if (event.key === "ArrowDown" && !open) {
+              if (event.key === "ArrowDown") {
                 event.preventDefault();
-                setOpen(true);
+                if (!open) {
+                  openWithIndex(selectedIndex >= 0 ? selectedIndex : 0);
+                } else if (presets.length > 0) {
+                  moveActiveIndex(
+                    activeIndex === null
+                      ? 0
+                      : (activeIndex + 1) % presets.length,
+                  );
+                }
+              } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                if (!open) {
+                  openWithIndex(
+                    selectedIndex >= 0 ? selectedIndex : presets.length - 1,
+                  );
+                } else if (presets.length > 0) {
+                  moveActiveIndex(
+                    activeIndex === null
+                      ? presets.length - 1
+                      : (activeIndex - 1 + presets.length) % presets.length,
+                  );
+                }
+              } else if (event.key === "Home" && open && presets.length > 0) {
+                event.preventDefault();
+                moveActiveIndex(0);
+              } else if (event.key === "End" && open && presets.length > 0) {
+                event.preventDefault();
+                moveActiveIndex(presets.length - 1);
+              } else if (
+                event.key === "Enter" &&
+                open &&
+                activeIndex !== null &&
+                presets[activeIndex]
+              ) {
+                event.preventDefault();
+                selectPreset(presets[activeIndex].value);
               } else if (event.key === "Escape") {
                 setOpen(false);
+                setActiveIndex(null);
               }
             }}
             onBlur={() => {
@@ -168,8 +243,9 @@ export function CronInput({
                       role="listbox"
                       aria-label={ariaLabel ?? "Cron schedule presets"}
                     >
-                      {presets.map((preset) => {
+                      {presets.map((preset, index) => {
                         const isSelected = normalizedValue === preset.value;
+                        const isActive = index === activeIndex;
                         return (
                           <InputDropdown.Option
                             key={preset.value}
@@ -177,17 +253,25 @@ export function CronInput({
                             checked={isSelected}
                           >
                             <button
+                              ref={(node) => {
+                                optionRefs.current[index] = node;
+                              }}
+                              id={`${listId}-option-${index}`}
                               type="button"
                               role="option"
                               aria-selected={isSelected}
-                              className="text-left"
+                              className={clsx(
+                                "text-left",
+                                isActive && "bg-accent text-accent-foreground",
+                              )}
+                              onMouseEnter={() => {
+                                setActiveIndex(index);
+                              }}
                               onMouseDown={(event) => {
                                 event.preventDefault();
                               }}
                               onClick={() => {
-                                onValueChange(preset.value);
-                                setOpen(false);
-                                inputRef.current?.focus();
+                                selectPreset(preset.value);
                               }}
                             >
                               <InputDropdown.SingleSelectOptionContent

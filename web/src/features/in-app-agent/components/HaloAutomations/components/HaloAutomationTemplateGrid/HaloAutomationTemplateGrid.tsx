@@ -18,7 +18,7 @@ const templateIcons: Record<string, IconComponent> = {
   "weekly-cost-latency-report": BarChart3,
   "daily-score-regression-check": TrendingDown,
   "weekly-prompt-performance": Gauge,
-  "hourly-incident-watch": Activity,
+  "incident-watch": Activity,
 };
 
 type HaloAutomationTemplateGridProps = {
