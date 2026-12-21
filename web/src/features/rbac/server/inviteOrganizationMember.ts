@@ -313,9 +313,6 @@ export async function inviteMember({
             orgId: input.orgId,
             role: input.orgRole,
           });
-          await tx.membershipInvitation.deleteMany({
-            where: { orgId: input.orgId, email: normalizedEmail },
-          });
           const createdProjectMembership =
             project && input.projectRole && input.projectRole !== Role.NONE
               ? await createProjectMembership(tx, {
