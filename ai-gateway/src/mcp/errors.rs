@@ -151,6 +151,23 @@ pub(super) fn resolution_error_response(
     http_error_response(&InferenceHttpError::Resolution(error), correlation)
 }
 
+fn mcp_http_error_origin(code: &str) -> ErrorOrigin {
+    match code {
+        "upstream_timeout"
+        | "upstream_transport_error"
+        | "upstream_read_error"
+        | "invalid_upstream_url"
+        | "blocked_upstream_url" => ErrorOrigin::ProviderTransport,
+        "upstream_redirect"
+        | "upstream_error"
+        | "invalid_upstream_response"
+        | "upstream_response_too_large"
+        | "upstream_protocol_error" => ErrorOrigin::Provider,
+        "invalid_request" => ErrorOrigin::Client,
+        _ => ErrorOrigin::Gateway,
+    }
+}
+
 pub(super) fn mcp_http_error(
     status: StatusCode,
     code: &'static str,
@@ -159,7 +176,7 @@ pub(super) fn mcp_http_error(
 ) -> Response {
     correlation
         .observation()
-        .record_error(ErrorOrigin::Gateway, code);
+        .record_error(mcp_http_error_origin(code), code);
     json_http_error(status, code, message)
 }
 
@@ -645,5 +662,44 @@ fn format_credential_hint(base: &str, setup_url: Option<&str>) -> String {
     match setup_url {
         Some(url) => format!("{base}: {url}"),
         None => format!("{base}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mcp_http_error_origin;
+    use crate::observability::ErrorOrigin;
+
+    #[test]
+    fn mcp_http_error_origin_splits_upstream_from_gateway_errors() {
+        for code in [
+            "upstream_timeout",
+            "upstream_transport_error",
+            "upstream_read_error",
+            "invalid_upstream_url",
+            "blocked_upstream_url",
+        ] {
+            assert_eq!(
+                mcp_http_error_origin(code),
+                ErrorOrigin::ProviderTransport,
+                "{code}"
+            );
+        }
+        for code in [
+            "upstream_redirect",
+            "upstream_error",
+            "invalid_upstream_response",
+            "upstream_response_too_large",
+            "upstream_protocol_error",
+        ] {
+            assert_eq!(mcp_http_error_origin(code), ErrorOrigin::Provider, "{code}");
+        }
+        assert_eq!(
+            mcp_http_error_origin("invalid_request"),
+            ErrorOrigin::Client
+        );
+        for code in ["capacity", "serialization_error", "unknown_internal_error"] {
+            assert_eq!(mcp_http_error_origin(code), ErrorOrigin::Gateway, "{code}");
+        }
     }
 }

@@ -30,9 +30,14 @@ use super::{
         JSONRPC_INTERNAL_ERROR, accepted_response, apply_mcp_response_headers, json_mcp_response,
         resolution_error_response,
     },
-    protocol::{JSONRPC_INVALID_PARAMS, ParsedMcpRequest, extract_response_outcome, jsonrpc_error},
-    proxy::{MAX_MCP_RESPONSE_BYTES, UpstreamBody},
-    sse::SseRelayConfig,
+    legacy_session::{NegotiatedSource, is_genuine_protocol_mismatch},
+    protocol::{
+        JSONRPC_INVALID_PARAMS, McpProtocolEra, ParsedMcpRequest, extract_response_outcome,
+        jsonrpc_error,
+    },
+    protocol_cache::SourceProtocolCache,
+    proxy::MAX_MCP_RESPONSE_BYTES,
+    sse::{SseRelayConfig, translate_sse_stream_to_modern},
     telemetry::McpTelemetrySession,
 };
 
@@ -162,38 +167,17 @@ pub(super) fn guardrail_rejection_response(
     response
 }
 
-fn upstream_body_chunks(body: &UpstreamBody) -> Vec<Bytes> {
-    match body {
-        UpstreamBody::Single(bytes) => vec![bytes.clone()],
-        UpstreamBody::Spliced(chunks) => chunks.to_vec(),
-    }
-}
-
 #[derive(Deserialize)]
 struct ParamsEnvelope {
     #[serde(default)]
     params: Option<Box<RawValue>>,
 }
 
-fn extract_params_for_telemetry(body: &UpstreamBody) -> Option<Box<RawValue>> {
-    let total_len: usize = match body {
-        UpstreamBody::Single(bytes) => bytes.len(),
-        UpstreamBody::Spliced(chunks) => chunks.iter().map(Bytes::len).sum(),
-    };
-    if total_len > MAX_INPUT_CAPTURE_BYTES {
+fn extract_params_for_telemetry(body: &[u8]) -> Option<Box<RawValue>> {
+    if body.len() > MAX_INPUT_CAPTURE_BYTES {
         return None;
     }
-    let slice: std::borrow::Cow<'_, [u8]> = match body {
-        UpstreamBody::Single(bytes) => std::borrow::Cow::Borrowed(bytes.as_ref()),
-        UpstreamBody::Spliced(chunks) => {
-            let mut merged = Vec::with_capacity(total_len);
-            for chunk in chunks {
-                merged.extend_from_slice(chunk);
-            }
-            std::borrow::Cow::Owned(merged)
-        }
-    };
-    serde_json::from_slice::<ParamsEnvelope>(&slice)
+    serde_json::from_slice::<ParamsEnvelope>(body)
         .ok()
         .and_then(|envelope| envelope.params)
 }
@@ -206,14 +190,14 @@ pub(super) async fn check_request_guardrails(
     incoming_headers: &HeaderMap,
     resolved: &McpResolvedContext,
     parsed: &ParsedMcpRequest,
-    forward_body: UpstreamBody,
+    forward_body: Bytes,
     telemetry_session: &mut McpTelemetrySession,
     correlation: &RequestCorrelation,
-) -> Result<(UpstreamBody, Vec<MemoryReservation>), Box<(Response, String)>> {
+) -> Result<(Bytes, Vec<MemoryReservation>), Box<(Response, String)>> {
     if !has_active_request_guardrails(&parsed.method, resolved) {
         return Ok((forward_body, Vec::new()));
     }
-    let chunks = upstream_body_chunks(&forward_body);
+    let chunks = vec![forward_body.clone()];
     let outcome = match inference
         .guardrails()
         .check_json_payload(
@@ -263,11 +247,10 @@ pub(super) async fn check_request_guardrails(
     }
 
     let next_body = if let Some(rewritten) = rewritten {
-        let next = UpstreamBody::Single(rewritten);
         if telemetry_session.is_full_ingestion() {
-            telemetry_session.set_input(extract_params_for_telemetry(&next));
+            telemetry_session.set_input(extract_params_for_telemetry(&rewritten));
         }
-        next
+        rewritten
     } else {
         if telemetry_session.is_full_ingestion()
             && resolved
@@ -408,21 +391,11 @@ struct GuardedSseTelemetryState {
     guardrail_block_message: Option<String>,
 }
 
-struct OnDrop(Option<Box<dyn FnOnce() + Send>>);
-
-impl Drop for OnDrop {
-    fn drop(&mut self) {
-        if let Some(callback) = self.0.take() {
-            callback();
-        }
-    }
-}
-
 struct GuardedMcpSseObserver {
     status: StatusCode,
     state: Arc<Mutex<GuardedSseTelemetryState>>,
     telemetry_session: McpTelemetrySession,
-    on_finish: OnDrop,
+    source: NegotiatedSource,
 }
 
 impl StreamObserver for GuardedMcpSseObserver {
@@ -473,7 +446,7 @@ impl StreamObserver for GuardedMcpSseObserver {
             (level, error_message, output)
         };
 
-        drop(self.on_finish);
+        drop(self.source);
         self.telemetry_session.finish(
             Some(self.status.as_u16()),
             level,
@@ -521,9 +494,7 @@ pub(super) fn relay_guarded_sse_response(
                 config.session_id,
                 correlation.observation(),
             );
-            if let Some(on_finish) = config.on_finish {
-                on_finish();
-            }
+            drop(config.source);
             telemetry_session.finish(
                 Some(StatusCode::OK.as_u16()),
                 McpObservationLevel::Error,
@@ -532,7 +503,13 @@ pub(super) fn relay_guarded_sse_response(
             );
             return response;
         }
-        return super::sse::relay_sse_response(upstream, reservation, telemetry_session, config);
+        return super::sse::relay_sse_response(
+            inference,
+            upstream,
+            reservation,
+            telemetry_session,
+            config,
+        );
     }
 
     correlation.observation().record_guardrails_evaluated();
@@ -544,11 +521,14 @@ pub(super) fn relay_guarded_sse_response(
     let include_content = telemetry_session.is_full_ingestion();
     let telemetry_state = Arc::new(Mutex::new(GuardedSseTelemetryState::default()));
 
+    let translate_result = status.is_success() && config.source.is_translation_required();
+    let mut source = config.source;
+    let protocol_cache = source.cache.take().map(|cache| (source.era, cache));
     let observer = GuardedMcpSseObserver {
         status,
         state: Arc::clone(&telemetry_state),
         telemetry_session,
-        on_finish: OnDrop(config.on_finish),
+        source,
     };
 
     let driver = GuardedSseDriver {
@@ -565,6 +545,8 @@ pub(super) fn relay_guarded_sse_response(
         request_id: parsed.id.clone().unwrap_or(Value::Null),
         include_content,
         telemetry_state,
+        status,
+        protocol_cache,
         done: false,
     };
 
@@ -572,16 +554,42 @@ pub(super) fn relay_guarded_sse_response(
         driver.next_item().await.map(|item| (item, driver))
     });
 
-    let body = transport::relay_observed_stream(
-        guarded_stream,
-        "mcp",
-        deadline,
-        remaining,
-        config.stall_timeout,
-        reservation,
-        observer,
-    );
+    let body = if translate_result {
+        let translated = translate_sse_stream_to_modern(
+            Box::pin(guarded_stream),
+            inference.memory_budget(),
+            inference.cpu(),
+        );
+        transport::relay_observed_stream(
+            translated,
+            "mcp",
+            deadline,
+            remaining,
+            config.stall_timeout,
+            reservation,
+            observer,
+        )
+    } else {
+        transport::relay_observed_stream(
+            guarded_stream,
+            "mcp",
+            deadline,
+            remaining,
+            config.stall_timeout,
+            reservation,
+            observer,
+        )
+    };
 
+    build_guarded_sse_response(status, body, config.protocol_version, config.session_id)
+}
+
+fn build_guarded_sse_response(
+    status: StatusCode,
+    body: axum::body::Body,
+    protocol_version: Option<&'static str>,
+    session_id: Option<HeaderValue>,
+) -> Response {
     let mut response = Response::new(body);
     *response.status_mut() = status;
     let headers = response.headers_mut();
@@ -594,7 +602,7 @@ pub(super) fn relay_guarded_sse_response(
         HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
     );
-    apply_mcp_response_headers(headers, config.protocol_version, config.session_id);
+    apply_mcp_response_headers(headers, protocol_version, session_id);
     response
 }
 
@@ -616,6 +624,8 @@ struct GuardedSseDriver {
     request_id: Value,
     include_content: bool,
     telemetry_state: Arc<Mutex<GuardedSseTelemetryState>>,
+    status: StatusCode,
+    protocol_cache: Option<(McpProtocolEra, SourceProtocolCache)>,
     done: bool,
 }
 
@@ -702,6 +712,13 @@ impl GuardedSseDriver {
                 event_reservation.into_iter().collect(),
             )));
             return;
+        }
+
+        if let Some((_, cache)) = self
+            .protocol_cache
+            .take_if(|(era, _)| is_genuine_protocol_mismatch(*era, self.status, &data))
+        {
+            tokio::spawn(async move { cache.invalidate().await });
         }
 
         let payload = Bytes::from(data);

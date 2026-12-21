@@ -111,6 +111,7 @@ const GatewayMcpRemoteServerWireSchema =
 
 const GatewayMcpVirtualSourceWireSchema =
   GatewayMcpRemoteTargetFieldsSchema.extend({
+    updated_at: z.number().int().nonnegative(),
     tools: z.array(z.string()),
   }).strict();
 
@@ -319,6 +320,7 @@ export class GatewayMcpResolveService {
               : entry.server.id,
           loadedUserCredential: entry.userCredential,
         })),
+        updated_at: entry.server.updatedAt,
         tools: entry.tools,
       })),
     );
