@@ -239,8 +239,8 @@ function ReportDocumentThumbnail({
   const hasRealContent =
     Boolean(secondaryHeading) ||
     Boolean(preview.excerpt) ||
-    preview.hasCharts ||
-    preview.hasTables;
+    preview.includesChart ||
+    preview.includesTable;
 
   return (
     <div className="relative flex h-full w-full flex-col">
@@ -269,8 +269,8 @@ function ReportDocumentThumbnail({
         </div>
 
         {renderThumbnailVisual({
-          hasCharts: preview.hasCharts,
-          hasTables: preview.hasTables,
+          includesChart: preview.includesChart,
+          includesTable: preview.includesTable,
           hasRealContent,
         })}
       </div>
@@ -279,19 +279,19 @@ function ReportDocumentThumbnail({
 }
 
 function renderThumbnailVisual({
-  hasCharts,
-  hasTables,
+  includesChart,
+  includesTable,
   hasRealContent,
 }: {
-  hasCharts: boolean;
-  hasTables: boolean;
+  includesChart: boolean;
+  includesTable: boolean;
   hasRealContent: boolean;
 }) {
-  if (hasCharts || hasTables) {
+  if (includesChart || includesTable) {
     return (
       <div aria-hidden="true" className="mt-auto flex items-stretch gap-2 pt-1">
-        {hasCharts ? <MiniChartPreview /> : null}
-        {hasTables ? <MiniTablePreview /> : null}
+        {includesChart ? <MiniChartPreview /> : null}
+        {includesTable ? <MiniTablePreview /> : null}
       </div>
     );
   }

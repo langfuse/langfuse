@@ -31,8 +31,8 @@ const SAMPLE_REPORTS: ReportOverviewItem[] = [
       headings: ["EU production latency regression", "Reranker rollout impact"],
       excerpt:
         "Production p95 latency rose 34% after the document reranker rollout on EU traffic. Switching batch size from 32 to 16 recovered tail latency.",
-      hasCharts: true,
-      hasTables: true,
+      includesChart: true,
+      includesTable: true,
       documentCount: 4,
       layoutKind: "inbox",
     },
@@ -54,8 +54,8 @@ const SAMPLE_REPORTS: ReportOverviewItem[] = [
       headings: ["Executive summary"],
       excerpt:
         "Refund escalation accuracy improved from 88% to 94% after updating the returns policy retrieval prompt.",
-      hasCharts: true,
-      hasTables: false,
+      includesChart: true,
+      includesTable: false,
       documentCount: 1,
       layoutKind: "default",
     },
@@ -77,8 +77,8 @@ const SAMPLE_REPORTS: ReportOverviewItem[] = [
       headings: ["Flagged traces"],
       excerpt:
         "Reviewed 18 high-severity traces flagged by the groundedness judge. Most failures occurred when context chunks were truncated.",
-      hasCharts: false,
-      hasTables: true,
+      includesChart: false,
+      includesTable: true,
       documentCount: 2,
       layoutKind: "inbox",
     },
@@ -94,8 +94,8 @@ const SAMPLE_REPORTS: ReportOverviewItem[] = [
     preview: {
       headings: [],
       excerpt: null,
-      hasCharts: false,
-      hasTables: false,
+      includesChart: false,
+      includesTable: false,
       documentCount: 1,
       layoutKind: "default",
     },
