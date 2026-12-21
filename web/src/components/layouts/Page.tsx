@@ -48,7 +48,7 @@ const Page = ({
                 showSidebarTrigger={headerProps.showSidebarTrigger}
                 leadingControl={headerProps.leadingControl}
               />
-              {haloSectionShell && (
+              {haloSectionShell?.hasSidebar && (
                 <HaloMobileNavBar onOpen={haloSectionShell.openMobileNav} />
               )}
             </>

@@ -396,8 +396,7 @@ function InAppAiAgentProviderInner({
     isHaloChatRoute && typeof router.query.conversationId === "string"
       ? router.query.conversationId
       : null;
-  const isConversationSurfaceVisible =
-    isHaloChatRoute || (open && !isHaloSectionRoute);
+  const isConversationSurfaceVisible = isHaloChatRoute || open;
   const isConversationListVisible =
     isConversationSurfaceVisible || isHaloSectionRoute;
   const haloChatPath = `/project/${encodeURIComponent(projectId)}/halo`;
@@ -1229,15 +1228,6 @@ function InAppAiAgentProviderInner({
     (conversationId: string | null) => {
       setComposerDraft(null);
       if (conversationId === activeConversationId) {
-        if (isHaloSectionRoute && !isHaloChatRoute) {
-          router
-            .push(
-              conversationId
-                ? getHaloConversationPath(conversationId)
-                : haloChatPath,
-            )
-            .catch(() => undefined);
-        }
         return;
       }
 
@@ -1248,7 +1238,7 @@ function InAppAiAgentProviderInner({
       resetAgent();
 
       setSelectedConversationId(conversationId);
-      if (isHaloSectionRoute) {
+      if (isHaloChatRoute) {
         setPendingRouteConversation(null);
         router
           .push(
@@ -1273,7 +1263,6 @@ function InAppAiAgentProviderInner({
       haloChatPath,
       isConversationSurfaceVisible,
       isHaloChatRoute,
-      isHaloSectionRoute,
       markConversationHandled,
       releaseSubmitLock,
       resetAgent,
@@ -1678,7 +1667,7 @@ function InAppAiAgentProviderInner({
       }
 
       if (nextOpen) {
-        if (!open && reopenInFullPageRef.current && !isHaloSectionRoute) {
+        if (!open && reopenInFullPageRef.current && !isHaloChatRoute) {
           reopenInFullPageRef.current = false;
           setLayoutMode("full");
         }
@@ -1692,7 +1681,7 @@ function InAppAiAgentProviderInner({
     },
     [
       attachToConversation,
-      isHaloSectionRoute,
+      isHaloChatRoute,
       layoutMode,
       leaveFullPage,
       open,
@@ -1716,10 +1705,26 @@ function InAppAiAgentProviderInner({
         return false;
       }
 
+      if (isHaloChatRoute) {
+        selectConversation(null);
+        composerDraftIdRef.current += 1;
+        setComposerDraft({
+          id: composerDraftIdRef.current,
+          text: "",
+        });
+        return true;
+      }
+
       setAgentOpen(true);
       return true;
     },
-    [capture, isAiFeaturesOff, setAgentOpen],
+    [
+      capture,
+      isAiFeaturesOff,
+      isHaloChatRoute,
+      selectConversation,
+      setAgentOpen,
+    ],
   );
 
   const prefillAssistant = useCallback(
@@ -1892,7 +1897,7 @@ function InAppAiAgentProviderInner({
         source: "notification",
         activityType: state ?? "unknown",
       });
-      if (!isHaloSectionRoute) {
+      if (!isHaloChatRoute) {
         setAgentOpen(true);
       }
       selectConversation(conversationId);
@@ -1900,7 +1905,7 @@ function InAppAiAgentProviderInner({
     [
       activityByConversationId,
       capture,
-      isHaloSectionRoute,
+      isHaloChatRoute,
       selectConversation,
       setAgentOpen,
     ],

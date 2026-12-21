@@ -8,13 +8,11 @@ import {
 import BreadcrumbComponent from "@/src/components/layouts/breadcrumb";
 import { PageHeaderControlsSlotTarget } from "@/src/components/layouts/page-header-controls-slot";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/router";
 import { InAppAiAgentButton } from "@/src/components/nav/InAppAiAgentButton";
 import { TopbarBrand } from "@/src/components/nav/TopbarBrand";
 import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useHaloSectionShell } from "@/src/features/in-app-agent/components/HaloWorkspace/HaloSectionShellContext";
-import { getHaloSectionRoute } from "@/src/features/in-app-agent/fns/getHaloSectionRoute";
 import {
   PageTabs,
   type PageTabsProps,
@@ -96,12 +94,9 @@ const PageHeader = ({
   breadcrumbBadges,
   hideTitleRow = false,
 }: PageHeaderProps) => {
-  const router = useRouter();
   const appNavigation = useAppNavigation();
   const haloSectionShell = useHaloSectionShell();
-  const isInAppAgentLauncherVisible =
-    useIsInAppAgentLauncherVisible() &&
-    getHaloSectionRoute(router?.pathname ?? "") === null;
+  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
   // The sidebar control + brand mark only make sense where a real sidebar
   // exists to toggle/mirror. On the sidebar-less MinimalLayout (public/shared
   // trace and session views) show the page's own leadingControl instead — no

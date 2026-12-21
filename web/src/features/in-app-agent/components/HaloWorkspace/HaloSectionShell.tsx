@@ -12,11 +12,13 @@ import {
 import { HaloSectionShellContext } from "./HaloSectionShellContext";
 
 type HaloSectionShellProps = {
+  hasSidebar?: boolean;
   renderSidebar: (params: { onNavigate: () => void }) => ReactNode;
   children: ReactNode;
 };
 
 export function HaloSectionShell({
+  hasSidebar = true,
   renderSidebar,
   children,
 }: HaloSectionShellProps) {
@@ -25,12 +27,13 @@ export function HaloSectionShell({
 
   const shellContext = useMemo(
     () => ({
+      hasSidebar,
       openMobileNav: () => {
         setMobileNavOpen(true);
       },
       topBarSlot,
     }),
-    [topBarSlot],
+    [hasSidebar, topBarSlot],
   );
 
   return (
@@ -42,9 +45,11 @@ export function HaloSectionShell({
         />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <aside className="hidden w-60 shrink-0 border-r md:flex md:min-h-0 md:flex-col">
-            {renderSidebar({ onNavigate: () => undefined })}
-          </aside>
+          {hasSidebar ? (
+            <aside className="hidden w-60 shrink-0 border-r md:flex md:min-h-0 md:flex-col">
+              {renderSidebar({ onNavigate: () => undefined })}
+            </aside>
+          ) : null}
 
           <div className="relative h-full min-h-0 min-w-0 flex-1 overflow-auto overscroll-y-none">
             {children}
@@ -52,26 +57,28 @@ export function HaloSectionShell({
         </div>
       </div>
 
-      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <SheetContent
-          side="left"
-          className="bg-sidebar flex w-72 flex-col gap-0 p-0"
-        >
-          <SheetHeader className="sr-only">
-            <SheetTitle>Halo navigation</SheetTitle>
-            <SheetDescription>
-              Browse recent chats, reports, and Halo automations.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="min-h-0 flex-1 pt-8">
-            {renderSidebar({
-              onNavigate: () => {
-                setMobileNavOpen(false);
-              },
-            })}
-          </div>
-        </SheetContent>
-      </Sheet>
+      {hasSidebar ? (
+        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+          <SheetContent
+            side="left"
+            className="bg-sidebar flex w-72 flex-col gap-0 p-0"
+          >
+            <SheetHeader className="sr-only">
+              <SheetTitle>Halo navigation</SheetTitle>
+              <SheetDescription>
+                Browse recent chats, reports, and Halo automations.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="min-h-0 flex-1 pt-8">
+              {renderSidebar({
+                onNavigate: () => {
+                  setMobileNavOpen(false);
+                },
+              })}
+            </div>
+          </SheetContent>
+        </Sheet>
+      ) : null}
     </HaloSectionShellContext.Provider>
   );
 }

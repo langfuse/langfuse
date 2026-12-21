@@ -102,6 +102,13 @@ function ConnectedHaloSectionShellInner({
     activityState: activityByConversationId.get(conversation.id)?.state,
   }));
 
+  const hasVisibleSecondaryNav =
+    access.canViewChat ||
+    (access.canViewReports &&
+      !reportsQuery.isLoading &&
+      recentReports.length > 0) ||
+    access.canViewAutomations;
+
   return (
     <ConfirmationDialogController<{ id: string; title: string }>
       noCapture
@@ -117,6 +124,7 @@ function ConnectedHaloSectionShellInner({
     >
       {({ openDialog }) => (
         <HaloSectionShell
+          hasSidebar={hasVisibleSecondaryNav}
           renderSidebar={({ onNavigate }) => (
             <HaloSecondaryNav
               chatsSection={

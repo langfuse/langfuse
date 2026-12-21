@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 
 type HaloSectionShellContextValue = {
+  hasSidebar: boolean;
   openMobileNav: () => void;
   topBarSlot: HTMLElement | null;
 };

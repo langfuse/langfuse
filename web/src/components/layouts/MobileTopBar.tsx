@@ -5,10 +5,8 @@ import { Button } from "@/src/components/ui/button";
 import { TopbarBrand } from "@/src/components/nav/TopbarBrand";
 import { useAppNavigation } from "@/src/components/nav/AppNavigationProvider";
 import { TopbarAccount } from "@/src/components/nav/TopbarAccount";
-import { useRouter } from "next/router";
 import { InAppAiAgentButton } from "@/src/components/nav/InAppAiAgentButton";
 import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { getHaloSectionRoute } from "@/src/features/in-app-agent/fns/getHaloSectionRoute";
 
 /**
  * Slim mobile top chrome for the minimal-chrome shell: hamburger · centered
@@ -27,12 +25,9 @@ export const MobileTopBar = ({
   showSidebarTrigger?: boolean;
   leadingControl?: ReactNode;
 }) => {
-  const router = useRouter();
   const session = useSession();
   const appNavigation = useAppNavigation();
-  const isInAppAgentLauncherVisible =
-    useIsInAppAgentLauncherVisible() &&
-    getHaloSectionRoute(router?.pathname ?? "") === null;
+  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
   const showHamburger = showSidebarTrigger && appNavigation !== null;
 
   return (

@@ -28,7 +28,7 @@ import {
   useInAppAiAgent,
   useIsInAppAgentLauncherVisible,
 } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { getHaloSectionRoute } from "@/src/features/in-app-agent/fns/getHaloSectionRoute";
+import { isHaloChatPathname } from "@/src/features/in-app-agent/fns/isHaloChatPathname";
 import type { InAppAgentLayoutMode } from "@/src/features/in-app-agent/lib/useInAppAgentLayoutMode";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
@@ -295,12 +295,11 @@ const InAppAgentWindowHost = memo(function InAppAgentWindowHost({
 export function InAppAgentDockLayout({ children }: PropsWithChildren) {
   const router = useRouter();
   const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
-  const isHaloSectionRoute =
-    getHaloSectionRoute(router?.pathname ?? "") !== null;
-  const isOverlayAllowed = isInAppAgentLauncherVisible && !isHaloSectionRoute;
+  const isHaloChatRoute = isHaloChatPathname(router?.pathname ?? "");
+  const isOverlayAllowed = isInAppAgentLauncherVisible && !isHaloChatRoute;
   const { open, layoutMode } = useInAppAiAgent();
   const isHandheld = useIsHandheld();
-  // Null while the window is closed, suppressed on Halo section routes, or shown as the phone drawer.
+  // Null while the window is closed, suppressed on Halo chat routes, or shown as the phone drawer.
   const inlineLayoutMode =
     isOverlayAllowed && open && !isHandheld ? layoutMode : null;
   const isDocked = inlineLayoutMode === "dock-right";
@@ -351,7 +350,7 @@ export function InAppAgentDockLayout({ children }: PropsWithChildren) {
         >
           {children}
         </div>
-        {/* Mount only when launcher entry points show and the route isn't already in the Halo section. */}
+        {/* Mount only when launcher entry points show and the route isn't a full-page Halo chat. */}
         {isOverlayAllowed ? (
           <InAppAgentWindowHost
             inlineLayoutMode={inlineLayoutMode}
