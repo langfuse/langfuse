@@ -233,7 +233,7 @@ export function DataCard({
             (hasHeaderControls ? (
               actionBar
             ) : (
-              <div className="group-focus-within:bg-background group-hover:bg-background has-aria-expanded:bg-background absolute top-2 right-3 flex rounded-sm pointer-coarse:static [@media(hover:none)]:static">
+              <div className="group-focus-within:bg-background group-hover:bg-background has-aria-expanded:bg-background pointer-events-none absolute top-2 right-3 flex rounded-sm group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-aria-expanded:pointer-events-auto pointer-coarse:pointer-events-auto pointer-coarse:static [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static">
                 {actionBar}
               </div>
             ))}

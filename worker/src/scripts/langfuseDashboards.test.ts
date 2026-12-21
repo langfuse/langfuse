@@ -101,6 +101,46 @@ describe("langfuse template dashboards", () => {
     }
   });
 
+  it.each([
+    { isV4: false, titles: ["Observations", "Traces"], width: 6 },
+    {
+      isV4: true,
+      titles: ["Observations", "Traces", "Users", "Sessions"],
+      width: 3,
+    },
+  ])(
+    "lays out the Home Traffic number tiles (v4: $isV4)",
+    ({ isV4, titles, width }) => {
+      const home = selectCuratedDashboard(
+        { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
+        isV4,
+      );
+      const tiles = home.definition.widgets.flatMap((placement) => {
+        if (placement.type !== "widget") return [];
+        const definition = getCuratedWidget(placement.widgetId)?.definition;
+        return definition?.kind === "multiQuery" &&
+          definition.config.display.chartType === "NUMBER"
+          ? [
+              {
+                title: definition.config.title,
+                x: placement.x,
+                y: placement.y,
+                width: placement.x_size,
+              },
+            ]
+          : [];
+      });
+      expect(tiles).toEqual(
+        titles.map((title, index) => ({
+          title,
+          x: index * width,
+          y: 2,
+          width,
+        })),
+      );
+    },
+  );
+
   it("includes Usage Management billable-units cards in a 4+8 row on v4 only", () => {
     const rawUsage = langfuseDashboards.dashboards.find((dashboard) =>
       dashboard.name.includes("Usage"),

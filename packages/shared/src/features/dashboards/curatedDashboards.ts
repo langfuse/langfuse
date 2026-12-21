@@ -10,7 +10,7 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const publishedAt = "2026-12-14T12:00:00.000Z";
+const publishedAt = "2026-12-21T12:00:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 
@@ -182,28 +182,23 @@ function homeSections(v4: boolean): Section[] {
           chart("Observations", "", query("count", "count"), "NUMBER"),
         ),
         item("traces", chart("Traces", "", traces(), "NUMBER")),
-        item(
-          "users",
-          chart(
-            "Users",
-            "",
-            v4
-              ? query("uniqueUserIds", "uniq")
-              : query("uniqueUserIds", "count", [], [], "traces"),
-            "NUMBER",
-          ),
-        ),
-        item(
-          "sessions",
-          chart(
-            "Sessions",
-            "",
-            v4
-              ? query("uniqueSessionIds", "uniq")
-              : query("uniqueSessionIds", "count", [], [], "traces"),
-            "NUMBER",
-          ),
-        ),
+        ...(v4
+          ? [
+              item(
+                "users",
+                chart("Users", "", query("uniqueUserIds", "uniq"), "NUMBER"),
+              ),
+              item(
+                "sessions",
+                chart(
+                  "Sessions",
+                  "",
+                  query("uniqueSessionIds", "uniq"),
+                  "NUMBER",
+                ),
+              ),
+            ]
+          : []),
         item(
           "traffic",
           chart(
