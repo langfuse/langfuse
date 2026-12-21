@@ -188,7 +188,7 @@ export async function auditLog(
       },
   prisma?: typeof _prisma | Prisma.TransactionClient,
 ) {
-  if ("ctx" in log) {
+  if ("input" in log) {
     const actor = toAuditLogActor(log.ctx, log.input);
     return auditLog({ ...log.input, ...actor }, log.ctx.prisma ?? prisma);
   }
