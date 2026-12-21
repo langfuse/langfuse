@@ -32,7 +32,6 @@ export async function deleteApiKey({
     assertCanDeleteApiKey(txCtx, apiKey);
     const [deleted] = await deleteApiKeys({ ctx: txCtx, input: byId(apiKey) });
     if (!deleted) throw new LangfuseNotFoundError("API key not found");
-    return deleted;
   });
 }
 
@@ -87,15 +86,27 @@ function belongsTo(input: DeleteApiKeyInput): Prisma.ApiKeyWhereInput {
 /** assertCanDeleteApiKey throws a 401 or 403 unless the caller may delete the api key */
 function assertCanDeleteApiKey(ctx: ServerContext, apiKey: ApiKeyRow) {
   const { scope, orgId, projectId, userId } = apiKey;
-  if (projectId) {
-    return assertAccess({ ctx, action: "apiKeys:CUD", projectId });
+  switch (scope) {
+    case "PROJECT":
+      return assertAccess({
+        ctx,
+        action: "apiKeys:CUD",
+        projectId: projectId ?? "",
+      });
+    case "USER":
+      if (userId === principalUserId(ctx.principal)) return;
+      return assertAccess({
+        ctx,
+        action: "organization:CRUD_apiKeys",
+        orgId: orgId ?? "",
+      });
+    case "ORGANIZATION":
+      return assertAccess({
+        ctx,
+        action: "organization:CRUD_apiKeys",
+        orgId: orgId ?? "",
+      });
   }
-  if (scope === "USER" && userId === principalUserId(ctx.principal)) return;
-  assertAccess({
-    ctx,
-    action: "organization:CRUD_apiKeys",
-    orgId: orgId ?? "",
-  });
 }
 
 /** principalUserId is the user a signed-in or ephemeral principal acts as */
@@ -108,10 +119,13 @@ function principalUserId(principal: Principal): string | undefined {
 /** byId selects the api key by id in the project or organization it belongs to */
 function byId({
   id,
+  scope,
   orgId,
   projectId,
 }: ApiKeyRow): apiKeyRepository.DeleteApiKeysParams {
-  if (projectId) return { id, isInAppAgentKey: false, projectId };
+  if (scope === "PROJECT") {
+    return { id, isInAppAgentKey: false, projectId: projectId ?? "" };
+  }
   return { id, isInAppAgentKey: false, orgId: orgId ?? "" };
 }
 

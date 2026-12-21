@@ -349,9 +349,7 @@ describe("project API keys trpc", () => {
       expect(assignment.projectId).toBe(projectId);
       expect(assignment.orgId).toBe(project.orgId);
 
-      await expect(
-        caller.projectApiKeys.delete({ projectId, id: key.id }),
-      ).resolves.toBe(true);
+      await caller.projectApiKeys.delete({ projectId, id: key.id });
 
       await expect(
         prisma.roleAssignment.count({

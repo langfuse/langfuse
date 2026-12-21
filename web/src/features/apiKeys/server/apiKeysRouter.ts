@@ -10,7 +10,5 @@ import {
 export const apiKeysRouter = createTRPCRouter({
   delete: protectedOrganizationProcedure
     .input(z.object({ orgId: z.string(), id: z.string() }))
-    .mutation(async ({ input, ctx }) => {
-      await deleteApiKey({ ctx, input: { orgId: input.orgId, id: input.id } });
-    }),
+    .mutation(deleteApiKey),
 });
