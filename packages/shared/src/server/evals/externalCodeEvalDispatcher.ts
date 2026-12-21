@@ -54,7 +54,10 @@ type ExternalCodeEvalRequest =
 
 function toExternalRequest(input: DispatchInput): ExternalCodeEvalRequest {
   const { payload } = input;
-  if (payload.targetType !== "observation") {
+  if (payload.targetType === "trace") {
+    return { apiVersion: "v2", ...input };
+  }
+  if (payload.targetType === "session") {
     return { apiVersion: "v2", ...input };
   }
   return {

@@ -146,6 +146,21 @@ describe("ExternalCodeEvalDispatcher", () => {
     ]);
   });
 
+  it("sends a payload without a known targetType as v1", async () => {
+    replies.push({ status: 200, body: { scores: SCORES } });
+    const payload = {
+      observation: { input: null, output: null, metadata: null, toolCalls: [] },
+    } as unknown as DispatchInput["payload"];
+
+    await createDispatcher().dispatch({ ...input, payload });
+
+    expect(JSON.parse(requests[0].body)).toEqual({
+      apiVersion: "v1",
+      ...input,
+      payload,
+    });
+  });
+
   it.each<DispatchInput["payload"]>([
     { targetType: "trace", trace: { threads: [{ messages: [] }] } },
     { targetType: "session", session: { threads: [{ messages: [] }] } },

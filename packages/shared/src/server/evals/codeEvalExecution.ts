@@ -39,7 +39,7 @@ const OLD_PYTHON_RUNNER_MISSING_ATTRIBUTE =
   /^AttributeError: 'EvaluationContext' object has no attribute '(\w+)'( \(line \d+\))?$/;
 
 function isOldPythonRunnerError(
-  targetType: Exclude<CodeEvalPayload["targetType"], "observation">,
+  targetType: "trace" | "session",
   message: string,
 ) {
   const attribute = OLD_PYTHON_RUNNER_MISSING_ATTRIBUTE.exec(message)?.[1];
@@ -133,12 +133,22 @@ function buildCodeEvalPayload(params: {
   const byName = new Map(
     params.extractedVariables.map((v) => [v.var, v.value]),
   );
-  if (params.targetType !== "observation") {
-    // Transcript extraction already projects each message to { role, parts }.
-    const threads = byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalThread[];
-    return params.targetType === "trace"
-      ? { targetType: "trace", trace: { threads } }
-      : { targetType: "session", session: { threads } };
+  // Transcript extraction already projects each message to { role, parts }.
+  if (params.targetType === "trace") {
+    return {
+      targetType: "trace",
+      trace: {
+        threads: byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalThread[],
+      },
+    };
+  }
+  if (params.targetType === "session") {
+    return {
+      targetType: "session",
+      session: {
+        threads: byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalThread[],
+      },
+    };
   }
   // Extraction zips tool calls into named objects (extractObservationVariables).
   // Configs saved before "toolCalls" entered the code eval mapping extract
@@ -300,7 +310,7 @@ export async function runCodeBasedEvaluationDispatch(params: {
     const visibleError = getCodeEvalUserVisibleError(error);
     if (
       params.version.sourceCodeLanguage === "PYTHON" &&
-      params.targetType !== "observation" &&
+      (params.targetType === "trace" || params.targetType === "session") &&
       visibleError.code === CodeEvalDispatcherErrorCodes.USER_CODE_ERROR &&
       isOldPythonRunnerError(params.targetType, visibleError.message)
     ) {
