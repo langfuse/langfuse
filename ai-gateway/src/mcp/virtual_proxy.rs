@@ -825,7 +825,7 @@ async fn fetch_tools_page(
         reservation,
     )
     .await
-    .map_err(SourceToolsError::Http)?;
+    .map_err(|err| SourceToolsError::Http(err.details()))?;
 
     let source_name = target.server.name().to_owned();
     parse_tools_page_on_cpu(
@@ -891,7 +891,7 @@ async fn classify_stale_tools_list_error(
     .await
     {
         Ok(bytes) => bytes,
-        Err(err) => return SourceToolsError::Http(err),
+        Err(err) => return SourceToolsError::Http(err.details()),
     };
     if is_genuine_protocol_mismatch(era, status, &err_bytes) {
         return SourceToolsError::StaleProtocolCache;

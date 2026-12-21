@@ -82,6 +82,7 @@ import {
   guardrailTargetsToLegacyScope,
   isExternalGuardrailType,
   isKnownGuardrailPreset,
+  isMcpGuardrailTarget,
   measureDecisionModelQuestionsBytes,
   resolveGuardrailTargets,
   resolveSupportedGuardrailAction,
@@ -130,6 +131,46 @@ const RESOLVE_GUARDRAIL_TARGET = {
   GatewayGuardrailTarget,
   GatewayCachedGuardrailTarget
 >;
+
+function resolveEffectiveTargetsAndScope(
+  action: GatewayGuardrailRecord["action"],
+  record: {
+    targets?: readonly GatewayGuardrailTarget[] | null;
+    scope?: GatewayGuardrailRecord["scope"] | null;
+  },
+) {
+  const targets = resolveSupportedGuardrailTargets(
+    action,
+    resolveGuardrailTargets(record),
+  );
+  return { targets, scope: guardrailTargetsToLegacyScope(targets) };
+}
+
+function resolveWriteTargetsAndScope(
+  action: GatewayGuardrailRecord["action"],
+  input: {
+    targets?: readonly GatewayGuardrailTarget[];
+    scope?: NonNullable<GatewayGuardrailRecord["scope"]>;
+  },
+  existing?: {
+    targets?: readonly GatewayGuardrailTarget[] | null;
+    scope?: GatewayGuardrailRecord["scope"] | null;
+  },
+) {
+  const existingTargets = existing
+    ? resolveGuardrailTargets(existing)
+    : (["LAST_TURN"] as const);
+  const requestedTargets: readonly GatewayGuardrailTarget[] =
+    input.targets ??
+    (input.scope !== undefined
+      ? [
+          ...guardrailScopeToTargets(input.scope),
+          ...existingTargets.filter(isMcpGuardrailTarget),
+        ]
+      : existingTargets);
+  const targets = resolveSupportedGuardrailTargets(action, requestedTargets);
+  return { targets, scope: guardrailTargetsToLegacyScope(targets) };
+}
 
 const GATEWAY_MEMBER_ROLES = Object.values(Role).filter((role) =>
   organizationRoleAccessRights[role].includes(GATEWAY_USER_SCOPE),
@@ -201,11 +242,8 @@ export class GatewayGuardrailService {
         guardrail.action,
       );
       const action = RESOLVE_GUARDRAIL_ACTION[supportedAction];
-      const resolvedTargets = resolveSupportedGuardrailTargets(
-        supportedAction,
-        resolveGuardrailTargets(guardrail),
-      );
-      const legacyScope = guardrailTargetsToLegacyScope(resolvedTargets);
+      const { targets: resolvedTargets, scope: legacyScope } =
+        resolveEffectiveTargetsAndScope(supportedAction, guardrail);
       const targetFields = {
         targets: resolvedTargets.map(
           (target) => RESOLVE_GUARDRAIL_TARGET[target],
@@ -701,16 +739,8 @@ export class GatewayGuardrailService {
       if (compiledPatterns !== null) {
         await assertOrgSizeLimit(repo, params.organizationId, compiledPatterns);
       }
-      const requestedTargets: readonly GatewayGuardrailTarget[] =
-        params.targets ??
-        (params.scope !== undefined
-          ? guardrailScopeToTargets(params.scope)
-          : ["LAST_TURN"]);
-      const resolvedTargets = resolveSupportedGuardrailTargets(
-        params.action,
-        requestedTargets,
-      );
-      const resolvedScope = guardrailTargetsToLegacyScope(resolvedTargets);
+      const { targets: resolvedTargets, scope: resolvedScope } =
+        resolveWriteTargetsAndScope(params.action, params);
       if (decisionModelConfig !== null) {
         await assertOrgDecisionModelSizeLimit(
           repo,
@@ -849,24 +879,8 @@ export class GatewayGuardrailService {
         },
       );
 
-      const existingTargets = resolveGuardrailTargets(existing);
-      const requestedTargets: readonly GatewayGuardrailTarget[] =
-        params.targets ??
-        (params.scope !== undefined
-          ? [
-              ...guardrailScopeToTargets(params.scope),
-              ...existingTargets.filter(
-                (target) =>
-                  target === "TOOL_CALL_ARGUMENTS" ||
-                  target === "TOOL_CALL_RESULTS",
-              ),
-            ]
-          : existingTargets);
-      const resolvedTargets = resolveSupportedGuardrailTargets(
-        params.action,
-        requestedTargets,
-      );
-      const resolvedScope = guardrailTargetsToLegacyScope(resolvedTargets);
+      const { targets: resolvedTargets, scope: resolvedScope } =
+        resolveWriteTargetsAndScope(params.action, params, existing);
       let config: Prisma.InputJsonValue;
       let encryptedCredential: string | undefined;
       if (params.type !== "REGEX") {
@@ -1445,17 +1459,14 @@ function toGuardrailDto(
     : null;
 
   const action = resolveSupportedGuardrailAction(record.type, record.action);
-  const targets = resolveSupportedGuardrailTargets(
-    action,
-    resolveGuardrailTargets(record),
-  );
+  const { targets, scope } = resolveEffectiveTargetsAndScope(action, record);
 
   return {
     id: record.id,
     name: record.name,
     type: record.type,
     action,
-    scope: guardrailTargetsToLegacyScope(targets),
+    scope,
     targets,
     redactionLabel: record.redactionLabel,
     presets,

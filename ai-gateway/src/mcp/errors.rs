@@ -73,6 +73,7 @@ pub(super) enum UpstreamReadError {
     Capacity,
     TooLarge,
     Transport,
+    InvalidSseResponse,
 }
 
 impl UpstreamReadError {
@@ -92,6 +93,11 @@ impl UpstreamReadError {
                 StatusCode::BAD_GATEWAY,
                 "upstream_read_error",
                 "Upstream MCP response could not be read",
+            ),
+            Self::InvalidSseResponse => (
+                StatusCode::BAD_GATEWAY,
+                "invalid_upstream_response",
+                "Upstream MCP response could not be parsed for policy filtering",
             ),
         }
     }

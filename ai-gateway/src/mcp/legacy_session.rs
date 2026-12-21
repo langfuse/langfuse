@@ -885,7 +885,10 @@ impl EphemeralLegacyTarget<'_> {
             &mut reservation,
         )
         .await
-        .map_err(|(s, c, m)| NegotiationError::Http(s, c, m));
+        .map_err(|err| {
+            let (s, c, m) = err.details();
+            NegotiationError::Http(s, c, m)
+        });
 
         let handshake = async {
             validate_legacy_init_response(&init_payload?, &init_id)?;
@@ -1009,7 +1012,10 @@ impl EphemeralLegacyTarget<'_> {
             &mut probe_reservation,
         )
         .await
-        .map_err(|(s, c, m)| NegotiationError::Http(s, c, m))?;
+        .map_err(|err| {
+            let (s, c, m) = err.details();
+            NegotiationError::Http(s, c, m)
+        })?;
         probe_outcome_for_response(status, &bytes, expected_id, method)
     }
 

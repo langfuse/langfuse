@@ -135,9 +135,7 @@ const regexWriteSchema = z
       action: z.literal("LOG"),
     }),
   ])
-  .refine(hasGuardrailRule, GUARDRAIL_RULE_REQUIRED_MESSAGE)
-  .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
-  .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE);
+  .refine(hasGuardrailRule, GUARDRAIL_RULE_REQUIRED_MESSAGE);
 
 type ExternalGuardrailAction =
   GatewayGuardrailActionForType<GatewayExternalGuardrailType>;
@@ -164,45 +162,39 @@ const CONNECTION_EXTERNAL_GUARDRAIL_TYPES =
     (type) => GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type].usesGatewayConnection,
   );
 
-const createGuardrailInput = z.union([
-  organizationInput.and(regexWriteSchema),
-  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
-    organizationInput
-      .extend({
+const createGuardrailInput = z
+  .union([
+    organizationInput.and(regexWriteSchema),
+    ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+      organizationInput.extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema,
         bedrockExternalIdNonce: z.uuid().optional(),
-      })
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
-      .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE),
-  ),
-  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
-    organizationInput
-      .extend(externalGuardrailWriteFields(type))
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
-      .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE),
-  ),
-]);
+      }),
+    ),
+    ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+      organizationInput.extend(externalGuardrailWriteFields(type)),
+    ),
+  ])
+  .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
+  .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE);
 
-const updateGuardrailInput = z.union([
-  guardrailIdInput.and(regexWriteSchema),
-  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
-    guardrailIdInput
-      .extend({
+const updateGuardrailInput = z
+  .union([
+    guardrailIdInput.and(regexWriteSchema),
+    ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+      guardrailIdInput.extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
         bedrockExternalIdNonce: z.uuid().optional(),
-      })
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
-      .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE),
-  ),
-  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
-    guardrailIdInput
-      .extend(externalGuardrailWriteFields(type))
-      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
-      .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE),
-  ),
-]);
+      }),
+    ),
+    ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+      guardrailIdInput.extend(externalGuardrailWriteFields(type)),
+    ),
+  ])
+  .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE)
+  .refine(isScopeConsistentWithTargets, SCOPE_TARGETS_CONFLICT_MESSAGE);
 
 const DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH = 16_000;
 

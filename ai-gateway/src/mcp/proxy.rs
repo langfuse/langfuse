@@ -14,6 +14,7 @@ use crate::{
     capture::sse::SseDecoder,
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
+    guardrails::BlockReason,
     http::{InferenceHttpError, read_request_body},
     inference::{InferenceService, MemoryReservation},
     observability::Wait,
@@ -32,11 +33,7 @@ use super::{
         tool_rejection_error_response, upstream_credential_error_response,
         upstream_rejected_reason,
     },
-    guardrails::{
-        check_buffered_response_guardrails, check_request_guardrails,
-        handle_oversized_buffered_response_guardrails, has_active_response_guardrails,
-        relay_guarded_sse_response,
-    },
+    guardrails::{GuardrailCallContext, has_active_response_guardrails},
     legacy_session::{
         EphemeralLegacyTarget, McpSessionBinding, NegotiatedSource, invalid_session_response,
         is_genuine_protocol_mismatch,
@@ -112,6 +109,21 @@ struct UpstreamResponseContext<'a> {
     session_binding: &'a McpSessionBinding<'a>,
     execution_limits: crate::config::ExecutionLimits,
     source: NegotiatedSource,
+}
+
+impl UpstreamResponseContext<'_> {
+    fn guardrail_context<'a>(
+        &'a self,
+        correlation: &'a RequestCorrelation,
+    ) -> GuardrailCallContext<'a> {
+        GuardrailCallContext {
+            inference: self.inference,
+            incoming_headers: self.incoming_headers,
+            resolved: self.resolved,
+            parsed: self.parsed,
+            correlation,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -551,15 +563,14 @@ pub(super) async fn forward_mcp_request(
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let (forward_body, _request_guardrail_reservations) = match check_request_guardrails(
+    let (forward_body, _request_guardrail_reservations) = match (GuardrailCallContext {
         inference,
         incoming_headers,
         resolved,
-        &parsed,
-        forward_body,
-        &mut telemetry_session,
+        parsed: &parsed,
         correlation,
-    )
+    })
+    .check_request(forward_body, &mut telemetry_session)
     .await
     {
         Ok(result) => result,
@@ -739,16 +750,20 @@ async fn finish_upstream_mcp_response(
             upstream_response.status(),
             ctx.resolved,
         ) {
-            return relay_guarded_sse_response(
-                ctx.inference,
-                ctx.incoming_headers,
-                ctx.resolved,
-                ctx.parsed,
-                upstream_response,
-                reservation,
-                telemetry_session,
-                config,
-                correlation,
+            return Box::pin(
+                (GuardrailCallContext {
+                    inference: ctx.inference,
+                    incoming_headers: ctx.incoming_headers,
+                    resolved: ctx.resolved,
+                    parsed: ctx.parsed,
+                    correlation,
+                })
+                .relay_guarded_sse(
+                    upstream_response,
+                    reservation,
+                    telemetry_session,
+                    config,
+                ),
             )
             .await;
         }
@@ -1103,45 +1118,40 @@ async fn read_and_guard_buffered_body(
 ) -> Result<(Vec<u8>, Vec<MemoryReservation>), Box<(Response, String)>> {
     let timeout = remaining_budget(telemetry_session.started(), ctx.execution_limits);
     let read_started = Instant::now();
-    let read_result = if response_guardrail_identity.is_some() && !is_sse {
-        let result = read_bounded_upstream_body(upstream_response, timeout, reservation).await;
-        correlation
-            .observation()
-            .record_wait(Wait::ProviderHeaders, read_started.elapsed());
-        match result {
-            Ok(bytes) => Ok(bytes),
-            Err(UpstreamReadError::TooLarge) => {
-                if let Some((response, message)) = handle_oversized_buffered_response_guardrails(
-                    ctx.resolved,
-                    ctx.parsed,
-                    session_id.clone(),
-                    telemetry_session,
-                    correlation,
-                ) {
-                    return Err(Box::new((response, message)));
-                }
-                Err(UpstreamReadError::TooLarge.details())
-            }
-            Err(error) => Err(error.details()),
-        }
-    } else {
-        let result = read_buffered_payload(
-            ctx.inference,
-            upstream_response,
-            is_sse,
-            payload_mode,
-            timeout,
-            reservation,
-        )
-        .await;
-        correlation
-            .observation()
-            .record_wait(Wait::ProviderHeaders, read_started.elapsed());
-        result
-    };
+    let read_result = read_buffered_payload(
+        ctx.inference,
+        upstream_response,
+        is_sse,
+        payload_mode,
+        timeout,
+        reservation,
+    )
+    .await;
+    correlation
+        .observation()
+        .record_wait(Wait::ProviderHeaders, read_started.elapsed());
+
     let body_bytes = match read_result {
         Ok(bytes) => bytes,
-        Err((status, code, message)) => {
+        Err(UpstreamReadError::TooLarge) if response_guardrail_identity.is_some() => {
+            if let Some((response, message)) =
+                ctx.guardrail_context(correlation).fail_closed_response(
+                    BlockReason::InputTooLarge,
+                    ctx.parsed.protocol_version,
+                    session_id,
+                    telemetry_session,
+                )
+            {
+                return Err(Box::new((response, message)));
+            }
+            let (status, code, message) = UpstreamReadError::TooLarge.details();
+            return Err(Box::new((
+                mcp_http_error(status, code, message, correlation),
+                message.to_owned(),
+            )));
+        }
+        Err(error) => {
+            let (status, code, message) = error.details();
             return Err(Box::new((
                 mcp_http_error(status, code, message, correlation),
                 message.to_owned(),
@@ -1149,18 +1159,9 @@ async fn read_and_guard_buffered_body(
         }
     };
     if let Some(identity_encoding) = response_guardrail_identity {
-        check_buffered_response_guardrails(
-            ctx.inference,
-            ctx.incoming_headers,
-            identity_encoding,
-            ctx.resolved,
-            ctx.parsed,
-            body_bytes,
-            session_id,
-            telemetry_session,
-            correlation,
-        )
-        .await
+        ctx.guardrail_context(correlation)
+            .check_buffered_response(identity_encoding, body_bytes, session_id, telemetry_session)
+            .await
     } else {
         Ok((body_bytes, Vec::new()))
     }
@@ -1522,7 +1523,7 @@ pub(super) async fn read_buffered_payload(
     mode: BufferedPayloadMode<'_>,
     timeout: Duration,
     reservation: &mut MemoryReservation,
-) -> Result<Vec<u8>, (StatusCode, &'static str, &'static str)> {
+) -> Result<Vec<u8>, UpstreamReadError> {
     let (expected_id, allow_empty_sse, max_bytes) = match mode {
         BufferedPayloadMode::Required {
             expected_id,
@@ -1537,8 +1538,7 @@ pub(super) async fn read_buffered_payload(
             max_bytes,
             reservation,
         )
-        .await
-        .map_err(UpstreamReadError::details);
+        .await;
     }
     match read_bounded_sse_json_rpc_payload(
         inference,
@@ -1552,12 +1552,8 @@ pub(super) async fn read_buffered_payload(
     {
         Ok(Some(bytes)) => Ok(bytes),
         Ok(None) if allow_empty_sse => Ok(Vec::new()),
-        Ok(None) => Err((
-            StatusCode::BAD_GATEWAY,
-            "invalid_upstream_response",
-            "Upstream MCP response could not be parsed for policy filtering",
-        )),
-        Err(error) => Err(error.details()),
+        Ok(None) => Err(UpstreamReadError::InvalidSseResponse),
+        Err(error) => Err(error),
     }
 }
 

@@ -25,15 +25,15 @@ use crate::{
     test_support::{FakeServer, ingestion_token, upload_json},
 };
 
-struct TestGateway {
-    url: String,
-    telemetry: Option<Telemetry>,
+pub(super) struct TestGateway {
+    pub(super) url: String,
+    pub(super) telemetry: Option<Telemetry>,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<std::io::Result<()>>,
 }
 
 impl TestGateway {
-    async fn start(control_plane_url: &str) -> Self {
+    pub(super) async fn start(control_plane_url: &str) -> Self {
         Self::start_with_redis(control_plane_url, None).await
     }
 
@@ -104,12 +104,12 @@ fn post_json(client: &reqwest::Client, url: &str, body: &Value) -> reqwest::Requ
         .body(body.to_string())
 }
 
-async fn read_json(response: reqwest::Response) -> Value {
+pub(super) async fn read_json(response: reqwest::Response) -> Value {
     let bytes = response.bytes().await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
-fn mcp_resolve_payload(
+pub(super) fn mcp_resolve_payload(
     upstream_url: &str,
     disabled_capabilities: &[&str],
     ingestion_mode: &str,
@@ -310,7 +310,7 @@ async fn send_mcp_2026(client: &reqwest::Client, endpoint: &str, payload: &Value
     read_json(res).await
 }
 
-fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
+pub(super) fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
     span["attributes"]
         .as_array()?
         .iter()
@@ -2822,7 +2822,7 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     assert_eq!(read_json(union_blocked).await["error"]["code"], -32602);
 }
 
-fn json_ok(body: &Value) -> Response<Body> {
+pub(super) fn json_ok(body: &Value) -> Response<Body> {
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")

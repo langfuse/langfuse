@@ -1,7 +1,6 @@
 use std::{
-    net::IpAddr,
     sync::{Arc, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use axum::{
@@ -10,96 +9,13 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle, time::Instant};
+use tokio::time::Instant;
 
-use crate::{
-    config::GatewayConfig,
-    http::router,
-    inference::InferenceService,
-    providers::OutboundPolicy,
-    resolution::ControlPlaneConfig,
-    server::{self, GatewayLifecycleState},
-    telemetry::Telemetry,
-    test_support::{FakeServer, ingestion_token, upload_json},
-};
+use super::tests::{TestGateway, json_ok, mcp_resolve_payload, read_json, span_string_attr};
+use crate::test_support::{FakeServer, upload_json};
 
 const EMAIL_PATTERN: &str =
     r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b";
-
-struct TestGateway {
-    url: String,
-    telemetry: Option<Telemetry>,
-    shutdown: Option<oneshot::Sender<()>>,
-    task: JoinHandle<std::io::Result<()>>,
-}
-
-impl TestGateway {
-    async fn start(control_plane_url: &str) -> Self {
-        let mut config = GatewayConfig::from_values(None, None, None, None, None).expect("config");
-        config.outbound_policy = OutboundPolicy {
-            whitelisted_ips: vec![IpAddr::from([127, 0, 0, 1])],
-            require_https: false,
-            ..OutboundPolicy::default()
-        };
-        config.telemetry_batch_linger = Duration::from_millis(10);
-
-        let control_plane =
-            ControlPlaneConfig::new(control_plane_url, "test-service-key").expect("config");
-        let inference = InferenceService::new(control_plane, &config).expect("inference");
-        let telemetry = inference.telemetry();
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let state = GatewayLifecycleState::default();
-        let app = server::router(state.clone()).merge(router(Some(inference), state.clone()));
-        let (shutdown, signal) = oneshot::channel();
-        let task = tokio::spawn(server::serve(
-            listener,
-            app,
-            state,
-            async {
-                let _ = signal.await;
-            },
-            Duration::from_secs(1),
-        ));
-
-        let client = reqwest::Client::new();
-        for _ in 0..100 {
-            if client
-                .get(format!("{url}/ready"))
-                .send()
-                .await
-                .is_ok_and(|res| res.status() == StatusCode::OK)
-            {
-                return Self {
-                    url,
-                    telemetry,
-                    shutdown: Some(shutdown),
-                    task,
-                };
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("test gateway failed to become ready");
-    }
-}
-
-impl Drop for TestGateway {
-    fn drop(&mut self) {
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
-        self.task.abort();
-    }
-}
-
-fn json_ok(body: &Value) -> Response<Body> {
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap()
-}
 
 fn post_mcp(
     client: &reqwest::Client,
@@ -115,19 +31,6 @@ fn post_mcp(
         .body(body.to_string())
 }
 
-async fn read_json(response: reqwest::Response) -> Value {
-    let bytes = response.bytes().await.unwrap();
-    serde_json::from_slice(&bytes).unwrap()
-}
-
-fn span_string_attr<'a>(span: &'a Value, key: &str) -> Option<&'a str> {
-    span["attributes"]
-        .as_array()?
-        .iter()
-        .find(|attr| attr["key"] == key)
-        .and_then(|attr| attr["value"]["stringValue"].as_str())
-}
-
 fn span_metadata(span: &Value) -> Value {
     serde_json::from_str(
         span_string_attr(span, "langfuse.observation.metadata").expect("span metadata"),
@@ -136,37 +39,11 @@ fn span_metadata(span: &Value) -> Value {
 }
 
 fn resolve_payload(upstream_url: &str, guardrails: &Value, response_guardrails: &Value) -> Value {
-    let expires_at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        + 300;
-    json!({
-        "version": 1,
-        "server": {
-            "type": "remote",
-            "id": "mcp-srv-1",
-            "name": "docs",
-            "url": upstream_url,
-            "auth_type": "none",
-            "disabled_capabilities": [],
-        },
-        "tool_policies": [{ "includes": ["*"], "excludes": [] }],
-        "attribution": {
-            "organization_id": "org-1",
-            "project_id": "proj-1",
-            "key_id": "key-1",
-            "user_groups": [],
-        },
-        "ingestion_mode": "full",
-        "ingestion": {
-            "access_token": ingestion_token("org-1", "proj-1"),
-            "token_type": "Bearer",
-            "expires_at": expires_at,
-        },
-        "guardrails": guardrails,
-        "response_guardrails": response_guardrails,
-    })
+    let mut payload = mcp_resolve_payload(upstream_url, &[], "full");
+    payload["attribution"]["user_groups"] = json!([]);
+    payload["guardrails"] = guardrails.clone();
+    payload["response_guardrails"] = response_guardrails.clone();
+    payload
 }
 
 fn email_redact_and_secret_block(prefix: &str) -> Value {

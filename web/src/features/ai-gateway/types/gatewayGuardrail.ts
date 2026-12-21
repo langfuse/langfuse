@@ -860,52 +860,48 @@ export function supportsEntireInputScope(
   ).includes("ENTIRE_INPUT");
 }
 
+const GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS = {
+  LAST_TURN: ["LAST_TURN"],
+  ENTIRE_INPUT: ["ENTIRE_INPUT"],
+  OUTPUT: ["OUTPUT"],
+  LAST_TURN_AND_OUTPUT: ["LAST_TURN", "OUTPUT"],
+  ENTIRE_INPUT_AND_OUTPUT: ["ENTIRE_INPUT", "OUTPUT"],
+} as const satisfies Record<
+  GatewayGuardrailScope,
+  readonly GatewayGuardrailTarget[]
+>;
+
+export function isMcpGuardrailTarget(target: GatewayGuardrailTarget): boolean {
+  return target === "TOOL_CALL_ARGUMENTS" || target === "TOOL_CALL_RESULTS";
+}
+
 export function guardrailScopeToTargets(
   scope: GatewayGuardrailScope,
 ): GatewayGuardrailTarget[] {
-  switch (scope) {
-    case "LAST_TURN":
-      return ["LAST_TURN"];
-    case "ENTIRE_INPUT":
-      return ["ENTIRE_INPUT"];
-    case "OUTPUT":
-      return ["OUTPUT"];
-    case "LAST_TURN_AND_OUTPUT":
-      return ["LAST_TURN", "OUTPUT"];
-    case "ENTIRE_INPUT_AND_OUTPUT":
-      return ["ENTIRE_INPUT", "OUTPUT"];
-  }
+  return [...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[scope]];
 }
 
 export function guardrailTargetsToLegacyScope(
   targets: readonly GatewayGuardrailTarget[],
 ): GatewayGuardrailScope | null {
-  const hasEntireInput = targets.includes("ENTIRE_INPUT");
-  const hasLastTurn = targets.includes("LAST_TURN");
   const hasOutput = targets.includes("OUTPUT");
-  if (hasEntireInput) {
+  if (targets.includes("ENTIRE_INPUT")) {
     return hasOutput ? "ENTIRE_INPUT_AND_OUTPUT" : "ENTIRE_INPUT";
   }
-  if (hasLastTurn) {
+  if (targets.includes("LAST_TURN")) {
     return hasOutput ? "LAST_TURN_AND_OUTPUT" : "LAST_TURN";
   }
-  if (hasOutput) {
-    return "OUTPUT";
-  }
-  return null;
+  return hasOutput ? "OUTPUT" : null;
 }
 
 export function resolveGuardrailTargets(record: {
   targets?: readonly GatewayGuardrailTarget[] | null;
   scope?: GatewayGuardrailScope | null;
 }): GatewayGuardrailTarget[] {
-  const mcpTargets = (record.targets ?? []).filter(
-    (target) =>
-      target === "TOOL_CALL_ARGUMENTS" || target === "TOOL_CALL_RESULTS",
-  );
   if (record.scope != null) {
+    const mcpTargets = (record.targets ?? []).filter(isMcpGuardrailTarget);
     return normalizeGuardrailTargets([
-      ...guardrailScopeToTargets(record.scope),
+      ...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[record.scope],
       ...mcpTargets,
     ]);
   }
