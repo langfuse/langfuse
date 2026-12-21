@@ -2,8 +2,7 @@ import { logger } from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { type PrismaContext } from "@/src/features/context/withPrisma";
+import { type ServerContext } from "@/src/features/context/server";
 import { withTransaction } from "@/src/features/context/withTransaction";
 
 /** deleteApiKeys deletes the api keys and audits each delete as the caller */
@@ -44,6 +43,3 @@ function deletionReason(params: apiKeyRepository.DeleteApiKeysParams) {
   if (!("userId" in params)) return undefined;
   return { reason: "user_unbound", userId: params.userId };
 }
-
-/** ServerContext is the authorized caller and the client the service writes through */
-type ServerContext = PrismaContext & AuthorizationContext;
