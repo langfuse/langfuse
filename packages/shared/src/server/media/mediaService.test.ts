@@ -8,8 +8,13 @@ const mocks = vi.hoisted(() => ({
   uploadFile: vi.fn(),
 }));
 
-vi.mock("../../db", () => ({
+vi.mock("../../db", async () => ({
   Prisma: { PrismaClientKnownRequestError: class extends Error {} },
+  withPostgresConnectionRetry: (
+    await vi.importActual<typeof import("../../dbConnectionRetry")>(
+      "../../dbConnectionRetry",
+    )
+  ).withPostgresConnectionRetry,
   prisma: {
     $queryRaw: mocks.queryRaw,
     media: {
@@ -19,6 +24,7 @@ vi.mock("../../db", () => ({
     },
   },
 }));
+vi.mock("../logger", () => ({ logger: { warn: vi.fn() } }));
 vi.mock("../instrumentation", () => ({
   recordHistogram: vi.fn(),
   recordIncrement: vi.fn(),
@@ -31,7 +37,7 @@ import { MediaAssociationOrigin } from "@prisma/client";
 
 import { MediaContentType } from "../../domain/media";
 import { recordHistogram, recordIncrement } from "../instrumentation";
-import { uploadMediaForTrace } from "./mediaService";
+import { findMediaByHash, uploadMediaForTrace } from "./mediaService";
 
 const CONTENT_BYTES = Buffer.from("test-image");
 
@@ -212,5 +218,26 @@ describe("uploadMediaForTrace", () => {
     expect(mocks.queryRaw.mock.calls[0]).toContain(
       MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
     );
+  });
+});
+
+describe("findMediaByHash", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("retries the lookup after a transient connection error", async () => {
+    mocks.queryRaw
+      .mockRejectedValueOnce(new Error("Can't reach database server"))
+      .mockResolvedValueOnce([{ id: "existing-media-id", isUploaded: true }]);
+
+    const media = await findMediaByHash({
+      projectId: "project-id",
+      sha256Hash: "hash",
+      contentType: MediaContentType.PNG,
+    });
+
+    expect(media).toEqual({ id: "existing-media-id", isUploaded: true });
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(2);
   });
 });

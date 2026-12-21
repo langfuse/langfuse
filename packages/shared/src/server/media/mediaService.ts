@@ -3,7 +3,7 @@ import { Readable } from "stream";
 
 import type { MediaAssociationOrigin } from "@prisma/client";
 
-import { Prisma, prisma } from "../../db";
+import { Prisma, prisma, withPostgresConnectionRetry } from "../../db";
 import {
   getFileExtensionFromContentType,
   type MediaContentType,
@@ -240,18 +240,23 @@ export async function findMediaByHash(params: {
 
   // The bpchar cast keeps the comparison on the char(44) column type so the
   // (project_id, sha_256_hash) unique index stays usable for a text parameter.
-  const rows = await prisma.$queryRaw<{ id: string; isUploaded: boolean }[]>`
-    WITH existing AS (
-      SELECT
-        "id",
-        COALESCE("upload_http_status" IN (200, 201), false)
-          AND "content_type" = ${contentType} AS "isUploaded"
-      FROM "media"
-      WHERE "project_id" = ${projectId}
-        AND "sha_256_hash" = ${sha256Hash}::bpchar
-    )${linkCte}
-    SELECT "id", "isUploaded" FROM existing
-  `;
+  // Raw queries skip the connection-retry extension, so retry explicitly; the
+  // optional link insert is idempotent on its unique key, so a rerun is safe.
+  const rows = await withPostgresConnectionRetry(
+    { model: "Media", operation: "findUnique" },
+    () => prisma.$queryRaw<{ id: string; isUploaded: boolean }[]>`
+      WITH existing AS (
+        SELECT
+          "id",
+          COALESCE("upload_http_status" IN (200, 201), false)
+            AND "content_type" = ${contentType} AS "isUploaded"
+        FROM "media"
+        WHERE "project_id" = ${projectId}
+          AND "sha_256_hash" = ${sha256Hash}::bpchar
+      )${linkCte}
+      SELECT "id", "isUploaded" FROM existing
+    `,
+  );
 
   return rows[0] ?? null;
 }
