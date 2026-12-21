@@ -88,5 +88,12 @@ export const PickerAnd24hInput = meta.story({
     // Keyboard navigation: ArrowDown opens at 16:30, next ArrowDown moves to 17:00, Enter selects it
     await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     await expect(input).toHaveValue("17:00");
+
+    // Opening on an off-step custom value via toggle button and pressing Enter preserves the custom value
+    await userEvent.clear(input);
+    await userEvent.type(input, "14:45");
+    await userEvent.click(toggleButton);
+    await userEvent.keyboard("{Enter}");
+    await expect(input).toHaveValue("14:45");
   },
 });

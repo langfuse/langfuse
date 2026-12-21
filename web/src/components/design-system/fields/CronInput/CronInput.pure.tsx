@@ -83,12 +83,14 @@ export function CronInput({
     (preset) => preset.value === normalizedValue,
   );
 
-  const openWithIndex = (index: number) => {
+  const openWithIndex = (index: number | null) => {
     setOpen(true);
     setActiveIndex(index);
-    requestAnimationFrame(() => {
-      optionRefs.current[index]?.scrollIntoView({ block: "nearest" });
-    });
+    if (index !== null) {
+      requestAnimationFrame(() => {
+        optionRefs.current[index]?.scrollIntoView({ block: "nearest" });
+      });
+    }
   };
 
   const moveActiveIndex = (nextIndex: number) => {
@@ -131,7 +133,7 @@ export function CronInput({
                 setOpen(false);
                 setActiveIndex(null);
               } else {
-                openWithIndex(selectedIndex >= 0 ? selectedIndex : 0);
+                openWithIndex(selectedIndex >= 0 ? selectedIndex : null);
               }
               inputRef.current?.focus();
             },

@@ -85,5 +85,10 @@ export const PresetSelectionAndTyping = meta.story({
     await userEvent.clear(input);
     await userEvent.type(input, "*/15 * * * *");
     await expect(input).toHaveValue("*/15 * * * *");
+
+    // Opening on an unmatched custom cron via toggle button and pressing Enter preserves it
+    await userEvent.click(toggleButton);
+    await userEvent.keyboard("{Enter}");
+    await expect(input).toHaveValue("*/15 * * * *");
   },
 });
