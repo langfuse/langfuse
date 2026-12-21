@@ -1,4 +1,4 @@
-import { ArrowUpDown, LayoutGrid, TableIcon } from "@langfuse/icons";
+import { LayoutGrid, TableIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -58,25 +58,6 @@ function encodeReportSortOrder(orderBy: ReportSortOrder): ReportSortOptionKey {
   return `${orderBy.column}:${orderBy.order}`;
 }
 
-function formatReportCountLabel({
-  totalCount,
-  visibleCount,
-  isFiltered,
-}: {
-  totalCount: number | null;
-  visibleCount: number | null;
-  isFiltered: boolean;
-}): string | null {
-  if (totalCount === null || visibleCount === null) {
-    return null;
-  }
-  const noun = totalCount === 1 ? "report" : "reports";
-  if (isFiltered) {
-    return `${visibleCount} of ${totalCount} ${noun}`;
-  }
-  return `${totalCount} ${noun}`;
-}
-
 type ReportsOverviewProps = {
   reports: AsyncTableData<ReportOverviewItem[]>;
   viewMode: ReportsOverviewViewMode;
@@ -119,16 +100,6 @@ export function ReportsOverview({
       : reports;
 
   const isFiltered = searchQuery.trim().length > 0;
-  const totalCount = reports.status === "success" ? reports.data.length : null;
-  const visibleCount =
-    visibleReports.status === "success" ? visibleReports.data.length : null;
-
-  const reportCountLabel = formatReportCountLabel({
-    totalCount,
-    visibleCount,
-    isFiltered,
-  });
-
   const isSearchEmpty =
     visibleReports.status === "success" &&
     visibleReports.data.length === 0 &&
@@ -137,31 +108,23 @@ export function ReportsOverview({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-section flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <div className="w-full max-w-xs min-w-44">
-            <SearchInput
-              value={searchQuery}
-              onChange={onSearchQueryChange}
-              onSubmit={onSearchQueryChange}
-              placeholder="Search reports..."
-              aria-label="Search reports"
-            />
-          </div>
-          {reportCountLabel ? (
-            <span className="text-muted-foreground hidden shrink-0 text-xs sm:inline">
-              {reportCountLabel}
-            </span>
-          ) : null}
+        <div className="w-full max-w-xs min-w-44">
+          <SearchInput
+            value={searchQuery}
+            onChange={onSearchQueryChange}
+            onSubmit={onSearchQueryChange}
+            placeholder="Search reports..."
+            aria-label="Search reports"
+          />
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="w-60">
+          <div className="w-48">
             <SelectInput
               value={encodeReportSortOrder(orderBy)}
               onValueChange={(next) => onOrderByChange(SORT_OPTION_MAP[next])}
               options={[...REPORT_SORT_OPTIONS]}
               placeholder="Sort by"
-              prefix={{ icon: ArrowUpDown, label: "Sort" }}
               aria-label="Sort reports"
             />
           </div>
@@ -173,7 +136,7 @@ export function ReportsOverview({
               }
             }}
           >
-            <Tabs.List variant="inset" size="sm" aria-label="Reports view">
+            <Tabs.List variant="inset" size="md" aria-label="Reports view">
               <Tabs.Trigger value="cards" label="Cards" icon={LayoutGrid} />
               <Tabs.Trigger value="table" label="Table" icon={TableIcon} />
             </Tabs.List>
@@ -182,13 +145,13 @@ export function ReportsOverview({
       </div>
 
       {isSearchEmpty ? (
-        <div className="flex flex-1 flex-col items-center-safe justify-center-safe overflow-y-auto px-4 py-12">
+        <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
           <EmptyState size="md">
             <EmptyState.Illustration
               drawing="noResults"
               motion="subtle"
-              backdrop="none"
-              accent="none"
+              backdrop="grid"
+              accent="highlight"
             />
             <EmptyState.Title level="h3">No matching reports</EmptyState.Title>
             <EmptyState.Description>
@@ -196,8 +159,7 @@ export function ReportsOverview({
             </EmptyState.Description>
             <EmptyState.Actions>
               <Button
-                variant="outline"
-                size="sm"
+                variant="secondary"
                 text="Clear search"
                 onClick={() => onSearchQueryChange("")}
               />

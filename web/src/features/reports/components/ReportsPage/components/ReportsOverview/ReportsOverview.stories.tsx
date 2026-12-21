@@ -143,6 +143,15 @@ export const Empty = meta.story({
   },
 });
 
+export const NoMatchingReports = meta.story({
+  args: {
+    ...baseArgs,
+    reports: { status: "success", data: SAMPLE_REPORTS },
+    searchQuery: "nonexistent report",
+    viewMode: "cards",
+  },
+});
+
 export const EmptyHaloUnavailable = meta.story({
   args: {
     ...baseArgs,

@@ -17,7 +17,7 @@ type ReportEmptyStateProps = {
 
 export function ReportEmptyState({ haloCta }: ReportEmptyStateProps) {
   return (
-    <div className="flex flex-1 flex-col items-center-safe justify-center-safe overflow-y-auto px-4 pt-12 pb-24">
+    <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
       <EmptyState size="lg">
         <EmptyState.Illustration
           drawing="reports"
