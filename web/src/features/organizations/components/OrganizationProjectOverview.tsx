@@ -478,6 +478,11 @@ export const OrganizationProjectOverview = () => {
       <ErrorPage
         title="Organization not found"
         message="This organization does not exist or you do not have access to it."
+        showSwitchAccount
+        additionalButton={{
+          label: "Go to home",
+          href: "/",
+        }}
       />
     );
   }

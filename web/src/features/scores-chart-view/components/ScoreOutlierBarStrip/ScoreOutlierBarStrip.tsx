@@ -207,6 +207,7 @@ export function ScoreOutlierBarStrip({
               width={barWidth}
               height={h}
               fill={color}
+              opacity={0.8}
             />
           );
         })}

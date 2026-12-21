@@ -2,6 +2,7 @@ import { EvalTargetObject } from "@langfuse/shared";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { EvaluatorSessionSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSessionSampleDetail/EvaluatorSessionSampleDetail";
 import { SampleObservationSelectorBase } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import { resolveSelection } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleObservationSelector/EvaluatorSampleObservationSelector";
 import { TRANSCRIPT_SAMPLE_FIELD_REGISTRIES } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
@@ -22,9 +23,11 @@ const ignoreObservation = () => {};
 export function SessionSampleSelectorContainer({
   projectId,
   timeRange,
+  sessionWindow,
 }: {
   projectId: string;
   timeRange: AbsoluteTimeRange | null;
+  sessionWindow: AbsoluteTimeRange;
 }) {
   const filterState = useEvaluatorSetupStore(
     (state) => state.sessionSampleFilter,
@@ -60,6 +63,14 @@ export function SessionSampleSelectorContainer({
       }
       mapObservedOptions={preserveObservedOptions}
       samplePresentation="detail"
+      renderSampleDetail={(title) => (
+        <EvaluatorSessionSampleDetail
+          projectId={projectId}
+          title={title}
+          sessionWindow={sessionWindow}
+          filter={filterState}
+        />
+      )}
       targetObject={EvalTargetObject.SESSION_TRANSCRIPT}
     />
   );

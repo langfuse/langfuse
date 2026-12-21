@@ -83,6 +83,7 @@ function makeJob(): Job<any> {
 
 function baseRow() {
   return {
+    id: "integration-1",
     projectId: "project-1",
     project: { orgId: "org-1" },
     type: "S3",

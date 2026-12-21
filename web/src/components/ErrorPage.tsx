@@ -62,7 +62,14 @@ export const ErrorPage = ({
   const handleSwitchAccount = () => {
     setSwitchAccountError(null);
     setIsSwitchingAccount(true);
-    signOutCleanly({ targetPath: router.asPath }).catch((error) => {
+    const isAuthRoute =
+      router.pathname === "/auth/sign-in" ||
+      router.pathname === "/auth/sign-up";
+    signOutCleanly(
+      isAuthRoute
+        ? { callbackPath: router.asPath }
+        : { targetPath: router.asPath },
+    ).catch((error) => {
       reportError(error, { area: "auth.signOut" });
       setSwitchAccountError("Could not sign out. Please try again.");
       setIsSwitchingAccount(false);
@@ -73,7 +80,7 @@ export const ErrorPage = ({
     <div className="flex h-full flex-col items-center justify-center">
       <AlertCircle __rawClassName="text-dark-red mb-4 h-12 w-12" />
       <h1 className="mb-4 text-xl font-bold">{title}</h1>
-      <p className="mb-6 text-center">{message}</p>
+      <p className="ph-no-capture mb-6 text-center">{message}</p>
       <div className="flex gap-3">
         {session.status === "unauthenticated" ? (
           <Button

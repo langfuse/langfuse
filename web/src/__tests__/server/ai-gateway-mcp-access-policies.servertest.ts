@@ -276,9 +276,16 @@ describe("AI Gateway MCP access policies", () => {
       { includes: ["*"], excludes: [] },
     ]);
 
-    // Member in Support group has Default replaced -> github is rejected with 403 mcp_server_not_allowed.
+    // Member in Support group has Default replaced -> disallowed existing AND nonexistent servers
+    // both fail closed with 403 mcp_server_not_allowed (preventing name enumeration).
     await expect(
       resolveServer(memberKey.fastHashedSecretKey, "github"),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "mcp_server_not_allowed",
+    });
+    await expect(
+      resolveServer(memberKey.fastHashedSecretKey, "does-not-exist"),
     ).rejects.toMatchObject({
       status: 403,
       code: "mcp_server_not_allowed",
@@ -398,6 +405,36 @@ describe("AI Gateway MCP access policies", () => {
       }),
     ).rejects.toThrow(/remote MCP server in this organization/i);
 
+    // Rejects source/tool combinations that collide on `<source>__<tool>` (e.g. `docs` + `_read` vs `docs_` + `read`).
+    const [docs, docsTrailing] = await Promise.all([
+      adminCaller.aiGateway.mcp.create({
+        orgId,
+        name: "docs",
+        url: "https://1.1.1.1/docs",
+        auth: { type: "NONE" },
+      }),
+      adminCaller.aiGateway.mcp.create({
+        orgId,
+        name: "docs_",
+        url: "https://1.1.1.1/docs-trailing",
+        auth: { type: "NONE" },
+      }),
+    ]);
+    await expect(
+      adminCaller.aiGateway.mcp.createVirtual({
+        orgId,
+        name: "colliding-virtual",
+        sources: [
+          { serverId: docs.id, tools: ["_read"] },
+          { serverId: docsTrailing.id, tools: ["read"] },
+        ],
+      }),
+    ).rejects.toThrow(/duplicate virtual tool name/i);
+    await Promise.all([
+      adminCaller.aiGateway.mcp.delete({ orgId, id: docs.id }),
+      adminCaller.aiGateway.mcp.delete({ orgId, id: docsTrailing.id }),
+    ]);
+
     // List filters cleanly by REMOTE vs VIRTUAL while organizationCount covers both.
     const [remoteList, virtualList] = await Promise.all([
       adminCaller.aiGateway.mcp.list({ orgId, type: "REMOTE" }),
@@ -462,6 +499,9 @@ describe("AI Gateway MCP access policies", () => {
       );
       expect(linearSource.tools).toEqual(["list_issues", "get_issue"]);
       expect(resolved.server.sources[1]!.credential_status).toBe("ready");
+      expect(resolved.server.sources[1]!.updated_at).toBe(
+        sentry.updatedAt.getTime(),
+      );
     }
 
     // Updating virtual server replaces sources and instructions.
