@@ -1,11 +1,11 @@
 //! Bounded leftmost-first redaction scanner for `ai-gateway`.
 //!
-//! Runs a pooled lazy forward+reverse DFA with prefix prefiltering and charges
+//! Wraps `regex_automata::hybrid::regex::Regex` with a pooled cache and charges
 //! exact searched bytes (`Cache::search_total_len`) against an `O(N)` budget so
 //! pathological leftmost-first alternations (`X.*Y|X`) cannot cause quadratic
-//! scans. If the lazy DFA cache thrashes, the scan fails closed immediately
-//! rather than falling back to an unbounded `PikeVM`. Optional `__lf_match`
-//! captures are extracted on the matched window only via `meta::Regex`.
+//! scans. If the lazy DFA cache thrashes, `try_search` returns `Err` and the
+//! scan fails closed immediately rather than falling back to `PikeVM`. Optional
+//! `__lf_match` captures are extracted on the matched window only via `meta::Regex`.
 use std::{
     ops::ControlFlow,
     panic::{RefUnwindSafe, UnwindSafe},
@@ -14,7 +14,7 @@ use std::{
 
 use regex_automata::{
     Anchored, Input, MatchKind, PatternID,
-    hybrid::dfa as hybrid_dfa,
+    hybrid::{dfa as hybrid_dfa, regex as hybrid_regex},
     meta,
     nfa::thompson::{self, WhichCaptures},
     util::{captures::Captures, pool::Pool, prefilter::Prefilter},
@@ -45,14 +45,12 @@ pub enum RedactorScanStatus {
 }
 
 struct RedactorCache {
-    fwd: hybrid_dfa::Cache,
-    rev: hybrid_dfa::Cache,
+    hybrid: hybrid_regex::Cache,
     caps: Option<Captures>,
 }
 
 struct RedactorInner {
-    fwd_dfa: hybrid_dfa::DFA,
-    rev_dfa: hybrid_dfa::DFA,
+    regex: hybrid_regex::Regex,
     capture: Option<(meta::Regex, usize)>,
     nfa_states: usize,
     memory_bytes: usize,
@@ -87,11 +85,12 @@ impl Redactor {
         let status = self.inner.for_each_match(&mut cache, text, on_match);
         // Reset a cache that cleared (e.g. after DFA thrashing) or approached
         // counter wraparound so subsequent requests start with a clean budget.
-        if cache.fwd.clear_count() > 0 || cache.fwd.search_total_len() > usize::MAX / 2 {
-            cache.fwd.reset(&self.inner.fwd_dfa);
-        }
-        if cache.rev.clear_count() > 0 || cache.rev.search_total_len() > usize::MAX / 2 {
-            cache.rev.reset(&self.inner.rev_dfa);
+        let needs_reset = cache.hybrid.forward().clear_count() > 0
+            || cache.hybrid.reverse().clear_count() > 0
+            || cache.hybrid.forward().search_total_len() > usize::MAX / 2
+            || cache.hybrid.reverse().search_total_len() > usize::MAX / 2;
+        if needs_reset {
+            cache.hybrid.reset(&self.inner.regex);
         }
         status
     }
@@ -100,8 +99,7 @@ impl Redactor {
 impl RedactorInner {
     fn create_cache(&self) -> RedactorCache {
         RedactorCache {
-            fwd: self.fwd_dfa.create_cache(),
-            rev: self.rev_dfa.create_cache(),
+            hybrid: self.regex.create_cache(),
             caps: None,
         }
     }
@@ -129,55 +127,44 @@ impl RedactorInner {
             let remaining = bytes.len() - pos;
             let input = Input::new(bytes).range(pos..bytes.len());
 
-            let prev_fwd_len = cache.fwd.search_total_len();
-            let prev_fwd_clears = cache.fwd.clear_count();
-            let end_offset = match self.fwd_dfa.try_search_fwd(&mut cache.fwd, &input) {
+            let prev_fwd_len = cache.hybrid.forward().search_total_len();
+            let prev_fwd_clears = cache.hybrid.forward().clear_count();
+            let prev_rev_len = cache.hybrid.reverse().search_total_len();
+            let prev_rev_clears = cache.hybrid.reverse().clear_count();
+
+            let matched = match self.regex.try_search(&mut cache.hybrid, &input) {
+                Ok(Some(m)) => m,
                 Ok(None) => break,
-                Ok(Some(end)) => {
-                    let fwd_delta = if cache.fwd.clear_count() == prev_fwd_clears {
-                        cache.fwd.search_total_len().saturating_sub(prev_fwd_len)
-                    } else {
-                        remaining
-                    };
-                    dfa_scanned = dfa_scanned.saturating_add(fwd_delta);
-                    if dfa_scanned > dfa_byte_budget {
-                        return RedactorScanStatus::BudgetExceeded;
-                    }
-                    end.offset()
-                }
                 Err(_) => return RedactorScanStatus::BudgetExceeded,
             };
 
-            let start_offset =
-                if end_offset == pos || self.fwd_dfa.get_nfa().is_always_start_anchored() {
-                    pos
-                } else {
-                    let prev_rev_len = cache.rev.search_total_len();
-                    let prev_rev_clears = cache.rev.clear_count();
-                    let rev_input = input
-                        .clone()
-                        .span(pos..end_offset)
-                        .anchored(Anchored::Yes)
-                        .earliest(false);
-                    match self.rev_dfa.try_search_rev(&mut cache.rev, &rev_input) {
-                        Ok(start_hm) => {
-                            let rev_delta = if cache.rev.clear_count() == prev_rev_clears {
-                                cache.rev.search_total_len().saturating_sub(prev_rev_len)
-                            } else {
-                                end_offset.saturating_sub(pos)
-                            };
-                            dfa_scanned = dfa_scanned.saturating_add(rev_delta);
-                            if dfa_scanned > dfa_byte_budget {
-                                return RedactorScanStatus::BudgetExceeded;
-                            }
-                            start_hm.map_or(pos, |hm| hm.offset())
-                        }
-                        Err(_) => return RedactorScanStatus::BudgetExceeded,
-                    }
-                };
+            let fwd_delta = if cache.hybrid.forward().clear_count() == prev_fwd_clears {
+                cache
+                    .hybrid
+                    .forward()
+                    .search_total_len()
+                    .saturating_sub(prev_fwd_len)
+            } else {
+                remaining
+            };
+            let rev_delta = if cache.hybrid.reverse().clear_count() == prev_rev_clears {
+                cache
+                    .hybrid
+                    .reverse()
+                    .search_total_len()
+                    .saturating_sub(prev_rev_len)
+            } else {
+                matched.end().saturating_sub(pos)
+            };
+            dfa_scanned = dfa_scanned
+                .saturating_add(fwd_delta)
+                .saturating_add(rev_delta);
+            if dfa_scanned > dfa_byte_budget {
+                return RedactorScanStatus::BudgetExceeded;
+            }
 
             let (raw_start, raw_end) = if let Some((ref cap_re, group_idx)) = self.capture {
-                let win_len = end_offset.saturating_sub(start_offset).max(1);
+                let win_len = matched.end().saturating_sub(matched.start()).max(1);
                 capture_steps =
                     capture_steps.saturating_add(self.nfa_states.saturating_mul(win_len));
                 if capture_steps > capture_step_budget {
@@ -185,13 +172,13 @@ impl RedactorInner {
                 }
                 let caps = cache.caps.get_or_insert_with(|| cap_re.create_captures());
                 let win = Input::new(bytes)
-                    .range(start_offset..end_offset)
+                    .range(matched.start()..matched.end())
                     .anchored(Anchored::Yes);
                 cap_re.captures(win, caps);
                 caps.get_group(group_idx)
-                    .map_or((start_offset, end_offset), |g| (g.start, g.end))
+                    .map_or((matched.start(), matched.end()), |g| (g.start, g.end))
             } else {
-                (start_offset, end_offset)
+                (matched.start(), matched.end())
             };
 
             let start = text.floor_char_boundary(raw_start);
@@ -260,6 +247,7 @@ pub fn compile_redactor(pattern: &str) -> Result<Redactor, String> {
         )
         .build_from_nfa(rev_nfa)
         .map_err(|error| describe(&error))?;
+    let regex = hybrid_regex::Builder::new().build_from_dfas(fwd_dfa, rev_dfa);
 
     let capture = if hir_has_match_group(&hir) {
         let cap_re = meta::Builder::new()
@@ -280,19 +268,19 @@ pub fn compile_redactor(pattern: &str) -> Result<Redactor, String> {
         None
     };
 
-    let nfa_states = fwd_dfa.get_nfa().states().len().max(1);
+    let nfa_states = regex.forward().get_nfa().states().len().max(1);
     // `hybrid::dfa::DFA::memory_usage` omits its embedded NFA (returning 0),
     // so sum the owned NFAs, prefilter, and optional capture regex explicitly.
-    let memory_bytes = fwd_dfa
+    let memory_bytes = regex
+        .forward()
         .get_nfa()
         .memory_usage()
-        .saturating_add(rev_dfa.get_nfa().memory_usage())
+        .saturating_add(regex.reverse().get_nfa().memory_usage())
         .saturating_add(prefilter_bytes)
         .saturating_add(capture.as_ref().map_or(0, |(re, _)| re.memory_usage()));
 
     let inner = Arc::new(RedactorInner {
-        fwd_dfa,
-        rev_dfa,
+        regex,
         capture,
         nfa_states,
         memory_bytes,
@@ -309,8 +297,8 @@ mod tests {
     #[test]
     fn memory_weight_accounts_for_owned_nfas_and_dense_keyword_captures_complete() {
         let simple = compile_redactor(r"\bfoo\b").unwrap();
-        let min_bytes = simple.inner.fwd_dfa.get_nfa().memory_usage()
-            + simple.inner.rev_dfa.get_nfa().memory_usage();
+        let min_bytes = simple.inner.regex.forward().get_nfa().memory_usage()
+            + simple.inner.regex.reverse().get_nfa().memory_usage();
         assert!(simple.memory_usage() >= min_bytes);
 
         let mut words: Vec<String> = (0..400).map(|i| format!("kw{i:03}extra")).collect();
