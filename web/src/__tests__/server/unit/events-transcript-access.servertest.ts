@@ -12,6 +12,9 @@ import {
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { type Session } from "next-auth";
+import { type ProjectScope } from "@langfuse/shared";
+import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
+import { type Policy } from "@/src/features/rbac/types";
 
 const mocks = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
@@ -57,6 +60,7 @@ function createCaller({
   role = "MEMBER",
   sessionEvals = false,
   environment,
+  deniedScopes = [],
 }: {
   email: string;
   flags: string[];
@@ -64,6 +68,7 @@ function createCaller({
   role?: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" | "NONE";
   sessionEvals?: boolean;
   environment?: Partial<Session["environment"]>;
+  deniedScopes?: ProjectScope[];
 }) {
   const session = createSession({
     user: {
@@ -86,8 +91,22 @@ function createCaller({
     ],
     environment,
   });
+  const deny: Policy = {
+    id: "deny",
+    tenantId: OrganizationId("org-id"),
+    roleId: SystemRoleId(role),
+    effect: "DENY",
+    actions: deniedScopes,
+    resources: [ProjectId("project-id")],
+  };
   return appRouter.createCaller(
-    createInnerTRPCContext({ session, headers: {} }),
+    createInnerTRPCContext({
+      session: {
+        ...session,
+        policies: session.policies.map((policies) => [...policies, deny]),
+      },
+      headers: {},
+    }),
   );
 }
 
@@ -289,9 +308,15 @@ describe("events transcript access", () => {
       environment: { v4WriteMode: "legacy" as const },
       allowed: false,
     },
+    {
+      name: "a role without sessions:read",
+      sessionEvals: true,
+      deniedScopes: ["sessions:read" as const],
+      allowed: false,
+    },
   ])(
     "transcriptBySessionId is gated for $name",
-    async ({ sessionEvals, environment, allowed }) => {
+    async ({ sessionEvals, environment, deniedScopes, allowed }) => {
       const input = {
         projectId: "project-id",
         sessionId: "session-id",
@@ -303,6 +328,7 @@ describe("events transcript access", () => {
         defaults: [],
         sessionEvals,
         environment,
+        deniedScopes,
       }).events.transcriptBySessionId(input);
       if (!allowed) {
         await expect(result).rejects.toMatchObject({ code: "FORBIDDEN" });

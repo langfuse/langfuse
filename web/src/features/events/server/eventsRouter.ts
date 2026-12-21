@@ -16,6 +16,7 @@ import {
 } from "@/src/features/feature-flags/utils";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
@@ -654,6 +655,11 @@ export const eventsRouter = createTRPCRouter({
     ),
     { resourceType: "session", action: "read", idKey: "sessionId" },
     async ({ input, ctx, audit }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "sessions:read",
+      });
       throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
       return instrumentAsync(
         { name: "get-transcript-by-session-id-trpc" },
