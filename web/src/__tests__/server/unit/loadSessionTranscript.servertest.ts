@@ -114,6 +114,30 @@ it("assembles one transcript across a session's traces, keeping each trace's too
   ]);
 });
 
+it("takes a repeated tool observation's status from the version it assembles", async () => {
+  const [generation, tool] = turn("trace", 0, {
+    output: { role: "tool", tool_call_id: "call-trace", content: "Hit" },
+    level: "WARNING",
+    statusMessage: "Search was slow",
+  });
+  mocks.read.mockResolvedValue({
+    observations: [
+      generation,
+      tool,
+      { ...tool, level: "DEFAULT", statusMessage: null },
+    ],
+  });
+
+  const { transcript } = await loadSessionTranscript(session);
+
+  const toolMessages = transcript!.threads
+    .flatMap((thread) => thread.currentTurn.messages)
+    .filter((message) => message.role === "tool");
+  expect(toolMessages).toMatchObject([
+    { level: "WARNING", statusMessage: "Search was slow" },
+  ]);
+});
+
 it.each([
   {
     name: "a session the read refuses for its observation count",

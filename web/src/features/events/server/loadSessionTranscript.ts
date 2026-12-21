@@ -32,9 +32,12 @@ export async function loadSessionTranscript(session: {
 }) {
   const read = await getObservationsWithIOForSessionFromEvents(session);
   if ("unavailableReason" in read) return unavailable(read.unavailableReason);
-  const transcript = assembleTranscript(
-    orderObservations(read.observations.map(withStatusOnlyToolResult)),
+  // The read may repeat an observation in several versions; everything below
+  // uses the one version these rows keep.
+  const observations = orderObservations(
+    read.observations.map(withStatusOnlyToolResult),
   );
+  const transcript = assembleTranscript(observations);
   if (
     !transcript?.threads.some(
       (thread) =>
@@ -49,13 +52,13 @@ export async function loadSessionTranscript(session: {
     traceContext: {
       sessionId: session.sessionId,
       traceTimestamp: session.timestamp.toISOString(),
-      environment: read.observations[0]?.environment ?? "default",
+      environment: observations[0]?.environment ?? "default",
       traceName: null,
     },
   });
   if (tooLarge) return unavailable("too_large");
   return {
-    transcript: withToolObservationStatus(transcript, read.observations),
+    transcript: withToolObservationStatus(transcript, observations),
     unavailableReason: null,
   };
 }
