@@ -211,8 +211,7 @@ function SessionSampleMessages({
         <Callout variant="info" align="top" actions={[]}>
           <p>
             Session evaluators run once a session has been idle for the
-            project&apos;s idle time. While a session is active, its latest
-            messages may still be missing here.
+            project&apos;s idle time.
           </p>
         </Callout>
       </div>
