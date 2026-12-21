@@ -2,7 +2,7 @@
 
 import type { PointerEvent as ReactPointerEvent } from "react";
 
-import { timeRangeSelectionPointerStyle } from "@/src/components/design-system/charts/TimeRangeSelection/TimeRangeSelection.pure";
+import { timeRangeSelectionPointerStyle } from "@/src/components/design-system/charts/internal/useChartTimeRangeSelect.pure";
 
 export function TimeRangeSelectionTarget({
   plot,

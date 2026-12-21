@@ -22,8 +22,9 @@ import { TimeRangeSelectionTarget } from "@/src/components/design-system/charts/
 import type { TimeExtent } from "@/src/components/design-system/charts/internal/timeRangeSelectionMath.pure";
 import {
   timeRangeSelectionPointerStyle,
-  useTimeRangeSelection,
-} from "@/src/components/design-system/charts/TimeRangeSelection/TimeRangeSelection.pure";
+  useChartTimeRangeSelect,
+  type ChartTimeRangeSelection,
+} from "@/src/components/design-system/charts/internal/useChartTimeRangeSelect.pure";
 
 type LineChartValues = {
   values: Record<string, number | null>;
@@ -86,6 +87,11 @@ type CommonLineChartProps = {
   compactYAxis?: boolean;
   /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. */
   yBounds?: ValueBounds;
+  /**
+   * Shared drag-to-select controller. Dashboard charts pass one controller so
+   * a drag on any time-series chart draws the same band and commits one range.
+   */
+  timeRangeSelection?: ChartTimeRangeSelection;
 };
 
 type LineChartProps = CommonLineChartProps &
@@ -440,6 +446,7 @@ function LineChartContent(
     thresholds = [],
     ariaLabel = areaVariant ? "Area chart" : "Line chart",
     sync,
+    timeRangeSelection: timeRangeSelectionController,
     onActiveSeriesChange,
     width,
     height,
@@ -452,13 +459,16 @@ function LineChartContent(
   const [hoveredIndex, setHoveredIndex] = useState<number>();
   const [hoveredSeriesId, setHoveredSeriesId] = useState<string>();
   const hideTooltipRef = useRef<() => void>(() => {});
-  const timeRangeSelection = useTimeRangeSelection(() => {
-    hideTooltipRef.current();
-    setHoveredIndex(undefined);
-    setHoveredSeriesId(undefined);
-    onActiveSeriesChange(undefined);
-    sync?.onActiveKeyChange(undefined);
-  });
+  const timeRangeSelection = useChartTimeRangeSelect(
+    timeRangeSelectionController,
+    () => {
+      hideTooltipRef.current();
+      setHoveredIndex(undefined);
+      setHoveredSeriesId(undefined);
+      onActiveSeriesChange(undefined);
+      sync?.onActiveKeyChange(undefined);
+    },
+  );
   const areaGradientId = useId();
   const showXAxisLabels =
     xAxis.type !== "category" || xAxis.labels !== "hidden";

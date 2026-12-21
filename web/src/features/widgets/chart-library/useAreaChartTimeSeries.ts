@@ -20,6 +20,7 @@ import {
   seriesFillColor,
 } from "@/src/features/widgets/chart-library/seriesColors";
 import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
+import { useChartTimeRangeSelectionController } from "@/src/features/widgets/chart-library/ChartTimeRangeSelectionProvider";
 
 export function useAreaChartTimeSeries({
   data,
@@ -41,6 +42,7 @@ export function useAreaChartTimeSeries({
   connectNulls = false,
   hideXAxisLabels = false,
 }: ChartProps) {
+  const timeRangeSelection = useChartTimeRangeSelectionController();
   const allDimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
     () =>
@@ -153,6 +155,7 @@ export function useAreaChartTimeSeries({
     valueFormatter: formatValue,
     connectNulls,
     sync,
+    timeRangeSelection,
     legend: chartLegend,
   };
   return {

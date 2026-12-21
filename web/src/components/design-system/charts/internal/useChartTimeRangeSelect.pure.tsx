@@ -1,138 +1,70 @@
 "use client";
 
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useRef,
-  useState,
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-  type RefObject,
 } from "react";
 
 import {
   gestureIntent,
   selectionFromDrag,
   type TimeExtent,
-  type TimeSelection,
 } from "@/src/components/design-system/charts/internal/timeRangeSelectionMath.pure";
 
-type TimeRangeSelect = (range: { from: Date; to: Date }) => void;
-
-type SelectionStore = {
-  getSnapshot: () => TimeSelection | null;
-  subscribe: (listener: () => void) => () => void;
-  setSelection: (next: TimeSelection | null) => void;
-  commit: (range: TimeSelection) => void;
-  bindCancel: (cancel: (() => void) | null) => void;
-  cancelGesture: () => void;
-  isGesturing: () => boolean;
-};
-
-const TimeRangeSelectionContext = createContext<SelectionStore | null>(null);
-
-const subscribeNothing = () => () => {};
-const getNothing = () => null;
-
-function createSelectionStore(
-  onTimeRangeSelectRef: RefObject<TimeRangeSelect>,
-): SelectionStore {
-  let selection: TimeSelection | null = null;
-  let cancelGesture: (() => void) | null = null;
-  const listeners = new Set<() => void>();
-  const emit = () => {
-    listeners.forEach((listener) => listener());
-  };
-  return {
-    getSnapshot: () => selection,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    setSelection: (next) => {
-      if (
-        selection?.startMs === next?.startMs &&
-        selection?.endMs === next?.endMs
-      ) {
-        return;
-      }
-      selection = next;
-      emit();
-    },
-    commit: (range) => {
-      const startMs = Math.min(range.startMs, range.endMs);
-      const endMs = Math.max(range.startMs, range.endMs);
-      if (endMs <= startMs) return;
-      onTimeRangeSelectRef.current({
-        from: new Date(startMs),
-        to: new Date(endMs),
-      });
-    },
-    bindCancel: (cancel) => {
-      cancelGesture = cancel;
-    },
-    cancelGesture: () => {
-      const cancel = cancelGesture;
-      cancelGesture = null;
-      cancel?.();
-    },
-    isGesturing: () => cancelGesture !== null,
-  };
-}
-
 /**
- * Dashboard-level selection. While one chart is dragged, every time-series
- * chart under this provider reads the same window and draws it.
+ * Shared drag controller for every time-series chart on one dashboard.
+ * The dashboard owns the store. Charts subscribe, so a drag updates the band
+ * without rendering the page again.
  */
-export function TimeRangeSelection({
-  children,
-  onTimeRangeSelect,
-}: {
-  children: ReactNode;
-  onTimeRangeSelect: TimeRangeSelect;
-}) {
-  const onTimeRangeSelectRef = useRef(onTimeRangeSelect);
-  onTimeRangeSelectRef.current = onTimeRangeSelect;
-  const [store] = useState(() => createSelectionStore(onTimeRangeSelectRef));
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !store.isGesturing()) return;
-      event.preventDefault();
-      store.cancelGesture();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [store]);
-  return (
-    <TimeRangeSelectionContext.Provider value={store}>
-      {children}
-    </TimeRangeSelectionContext.Provider>
-  );
-}
+export type ChartTimeRangeSelection = {
+  getSelection: () => { from: Date; to: Date } | null;
+  subscribe: (listener: () => void) => () => void;
+  setSelection: (selection: { from: Date; to: Date } | null) => void;
+  commit: (range: { from: Date; to: Date }) => void;
+};
 
 export const timeRangeSelectionPointerStyle = {
   cursor: "crosshair",
   touchAction: "pan-y",
 } as const;
 
+const subscribeNothing = () => () => {};
+const getNothing = () => null;
+
+function toSelection(range: { from: Date; to: Date } | null) {
+  if (!range) return null;
+  const startMs = range.from.getTime();
+  const endMs = range.to.getTime();
+  if (
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    endMs <= startMs
+  ) {
+    return null;
+  }
+  return { startMs, endMs };
+}
+
 /**
  * Pointer gesture for a time-series plot. The chart writes the current
- * extent into `extentRef` each render. Outside a provider this is a no-op.
+ * extent into `extentRef` each render. Without a controller this is a no-op.
  * Horizontal travel selects a range. Vertical travel stays a page scroll.
  */
-export function useTimeRangeSelection(onDragStart: () => void) {
-  const store = useContext(TimeRangeSelectionContext);
+export function useChartTimeRangeSelect(
+  timeRangeSelection: ChartTimeRangeSelection | undefined,
+  onDragStart: () => void,
+) {
   const extentRef = useRef<TimeExtent | null>(null);
   const dragActiveRef = useRef(false);
   const detachRef = useRef<(() => void) | null>(null);
   const onDragStartRef = useRef(onDragStart);
   onDragStartRef.current = onDragStart;
-  const selection = useSyncExternalStore(
-    store?.subscribe ?? subscribeNothing,
-    store?.getSnapshot ?? getNothing,
+  const range = useSyncExternalStore(
+    timeRangeSelection?.subscribe ?? subscribeNothing,
+    timeRangeSelection?.getSelection ?? getNothing,
     getNothing,
   );
 
@@ -140,7 +72,7 @@ export function useTimeRangeSelection(onDragStart: () => void) {
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<SVGElement>) => {
-      if (!store || event.button !== 0 || !event.isPrimary) return;
+      if (!timeRangeSelection || event.button !== 0 || !event.isPrimary) return;
       if (dragActiveRef.current) return;
       const svg = event.currentTarget.ownerSVGElement;
       const extent = extentRef.current;
@@ -155,8 +87,13 @@ export function useTimeRangeSelection(onDragStart: () => void) {
       let detach = () => {};
 
       const cancel = () => {
-        store.setSelection(null);
+        timeRangeSelection.setSelection(null);
         detach();
+      };
+      const onKey = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key !== "Escape") return;
+        keyEvent.preventDefault();
+        cancel();
       };
       const onMove = (moveEvent: PointerEvent) => {
         lastClientX = moveEvent.clientX;
@@ -181,14 +118,17 @@ export function useTimeRangeSelection(onDragStart: () => void) {
           moveEvent.preventDefault();
         }
         const currentExtent = extentRef.current;
-        store.setSelection(
-          currentExtent
-            ? selectionFromDrag({
-                originX,
-                currentX: lastX,
-                clientSpan: Math.abs(lastClientX - originClientX),
-                extent: currentExtent,
-              })
+        const next = currentExtent
+          ? selectionFromDrag({
+              originX,
+              currentX: lastX,
+              clientSpan: Math.abs(lastClientX - originClientX),
+              extent: currentExtent,
+            })
+          : null;
+        timeRangeSelection.setSelection(
+          next
+            ? { from: new Date(next.startMs), to: new Date(next.endMs) }
             : null,
         );
       };
@@ -201,7 +141,12 @@ export function useTimeRangeSelection(onDragStart: () => void) {
             clientSpan: Math.abs(lastClientX - originClientX),
             extent: currentExtent,
           });
-          if (next) store.commit(next);
+          if (next) {
+            timeRangeSelection.commit({
+              from: new Date(next.startMs),
+              to: new Date(next.endMs),
+            });
+          }
         }
         cancel();
       };
@@ -215,6 +160,7 @@ export function useTimeRangeSelection(onDragStart: () => void) {
         svg.removeEventListener("pointerup", onUp);
         svg.removeEventListener("pointercancel", cancel);
         svg.removeEventListener("pointerleave", onLeave);
+        window.removeEventListener("keydown", onKey);
         try {
           if (svg.hasPointerCapture(pointerId)) {
             svg.releasePointerCapture(pointerId);
@@ -222,24 +168,23 @@ export function useTimeRangeSelection(onDragStart: () => void) {
         } catch {
           // The pointer may already be gone when the gesture ends.
         }
-        store.bindCancel(null);
         detachRef.current = null;
         dragActiveRef.current = false;
       };
 
       detachRef.current = detach;
-      store.bindCancel(cancel);
       svg.addEventListener("pointermove", onMove);
       svg.addEventListener("pointerup", onUp);
       svg.addEventListener("pointercancel", cancel);
       svg.addEventListener("pointerleave", onLeave);
+      window.addEventListener("keydown", onKey);
     },
-    [store],
+    [timeRangeSelection],
   );
 
   return {
-    armed: store !== null,
-    selection: store ? selection : null,
+    armed: timeRangeSelection !== undefined,
+    selection: timeRangeSelection ? toSelection(range) : null,
     dragActiveRef,
     extentRef,
     onPointerDown,
