@@ -6,12 +6,15 @@ import { type ServerContext } from "@/src/features/context/server";
 import { withTransaction } from "@/src/features/context/withTransaction";
 
 /** deleteApiKeys deletes the api keys and audits each delete as the caller */
-export async function deleteApiKeys(
-  ctx: ServerContext,
-  params: apiKeyRepository.DeleteApiKeysParams,
-) {
+export async function deleteApiKeys({
+  ctx,
+  input,
+}: {
+  ctx: ServerContext;
+  input: apiKeyRepository.DeleteApiKeysParams;
+}) {
   return withTransaction(ctx, async (txCtx, tx) => {
-    const apiKeys = await apiKeyRepository.deleteApiKeys(tx, params);
+    const apiKeys = await apiKeyRepository.deleteApiKeys(tx, input);
     for (const apiKey of apiKeys) {
       const orgId = apiKey.orgId ?? apiKey.project?.orgId;
       if (!orgId) {
@@ -28,7 +31,7 @@ export async function deleteApiKeys(
           resourceId: apiKey.id,
           action: "delete",
           before: apiKey,
-          after: deletionReason(params),
+          after: deletionReason(input),
           orgId,
           projectId: apiKey.projectId ?? undefined,
         },

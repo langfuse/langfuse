@@ -215,8 +215,11 @@ export class ProjectService {
             "Deleting the AI Gateway ingestion project requires the gateway:manage permission.",
           );
         }
-        await deleteApiKeys(txCtx, {
-          projectId: params.projectId,
+        await deleteApiKeys({
+          ctx: txCtx,
+          input: {
+            projectId: params.projectId,
+          },
         });
         const project = await tx.project.update({
           where: { id: params.projectId, orgId: params.organizationId },
