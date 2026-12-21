@@ -151,7 +151,11 @@ describe("agent setup instructions", () => {
   it("copies markdown with a heading and docs link", () => {
     for (const instructions of buildAgentSetupInstructions(context)) {
       const markdown = formatAgentSetupMarkdown(instructions);
-      const hasStepPlaceholder = instructions.steps.some(
+      const allSteps = [
+        ...instructions.steps,
+        ...(instructions.fallback?.steps ?? []),
+      ];
+      const hasStepPlaceholder = allSteps.some(
         (step) =>
           step.code?.includes(GATEWAY_KEY_PLACEHOLDER) ||
           step.download?.content.includes(GATEWAY_KEY_PLACEHOLDER),
@@ -162,6 +166,17 @@ describe("agent setup instructions", () => {
       expect(markdown.includes(GATEWAY_KEY_PLACEHOLDER)).toBe(
         hasStepPlaceholder,
       );
+      for (const step of allSteps) {
+        if (step.download?.placeholderWarning) {
+          expect(markdown).toContain(step.download.placeholderWarning);
+        }
+      }
+      if (instructions.fallback) {
+        expect(markdown).toContain(`## ${instructions.fallback.expandLabel}`);
+        for (const fallbackStep of instructions.fallback.steps) {
+          expect(markdown).toContain(fallbackStep.title);
+        }
+      }
       expect(markdown.trimEnd().endsWith(`Docs: ${instructions.docsUrl}`)).toBe(
         true,
       );
