@@ -52,7 +52,7 @@ vi.mock("@/src/utils/base-url", () => ({
   getProductBaseUrl: () => new URL(mockProductBaseUrl.current),
 }));
 vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
-  requireGatewayMcpInvoke: vi.fn(),
+  requireGatewayInvoke: vi.fn(),
 }));
 
 import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";

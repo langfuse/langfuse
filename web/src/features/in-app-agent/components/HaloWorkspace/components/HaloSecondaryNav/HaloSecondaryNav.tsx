@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ClipboardPen, Clock, Plus, Trash2 } from "@langfuse/icons";
+import { Clock, Plus, Trash2 } from "@langfuse/icons";
 
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -206,23 +206,7 @@ export function HaloSecondaryNav({
   };
 
   const renderReportsList = () => {
-    if (!reportsSection) {
-      return null;
-    }
-
-    if (reportsSection.isLoading && reportsSection.reports.length === 0) {
-      return (
-        <div
-          className="flex items-center px-2 py-1.5"
-          role="status"
-          aria-label="Loading reports"
-        >
-          <Spinner size="sm" />
-        </div>
-      );
-    }
-
-    if (reportsSection.reports.length === 0) {
+    if (!reportsSection || reportsSection.reports.length === 0) {
       return null;
     }
 
@@ -236,7 +220,6 @@ export function HaloSecondaryNav({
               aria-current={report.isActive ? "page" : undefined}
               className={NAV_ROW_CLASS}
             >
-              <ClipboardPen size="base" color="muted" aria-hidden />
               <span className="min-w-0 flex-1 truncate" title={report.title}>
                 {report.title}
               </span>
@@ -299,8 +282,12 @@ export function HaloSecondaryNav({
     );
   };
 
-  const hasBottomSections =
-    reportsSection !== null || automationsSection !== null;
+  const showReportsSection =
+    reportsSection !== null &&
+    !reportsSection.isLoading &&
+    reportsSection.reports.length > 0;
+  const showAutomationsSection = automationsSection !== null;
+  const hasBottomSections = showReportsSection || showAutomationsSection;
 
   return (
     <nav
@@ -337,7 +324,7 @@ export function HaloSecondaryNav({
 
       {hasBottomSections ? (
         <div className="flex shrink-0 flex-col gap-2 pt-2">
-          {reportsSection !== null ? (
+          {showReportsSection ? (
             <div className="flex flex-col gap-0.5">
               <div className="flex items-center justify-between gap-2 px-2 pb-1">
                 <span className={SECTION_HEADING_CLASS}>Reports</span>
@@ -346,23 +333,27 @@ export function HaloSecondaryNav({
 
               {renderReportsList()}
 
-              <Link
-                href={reportsSection.viewAllHref}
-                onClick={onNavigate}
-                aria-current={
-                  reportsSection.isViewAllActive ? "page" : undefined
-                }
-                className={`${NAV_ROW_CLASS} text-muted-foreground`}
-              >
-                <ArrowRight size="base" color="muted" aria-hidden />
-                <span className="truncate" title="View all reports">
+              <div className="flex h-8 items-center px-2">
+                <Link
+                  href={reportsSection.viewAllHref}
+                  onClick={onNavigate}
+                  aria-current={
+                    reportsSection.isViewAllActive ? "page" : undefined
+                  }
+                  title="View all reports"
+                  className="text-muted-foreground hover:text-sidebar-foreground aria-[current=page]:text-sidebar-foreground focus-visible:ring-sidebar-ring truncate rounded-sm text-xs outline-hidden transition-colors hover:underline focus-visible:ring-2 aria-[current=page]:underline"
+                >
                   View all reports
-                </span>
-              </Link>
+                </Link>
+              </div>
             </div>
           ) : null}
 
-          {automationsSection !== null ? (
+          {showReportsSection && showAutomationsSection ? (
+            <hr className="border-border mx-2" />
+          ) : null}
+
+          {showAutomationsSection ? (
             <Link
               href={automationsSection.href}
               onClick={onNavigate}

@@ -63,7 +63,6 @@ const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
 const RESOLVE_PROTOCOL_VERSION: &str = "2";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
-const MCP_NOT_ENABLED_ERROR_CODE: &str = "mcp_not_enabled";
 const MCP_SERVER_NOT_ALLOWED_ERROR_CODE: &str = "mcp_server_not_allowed";
 const MCP_SERVER_NOT_FOUND_ERROR_CODE: &str = "mcp_server_not_found";
 const MODEL_DISCOVERY_UNAVAILABLE_ERROR_CODE: &str = "model_discovery_unavailable";
@@ -635,13 +634,6 @@ async fn read_response(
         403 if response
             .headers()
             .get(ERROR_CODE_HEADER)
-            .is_some_and(|value| value == MCP_NOT_ENABLED_ERROR_CODE) =>
-        {
-            return Err(ResolutionError::McpNotEnabled);
-        }
-        403 if response
-            .headers()
-            .get(ERROR_CODE_HEADER)
             .is_some_and(|value| value == MCP_SERVER_NOT_ALLOWED_ERROR_CODE) =>
         {
             return Err(ResolutionError::McpServerNotAllowed);
@@ -908,8 +900,6 @@ pub enum ResolutionError {
     FastModeNotAllowed,
     #[error("no eligible connection")]
     NoRoute,
-    #[error("MCP gateway is not enabled")]
-    McpNotEnabled,
     #[error("MCP server is not allowed")]
     McpServerNotAllowed,
     #[error("MCP server not found")]
