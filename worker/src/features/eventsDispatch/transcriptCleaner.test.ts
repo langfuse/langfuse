@@ -72,4 +72,44 @@ describe("EventsDispatchTranscriptCleaner", () => {
     );
     expect(remaining.flat().map((f) => f.file)).toEqual(fresh);
   });
+
+  it.each([
+    [TRACE_TRANSCRIPT_PREFIX, SESSION_TRANSCRIPT_PREFIX],
+    [SESSION_TRANSCRIPT_PREFIX, TRACE_TRANSCRIPT_PREFIX],
+  ])(
+    "reruns at once while %s has pages left and resumes it from its own cursor",
+    async (backlogPrefix, otherPrefix) => {
+      const backlog = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${backlogPrefix}`;
+      const other = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${otherPrefix}`;
+      // Lists after the fresh objects, which fill one run's 50 pages of 2 keys.
+      const backlogTail = `${backlog}z.json`;
+      const backlogFresh = Array.from(
+        { length: 100 },
+        (_, i) => `${backlog}a${String(i).padStart(3, "0")}.json`,
+      );
+
+      await Promise.all([backlogTail, `${other}a.json`].map(upload));
+      await sleep(1_100);
+      const cutoff = Date.now();
+      await sleep(1_100);
+      await Promise.all([...backlogFresh, `${other}b.json`].map(upload));
+
+      const cleaner = new EventsDispatchTranscriptCleaner();
+      const run = () => {
+        retention.ms = Date.now() - cutoff;
+        return cleaner.processBatch();
+      };
+
+      expect(await run()).toBe(0);
+      expect(await storage.listFiles(backlogTail)).toHaveLength(1);
+      expect((await storage.listFiles(other)).map((f) => f.file)).toEqual([
+        `${other}b.json`,
+      ]);
+
+      expect(await run()).not.toBe(0);
+      expect(await storage.listFiles(backlogTail)).toEqual([]);
+      expect(await storage.listFiles(`${backlog}a000`)).toHaveLength(1);
+    },
+    30_000,
+  );
 });
