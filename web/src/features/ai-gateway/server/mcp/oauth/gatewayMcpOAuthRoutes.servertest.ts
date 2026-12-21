@@ -55,6 +55,7 @@ import {
   getFlowCookieName,
   serializeFlowCookie,
 } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthProtocol";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import authorizeHandler from "@/src/pages/api/ai-gateway/mcp/oauth/authorize";
 import callbackHandler from "@/src/pages/api/ai-gateway/mcp/oauth/callback";
 import clientMetadataHandler from "@/src/pages/api/ai-gateway/mcp/oauth/client-metadata.json";
@@ -120,12 +121,9 @@ describe("MCP OAuth HTTP routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsGatewayDeployed.mockReturnValue(true);
-    mockGetSession.mockResolvedValue({
-      user: {
-        id: "user-1",
-        organizations: [{ id: "org-1", plan: "cloud:pro" }],
-      },
-    });
+    mockGetSession.mockResolvedValue(
+      createSession({ organizations: [{ id: "org-1", plan: "cloud:pro" }] }),
+    );
     mockRateLimit.mockResolvedValue(false);
   });
 
