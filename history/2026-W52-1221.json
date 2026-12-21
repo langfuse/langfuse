@@ -1,0 +1,134 @@
+{
+  "isoWeek": "2026-W52",
+  "label": "2026-W52-1221",
+  "window": { "from": "2026-12-14T05:31:47Z", "to": "2026-12-21T05:31:47Z" },
+  "generatedAt": "2026-12-21",
+  "pass": 1,
+  "workflow": "pipeline.yml (CI/CD)",
+  "method": "successful merge_group runs only; daily median needs >=5 runs; weekly = median of the dense daily medians; 6 successful runs sampled per dense day",
+  "denseDays": ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"],
+  "sparseDays": {
+    "2026-12-19": "0 merge_group runs (Sat)",
+    "2026-12-20": "0 merge_group runs (Sun)",
+    "2026-12-21": "0 merge_group runs (partial Mon, window closes 05:31Z)"
+  },
+  "weeklyAggregate": {
+    "perceived": 292,
+    "gated": 288,
+    "execution": 282,
+    "runnerWait": 12,
+    "webBuildStep": 35,
+    "webRunTestsStep": 81,
+    "webJob": 160,
+    "workerBuildStep": 29,
+    "workerRunTestsStep": 85,
+    "workerJob": 155,
+    "e2eTestsJob": 131,
+    "e2eBuildStep": 33,
+    "e2eRunStep": 41,
+    "storybookJob": 260,
+    "storybookRunStep": 232,
+    "webClientJob": 114,
+    "webClientRunStep": 88,
+    "e2eServerJob": 125,
+    "aiGatewayE2eJob": 284,
+    "fipsMaxJob": 273,
+    "unit": "seconds"
+  },
+  "dailyMedians": {
+    "2026-12-14": { "n": 6, "perceived": 312, "gated": 312, "execution": 300, "runnerWait": 12, "webJob": 189, "webBuild": 59, "webRunTests": 83, "workerJob": 155, "storybookJob": 251, "storybookRun": 223, "webClientJob": 114, "e2eJob": 163, "e2eServerJob": 152, "fipsMax": 280 },
+    "2026-12-15": { "n": 6, "perceived": 309, "gated": 302, "execution": 299, "runnerWait": 14, "webJob": 177, "webBuild": 47, "webRunTests": 79, "workerJob": 162, "storybookJob": 284, "storybookRun": 247, "webClientJob": 118, "e2eJob": 167, "e2eServerJob": 146, "fipsMax": 296 },
+    "2026-12-16": { "n": 6, "perceived": 291, "gated": 271, "execution": 282, "runnerWait": 13, "webJob": 160, "webBuild": 31, "webRunTests": 85, "workerJob": 155, "storybookJob": 255, "storybookRun": 226, "webClientJob": 126, "e2eJob": 125, "e2eServerJob": 125, "fipsMax": 270 },
+    "2026-12-17": { "n": 6, "perceived": 292, "gated": 288, "execution": 281, "runnerWait": 8, "webJob": 155, "webBuild": 32, "webRunTests": 79, "workerJob": 153, "storybookJob": 271, "storybookRun": 241, "webClientJob": 111, "e2eJob": 131, "e2eServerJob": 125, "fipsMax": 273 },
+    "2026-12-18": { "n": 6, "perceived": 286, "gated": 277, "execution": 276, "runnerWait": 12, "webJob": 157, "webBuild": 35, "webRunTests": 81, "workerJob": 155, "storybookJob": 260, "storybookRun": 232, "webClientJob": 104, "e2eJob": 122, "e2eServerJob": 125, "fipsMax": 268 }
+  },
+  "pooled": {
+    "n": 30,
+    "gatedP50": 297,
+    "gatedP90": 354,
+    "perceivedP50": 302,
+    "perceivedP90": 363,
+    "executionP50": 288,
+    "executionP90": 354
+  },
+  "totalRuns": {
+    "allEvents": 2983,
+    "mergeGroup": 467,
+    "success": 446,
+    "failed": 21,
+    "cancelled": 0,
+    "failureRate": "4.5%",
+    "prSuccess": 1450,
+    "gateBlockingFailures": 20,
+    "testFailureShare": "14/21",
+    "infraShare": "5/21",
+    "brokenCommitCascades": "2/21"
+  },
+  "gateDeterminant": { "tests-storybook": 27, "tests-ai-gateway": 1, "test-ai-gateway-e2e": 1, "test-docker-build": 1, "ofSampled": 30 },
+  "executionPole": { "tests-fips": 16, "tests-storybook": 11, "tests-ai-gateway": 1, "test-ai-gateway-e2e": 1, "test-docker-build": 1, "ofSampled": 30 },
+  "comparisonToW51": {
+    "gated": "227 -> 288 (+26.9%)",
+    "perceived": "276 -> 292 (+5.8%)",
+    "execution": "273 -> 282 (+3.3%)",
+    "storybookJob": "136 -> 260 (+91%)",
+    "storybookRunStep": "107 -> 232 (+117%)",
+    "webJob": "186 -> 160 (-14%)",
+    "webBuildStep": "55 -> 35 (-36%)",
+    "e2eTestsJob": "147 -> 131 (-10.9%)",
+    "e2eServerJob": "140 -> 125 (-10.7%)",
+    "webClientJob": "104 -> 114 (+9.6%)",
+    "workerJob": "158 -> 155 (-1.9%)",
+    "fipsMaxJob": "272 -> 273 (flat)",
+    "failureRate": "8.7% -> 4.5%",
+    "note": "The entire gated regression is tests-storybook. Every other gating segment fell or held. storybookRun daily medians are flat across all five dense days (223/247/226/241/232), so this is a clean week-over-week step change inherited from #21797 (merged 2026-12-10T15:39Z, mid-W51), not an intra-week shift. W51's weekly median averaged over pre- and post-#21797 days and hid it; W52 is the first full week under the new regime."
+  },
+  "intraWeekShiftCheck": "No metric moved >=50% over 3+ consecutive days. Largest spread is storybookRun 223..247 (11%) with no trend.",
+  "storybookCeiling": {
+    "jobRangeSeconds": [221, 385],
+    "timeoutMinutes": 10,
+    "maxUtilisation": "64% of the 600s cap",
+    "w51Range": [217, 326]
+  },
+  "vitestSegments": {
+    "note": "Parenthetical terms are SUMMED WORKER time, not wall clock. Compare each term to its own history, never to Duration.",
+    "storybook": { "run": 50336831110, "job": 155278710951, "files": 536, "tests": 2955, "duration": 273.71, "transform": 0, "setup": 212.05, "import": 173.8, "testsTime": 370.89 },
+    "storybookEarlierInWeek": { "run": 49769726216, "job": 153325150574, "files": 518, "tests": 2844, "duration": 201.11, "setup": 142.75, "import": 125.32, "testsTime": 296.47 },
+    "worker": { "job": 155278711148, "files": 255, "tests": 3326, "duration": 90.73, "transform": 9.6, "setup": 0, "import": 224.81, "testsTime": 403.36 },
+    "webClient": { "job": 155278711209, "files": 745, "tests": 6414, "duration": 97.74, "transform": 32.34, "setup": 26.95, "import": 227.98, "testsTime": 105.67, "environment": 151.67 },
+    "web": { "job": 155278711270, "files": 439, "tests": 8326, "duration": 84.41, "transform": 89.26, "setup": 1.99, "import": 572.95, "testsTime": 405.09 }
+  },
+  "slowestStorybookFiles": [
+    { "file": "web/src/features/topics/TopicTreemapView.stories.tsx", "seconds": 35.03, "tests": 18, "w51": "8.06s / 9 tests", "note": "new #1; 7 of the top-10 slowest storybook tests; growth tracks heavy Topics feature work 12-16..12-18" },
+    { "file": "web/src/features/scores/components/DualAnnotationContent.clienttest.tsx", "seconds": 5.14, "tests": 36, "note": "top flake source of the week" }
+  ],
+  "flakyTests": [
+    { "file": "web/src/features/scores/components/DualAnnotationContent.clienttest.tsx", "job": "tests-web-client", "runs": 4, "runIds": [49493017291, 49506067977, 49509962053, 49534792439], "evidence": "4 distinct head SHAs with green merge-queue runs interleaved; retries=0", "verdict": "confirmed flake: a role=\"menu\" query resolves before the menu mounts" },
+    { "file": "storybook: JumpToPlaygroundMenu", "job": "tests-storybook", "runs": 2, "evidence": "distinct SHAs, green runs interleaved", "verdict": "confirmed flake" },
+    { "file": "worker/src/__tests__/llmConnections.test.ts", "job": "test-worker-llm-connections", "runs": 2, "runIds": [49307609991, 49307741178], "verdict": "live-provider failure, carried from W51 (was 6 runs)" },
+    { "file": "ai-gateway e2e", "job": "test-ai-gateway-e2e", "runs": 3, "runIds": [49856744119, 49858785619, 49861295792], "window": "2026-12-16 17:15..17:36Z", "verdict": "one 21-minute external-provider incident, 3 consecutive runs" }
+  ],
+  "infrastructureFailures": {
+    "clickhouseMigrateRace": {
+      "runs": [49617525336, 49837147220, 50148941712, 50320087796],
+      "jobInstances": 6,
+      "step": "Migrate DB",
+      "job": "tests-web",
+      "error": "failed to open database: driver: bad connection in line 0: SHOW TABLES FROM \"default\" LIKE 'schema_migrations'",
+      "cause": "pipeline.yml:1056 starts `pnpm --filter=shared ch:up` as soon as `docker compose up` exits 0, but a fresh ClickHouse accepts connections before it serves queries; packages/shared/clickhouse/scripts/up.sh:129 invokes golang-migrate exactly once with no readiness probe and no retry",
+      "share": "4 of 21 merge-queue failures; the single largest infra cause of the week"
+    },
+    "pnpmSetup502": {
+      "runs": [49854957922],
+      "step": "Run pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b",
+      "job": "tests-fips (web)",
+      "note": "NON-GATING: tests-fips is not in all-ci-passed's needs list, so the run reads failure while the gate passed. Excluded from gateBlockingFailures."
+    }
+  },
+  "brokenCommitCascades": [
+    { "run": 50110353046, "jobs": 9, "cause": "Build failure: Module not found: Can't resolve '@/src/features/open-in-agent/components/OpenInAgentButton/OpenInAgentButton'", "note": "knip + typecheck + 7 Build steps in one run" },
+    { "run": 49823481365, "jobs": 2, "cause": "typecheck failure plus tests-storybook" }
+  ],
+  "storybookHarnessAborts": 0,
+  "retriedBlocks": 0,
+  "note": "Zero `Retried tests` and zero `Flaky` reporter blocks in every sampled job; every `Failed tests` entry reads retries=0. Nothing is retried in-run anywhere, so these numbers are not masking retry policy."
+}

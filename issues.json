@@ -1046,11 +1046,11 @@
   "suggestedDiff": false,
   "diff": null,
   "diffReason": "No diff is emitted. The week's one actionable regression (tests-storybook, +150s on the gating path) lives in web/package.json and web/vitest.storybook.config.mts and can only be judged by running the Storybook browser suite. This sandbox has no node_modules, no pnpm and no browser, so no relevant check could be run, and the rules forbid shipping a diff whose checks were not run. The trade-off is also a product decision (reliability bought with wall clock) that belongs to a human, so it is written up as a costed choice instead.",
-  "appliedOnMain": null,
+  "appliedOnMain": false,
   "expectedImpact": null,
-  "outcome": "report-only",
-  "status": "open",
-  "lastCheckedAt": "2026-12-14",
+  "outcome": "report-only; none of the six follow-ups were acted on during 2026-12-14..12-21. RANK 0 verified against main: git log -S VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB returns only b846d731a1 (#21797 itself) and web/vitest.storybook.config.mts has no commits since 2026-12-14, so the GC trade-off was never tuned. The cost it predicted is now the week's headline: storybookJob 136 -> 260s, storybookRunStep 107 -> 232s, gate determinant tests-storybook 27/30.",
+  "status": "closed-superseded",
+  "lastCheckedAt": "2026-12-21",
   "gateDeterminant": {
    "tests-web": 11,
    "tests-storybook": 9,
@@ -1113,6 +1113,133 @@
    "RANK 3 — otelReplay.properties.* + otelReplay.integration are 205s of summed worker test time in 73 tests; slowest single test 51.62s. The obvious target if workerJob needs to fall.",
    "RANK 4 — web-client import is down from 3.61x to 2.03x of test time after #21676; still the largest single term but no longer the top lever.",
    "RANK 5 — lint went from W50's largest failure bucket (15) to zero."
+  ],
+  "appliedAt": null,
+  "followUpStatusAt20261221": [
+   "RANK 0 storybook GC trade-off — NOT ACTED ON. Confirmed on main by file history, not by metrics. Carried into W52 as the headline finding.",
+   "RANK 1 test-worker-llm-connections live providers — PARTIALLY IMPROVED, not by a CI change. Failures fell 6 -> 2 (runs 49307609991, 49307741178, both 2026-12-14T14:21Z). #22504 touched llm-connections product code (key testing via /models) on 2026-12-18 but does not change what the CI job calls. Structural question still open.",
+   "RANK 2 tests-fips execution pole — IMPROVED WITHOUT ACTION. Pole share fell 30/31 -> 16/30 because tests-storybook grew past it in 11 runs, not because fips got faster (fipsMaxJob 272 -> 273). Still gates nothing. Report only.",
+   "RANK 3 otelReplay worker test time — NOT ACTED ON, and no longer the lever: workerJob is flat at 155s and is not on the gating path in any sampled run.",
+   "RANK 4 web-client import — NOT ACTED ON. webClientJob 104 -> 114 (+9.6%), import 220.0 -> 227.98s. Regressed slightly; still not the top lever.",
+   "RANK 5 lint — STILL ZERO lint failures in 467 merge-queue runs. Closed."
+  ]
+ },
+ {
+  "title": "CI Runtime Report: 2026-12-14..2026-12-21 (W52)",
+  "number": null,
+  "url": null,
+  "openedAt": "2026-12-21",
+  "pass": 1,
+  "isoWeek": "2026-W52",
+  "window": {
+   "from": "2026-12-14",
+   "to": "2026-12-21"
+  },
+  "historyFile": "history/2026-W52-1221.json",
+  "chart": "charts/2026-W52-1221.svg",
+  "note": "Number/url are structurally null: safe-outputs creates the issue after the agent exits and no issue-read MCP tool exists. Identify by label ci-performance, assignee wochinge, title prefix, opened 2026-12-21. Do NOT re-file missing_tool for the issue-reader gap.",
+  "headline": "Reliability is the best it has been all quarter and the gate is the slowest it has been all quarter, for one reason. Merge-queue failure rate halved again, 8.7% -> 4.5% (21 of 467) on 69% more queue traffic, while gated went 227 -> 288s (+26.9%). Every gating segment except one fell or held: webJob 186 -> 160, webBuild 55 -> 35, e2eJob 147 -> 131, e2eServerJob 140 -> 125, workerJob 158 -> 155. tests-storybook went 136 -> 260s (+91%) and is now the gate determinant in 27 of 30 sampled runs, up from 9 of 31. That is the whole regression: it is the W51 RANK 0 trade-off from #21797 arriving in a full week, not a new event, and its daily medians are flat (223/247/226/241/232) so nothing moved inside the week. The one diff this week is elsewhere: the Migrate DB step raced a not-yet-serving ClickHouse in 4 runs, and the retry it lacks is verifiable in this sandbox.",
+  "weeklyAggregate": {
+   "perceived": 292,
+   "gated": 288,
+   "execution": 282,
+   "runnerWait": 12,
+   "webBuildStep": 35,
+   "webRunTestsStep": 81,
+   "webJob": 160,
+   "workerBuildStep": 29,
+   "workerRunTestsStep": 85,
+   "workerJob": 155,
+   "e2eTestsJob": 131,
+   "e2eBuildStep": 33,
+   "e2eRunStep": 41,
+   "storybookJob": 260,
+   "storybookRunStep": 232,
+   "webClientJob": 114,
+   "webClientRunStep": 88,
+   "e2eServerJob": 125,
+   "aiGatewayE2eJob": 284,
+   "fipsMaxJob": 273,
+   "unit": "seconds; median of the 5 dense daily medians (12-14..12-18, Mon-Fri)"
+  },
+  "pooled": {
+   "n": 30,
+   "gatedP50": 297,
+   "gatedP90": 354,
+   "perceivedP50": 302,
+   "perceivedP90": 363,
+   "executionP50": 288,
+   "executionP90": 354
+  },
+  "totalRuns": {
+   "mergeGroup": 467,
+   "success": 446,
+   "failed": 21,
+   "cancelled": 0,
+   "failureRate": "4.5%",
+   "gateBlocking": 20,
+   "testFailureShare": "14/21",
+   "infraShare": "5/21",
+   "cascadeShare": "2/21"
+  },
+  "suggestedDiff": true,
+  "diff": "packages/shared/clickhouse/scripts/up.sh — wrap the single golang-migrate invocation in a bounded readiness retry that only re-runs on connection-class errors",
+  "diffReason": "Four merge-queue runs (49617525336, 49837147220, 50148941712, 50320087796; 6 job instances) failed on the Migrate DB step with the identical error `failed to open database: driver: bad connection in line 0: SHOW TABLES FROM \"default\" LIKE 'schema_migrations'`. pipeline.yml:1056 launches ch:up the moment docker compose up exits 0, but a fresh ClickHouse accepts connections before it serves queries, and up.sh:129 calls migrate exactly once with no readiness probe. This is a service-startup race, not a test being loosened: the retry matches only bad connection / connection refused / connection reset / i/o timeout / unexpected EOF, so a genuine migration error still fails on the first attempt.",
+  "diffVerification": "Verified in-sandbox with a stub golang-migrate on PATH driving the real up.sh (node /tmp/gh-aw/agent/verify-chup.js). Baseline, unpatched: `[ClickHouse slow to serve queries (2 transient)] transientFailures=2 exit=1 migrateCalls=1`. Patched: `[ClickHouse slow to serve queries (2 transient)] transientFailures=2 exit=0 migrateCalls=3`. Guard cases also pass: `[ClickHouse never becomes ready] exit=1 migrateCalls=5` (bounded) and `[genuine migration error (must not retry)] exit=1 migrateCalls=1`. sh -n, bash -n and dash -n all exit 0 on the patched file. The edit was reverted; git status --porcelain is empty.",
+  "expectedImpact": "removes ~4 merge-queue failures per week (19% of this week's 21 failures, 4 of the 5 infrastructure failures); no effect on any timing metric",
+  "appliedOnMain": null,
+  "outcome": "diff-suggested",
+  "status": "open",
+  "lastCheckedAt": "2026-12-21",
+  "gateDeterminant": {
+   "tests-storybook": 27,
+   "tests-ai-gateway": 1,
+   "test-ai-gateway-e2e": 1,
+   "test-docker-build": 1,
+   "ofSampled": 30
+  },
+  "executionPole": {
+   "tests-fips": 16,
+   "tests-storybook": 11,
+   "tests-ai-gateway": 1,
+   "test-ai-gateway-e2e": 1,
+   "test-docker-build": 1,
+   "ofSampled": 30
+  },
+  "flakyTests": [
+   {
+    "file": "web/src/features/scores/components/DualAnnotationContent.clienttest.tsx",
+    "job": "tests-web-client",
+    "runs": 4,
+    "verdict": "new, confirmed flake; 4 distinct SHAs with green runs interleaved, retries=0"
+   },
+   {
+    "file": "storybook JumpToPlaygroundMenu",
+    "job": "tests-storybook",
+    "runs": 2,
+    "verdict": "new, confirmed flake"
+   },
+   {
+    "file": "worker/src/__tests__/llmConnections.test.ts",
+    "job": "test-worker-llm-connections",
+    "runs": 2,
+    "verdict": "carried from W51 (6 -> 2), live provider"
+   },
+   {
+    "file": "ai-gateway e2e",
+    "job": "test-ai-gateway-e2e",
+    "runs": 3,
+    "verdict": "one 21-minute external incident on 2026-12-16, not a per-test flake"
+   }
+  ],
+  "followUps": [
+   "RANK 0 — the tests-storybook trade-off is now measured over a full week and is unambiguous: +124s on the job, +125s on the run step, gate determinant 27/30, and it alone moved gated +61s. #21797's benefit also held: zero storybook harness aborts in 467 runs (W51 had 5 before the fix, 9 the week before). The decision a human still owes: keep paying ~61s of merge-queue latency for that, or tune it. Levers that do not undo the fix: raise VITEST_MAX_WORKERS above 4 on the 8-vCPU runner, or GC every N files rather than every file. Unchanged from W51 RANK 0, which was not acted on.",
+   "RANK 1 — tests-storybook now runs 221-385s against timeout-minutes: 10. The max is at 64% of the cap (W51: 54%). If the Topics suite keeps growing at this week's rate this becomes a timeout, not a latency problem. Watch the max, not the median.",
+   "RANK 2 — web/src/features/topics/TopicTreemapView.stories.tsx went 8.06s/9 tests to 35.03s/18 tests in one week and is now the single slowest storybook file, holding 7 of the top 10 slowest storybook tests. The stories themselves are well written (findBy/waitFor throughout, no sleeps), so this is real new coverage for heavy Topics work, not a defect. Named as the largest single storybook lever if RANK 0 is resolved by trimming rather than by tuning.",
+   "RANK 3 — DualAnnotationContent.clienttest.tsx is the week's top flake (4 merge-queue failures): a role=\"menu\" query resolves before the menu mounts. Fix the query shape, do not retry it. No diff proposed because the web-client suite cannot run here (no node_modules, no pnpm, no browser).",
+   "RANK 4 — tests-fips is no longer the sole execution pole (30/31 -> 16/30), but only because tests-storybook overtook it; fipsMaxJob is flat at 273s. It still gates nothing. Report only, never diff.",
+   "RANK 5 — webClientJob regressed 104 -> 114 (+9.6%) and import went 220.0 -> 227.98s, undoing part of #21676's W51 gain. Not on the gating path in any sampled run. Watch.",
+   "CLOSED — lint: zero failures in 467 merge-queue runs, second week running."
   ]
  }
 ]

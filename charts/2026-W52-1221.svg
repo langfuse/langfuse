@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="1120" viewBox="0 0 880 1120">
+  <style>
+    text { font-family: ui-sans-serif, system-ui, sans-serif; fill: #334155; }
+    .t { font-size: 15px; font-weight: 600; fill: #0f172a; }
+    .ax { font-size: 11px; }
+    .g { stroke: #e2e8f0; stroke-width: 1; }
+    .h { font-size: 18px; font-weight: 700; fill: #0f172a; }
+    .sub { font-size: 12px; fill: #64748b; }
+  </style>
+  <rect width="880" height="1120" fill="#ffffff"/>
+  <text x="90" y="34" class="h">Langfuse CI/CD merge-queue runtime — 2026-W52 (12-14..12-21)</text>
+  <text x="90" y="54" class="sub">Successful merge_group runs only. Daily points are medians of 6 sampled runs; weekly points are the median of the dense daily medians.</text>
+  <text x="90" y="96" class="t">Chart 1 — pipeline totals, daily (seconds)</text>
+  <line x1="90" y1="300.0" x2="850" y2="300.0" class="g"/>
+  <text x="82" y="304.0" class="ax" text-anchor="end">0</text>
+  <line x1="90" y1="252.5" x2="850" y2="252.5" class="g"/>
+  <text x="82" y="256.5" class="ax" text-anchor="end">90</text>
+  <line x1="90" y1="205.0" x2="850" y2="205.0" class="g"/>
+  <text x="82" y="209.0" class="ax" text-anchor="end">180</text>
+  <line x1="90" y1="157.5" x2="850" y2="157.5" class="g"/>
+  <text x="82" y="161.5" class="ax" text-anchor="end">270</text>
+  <line x1="90" y1="110.0" x2="850" y2="110.0" class="g"/>
+  <text x="82" y="114.0" class="ax" text-anchor="end">360</text>
+  <text x="90.0" y="318" class="ax" text-anchor="middle">12-14</text>
+  <text x="280.0" y="318" class="ax" text-anchor="middle">12-15</text>
+  <text x="470.0" y="318" class="ax" text-anchor="middle">12-16</text>
+  <text x="660.0" y="318" class="ax" text-anchor="middle">12-17</text>
+  <text x="850.0" y="318" class="ax" text-anchor="middle">12-18</text>
+  <polyline points="90.0,135.3 280.0,136.9 470.0,146.4 660.0,145.9 850.0,149.1" fill="none" stroke="#3987e5" stroke-width="2.5"/>
+  <circle cx="90.0" cy="135.3" r="3.5" fill="#3987e5"/>
+  <circle cx="280.0" cy="136.9" r="3.5" fill="#3987e5"/>
+  <circle cx="470.0" cy="146.4" r="3.5" fill="#3987e5"/>
+  <circle cx="660.0" cy="145.9" r="3.5" fill="#3987e5"/>
+  <circle cx="850.0" cy="149.1" r="3.5" fill="#3987e5"/>
+  <rect x="90" y="330" width="22" height="3" fill="#3987e5"/>
+  <text x="118" y="337" class="ax">perceived</text>
+  <polyline points="90.0,135.3 280.0,140.6 470.0,157.0 660.0,148.0 850.0,153.8" fill="none" stroke="#de5a20" stroke-width="2.5"/>
+  <circle cx="90.0" cy="135.3" r="3.5" fill="#de5a20"/>
+  <circle cx="280.0" cy="140.6" r="3.5" fill="#de5a20"/>
+  <circle cx="470.0" cy="157.0" r="3.5" fill="#de5a20"/>
+  <circle cx="660.0" cy="148.0" r="3.5" fill="#de5a20"/>
+  <circle cx="850.0" cy="153.8" r="3.5" fill="#de5a20"/>
+  <rect x="240" y="330" width="22" height="3" fill="#de5a20"/>
+  <text x="268" y="337" class="ax">gated (all-ci-passed)</text>
+  <polyline points="90.0,141.7 280.0,142.2 470.0,151.2 660.0,151.7 850.0,154.3" fill="none" stroke="#8875e0" stroke-width="2.5"/>
+  <circle cx="90.0" cy="141.7" r="3.5" fill="#8875e0"/>
+  <circle cx="280.0" cy="142.2" r="3.5" fill="#8875e0"/>
+  <circle cx="470.0" cy="151.2" r="3.5" fill="#8875e0"/>
+  <circle cx="660.0" cy="151.7" r="3.5" fill="#8875e0"/>
+  <circle cx="850.0" cy="154.3" r="3.5" fill="#8875e0"/>
+  <rect x="390" y="330" width="22" height="3" fill="#8875e0"/>
+  <text x="418" y="337" class="ax">execution</text>
+  <text x="90" y="386" class="t">Chart 2 — gating segments, daily (seconds)</text>
+  <line x1="90" y1="590.0" x2="850" y2="590.0" class="g"/>
+  <text x="82" y="594.0" class="ax" text-anchor="end">0</text>
+  <line x1="90" y1="542.5" x2="850" y2="542.5" class="g"/>
+  <text x="82" y="546.5" class="ax" text-anchor="end">75</text>
+  <line x1="90" y1="495.0" x2="850" y2="495.0" class="g"/>
+  <text x="82" y="499.0" class="ax" text-anchor="end">150</text>
+  <line x1="90" y1="447.5" x2="850" y2="447.5" class="g"/>
+  <text x="82" y="451.5" class="ax" text-anchor="end">225</text>
+  <line x1="90" y1="400.0" x2="850" y2="400.0" class="g"/>
+  <text x="82" y="404.0" class="ax" text-anchor="end">300</text>
+  <text x="90.0" y="608" class="ax" text-anchor="middle">12-14</text>
+  <text x="280.0" y="608" class="ax" text-anchor="middle">12-15</text>
+  <text x="470.0" y="608" class="ax" text-anchor="middle">12-16</text>
+  <text x="660.0" y="608" class="ax" text-anchor="middle">12-17</text>
+  <text x="850.0" y="608" class="ax" text-anchor="middle">12-18</text>
+  <polyline points="90.0,431.0 280.0,410.1 470.0,428.5 660.0,418.4 850.0,425.3" fill="none" stroke="#3987e5" stroke-width="2.5"/>
+  <circle cx="90.0" cy="431.0" r="3.5" fill="#3987e5"/>
+  <circle cx="280.0" cy="410.1" r="3.5" fill="#3987e5"/>
+  <circle cx="470.0" cy="428.5" r="3.5" fill="#3987e5"/>
+  <circle cx="660.0" cy="418.4" r="3.5" fill="#3987e5"/>
+  <circle cx="850.0" cy="425.3" r="3.5" fill="#3987e5"/>
+  <rect x="90" y="620" width="22" height="3" fill="#3987e5"/>
+  <text x="118" y="627" class="ax">tests-storybook job</text>
+  <polyline points="90.0,470.3 280.0,477.9 470.0,488.7 660.0,491.8 850.0,490.6" fill="none" stroke="#de5a20" stroke-width="2.5"/>
+  <circle cx="90.0" cy="470.3" r="3.5" fill="#de5a20"/>
+  <circle cx="280.0" cy="477.9" r="3.5" fill="#de5a20"/>
+  <circle cx="470.0" cy="488.7" r="3.5" fill="#de5a20"/>
+  <circle cx="660.0" cy="491.8" r="3.5" fill="#de5a20"/>
+  <circle cx="850.0" cy="490.6" r="3.5" fill="#de5a20"/>
+  <rect x="240" y="620" width="22" height="3" fill="#de5a20"/>
+  <text x="268" y="627" class="ax">tests-web job</text>
+  <polyline points="90.0,491.8 280.0,487.4 470.0,491.8 660.0,493.1 850.0,491.8" fill="none" stroke="#8875e0" stroke-width="2.5"/>
+  <circle cx="90.0" cy="491.8" r="3.5" fill="#8875e0"/>
+  <circle cx="280.0" cy="487.4" r="3.5" fill="#8875e0"/>
+  <circle cx="470.0" cy="491.8" r="3.5" fill="#8875e0"/>
+  <circle cx="660.0" cy="493.1" r="3.5" fill="#8875e0"/>
+  <circle cx="850.0" cy="491.8" r="3.5" fill="#8875e0"/>
+  <rect x="390" y="620" width="22" height="3" fill="#8875e0"/>
+  <text x="418" y="627" class="ax">tests-worker job</text>
+  <text x="90" y="676" class="t">Chart 3 — pipeline totals, weekly (seconds)</text>
+  <line x1="90" y1="850.0" x2="850" y2="850.0" class="g"/>
+  <text x="82" y="854.0" class="ax" text-anchor="end">0</text>
+  <line x1="90" y1="810.0" x2="850" y2="810.0" class="g"/>
+  <text x="82" y="814.0" class="ax" text-anchor="end">90</text>
+  <line x1="90" y1="770.0" x2="850" y2="770.0" class="g"/>
+  <text x="82" y="774.0" class="ax" text-anchor="end">180</text>
+  <line x1="90" y1="730.0" x2="850" y2="730.0" class="g"/>
+  <text x="82" y="734.0" class="ax" text-anchor="end">270</text>
+  <line x1="90" y1="690.0" x2="850" y2="690.0" class="g"/>
+  <text x="82" y="694.0" class="ax" text-anchor="end">360</text>
+  <text x="90.0" y="868" class="ax" text-anchor="middle">W47</text>
+  <text x="242.0" y="868" class="ax" text-anchor="middle">W48</text>
+  <text x="394.0" y="868" class="ax" text-anchor="middle">W49</text>
+  <text x="546.0" y="868" class="ax" text-anchor="middle">W50</text>
+  <text x="698.0" y="868" class="ax" text-anchor="middle">W51</text>
+  <text x="850.0" y="868" class="ax" text-anchor="middle">W52</text>
+  <polyline points="90.0,728.7 242.0,722.4 394.0,728.7 546.0,718.9 698.0,727.3 850.0,720.2" fill="none" stroke="#3987e5" stroke-width="2.5"/>
+  <circle cx="90.0" cy="728.7" r="3.5" fill="#3987e5"/>
+  <circle cx="242.0" cy="722.4" r="3.5" fill="#3987e5"/>
+  <circle cx="394.0" cy="728.7" r="3.5" fill="#3987e5"/>
+  <circle cx="546.0" cy="718.9" r="3.5" fill="#3987e5"/>
+  <circle cx="698.0" cy="727.3" r="3.5" fill="#3987e5"/>
+  <circle cx="850.0" cy="720.2" r="3.5" fill="#3987e5"/>
+  <rect x="90" y="880" width="22" height="3" fill="#3987e5"/>
+  <text x="118" y="887" class="ax">perceived</text>
+  <polyline points="90.0,736.2 242.0,726.0 394.0,749.1 546.0,744.2 698.0,749.1 850.0,722.0" fill="none" stroke="#de5a20" stroke-width="2.5"/>
+  <circle cx="90.0" cy="736.2" r="3.5" fill="#de5a20"/>
+  <circle cx="242.0" cy="726.0" r="3.5" fill="#de5a20"/>
+  <circle cx="394.0" cy="749.1" r="3.5" fill="#de5a20"/>
+  <circle cx="546.0" cy="744.2" r="3.5" fill="#de5a20"/>
+  <circle cx="698.0" cy="749.1" r="3.5" fill="#de5a20"/>
+  <circle cx="850.0" cy="722.0" r="3.5" fill="#de5a20"/>
+  <rect x="240" y="880" width="22" height="3" fill="#de5a20"/>
+  <text x="268" y="887" class="ax">gated (all-ci-passed)</text>
+  <polyline points="90.0,730.9 242.0,725.1 394.0,730.9 546.0,720.7 698.0,728.7 850.0,724.7" fill="none" stroke="#8875e0" stroke-width="2.5"/>
+  <circle cx="90.0" cy="730.9" r="3.5" fill="#8875e0"/>
+  <circle cx="242.0" cy="725.1" r="3.5" fill="#8875e0"/>
+  <circle cx="394.0" cy="730.9" r="3.5" fill="#8875e0"/>
+  <circle cx="546.0" cy="720.7" r="3.5" fill="#8875e0"/>
+  <circle cx="698.0" cy="728.7" r="3.5" fill="#8875e0"/>
+  <circle cx="850.0" cy="724.7" r="3.5" fill="#8875e0"/>
+  <rect x="390" y="880" width="22" height="3" fill="#8875e0"/>
+  <text x="418" y="887" class="ax">execution</text>
+  <text x="90" y="926" class="t">Chart 4 — gating segments, weekly (seconds)</text>
+  <line x1="90" y1="1080.0" x2="850" y2="1080.0" class="g"/>
+  <text x="82" y="1084.0" class="ax" text-anchor="end">0</text>
+  <line x1="90" y1="1045.0" x2="850" y2="1045.0" class="g"/>
+  <text x="82" y="1049.0" class="ax" text-anchor="end">75</text>
+  <line x1="90" y1="1010.0" x2="850" y2="1010.0" class="g"/>
+  <text x="82" y="1014.0" class="ax" text-anchor="end">150</text>
+  <line x1="90" y1="975.0" x2="850" y2="975.0" class="g"/>
+  <text x="82" y="979.0" class="ax" text-anchor="end">225</text>
+  <line x1="90" y1="940.0" x2="850" y2="940.0" class="g"/>
+  <text x="82" y="944.0" class="ax" text-anchor="end">300</text>
+  <text x="90.0" y="1098" class="ax" text-anchor="middle">W49</text>
+  <text x="343.3" y="1098" class="ax" text-anchor="middle">W50</text>
+  <text x="596.7" y="1098" class="ax" text-anchor="middle">W51</text>
+  <text x="850.0" y="1098" class="ax" text-anchor="middle">W52</text>
+  <polyline points="90.0,1024.5 343.3,1013.7 596.7,1016.5 850.0,958.7" fill="none" stroke="#3987e5" stroke-width="2.5"/>
+  <circle cx="90.0" cy="1024.5" r="3.5" fill="#3987e5"/>
+  <circle cx="343.3" cy="1013.7" r="3.5" fill="#3987e5"/>
+  <circle cx="596.7" cy="1016.5" r="3.5" fill="#3987e5"/>
+  <circle cx="850.0" cy="958.7" r="3.5" fill="#3987e5"/>
+  <rect x="90" y="1110" width="22" height="3" fill="#3987e5"/>
+  <text x="118" y="1117" class="ax">tests-storybook job</text>
+  <polyline points="90.0,988.1 343.3,981.1 596.7,993.2 850.0,1005.3" fill="none" stroke="#de5a20" stroke-width="2.5"/>
+  <circle cx="90.0" cy="988.1" r="3.5" fill="#de5a20"/>
+  <circle cx="343.3" cy="981.1" r="3.5" fill="#de5a20"/>
+  <circle cx="596.7" cy="993.2" r="3.5" fill="#de5a20"/>
+  <circle cx="850.0" cy="1005.3" r="3.5" fill="#de5a20"/>
+  <rect x="240" y="1110" width="22" height="3" fill="#de5a20"/>
+  <text x="268" y="1117" class="ax">tests-web job</text>
+  <polyline points="90.0,996.5 343.3,1006.7 596.7,1006.3 850.0,1007.7" fill="none" stroke="#8875e0" stroke-width="2.5"/>
+  <circle cx="90.0" cy="996.5" r="3.5" fill="#8875e0"/>
+  <circle cx="343.3" cy="1006.7" r="3.5" fill="#8875e0"/>
+  <circle cx="596.7" cy="1006.3" r="3.5" fill="#8875e0"/>
+  <circle cx="850.0" cy="1007.7" r="3.5" fill="#8875e0"/>
+  <rect x="390" y="1110" width="22" height="3" fill="#8875e0"/>
+  <text x="418" y="1117" class="ax">tests-worker job</text>
+</svg>
