@@ -873,12 +873,6 @@ mod wasm {
     }
 }
 
-#[cfg(feature = "gateway")]
-mod redactor;
-
-#[cfg(feature = "gateway")]
-pub use redactor::{Redactor, RedactorScanStatus, compile_redactor};
-
 #[cfg(test)]
 mod tests {
     use regex_automata::PatternSet;
@@ -1137,39 +1131,5 @@ mod tests {
         assert!(report.ok);
         let large_set = compile_set(&large_patterns).unwrap();
         assert!(large_set.is_match("contains word_0399_token here"));
-    }
-
-    #[test]
-    fn redactor_bounds_quadratic_alternations_and_dfa_thrashing() {
-        use std::ops::ControlFlow;
-
-        // Dense legitimate linear matches complete within the 8x DFA byte budget.
-        let linear = compile_redactor(r"\b[a-z]+@[a-z]+\.com\b").unwrap();
-        let dense_emails = "user@example.com ".repeat(1000);
-        let mut count = 0usize;
-        let status = linear.for_each_match(&dense_emails, |_, _| {
-            count += 1;
-            ControlFlow::Continue(())
-        });
-        assert_eq!(status, RedactorScanStatus::Completed);
-        assert_eq!(count, 1000);
-
-        // Pathological leftmost-first alternation stops once scanned DFA bytes exceed O(N).
-        let quad = compile_redactor("foo.*bar|foo").unwrap();
-        let repeated = "foo ".repeat(4096);
-        let status = quad.for_each_match(&repeated, |_, _| ControlFlow::Continue(()));
-        assert_eq!(status, RedactorScanStatus::BudgetExceeded);
-
-        // DFA-thrashing pattern fails closed before unbounded PikeVM fallback.
-        let thrash = compile_redactor(".*a.{1,400}X|.").unwrap();
-        let mut rng: u64 = 42;
-        let rand_ab: String = (0..4096)
-            .map(|_| {
-                rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-                if (rng >> 63) == 0 { 'a' } else { 'b' }
-            })
-            .collect();
-        let status = thrash.for_each_match(&rand_ab, |_, _| ControlFlow::Continue(()));
-        assert_eq!(status, RedactorScanStatus::BudgetExceeded);
     }
 }

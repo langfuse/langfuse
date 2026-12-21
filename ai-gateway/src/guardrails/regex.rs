@@ -1,18 +1,39 @@
 //! Bounded cache of compiled multi-pattern guardrail detectors (`MatchKind::All`)
-//! and per-pattern bounded `LeftmostFirst` matchers for redaction span extraction.
+//! and per-pattern `LeftmostFirst` matchers for redaction span extraction.
 use std::{
     hash::{Hash, Hasher},
     ops::ControlFlow,
     sync::{Arc, LazyLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use ai_gateway_guardrail_rules::{Redactor, RedactorScanStatus};
 use quick_cache::{
     Equivalent, Weighter,
     sync::{Cache, GuardResult},
 };
-use regex_automata::meta;
+use regex_automata::{Input, PatternID, meta, util::captures::Captures};
+
+/// Named capture group emitted by boundary-wrapped generated patterns
+/// (`containsWords`, `secretPrefixes`, compressed IPv6) so redaction replaces
+/// only the matched token while user-authored custom regexes with ordinary
+/// capture groups still redact their full match.
+const MATCH_CAPTURE_GROUP_NAME: &str = "__lf_match";
+
+/// Per-request wall-clock budget checked between `for_each_match` iterations so
+/// repeated leftmost-first rescans (`X.*Y|X`) fail closed instead of running
+/// quadratically across a leaf.
+pub(super) const REDACT_SCAN_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Outcome of [`for_each_match`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ScanStatus {
+    /// Scanned the entire leaf within the redaction time budget.
+    Completed,
+    /// Caller's match callback requested an early stop (e.g., memory budget exhausted).
+    Stopped,
+    /// Exceeded [`REDACT_SCAN_TIMEOUT`].
+    TimedOut,
+}
 
 /// A compiled multi-pattern detection regex and, per pattern, `(group_index, pattern_index)`
 /// identifying which guardrail and pattern it belongs to.
@@ -27,9 +48,12 @@ pub(super) struct Compiled {
     bytes: u64,
 }
 
-/// A compiled single-pattern bounded `LeftmostFirst` matcher for redaction span extraction.
+/// A compiled single-pattern `LeftmostFirst` matcher for redaction span extraction.
 pub(super) struct PatternMatcher {
-    redactor: Redactor,
+    regex: meta::Regex,
+    /// Index of the `__lf_match` named capture group, if present. When `None`,
+    /// the regex uses `WhichCaptures::Implicit` and scans via `meta::Regex::find`.
+    match_group: Option<usize>,
     bytes: u64,
 }
 
@@ -119,7 +143,7 @@ pub(super) fn compiled_detector(active: &[(usize, &[String])]) -> Arc<Compiled> 
     }
 }
 
-/// Single-pattern bounded `LeftmostFirst` matcher for one matched `REDACT` pattern.
+/// Single-pattern `LeftmostFirst` matcher for one matched `REDACT` pattern.
 /// Running matched patterns independently ensures overlapping `REDACT` rules
 /// cannot shadow each other and preserves single-pattern literal prefilters.
 pub(super) fn compiled_pattern_redactor(pattern: &str) -> Option<Arc<PatternMatcher>> {
@@ -199,13 +223,20 @@ fn build_detector_matcher(patterns: &[(usize, usize, &String)]) -> Option<Matche
 }
 
 fn build_pattern_matcher(pattern: &str) -> Option<PatternMatcher> {
-    let redactor = ai_gateway_guardrail_rules::compile_redactor(pattern)
+    let regex = ai_gateway_guardrail_rules::compile_captures(pattern)
         .inspect_err(|error| tracing::warn!(%error, "guardrail pattern failed to compile"))
         .ok()?;
-    let bytes = u64::try_from(pattern.len().saturating_add(redactor.memory_usage()))
+    let match_group = regex
+        .group_info()
+        .to_index(PatternID::ZERO, MATCH_CAPTURE_GROUP_NAME);
+    let bytes = u64::try_from(pattern.len().saturating_add(regex.memory_usage()))
         .unwrap_or(u64::MAX)
         .max(1);
-    Some(PatternMatcher { redactor, bytes })
+    Some(PatternMatcher {
+        regex,
+        match_group,
+        bytes,
+    })
 }
 
 #[cfg(test)]
@@ -213,13 +244,62 @@ pub(super) fn pattern_matcher(pattern: &str) -> Option<PatternMatcher> {
     build_pattern_matcher(pattern)
 }
 
-/// Walks every non-overlapping `LeftmostFirst` match of `matcher` in `text`
-/// within a strict linear work budget, passing `(start, end)` aligned to UTF-8
-/// char boundaries.
+/// Walks every non-overlapping `LeftmostFirst` match of `matcher` in `text`,
+/// passing `(start, end)` aligned to UTF-8 char boundaries, accumulating scan
+/// duration into `elapsed` and stopping early if [`REDACT_SCAN_TIMEOUT`] is
+/// reached or `on_match` breaks.
+///
+/// Generated patterns that use the `__lf_match` named capture group to exclude
+/// surrounding boundary characters (such as keyword lists, custom secret
+/// prefixes, and compressed IPv6) report only that group and resume right after
+/// it so adjacent tokens still match. Patterns without `__lf_match` scan via
+/// `meta::Regex::find` with no `Captures` allocation.
 pub(super) fn for_each_match(
     matcher: &PatternMatcher,
+    caps: &mut Option<Captures>,
     text: &str,
-    on_match: impl FnMut(usize, usize) -> ControlFlow<()>,
-) -> RedactorScanStatus {
-    matcher.redactor.for_each_match(text, on_match)
+    elapsed: &mut Duration,
+    mut on_match: impl FnMut(usize, usize) -> ControlFlow<()>,
+) -> ScanStatus {
+    let scan_started = Instant::now();
+    let mut pos = 0usize;
+    while pos <= text.len() {
+        let total = elapsed.saturating_add(scan_started.elapsed());
+        if total >= REDACT_SCAN_TIMEOUT {
+            *elapsed = total;
+            return ScanStatus::TimedOut;
+        }
+        let input = Input::new(text.as_bytes()).range(pos..text.len());
+        let (raw_start, raw_end) = if let Some(group_index) = matcher.match_group {
+            let caps = caps.get_or_insert_with(|| matcher.regex.create_captures());
+            matcher.regex.captures(input, caps);
+            let Some(full) = caps.get_match() else {
+                break;
+            };
+            match caps.get_group(group_index) {
+                Some(group) => (group.start, group.end),
+                None => (full.start(), full.end()),
+            }
+        } else {
+            let Some(full) = matcher.regex.find(input) else {
+                break;
+            };
+            (full.start(), full.end())
+        };
+        let start = text.floor_char_boundary(raw_start);
+        let end = text.ceil_char_boundary(raw_end);
+        if on_match(start, end).is_break() {
+            *elapsed = elapsed.saturating_add(scan_started.elapsed());
+            return ScanStatus::Stopped;
+        }
+        if raw_end > pos {
+            pos = raw_end;
+        } else if pos < text.len() {
+            pos = text.ceil_char_boundary(pos.saturating_add(1));
+        } else {
+            break;
+        }
+    }
+    *elapsed = elapsed.saturating_add(scan_started.elapsed());
+    ScanStatus::Completed
 }

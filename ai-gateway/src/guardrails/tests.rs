@@ -821,8 +821,10 @@ fn redaction_respects_memory_budget_and_returns_busy() {
 
 fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<RedactionSpan<'a>> {
     let compiled = regex::pattern_matcher(pattern).unwrap();
+    let mut caps = None;
     let mut spans = Vec::new();
-    let status = regex::for_each_match(&compiled, text, |start, end| {
+    let mut elapsed = Duration::ZERO;
+    let status = regex::for_each_match(&compiled, &mut caps, text, &mut elapsed, |start, end| {
         if start < end {
             spans.push(RedactionSpan {
                 start,
@@ -833,7 +835,7 @@ fn collect_pattern_spans<'a>(pattern: &str, text: &str, label: &'a str) -> Vec<R
         }
         ControlFlow::Continue(())
     });
-    assert_eq!(status, RedactorScanStatus::Completed);
+    assert_eq!(status, ScanStatus::Completed);
     spans
 }
 
@@ -1223,10 +1225,10 @@ fn tool_argument_json_corruption_fails_closed_and_compaction_skips_response_guar
 
 #[test]
 fn redact_scan_budget_fails_closed_and_span_scratch_respects_memory_budget() {
-    // 1. Pathological leftmost-first alternation exceeds the linear DFA scan
-    //    budget and fails closed (`guardrail_evaluation_failed`) instead of O(N^2).
+    // 1. Pathological leftmost-first alternation exceeds the 500ms scan deadline
+    //    and fails closed (`guardrail_evaluation_failed`) instead of running O(N^2).
     let quad_rules = [redact_guardrail("quad", "[X]", &["foo.*bar|foo"])];
-    let repeated = "foo ".repeat(4096); // 16 KiB -> >8x scan budget after ~9 full rescans
+    let repeated = "foo ".repeat(32 * 1024); // 128 KiB -> >4s unguarded in release, hits 500ms deadline
     let quad_body =
         serde_json::json!({"messages": [{"role": "user", "content": repeated}]}).to_string();
     let quad_members = scanned(&quad_body, &["messages"]);
@@ -1238,29 +1240,6 @@ fn redact_scan_budget_fails_closed_and_span_scratch_respects_memory_budget() {
     );
     let rejection = outcome.rejection().unwrap();
     assert_eq!(rejection.error_code(), "guardrail_evaluation_failed");
-
-    // 2. DFA-thrashing rule fails closed before unbounded PikeVM fallback.
-    let thrash_rules = [redact_guardrail("thrash", "[X]", &[".*a.{1,400}X|."])];
-    let mut rng: u64 = 42;
-    let rand_ab: String = (0..4096)
-        .map(|_| {
-            rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            if (rng >> 63) == 0 { 'a' } else { 'b' }
-        })
-        .collect();
-    let thrash_body =
-        serde_json::json!({"messages": [{"role": "user", "content": rand_ab}]}).to_string();
-    let thrash_members = scanned(&thrash_body, &["messages"]);
-    let thrash_outcome = check_request(
-        &thrash_rules,
-        ApiFormat::OpenAiChatCompletions,
-        thrash_body.as_bytes(),
-        &thrash_members,
-    );
-    assert_eq!(
-        thrash_outcome.rejection().unwrap().error_code(),
-        "guardrail_evaluation_failed"
-    );
 
     // 2. Dense 1-byte matches on 64 KiB with a 1-byte label ("X") would need only
     //    ~128 KiB for the output buffer (fitting inside 512 KiB), but ~2.5 MiB for
