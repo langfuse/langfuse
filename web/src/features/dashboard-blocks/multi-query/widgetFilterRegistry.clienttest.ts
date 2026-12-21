@@ -10,7 +10,12 @@ import {
   partitionWidgetUiTableFiltersToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
+import {
+  flattenOptions,
+  planInputCompletions,
+} from "@/src/features/search-bar/lib/completions";
 import { planCommit } from "@/src/features/search-bar/lib/commit";
+import { validateQuery } from "@/src/features/search-bar/lib/validate";
 import {
   widgetFilterRegistry,
   widgetFilterObservedOptions,
@@ -36,6 +41,60 @@ const columns = (
   );
 
 describe("widget filter search registry", () => {
+  it("treats optional string columns as nullable so -has: is a real filter", () => {
+    const nullable = (view: "traces" | "observations", id: string) =>
+      columns(view).find((column) => column.id === id)?.nullable;
+    for (const id of ["traceName", "user", "session", "version", "release"]) {
+      expect(nullable("traces", id), id).toBe(true);
+    }
+    expect(nullable("traces", "environment")).not.toBe(true);
+    expect(nullable("traces", "tags")).not.toBe(true);
+    for (const id of [
+      "observationName",
+      "user",
+      "providedModelName",
+      "toolNames",
+      "calledToolNames",
+    ]) {
+      expect(nullable("observations", id), id).toBe(true);
+    }
+    expect(nullable("observations", "level")).not.toBe(true);
+    expect(nullable("observations", "type")).not.toBe(true);
+    expect(
+      columns("traces", "v1").find((column) => column.id === "user")?.nullable,
+    ).toBe(true);
+
+    const registry = widgetFilterRegistry(columns("traces"), "traces", "v2");
+    expect(
+      validateQuery("-has:traceName", undefined, registry).diagnostics.map(
+        (diagnostic) => diagnostic.message,
+      ),
+    ).not.toContain(
+      '"traceName" always has a value — this filter matches nothing',
+    );
+    expect(
+      validateQuery("-has:environment", undefined, registry).diagnostics.map(
+        (diagnostic) => diagnostic.message,
+      ),
+    ).toContain(
+      '"environment" always has a value — this filter matches nothing',
+    );
+    expect(
+      flattenOptions(
+        planInputCompletions(
+          {
+            input: "traceName",
+            caret: "traceName".length,
+            observed: {},
+            recents: [],
+            currentQueryText: "traceName",
+          },
+          registry,
+        ),
+      ).map((option) => option.label),
+    ).toContain("-has:traceName");
+  });
+
   it("uses observed values and counts for contextual suggestions while retaining enum choices", () => {
     const observed = widgetFilterObservedOptions(
       columns("observations"),

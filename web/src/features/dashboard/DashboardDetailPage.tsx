@@ -1268,12 +1268,14 @@ function DashboardDetailView({
       type: "stringOptions",
       options: nameOptions,
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Observation Name",
       id: "observationName",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Score Name",
@@ -1293,12 +1295,14 @@ function DashboardDetailView({
       id: "user",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Session",
       id: "session",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Metadata",
@@ -1311,12 +1315,14 @@ function DashboardDetailView({
       id: "release",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
     {
       name: "Version",
       id: "version",
       type: "string",
       internal: "internalValue",
+      nullable: true,
     },
   ];
 
