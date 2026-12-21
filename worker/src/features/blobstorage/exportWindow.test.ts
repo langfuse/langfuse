@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   BLOB_STORAGE_LAG_BUFFER_MS,
+  BLOB_STORAGE_REMAINDER_COALESCE_MS,
   getBlobExportWindow,
   getNextBlobExportSyncAt,
+  isBlobExportWindowCaughtUp,
 } from "./exportWindow";
 
 const MINUTE_MS = 60 * 1000;
@@ -31,6 +33,43 @@ describe("getBlobExportWindow", () => {
       expect(window.maxTimestamp).toEqual(
         new Date(minTimestamp.getTime() + intervalMs),
       );
+    },
+  );
+
+  it("ends a window that reaches the lag buffer at now minus the buffer", () => {
+    const window = getBlobExportWindow({
+      minTimestamp: new Date(schedulerRun.getTime() - 30 * MINUTE_MS),
+      exportFrequency: "hourly",
+      now: schedulerRun,
+    });
+    const lagBufferEnd = new Date(
+      schedulerRun.getTime() - BLOB_STORAGE_LAG_BUFFER_MS,
+    );
+    expect(window.maxTimestamp).toEqual(lagBufferEnd);
+    expect(window.uncappedMaxTimestamp).toEqual(lagBufferEnd);
+    expect(isBlobExportWindowCaughtUp(window)).toBe(true);
+  });
+
+  it.each([
+    [BLOB_STORAGE_REMAINDER_COALESCE_MS - 1, true],
+    [BLOB_STORAGE_REMAINDER_COALESCE_MS, false],
+  ])(
+    "treats a capped window %sms short of the lag buffer as caught up: %s",
+    (remainderMs, caughtUp) => {
+      const window = getBlobExportWindow({
+        minTimestamp: new Date(
+          schedulerRun.getTime() -
+            BLOB_STORAGE_LAG_BUFFER_MS -
+            HOUR_MS -
+            remainderMs,
+        ),
+        exportFrequency: "hourly",
+        now: schedulerRun,
+      });
+      expect(
+        window.uncappedMaxTimestamp.getTime() - window.maxTimestamp.getTime(),
+      ).toBe(remainderMs);
+      expect(isBlobExportWindowCaughtUp(window)).toBe(caughtUp);
     },
   );
 

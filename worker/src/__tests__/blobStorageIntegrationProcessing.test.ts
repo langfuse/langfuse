@@ -948,6 +948,52 @@ describe("BlobStorageIntegrationProcessingJob", () => {
       expect(integration.nextSyncAt).toBeNull();
     });
 
+    it("does not disable an integration that was created again before a customer fault", async () => {
+      const projectId = await setUpIntegration();
+      const original = await prisma.blobStorageIntegration.findUniqueOrThrow({
+        where: { projectId },
+      });
+      mockRecordIncrement.mockClear();
+      mockValidateBlobStorageEndpoint.mockImplementationOnce(async () => {
+        await prisma.blobStorageIntegration.delete({ where: { projectId } });
+        await createIntegration(projectId, {
+          exportFrequency: "hourly",
+          lastSyncAt: original.lastSyncAt,
+        });
+        const err = new Error("Access Denied");
+        err.name = "AccessDenied";
+        Object.assign(err, {
+          Code: "AccessDenied",
+          $metadata: { httpStatusCode: 403 },
+        });
+        throw err;
+      });
+
+      // The final attempt, where a customer fault would disable and notify.
+      await expect(
+        handleBlobStorageIntegrationProjectJob({
+          data: { payload: { projectId } },
+          attemptsMade: 4,
+          opts: { attempts: 5 },
+        } as Job),
+      ).resolves.toBeUndefined();
+
+      // Give the fire-and-forget notification time to (not) run.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const integration = await prisma.blobStorageIntegration.findUniqueOrThrow(
+        { where: { projectId } },
+      );
+      expect(integration.id).not.toBe(original.id);
+      expect(integration.enabled).toBe(true);
+      expect(integration.lastError).toBeNull();
+      expect(integration.lastFailureNotificationSentAt).toBeNull();
+      expect(mockRecordIncrement).not.toHaveBeenCalledWith(
+        BLOB_INTEGRATION_DISABLED_METRIC,
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
     it("leaves the export to another run that claimed it", async () => {
       const projectId = await setUpIntegration();
       const { lastSyncAt: startedFrom } =

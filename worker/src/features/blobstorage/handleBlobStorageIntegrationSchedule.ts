@@ -216,8 +216,6 @@ export const handleBlobStorageIntegrationSchedule = async () => {
   }
 
   await blobStorageIntegrationProcessingQueue.addBulk(
-    // Deduplicated by project and lastSyncAt, so the same window isn't queued
-    // twice.
     blobStorageIntegrationProjects.map((integration) =>
       buildBlobExportJob(
         { projectId: integration.projectId },

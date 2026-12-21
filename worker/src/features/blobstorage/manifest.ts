@@ -20,7 +20,7 @@ export type BlobExportManifestFile = {
   rowCount: number | null;
 };
 
-/** What an export belongs to. Its id is the first segment of every object key. */
+/** What an export belongs to. Its id follows the prefix in object keys. */
 export type BlobExportOwner = { projectId: string };
 
 const getBlobExportPathRoot = (owner: BlobExportOwner): string =>
@@ -30,7 +30,7 @@ const getBlobExportPathRoot = (owner: BlobExportOwner): string =>
 export const describeBlobExportOwner = (owner: BlobExportOwner): string =>
   `project ${owner.projectId}`;
 
-/** `{ projectId }`, for manifest fields, structured log fields and metric tags. */
+/** `{ projectId }`, for manifest fields and structured log fields. */
 export const getBlobExportOwnerFields = (
   owner: BlobExportOwner,
 ): { projectId: string } => ({ projectId: owner.projectId });

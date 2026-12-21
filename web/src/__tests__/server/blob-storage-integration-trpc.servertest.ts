@@ -7,7 +7,9 @@ import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { prisma, type Role } from "@langfuse/shared/src/db";
 import {
   BlobStorageIntegrationProcessingQueue,
+  convertAuditLogStagingRowToClickhouse,
   createOrgProjectAndApiKey,
+  deriveAuditLogEventId,
   logger,
   QueueJobs,
   StorageServiceFactory,
@@ -1115,6 +1117,46 @@ describe("Blob Storage Integration tRPC Router", () => {
       expect(result.success).toBe(true);
       expect(add).toHaveBeenCalledTimes(1);
       expect(auditLogCreateSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("runNow and validate audit request context", () => {
+    it("records the caller's user agent on success and failure audits", async () => {
+      (
+        BlobStorageIntegrationProcessingQueue.getInstance as Mock
+      ).mockReturnValue({ add: vi.fn().mockResolvedValue(undefined) });
+      (StorageServiceFactory.getInstance as Mock).mockReturnValue({
+        uploadWithSignedUrl: vi
+          .fn()
+          .mockRejectedValue(new Error("provider rejected the upload")),
+      });
+
+      const { session, project } = await prepare();
+      await createIntegration({ projectId: project.id });
+      const ctx = createInnerTRPCContext({
+        session,
+        headers: { "user-agent": "blob-audit-test/1.0" },
+      });
+      const caller = appRouter.createCaller({ ...ctx, prisma });
+
+      await caller.blobStorageIntegration.runNow({ projectId: project.id });
+      await expect(
+        caller.blobStorageIntegration.validate({ projectId: project.id }),
+      ).rejects.toThrow("Validation failed");
+
+      for (const action of ["runNow", "validate"]) {
+        const record = await findAuditLog({ projectId: project.id, action });
+        expect(record).not.toBeNull();
+        const id = deriveAuditLogEventId(record!.id, record!.createdAt);
+        const staged = await prisma.auditLogStaging.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(convertAuditLogStagingRowToClickhouse(staged)).toMatchObject({
+          action,
+          user_agent: "blob-audit-test/1.0",
+        });
+        await prisma.auditLogStaging.delete({ where: { id } });
+      }
     });
   });
 
