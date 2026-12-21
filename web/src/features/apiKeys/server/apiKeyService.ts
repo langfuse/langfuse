@@ -27,18 +27,8 @@ export async function deleteApiKey({
   ctx: ServerContext;
   input: DeleteApiKeyInput;
 }) {
-  await withTransaction(ctx, async (txCtx, tx) => {
-    const [apiKey] = await apiKeyRepository.findApiKeys(tx, {
-      id: input.id,
-      isInAppAgentKey: false,
-    });
-    if (!apiKey || !belongsTo(apiKey, input)) throw new LangfuseNotFoundError();
-    const [deleted] = await deleteApiKeys({
-      ctx: txCtx,
-      input: scopedById(apiKey),
-    });
-    if (!deleted) throw new LangfuseNotFoundError();
-  });
+  const [deleted] = await deleteApiKeys({ ctx, input });
+  if (!deleted) throw new LangfuseNotFoundError();
 }
 
 /** deleteApiKeys deletes the api keys of one scope the input selects once the caller may delete them, and audits each delete as the caller */
@@ -51,7 +41,7 @@ export async function deleteApiKeys({
 }) {
   assertCanDeleteApiKeys(ctx, input);
   return withTransaction(ctx, async (txCtx, tx) => {
-    const apiKeys = await apiKeyRepository.findAndDeleteApiKeys(
+    const apiKeys = await apiKeyRepository.deleteApiKeys(
       tx,
       toFindParams(input),
     );
@@ -137,7 +127,7 @@ function principalUserId(principal: Principal): string | undefined {
 /** toFindParams selects the keys the input names, restricted to its scope */
 function toFindParams(
   input: DeleteApiKeysInput,
-): apiKeyRepository.FindApiKeysParams {
+): apiKeyRepository.DeleteApiKeysParams {
   switch (input.scope) {
     case "PROJECT":
       return { ...projectSelection(input), scope: "PROJECT" };
@@ -166,37 +156,6 @@ function projectSelection(input: DeleteProjectApiKeysInput) {
   return { id: input.id, isInAppAgentKey: false, projectId: input.projectId };
 }
 
-/** belongsTo tells whether the api key belongs to the project or organization the input names */
-function belongsTo(apiKey: FoundApiKey, input: DeleteApiKeyInput) {
-  if ("projectId" in input) return apiKey.projectId === input.projectId;
-  return owningOrgId(apiKey) === input.orgId;
-}
-
-/** scopedById selects exactly the found api key under its own scope */
-function scopedById(apiKey: FoundApiKey): DeleteApiKeysInput {
-  switch (apiKey.scope) {
-    case "PROJECT":
-      return {
-        scope: "PROJECT",
-        projectId: apiKey.projectId ?? "",
-        id: apiKey.id,
-      };
-    case "USER":
-      return {
-        scope: "USER",
-        userId: apiKey.userId ?? "",
-        orgId: apiKey.orgId ?? undefined,
-        id: apiKey.id,
-      };
-    case "ORGANIZATION":
-      return {
-        scope: "ORGANIZATION",
-        orgId: apiKey.orgId ?? "",
-        id: apiKey.id,
-      };
-  }
-}
-
 /** owningOrgId is the organization of an org or user key, or of a project key's project */
 function owningOrgId(apiKey: FoundApiKey) {
   switch (apiKey.scope) {
@@ -217,82 +176,120 @@ function deletionReason(input: DeleteApiKeysInput) {
 /** updateApiKey renames one api key the caller may rename and audits it as the caller */
 export async function updateApiKey({
   ctx,
-  input: { orgId, id, name },
+  input,
 }: {
   ctx: ServerContext;
   input: UpdateApiKeyInput;
 }) {
   const apiKey = await withTransaction(ctx, async (txCtx, tx) => {
-    const [apiKey] = await apiKeyRepository.findApiKeys(tx, {
-      id,
-      isInAppAgentKey: false,
-    });
-    if (
-      !apiKey ||
-      owningOrgId(apiKey) !== orgId ||
-      !isMember(txCtx.principal, orgId)
-    ) {
+    const apiKey = await findUpdatableApiKey(tx, input);
+    if (!apiKey || !isInTenant(txCtx.principal, input)) {
       throw new LangfuseNotFoundError();
     }
-    assertCanUpdateApiKey(txCtx, apiKey, orgId);
-    if (await isGatewayKey(tx, apiKey)) assertGatewayKeyName(name);
-    await tx.apiKey.update({ where: { id }, data: { note: name } });
+    assertCanUpdateApiKey(txCtx, input);
+    if (isGatewayKey(apiKey)) assertGatewayKeyName(input.name);
+    await tx.apiKey.update({
+      where: { id: input.id },
+      data: { note: input.name },
+    });
     await auditLog({
       ctx: txCtx,
       input: {
         resourceType: "apiKey",
-        resourceId: id,
+        resourceId: input.id,
         action: "update",
         before: { note: apiKey.note },
-        after: { note: name },
-        orgId,
+        after: { note: input.name },
+        orgId: auditedOrgId(apiKey, input),
         projectId: apiKey.projectId ?? undefined,
       },
     });
     return apiKey;
   });
   await invalidateGatewayResolveCache(apiKey);
-  return { id, name };
+  return { id: input.id, name: input.name };
 }
 
-/** isMember reports whether the principal belongs to the org; admins belong to every org */
-function isMember(principal: Principal, orgId: string): boolean {
+/** findUpdatableApiKey loads the non-agent api key the input names within its scope */
+async function findUpdatableApiKey(
+  tx: Prisma.TransactionClient,
+  input: UpdateApiKeyInput,
+) {
+  return tx.apiKey.findFirst({
+    where: updatableWhere(input),
+    select: {
+      note: true,
+      projectId: true,
+      fastHashedSecretKey: true,
+      project: { select: { orgId: true } },
+      gatewayAssociation: { select: { apiKeyId: true } },
+      roleAssignments: {
+        where: { systemRole: { in: GATEWAY_KEY_ROLES } },
+        select: { id: true },
+      },
+    },
+  });
+}
+
+/** updatableWhere selects the non-agent api key the input names within its scope */
+function updatableWhere(input: UpdateApiKeyInput): Prisma.ApiKeyWhereInput {
+  const key = { id: input.id, isInAppAgentKey: false, scope: input.scope };
+  switch (input.scope) {
+    case "PROJECT":
+      return { ...key, projectId: input.projectId };
+    case "ORGANIZATION":
+      return { ...key, orgId: input.orgId };
+    case "USER":
+      return { ...key, orgId: input.orgId, userId: input.userId };
+  }
+}
+
+/** isInTenant reports whether the input's project or org belongs to the principal; admins reach every tenant */
+function isInTenant(principal: Principal, input: UpdateApiKeyInput): boolean {
   if (principal.kind === "admin") return true;
-  return principal.organizations.some((org) => org.orgId === orgId);
+  if (input.scope === "PROJECT") {
+    return principal.organizations.some((org) =>
+      org.projectIds.includes(input.projectId),
+    );
+  }
+  return principal.organizations.some((org) => org.orgId === input.orgId);
 }
 
-/** assertCanUpdateApiKey throws a 401 or 403 unless the caller may rename the api key */
+/** assertCanUpdateApiKey throws a 401 or 403 unless the caller may rename the input's api key */
 function assertCanUpdateApiKey(
   ctx: ServerContext,
-  { scope, projectId, userId }: FoundApiKey,
-  orgId: string,
+  input: UpdateApiKeyInput,
 ): void {
-  switch (scope) {
+  switch (input.scope) {
     case "PROJECT":
       return assertAccess({
         ctx,
         action: "apiKeys:CUD",
-        projectId: projectId ?? "",
+        projectId: input.projectId,
       });
     case "USER":
-      if (userId === principalUserId(ctx.principal)) return;
+      if (input.userId === principalUserId(ctx.principal)) return;
       throw new ForbiddenError(userKeyOwnerOnly);
     case "ORGANIZATION":
-      return assertAccess({ ctx, action: "organization:CRUD_apiKeys", orgId });
+      return assertAccess({
+        ctx,
+        action: "organization:CRUD_apiKeys",
+        orgId: input.orgId,
+      });
   }
 }
 
+/** auditedOrgId is the organization a rename is audited under: the input's, or the project key's project's */
+function auditedOrgId(apiKey: UpdatableApiKey, input: UpdateApiKeyInput) {
+  if (input.scope === "PROJECT") return apiKey.project?.orgId ?? "";
+  return input.orgId;
+}
+
 /** isGatewayKey reports whether the api key is associated with the gateway or holds a gateway role */
-async function isGatewayKey(
-  tx: Prisma.TransactionClient,
-  apiKey: FoundApiKey,
-): Promise<boolean> {
-  if (apiKey.gatewayAssociation) return true;
-  const gatewayRole = await tx.roleAssignment.findFirst({
-    where: { apiKeyId: apiKey.id, systemRole: { in: GATEWAY_KEY_ROLES } },
-    select: { id: true },
-  });
-  return gatewayRole !== null;
+function isGatewayKey(apiKey: UpdatableApiKey): boolean {
+  return (
+    apiKey.gatewayAssociation !== null || apiKey.roleAssignments.length > 0
+  );
 }
 
 /** assertGatewayKeyName throws a 400 for a blank gateway key name */
@@ -304,19 +301,16 @@ function assertGatewayKeyName(name: string): void {
 /** invalidateGatewayResolveCache drops gateway contexts that snapshot the api key's name */
 async function invalidateGatewayResolveCache({
   fastHashedSecretKey,
-}: FoundApiKey): Promise<void> {
+}: UpdatableApiKey): Promise<void> {
   if (!fastHashedSecretKey) return;
   await invalidateGatewayResolveCacheForApiKey(fastHashedSecretKey);
 }
 
-/** DeleteApiKeyInput names one api key and the project or organization it must belong to */
-export type DeleteApiKeyInput = { id: string } & (
-  | { orgId: string }
-  | { projectId: string }
-);
-
-/** UpdateApiKeyInput names one api key in the organization and its new name */
-export type UpdateApiKeyInput = { orgId: string; id: string; name: string };
+/** DeleteApiKeyInput selects one api key of one scope */
+export type DeleteApiKeyInput =
+  | { scope: "PROJECT"; projectId: string; id: string }
+  | { scope: "ORGANIZATION"; orgId: string; id: string }
+  | { scope: "USER"; userId: string; orgId: string; id: string };
 
 /** DeleteApiKeysInput selects keys of one scope: one key, a project's or several projects' keys, or a user's keys */
 export type DeleteApiKeysInput =
@@ -331,5 +325,13 @@ type DeleteProjectApiKeysInput =
 
 /** FoundApiKey is an api key as the repository finds it */
 type FoundApiKey = Awaited<
-  ReturnType<typeof apiKeyRepository.findApiKeys>
+  ReturnType<typeof apiKeyRepository.deleteApiKeys>
 >[number];
+
+/** UpdateApiKeyInput selects one api key of one scope and its new name */
+export type UpdateApiKeyInput = DeleteApiKeyInput & { name: string };
+
+/** UpdatableApiKey is the api key fields a rename reads */
+type UpdatableApiKey = NonNullable<
+  Awaited<ReturnType<typeof findUpdatableApiKey>>
+>;

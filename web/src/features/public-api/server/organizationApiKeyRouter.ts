@@ -149,7 +149,12 @@ export const organizationApiKeysRouter = createTRPCRouter({
     .mutation(async ({ input, ctx }) => {
       await updateApiKey({
         ctx,
-        input: { orgId: input.orgId, id: input.keyId, name: input.name },
+        input: {
+          scope: "ORGANIZATION",
+          orgId: input.orgId,
+          id: input.keyId,
+          name: input.name,
+        },
       });
     }),
   delete: protectedOrganizationProcedure
@@ -159,7 +164,9 @@ export const organizationApiKeysRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .mutation(deleteApiKey),
+    .mutation(({ ctx, input }) =>
+      deleteApiKey({ ctx, input: { scope: "ORGANIZATION", ...input } }),
+    ),
 });
 
 function hasName(name: string | null | undefined) {

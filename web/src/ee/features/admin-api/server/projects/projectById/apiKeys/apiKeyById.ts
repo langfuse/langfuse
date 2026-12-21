@@ -30,7 +30,10 @@ export async function handleDeleteApiKey(
   ctx: ServerContext,
 ) {
   try {
-    await deleteApiKey({ ctx, input: { id: apiKeyId, projectId } });
+    await deleteApiKey({
+      ctx,
+      input: { scope: "PROJECT", id: apiKeyId, projectId },
+    });
   } catch (error) {
     if (!(error instanceof BaseError)) throw error;
     return writeProjectError(res, error);

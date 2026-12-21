@@ -56,6 +56,7 @@ describe("apiKeys.update", () => {
 
       await expect(
         callerFor(owner, "OWNER").apiKeys.update({
+          scope: "ORGANIZATION",
           orgId,
           id: key.id,
           name: "renamed",
@@ -70,6 +71,7 @@ describe("apiKeys.update", () => {
 
       await expect(
         callerFor(member, "ADMIN").apiKeys.update({
+          scope: "ORGANIZATION",
           orgId,
           id: key.id,
           name: "renamed",
@@ -83,6 +85,7 @@ describe("apiKeys.update", () => {
 
       await expect(
         callerFor(owner, "OWNER").apiKeys.update({
+          scope: "ORGANIZATION",
           orgId,
           id: key.id,
           name: "  ",
@@ -97,6 +100,8 @@ describe("apiKeys.update", () => {
       const key = await createProjectKey(projectId);
 
       await callerFor(member, "MEMBER", "ADMIN").apiKeys.update({
+        scope: "PROJECT",
+        projectId: projectId,
         orgId,
         id: key.id,
         name: "renamed",
@@ -110,6 +115,8 @@ describe("apiKeys.update", () => {
 
       await expect(
         callerFor(member, "MEMBER", "MEMBER").apiKeys.update({
+          scope: "PROJECT",
+          projectId: projectId,
           orgId,
           id: key.id,
           name: "renamed",
@@ -123,6 +130,8 @@ describe("apiKeys.update", () => {
 
       await expect(
         callerFor(member, "MEMBER", "ADMIN").apiKeys.update({
+          scope: "PROJECT",
+          projectId: otherProjectId,
           orgId,
           id: key.id,
           name: "renamed",
@@ -137,6 +146,8 @@ describe("apiKeys.update", () => {
       const key = await createUserKey(member);
 
       await callerFor(member, "VIEWER").apiKeys.update({
+        scope: "USER",
+        userId: member,
         orgId,
         id: key.id,
         name: "renamed",
@@ -150,6 +161,8 @@ describe("apiKeys.update", () => {
 
       await expect(
         callerFor(otherMember, "ADMIN").apiKeys.update({
+          scope: "USER",
+          userId: member,
           orgId,
           id: key.id,
           name: "renamed",
@@ -163,6 +176,8 @@ describe("apiKeys.update", () => {
 
       await expect(
         callerFor(owner, "OWNER").apiKeys.update({
+          scope: "USER",
+          userId: member,
           orgId,
           id: key.id,
           name: "renamed",
@@ -187,6 +202,7 @@ describe("apiKeys.update", () => {
 
     await expect(
       callerFor(owner, "OWNER").apiKeys.update({
+        scope: "ORGANIZATION",
         orgId,
         id: key.id,
         name: "renamed",
@@ -208,6 +224,22 @@ describe("apiKeys.update", () => {
 
     await expect(
       callerFor(owner, "OWNER").apiKeys.update({
+        scope: "PROJECT",
+        projectId,
+        orgId,
+        id: key.id,
+        name: "renamed",
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(nameOf(key.id)).resolves.toBe("original");
+  });
+
+  it("returns NOT_FOUND when the input names another scope than the key's", async () => {
+    const key = await createProjectKey(projectId);
+
+    await expect(
+      callerFor(owner, "OWNER").apiKeys.update({
+        scope: "ORGANIZATION",
         orgId,
         id: key.id,
         name: "renamed",
@@ -220,6 +252,8 @@ describe("apiKeys.update", () => {
     const key = await createProjectKey(projectId);
 
     await callerFor(owner, "OWNER").apiKeys.update({
+      scope: "PROJECT",
+      projectId,
       orgId,
       id: key.id,
       name: "renamed",
