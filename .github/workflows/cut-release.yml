@@ -173,7 +173,8 @@ jobs:
           name: release-candidate-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
-          retention-days: 1
+          # Keep the candidate through FIPS and GitHub's 30-day approval window.
+          retention-days: 35
 
   fips:
     needs: prepare

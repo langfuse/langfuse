@@ -18,24 +18,26 @@ jobs:
     permissions:
       actions: read
     outputs:
-      last_green: ${{ steps.lookup.outputs.last_green }}
+      sha: ${{ steps.lookup.outputs.sha }}
     steps:
-      - name: Find the last successful scheduled run
+      - name: Find the last completed scheduled run
         id: lookup
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' && github.run_attempt == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if last_green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fips.yml/runs?event=schedule&branch=main&status=success&per_page=1" \
-            --jq '.workflow_runs[0].head_sha // empty') && [[ "$last_green" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "last_green=$last_green" >> "$GITHUB_OUTPUT"
+          # A cancelled run may never have started the suites.
+          if sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/fips.yml/runs?event=schedule&branch=main&status=completed&per_page=1" \
+            --jq '.workflow_runs[0] | select(.conclusion == "success" or .conclusion == "failure") | .head_sha // empty') &&
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::No verified previous run. Running both FIPS suites."
           fi
 
   tests:
     needs: previous
-    if: needs.previous.outputs.last_green != github.sha
+    if: needs.previous.outputs.sha != github.sha
     permissions:
       contents: read
     uses: ./.github/workflows/_tests-fips.yml
@@ -47,9 +49,7 @@ jobs:
 
   notify-slack-on-failure:
     needs: [previous, tests]
-    if: >-
-      !cancelled() && github.event_name == 'schedule' &&
-      needs.previous.outputs.last_green != github.sha && needs.tests.result != 'success'
+    if: failure()
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -63,7 +63,7 @@ jobs:
         uses: ./.github/actions/notify-slack-failure
         with:
           message: >-
-            ❌ FIPS failed on main.
-            ${{ needs.previous.outputs.last_green && format('{0}/{1}/compare/{2}...{3}', github.server_url, github.repository, needs.previous.outputs.last_green, github.sha) || format('{0}/{1}/commit/{2}', github.server_url, github.repository, github.sha) }}
+            ❌ FIPS failed on ${{ github.ref_name }}.
+            ${{ needs.previous.outputs.sha && format('{0}/{1}/compare/{2}...{3}', github.server_url, github.repository, needs.previous.outputs.sha, github.sha) || format('{0}/{1}/commit/{2}', github.server_url, github.repository, github.sha) }}
           severity: CI
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
