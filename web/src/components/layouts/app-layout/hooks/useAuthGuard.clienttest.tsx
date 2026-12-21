@@ -208,32 +208,4 @@ describe("useAuthGuard", () => {
       message: "Redirecting",
     });
   });
-
-  test("redirects to targetPath when an unauthenticated user signs in on the page with a different email", () => {
-    mockRouter({
-      pathname: "/auth/sign-in",
-      asPath:
-        "/auth/sign-in?targetPath=%2Forganization%2Forg-1&email=other%40example.com",
-      query: {
-        targetPath: "/organization/org-1",
-        email: "other@example.com",
-      },
-      isReady: true,
-    });
-
-    const { result, rerender } = renderHook(
-      ({ session }) => useAuthGuard(session, false),
-      { initialProps: { session: unauthenticated() } },
-    );
-
-    expect(result.current).toEqual({ action: "allow" });
-
-    rerender({ session: authenticated() });
-
-    expect(result.current).toEqual({
-      action: "redirect",
-      url: "/organization/org-1",
-      message: "Redirecting",
-    });
-  });
 });

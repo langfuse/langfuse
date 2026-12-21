@@ -47,7 +47,7 @@ import useLocalStorage from "@/src/components/useLocalStorage";
 import { AuthProviderButton } from "@/src/features/auth/components/AuthProviderButton";
 import { cn } from "@/src/utils/tailwind";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
-import { getSafeRedirectPath } from "@/src/utils/redirect";
+import { getSafeRedirectPath, stripBasePath } from "@/src/utils/redirect";
 import { Spinner } from "@/src/components/layouts/Spinner";
 import {
   TurnstileWidget,
@@ -671,6 +671,8 @@ export default function SignInPage({
         setCredentialsFormError(
           result?.error ?? "An unexpected error occurred.",
         );
+      } else {
+        await router.replace(stripBasePath(ssoCallbackUrl));
       }
     } catch (error) {
       if (isNextAuthMissingSignInUrlError(error)) {
@@ -735,7 +737,10 @@ export default function SignInPage({
       redirect: false,
     })
       .then((result) => {
-        if (result?.ok) return; // session updates and useAuthGuard navigates
+        if (result?.ok) {
+          router.replace(stripBasePath(ssoCallbackUrl)).catch(() => {});
+          return;
+        }
         setPreviewAutoSignInPending(false);
         setCredentialsFormError(
           result?.error ?? "Automatic preview sign-in failed.",
@@ -753,7 +758,13 @@ export default function SignInPage({
         setPreviewAutoSignInPending(false);
         setCredentialsFormError("Automatic preview sign-in failed.");
       });
-  }, [previewAutoSignInEnabled, sessionStatus, targetPath]);
+  }, [
+    previewAutoSignInEnabled,
+    router,
+    sessionStatus,
+    ssoCallbackUrl,
+    targetPath,
+  ]);
 
   /**
    * First-step handler ("Continue" button).

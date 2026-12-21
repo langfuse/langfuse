@@ -2,13 +2,19 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import SignInPage, { type PageProps } from "@/src/features/auth/SignInPage";
 
-const { captureExceptionMock, addBreadcrumbMock, signInMock, routerState } =
-  vi.hoisted(() => ({
-    captureExceptionMock: vi.fn(),
-    addBreadcrumbMock: vi.fn(),
-    signInMock: vi.fn(),
-    routerState: { query: {} as Record<string, string | string[]> },
-  }));
+const {
+  captureExceptionMock,
+  addBreadcrumbMock,
+  signInMock,
+  routerReplaceMock,
+  routerState,
+} = vi.hoisted(() => ({
+  captureExceptionMock: vi.fn(),
+  addBreadcrumbMock: vi.fn(),
+  signInMock: vi.fn(),
+  routerReplaceMock: vi.fn(async () => true),
+  routerState: { query: {} as Record<string, string | string[]> },
+}));
 
 vi.mock("@sentry/nextjs", () => ({
   captureException: captureExceptionMock,
@@ -25,7 +31,7 @@ vi.mock("next/router", () => ({
     asPath: "/auth/sign-in",
     query: routerState.query,
     push: vi.fn(),
-    replace: vi.fn(),
+    replace: routerReplaceMock,
   }),
 }));
 
@@ -176,6 +182,21 @@ describe("sign-in page NextAuth error classification", () => {
     expect(
       screen.getByText(/An unexpected error occurred/),
     ).toBeInTheDocument();
+  });
+
+  it("navigates to targetPath after credentials sign-in even when query email differs", async () => {
+    routerReplaceMock.mockClear();
+    routerState.query = {
+      targetPath: "/organization/org-1",
+      email: "invited@example.com",
+    };
+    signInMock.mockResolvedValue({ ok: true, status: 200, error: null });
+    renderSignIn();
+    submitCredentials();
+
+    await waitFor(() => {
+      expect(routerReplaceMock).toHaveBeenCalledWith("/organization/org-1");
+    });
   });
 
   it("treats next-auth's missing data.url TypeError as expected", async () => {
