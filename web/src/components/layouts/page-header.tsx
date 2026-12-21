@@ -156,6 +156,7 @@ const PageHeader = ({
     </div>
   );
 
+  const isInHaloSectionShell = haloSectionShell !== null;
   const topBarSlot = haloSectionShell?.topBarSlot ?? null;
 
   return (
@@ -163,10 +164,10 @@ const PageHeader = ({
       {topBarSlot ? createPortal(topChromeRow, topBarSlot) : null}
       <div
         className={cn([
-          topBarSlot ? "top-0" : "top-banner-offset",
+          isInHaloSectionShell ? "top-0" : "top-banner-offset",
           "bg-background sticky z-30 w-full",
           divider && !tabsProps && !hideTitleRow && "border-b",
-          topBarSlot && hideTitleRow && "hidden",
+          isInHaloSectionShell && hideTitleRow && "hidden",
           className,
         ])}
         id="page-header"
@@ -176,7 +177,7 @@ const PageHeader = ({
               so the sidebar `border-r` T-junction is a single pixel. The
               divider stays on this full-width box; container max-width only
               caps the inner content so settings pages don't leave a gap. */}
-          {topBarSlot ? null : topChromeRow}
+          {isInHaloSectionShell ? null : topChromeRow}
 
           {/* Bottom Row */}
           <div className={cn(hideTitleRow && "hidden")}>
