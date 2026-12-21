@@ -731,10 +731,7 @@ describe("AI gateway MCP end-to-end", () => {
           // 5. Revoking a previously valid upstream credential triggers real /api/public/mcp 401
           //    (with Basic WWW-Authenticate); gateway strips upstream challenge and returns HTTP 200
           //    CallToolResult(isError=true) with setupUrl.
-          await projectKeyCaller.projectApiKeys.delete({
-            projectId: projectB.id,
-            id: projectBKey.id,
-          });
+          await projectKeyCaller.apiKeys.delete({ id: projectBKey.id });
           const rejectedRes = await postMcp(
             userServerName,
             memberGatewayKey.secretKey,
@@ -771,10 +768,7 @@ describe("AI gateway MCP end-to-end", () => {
 
           // 6. Revoking the shared key's upstream project API key returns HTTP 200 CallToolResult(isError=true)
           //    pointing admins to Settings tab (no WWW-Authenticate).
-          await projectKeyCaller.projectApiKeys.delete({
-            projectId: projectA.id,
-            id: projectAKey.id,
-          });
+          await projectKeyCaller.apiKeys.delete({ id: projectAKey.id });
           const rejectedSharedRes = await postMcp(
             sharedServerName,
             adminKey.secretKey,
@@ -817,11 +811,8 @@ describe("AI gateway MCP end-to-end", () => {
         });
       } finally {
         if (memberGatewayKeyId) {
-          await memberCaller.aiGateway
-            .revokeApiKey({
-              orgId: ORGANIZATION_ID,
-              id: memberGatewayKeyId,
-            })
+          await memberCaller.apiKeys
+            .delete({ id: memberGatewayKeyId })
             .catch(() => {});
         }
         for (const id of createdServerIds) {
@@ -1218,13 +1209,13 @@ describe("AI gateway MCP end-to-end", () => {
       } finally {
         await mockOAuth.close();
         if (memberGatewayKeyId) {
-          await suite.admin.caller.aiGateway
-            .revokeApiKey({ orgId: ORGANIZATION_ID, id: memberGatewayKeyId })
+          await suite.admin.caller.apiKeys
+            .delete({ id: memberGatewayKeyId })
             .catch(() => {});
         }
         if (orgGatewayKeyId) {
-          await suite.admin.caller.aiGateway
-            .revokeApiKey({ orgId: ORGANIZATION_ID, id: orgGatewayKeyId })
+          await suite.admin.caller.apiKeys
+            .delete({ id: orgGatewayKeyId })
             .catch(() => {});
         }
         for (const id of createdServerIds) {

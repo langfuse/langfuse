@@ -53,15 +53,13 @@ export function ConnectedApiKeySettingsTable({
       ? "No API keys match the current search."
       : "None";
 
-  const deleteProjectApiKey = api.projectApiKeys.delete.useMutation({
-    onSuccess: () => utils.projectApiKeys.invalidate(),
+  const deleteApiKey = api.apiKeys.delete.useMutation({
+    onSuccess: () =>
+      Promise.all([
+        utils.projectApiKeys.invalidate(),
+        utils.organizationApiKeys.invalidate(),
+      ]),
   });
-  const deleteOrganizationApiKey = api.organizationApiKeys.delete.useMutation({
-    onSuccess: () => utils.organizationApiKeys.invalidate(),
-  });
-
-  const deleteApiKey =
-    scope === "project" ? deleteProjectApiKey : deleteOrganizationApiKey;
 
   const permissionsPopup = usePermissionsPopup(scope);
 
@@ -79,17 +77,7 @@ export function ConnectedApiKeySettingsTable({
             onAfterDismiss={deleteApiKey.reset}
             onConfirm={async (apiKey) => {
               try {
-                if (scope === "project") {
-                  await deleteProjectApiKey.mutateAsync({
-                    projectId: entityId,
-                    id: apiKey.id,
-                  });
-                } else {
-                  await deleteOrganizationApiKey.mutateAsync({
-                    orgId: entityId,
-                    id: apiKey.id,
-                  });
-                }
+                await deleteApiKey.mutateAsync({ id: apiKey.id });
                 capture(`${scope}_settings:api_key_delete`);
               } catch (error) {
                 reportNonTrpcError(error, "api-keys");
