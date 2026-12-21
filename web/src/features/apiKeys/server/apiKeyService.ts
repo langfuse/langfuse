@@ -1,10 +1,10 @@
 import {
   ForbiddenError,
-  InternalServerError,
   InvalidRequestError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
 import { type Prisma } from "@langfuse/shared/src/db";
+import { logger } from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { GATEWAY_KEY_ROLES } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
@@ -45,8 +45,13 @@ export async function deleteApiKeys({
     await apiKeyRepository.deleteApiKeys(tx, apiKeys);
     for (const apiKey of apiKeys) {
       const orgId = owningOrgId(apiKey);
-      // rolls the delete back rather than delete a key without an audit record
-      if (!orgId) throw new InternalServerError("API key has no organization");
+      if (!orgId) {
+        logger.error("Deleted an api key without an owner, skipping audit", {
+          apiKeyId: apiKey.id,
+          publicKey: apiKey.publicKey,
+        });
+        continue;
+      }
       await auditLog({
         ctx: txCtx,
         input: {

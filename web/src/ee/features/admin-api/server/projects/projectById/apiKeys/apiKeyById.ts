@@ -1,5 +1,5 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { BaseError, LangfuseNotFoundError } from "@langfuse/shared";
+import { BaseError } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
 
@@ -32,9 +32,6 @@ export async function handleDeleteApiKey(
   try {
     await deleteApiKey({ ctx, input: { id: apiKeyId, projectId } });
   } catch (error) {
-    if (error instanceof LangfuseNotFoundError) {
-      return res.status(404).json({ message: "API key not found" });
-    }
     if (!(error instanceof BaseError)) throw error;
     return writeProjectError(res, error);
   }

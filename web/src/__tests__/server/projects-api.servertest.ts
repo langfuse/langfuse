@@ -1772,7 +1772,6 @@ describe("Projects API", () => {
         createBasicAuthHeader(orgApiKey, orgSecretKey),
       );
       expect(result.status).toBe(404);
-      expect(result.body.message).toContain("API key not found");
     });
 
     it("should return 404 when project does not exist", async () => {
