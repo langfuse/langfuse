@@ -60,8 +60,9 @@ export function SessionConversationTimelineTrace({
   trace: Pick<EventSessionTrace, "id" | "name">;
   turnNumber: number;
   state: PreparedSessionConversationTimelineTraceState;
-  onOpenTrace: () => void;
-  onOpenObservation: (observationId: string) => void;
+  /** Without it the header names the item but offers no trace to open. */
+  onOpenTrace?: () => void;
+  onOpenObservation?: (observationId: string) => void;
   scrollTarget: {
     itemId?: string;
     observationId: string;
@@ -134,16 +135,27 @@ export function SessionConversationTimelineTrace({
                 </button>
               )}
             </div>
-            <button
-              type="button"
-              className="text-foreground hover:text-primary ph-no-capture flex min-w-0 items-center gap-2 text-sm font-bold transition-colors"
-              onClick={onOpenTrace}
-              title={`${trace.name ?? "Trace"} (${trace.id})`}
-            >
-              <span className="truncate" title={trace.name ?? "Trace"}>
-                <span data-session-search-content>{trace.name ?? "Trace"}</span>
+            {onOpenTrace ? (
+              <button
+                type="button"
+                className="text-foreground hover:text-primary ph-no-capture flex min-w-0 items-center gap-2 text-sm font-bold transition-colors"
+                onClick={onOpenTrace}
+                title={`${trace.name ?? "Trace"} (${trace.id})`}
+              >
+                <span className="truncate" title={trace.name ?? "Trace"}>
+                  <span data-session-search-content>
+                    {trace.name ?? "Trace"}
+                  </span>
+                </span>
+              </button>
+            ) : (
+              <span
+                className="text-foreground ph-no-capture min-w-0 truncate text-sm font-bold"
+                title={trace.name ?? "Trace"}
+              >
+                {trace.name ?? "Trace"}
               </span>
-            </button>
+            )}
           </div>
           <div className="border-border relative min-w-0 flex-1 border-t border-dashed">
             {annotationActions && (
@@ -165,11 +177,15 @@ export function SessionConversationTimelineTrace({
                     icon: Pencil,
                     onClick: annotationActions.onOpenCorrections,
                   },
-                  {
-                    label: "Open trace",
-                    icon: SquareArrowOutUpRight,
-                    onClick: onOpenTrace,
-                  },
+                  ...(onOpenTrace
+                    ? [
+                        {
+                          label: "Open trace",
+                          icon: SquareArrowOutUpRight,
+                          onClick: onOpenTrace,
+                        },
+                      ]
+                    : []),
                 ].map(
                   ({ label, icon: Icon, onClick, disabled, commentCount }) => (
                     <Tooltip key={label} label={label}>
@@ -197,7 +213,7 @@ export function SessionConversationTimelineTrace({
               </div>
             )}
           </div>
-          {!annotationActions && (
+          {!annotationActions && onOpenTrace && (
             <button
               type="button"
               className="text-muted-foreground hover:text-foreground shrink-0 font-mono text-xs opacity-0 group-focus-within/trace-header:opacity-100 group-hover/trace-header:opacity-100 hover:underline focus-visible:opacity-100"
@@ -252,7 +268,7 @@ export function SessionConversationTimelineTrace({
                 {displayNumber ?? `${turnNumber}.${visibleThreadIndex + 1}`}
               </span>
               <h3>Thread {visibleThreadIndex + 1}</h3>
-              {visibleThreadIndex > 0 && !annotationActions && (
+              {visibleThreadIndex > 0 && !annotationActions && onOpenTrace && (
                 <>
                   <div className="border-border min-w-0 flex-1 border-t border-dashed" />
                   <button
