@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@langfuse/shared";
+import { ForbiddenError, Role } from "@langfuse/shared";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -122,7 +122,9 @@ describe("MCP OAuth HTTP routes", () => {
     vi.clearAllMocks();
     mockIsGatewayDeployed.mockReturnValue(true);
     mockGetSession.mockResolvedValue(
-      createSession({ organizations: [{ id: "org-1", plan: "cloud:pro" }] }),
+      createSession({
+        organizations: [{ id: "org-1", plan: "cloud:pro", role: Role.MEMBER }],
+      }),
     );
     mockRateLimit.mockResolvedValue(false);
   });
