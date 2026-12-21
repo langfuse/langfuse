@@ -30,6 +30,7 @@
   - Server integration tests: `src/__tests__/server/*.servertest.ts`
   - Server unit tests: `src/__tests__/server/unit/*.servertest.ts`
   - Client tests: `src/**/*.clienttest.ts(x)`
+  - Service-independent Bun tests: `*.unit.test.ts` in `src/__tests__/server/unit/` for the server, elsewhere in `src/` or `.storybook/docs/` for the client. Keep Vitest imports. DOM, Vite, and module mocks need the original client or server suffix.
   - E2E: `src/__e2e__/*`
 
 ## Shared Package Imports
@@ -258,6 +259,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Lint: `pnpm --filter web run lint`
 - Lint fix: `pnpm --filter web run lint:fix`
 - `pnpm --filter web run typecheck` uses the workspace-pinned Bun checker.
+- Bun unit tests: `pnpm --filter web run test:unit` after building shared. Unfiltered `test` and `test-client` split their files between Bun and Vitest. Filters use Vitest only.
 - Server tests: `pnpm --filter web run test <args>`
 - In-source tests: `pnpm --filter web run test:in-source <args>`
 - Client tests: `pnpm --filter web run test-client <args>`
@@ -323,11 +325,11 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - In `src/pages`, do not keep both `foo.ts(x)` and a `foo/` folder. If the
   folder exists, put the route implementation in `foo/index.ts(x)` instead.
 - Keep tests independent; no reliance on test execution order.
-- Confirm the target `*.clienttest.*` or `*.servertest.*` file exists before passing a pattern to `vitest run`; source files do not always have a matching colocated test file.
+- Confirm the target `*.unit.test.ts`, `*.clienttest.*` or `*.servertest.*` file exists before passing a pattern to `vitest run`; source files do not always have a matching colocated test file.
 - When passing a Vitest file or pattern through `pnpm --filter web ...`, make it
   relative to `web/` because the script runs with `web` as the working
-  directory. Example: use `src/features/widgets/chart-library/utils.clienttest.ts`,
-  not `web/src/features/widgets/chart-library/utils.clienttest.ts`.
+  directory. Example: use `src/features/widgets/chart-library/utils.unit.test.ts`,
+  not `web/src/features/widgets/chart-library/utils.unit.test.ts`.
 - Prefer separate test files for components, integration coverage, and broader
   behaviors; use Vitest in-source tests mainly for small-scoped utilities.
 - Run Vitest in-source utility coverage with `pnpm --filter web run test:in-source`;

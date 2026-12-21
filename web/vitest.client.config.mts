@@ -7,9 +7,15 @@ export default mergeConfig(sharedConfig, {
     name: "client",
     include: [
       "src/**/*.clienttest.{ts,tsx}",
+      "src/**/*.unit.test.ts",
       ".storybook/docs/**/*.test.{ts,tsx}",
     ],
-    exclude: ["**/node_modules/**", "**/.next/**", "**/dist/**"],
+    exclude: [
+      "**/node_modules/**",
+      "**/.next/**",
+      "**/dist/**",
+      "src/__tests__/server/unit/**",
+    ],
     environment: "jsdom",
     // Let jsdom supply browser storage instead of Node's Web Storage globals.
     execArgv: ["--no-experimental-webstorage"],

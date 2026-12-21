@@ -73,9 +73,9 @@ case "$SUITE" in
     pnpm --filter=worker... run build
     endgroup
 
-    # Keep every shared suite on the FIPS-enabled Node runtime.
+    # Keep every suite on the FIPS-enabled Node runtime.
     NODE_ENV="test" pnpm --filter @langfuse/shared run test:vitest "$@"
-    pnpm --filter=worker run test:exclude-llm-connections "$@"
+    pnpm --filter=worker run test:exclude-llm-connections:vitest "$@"
     ;;
 
   web)

@@ -421,15 +421,20 @@ pnpm run test:unit
 pnpm --filter @langfuse/shared run test:unit -t "provider convention registry"
 ```
 
-The root command builds shared for the worker and runs the shared utility
-and interface tests, worker ChatML adapters, web JSON viewer utilities and
-sandbox contracts. No running Langfuse instance or database is required.
+The root command generates the Prisma client, builds shared, and runs the
+web, worker, shared and sandbox unit tests. No running services are required.
 
-Unfiltered shared and worker `test` and web `test-client` run these suites
-with Bun, then run the remaining files with Vitest. Passing a filename or
-flags to those commands uses Vitest for the full selection. Keep the existing
-`vitest` imports so both runners and TypeScript can use the same files.
-Only add service-independent suites to [the Bun selection](scripts/run-unit-tests.mjs).
+Name service-independent tests `*.unit.test.ts` and keep the `vitest` imports.
+In web, put server units in `src/__tests__/server/unit/` and client units next
+to their source. Keep tests that need a DOM, Vite transforms, Vitest module
+mocks, native addons or running services on Vitest with their existing suffix
+(`*.clienttest.ts(x)`, `*.servertest.ts` or `*.test.ts`).
+
+Unfiltered `test` in shared, worker and web, web `test-client`, and worker
+`test:exclude-llm-connections` run unit files with four isolated Bun workers
+and the rest with Vitest. In CI both runners start together. Passing a filename
+or flags to these commands selects from the full suite with Vitest. FIPS
+runs always use Node.
 
 Integration tests **write and delete real data**. Set up a test database first.
 

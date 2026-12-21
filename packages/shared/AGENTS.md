@@ -250,6 +250,7 @@ the same PR.
 - Dev watch build: `pnpm --filter @langfuse/shared run dev`
 - Lint: `pnpm --filter @langfuse/shared run lint`
 - Lint fix: `pnpm --filter @langfuse/shared run lint:fix`
+- Use `*.unit.test.ts` with Vitest imports for service-independent Bun tests. Run them with `pnpm --filter @langfuse/shared run test:unit` after Prisma generation. Keep service and Vitest module-mock tests in `*.test.ts`.
 - Tests: `pnpm --filter @langfuse/shared run test`; Topics queue integration
   coverage requires Redis configured through the shared environment.
 - `pnpm --filter @langfuse/shared run typecheck` uses Bun incrementally.

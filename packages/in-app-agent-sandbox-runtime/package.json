@@ -11,7 +11,7 @@
     "build:test": "tsc",
     "build:docker-image": "tsc && docker build . -t langfuse-in-app-agent-sandbox:latest && touch .local-image-built",
     "start": "node ./dist/server.js",
-    "test": "pnpm dlx bun@1.5.0 test --no-env-file --no-install --isolate ./src/",
+    "test": "pnpm dlx bun@1.5.0 test --no-env-file --no-install --isolate --parallel=4 ./src/",
     "test:unit": "pnpm run test",
     "test:e2e": "pnpm run build && docker build . -t langfuse-in-app-agent-sandbox:e2e && vitest run tests",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",

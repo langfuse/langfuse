@@ -153,6 +153,11 @@
       "cache": true
     },
     "test:unit": {
+      "dependsOn": ["db:generate"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-unit-tests.mjs"]
+    },
+    "web#test:unit": {
+      "dependsOn": ["@langfuse/shared#build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-unit-tests.mjs"]
     },
     "worker#test:unit": {
@@ -175,6 +180,7 @@
       "dependsOn": ["^build", "^test", "db:generate"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/run-unit-tests.mjs",
         "$TURBO_ROOT$/scripts/vitest/ci-reporter.ts",
         "$TURBO_ROOT$/fern/apis/server/definition/**",
         "$TURBO_ROOT$/scripts/code-eval-runners/python/code_based_eval_handler.py",

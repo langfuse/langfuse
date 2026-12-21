@@ -1,66 +1,68 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { globSync } from "node:fs";
 import { sep } from "node:path";
 
-// Paths are relative to each Vitest project's test.dir. Only select suites
-// that run without services, Vite transforms or Vitest's module mocks.
-const suites = {
-  "@langfuse/shared": {
-    dir: "src",
-    include: [
-      "interfaces/*.test.ts",
-      "utils/*.test.ts",
-      "utils/normalized-io/**/*.test.ts",
-    ],
-  },
-  worker: {
-    dir: "src",
-    include: ["__tests__/chatml/adapters/*.test.ts"],
-  },
-  web: {
-    dir: ".",
-    include: [
-      "src/features/traces/components/AdvancedJsonViewer/utils/*.clienttest.ts",
-    ],
-    flags: ["--globals=vitest", "--timeout=30000"],
-  },
-};
+const serverUnits = "src/__tests__/server/unit/**/*.unit.test.ts";
 
-function run(command, args) {
-  const { status, error } = spawnSync(command, args, { stdio: "inherit" });
-  if (error) throw error;
-  if (status !== 0) process.exit(status ?? 1);
+export function unitTestFiles(pkg, mode, cwd = process.cwd()) {
+  const web = pkg === "web";
+  const include = ["src/**/*.unit.test.ts"];
+  const exclude = [];
+  if (web && mode === "test:vitest") {
+    return globSync(serverUnits, { cwd }).map(toPosix);
+  }
+  if (web) {
+    include.push(".storybook/docs/**/*.unit.test.ts");
+    if (mode === "test-client:vitest") exclude.push(serverUnits);
+  }
+  return globSync(include, { cwd, exclude }).map(toPosix);
 }
 
-const [mode, ...args] = process.argv.slice(2);
-const unitOnly = mode === "--unit";
+function toPosix(file) {
+  return file.replaceAll(sep, "/");
+}
 
-// Vitest owns filename filters, --changed, coverage, reporters and the
-// Node FIPS runs. Forward their arguments without narrowing the file set.
-if (!unitOnly && args.length) {
-  run("pnpm", ["run", mode, ...args]);
-} else {
-  const { dir, include, flags = [] } = suites[process.env.npm_package_name];
-  const files = globSync(include, { cwd: dir }).map((file) =>
-    file.replaceAll(sep, "/"),
-  );
+function pnpm(args, env = process.env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("pnpm", args, { stdio: "inherit", env });
+    child.on("error", reject);
+    child.on("exit", (code) => resolve(code ?? 1));
+  });
+}
+
+async function main([mode, ...args]) {
+  // Filename filters, --changed, coverage and reporters need the full Vitest suite.
+  if (mode !== "--unit" && args.length) return pnpm(["run", mode, ...args]);
+
+  const pkg = process.env.npm_package_name;
+  const files = unitTestFiles(pkg, mode);
   if (!files.length) throw new Error("No Bun unit tests found");
 
-  // Explicit ./ paths include nonstandard .clienttest.ts names and prevent
-  // Bun's substring filters from also matching compiled copies in dist.
-  run("pnpm", [
+  const bun = pnpm([
     "dlx",
     "bun@1.5.0",
     "test",
     "--no-env-file",
     "--no-install",
     "--isolate",
+    "--parallel=4",
     "--only-failures",
-    ...flags,
+    ...(pkg === "web" ? ["--globals=vitest", "--timeout=30000"] : []),
     ...args,
-    ...files.map((file) => (dir === "." ? `./${file}` : `./${dir}/${file}`)),
+    // Explicit paths prevent Bun's substring filters from matching dist copies.
+    ...files.map((file) => `./${file}`),
   ]);
-  if (!unitOnly) {
-    run("pnpm", ["run", mode, ...files.flatMap((file) => ["--exclude", file])]);
-  }
+  if (mode === "--unit") return bun;
+
+  // CI overlaps the runners. Locally keep their output separate and fail fast.
+  if (!process.env.CI && (await bun) !== 0) return 1;
+  const vitest = pnpm(["run", mode, "--exclude", "**/*.unit.test.ts"], {
+    ...process.env,
+    // Nested Vitest server projects do not inherit CLI exclusions.
+    VITEST_SKIP_BUN_TESTS: "1",
+  });
+  const [bunStatus, vitestStatus] = await Promise.all([bun, vitest]);
+  return bunStatus || vitestStatus;
 }
+
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
