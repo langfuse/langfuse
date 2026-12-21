@@ -107,6 +107,7 @@ export type AuditLogActor =
       projectId?: string;
       projectRole?: Role;
       access?: UserAccess;
+      user?: { name: string | null; email: string | null };
     }
   | {
       session: UserSession & { orgId: string; projectId?: string };
@@ -355,7 +356,7 @@ export async function auditLog(
         log,
         record,
         { orgId: log.orgId, projectId: log.projectId },
-        userActor({ id: log.userId }, access),
+        userActor({ ...log.user, id: log.userId }, access),
         db,
       );
     }
@@ -378,6 +379,7 @@ function toAuditLogActor(
     case "user":
       return {
         userId: principal.user.id,
+        user: principal.user,
         orgId,
         projectId,
         access: principalAccess(ctx, principal.organizations, orgId, projectId),
@@ -413,15 +415,15 @@ function principalAccess(
   return { orgRole, projectRole, supportAccess };
 }
 
-/** formatRoles joins each policy set's roles on resource with ",", and the sets, every one of which must allow, with " " */
+/** formatRoles joins each policy set's roles on resource with ",", and the sets that grant any, every one of which must allow, with " " */
 function formatRoles(
   policies: AuthorizationContext["policies"],
   tenant: OrganizationId,
   resource: ResourceId,
 ): string | undefined {
-  const sets = policies.map((set) =>
-    joinRoles(rolesFor({ policies: [set] }, tenant, resource)),
-  );
+  const sets = policies
+    .map((set) => joinRoles(rolesFor({ policies: [set] }, tenant, resource)))
+    .filter((roles) => roles !== undefined);
   return sets.join(" ") || undefined;
 }
 
