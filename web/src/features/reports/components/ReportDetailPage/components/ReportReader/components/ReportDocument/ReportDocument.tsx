@@ -52,7 +52,10 @@ export type ReportDocumentLinksConfig = {
 };
 
 type RenderBlock = (block: DelegatedReportBlock) => ReactNode;
-type RegisterSectionTarget = (id: string) => RefCallback<HTMLElement>;
+type RegisterSectionTarget = (
+  id: string,
+  options?: { isTocTarget?: boolean },
+) => RefCallback<HTMLElement>;
 
 function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>) {
   return (
@@ -317,7 +320,7 @@ function renderText(
           ? {
               id: headingId,
               className: "scroll-mt-6",
-              ref: registerSectionTarget(headingId),
+              ref: registerSectionTarget(headingId, { isTocTarget: true }),
             }
           : {},
         children,
@@ -454,12 +457,16 @@ function DocumentBlock({
     Array.isArray(value.props.children)
       ? value.props.children
       : undefined;
-  const sectionId = tocIdsByPath.get(blockPath) ?? id;
+  const tocSectionId = tocIdsByPath.get(blockPath);
+  const sectionId = tocSectionId ?? id;
+  const sectionRef = sectionId
+    ? registerSectionTarget(sectionId, { isTocTarget: Boolean(tocSectionId) })
+    : undefined;
   if (row)
     return (
       <section
         id={sectionId}
-        ref={sectionId ? registerSectionTarget(sectionId) : undefined}
+        ref={sectionRef}
         className="flex min-w-0 scroll-mt-20 flex-wrap items-stretch gap-4"
       >
         {row.map((child, index) => (
@@ -488,7 +495,7 @@ function DocumentBlock({
   return (
     <section
       id={sectionId}
-      ref={sectionId ? registerSectionTarget(sectionId) : undefined}
+      ref={sectionRef}
       data-heading-start={
         parsed.success &&
         parsed.data.schema === "text@1" &&

@@ -170,10 +170,15 @@ export function ReportReader({
   const scrollContainerRef = useRef<HTMLElement>(null);
   const sectionTargetsRef = useRef<Map<string, HTMLElement>>(new Map());
   const registerSectionTarget = useCallback(
-    (id: string): RefCallback<HTMLElement> =>
+    (
+      id: string,
+      options?: { isTocTarget?: boolean },
+    ): RefCallback<HTMLElement> =>
       (element) => {
         if (!element) return;
-        sectionTargetsRef.current.set(id, element);
+        if (options?.isTocTarget || !sectionTargetsRef.current.has(id)) {
+          sectionTargetsRef.current.set(id, element);
+        }
         return () => {
           if (sectionTargetsRef.current.get(id) === element) {
             sectionTargetsRef.current.delete(id);
