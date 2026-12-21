@@ -28,7 +28,7 @@ import { autoScrollOnSelectionDrag } from "@/src/components/editor/autoScrollOnS
 import { tolerateUnstableViewportPosAtCoords } from "@/src/components/editor/tolerateUnstableViewportPosAtCoords";
 import { codeMirrorSearchPanel } from "@/src/constants/codeMirrorSearchPanel";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { useCodeEvalContractScope } from "@/src/features/evals/hooks/useCodeEvalContractScope";
 import {
   getCodeEvalHoverDocs,
   PROPERTY_ACCESS_ONLY_HOVER_KEYS,
@@ -224,7 +224,7 @@ export function CodeEvalTemplateFormBody({
   validationResult,
   ctxSample,
 }: CodeEvalTemplateFormBodyProps) {
-  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
+  const contractScope = useCodeEvalContractScope(projectId);
   const tooltipLayer = useLayerContainer("popover");
   const { resolvedTheme } = useTheme();
   const [isFormatting, setIsFormatting] = useState(false);
@@ -362,26 +362,22 @@ export function CodeEvalTemplateFormBody({
   const codeEvalHoverExtension = useMemo(
     () =>
       createCodeEvalHoverExtension({
-        hoverDocs: getCodeEvalHoverDocs(
-          sourceCodeLanguage,
-          traceEvalsAvailable,
-        ),
+        hoverDocs: getCodeEvalHoverDocs(sourceCodeLanguage, contractScope),
         ctxSample,
         languageExtension,
         codeMirrorTheme,
       }),
     [
       codeMirrorTheme,
+      contractScope,
       ctxSample,
       languageExtension,
       sourceCodeLanguage,
-      traceEvalsAvailable,
     ],
   );
   const codeEvalCompletionExtension = useMemo(
-    () =>
-      getCodeEvalCompletionExtension(sourceCodeLanguage, traceEvalsAvailable),
-    [sourceCodeLanguage, traceEvalsAvailable],
+    () => getCodeEvalCompletionExtension(sourceCodeLanguage, contractScope),
+    [contractScope, sourceCodeLanguage],
   );
   const extensions = useMemo(
     () => [

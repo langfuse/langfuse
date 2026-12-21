@@ -12,7 +12,9 @@ import { syntaxTree } from "@codemirror/language";
 
 import {
   CODE_EVAL_COMPLETION_CONTRACT,
+  CODE_EVAL_SESSION_COMPLETION_PATHS,
   CODE_EVAL_TRACE_COMPLETION_PATHS,
+  type CodeEvalContractScope,
   type CodeEvalSourceCodeLanguage,
 } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 
@@ -915,6 +917,29 @@ function mergePathProperties(base: PathProperties, extra: PathProperties) {
   return merged;
 }
 
+const EXTRA_COMPLETION_PATHS_BY_SCOPE: Record<
+  CodeEvalContractScope,
+  readonly Record<CodeEvalSourceCodeLanguage, PathProperties>[]
+> = {
+  observation: [],
+  trace: [CODE_EVAL_TRACE_COMPLETION_PATHS],
+  session: [
+    CODE_EVAL_TRACE_COMPLETION_PATHS,
+    CODE_EVAL_SESSION_COMPLETION_PATHS,
+  ],
+};
+
+function pathPropertiesForScope(
+  base: PathProperties,
+  contractScope: CodeEvalContractScope,
+  sourceCodeLanguage: CodeEvalSourceCodeLanguage,
+) {
+  return EXTRA_COMPLETION_PATHS_BY_SCOPE[contractScope].reduce(
+    (merged, extra) => mergePathProperties(merged, extra[sourceCodeLanguage]),
+    base,
+  );
+}
+
 type CompletionConfig = {
   language: typeof javascriptLanguage;
   // Ordered syntax handlers; the first one returning a result wins.
@@ -924,7 +949,7 @@ type CompletionConfig = {
 };
 
 function createCompletionConfigs(
-  traceEvalsAvailable: boolean,
+  contractScope: CodeEvalContractScope,
 ): Record<CodeEvalSourceCodeLanguage, CompletionConfig> {
   return {
     TYPESCRIPT: {
@@ -932,12 +957,11 @@ function createCompletionConfigs(
       handlers: [
         makePathCompletionHandler(
           buildPathCompletions(
-            traceEvalsAvailable
-              ? mergePathProperties(
-                  TYPESCRIPT_CONTRACT.pathProperties,
-                  CODE_EVAL_TRACE_COMPLETION_PATHS.TYPESCRIPT,
-                )
-              : TYPESCRIPT_CONTRACT.pathProperties,
+            pathPropertiesForScope(
+              TYPESCRIPT_CONTRACT.pathProperties,
+              contractScope,
+              "TYPESCRIPT",
+            ),
             TYPESCRIPT_CONTRACT.toolCallProperties,
             "ctx.observation.toolCalls",
           ),
@@ -953,12 +977,11 @@ function createCompletionConfigs(
       handlers: [
         makePathCompletionHandler(
           buildPathCompletions(
-            traceEvalsAvailable
-              ? mergePathProperties(
-                  PYTHON_CONTRACT.pathProperties,
-                  CODE_EVAL_TRACE_COMPLETION_PATHS.PYTHON,
-                )
-              : PYTHON_CONTRACT.pathProperties,
+            pathPropertiesForScope(
+              PYTHON_CONTRACT.pathProperties,
+              contractScope,
+              "PYTHON",
+            ),
             PYTHON_CONTRACT.toolCallProperties,
             "ctx.observation.tool_calls",
           ),
@@ -972,17 +995,21 @@ function createCompletionConfigs(
   };
 }
 
-const COMPLETION_CONFIGS = createCompletionConfigs(false);
-const TRACE_COMPLETION_CONFIGS = createCompletionConfigs(true);
+const COMPLETION_CONFIGS = {
+  observation: createCompletionConfigs("observation"),
+  trace: createCompletionConfigs("trace"),
+  session: createCompletionConfigs("session"),
+} satisfies Record<
+  CodeEvalContractScope,
+  Record<CodeEvalSourceCodeLanguage, CompletionConfig>
+>;
 
 /** @internal */
 export function getCodeEvalCompletionSource(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
-  traceEvalsAvailable = false,
+  contractScope: CodeEvalContractScope = "observation",
 ): CompletionSource {
-  const config = (
-    traceEvalsAvailable ? TRACE_COMPLETION_CONFIGS : COMPLETION_CONFIGS
-  )[sourceCodeLanguage];
+  const config = COMPLETION_CONFIGS[contractScope][sourceCodeLanguage];
 
   return (context: CompletionContext) => {
     const inner = syntaxTree(context.state).resolveInner(context.pos, -1);
@@ -1002,13 +1029,13 @@ export function getCodeEvalCompletionSource(
 
 export function getCodeEvalCompletionExtension(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
-  traceEvalsAvailable = false,
+  contractScope: CodeEvalContractScope = "observation",
 ) {
   return [
-    COMPLETION_CONFIGS[sourceCodeLanguage].language.data.of({
+    COMPLETION_CONFIGS[contractScope][sourceCodeLanguage].language.data.of({
       autocomplete: getCodeEvalCompletionSource(
         sourceCodeLanguage,
-        traceEvalsAvailable,
+        contractScope,
       ),
     }),
     autocompletion({

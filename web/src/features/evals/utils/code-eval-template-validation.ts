@@ -2,9 +2,12 @@ import type * as ts from "@typescript/typescript6";
 import type { Diagnostic as RuffDiagnostic } from "@astral-sh/ruff-wasm-web";
 import {
   PYTHON_CODE_EVAL_CONTRACT,
+  SESSION_PYTHON_CODE_EVAL_CONTRACT,
+  SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT,
   TRACE_PYTHON_CODE_EVAL_CONTRACT,
   TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT,
   TYPESCRIPT_CODE_EVAL_CONTRACT,
+  type CodeEvalContractScope,
   type CodeEvalSourceCodeLanguage,
 } from "@/src/features/evals/utils/code-eval-template-starter-examples";
 
@@ -53,6 +56,36 @@ const __langfuseEvaluateCheck:
   | __LangfuseExpectedEvaluate<"observation">
   | __LangfuseExpectedEvaluate<"trace"> = evaluate;
 `;
+
+const SESSION_TARGET_AWARE_SYNTHETIC_ASSERTION = `
+type __LangfuseExpectedEvaluate<
+  TTarget extends "observation" | "trace" | "session",
+> = (
+  ctx: EvaluationContext<TTarget>,
+) => EvaluationResult | Promise<EvaluationResult>;
+const __langfuseEvaluateCheck:
+  | __LangfuseExpectedEvaluate<"observation">
+  | __LangfuseExpectedEvaluate<"trace">
+  | __LangfuseExpectedEvaluate<"session"> = evaluate;
+`;
+
+const SYNTHETIC_ASSERTION_BY_SCOPE = {
+  observation: SYNTHETIC_ASSERTION_PREFIX,
+  trace: TARGET_AWARE_SYNTHETIC_ASSERTION,
+  session: SESSION_TARGET_AWARE_SYNTHETIC_ASSERTION,
+} satisfies Record<CodeEvalContractScope, string>;
+
+const TYPESCRIPT_CONTRACT_BY_SCOPE = {
+  observation: TYPESCRIPT_CODE_EVAL_CONTRACT,
+  trace: TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT,
+  session: SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT,
+} satisfies Record<CodeEvalContractScope, string>;
+
+const PYTHON_CONTRACT_BY_SCOPE = {
+  observation: PYTHON_CODE_EVAL_CONTRACT,
+  trace: TRACE_PYTHON_CODE_EVAL_CONTRACT,
+  session: SESSION_PYTHON_CODE_EVAL_CONTRACT,
+} satisfies Record<CodeEvalContractScope, string>;
 
 const TRACE_CONTRACT_DECLARATIONS = `
 type Extract<T, U> = T extends U ? T : never;
@@ -611,37 +644,35 @@ let ruffWorkspacePromise: Promise<RuffWorkspace> | null = null;
 export async function validateCodeEvalSourceWithLanguage({
   source,
   sourceCodeLanguage,
-  traceEvalsAvailable = false,
+  contractScope = "observation",
 }: {
   source: string;
   sourceCodeLanguage: CodeEvalSourceCodeLanguage;
-  traceEvalsAvailable?: boolean;
+  contractScope?: CodeEvalContractScope;
 }): Promise<CodeEvalValidationResult> {
   if (sourceCodeLanguage === "PYTHON") {
-    return validateCodeEvalSourceWithPython(source, traceEvalsAvailable);
+    return validateCodeEvalSourceWithPython(source, contractScope);
   }
 
-  return validateCodeEvalSourceWithTypescript(source, traceEvalsAvailable);
+  return validateCodeEvalSourceWithTypescript(source, contractScope);
 }
 
 async function validateCodeEvalSourceWithTypescript(
   source: string,
-  traceEvalsAvailable: boolean,
+  contractScope: CodeEvalContractScope,
 ): Promise<CodeEvalValidationResult> {
   const tsModule = await import("@typescript/typescript6");
-  return validateCodeEvalSource(source, tsModule, traceEvalsAvailable);
+  return validateCodeEvalSource(source, tsModule, contractScope);
 }
 
 /** @internal */
 export async function validateCodeEvalSourceWithPython(
   source: string,
-  traceEvalsAvailable = false,
+  contractScope: CodeEvalContractScope = "observation",
 ): Promise<CodeEvalValidationResult> {
   const sourceBytes = getUtf8ByteLength(source);
   const diagnostics: CodeEvalDiagnostic[] = [];
-  const contract = traceEvalsAvailable
-    ? TRACE_PYTHON_CODE_EVAL_CONTRACT
-    : PYTHON_CODE_EVAL_CONTRACT;
+  const contract = PYTHON_CONTRACT_BY_SCOPE[contractScope];
   const validationSource = hasPythonContractDeclarations(source)
     ? source
     : `${contract}\n\n${source}`;
@@ -706,7 +737,7 @@ export async function formatPythonCodeEvalSourceWithRuff(source: string) {
 function validateCodeEvalSource(
   source: string,
   tsModule: TypeScriptModule,
-  traceEvalsAvailable: boolean,
+  contractScope: CodeEvalContractScope,
 ): CodeEvalValidationResult {
   const sourceBytes = getUtf8ByteLength(source);
   const diagnostics: CodeEvalDiagnostic[] = [];
@@ -745,7 +776,7 @@ function validateCodeEvalSource(
       source,
       evaluatePosition,
       tsModule,
-      traceEvalsAvailable,
+      contractScope,
     }),
   );
 
@@ -762,25 +793,24 @@ function getTypeScriptDiagnostics({
   source,
   evaluatePosition,
   tsModule,
-  traceEvalsAvailable,
+  contractScope,
 }: {
   source: string;
   evaluatePosition: number;
   tsModule: TypeScriptModule;
-  traceEvalsAvailable: boolean;
+  contractScope: CodeEvalContractScope;
 }): CodeEvalDiagnostic[] {
   const validationPrelude = [
     CONTRACT_DECLARATIONS,
-    traceEvalsAvailable ? TRACE_CONTRACT_DECLARATIONS : "",
-    getTypeScriptContractForValidation(source, traceEvalsAvailable),
+    contractScope !== "observation" ? TRACE_CONTRACT_DECLARATIONS : "",
+    getTypeScriptContractForValidation(source, contractScope),
   ]
     .filter(Boolean)
     .join("\n");
   const contractOffset = validationPrelude.length;
-  const syntheticAssertion =
-    traceEvalsAvailable && !/\btype\s+EvaluationContext\s*=/.test(source)
-      ? TARGET_AWARE_SYNTHETIC_ASSERTION
-      : SYNTHETIC_ASSERTION_PREFIX;
+  const syntheticAssertion = /\btype\s+EvaluationContext\s*=/.test(source)
+    ? SYNTHETIC_ASSERTION_PREFIX
+    : SYNTHETIC_ASSERTION_BY_SCOPE[contractScope];
   const validationSource = `${validationPrelude}\n${source}\n${syntheticAssertion}`;
   const fileName = "code-eval-template.ts";
   const compilerOptions: ts.CompilerOptions = {
@@ -849,21 +879,20 @@ function getTypeScriptDiagnostics({
 
 function getTypeScriptContractForValidation(
   source: string,
-  traceEvalsAvailable: boolean,
+  contractScope: CodeEvalContractScope,
 ) {
-  if (hasTypeScriptContractDeclarations(source, traceEvalsAvailable)) return "";
-  return traceEvalsAvailable
-    ? TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT
-    : TYPESCRIPT_CODE_EVAL_CONTRACT;
+  if (hasTypeScriptContractDeclarations(source, contractScope)) return "";
+  return TYPESCRIPT_CONTRACT_BY_SCOPE[contractScope];
 }
 
 function hasTypeScriptContractDeclarations(
   source: string,
-  traceEvalsAvailable: boolean,
+  contractScope: CodeEvalContractScope,
 ) {
-  const evaluationContextDeclaration = traceEvalsAvailable
-    ? /\btype\s+EvaluationContext\s*[<=]/
-    : /\btype\s+EvaluationContext\s*=/;
+  const evaluationContextDeclaration =
+    contractScope === "observation"
+      ? /\btype\s+EvaluationContext\s*=/
+      : /\btype\s+EvaluationContext\s*[<=]/;
   return (
     evaluationContextDeclaration.test(source) &&
     /\btype\s+Score\s*=/.test(source) &&

@@ -435,6 +435,23 @@ describe("createEvaluatorSetupStore", () => {
     );
   });
 
+  it("swaps an unedited code starter between the session and observation targets", () => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "CODE",
+      mode: "create",
+    });
+    const { actions } = store.getState();
+
+    actions.setTargetObject(EvalTargetObject.SESSION_TRANSCRIPT);
+    expect(store.getState().sourceCode).toContain("ctx.session.threads");
+
+    actions.setTargetObject(EvalTargetObject.EVENT);
+    expect(store.getState().sourceCode).toBe(
+      getDefaultCodeEvalSource("TYPESCRIPT"),
+    );
+  });
+
   it("keeps separate starter drafts for TypeScript and Python", () => {
     const store = createEvaluatorSetupStore({
       initialEvaluator: null,

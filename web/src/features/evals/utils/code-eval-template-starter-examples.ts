@@ -149,6 +149,28 @@ export type PythonTraceCodeEvalCompletionName = Labels<
   TraceCompletionPaths["PYTHON"][keyof TraceCompletionPaths["PYTHON"]]
 >;
 
+// Merged on top of the trace paths only when session evals are available.
+export const CODE_EVAL_SESSION_COMPLETION_PATHS = {
+  TYPESCRIPT: {
+    ctx: [{ label: "session", detail: 'SessionEvaluationContext["session"]' }],
+    "ctx.session": [{ label: "threads", detail: "TraceThread[]" }],
+  },
+  PYTHON: {
+    ctx: [{ label: "session", detail: "SessionContext | None" }],
+    "ctx.session": [{ label: "threads", detail: "list[dict[str, Any]]" }],
+  },
+} as const;
+
+type SessionCompletionPaths = typeof CODE_EVAL_SESSION_COMPLETION_PATHS;
+
+export type TypeScriptSessionCodeEvalCompletionName = Labels<
+  SessionCompletionPaths["TYPESCRIPT"][keyof SessionCompletionPaths["TYPESCRIPT"]]
+>;
+
+export type PythonSessionCodeEvalCompletionName = Labels<
+  SessionCompletionPaths["PYTHON"][keyof SessionCompletionPaths["PYTHON"]]
+>;
+
 type MutuallyExtends<A, B> = [A] extends [B]
   ? [B] extends [A]
     ? true
@@ -326,6 +348,31 @@ type EvaluationContext<T extends "observation" | "trace" = "observation"> =
 
 ${TYPESCRIPT_RESULT_CONTRACT}`;
 
+/** The contract when session evals are available: EvaluationContext also covers session targets. */
+export const SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT =
+  TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT.replace(
+    `type EvaluationContext<T extends "observation" | "trace" = "observation"> =
+  Extract<
+    ObservationEvaluationContext | TraceEvaluationContext,
+    { targetType: T }
+  >;`,
+    `type SessionEvaluationContext = {
+  targetType: "session";
+  session: {
+    threads: TraceThread[];
+  };
+};
+
+type EvaluationContext<
+  T extends "observation" | "trace" | "session" = "observation",
+> = Extract<
+  | ObservationEvaluationContext
+  | TraceEvaluationContext
+  | SessionEvaluationContext,
+  { targetType: T }
+>;`,
+  );
+
 // Keep in sync with the Prettier output so the Format button is a no-op on
 // the untouched starter code.
 /** @internal */
@@ -437,6 +484,30 @@ class EvaluationContext:
 `,
   );
 
+export const SESSION_PYTHON_CODE_EVAL_CONTRACT =
+  TRACE_PYTHON_CODE_EVAL_CONTRACT.replace(
+    `@dataclass
+class EvaluationContext:
+    observation: ObservationContext | None = None
+    experiment: ExperimentContext | None = None
+    trace: TraceContext | None = None
+    target_type: str = "observation"
+`,
+    `@dataclass
+class SessionContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class EvaluationContext:
+    observation: ObservationContext | None = None
+    experiment: ExperimentContext | None = None
+    trace: TraceContext | None = None
+    target_type: str = "observation"
+    session: SessionContext | None = None
+`,
+  );
+
 const TRACE_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
   const messageCount = ctx.trace.threads.reduce(
     (count, thread) => count + thread.messages.length,
@@ -466,6 +537,39 @@ const TRACE_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> E
         value=message_count,
         data_type="NUMERIC",
         comment="Messages across all threads of the trace transcript.",
+      )
+    ]
+  )`;
+
+const SESSION_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext<"session">): EvaluationResult {
+  const messageCount = ctx.session.threads.reduce(
+    (count, thread) => count + thread.messages.length,
+    0,
+  );
+
+  return {
+    scores: [
+      {
+        name: "Message count",
+        value: messageCount,
+        dataType: "NUMERIC",
+        comment: "Messages across all threads of the session transcript.",
+      },
+    ],
+  };
+}`;
+
+const SESSION_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """Evaluates one session transcript and returns one or more Langfuse scores."""
+  message_count = sum(len(thread["messages"]) for thread in ctx.session.threads)
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Message count",
+        value=message_count,
+        data_type="NUMERIC",
+        comment="Messages across all threads of the session transcript.",
       )
     ]
   )`;
@@ -673,6 +777,12 @@ class EvaluationResult:
 
 export type CodeEvalSourceCodeLanguage = "PYTHON" | "TYPESCRIPT";
 
+/**
+ * The targets the editor's contract, completions and hover docs cover. Each
+ * scope includes the ones before it: observations, then traces, then sessions.
+ */
+export type CodeEvalContractScope = "observation" | "trace" | "session";
+
 export function getDefaultCodeEvalSource(
   sourceCodeLanguage: CodeEvalSourceCodeLanguage,
   targetObject: EvalTargetObject = EvalTargetObject.EVENT,
@@ -681,6 +791,11 @@ export function getDefaultCodeEvalSource(
     return sourceCodeLanguage === "PYTHON"
       ? TRACE_PYTHON_CODE_EVAL_SOURCE
       : TRACE_TYPESCRIPT_CODE_EVAL_SOURCE;
+  }
+  if (targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    return sourceCodeLanguage === "PYTHON"
+      ? SESSION_PYTHON_CODE_EVAL_SOURCE
+      : SESSION_TYPESCRIPT_CODE_EVAL_SOURCE;
   }
   return sourceCodeLanguage === "PYTHON"
     ? DEFAULT_PYTHON_CODE_EVAL_SOURCE
@@ -716,11 +831,13 @@ function stripCodeEvalContract({
   const contracts =
     sourceCodeLanguage === "PYTHON"
       ? [
+          SESSION_PYTHON_CODE_EVAL_CONTRACT,
           TRACE_PYTHON_CODE_EVAL_CONTRACT,
           PYTHON_CODE_EVAL_CONTRACT,
           ...PREVIOUS_PYTHON_CODE_EVAL_CONTRACTS,
         ]
       : [
+          SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT,
           TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT,
           TYPESCRIPT_CODE_EVAL_CONTRACT,
           ...PREVIOUS_TYPESCRIPT_CODE_EVAL_CONTRACTS,
