@@ -10,7 +10,7 @@ export const [validateReportTool, handleValidateReport] = defineHaloOnlyTool({
   name: "validateReport",
   action: "reports:read",
   description:
-    "Validate the latest saved report revision and return its revision number along with any non-blocking authoring warnings (for example, overly long or text-heavy table columns) to review before finishing.",
+    "Validate the latest saved report revision. Returns its revision number and any non-blocking authoring warnings.",
   baseSchema: schema,
   inputSchema: schema,
   annotations: { readOnlyHint: true },
