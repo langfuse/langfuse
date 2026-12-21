@@ -1,6 +1,6 @@
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { type ChildProcess, spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
@@ -28,7 +28,7 @@ import type {
 
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
-import { signHmacSha256 } from "@/src/server/utils/hmac";
+import { signGatewayAuthorization } from "@/src/features/ai-gateway/server/auth/__tests__/signGatewayRequest";
 import {
   AI_GATEWAY_GUARDRAIL_METADATA_PREFIX,
   AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY,
@@ -815,9 +815,11 @@ export async function gatewayControlPlaneRequest(input: {
     headers: {
       Authorization: `Bearer ${input.virtualSecretKey}`,
       "Content-Type": "application/json",
-      "Langfuse-Gateway-Authorization": gatewayRequestAuthorization({
+      "Langfuse-Gateway-Authorization": signGatewayAuthorization({
+        secret: env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
         credential: input.virtualSecretKey,
-        path: RESOLVE_PATH,
+        timestamp: Math.floor(Date.now() / 1000),
+        pathAndQuery: RESOLVE_PATH,
         body,
       }),
     },
@@ -908,9 +910,11 @@ export async function ingestTrace(
     method: "POST",
     headers: {
       Authorization: `Bearer ${ingestionToken}`,
-      "Langfuse-Gateway-Authorization": gatewayRequestAuthorization({
+      "Langfuse-Gateway-Authorization": signGatewayAuthorization({
+        secret: env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
         credential: ingestionToken,
-        path: "/api/public/otel/v1/traces",
+        timestamp: Math.floor(Date.now() / 1000),
+        pathAndQuery: "/api/public/otel/v1/traces",
       }),
       "Content-Type": "application/x-protobuf",
       "x-langfuse-ingestion-version": "4",
@@ -1136,26 +1140,6 @@ async function expectStoredInOneProject(input: {
   ]);
 }
 
-function gatewayRequestAuthorization(input: {
-  credential: string;
-  path: string;
-  body?: string;
-}) {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const canonicalMessage = [
-    "gateway-web-v2",
-    timestamp.toString(),
-    "POST",
-    input.path,
-    sha256Hex(input.credential),
-    sha256Hex(input.body ?? ""),
-  ].join("\n");
-  return `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
-    canonicalMessage,
-    env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
-  )}`;
-}
-
 /** Repeats `attempt` while `isTransient` holds, then returns the last result for the caller to assert on. */
 async function retryTransient<T>(
   attempt: () => Promise<T>,
@@ -1205,10 +1189,6 @@ async function expectResponseStatus(
   throw new Error(
     `${label} returned ${response.status}; expected ${expectedStatus}. Response: ${await response.text()}`,
   );
-}
-
-function sha256Hex(value: string) {
-  return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
 function expectRequestedProviderModel(actual: unknown, requested: string) {
