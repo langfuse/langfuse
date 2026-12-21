@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  executeRaw: vi.fn(),
   queryRaw: vi.fn(),
   findUnique: vi.fn(),
   updateMany: vi.fn(),
@@ -12,7 +11,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../db", () => ({
   Prisma: { PrismaClientKnownRequestError: class extends Error {} },
   prisma: {
-    $executeRaw: mocks.executeRaw,
     $queryRaw: mocks.queryRaw,
     media: {
       findUnique: mocks.findUnique,
@@ -40,11 +38,12 @@ const CONTENT_BYTES = Buffer.from("test-image");
 describe("uploadMediaForTrace", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.queryRaw.mockResolvedValue([]);
   });
 
   it("creates, links, and uploads a new media asset", async () => {
     mocks.findUnique.mockResolvedValue(null);
-    mocks.updateMany.mockResolvedValue({ count: 1 });
+    mocks.queryRaw.mockResolvedValueOnce([{ id: "n-vgG9Qb-2loPinXEdit_8" }]);
     mocks.update.mockResolvedValue({});
     mocks.uploadFile.mockResolvedValue(undefined);
 
@@ -64,9 +63,9 @@ describe("uploadMediaForTrace", () => {
       mediaId: "n-vgG9Qb-2loPinXEdit_8",
       outcome: "uploaded",
     });
-    expect(mocks.executeRaw).toHaveBeenCalledTimes(1);
-    expect(mocks.queryRaw).toHaveBeenCalledTimes(1);
-    expect(mocks.queryRaw.mock.calls[0]).toContain(
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(2);
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.queryRaw.mock.calls[1]).toContain(
       MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
     );
     expect(mocks.uploadFile).toHaveBeenCalledWith(
@@ -90,8 +89,37 @@ describe("uploadMediaForTrace", () => {
       mocks.update.mock.invocationCallOrder[0]!,
     );
     expect(mocks.update.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.queryRaw.mock.invocationCallOrder[0]!,
+      mocks.queryRaw.mock.invocationCallOrder[1]!,
     );
+  });
+
+  it("refreshes an existing row and rejects a truncated media-ID collision", async () => {
+    mocks.findUnique.mockResolvedValue(null);
+    mocks.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      uploadMediaForTrace({
+        projectId: "project-id",
+        traceId: "trace-id",
+        field: "input",
+        contentType: MediaContentType.PNG,
+        contentBytes: CONTENT_BYTES,
+        mediaBucket: "media-bucket",
+        mediaPrefix: "media/",
+        origin: MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
+      }),
+    ).rejects.toThrow("Media ID collision detected");
+
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          projectId: "project-id",
+          id: "n-vgG9Qb-2loPinXEdit_8",
+          sha256Hash: expect.any(String),
+        },
+      }),
+    );
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
   });
 
   it("does not link media and records storage metrics when upload fails", async () => {
@@ -116,7 +144,8 @@ describe("uploadMediaForTrace", () => {
       }),
     ).rejects.toBe(uploadError);
 
-    expect(mocks.queryRaw).not.toHaveBeenCalled();
+    // Only the media insert ran; no link was written.
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(1);
     expect(mocks.update).not.toHaveBeenCalled();
     expect(recordIncrement).toHaveBeenCalledWith(
       "langfuse.media.upload_http_status",
@@ -157,7 +186,6 @@ describe("uploadMediaForTrace", () => {
     expect(mocks.queryRaw.mock.calls[0]).toContain(
       MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
     );
-    expect(mocks.executeRaw).not.toHaveBeenCalled();
     expect(mocks.uploadFile).not.toHaveBeenCalled();
   });
 
