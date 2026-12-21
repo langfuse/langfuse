@@ -4,7 +4,7 @@ use serde_json::{Value, value::RawValue};
 
 use crate::{
     correlation::RequestCorrelation,
-    resolution::{GatewayAttribution, IngestionMode, McpResolvedContext},
+    resolution::{GatewayAttribution, IngestionMode, McpResolvedContext, McpServerTarget},
     telemetry::{
         DeliveryContext, McpCallFacts, McpObservationKind, McpObservationLevel, Telemetry,
     },
@@ -18,6 +18,7 @@ struct PendingTelemetry {
     observation_kind: McpObservationKind,
     server_id: String,
     server_name: String,
+    is_virtual: bool,
     method: String,
     target_name: Option<String>,
     attribution: GatewayAttribution,
@@ -60,6 +61,7 @@ impl McpTelemetrySession {
                 observation_kind,
                 server_id: resolved.server().id().to_owned(),
                 server_name: resolved.server().name().to_owned(),
+                is_virtual: matches!(resolved.server(), McpServerTarget::Virtual(_)),
                 method: parsed.method.clone(),
                 target_name: parsed.target_name.clone(),
                 attribution: resolved.attribution().clone(),
@@ -113,6 +115,7 @@ impl McpTelemetrySession {
         let facts = McpCallFacts {
             server_id: pending.server_id,
             server_name: pending.server_name,
+            is_virtual: pending.is_virtual,
             method: pending.method,
             target_name: pending.target_name,
             observation_kind: pending.observation_kind,

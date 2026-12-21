@@ -128,6 +128,7 @@ flowchart TB
 - `InAppAgentWindow` receives an execution-UI value derived from that session.
 - Display pacing remains in `useSmoothStreamingMessages`; canonical AG-UI
   messages are never rewritten for animation.
+- Follow-ups queued during a turn are `CUSTOM` events in the conversation's event log. The worker starts the oldest pending one in the transaction that marks the previous run succeeded, so the queue drains without an open tab. A turn parked on a tool approval can't be queued behind.
 - Messages and their display state always come from the same source. The
   provider selects both together, so a live transcript can never be folded
   against persisted display state or the reverse.

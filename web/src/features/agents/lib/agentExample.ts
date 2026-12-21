@@ -259,6 +259,7 @@ export function agentExample(now: Date) {
     ],
     showTraceActivity: false,
     runs: {
+      recorded: runCount,
       totals: days.map((day, index) => ({
         time_dimension: day,
         dimension: "Runs",
