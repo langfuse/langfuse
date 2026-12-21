@@ -91,6 +91,63 @@ export const AiFeaturesOff = meta.story({
   },
 });
 
+export const WithActivityStates = meta.story({
+  args: {
+    chatsSection: createChatsSection({
+      conversations: [
+        {
+          id: "conversation-running",
+          title: "Instrument Mastra agent with Langfuse tracing",
+          href: "/project/proj-1/halo/chats/conversation-running",
+          isActive: true,
+          activityState: "running",
+        },
+        {
+          id: "conversation-unread",
+          title: "Instrument Mastra agent with Langfuse tracing",
+          href: "/project/proj-1/halo/chats/conversation-unread",
+          isActive: false,
+          activityState: "done-unread",
+        },
+        {
+          id: "conversation-approval",
+          title: "Create dashboard widget for p95 latency",
+          href: "/project/proj-1/halo/chats/conversation-approval",
+          isActive: false,
+          activityState: "approval",
+        },
+        {
+          id: "conversation-failed",
+          title: "Audit weekly token spend anomalies",
+          href: "/project/proj-1/halo/chats/conversation-failed",
+          isActive: false,
+          activityState: "failed-unread",
+        },
+        {
+          id: "conversation-idle",
+          title: "Seed Conversation",
+          href: "/project/proj-1/halo/chats/conversation-idle",
+          isActive: false,
+        },
+      ],
+    }),
+    reportsSection: {
+      reports: [
+        {
+          id: "report-1",
+          title: "Instrumenting a Mastra Agent with Langfuse",
+          href: "/project/proj-1/reports/report-1",
+          isActive: false,
+        },
+      ],
+      viewAllHref: "/project/proj-1/reports",
+      isViewAllActive: false,
+      isLoading: false,
+    },
+    automationsSection,
+  },
+});
+
 export const ShowMoreChats = meta.story({
   name: "(Test) Lists ten recent chats until Show more is clicked",
   args: {
