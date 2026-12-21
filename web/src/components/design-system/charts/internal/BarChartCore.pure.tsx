@@ -530,6 +530,10 @@ function MultiSeriesBarChart({
                 const activeIndex = hoveredIndex ?? syncedIndex;
                 let previousTickRight = -Infinity;
                 let previousLabel: string | undefined;
+                // Where the current label's run of bars starts, and the run
+                // the last tick stands for.
+                let runStart = 0;
+                let labelledRunStart: number | undefined;
                 // Bars that share the first label.
                 let firstRunLength: number | undefined;
                 const xTicks: {
@@ -543,6 +547,7 @@ function MultiSeriesBarChart({
                   const label = tickFormatter(datum.key);
                   const repeatsLabel = label === previousLabel;
                   previousLabel = label;
+                  if (!repeatsLabel) runStart = index;
                   const center = (x(index) ?? plot.left) + x.bandwidth() / 2;
                   if (layout === "grouped") {
                     const maxWidth = Math.max(0, x.bandwidth() - 16);
@@ -579,8 +584,11 @@ function MultiSeriesBarChart({
                     return;
                   }
                   // Bars finer than their label, such as hours under a date,
-                  // are labelled once, where the label changes.
-                  if (repeatsLabel) return;
+                  // are labelled once, where the label changes. A last run
+                  // whose start had no room is labelled at the last bar.
+                  const lastRunNeedsLabel =
+                    index === data.length - 1 && labelledRunStart !== runStart;
+                  if (repeatsLabel && !lastRunNeedsLabel) return;
                   if (index > 0 && firstRunLength === undefined) {
                     firstRunLength = index;
                   }
@@ -626,6 +634,7 @@ function MultiSeriesBarChart({
                     xTicks.pop();
                   }
                   previousTickRight = center + labelWidth / 2;
+                  labelledRunStart = runStart;
                   xTicks.push({ key: datum.key, x: center, label });
                 });
                 if (!hideXAxisLabels && xTicks.length === 0) {

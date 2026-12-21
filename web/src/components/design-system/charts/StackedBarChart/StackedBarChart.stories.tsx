@@ -333,8 +333,8 @@ export const NarrowTemporalTicks = meta.story({
 export const HourlyBarsUnderDates = meta.story({
   name: "(Test) Hourly bars under dates",
   args: {
-    // Three days of hourly bars, starting late on the first day.
-    data: Array.from({ length: 72 }, (_, index) => {
+    // Hourly bars that start late on the first day and end early on the last.
+    data: Array.from({ length: 54 }, (_, index) => {
       const hour = 20 + index;
       const day = 12 + Math.floor(hour / 24);
       return {
@@ -357,6 +357,7 @@ export const HourlyBarsUnderDates = meta.story({
       (label) => label.textContent,
     );
     // The four bars of Dec 12 leave no room for its label next to Dec 13's.
+    // Dec 15 has two bars at the right edge, so its label sits on the last.
     await expect(labels).toEqual(["Dec 13", "Dec 14", "Dec 15"]);
   },
 });

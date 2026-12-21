@@ -193,6 +193,11 @@ export type PrepareTimeAxisOptions = {
    * whose timestamp labels are always useful.
    */
   hideCategoryTickLabels?: boolean;
+  /**
+   * Read every label in UTC, whatever the bucket size. For a chart that says
+   * its buckets are UTC.
+   */
+  utcLabels?: boolean;
 };
 
 /**
@@ -305,7 +310,8 @@ export function prepareTimeAxis(
   // UTC: a UTC-midnight bucket is not formatted as the previous local evening.
   // Sub-day buckets are instants and stay in the browser timezone, whether the
   // tick shows a time or the date above it.
-  const calendarTimeZone = mode === "time" || subDay ? undefined : "UTC";
+  const calendarTimeZone =
+    !options.utcLabels && (mode === "time" || subDay) ? undefined : "UTC";
 
   // Date ticks normally omit the year (one unit per scale), but show it when the
   // range straddles a year boundary so "Dec 29 → Jan 5" stays unambiguous. The
@@ -321,6 +327,7 @@ export function prepareTimeAxis(
     if (!date) return typeof raw === "string" ? raw : "";
     if (mode === "time") {
       return date.toLocaleTimeString("en-US", {
+        timeZone: calendarTimeZone,
         hour: "numeric",
         ...(subHour ? { minute: "2-digit" } : {}),
       });
