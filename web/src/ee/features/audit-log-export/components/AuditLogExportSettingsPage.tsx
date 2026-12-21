@@ -197,6 +197,7 @@ function AuditLogExportContainer({
   });
   const mutValidate = api.auditLogExport.validate.useMutation({
     onSuccess: (data) => {
+      // oxlint-disable-next-line typescript/no-deprecated -- External storage validation reports generated test filename.
       showSuccessToast({
         operation: "audit_log_export.validate",
         title: data.message,
