@@ -109,6 +109,22 @@ function parseTimeSeriesKey(raw: string): number | null {
 }
 
 /**
+ * Width of one bucket, the smallest positive gap in the timestamps.
+ * Duplicate and unordered values are ignored. A single instant has no bucket.
+ */
+export function minimumBucketMs(times: readonly number[]): number | null {
+  const sorted = times
+    .filter((time) => Number.isFinite(time))
+    .sort((left, right) => left - right);
+  let step = Number.POSITIVE_INFINITY;
+  for (let index = 1; index < sorted.length; index++) {
+    const gap = sorted[index]! - sorted[index - 1]!;
+    if (gap > 0 && gap < step) step = gap;
+  }
+  return Number.isFinite(step) ? step : null;
+}
+
+/**
  * Time extent for a bar series. Keys must be strictly ascending timestamps;
  * anything else is not a time series and gets no selection. The domain runs
  * from the first bucket through the end of the last one, so a drag that
@@ -127,15 +143,14 @@ export function timeExtentForKeys(
     if (time === null) return null;
     times.push(time);
   }
-  let step = Number.POSITIVE_INFINITY;
   for (let index = 1; index < times.length; index++) {
-    const gap = times[index]! - times[index - 1]!;
-    if (gap <= 0) return null;
-    if (gap < step) step = gap;
+    if (times[index]! <= times[index - 1]!) return null;
   }
+  const step = minimumBucketMs(times);
+  if (step === null) return null;
   const startX = xAtIndex(0);
   const endX = xAtIndex(keys.length - 1) + bandwidth;
-  if (!(endX > startX) || !(step > 0)) return null;
+  if (!(endX > startX)) return null;
   return {
     startMs: times[0]!,
     endMs: times[times.length - 1]! + step,

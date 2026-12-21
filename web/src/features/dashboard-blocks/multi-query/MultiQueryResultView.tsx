@@ -255,7 +255,15 @@ export function MultiQueryResultView({
   })();
   return (
     <div
-      className="ph-no-capture flex min-h-0 flex-1 flex-col pb-4"
+      className={cn(
+        "ph-no-capture flex min-h-0 flex-1 flex-col pb-4",
+        result.pending &&
+          (heldChart !== null || result.values.length > 0) &&
+          "opacity-60",
+      )}
+      aria-busy={
+        result.pending && (heldChart !== null || result.values.length > 0)
+      }
       aria-label={config.label}
     >
       {result.failures.length > 0 && result.status !== "error" ? (
