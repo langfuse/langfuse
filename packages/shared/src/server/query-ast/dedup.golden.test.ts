@@ -206,8 +206,9 @@ describeGolden(
     });
 
     // The FROM item is null-extended for t3, so the WHERE narrows no seek.
-    // Read with FINAL, tenancy's `s.project_id` WHERE drops every
-    // null-extended row, so the reference is the same join written LEFT.
+    // Tenancy scopes the plain FINAL `s` in the right join's ON, which keeps
+    // the null-extended rows; `latest` scopes it inside its subquery. The
+    // reference is the same join written LEFT.
     it("a FROM item under a RIGHT JOIN", () => {
       const rightJoin = (mode: Mode) =>
         db
@@ -227,7 +228,7 @@ describeGolden(
         .where("s.value", "<=", 1);
       expect(rowsOf(leftJoin)).toEqual(["t2\t1", "t3\t0"]);
       expect(rowsOf(rightJoin("latest"))).toEqual(["t2\t1", "t3\t0"]);
-      expect(rowsOf(rightJoin("final"))).toEqual(["t2\t1"]);
+      expect(rowsOf(rightJoin("final"))).toEqual(["t2\t1", "t3\t0"]);
     });
   },
 );

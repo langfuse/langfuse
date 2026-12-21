@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
-    resolution::{McpCapability, McpServerTarget},
+    resolution::{McpCapability, McpRemoteServerTarget},
     telemetry::McpObservationKind,
 };
 
@@ -23,7 +23,7 @@ pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
-const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
+pub(crate) const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const JSONRPC_INVALID_PARAMS: i64 = -32602;
 const JSONRPC_INVALID_HEADER_METADATA: i64 = -32020;
 const JSONRPC_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
@@ -144,6 +144,10 @@ impl ParsedMcpRequest {
 
     pub(crate) fn drop_params_raw(&mut self) {
         self.params_raw = None;
+    }
+
+    pub(crate) fn take_raw_body(&mut self) -> Bytes {
+        self.raw_body.take().unwrap_or_default()
     }
 }
 
@@ -597,9 +601,21 @@ fn method_capability_gate(
     }
 }
 
+pub(crate) fn empty_list_result(field: &'static str, era: McpProtocolEra) -> Value {
+    match era {
+        McpProtocolEra::Modern => json!({
+            "resultType": "complete",
+            "ttlMs": 0,
+            "cacheScope": "private",
+            field: [],
+        }),
+        McpProtocolEra::Legacy => json!({ field: [] }),
+    }
+}
+
 pub(crate) fn check_request_capabilities(
     request: &mut ParsedMcpRequest,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
 ) -> CapabilityDecision {
     if let Some((capability, action)) = method_capability_gate(
         request.method.as_str(),
@@ -608,18 +624,10 @@ pub(crate) fn check_request_capabilities(
     {
         let response_id = request.id.as_ref().unwrap_or(&Value::Null);
         return match action {
-            DisabledAction::EmptyList(field) => {
-                let result = match request.era {
-                    McpProtocolEra::Modern => json!({
-                        "resultType": "complete",
-                        "ttlMs": 0,
-                        "cacheScope": "private",
-                        field: [],
-                    }),
-                    McpProtocolEra::Legacy => json!({ field: [] }),
-                };
-                CapabilityDecision::Synthetic(jsonrpc_result(response_id, &result))
-            }
+            DisabledAction::EmptyList(field) => CapabilityDecision::Synthetic(jsonrpc_result(
+                response_id,
+                &empty_list_result(field, request.era),
+            )),
             DisabledAction::MethodNotFound => CapabilityDecision::Synthetic(jsonrpc_error(
                 response_id,
                 JSONRPC_METHOD_NOT_FOUND,
@@ -636,7 +644,42 @@ pub(crate) fn check_request_capabilities(
     CapabilityDecision::Forward(request.raw_body.take().unwrap_or_default())
 }
 
-pub(crate) fn needs_capability_response_filtering(method: &str, server: &McpServerTarget) -> bool {
+/// Rewrites `params.name` in a JSON-RPC request body without copying the body:
+/// borrows the exact byte span of `params.name` via `&RawValue` and returns
+/// zero-copy `[prefix, encoded_name, suffix]` `Bytes` slices (strictly 1x peak memory).
+pub(crate) fn rewrite_tools_call_name(raw_body: &Bytes, new_tool_name: &str) -> Option<[Bytes; 3]> {
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: &'a RawValue,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow)]
+        name: &'a RawValue,
+    }
+
+    let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
+    let params: Params<'_> = serde_json::from_str(envelope.params.get()).ok()?;
+    let name_bytes = params.name.get().as_bytes();
+    let start = (name_bytes.as_ptr() as usize).checked_sub(raw_body.as_ptr() as usize)?;
+    let end = start.checked_add(name_bytes.len())?;
+    if raw_body.get(start..end) != Some(name_bytes) {
+        return None;
+    }
+
+    let encoded_name = serde_json::to_string(new_tool_name).ok()?;
+    Some([
+        raw_body.slice(..start),
+        Bytes::from(encoded_name),
+        raw_body.slice(end..),
+    ])
+}
+
+pub(crate) fn needs_capability_response_filtering(
+    method: &str,
+    server: &McpRemoteServerTarget,
+) -> bool {
     method == "initialize" || (method == "server/discover" && server.has_disabled_capabilities())
 }
 
@@ -663,7 +706,7 @@ pub(crate) fn jsonrpc_has_result(value: &Value) -> bool {
 pub(crate) fn filter_upstream_json_response(
     value: &mut Value,
     method: &str,
-    server: &McpServerTarget,
+    server: &McpRemoteServerTarget,
 ) -> FilterOutcome {
     if !value.is_object() {
         return FilterOutcome::Invalid;

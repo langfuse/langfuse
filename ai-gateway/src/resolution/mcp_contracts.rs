@@ -72,7 +72,7 @@ impl McpAuthHeader {
 }
 
 #[derive(Clone, Deserialize)]
-pub(crate) struct McpServerTarget {
+pub(crate) struct McpRemoteServerTarget {
     id: String,
     name: String,
     url: String,
@@ -88,7 +88,7 @@ pub(crate) struct McpServerTarget {
     disabled_capabilities: Vec<McpCapability>,
 }
 
-impl McpServerTarget {
+impl McpRemoteServerTarget {
     pub(crate) fn id(&self) -> &str {
         &self.id
     }
@@ -123,6 +123,95 @@ impl McpServerTarget {
 
     pub(crate) fn has_disabled_capabilities(&self) -> bool {
         !self.disabled_capabilities.is_empty()
+    }
+}
+
+#[derive(Clone, Deserialize)]
+pub(crate) struct McpVirtualSourceTarget {
+    #[serde(flatten)]
+    server: McpRemoteServerTarget,
+    #[serde(default)]
+    tools: Vec<String>,
+}
+
+impl McpVirtualSourceTarget {
+    pub(crate) fn server(&self) -> &McpRemoteServerTarget {
+        &self.server
+    }
+
+    pub(crate) fn tools(&self) -> &[String] {
+        &self.tools
+    }
+
+    pub(crate) fn allows_tool(&self, tool_name: &str) -> bool {
+        self.tools.iter().any(|allowed| allowed == tool_name)
+    }
+}
+
+#[derive(Clone, Deserialize)]
+pub(crate) struct McpVirtualServerTarget {
+    id: String,
+    name: String,
+    #[serde(default)]
+    instructions: Option<String>,
+    #[serde(default)]
+    sources: Vec<McpVirtualSourceTarget>,
+}
+
+impl McpVirtualServerTarget {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn instructions(&self) -> Option<&str> {
+        self.instructions
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    }
+
+    pub(crate) fn sources(&self) -> &[McpVirtualSourceTarget] {
+        &self.sources
+    }
+
+    pub(crate) fn find_source_for_tool<'a>(
+        &self,
+        prefixed_name: &'a str,
+    ) -> Option<(&McpVirtualSourceTarget, &'a str)> {
+        self.sources.iter().find_map(|source| {
+            let tool_name = prefixed_name
+                .strip_prefix(source.server.name.as_str())?
+                .strip_prefix("__")?;
+            (!source.server.is_disabled(McpCapability::Tools) && source.allows_tool(tool_name))
+                .then_some((source, tool_name))
+        })
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum McpServerTarget {
+    Remote(McpRemoteServerTarget),
+    Virtual(McpVirtualServerTarget),
+}
+
+impl McpServerTarget {
+    pub(crate) fn id(&self) -> &str {
+        match self {
+            Self::Remote(server) => server.id(),
+            Self::Virtual(server) => server.id(),
+        }
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Remote(server) => server.name(),
+            Self::Virtual(server) => server.name(),
+        }
     }
 }
 
@@ -180,13 +269,31 @@ fn valid_mcp_server_url(raw_url: &str) -> bool {
     })
 }
 
+fn valid_remote_target(server: &McpRemoteServerTarget) -> bool {
+    !server.id.trim().is_empty()
+        && !server.name.trim().is_empty()
+        && valid_mcp_server_url(&server.url)
+}
+
+fn valid_server_target(server: &McpServerTarget) -> bool {
+    match server {
+        McpServerTarget::Remote(remote) => valid_remote_target(remote),
+        McpServerTarget::Virtual(virtual_server) => {
+            !virtual_server.id.trim().is_empty()
+                && !virtual_server.name.trim().is_empty()
+                && virtual_server
+                    .sources
+                    .iter()
+                    .all(|source| valid_remote_target(&source.server))
+        }
+    }
+}
+
 pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, ResolutionError> {
     let wire: WireMcpResolutionResponse =
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
     if wire.version != 1
-        || wire.server.id.trim().is_empty()
-        || wire.server.name.trim().is_empty()
-        || !valid_mcp_server_url(&wire.server.url)
+        || !valid_server_target(&wire.server)
         || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(
             wire.ingestion.as_ref(),
@@ -205,4 +312,47 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn virtual_source_lookup_handles_trailing_underscore_in_source_name() {
+        let payload = json!({
+            "version": 1,
+            "server": {
+                "type": "virtual",
+                "id": "vs-1",
+                "name": "bundle",
+                "sources": [{
+                    "id": "src-1",
+                    "name": "github_",
+                    "url": "https://example.com/mcp",
+                    "auth_type": "none",
+                    "tools": ["list_issues"],
+                }],
+            },
+            "tool_policies": [{"includes": ["*"], "excludes": []}],
+            "attribution": {
+                "organization_id": "org-1",
+                "project_id": "proj-1",
+                "key_id": "key-1",
+                "user_groups": [],
+            },
+            "ingestion_mode": "none",
+            "ingestion": null,
+        });
+        let resolved = decode_mcp(payload.to_string().as_bytes(), 0).unwrap();
+        let McpServerTarget::Virtual(virtual_server) = resolved.server() else {
+            panic!("expected virtual server");
+        };
+        let (source, tool) = virtual_server
+            .find_source_for_tool("github___list_issues")
+            .expect("should match trailing-underscore source");
+        assert_eq!(source.server().name(), "github_");
+        assert_eq!(tool, "list_issues");
+    }
 }
