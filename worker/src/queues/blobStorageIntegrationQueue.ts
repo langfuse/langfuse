@@ -22,8 +22,6 @@ export const blobStorageIntegrationProcessor: Processor = async (job) => {
   }
 };
 
-// Project exports and organization audit log exports share the queue; the job
-// name selects the handler.
 export const blobStorageIntegrationProcessingProcessor: Processor = async (
   job,
 ) => {

@@ -126,7 +126,7 @@ export const getAuditLogExportMinEventTimestamp = ({
  * oldest matching event (`FULL_HISTORY`, `FROM_CUSTOM_DATE`) or the setup time
  * (`FROM_TODAY`). With no matching event yet it is now, so the run is skipped.
  */
-export const getMinInsertedAtForAuditLogExport = async ({
+export const getAuditLogExportMinInsertedAt = async ({
   orgId,
   lastSyncAt,
   exportMode,

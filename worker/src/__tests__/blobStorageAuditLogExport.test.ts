@@ -1,5 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "crypto";
+import { gunzipSync } from "node:zlib";
+import { parse as parseCsv } from "csv-parse/sync";
 import {
   QueueJobs,
   StorageService,
@@ -18,7 +20,7 @@ import {
 import { encrypt } from "@langfuse/shared/encryption";
 import { env } from "../env";
 import { handleBlobStorageIntegrationOrgJob } from "../features/blobstorage/handleBlobStorageIntegrationOrgJob";
-import { getMinInsertedAtForAuditLogExport } from "../features/blobstorage/exportWindow";
+import { getAuditLogExportMinInsertedAt } from "../features/blobstorage/exportWindow";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -53,7 +55,8 @@ describe("organization audit log export", () => {
     });
   });
 
-  // An hourly JSONL export of the organization to the local MinIO bucket.
+  // An hourly export of the organization to the local MinIO bucket, by default
+  // uncompressed JSONL.
   const createOrgExport = (
     data: Pick<
       Prisma.BlobStorageIntegrationUncheckedCreateInput,
@@ -63,6 +66,8 @@ describe("organization audit log export", () => {
       | "exportMode"
       | "exportStartDate"
       | "createdAt"
+      | "fileType"
+      | "compressed"
     >,
   ) =>
     prisma.blobStorageIntegration.create({
@@ -215,16 +220,97 @@ describe("organization audit log export", () => {
 
       const files = await storage.listFiles(prefix);
       const dataFile = files.find((f) => f.file.includes("/audit_logs/"));
+      const manifestFile = files.find((f) => f.file.includes("/manifests/"));
       const rows = (await storage.download(dataFile!.file))
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line) as { id: string });
       expect(rows.map((row) => row.id)).toEqual([afterStart.id]);
+      const manifest = JSON.parse(await storage.download(manifestFile!.file));
+      expect(manifest.files).toMatchObject([{ rowCount: 1 }]);
+    },
+  );
+
+  it.each([
+    [BlobStorageIntegrationFileType.CSV, false, ".csv"],
+    [BlobStorageIntegrationFileType.JSON, true, ".json.gz"],
+    [BlobStorageIntegrationFileType.PARQUET, true, ".parquet"],
+  ] as const)(
+    "writes a %s file (compressed: %s) with the changes and access columns",
+    async (fileType, compressed, extension) => {
+      const { orgId } = await createOrgProjectAndApiKey();
+      prefix = `${randomUUID()}/`;
+      const windowStart = new Date(Date.now() - 3 * HOUR_MS);
+      const resourceRefs = ['trace:a "quoted", ref', "trace:b"];
+      await createAuditLogsCh([
+        {
+          org_id: orgId,
+          after: '{"name":"a"}',
+          params: '{"limit":2}',
+          resource_refs: resourceRefs,
+          result_count: 2,
+          inserted_at: convertDateToClickhouseDateTime(
+            new Date(windowStart.getTime() + 30 * 60 * 1000),
+          ),
+        },
+      ]);
+      await createOrgExport({
+        orgId,
+        fileType,
+        compressed,
+        exportFieldGroups: ["audit_changes", "audit_access"],
+        lastSyncAt: windowStart,
+      });
+
+      await handleBlobStorageIntegrationOrgJob(makeOrgJob(orgId));
+
+      const files = await storage.listFiles(prefix);
+      const dataFile = files.find((f) => f.file.includes("/audit_logs/"))!;
+      const manifestFile = files.find((f) => f.file.includes("/manifests/"))!;
+      expect(dataFile.file.endsWith(extension)).toBe(true);
+      const manifest = JSON.parse(await storage.download(manifestFile.file));
+      expect(manifest.files).toMatchObject([{ rowCount: 1 }]);
+
+      const bytes = Buffer.from(await storage.downloadBytes(dataFile.file));
+      if (fileType === BlobStorageIntegrationFileType.PARQUET) {
+        // Parquet ignores compression; its schema names the selected columns.
+        expect(bytes.subarray(0, 4).toString()).toBe("PAR1");
+        expect(bytes.subarray(-4).toString()).toBe("PAR1");
+        for (const column of ["before", "after", "params", "resource_refs"])
+          expect(bytes.includes(column)).toBe(true);
+        return;
+      }
+
+      const text = (compressed ? gunzipSync(bytes) : bytes).toString("utf8");
+      if (fileType === BlobStorageIntegrationFileType.CSV) {
+        const [row] = parseCsv(text, { columns: true }) as Record<
+          string,
+          string
+        >[];
+        expect(row).toMatchObject({
+          before: "",
+          after: '{"name":"a"}',
+          params: '{"limit":2}',
+          result_count: "2",
+        });
+        expect(JSON.parse(row.resource_refs)).toEqual(resourceRefs);
+        return;
+      }
+
+      expect(JSON.parse(text)).toMatchObject([
+        {
+          before: null,
+          after: '{"name":"a"}',
+          params: '{"limit":2}',
+          resource_refs: resourceRefs,
+          result_count: 2,
+        },
+      ]);
     },
   );
 });
 
-describe("getMinInsertedAtForAuditLogExport", () => {
+describe("getAuditLogExportMinInsertedAt", () => {
   const at = (date: Date) => convertDateToClickhouseDateTime(date);
 
   it("starts the first run at the oldest insert the export mode covers", async () => {
@@ -254,7 +340,7 @@ describe("getMinInsertedAtForAuditLogExport", () => {
       exportMode: BlobStorageExportMode,
       exportStartDate: Date | null,
     ) =>
-      getMinInsertedAtForAuditLogExport({
+      getAuditLogExportMinInsertedAt({
         orgId,
         lastSyncAt: null,
         exportMode,

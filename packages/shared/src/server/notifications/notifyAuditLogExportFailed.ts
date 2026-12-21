@@ -1,7 +1,8 @@
-import { env } from "../../env";
 import { logger } from "../logger";
 import { sendAuditLogExportFailedEmail } from "../services/email/auditLogExportFailed/sendAuditLogExportFailedEmail";
 import { getOrganizationAdminEmails } from "../services/getOrganizationAdminEmails";
+import { buildOrganizationSettingsUrl } from "../utils/productUrl";
+import { getAdminEmailEnv } from "./adminEmailEnv";
 
 /**
  * Emails an organization's owners and admins that its audit log export failed,
@@ -17,11 +18,8 @@ export async function notifyAuditLogExportFailed({
   orgName: string;
   disabledMessage?: string;
 }): Promise<void> {
-  if (
-    !env.EMAIL_FROM_ADDRESS ||
-    !env.SMTP_CONNECTION_URL ||
-    !env.NEXTAUTH_URL
-  ) {
+  const emailEnv = getAdminEmailEnv();
+  if (!emailEnv) {
     logger.warn(
       `notifyAuditLogExportFailed: missing email env vars; skipping admin emails for organization ${orgId}`,
     );
@@ -37,14 +35,12 @@ export async function notifyAuditLogExportFailed({
   }
 
   await sendAuditLogExportFailedEmail({
-    env: {
-      EMAIL_FROM_ADDRESS: env.EMAIL_FROM_ADDRESS,
-      SMTP_CONNECTION_URL: env.SMTP_CONNECTION_URL,
-      NEXTAUTH_URL: env.NEXTAUTH_URL,
-      CLOUD_CRM_EMAIL: env.CLOUD_CRM_EMAIL,
-    },
+    env: emailEnv,
     subjectName: orgName,
-    settingsUrl: `${env.NEXTAUTH_URL}/organization/${orgId}/settings/audit-log-export`,
+    settingsUrl: buildOrganizationSettingsUrl({
+      orgId,
+      page: "audit-log-export",
+    }),
     receiverEmails,
     disabledMessage,
   });

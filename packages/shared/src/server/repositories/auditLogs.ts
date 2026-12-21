@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import type { ClickHouseSettings } from "@clickhouse/client";
 import { createHash } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
@@ -29,6 +30,10 @@ import {
   convertDateToClickhouseDateTime,
   type PreferredClickhouseService,
 } from "../clickhouse/client";
+import {
+  CLICKHOUSE_TEXT_EXPORT_FORMATS,
+  CLICKHOUSE_TEXT_EXPORT_SETTINGS,
+} from "../clickhouse/textExportFormats";
 import {
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
   getClickHouseResultRowCount,
@@ -357,25 +362,7 @@ type AuditLogExportEntry = AuditLogEntry & {
 };
 
 const AUDIT_LOG_ENTRY_COLUMNS = [
-  "id",
-  "timestamp",
-  "org_id",
-  "project_id",
-  "event_kind",
-  "outcome",
-  "outcome_reason",
-  "actor_type",
-  "user_id",
-  "api_key_id",
-  "actor_name",
-  "actor_email",
-  "user_org_role",
-  "user_project_role",
-  "resource_type",
-  "resource_id",
-  "action",
-  "surface",
-  "route",
+  ...AUDIT_LOG_EXPORT_CORE_FIELDS,
   "result_count",
   "before",
   "after",
@@ -526,42 +513,15 @@ export async function getAuditLogsForExport(
   }));
 }
 
-/**
- * The ClickHouse output format of each blob export file type, with the
- * settings of the text formats. Keyed by every file type, so a new one fails
- * the build here. Plain string keys, so loading this module does not read the
- * Prisma enum.
- */
+// The ClickHouse output format and settings of each blob export file type.
+// Keyed by every file type, so a new one fails the build here.
 const AUDIT_LOG_BLOB_EXPORT_FORMATS = {
-  CSV: {
-    format: "CSVWithNames",
-    settings: { format_csv_null_representation: "" },
-  },
-  JSON: {
-    format: "JSONEachRow",
-    settings: { output_format_json_array_of_rows: 1 },
-  },
-  JSONL: {
-    format: "JSONEachRow",
-    settings: { output_format_json_array_of_rows: 0 },
-  },
+  ...CLICKHOUSE_TEXT_EXPORT_FORMATS,
   PARQUET: { format: "Parquet", settings: {} },
 } as const satisfies Record<
   BlobStorageIntegrationFileType,
-  { format: string; settings: Record<string, unknown> }
+  { format: string; settings: ClickHouseSettings }
 >;
-
-// The text formats' encoding, as in the events batch export: unquoted 64-bit
-// integers and decimals, unescaped `/`, simple dates and valid UTF-8. Small
-// blocks bound the memory of formatting wide rows.
-const AUDIT_LOG_BLOB_EXPORT_TEXT_SETTINGS = {
-  max_block_size: "4096",
-  output_format_json_quote_64bit_integers: 0,
-  output_format_json_quote_decimals: 0,
-  output_format_json_escape_forward_slashes: 0,
-  output_format_json_validate_utf8: 1,
-  date_time_output_format: "simple",
-} as const;
 
 // The JSON snapshots stay JSON text, with empty values as null. CSV writes the
 // resource refs as JSON text; the other formats keep the array.
@@ -655,7 +615,7 @@ export async function getAuditLogsForBlobStorageExport(
     clickhouseSettings: {
       ...(args.fileType === BlobStorageIntegrationFileType.PARQUET
         ? BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS
-        : { ...AUDIT_LOG_BLOB_EXPORT_TEXT_SETTINGS, ...settings }),
+        : { ...CLICKHOUSE_TEXT_EXPORT_SETTINGS, ...settings }),
       // ClickHouse sends the headers after the query ends, so the summary
       // header has the exact row count. ClickHouse buffers the window's
       // result, in memory and then in a temporary file, until the query ends.

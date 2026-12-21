@@ -22,7 +22,7 @@ import {
 import {
   getAuditLogExportMinEventTimestamp,
   getBlobExportWindow,
-  getMinInsertedAtForAuditLogExport,
+  getAuditLogExportMinInsertedAt,
 } from "./exportWindow";
 import { type BlobExportTarget } from "./terminalExportError";
 import { processBlobStorageExport } from "./exportTable";
@@ -82,7 +82,7 @@ export const handleBlobStorageIntegrationOrgJob = async (
   // Windows are on insert time. The lag buffer covers inserts still in
   // progress, replica lag and clock skew between the worker and ClickHouse.
   const window = getBlobExportWindow({
-    minTimestamp: await getMinInsertedAtForAuditLogExport({
+    minTimestamp: await getAuditLogExportMinInsertedAt({
       orgId,
       lastSyncAt: integration.lastSyncAt,
       exportMode: integration.exportMode,

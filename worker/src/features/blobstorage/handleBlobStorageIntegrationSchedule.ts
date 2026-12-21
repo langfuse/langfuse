@@ -101,13 +101,6 @@ const getCurrentCloudConfig = async (
   return org ? { cloudConfig: org.cloudConfig } : null;
 };
 
-const getPlanDisabledMessage = (target: BlobExportTarget) =>
-  isProjectOwner(target)
-    ? (projectName: string) =>
-        `The blob storage export for project "${projectName}" has been disabled because your organization's plan no longer includes scheduled blob storage exports. To resume exporting, upgrade the plan and re-enable the export in the integration settings. You can also delete the integration there.`
-    : (orgName: string) =>
-        `The audit log export for organization "${orgName}" has been disabled because your organization's plan no longer includes it. To resume exporting, upgrade the plan and re-enable the export in the audit log export settings. You can also delete the export there.`;
-
 // The enabled true→false claim makes the metric and notification exactly-once
 // when ticks overlap or a user toggles the integration concurrently.
 const disableForMissingEntitlement = async (target: BlobExportTarget) => {
@@ -116,13 +109,25 @@ const disableForMissingEntitlement = async (target: BlobExportTarget) => {
   const current = await getCurrentCloudConfig(target);
   if (!current || isEntitledToExport(target, current.cloudConfig)) return;
 
+  const disable = isProjectOwner(target)
+    ? {
+        lastError: PLAN_DISABLED_ERROR,
+        missingFeature: "scheduled exports",
+        disabledMessage: (projectName: string) =>
+          `The blob storage export for project "${projectName}" has been disabled because your organization's plan no longer includes scheduled blob storage exports. To resume exporting, upgrade the plan and re-enable the export in the integration settings. You can also delete the integration there.`,
+      }
+    : {
+        lastError: AUDIT_LOG_EXPORT_PLAN_DISABLED_ERROR,
+        missingFeature: "the audit log export",
+        disabledMessage: (orgName: string) =>
+          `The audit log export for organization "${orgName}" has been disabled because your organization's plan no longer includes it. To resume exporting, upgrade the plan and re-enable the export in the audit log export settings. You can also delete the export there.`,
+      };
+
   const { count } = await prisma.blobStorageIntegration.updateMany({
     where: { id: target.integrationId, enabled: true },
     data: {
       enabled: false,
-      lastError: isProjectOwner(target)
-        ? PLAN_DISABLED_ERROR
-        : AUDIT_LOG_EXPORT_PLAN_DISABLED_ERROR,
+      lastError: disable.lastError,
       lastErrorAt: new Date(),
     },
   });
@@ -130,11 +135,11 @@ const disableForMissingEntitlement = async (target: BlobExportTarget) => {
 
   recordIncrement(BLOB_INTEGRATION_DISABLED_METRIC, 1, { reason: "plan" });
   logger.warn(
-    `[BLOB INTEGRATION] Disabled blob storage integration for ${describeBlobExportOwner(target)}: plan no longer includes scheduled exports`,
+    `[BLOB INTEGRATION] Disabled blob storage integration for ${describeBlobExportOwner(target)}: plan no longer includes ${disable.missingFeature}`,
     { blobStorageDisableReason: "plan", ...getBlobExportOwnerFields(target) },
   );
   await notifyBlobStorageExportFailed(target, {
-    disabledMessage: getPlanDisabledMessage(target),
+    disabledMessage: disable.disabledMessage,
   });
 };
 
