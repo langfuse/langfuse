@@ -12,7 +12,7 @@ import {
   traceException,
   type InAppAgentRunQueueEventType,
 } from "@langfuse/shared/src/server";
-import { findAndDeleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
 import {
   InAppAgentRunErrorCode,
@@ -103,7 +103,7 @@ async function deleteInAppAgentMcpApiKey(params: {
   projectId: string;
   apiKeyId: string;
 }): Promise<void> {
-  await findAndDeleteApiKeys(prisma, {
+  await deleteApiKeys(prisma, {
     id: params.apiKeyId,
     projectId: params.projectId,
     isInAppAgentKey: true,

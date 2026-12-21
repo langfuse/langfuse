@@ -30,7 +30,7 @@ export async function deleteApiKeys({
 }) {
   assertCanDeleteApiKeys(ctx, input);
   return withTransaction(ctx, async (txCtx, tx) => {
-    const apiKeys = await apiKeyRepository.findAndDeleteApiKeys(
+    const apiKeys = await apiKeyRepository.deleteApiKeys(
       tx,
       toFindParams(input),
     );
@@ -116,7 +116,7 @@ function principalUserId(principal: Principal): string | undefined {
 /** toFindParams selects the keys the input names, restricted to its scope */
 function toFindParams(
   input: DeleteApiKeysInput,
-): apiKeyRepository.FindApiKeysParams {
+): apiKeyRepository.DeleteApiKeysParams {
   switch (input.scope) {
     case "PROJECT":
       return { ...projectSelection(input), scope: "PROJECT" };
@@ -181,5 +181,5 @@ type DeleteProjectApiKeysInput =
 
 /** FoundApiKey is an api key as the repository finds it */
 type FoundApiKey = Awaited<
-  ReturnType<typeof apiKeyRepository.findApiKeys>
+  ReturnType<typeof apiKeyRepository.deleteApiKeys>
 >[number];

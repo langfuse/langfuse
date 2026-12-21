@@ -1,6 +1,6 @@
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import { logger, recordGauge } from "@langfuse/shared/src/server";
-import { findAndDeleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   IN_APP_AGENT_UNSETTLED_RUN_STATUSES,
   InAppAgentRunErrorCode,
@@ -195,7 +195,7 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
           projectId,
           conversationId,
           deleteApiKey: async (apiKeyId) => {
-            await findAndDeleteApiKeys(prisma, {
+            await deleteApiKeys(prisma, {
               id: apiKeyId,
               projectId,
               isInAppAgentKey: true,
@@ -264,7 +264,7 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
           runId: run.id,
           apiKeyId: run.mcpApiKeyId,
           deleteApiKey: async (id) => {
-            await findAndDeleteApiKeys(prisma, {
+            await deleteApiKeys(prisma, {
               id,
               projectId: run.projectId,
               isInAppAgentKey: true,
