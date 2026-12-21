@@ -1,7 +1,6 @@
 import {
   formatSelectionLabel,
   gestureIntent,
-  minimumBucketMs,
   plotXAtTime,
   selectionFromDrag,
   timeExtentForKeys,
@@ -131,8 +130,6 @@ describe("time range selection", () => {
         4,
       ),
     ).toBeNull();
-    expect(minimumBucketMs([0, 86_400_000, 86_400_000 * 3])).toBe(86_400_000);
-    expect(minimumBucketMs([5, 5])).toBeNull();
   });
 
   it("formats a same-day range with one date and a longer range with both", () => {

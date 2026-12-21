@@ -112,7 +112,7 @@ function parseTimeSeriesKey(raw: string): number | null {
  * Width of one bucket, the smallest positive gap in the timestamps.
  * Duplicate and unordered values are ignored. A single instant has no bucket.
  */
-export function minimumBucketMs(times: readonly number[]): number | null {
+function minimumBucketMs(times: readonly number[]): number | null {
   const sorted = times
     .filter((time) => Number.isFinite(time))
     .sort((left, right) => left - right);
