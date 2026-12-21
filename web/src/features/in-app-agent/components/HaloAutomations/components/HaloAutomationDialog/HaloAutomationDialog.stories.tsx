@@ -7,11 +7,18 @@ import { HaloAutomationDialog } from "./HaloAutomationDialog";
 
 const defaultArgs: ComponentProps<typeof HaloAutomationDialog> = {
   mode: "create",
+  availableApprovedTools: [
+    "createScore",
+    "upsertDatasetItem",
+    "createComment",
+    "saveDashboardWidget",
+  ],
   initialValues: {
     triggers: ["0 9 * * *"],
     timeZone: "Europe/Berlin",
     name: "",
     instruction: "",
+    approvedTools: [],
   },
   error: "",
   isSaving: false,
@@ -61,6 +68,7 @@ export const Edit = meta.story({
       timeZone: "Europe/Berlin",
       name: "Daily trace summary",
       instruction: "Summarize yesterday’s trace errors.",
+      approvedTools: ["createScore"],
     },
   },
   play: async ({ args, canvasElement }) => {
@@ -73,7 +81,14 @@ export const Edit = meta.story({
       "dialog",
       { name: "Edit automation" },
     );
+    await userEvent.click(within(dialog).getByText("Pre-approved write tools"));
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: /Upsert dataset item/i }),
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await expect(args.onSubmit).toHaveBeenCalledWith(args.initialValues);
+    await expect(args.onSubmit).toHaveBeenCalledWith({
+      ...args.initialValues,
+      approvedTools: ["createScore", "upsertDatasetItem"],
+    });
   },
 });

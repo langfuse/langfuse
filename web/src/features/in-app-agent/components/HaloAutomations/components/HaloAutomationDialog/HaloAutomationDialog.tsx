@@ -1,4 +1,7 @@
 import { ChevronDown, Clock, PlusIcon, X } from "@langfuse/icons";
+import type { InAppAgentLangfuseMcpToolName } from "@langfuse/shared/in-app-agent";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
@@ -16,6 +19,8 @@ import {
   useForm,
 } from "react-hook-form";
 import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
+import { formatApprovedToolLabel } from "../../fns/formatApprovedToolLabel";
+import { groupApprovedTools } from "../../fns/groupApprovedTools";
 
 const utcAliases = new Set(["Etc/UTC", "Etc/GMT", "GMT", "UTC"]);
 const timeZones = [
@@ -32,7 +37,9 @@ const triggerOptions = [
 type AutomationConfig = Pick<
   RouterInputs["inAppAgent"]["automations"]["create"],
   "triggers" | "timeZone" | "instruction" | "name"
->;
+> & {
+  approvedTools: InAppAgentLangfuseMcpToolName[];
+};
 
 type HaloAutomationFormValues = Omit<AutomationConfig, "triggers"> & {
   triggers: { cron: string }[];
@@ -41,6 +48,7 @@ type HaloAutomationFormValues = Omit<AutomationConfig, "triggers"> & {
 type HaloAutomationDialogProps = {
   mode: "create" | "edit";
   initialValues: AutomationConfig;
+  availableApprovedTools: readonly InAppAgentLangfuseMcpToolName[];
   error: string | undefined;
   isSaving: boolean;
   onSubmit: (config: AutomationConfig) => void;
@@ -49,6 +57,7 @@ type HaloAutomationDialogProps = {
 export function HaloAutomationDialog({
   mode: dialogMode,
   initialValues,
+  availableApprovedTools,
   error,
   isSaving,
   onSubmit,
@@ -211,6 +220,10 @@ export function HaloAutomationDialog({
               />
             )}
           </Form.Field>
+          <HaloAutomationApprovedToolsPicker
+            control={control}
+            availableApprovedTools={availableApprovedTools}
+          />
           <details
             ref={advancedRef}
             className="group bg-muted/50 rounded-md border"
@@ -391,5 +404,165 @@ function HaloAutomationTrigger({
       </div>
       <Form.Error id={errorId} announce message={error?.message} />
     </div>
+  );
+}
+
+function HaloAutomationApprovedToolsPicker({
+  control,
+  availableApprovedTools,
+}: {
+  control: Control<HaloAutomationFormValues>;
+  availableApprovedTools: readonly InAppAgentLangfuseMcpToolName[];
+}) {
+  const [search, setSearch] = useState("");
+  const {
+    field: { value: selectedTools, onChange },
+  } = useController({ name: "approvedTools", control });
+  const selectedSet = new Set(selectedTools);
+  const availableSet = new Set(availableApprovedTools);
+  const unavailableSelected = selectedTools.filter(
+    (toolName) => !availableSet.has(toolName),
+  );
+  const searchTerm = search.trim().toLowerCase();
+  const groupedTools = groupApprovedTools(availableApprovedTools)
+    .map((group) => ({
+      ...group,
+      tools: searchTerm
+        ? group.tools.filter(
+            (tool) =>
+              tool.label.toLowerCase().includes(searchTerm) ||
+              tool.name.toLowerCase().includes(searchTerm) ||
+              group.domain.toLowerCase().includes(searchTerm),
+          )
+        : group.tools,
+    }))
+    .filter((group) => group.tools.length > 0);
+
+  const toggleTool = (
+    toolName: InAppAgentLangfuseMcpToolName,
+    checked: boolean,
+  ) => {
+    const next = checked
+      ? [...selectedSet, toolName].sort()
+      : selectedTools.filter((name) => name !== toolName);
+    onChange(next);
+  };
+
+  return (
+    <details className="group bg-muted/50 rounded-md border">
+      <summary className="text-muted-foreground flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm font-bold [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-1.5">
+          Pre-approved write tools
+          <ChevronDown
+            size="sm"
+            aria-hidden
+            __rawClassName="group-open:rotate-180"
+          />
+        </span>
+        <Badge
+          color={selectedTools.length > 0 ? "info" : "filled"}
+          text={
+            selectedTools.length > 0
+              ? `${selectedTools.length} selected`
+              : "Read-only"
+          }
+        />
+      </summary>
+      <div className="space-y-3 border-t p-3">
+        <p className="text-muted-foreground text-xs">
+          Selected write tools run automatically without asking for
+          confirmation. Read-only tools are always available.
+        </p>
+        {unavailableSelected.length > 0 && (
+          <div className="border-destructive/40 bg-destructive/10 space-y-1.5 rounded border p-2 text-xs">
+            <p className="font-bold">
+              Remove tools you no longer have permission to grant before saving:
+            </p>
+            <ul className="space-y-1">
+              {unavailableSelected.map((toolName) => (
+                <li key={toolName} className="flex items-center gap-2">
+                  <Checkbox
+                    id={`approved-tool-${toolName}`}
+                    size="sm"
+                    checked
+                    onCheckedChange={(checked) => {
+                      toggleTool(toolName, checked === true);
+                    }}
+                  />
+                  <label
+                    htmlFor={`approved-tool-${toolName}`}
+                    className="cursor-pointer"
+                  >
+                    {formatApprovedToolLabel(toolName)}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {availableApprovedTools.length === 0 ? (
+          <p className="text-muted-foreground text-xs">
+            Your project role does not grant any pre-approvable write tools.
+          </p>
+        ) : (
+          <>
+            <Input
+              aria-label="Filter pre-approved write tools"
+              placeholder="Filter write tools"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+              }}
+            />
+            <div className="max-h-56 space-y-3 overflow-y-auto pr-1">
+              {groupedTools.length === 0 ? (
+                <p className="text-muted-foreground text-xs">
+                  No matching write tools.
+                </p>
+              ) : (
+                groupedTools.map((group) => (
+                  <div key={group.domain} className="space-y-1.5">
+                    <p className="text-muted-foreground text-xs font-bold">
+                      {group.domain}
+                    </p>
+                    <ul className="space-y-1">
+                      {group.tools.map((tool) => {
+                        const checkboxId = `approved-tool-${tool.name}`;
+                        return (
+                          <li
+                            key={tool.name}
+                            className="flex items-center gap-2 text-sm"
+                          >
+                            <Checkbox
+                              id={checkboxId}
+                              size="sm"
+                              checked={selectedSet.has(tool.name)}
+                              onCheckedChange={(checked) => {
+                                toggleTool(tool.name, checked === true);
+                              }}
+                            />
+                            <label
+                              htmlFor={checkboxId}
+                              className="flex min-w-0 flex-1 cursor-pointer items-baseline justify-between gap-2"
+                            >
+                              <span className="truncate" title={tool.label}>
+                                {tool.label}
+                              </span>
+                              <span className="text-muted-foreground shrink-0 font-mono text-xs">
+                                {tool.name}
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </details>
   );
 }

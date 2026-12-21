@@ -22,7 +22,7 @@ import {
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { toSavedWidgetEditorDefinition } from "@/src/features/widgets/utils/widget-definition";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
-import { getDashboardUser } from "./authoringAccess";
+import { getDashboardUser, isInAppAgentToolAllowed } from "./authoringAccess";
 
 // MCP clients consume a plain object schema; the full kind-specific schema
 // validates calls and is available through getDashboardWidgetGuide.
@@ -108,15 +108,12 @@ export async function saveMcpWidget(
 ) {
   let userId: string | undefined;
   if (context.inAppAgent) {
-    const user = await getDashboardUser(context);
+    const user = await getDashboardUser(context, "dashboards:CUD", toolName);
     if (!user)
       throw new ForbiddenError(
         "You do not have permission to edit dashboard widgets.",
       );
-    if (
-      context.inAppAgent.permissions !== "tool-allowlist" ||
-      !context.inAppAgent.allowedToolNames.includes(toolName)
-    )
+    if (!isInAppAgentToolAllowed(context.inAppAgent, toolName))
       throw new ForbiddenError("Widget changes require user approval.");
     userId = user.id;
   }

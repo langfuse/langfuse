@@ -2,6 +2,7 @@ import { Play } from "@langfuse/icons";
 import { type ComponentProps } from "react";
 import { HaloRunTable } from "../HaloRunHistory/components/HaloRunTable/HaloRunTable";
 import { describeSchedule } from "../../fns/describeSchedule";
+import { formatApprovedToolLabel } from "../../fns/formatApprovedToolLabel";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { type RouterOutputs } from "@/src/utils/api";
@@ -99,6 +100,27 @@ export function HaloAutomationDetail({
             <dt className="text-muted-foreground font-bold">Instruction</dt>
             <dd className="ph-no-capture break-words whitespace-pre-wrap">
               {automation.instruction}
+            </dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-muted-foreground font-bold">
+              Pre-approved write tools
+            </dt>
+            <dd>
+              {automation.approvedTools.length === 0 ? (
+                <span className="text-muted-foreground">None (read-only)</span>
+              ) : (
+                <ul className="flex flex-wrap gap-1.5">
+                  {automation.approvedTools.map((toolName) => (
+                    <li key={toolName} title={toolName}>
+                      <Badge
+                        color="filled"
+                        text={formatApprovedToolLabel(toolName)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </dd>
           </div>
         </dl>

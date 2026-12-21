@@ -14,9 +14,12 @@ import {
   lockHaloAutomationProject,
 } from "@langfuse/shared/in-app-agent/server/automationExecution";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import type { ProjectAuthedContext } from "@/src/server/api/trpc";
 import { assertUnreachable } from "@langfuse/shared";
 import {
+  getInAppAgentMcpToolRequiredScopes,
+  type InAppAgentLangfuseMcpToolName,
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
 } from "@langfuse/shared/in-app-agent";
@@ -45,6 +48,24 @@ async function assertOrganizationAiEnabled(
   }
 }
 
+function assertApprovedToolsAuthorized(
+  session: AutomationSession,
+  projectId: string,
+  approvedTools: readonly InAppAgentLangfuseMcpToolName[],
+) {
+  const unauthorized = approvedTools.filter((toolName) =>
+    getInAppAgentMcpToolRequiredScopes(toolName).some(
+      (scope) => !hasProjectAccess({ session, projectId, scope }),
+    ),
+  );
+  if (unauthorized.length > 0) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: `You do not have permission to pre-approve: ${unauthorized.join(", ")}.`,
+    });
+  }
+}
+
 export async function listHaloAutomations(
   prisma: PrismaClient,
   projectId: string,
@@ -68,6 +89,7 @@ export async function listHaloAutomations(
         id: true,
         createdByUserId: true,
         name: true,
+        approvedTools: true,
         pausedAt: true,
         deletedAt: true,
         triggers: scheduleTriggers,
@@ -104,10 +126,12 @@ export async function createHaloAutomation(
     projectId: string;
     name: string;
     instruction: string;
+    approvedTools: InAppAgentLangfuseMcpToolName[];
     triggers: string[];
     timeZone: string;
   },
 ) {
+  assertApprovedToolsAuthorized(session, input.projectId, input.approvedTools);
   const { triggers, timeZone, ...config } = input;
   const automation = await prisma.$transaction(async (tx) => {
     await assertOrganizationAiEnabled(tx, input.projectId);
@@ -132,6 +156,12 @@ export async function createHaloAutomation(
         resourceType: "automation",
         resourceId: created.id,
         action: "create",
+        after: {
+          name: input.name,
+          instruction: input.instruction,
+          approvedTools: input.approvedTools,
+          triggers: triggers.map((cron) => ({ cron, timeZone })),
+        },
       },
       tx,
     );
@@ -233,6 +263,7 @@ function queueManualRun(
       automationId: automation.id,
       manuallyTriggeredByUserId: userId,
       instruction: automation.instruction,
+      approvedTools: automation.approvedTools,
       status: "QUEUED",
     },
     select: { id: true },
@@ -380,6 +411,7 @@ export async function getHaloAutomationHistory(
       occurrenceKey: true,
       manuallyTriggeredByUserId: true,
       scheduledAt: true,
+      approvedTools: true,
       status: true,
       reason: true,
       agentRun: {
@@ -476,6 +508,7 @@ type AutomationUpdate = Pick<
   "projectId" | "instruction" | "name"
 > & {
   automationId: string;
+  approvedTools: InAppAgentLangfuseMcpToolName[];
   triggers: string[];
   timeZone: string;
 };
@@ -509,6 +542,7 @@ export function saveHaloAutomation(
   session: AutomationSession,
   input: AutomationUpdate,
 ) {
+  assertApprovedToolsAuthorized(session, input.projectId, input.approvedTools);
   return prisma.$transaction(async (tx) => {
     await lockHaloAutomationProject(tx, input.projectId);
     const automation = await loadActiveAutomation(tx, input, session.user.id);
@@ -528,6 +562,7 @@ export function saveHaloAutomation(
         before: {
           name: automation.name,
           instruction: automation.instruction,
+          approvedTools: automation.approvedTools,
           triggers: automation.triggers
             .filter(({ type }) => type === "SCHEDULE")
             .map(({ cron, timeZone }) => ({ cron, timeZone })),
@@ -535,6 +570,7 @@ export function saveHaloAutomation(
         after: {
           name: input.name,
           instruction: input.instruction,
+          approvedTools: input.approvedTools,
           triggers: input.triggers.map((cron) => ({
             cron,
             timeZone: input.timeZone,
@@ -560,6 +596,7 @@ async function updateAutomationConfig(
     data: {
       name: input.name,
       instruction: input.instruction,
+      approvedTools: input.approvedTools,
       scheduleCursor:
         now > automation.scheduleCursor ? now : automation.scheduleCursor,
     },

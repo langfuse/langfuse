@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  createHaloAutomationToolPolicy,
   createInAppAgentToolPolicy,
   canCallWithoutWriteApproval,
   getInAppAgentToolApprovalSource,
@@ -90,6 +91,59 @@ describe("createInAppAgentToolPolicy", () => {
     });
 
     expect(asMember.autoApproved.has("createModel")).toBe(false);
+  });
+});
+
+describe("createHaloAutomationToolPolicy", () => {
+  it("grants pre-approved ask tools independently of owner write scopes and emits automation_grant", () => {
+    const policy = createHaloAutomationToolPolicy(
+      ["project:read", "datasets:read"],
+      ["createScore", "upsertDatasetItem", "deleteDatasetItem"],
+    );
+
+    expect(policy.available.has("listDatasets")).toBe(true);
+    expect(policy.available.has("createScore")).toBe(true);
+    expect(policy.autoApproved.has("createScore")).toBe(true);
+    expect(policy.available.has("upsertDatasetItem")).toBe(true);
+    expect(policy.available.has("deleteDatasetItem")).toBe(false);
+    expect(policy.available.has("createTextPrompt")).toBe(false);
+
+    expect(
+      getInAppAgentToolApprovalSource({
+        toolName: "langfuse_createScore",
+        policy,
+        toolCallId: "call-1",
+      }),
+    ).toBe("automation_grant");
+    expect(
+      getInAppAgentToolApprovalSource({
+        toolName: "langfuse_listDatasets",
+        policy,
+        toolCallId: "call-2",
+      }),
+    ).toBe("auto");
+  });
+
+  it("excludes allowWithoutWriteApproval mutating tools until explicitly pre-approved", () => {
+    const readOnly = createHaloAutomationToolPolicy([
+      "reports:read",
+      "reports:CUD",
+    ]);
+    expect(readOnly.available.has("getReport")).toBe(true);
+    expect(readOnly.available.has("patchReportDraft")).toBe(false);
+
+    const withReportWrite = createHaloAutomationToolPolicy(
+      ["reports:read"],
+      ["patchReportDraft"],
+    );
+    expect(withReportWrite.available.has("patchReportDraft")).toBe(true);
+    expect(
+      getInAppAgentToolApprovalSource({
+        toolName: "langfuse_patchReportDraft",
+        policy: withReportWrite,
+        toolCallId: "call-3",
+      }),
+    ).toBe("automation_grant");
   });
 });
 

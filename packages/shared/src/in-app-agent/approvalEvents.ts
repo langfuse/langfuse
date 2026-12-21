@@ -32,6 +32,7 @@ export const InAppAgentToolApprovalSourceSchema = z.enum([
   "auto",
   "human",
   "conversation_grant",
+  "automation_grant",
 ]);
 
 export type InAppAgentToolApprovalSource = z.infer<

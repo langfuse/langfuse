@@ -11,6 +11,7 @@ const active: HaloAutomation = {
   id: "daily-summary",
   isOwner: true,
   name: "Daily trace summary",
+  approvedTools: [],
   triggers: ["0 9 * * *"],
   timeZone: "Europe/Berlin",
   pausedAt: null,
