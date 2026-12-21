@@ -2,19 +2,6 @@ name: FIPS test suites
 
 on:
   workflow_call:
-    inputs:
-      base_sha:
-        type: string
-        required: true
-      release:
-        type: boolean
-        default: false
-      artifact_id:
-        type: string
-      candidate_sha:
-        type: string
-      tag_name:
-        type: string
     secrets:
       DOCKERHUB_USERNAME_READ:
         required: true
@@ -57,24 +44,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.base_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Download release candidate
-        if: inputs.release
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          artifact-ids: ${{ inputs.artifact_id }}
-          merge-multiple: true
-          path: ${{ runner.temp }}/candidate
-      - name: Check out the release commit
-        if: inputs.release
-        env:
-          TAG_NAME: ${{ inputs.tag_name }}
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-        run: |
-          source ./scripts/release-preflight.sh
-          import_release_candidate "$RUNNER_TEMP/candidate/release.bundle" "$TAG_NAME" "$CANDIDATE_SHA"
-          git checkout --detach "$CANDIDATE_SHA"
       - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
         with:
           install: false

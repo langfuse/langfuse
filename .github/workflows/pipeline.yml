@@ -1318,6 +1318,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Test the pushed tag even if CI already passed for the same tree.
+  # The v3 maintenance line uses Alpine and has no UBI FIPS toolchain.
+  tests-fips:
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      github.ref_name != 'v3' && !startsWith(github.ref_name, 'v3.')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_tests-fips.yml
+    secrets:
+      DOCKERHUB_USERNAME_READ: ${{ secrets.DOCKERHUB_USERNAME_READ }}
+      DOCKERHUB_TOKEN_READ: ${{ secrets.DOCKERHUB_TOKEN_READ }}
+
   test-worker-llm-connections:
     timeout-minutes: 20
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -1847,6 +1860,7 @@ jobs:
         tests-web,
         tests-web-client,
         tests-worker,
+        tests-fips,
         test-worker-llm-connections,
         test-ai-gateway-e2e,
         e2e-tests,

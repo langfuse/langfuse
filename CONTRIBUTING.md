@@ -513,8 +513,8 @@ We run two separate release/deployment processes:
    - Every commit on the `production` branch triggers an ECS deployment to Langfuse Cloud.
    - To deploy current `main` to Langfuse Cloud, promote `main` to `production` via [`promote-main-to-production.yml`](.github/workflows/promote-main-to-production.yml) (instead of force pushing from a local machine).
 2. **Open-source release (less frequent):**
-   - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**). [Cut Release](.github/workflows/cut-release.yml) prepares the versioned commit and tag locally. For `main`, the web and worker FIPS jobs must pass on that exact commit before maintainer approval and publication. If `main` advances, pull and start a fresh release to test the new candidate.
-   - Pushing the tag triggers [Docker image builds](.github/workflows/pipeline.yml) and [Cloud promotion](.github/workflows/release.yml) for releases from `main`. The maintenance branch `v3` uses Alpine and skips the UBI FIPS check.
+   - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**). [Cut Release](.github/workflows/cut-release.yml) bumps the version, pushes the `vX.Y.Z` tag, and creates the GitHub release.
+   - For releases from `main`, [CI/CD](.github/workflows/pipeline.yml) runs the web and worker FIPS suites on the tagged commit. Both must pass before Docker images are built and published. [Cloud promotion](.github/workflows/release.yml) runs independently. The `v3` maintenance line uses Alpine and skips FIPS.
    - [FIPS compatibility](.github/workflows/fips.yml) checks `main` hourly and runs both suites when the commit changes. A failed run alerts Slack. Use **Run workflow** to retry the same commit or test another branch.
 
 You can trigger the Langfuse Cloud promotion in either way:

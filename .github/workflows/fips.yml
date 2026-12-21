@@ -41,8 +41,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/_tests-fips.yml
-    with:
-      base_sha: ${{ github.sha }}
     secrets:
       DOCKERHUB_USERNAME_READ: ${{ secrets.DOCKERHUB_USERNAME_READ }}
       DOCKERHUB_TOKEN_READ: ${{ secrets.DOCKERHUB_TOKEN_READ }}
