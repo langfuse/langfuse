@@ -142,7 +142,6 @@ export default {
         "no-self-compare": "warn",
         "prefer-exponentiation-operator": "warn",
         "no-param-reassign": "warn",
-        yoda: "warn",
         "no-multi-assign": "warn",
         "unicorn/no-useless-length-check": "warn",
         "no-throw-literal": "warn",
