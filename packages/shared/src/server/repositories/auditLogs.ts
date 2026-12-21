@@ -620,6 +620,11 @@ export async function getAuditLogsForBlobStorageExport(
       // header has the exact row count. ClickHouse buffers the window's
       // result, in memory and then in a temporary file, until the query ends.
       wait_end_of_query: 1,
+      // With the result buffered, ClickHouse writes nothing to the socket, so
+      // only this setting stops the query when a shutdown aborts the request.
+      // It applies to read-only requests only.
+      readonly: "2",
+      cancel_http_readonly_queries_on_client_close: 1,
     },
     tags: { surface: "worker", route: "blob_export" },
     clickhouseConfigs: {
