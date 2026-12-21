@@ -57,7 +57,6 @@ export function ConnectedHaloAutomationsPage() {
 
   return (
     <Page
-      scrollable
       withPadding
       headerProps={{
         title: "Halo automations",

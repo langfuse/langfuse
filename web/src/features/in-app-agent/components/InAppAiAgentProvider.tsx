@@ -421,27 +421,9 @@ function InAppAiAgentProviderInner({
     pendingRouteConversation?.fromAsPath === router.asPath
       ? pendingRouteConversation.conversationId
       : null;
-  const pendingRouteConversationRef = useRef(pendingRouteConversation);
-  pendingRouteConversationRef.current = pendingRouteConversation;
   const activeConversationId = isHaloChatRoute
     ? (pendingRouteConversationId ?? routeConversationId)
     : _selectedConversationId;
-  const activeConversationIdRef = useRef<string | null>(activeConversationId);
-  activeConversationIdRef.current = activeConversationId;
-  useEffect(() => {
-    if (
-      !isHaloChatRoute ||
-      pendingRouteConversationRef.current?.fromAsPath === router.asPath
-    ) {
-      return;
-    }
-    setSelectedConversationId(routeConversationId);
-  }, [
-    isHaloChatRoute,
-    routeConversationId,
-    router.asPath,
-    setSelectedConversationId,
-  ]);
   const [feedbackByConversationId, setFeedbackByConversationId] =
     useSessionStorage<InAppAiAgentFeedbackByConversationId>(
       `${FEEDBACK_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -495,7 +477,7 @@ function InAppAiAgentProviderInner({
         const currentError =
           currentState &&
           (isInAppAgentRateLimited(currentState.error) ||
-            currentState.conversationId === activeConversationIdRef.current)
+            currentState.conversationId === activeConversationId)
             ? currentState.error
             : null;
         const nextError =
@@ -503,13 +485,13 @@ function InAppAiAgentProviderInner({
 
         return nextError
           ? {
-              conversationId: activeConversationIdRef.current,
+              conversationId: activeConversationId,
               error: nextError,
             }
           : null;
       });
     },
-    [],
+    [activeConversationId],
   );
   const [composerDraft, setComposerDraft] =
     useState<InAppAgentComposerDraft | null>(null);
@@ -919,7 +901,7 @@ function InAppAiAgentProviderInner({
     };
   }, [resetAgent]);
 
-  // Dispose the active SSE background session when URL navigation switches Halo chats.
+  // Sync stored selection and dispose the active SSE background session when URL navigation switches Halo chats.
   useEffect(() => {
     const routerEvents = router.events as typeof router.events | undefined;
     if (!routerEvents) {
@@ -927,11 +909,6 @@ function InAppAiAgentProviderInner({
     }
 
     const handleRouteChange = (url: string) => {
-      const currentSession = backgroundSessionRef.current;
-      if (!currentSession) {
-        return;
-      }
-
       const [rawPathname = ""] = url.split(/[?#]/);
       const pathname =
         router.basePath && rawPathname.startsWith(router.basePath)
@@ -953,7 +930,13 @@ function InAppAiAgentProviderInner({
         }
       }
 
-      if (nextConversationId !== currentSession.conversationId) {
+      setSelectedConversationId(nextConversationId);
+
+      const currentSession = backgroundSessionRef.current;
+      if (
+        currentSession &&
+        nextConversationId !== currentSession.conversationId
+      ) {
         resetAgent();
       }
     };
@@ -962,7 +945,7 @@ function InAppAiAgentProviderInner({
     return () => {
       routerEvents.off("routeChangeComplete", handleRouteChange);
     };
-  }, [resetAgent, router.basePath, router.events]);
+  }, [resetAgent, router.basePath, router.events, setSelectedConversationId]);
 
   const rateLimitRetryAt = error?.type === "rate_limit" ? error.retryAt : null;
 

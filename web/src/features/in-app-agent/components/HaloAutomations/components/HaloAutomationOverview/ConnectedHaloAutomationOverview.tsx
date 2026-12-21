@@ -24,12 +24,10 @@ export function ConnectedHaloAutomationOverview({
   });
 
   return (
-    <div className="flex flex-col gap-4">
-      {lifecycle.error?.message ? (
-        <div className="ph-no-capture">
-          <FormError announce message={lifecycle.error.message} />
-        </div>
-      ) : null}
+    <div className="space-y-4">
+      <div className="ph-no-capture">
+        <FormError announce message={lifecycle.error?.message} />
+      </div>
       <ConnectedHaloAutomationDialog projectId={projectId}>
         {(openCreateDialog) => (
           <ConfirmationDialogController<string>
