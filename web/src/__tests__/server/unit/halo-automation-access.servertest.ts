@@ -7,6 +7,8 @@ import type { PrismaClient } from "@langfuse/shared/src/db";
 import { EventType } from "@ag-ui/core";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { isHaloAutomationSchedulerReady } from "@langfuse/shared/in-app-agent/server/automationReadiness";
+import type { Policy } from "@/src/features/rbac/types";
+import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 vi.mock("@/src/features/audit-logs/auditLog", () => ({ auditLog: vi.fn() }));
@@ -36,7 +38,40 @@ function requestAutomation(
   email: string | null,
   prisma?: PrismaClient,
   role: Role = "OWNER",
+  actions?: Policy["actions"],
 ) {
+  const baseSession =
+    email === null
+      ? null
+      : createSession({
+          user: { id: "user-1", email },
+          organizations: [
+            {
+              id: "org-1",
+              role: "NONE",
+              projects: [{ id: projectId, role }],
+            },
+          ],
+        });
+  const session =
+    baseSession && actions
+      ? {
+          ...baseSession,
+          policies: [
+            [
+              {
+                id: "test-policy",
+                tenantId: OrganizationId("org-1"),
+                resources: [ProjectId(projectId)],
+                actions,
+                effect: "ALLOW" as const,
+                roleId: SystemRoleId(role),
+              },
+            ],
+          ],
+        }
+      : baseSession;
+
   return fetchRequestHandler({
     endpoint: "/api/trpc",
     req,
@@ -44,19 +79,7 @@ function requestAutomation(
     createContext: () => ({
       ...createInnerTRPCContext({
         headers: {},
-        session:
-          email === null
-            ? null
-            : createSession({
-                user: { id: "user-1", email },
-                organizations: [
-                  {
-                    id: "org-1",
-                    role: "NONE",
-                    projects: [{ id: projectId, role }],
-                  },
-                ],
-              }),
+        session,
       }),
       ...(prisma ? { prisma } : {}),
     }),
@@ -230,9 +253,209 @@ it("attributes creation to the caller", async () => {
       resourceType: "automation",
       resourceId: "automation-1",
       action: "create",
+      after: {
+        name: config.name,
+        instruction: config.instruction,
+        approvedTools: [],
+        triggers: [{ cron: "0 9 * * *", timeZone: "UTC" }],
+      },
     },
     tx,
   );
+});
+
+it("validates approvedTools eligibility and caller scopes on create and save, and snapshots them on runNow", async () => {
+  const create = vi.fn().mockResolvedValue({ id: "automation-1" });
+  const update = vi.fn();
+  const createRun = vi.fn().mockResolvedValue({ id: "run-1" });
+  const automation = {
+    id: "automation-1",
+    projectId,
+    createdByUserId: "user-1",
+    name: config.name,
+    instruction: config.instruction,
+    approvedTools: ["createScore"],
+    pausedAt: new Date(),
+    scheduleCursor: new Date(),
+    triggers: [{ type: "SCHEDULE", cron: "0 9 * * *", timeZone: "UTC" }],
+  };
+  const tx = {
+    $queryRaw: vi.fn(),
+    project: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({ organization: { aiFeaturesEnabled: true } }),
+    },
+    haloAutomation: {
+      create,
+      findFirst: vi.fn().mockResolvedValue(automation),
+      update,
+    },
+    haloAutomationRun: {
+      findMany: vi.fn().mockResolvedValue([]),
+      create: createRun,
+    },
+    haloAutomationTrigger: {
+      deleteMany: vi.fn(),
+      createMany: vi.fn(),
+    },
+  };
+  const prisma = {
+    $transaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
+  } as unknown as PrismaClient;
+
+  const post = (
+    path: string,
+    input: object,
+    role: Role,
+    actions?: Policy["actions"],
+  ) =>
+    requestAutomation(
+      new Request(`http://localhost/api/trpc/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: input }),
+      }),
+      "staff@langfuse.com",
+      prisma,
+      role,
+      actions,
+    );
+
+  const limitedActions: Policy["actions"] = [
+    "haloAutomations:read",
+    "haloAutomations:CUD",
+    "scores:save",
+    "datasets:CUD",
+  ];
+
+  // approval: "always" destructive tools are rejected by schema validation.
+  expect(
+    (
+      await post(
+        "create",
+        { ...config, approvedTools: ["deleteDatasetItem"] },
+        "OWNER",
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await post(
+        "save",
+        {
+          ...config,
+          automationId: "automation-1",
+          approvedTools: ["updatePromptLabels"],
+        },
+        "OWNER",
+      )
+    ).status,
+  ).toBe(400);
+
+  // Caller has haloAutomations:CUD, scores:save, datasets:CUD, but lacks models:CUD.
+  expect(
+    (
+      await post(
+        "create",
+        { ...config, approvedTools: ["createModel"] },
+        "MEMBER",
+        limitedActions,
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await post(
+        "save",
+        {
+          ...config,
+          automationId: "automation-1",
+          approvedTools: ["createModel"],
+        },
+        "MEMBER",
+        limitedActions,
+      )
+    ).status,
+  ).toBe(403);
+  expect(create).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+
+  // Caller holds scores:save and datasets:CUD: create deduplicates, sorts, and audits.
+  expect(
+    (
+      await post(
+        "create",
+        {
+          ...config,
+          approvedTools: ["upsertDatasetItem", "createScore", "createScore"],
+        },
+        "MEMBER",
+        limitedActions,
+      )
+    ).status,
+  ).toBe(200);
+  expect(create.mock.calls[0][0].data.approvedTools).toEqual([
+    "createScore",
+    "upsertDatasetItem",
+  ]);
+  expect(auditLog).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      action: "create",
+      after: expect.objectContaining({
+        approvedTools: ["createScore", "upsertDatasetItem"],
+      }),
+    }),
+    tx,
+  );
+
+  // Save persists and audits before/after approvedTools.
+  expect(
+    (
+      await post(
+        "save",
+        {
+          ...config,
+          automationId: "automation-1",
+          approvedTools: ["upsertDatasetItem"],
+        },
+        "MEMBER",
+        limitedActions,
+      )
+    ).status,
+  ).toBe(200);
+  expect(update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        approvedTools: ["upsertDatasetItem"],
+      }),
+    }),
+  );
+  expect(auditLog).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      action: "update",
+      before: expect.objectContaining({ approvedTools: ["createScore"] }),
+      after: expect.objectContaining({
+        approvedTools: ["upsertDatasetItem"],
+      }),
+    }),
+    tx,
+  );
+
+  // Manual runNow snapshots automation.approvedTools onto the run row.
+  expect(
+    (
+      await post(
+        "lifecycle",
+        { projectId, automationId: "automation-1", action: "runNow" },
+        "MEMBER",
+        limitedActions,
+      )
+    ).status,
+  ).toBe(200);
+  expect(createRun.mock.calls[0][0].data).toMatchObject({
+    approvedTools: ["createScore"],
+  });
 });
 
 it("blocks creation and manual runs when organization AI is disabled while allowing management", async () => {

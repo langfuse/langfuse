@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { isInAppAgentInstanceEnabled } from "@langfuse/shared/in-app-agent/server/modelProvider";
+import { InAppAgentAutomationApprovedToolSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   parseAutomationTriggers,
   previewAutomationSchedule,
@@ -73,6 +74,10 @@ const configInput = scheduleInput.omit({ cron: true }).extend({
   triggers: z.array(cronInput).min(1).max(10),
   name: z.string().trim().min(1).max(80),
   instruction: z.string().trim().min(1).max(32_000),
+  approvedTools: z
+    .array(InAppAgentAutomationApprovedToolSchema)
+    .default([])
+    .transform((tools) => [...new Set(tools)].sort()),
 });
 
 async function parseSchedule(triggers: string[], timeZone: string) {
@@ -126,6 +131,7 @@ export const haloAutomationRouter = createTRPCRouter({
           id: true,
           createdByUserId: true,
           instruction: true,
+          approvedTools: true,
           name: true,
           triggers: scheduleTriggers,
           deletedAt: true,
