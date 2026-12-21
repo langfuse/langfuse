@@ -2,6 +2,11 @@ import { type RefObject, useEffect, useState } from "react";
 import { type ReportTocItem } from "../fns/extractReportTocItems";
 import { shouldShowReportToc } from "../fns/shouldShowReportToc";
 
+type MeasuredVisibility = {
+  contentKey: string;
+  shouldShow: boolean;
+};
+
 function findElementById(
   container: HTMLElement,
   id: string,
@@ -28,7 +33,7 @@ export function useShouldShowReportToc(
   items: ReportTocItem[],
   contentKey: string | undefined,
 ): boolean {
-  const [shouldShow, setShouldShow] = useState(false);
+  const [visibility, setVisibility] = useState<MeasuredVisibility | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -43,8 +48,11 @@ export function useShouldShowReportToc(
         verticalSpanPx:
           items.length === 2 ? measureVerticalSpanPx(container, items) : null,
       });
-      setShouldShow((current) =>
-        current === nextShouldShow ? current : nextShouldShow,
+      setVisibility((current) =>
+        current?.contentKey === contentKey &&
+        current.shouldShow === nextShouldShow
+          ? current
+          : { contentKey, shouldShow: nextShouldShow },
       );
     };
 
@@ -75,5 +83,10 @@ export function useShouldShowReportToc(
     };
   }, [containerRef, items, contentKey]);
 
-  return contentKey !== undefined && items.length >= 2 && shouldShow;
+  return (
+    contentKey !== undefined &&
+    items.length >= 2 &&
+    visibility?.contentKey === contentKey &&
+    visibility.shouldShow
+  );
 }
