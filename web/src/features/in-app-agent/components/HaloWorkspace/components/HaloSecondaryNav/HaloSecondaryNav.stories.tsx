@@ -299,3 +299,39 @@ export const ReportsWithoutAutomationsOmitsDivider = meta.story({
     await expect(canvas.queryByRole("separator")).toBeNull();
   },
 });
+
+export const ActivityStateInAccessibleName = meta.story({
+  name: "(Test) Includes conversation activity status in row accessible name",
+  args: {
+    chatsSection: createChatsSection({
+      conversations: [
+        {
+          id: "conversation-running",
+          title: "Instrument Mastra agent",
+          href: "/project/proj-1/halo/chats/conversation-running",
+          isActive: true,
+          activityState: "running",
+        },
+        {
+          id: "conversation-failed",
+          title: "Audit weekly token spend",
+          href: "/project/proj-1/halo/chats/conversation-failed",
+          isActive: false,
+          activityState: "failed-unread",
+        },
+      ],
+    }),
+    reportsSection: null,
+    automationsSection: null,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(
+      canvas.getByRole("button", { name: "Instrument Mastra agent Working" }),
+    ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole("button", { name: "Audit weekly token spend Failed" }),
+    ).toBeInTheDocument();
+  },
+});

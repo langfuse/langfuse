@@ -10,7 +10,10 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
-import { ConversationActivityIndicator } from "../../../ConversationActivityIndicator";
+import {
+  ConversationActivityIndicator,
+  getConversationActivityLabel,
+} from "../../../ConversationActivityIndicator";
 import { type InAppAgentActivityState } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
 
 type HaloSecondaryNavConversation = {
@@ -150,13 +153,20 @@ export function HaloSecondaryNav({
             effectiveChatListExpanded ? undefined : COLLAPSED_CHAT_COUNT,
           )
           .map((conversation) => {
-            const title = (
-              <span
-                className="min-w-0 flex-1 truncate"
-                title={conversation.title}
-              >
-                {conversation.title}
-              </span>
+            const rowContent = (
+              <>
+                <span
+                  className="min-w-0 flex-1 truncate"
+                  title={conversation.title}
+                >
+                  {conversation.title}
+                </span>
+                {conversation.activityState ? (
+                  <span className="sr-only">
+                    {getConversationActivityLabel(conversation.activityState)}
+                  </span>
+                ) : null}
+              </>
             );
             const rowClassName = cn(
               NAV_ROW_CLASS,
@@ -179,7 +189,7 @@ export function HaloSecondaryNav({
                     aria-current={conversation.isActive ? "page" : undefined}
                     className={cn(rowClassName, "cursor-pointer text-left")}
                   >
-                    {title}
+                    {rowContent}
                   </button>
                 ) : (
                   <Link
@@ -188,7 +198,7 @@ export function HaloSecondaryNav({
                     aria-current={conversation.isActive ? "page" : undefined}
                     className={rowClassName}
                   >
-                    {title}
+                    {rowContent}
                   </Link>
                 )}
                 <div className="peer absolute right-1 opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100">
@@ -206,7 +216,10 @@ export function HaloSecondaryNav({
                   />
                 </div>
                 {conversation.activityState ? (
-                  <div className="pointer-events-none absolute right-7 flex size-6 items-center justify-center transition-opacity pointer-fine:right-1 pointer-fine:group-hover:opacity-0 pointer-fine:peer-focus-within:opacity-0">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-7 flex size-6 items-center justify-center transition-opacity pointer-fine:right-1 pointer-fine:group-hover:opacity-0 pointer-fine:peer-focus-within:opacity-0"
+                  >
                     <ConversationActivityIndicator
                       state={conversation.activityState}
                     />
