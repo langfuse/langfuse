@@ -9,14 +9,19 @@ import {
   type RefObject,
 } from "react";
 
-import { type ChartTimeRangeSelection } from "@/src/components/design-system/charts/LineChart/LineChart";
+type ChartTimeRangeController = {
+  getSelection: () => { from: Date; to: Date } | null;
+  subscribe: (listener: () => void) => () => void;
+  onSelectionChange: (selection: { from: Date; to: Date } | null) => void;
+  commit: (range: { from: Date; to: Date }) => void;
+};
 
 const ChartTimeRangeSelectionContext =
-  createContext<ChartTimeRangeSelection | null>(null);
+  createContext<ChartTimeRangeController | null>(null);
 
 function createChartTimeRangeSelection(
   onSelectRef: RefObject<(range: { from: Date; to: Date }) => void>,
-): ChartTimeRangeSelection {
+): ChartTimeRangeController {
   let selection: { from: Date; to: Date } | null = null;
   const listeners = new Set<() => void>();
   const emit = () => {
@@ -28,7 +33,7 @@ function createChartTimeRangeSelection(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    setSelection: (next) => {
+    onSelectionChange: (next) => {
       if (
         selection?.from.getTime() === next?.from.getTime() &&
         selection?.to.getTime() === next?.to.getTime()
@@ -52,8 +57,8 @@ function createChartTimeRangeSelection(
 
 /**
  * One drag band for every time-series chart under the dashboard grid.
- * The chart components draw and update it. This only keeps the shared window
- * and applies the committed range to the dashboard date filter.
+ * Charts draw and update it. This keeps the shared window and applies the
+ * committed range to the dashboard date filter.
  */
 export function ChartTimeRangeSelectionProvider({
   children,

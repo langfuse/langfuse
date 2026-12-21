@@ -23,7 +23,7 @@ import type { TimeExtent } from "@/src/components/design-system/charts/internal/
 import {
   timeRangeSelectionPointerStyle,
   useChartTimeRangeSelect,
-  type ChartTimeRangeSelection,
+  type ChartTimeRangeSync,
 } from "@/src/components/design-system/charts/internal/useChartTimeRangeSelect.pure";
 
 type LineChartValues = {
@@ -88,10 +88,15 @@ type CommonLineChartProps = {
   /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. */
   yBounds?: ValueBounds;
   /**
-   * Shared drag-to-select controller. Dashboard charts pass one controller so
-   * a drag on any time-series chart draws the same band and commits one range.
+   * Commits a horizontal drag on a time-series plot. Charts without this
+   * prop do not select.
    */
-  timeRangeSelection?: ChartTimeRangeSelection;
+  onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
+  /**
+   * In-progress window shared by charts that receive the same object, the
+   * same way `sync` shares the hover key.
+   */
+  timeRangeSync?: ChartTimeRangeSync;
 };
 
 type LineChartProps = CommonLineChartProps &
@@ -446,7 +451,8 @@ function LineChartContent(
     thresholds = [],
     ariaLabel = areaVariant ? "Area chart" : "Line chart",
     sync,
-    timeRangeSelection: timeRangeSelectionController,
+    onTimeRangeSelect,
+    timeRangeSync,
     onActiveSeriesChange,
     width,
     height,
@@ -460,7 +466,8 @@ function LineChartContent(
   const [hoveredSeriesId, setHoveredSeriesId] = useState<string>();
   const hideTooltipRef = useRef<() => void>(() => {});
   const timeRangeSelection = useChartTimeRangeSelect(
-    timeRangeSelectionController,
+    onTimeRangeSelect,
+    timeRangeSync,
     () => {
       hideTooltipRef.current();
       setHoveredIndex(undefined);

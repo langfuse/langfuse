@@ -1,5 +1,4 @@
 import { DashboardChartSyncProvider } from "@/src/features/dashboard/hooks/DashboardChartSyncProvider";
-import { ChartTimeRangeSelectionProvider } from "@/src/features/widgets/chart-library/ChartTimeRangeSelectionProvider";
 import { useRouter } from "next/router";
 import { ConnectedCloneDashboardDialogController } from "@/src/features/dashboard/components/ConnectedCloneDashboardDialogController";
 import { openPresetInDashboardCopy } from "./homePresetNavigation";
@@ -27,18 +26,16 @@ export function DashboardWidgetsGrid({
   onTimeRangeSelect: (range: { from: Date; to: Date }) => void;
 }) {
   return (
-    <ChartTimeRangeSelectionProvider onTimeRangeSelect={onTimeRangeSelect}>
-      <DashboardChartSyncProvider>
-        {gridProps.dashboardOwner === "LANGFUSE" && dashboardName ? (
-          <ManagedDashboardCanvas
-            gridProps={gridProps}
-            dashboardName={dashboardName}
-          />
-        ) : (
-          <DashboardWidgetsGridContent gridProps={gridProps} />
-        )}
-      </DashboardChartSyncProvider>
-    </ChartTimeRangeSelectionProvider>
+    <DashboardChartSyncProvider onTimeRangeSelect={onTimeRangeSelect}>
+      {gridProps.dashboardOwner === "LANGFUSE" && dashboardName ? (
+        <ManagedDashboardCanvas
+          gridProps={gridProps}
+          dashboardName={dashboardName}
+        />
+      ) : (
+        <DashboardWidgetsGridContent gridProps={gridProps} />
+      )}
+    </DashboardChartSyncProvider>
   );
 }
 

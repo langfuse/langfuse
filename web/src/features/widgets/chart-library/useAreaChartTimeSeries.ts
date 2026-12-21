@@ -42,7 +42,7 @@ export function useAreaChartTimeSeries({
   connectNulls = false,
   hideXAxisLabels = false,
 }: ChartProps) {
-  const timeRangeSelection = useChartTimeRangeSelectionController();
+  const timeRange = useChartTimeRangeSelectionController();
   const allDimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
     () =>
@@ -155,7 +155,8 @@ export function useAreaChartTimeSeries({
     valueFormatter: formatValue,
     connectNulls,
     sync,
-    timeRangeSelection,
+    onTimeRangeSelect: timeRange?.commit,
+    timeRangeSync: timeRange,
     legend: chartLegend,
   };
   return {

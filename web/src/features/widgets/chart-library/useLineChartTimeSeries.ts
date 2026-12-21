@@ -80,7 +80,7 @@ export function useLineChartTimeSeries({
   compactYAxis = false,
   yBounds,
 }: ChartProps) {
-  const timeRangeSelection = useChartTimeRangeSelectionController();
+  const timeRange = useChartTimeRangeSelectionController();
   const allDimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
     () =>
@@ -210,7 +210,8 @@ export function useLineChartTimeSeries({
     connectNulls,
     thresholds: chartThresholds,
     sync,
-    timeRangeSelection,
+    onTimeRangeSelect: timeRange?.commit,
+    timeRangeSync: timeRange,
     legend: chartLegend,
     compactYAxis,
     yBounds,

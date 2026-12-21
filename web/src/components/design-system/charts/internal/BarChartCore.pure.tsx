@@ -25,7 +25,7 @@ import { TimeRangeSelectionTarget } from "@/src/components/design-system/charts/
 import {
   timeRangeSelectionPointerStyle,
   useChartTimeRangeSelect,
-  type ChartTimeRangeSelection,
+  type ChartTimeRangeSync,
 } from "@/src/components/design-system/charts/internal/useChartTimeRangeSelect.pure";
 import { shouldHideXAxisLabels } from "@/src/components/design-system/charts/internal/fns/shouldHideXAxisLabels.pure";
 import type { LineChartLegend } from "@/src/components/design-system/charts/LineChart/LineChart";
@@ -63,8 +63,13 @@ export type MultiSeriesBarChartCoreProps = {
     onActiveKeyChange: (key: string | undefined) => void;
   };
   legend?: LineChartLegend;
-  /** See {@link ChartTimeRangeSelection}. Categorical keys ignore it. */
-  timeRangeSelection?: ChartTimeRangeSelection;
+  /**
+   * Commits a horizontal drag when every key is a time. Categorical keys
+   * ignore it.
+   */
+  onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
+  /** In-progress window shared by charts that receive the same object. */
+  timeRangeSync?: ChartTimeRangeSync;
   /** A line drawn over the bars on the same value axis, one value per data key. */
   line?: {
     label: string;
@@ -380,7 +385,8 @@ function MultiSeriesBarChart({
   tooltipFormatter = (value) => value,
   hideXAxisLabels = false,
   sync,
-  timeRangeSelection: timeRangeSelectionController,
+  onTimeRangeSelect,
+  timeRangeSync,
   legend,
   line,
   layout,
@@ -388,7 +394,8 @@ function MultiSeriesBarChart({
   const [hoveredIndex, setHoveredIndex] = useState<number>();
   const hideTooltipRef = useRef<() => void>(() => {});
   const timeRangeSelection = useChartTimeRangeSelect(
-    timeRangeSelectionController,
+    onTimeRangeSelect,
+    timeRangeSync,
     () => {
       hideTooltipRef.current();
       setHoveredIndex(undefined);
