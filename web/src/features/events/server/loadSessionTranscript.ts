@@ -9,7 +9,7 @@ import {
   withToolObservationStatus,
 } from "./loadTraceTranscript";
 
-type SessionTranscriptUnavailableReason =
+export type SessionTranscriptUnavailableReason =
   | "too_large"
   | "too_many_observations"
   | "no_messages";

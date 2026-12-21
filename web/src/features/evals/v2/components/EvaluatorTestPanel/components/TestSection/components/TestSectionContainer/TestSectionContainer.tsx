@@ -11,6 +11,7 @@ import { TestRunCard } from "@/src/features/evals/v2/components/EvaluatorTestPan
 import { toTestResultPanelState } from "@/src/features/evals/v2/fns/evaluatorTesting/toTestResultPanelState";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 const RESULT_TITLES: Record<
   Exclude<EvalTemplateType, "FACET">,
@@ -23,11 +24,13 @@ const RESULT_TITLES: Record<
 
 export function TestSectionContainer({
   projectId,
+  sessionWindow,
   testResult,
   testPending,
   onRunTest,
 }: {
   projectId: string;
+  sessionWindow: AbsoluteTimeRange;
   testResult: unknown;
   testPending: boolean;
   onRunTest: () => void;
@@ -52,7 +55,11 @@ export function TestSectionContainer({
     <TestSection
       content={
         testResult === null && !testPending ? (
-          <TestRunCard projectId={projectId} onRunTest={onRunTest} />
+          <TestRunCard
+            projectId={projectId}
+            sessionWindow={sessionWindow}
+            onRunTest={onRunTest}
+          />
         ) : (
           <TestResultPanelView
             title={RESULT_TITLES[type]}
@@ -77,6 +84,7 @@ export function TestSectionContainer({
             rerunAction={
               <TestRerunAction
                 projectId={projectId}
+                sessionWindow={sessionWindow}
                 isPending={testPending}
                 onRerun={onRunTest}
               />
