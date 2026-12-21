@@ -21,7 +21,7 @@ import {
   getSystemRolesGranting,
 } from "@langfuse/shared/rbac";
 
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+import { apiKeyRoleDisplay } from "@/src/features/apiKeys/fns/apiKeyRoleDisplay";
 import { apiKeyFilterColumns } from "@/src/features/apiKeys/apiKeyFilterColumns";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { type ServerContext } from "@/src/features/context/server";
