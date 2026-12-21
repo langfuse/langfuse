@@ -95,9 +95,8 @@ export const getMinTimestampForExport = async (
 /**
  * Get the frequency interval in milliseconds for a given export frequency.
  * This is used to chunk historic exports into manageable time windows.
- * @internal
  */
-export const getFrequencyIntervalMs = (frequency: string): number => {
+const getFrequencyIntervalMs = (frequency: string): number => {
   switch (frequency) {
     case "every_20_minutes":
       return 20 * 60 * 1000; // 20 minutes
