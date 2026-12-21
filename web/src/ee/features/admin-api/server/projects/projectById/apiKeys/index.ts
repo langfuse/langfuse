@@ -1,15 +1,9 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { z } from "zod";
-import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
-import {
-  ApiKeyId,
-  OrganizationId,
-  ProjectId,
-  SystemRoleId,
-} from "@langfuse/shared/rbac";
+import { createApiKey } from "@/src/features/apiKeys/server/createApiKey";
+import { type ServerContext } from "@/src/features/context/server";
 import {
   projectApiKeyCreationSchema,
   apiKeyToResponse,
@@ -55,13 +49,12 @@ export async function handleGetApiKeys(
   return res.status(200).json({ apiKeys: apiKeys.map(apiKeyToResponse) });
 }
 
-/** handleCreateApiKey provisions a project key and records its audit event. */
+/** handleCreateApiKey provisions a project key as the caller. */
 export async function handleCreateApiKey(
   req: NextApiRequest,
   res: NextApiResponse,
   projectId: string,
-  orgId: string,
-  createdByApiKeyId?: string,
+  ctx: ServerContext,
 ) {
   const validationResult = projectApiKeyCreationSchema.safeParse(req.body);
 
@@ -81,32 +74,17 @@ export async function handleCreateApiKey(
     });
   }
 
-  if (!createdByApiKeyId) {
-    return res.status(400).json({
-      message: "Missing authenticating API key",
-    });
-  }
-
   try {
-    const apiKeyMeta = await createApiKey(prisma, {
-      tenant: OrganizationId(orgId),
-      scope: ProjectId(projectId),
-      role: SystemRoleId(role),
-      createdBy: ApiKeyId(createdByApiKeyId),
-      name,
-      expiresAt,
-      predefinedKeys:
-        publicKey && secretKey ? { publicKey, secretKey } : undefined,
-    });
-
-    await auditLog({
-      resourceType: "apiKey",
-      resourceId: apiKeyMeta.id,
-      action: "create",
-      orgId: orgId,
-      projectId: projectId,
-      orgRole: "ADMIN",
-      apiKeyId: createdByApiKeyId,
+    const apiKeyMeta = await createApiKey({
+      ctx,
+      input: {
+        scope: "PROJECT",
+        projectId,
+        role,
+        name,
+        expiresAt,
+        predefinedKeys: toPredefinedKeys(publicKey, secretKey),
+      },
     });
 
     logger.info(
@@ -132,4 +110,10 @@ export async function handleCreateApiKey(
     }
     throw error;
   }
+}
+
+/** toPredefinedKeys pairs caller-supplied key material, or leaves it to be generated */
+function toPredefinedKeys(publicKey?: string, secretKey?: string) {
+  if (!publicKey || !secretKey) return undefined;
+  return { publicKey, secretKey };
 }

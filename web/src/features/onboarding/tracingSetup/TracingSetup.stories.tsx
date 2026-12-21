@@ -11,10 +11,6 @@ import Page from "@/src/components/layouts/Page";
 import { TracingSetup } from "./TracingSetup";
 import type { ProjectKeys, TracingSetupState } from "./types";
 
-const keyHint = (roleSelectionEnabled: boolean) => ({
-  ...onboardingApiKeyHint(roleSelectionEnabled),
-  roleName: roleSelectionEnabled ? "Developer" : "Full access",
-});
 const actions = {
   onPickPath: fn(),
   onBackToChoice: fn(),
@@ -34,7 +30,7 @@ const base = {
   projectId: PROJECT_ID,
   keys: { status: "none" } as ProjectKeys,
   baseUrl: "https://cloud.langfuse.com",
-  keyHint: keyHint(true),
+  keyHint: onboardingApiKeyHint(),
   manageKeysHref: "/project/demo/settings/api-keys",
   prompt: tracingSetupPrompt.build({}),
   rememberedTool: null,
@@ -76,15 +72,7 @@ export const Playground = meta.story({
       },
       control: { type: "radio" },
     },
-    keyHint: {
-      name: "Key roles",
-      options: ["on (Developer key)", "off (Full access key)"],
-      mapping: {
-        "on (Developer key)": keyHint(true),
-        "off (Full access key)": keyHint(false),
-      },
-      control: { type: "radio" },
-    },
+    keyHint: { table: { disable: true } },
     rememberedTool: {
       name: "Tool remembered from last time",
       options: ["none", "cursor", "claudeCode", "codex"],
@@ -275,15 +263,6 @@ export const KeyReadyExplainsTheKey = meta.story({
   args: { ...base, state: setup({}), keys: READY },
   play: async ({ canvas }) => {
     await expect(canvas.getByText("What the key can do")).toBeVisible();
-  },
-});
-
-export const KeyRolesOff = meta.story({
-  args: {
-    ...base,
-    state: setup({}),
-    keys: READY,
-    keyHint: keyHint(false),
   },
 });
 

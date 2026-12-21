@@ -8,12 +8,9 @@ import {
 import * as z from "zod";
 import { TRPCError } from "@trpc/server";
 import { LangfuseNotFoundError } from "@langfuse/shared";
-import {
-  createApiKey,
-  orgBoundApiKeyScopes,
-} from "@langfuse/shared/src/server/auth/apiKeys";
-import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
+import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import { createApiKey } from "@/src/features/apiKeys/server/createApiKey";
 import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
@@ -106,11 +103,6 @@ export const organizationApiKeysRouter = createTRPCRouter({
         }),
     )
     .mutation(async ({ input, ctx }) => {
-      throwIfNoOrganizationAccess({
-        session: ctx.session,
-        organizationId: input.orgId,
-        scope: "organization:CRUD_apiKeys",
-      });
       // Issuing organization-scoped keys is a paid feature. Reads and deletes
       // stay ungated so a downgraded organization can still revoke keys that
       // were issued while it was entitled.
@@ -119,28 +111,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
         sessionUser: ctx.session.user,
         orgId: input.orgId,
       });
-
-      const apiKeyMeta = await createApiKey(ctx.prisma, {
-        tenant: OrganizationId(input.orgId),
-        scope: OrganizationId(input.orgId),
-        role: SystemRoleId(input.role),
-        createdBy: UserId(ctx.session.user.id),
-        name: input.name,
-        expiresAt: input.expiresAt,
-      });
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "apiKey",
-        resourceId: apiKeyMeta.id,
-        action: "create",
-        after: {
-          role: input.role,
-          expiresAt: input.expiresAt ?? null,
-        },
-      });
-
-      return apiKeyMeta;
+      return createApiKey({ ctx, input: { ...input, scope: "ORGANIZATION" } });
     }),
   updateName: protectedOrganizationProcedure
     .input(

@@ -27,16 +27,7 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
 const originalRoleConfig = {
   LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED:
     env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED,
-  API_KEY_ORG_ROLES_ENABLE: env.API_KEY_ORG_ROLES_ENABLE,
-  API_KEY_PROJECT_ROLES_ENABLE: env.API_KEY_PROJECT_ROLES_ENABLE,
 };
-
-beforeEach(() => {
-  Object.assign(env, {
-    API_KEY_ORG_ROLES_ENABLE: "false",
-    API_KEY_PROJECT_ROLES_ENABLE: "false",
-  });
-});
 
 afterEach(() => {
   Object.assign(env, originalRoleConfig);
@@ -743,7 +734,6 @@ describe("organization API keys trpc", () => {
     // expands that owner to the project-kind wildcard, so a project-capable role
     // reaches every project of the org rather than a chosen subset.
     it("creates an org key that reaches every project via the project wildcard", async () => {
-      Object.assign(env, { API_KEY_ORG_ROLES_ENABLE: "true" });
       const orgId = `org-${randomUUID()}`;
       await prisma.organization.create({ data: { id: orgId, name: "Scoped" } });
 
@@ -769,34 +759,29 @@ describe("organization API keys trpc", () => {
       "APPLICATION",
       "SCORES_INGEST",
       "AI_GATEWAY_INFERENCE",
-    ] as const)(
-      "creates an organization key with %s when role selection is enabled",
-      async (role) => {
-        Object.assign(env, { API_KEY_ORG_ROLES_ENABLE: "true" });
-        const orgId = `org-${randomUUID()}`;
-        await prisma.organization.create({
-          data: { id: orgId, name: "Scoped" },
-        });
-        const key = await ownerCallerForOrg(orgId).organizationApiKeys.create({
-          orgId,
-          name: `${role} key`,
-          role,
-        });
-        expect(
-          await prisma.roleAssignment.findFirstOrThrow({
-            where: { apiKeyId: key.id },
-          }),
-        ).toMatchObject({
-          systemRole: role,
-          orgId,
-          ownerId: `organization/${orgId}`,
-          projectId: null,
-        });
-      },
-    );
+    ] as const)("creates an organization key with %s", async (role) => {
+      const orgId = `org-${randomUUID()}`;
+      await prisma.organization.create({
+        data: { id: orgId, name: "Scoped" },
+      });
+      const key = await ownerCallerForOrg(orgId).organizationApiKeys.create({
+        orgId,
+        name: `${role} key`,
+        role,
+      });
+      expect(
+        await prisma.roleAssignment.findFirstOrThrow({
+          where: { apiKeyId: key.id },
+        }),
+      ).toMatchObject({
+        systemRole: role,
+        orgId,
+        ownerId: `organization/${orgId}`,
+        projectId: null,
+      });
+    });
 
     it("rejects an AI_GATEWAY_INFERENCE key without a name", async () => {
-      Object.assign(env, { API_KEY_ORG_ROLES_ENABLE: "true" });
       const orgId = `org-${randomUUID()}`;
       await prisma.organization.create({
         data: { id: orgId, name: "Scoped" },
@@ -812,70 +797,50 @@ describe("organization API keys trpc", () => {
       await expect(prisma.apiKey.count({ where: { orgId } })).resolves.toBe(0);
     });
 
-    describe.each([{ enabled: "false" }, { enabled: "true" }])(
-      "role creation with exposure $enabled",
-      ({ enabled }) => {
-        beforeEach(() => {
-          Object.assign(env, {
-            API_KEY_ORG_ROLES_ENABLE: enabled,
-            API_KEY_PROJECT_ROLES_ENABLE: "true",
-          });
+    it.each([{}, { role: undefined }, { role: null }])(
+      "defaults %j to the legacy role",
+      async (input) => {
+        const orgId = `org-${randomUUID()}`;
+        await prisma.organization.create({
+          data: { id: orgId, name: "Scoped" },
         });
-
-        it.each([{}, { role: undefined }, { role: null }])(
-          "defaults %j to the legacy role",
-          async (input) => {
-            const orgId = `org-${randomUUID()}`;
-            await prisma.organization.create({
-              data: { id: orgId, name: "Scoped" },
-            });
-            const key = await ownerCallerForOrg(
-              orgId,
-            ).organizationApiKeys.create({ orgId, ...input });
-            expect(
-              await prisma.roleAssignment.findFirstOrThrow({
-                where: { apiKeyId: key.id },
-              }),
-            ).toMatchObject({
-              systemRole: "LEGACY_ORGANIZATION_API_KEY",
-              orgId,
-              ownerId: `organization/${orgId}`,
-              projectId: null,
-            });
-          },
-        );
-
-        it("rejects explicit legacy, empty, invalid and disabled roles without creating keys", async () => {
-          const orgId = `org-${randomUUID()}`;
-          await prisma.organization.create({
-            data: { id: orgId, name: "Scoped" },
-          });
-          const caller = ownerCallerForOrg(orgId);
-          const rejectedRoles = [
-            "INGEST",
-            "LEGACY_PROJECT_API_KEY",
-            "LEGACY_ORGANIZATION_API_KEY",
-            "",
-            "AI_GATEWAY",
-            "invalid",
-          ];
-          if (enabled === "false")
-            rejectedRoles.push(
-              "OWNER",
-              "ADMIN",
-              "VIEWER",
-              "APPLICATION",
-              "SCORES_INGEST",
-              "AI_GATEWAY_INFERENCE",
-            );
-          for (const role of rejectedRoles) {
-            await expect(
-              caller.organizationApiKeys.create({ orgId, role: role as never }),
-            ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-          }
-          expect(await prisma.apiKey.count({ where: { orgId } })).toBe(0);
+        const key = await ownerCallerForOrg(orgId).organizationApiKeys.create({
+          orgId,
+          ...input,
+        });
+        expect(
+          await prisma.roleAssignment.findFirstOrThrow({
+            where: { apiKeyId: key.id },
+          }),
+        ).toMatchObject({
+          systemRole: "LEGACY_ORGANIZATION_API_KEY",
+          orgId,
+          ownerId: `organization/${orgId}`,
+          projectId: null,
         });
       },
     );
+
+    it("rejects explicit legacy, empty and invalid roles without creating keys", async () => {
+      const orgId = `org-${randomUUID()}`;
+      await prisma.organization.create({
+        data: { id: orgId, name: "Scoped" },
+      });
+      const caller = ownerCallerForOrg(orgId);
+      const rejectedRoles = [
+        "INGEST",
+        "LEGACY_PROJECT_API_KEY",
+        "LEGACY_ORGANIZATION_API_KEY",
+        "",
+        "AI_GATEWAY",
+        "invalid",
+      ];
+      for (const role of rejectedRoles) {
+        await expect(
+          caller.organizationApiKeys.create({ orgId, role: role as never }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      }
+      expect(await prisma.apiKey.count({ where: { orgId } })).toBe(0);
+    });
   });
 });
