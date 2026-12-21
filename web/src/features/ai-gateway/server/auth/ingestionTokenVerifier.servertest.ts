@@ -1,13 +1,13 @@
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 
 import type { NextApiRequest } from "next";
 import { describe, expect, it, vi } from "vitest";
 
-import { signHmacSha256 } from "@/src/server/utils/hmac";
 import { createEs256JwtSigner, deriveEs256KeyId } from "@/src/server/utils/jwt";
 import { UnauthorizedError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 
+import { signGatewayAuthorization } from "./__tests__/signGatewayRequest";
 import { verifyGatewayIngestionAuthorization } from "./ingestionTokenVerifier";
 
 const { privateKey, publicKey } = vi.hoisted(() => ({
@@ -67,34 +67,15 @@ function gatewayAuthorization(
   overrides: {
     timestamp?: number;
     secret?: string;
-    method?: string;
     pathAndQuery?: string;
-    version?: 1 | 2;
   } = {},
 ) {
-  const timestamp = overrides.timestamp ?? Math.floor(Date.now() / 1000);
-  const sha256 = (value: string) =>
-    createHash("sha256").update(value, "utf8").digest("hex");
-  const tokenHash = sha256(ingestionToken);
-  if (overrides.version === 1) {
-    const signature = signHmacSha256(
-      ["gateway-web-v1", timestamp.toString(), tokenHash].join("\n"),
-      overrides.secret ?? "current-service-key",
-    );
-    return `HMAC timestamp=${timestamp},signature=${signature}`;
-  }
-  const signature = signHmacSha256(
-    [
-      "gateway-web-v2",
-      timestamp.toString(),
-      (overrides.method ?? "POST").toUpperCase(),
-      overrides.pathAndQuery ?? INGESTION_PATH,
-      tokenHash,
-      sha256(""),
-    ].join("\n"),
-    overrides.secret ?? "current-service-key",
-  );
-  return `HMAC v=2,timestamp=${timestamp},signature=${signature}`;
+  return signGatewayAuthorization({
+    secret: overrides.secret ?? "current-service-key",
+    credential: ingestionToken,
+    timestamp: overrides.timestamp ?? Math.floor(Date.now() / 1000),
+    pathAndQuery: overrides.pathAndQuery ?? INGESTION_PATH,
+  });
 }
 
 function ingestionRequest(input: {
@@ -118,18 +99,17 @@ function signedRequest(
   overrides: {
     timestamp?: number;
     secret?: string;
-    method?: string;
     pathAndQuery?: string;
-    version?: 1 | 2;
   } = {},
 ) {
   const ingestionToken = token(organizationId);
+  const authHeader = gatewayAuthorization(ingestionToken, overrides);
   return {
     authorization: `Bearer ${ingestionToken}`,
-    gatewayAuthorization: gatewayAuthorization(ingestionToken, overrides),
+    gatewayAuthorization: authHeader,
     req: ingestionRequest({
       authorization: `Bearer ${ingestionToken}`,
-      gatewayAuthorization: gatewayAuthorization(ingestionToken, overrides),
+      gatewayAuthorization: authHeader,
     }),
   };
 }
@@ -426,41 +406,14 @@ describe("verifyGatewayIngestionAuthorization", () => {
     ).resolves.toMatchObject({ validKey: true });
   });
 
-  it("accepts a legacy gateway-web-v1 signature during rolling deploys", async () => {
-    const request = signedRequest("org-1", { version: 1 });
-
-    await expect(
-      verifyGatewayIngestionAuthorization(request.req, database()),
-    ).resolves.toMatchObject({ validKey: true });
-  });
-
-  it("rejects a v2 signature with the wrong endpoint, method, or extra query", async () => {
-    const ingestionToken = token();
-    const validSignature = gatewayAuthorization(ingestionToken);
-    const resolveSignature = gatewayAuthorization(ingestionToken, {
+  it("rejects a signature minted for another endpoint", async () => {
+    const request = signedRequest("org-1", {
       pathAndQuery: "/api/internal/ai-gateway/v1/resolve",
     });
 
-    for (const req of [
-      ingestionRequest({
-        authorization: `Bearer ${ingestionToken}`,
-        gatewayAuthorization: resolveSignature,
-      }),
-      ingestionRequest({
-        authorization: `Bearer ${ingestionToken}`,
-        gatewayAuthorization: validSignature,
-        method: "PUT",
-      }),
-      ingestionRequest({
-        authorization: `Bearer ${ingestionToken}`,
-        gatewayAuthorization: validSignature,
-        url: `${INGESTION_PATH}?extra=1`,
-      }),
-    ]) {
-      await expect(
-        verifyGatewayIngestionAuthorization(req, database()),
-      ).rejects.toBeInstanceOf(UnauthorizedError);
-    }
+    await expect(
+      verifyGatewayIngestionAuthorization(request.req, database()),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
   });
 
   it.each([

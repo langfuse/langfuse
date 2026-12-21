@@ -804,31 +804,22 @@ export async function gatewayControlPlaneRequest(input: {
   virtualSecretKey: string;
   model: string;
 }): Promise<unknown> {
-  const timestamp = Math.floor(Date.now() / 1000);
   const body = JSON.stringify({
     apiFormat: input.apiFormat,
     model: input.model,
     requestBytes: 0,
   });
-  const canonicalMessage = [
-    "gateway-web-v2",
-    timestamp.toString(),
-    "POST",
-    RESOLVE_PATH,
-    sha256Hex(input.virtualSecretKey),
-    sha256Hex(body),
-  ].join("\n");
-  const gatewayAuthorization = `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
-    canonicalMessage,
-    env.LANGFUSE_AI_GATEWAY_SERVICE_KEY!,
-  )}`;
 
   const response = await fetch(`${BASE_URL}${RESOLVE_PATH}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${input.virtualSecretKey}`,
       "Content-Type": "application/json",
-      "Langfuse-Gateway-Authorization": gatewayAuthorization,
+      "Langfuse-Gateway-Authorization": gatewayRequestAuthorization({
+        credential: input.virtualSecretKey,
+        path: RESOLVE_PATH,
+        body,
+      }),
     },
     body,
   });
@@ -917,8 +908,10 @@ export async function ingestTrace(
     method: "POST",
     headers: {
       Authorization: `Bearer ${ingestionToken}`,
-      "Langfuse-Gateway-Authorization":
-        gatewayIngestionAuthorization(ingestionToken),
+      "Langfuse-Gateway-Authorization": gatewayRequestAuthorization({
+        credential: ingestionToken,
+        path: "/api/public/otel/v1/traces",
+      }),
       "Content-Type": "application/x-protobuf",
       "x-langfuse-ingestion-version": "4",
       "x-langfuse-sdk-name": "ai-gateway-e2e",
@@ -1143,15 +1136,19 @@ async function expectStoredInOneProject(input: {
   ]);
 }
 
-function gatewayIngestionAuthorization(token: string) {
+function gatewayRequestAuthorization(input: {
+  credential: string;
+  path: string;
+  body?: string;
+}) {
   const timestamp = Math.floor(Date.now() / 1000);
   const canonicalMessage = [
     "gateway-web-v2",
     timestamp.toString(),
     "POST",
-    "/api/public/otel/v1/traces",
-    sha256Hex(token),
-    sha256Hex(""),
+    input.path,
+    sha256Hex(input.credential),
+    sha256Hex(input.body ?? ""),
   ].join("\n");
   return `HMAC v=2,timestamp=${timestamp},signature=${signHmacSha256(
     canonicalMessage,
