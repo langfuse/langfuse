@@ -20,10 +20,10 @@ const buildColumns = (
   {
     accessorKey: "name",
     header: "Name",
-    size: 300,
+    size: 280,
     cell: ({ row }) => (
       <Link
-        className="ph-no-capture truncate underline"
+        className="ph-no-capture block truncate underline"
         title={row.original.name}
         href={getDetailHref(row.original.id)}
       >
@@ -35,6 +35,7 @@ const buildColumns = (
     id: "status",
     accessorKey: "pausedAt",
     header: "Status",
+    size: 96,
     cell: ({ row: { original: automation } }) => {
       if (automation.deletedAt) {
         return <Badge text="Deleted" color="filled" />;
@@ -49,7 +50,7 @@ const buildColumns = (
     id: "schedule",
     accessorKey: "triggers",
     header: "Schedule",
-    size: 260,
+    size: 280,
     cell: ({ row: { original: automation } }) => {
       const summaries = automation.triggers.map(
         (cron) => describeSchedule(cron) ?? cron,
@@ -80,6 +81,7 @@ const buildColumns = (
     id: "latestRun",
     accessorKey: "runs",
     header: "Latest run",
+    size: 120,
     cell: ({ row }) => {
       const latest = row.original.runs[0];
       return latest ? <HaloRunStatus status={latest.status} /> : "—";
@@ -88,12 +90,18 @@ const buildColumns = (
   {
     accessorKey: "runCount7d",
     header: "Runs (7d)",
-    size: 100,
+    size: 96,
+    cell: ({ row }) => (
+      <span className="tabular-nums">{row.original.runCount7d}</span>
+    ),
   },
   {
     accessorKey: "runCount30d",
     header: "Runs (30d)",
-    size: 110,
+    size: 104,
+    cell: ({ row }) => (
+      <span className="tabular-nums">{row.original.runCount30d}</span>
+    ),
   },
 ];
 
