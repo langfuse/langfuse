@@ -1,6 +1,7 @@
 import { GATEWAY_KEY_PLACEHOLDER } from "@/src/features/ai-gateway/constants/agentSetupInstructions";
 import { buildAgentSetupInstructions } from "../buildAgentSetupInstructions";
 import { buildApiInstructions } from "../buildApiInstructions";
+import { buildClaudeDesktopInstructions } from "../buildClaudeDesktopInstructions";
 import { buildOpenCodeInstructions } from "../buildOpenCodeInstructions";
 import { formatAgentSetupMarkdown } from "../formatAgentSetupMarkdown";
 
@@ -94,17 +95,38 @@ describe("agent setup instructions", () => {
     }
   });
 
+  it("builds a downloadable Claude Desktop third-party inference profile", () => {
+    const instructions = buildClaudeDesktopInstructions(context);
+    const download = instructions.steps[0]?.download;
+
+    expect(download?.filename).toBe("langfuse-claude-desktop.json");
+    expect(JSON.parse(download?.content ?? "{}")).toEqual({
+      inferenceProvider: "gateway",
+      inferenceGatewayBaseUrl: "https://gateway.example.com/anthropic",
+      inferenceCredentialKind: "static",
+      inferenceGatewayApiKey: GATEWAY_KEY_PLACEHOLDER,
+      inferenceGatewayAuthScheme: "bearer",
+      modelDiscoveryEnabled: true,
+      defaultModelEffort: "medium",
+      coworkEgressAllowedHosts: ["*"],
+      claudeAiImport: { enabled: true },
+    });
+    expect(instructions.fallback?.steps.length).toBeGreaterThan(0);
+  });
+
   it("copies markdown with a heading and docs link", () => {
     for (const instructions of buildAgentSetupInstructions(context)) {
       const markdown = formatAgentSetupMarkdown(instructions);
-      const hasCodePlaceholder = instructions.steps.some((step) =>
-        step.code?.includes(GATEWAY_KEY_PLACEHOLDER),
+      const hasStepPlaceholder = instructions.steps.some(
+        (step) =>
+          step.code?.includes(GATEWAY_KEY_PLACEHOLDER) ||
+          step.download?.content.includes(GATEWAY_KEY_PLACEHOLDER),
       );
 
       expect(markdown).toMatch(/^# /);
       expect(markdown).not.toContain("undefined");
       expect(markdown.includes(GATEWAY_KEY_PLACEHOLDER)).toBe(
-        hasCodePlaceholder,
+        hasStepPlaceholder,
       );
       expect(markdown.trimEnd().endsWith(`Docs: ${instructions.docsUrl}`)).toBe(
         true,

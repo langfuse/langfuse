@@ -8,6 +8,9 @@ export function formatAgentSetupMarkdown(instructions: AgentSetupInstructions) {
       `## ${index + 1}. ${step.title}`,
       step.description,
       step.link ? `[${step.link.label}](${step.link.href})` : undefined,
+      step.download
+        ? `Save as \`${step.download.filename}\`:\n\n\`\`\`${downloadCodeFenceLanguage(step.download.mimeType)}\n${step.download.content.trimEnd()}\n\`\`\``
+        : undefined,
       step.code === undefined
         ? undefined
         : `\`\`\`${step.language}\n${step.code}\n\`\`\``,
@@ -16,8 +19,10 @@ export function formatAgentSetupMarkdown(instructions: AgentSetupInstructions) {
       .join("\n\n"),
   );
 
-  const hasKeyPlaceholder = instructions.steps.some((step) =>
-    step.code?.includes(GATEWAY_KEY_PLACEHOLDER),
+  const hasKeyPlaceholder = instructions.steps.some(
+    (step) =>
+      step.code?.includes(GATEWAY_KEY_PLACEHOLDER) ||
+      step.download?.content.includes(GATEWAY_KEY_PLACEHOLDER),
   );
   const keyGuidance = hasKeyPlaceholder
     ? `Ask the user for their Langfuse gateway key and use it in place of \`${GATEWAY_KEY_PLACEHOLDER}\`. Never write the key into a repository or a shared file.`
@@ -33,4 +38,8 @@ export function formatAgentSetupMarkdown(instructions: AgentSetupInstructions) {
     .filter(Boolean)
     .join("\n\n")
     .concat("\n");
+}
+
+function downloadCodeFenceLanguage(mimeType: string) {
+  return mimeType.startsWith("application/json") ? "json" : "text";
 }
