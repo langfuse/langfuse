@@ -1,5 +1,5 @@
 import {
-  assembleTranscriptContext,
+  assembleTranscript,
   getObservationsWithIOForSessionFromEvents,
   orderObservations,
   serializeTraceTranscriptInputs,
@@ -16,11 +16,7 @@ type SessionTranscriptUnavailableReason =
 
 const unavailable = (
   unavailableReason: SessionTranscriptUnavailableReason,
-) => ({
-  transcript: null,
-  executionIssues: [],
-  unavailableReason,
-});
+) => ({ transcript: null, unavailableReason });
 
 /**
  * Assemble one transcript from every observation of a session, the way a
@@ -36,11 +32,11 @@ export async function loadSessionTranscript(session: {
 }) {
   const read = await getObservationsWithIOForSessionFromEvents(session);
   if ("unavailableReason" in read) return unavailable(read.unavailableReason);
-  const assembled = assembleTranscriptContext(
+  const transcript = assembleTranscript(
     orderObservations(read.observations.map(withStatusOnlyToolResult)),
   );
   if (
-    !assembled?.transcript.threads.some(
+    !transcript?.threads.some(
       (thread) =>
         thread.conversationHistory.length > 0 ||
         thread.currentTurn.messages.length > 0,
@@ -48,8 +44,8 @@ export async function loadSessionTranscript(session: {
   )
     return unavailable("no_messages");
   const { tooLarge } = serializeTraceTranscriptInputs({
-    transcript: assembled.transcript,
-    executionIssues: assembled.executionIssues,
+    transcript,
+    executionIssues: [],
     traceContext: {
       sessionId: session.sessionId,
       traceTimestamp: session.timestamp.toISOString(),
@@ -59,11 +55,7 @@ export async function loadSessionTranscript(session: {
   });
   if (tooLarge) return unavailable("too_large");
   return {
-    transcript: withToolObservationStatus(
-      assembled.transcript,
-      read.observations,
-    ),
-    executionIssues: assembled.executionIssues,
+    transcript: withToolObservationStatus(transcript, read.observations),
     unavailableReason: null,
   };
 }

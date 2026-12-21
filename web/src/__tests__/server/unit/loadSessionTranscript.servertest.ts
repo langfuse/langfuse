@@ -150,7 +150,6 @@ it.each([
   mocks.read.mockResolvedValue(read);
   await expect(loadSessionTranscript(session)).resolves.toEqual({
     transcript: null,
-    executionIssues: [],
     unavailableReason: reason,
   });
 });
