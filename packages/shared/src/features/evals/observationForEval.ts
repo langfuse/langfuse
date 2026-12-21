@@ -403,6 +403,7 @@ export const observationEvalVariableColumns: ObservationEvalVariableColumn[] = [
 
 export {
   mapEventEvalFilterColumnIdToField,
+  normalizeEventEvalFilterCondition,
   evalFilterEmptyEqualsNullColumns,
   type ObservationEvalFilterColumnInternal,
 } from "./filterFields";

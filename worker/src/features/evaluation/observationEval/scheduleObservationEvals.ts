@@ -8,6 +8,7 @@ import {
   canRunEvalRule,
   coerceLegacyEmptyMetadataFilters,
   mapEventEvalFilterColumnIdToField,
+  normalizeEventEvalFilterCondition,
   evalFilterEmptyEqualsNullColumns,
   observationVariableMappingList,
 } from "@langfuse/shared";
@@ -416,7 +417,7 @@ function evaluateFilter(
     ? true
     : InMemoryFilterService.evaluateFilter(
         observation,
-        filterConditions,
+        filterConditions.map(normalizeEventEvalFilterCondition),
         fieldMapper,
         {
           emptyEqualsNullColumns: evalFilterEmptyEqualsNullColumns,
