@@ -225,6 +225,7 @@ export function createHaloAutomationToolPolicy(
         IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
       return (
         policy.approval === "none" &&
+        !policy.allowWithoutWriteApproval &&
         getInAppAgentMcpToolRequiredScopes(toolName).every((scope) =>
           scopes.includes(scope),
         )
@@ -417,6 +418,13 @@ export function getInAppAgentToolApprovalSource(params: {
     !params.policy.autoApproved.has(registryToolName)
   ) {
     return undefined;
+  }
+
+  if (
+    params.policy.grantSource === "automation_grant" &&
+    isInAppAgentAutomationPreApprovableTool(registryToolName)
+  ) {
+    return "automation_grant";
   }
 
   return IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[registryToolName].approval ===

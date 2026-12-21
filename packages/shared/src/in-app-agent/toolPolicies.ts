@@ -188,11 +188,12 @@ export function isInAppAgentAutomationPreApprovableTool(
     return false;
   }
 
-  return (
+  const policy: InAppAgentMcpToolPolicy =
     IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[
       toolName as InAppAgentLangfuseMcpToolName
-    ].approval === "ask"
-  );
+    ];
+
+  return policy.approval === "ask" || policy.allowWithoutWriteApproval === true;
 }
 
 export const IN_APP_AGENT_AUTOMATION_PREAPPROVABLE_MCP_TOOL_NAMES: readonly InAppAgentLangfuseMcpToolName[] =

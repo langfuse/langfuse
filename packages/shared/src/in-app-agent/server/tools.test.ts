@@ -123,6 +123,28 @@ describe("createHaloAutomationToolPolicy", () => {
       }),
     ).toBe("auto");
   });
+
+  it("excludes allowWithoutWriteApproval mutating tools until explicitly pre-approved", () => {
+    const readOnly = createHaloAutomationToolPolicy([
+      "reports:read",
+      "reports:CUD",
+    ]);
+    expect(readOnly.available.has("getReport")).toBe(true);
+    expect(readOnly.available.has("patchReportDraft")).toBe(false);
+
+    const withReportWrite = createHaloAutomationToolPolicy(
+      ["reports:read"],
+      ["patchReportDraft"],
+    );
+    expect(withReportWrite.available.has("patchReportDraft")).toBe(true);
+    expect(
+      getInAppAgentToolApprovalSource({
+        toolName: "langfuse_patchReportDraft",
+        policy: withReportWrite,
+        toolCallId: "call-3",
+      }),
+    ).toBe("automation_grant");
+  });
 });
 
 describe("getInAppAgentToolApprovalSource", () => {
