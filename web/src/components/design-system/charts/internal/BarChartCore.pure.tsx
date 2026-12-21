@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { scaleLinear } from "d3-scale";
 
 import { BarChartLineOverlay } from "@/src/components/design-system/charts/internal/BarChartLineOverlay.pure";
@@ -19,6 +19,13 @@ import {
 } from "@/src/components/design-system/charts/internal/ChartLegend.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 import { createBarBandScale } from "@/src/components/design-system/charts/internal/fns/createBarBandScale.pure";
+import { timeExtentForKeys } from "@/src/components/design-system/charts/internal/timeRangeSelectionMath.pure";
+import { TimeRangeSelectionBand } from "@/src/components/design-system/charts/internal/TimeRangeSelectionBand.pure";
+import { TimeRangeSelectionTarget } from "@/src/components/design-system/charts/internal/TimeRangeSelectionTarget.pure";
+import {
+  timeRangeSelectionPointerStyle,
+  useTimeRangeSelection,
+} from "@/src/components/design-system/charts/TimeRangeSelection/TimeRangeSelection.pure";
 import { shouldHideXAxisLabels } from "@/src/components/design-system/charts/internal/fns/shouldHideXAxisLabels.pure";
 import type { LineChartLegend } from "@/src/components/design-system/charts/LineChart/LineChart";
 
@@ -375,6 +382,12 @@ function MultiSeriesBarChart({
   layout,
 }: MultiSeriesBarChartCoreProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number>();
+  const hideTooltipRef = useRef<() => void>(() => {});
+  const timeRangeSelection = useTimeRangeSelection(() => {
+    hideTooltipRef.current();
+    setHoveredIndex(undefined);
+    sync?.onActiveKeyChange(undefined);
+  });
   const clipId = useId();
   const summaries = useMemo(
     () =>
@@ -610,6 +623,18 @@ function MultiSeriesBarChart({
                   y.range([plot.top + plot.height, plot.top]);
                 }
 
+                const timeExtent = timeExtentForKeys(
+                  data.map((datum) => datum.key),
+                  (index) => x(index) ?? plot.left,
+                  x.bandwidth(),
+                );
+                timeRangeSelection.extentRef.current = timeExtent;
+                const canSelectTime =
+                  timeExtent !== null && timeRangeSelection.armed;
+                const rangeSelectionActive =
+                  timeRangeSelection.dragActiveRef.current ||
+                  timeRangeSelection.selection !== null;
+
                 if (
                   width <= 0 ||
                   height <= 0 ||
@@ -623,308 +648,364 @@ function MultiSeriesBarChart({
 
                 return (
                   <ChartTooltip>
-                    {({ activeIndex: tooltipIndex, getReferenceProps }) => (
-                      <CartesianChart
-                        width={width}
-                        height={height}
-                        ariaLabel={
-                          layout === "grouped"
-                            ? "Grouped bar chart"
-                            : "Stacked bar chart"
-                        }
-                        plot={plot}
-                        yTicks={yTicks}
-                        y={y}
-                        valueFormatter={valueFormatter}
-                        zeroY={min < 0 ? y(0) : undefined}
-                        activeX={
-                          activeIndex >= 0 && data[activeIndex]
-                            ? {
-                                key: data[activeIndex].key,
-                                x:
-                                  (x(activeIndex) ?? plot.left) +
-                                  x.bandwidth() / 2,
-                                label: tickFormatter(data[activeIndex].key),
-                              }
-                            : undefined
-                        }
-                        xAxis={
-                          hideXAxisLabels
-                            ? undefined
-                            : {
-                                ticks: xTicks,
-                                showCategoryTicks: layout === "grouped",
-                                alignment: "center",
-                              }
-                        }
-                      >
-                        {data.map((datum, index) => {
-                          const left = x(index);
-                          if (left === undefined) return null;
-                          let positive = 0;
-                          let negative = 0;
-                          const items = visibleSeries.flatMap((item) => {
-                            const value = datum.values[item.id];
-                            return typeof value === "number" &&
-                              Number.isFinite(value)
-                              ? [
-                                  {
-                                    id: item.id,
-                                    label: item.label,
-                                    value: valueFormatter(value),
-                                    color: item.color,
-                                  },
-                                ]
-                              : [];
-                          });
-                          const lineValue = lineValues[index];
-                          if (
-                            line &&
-                            lineValue !== null &&
-                            lineValue !== undefined
-                          )
-                            items.push({
-                              id: LINE_ID,
-                              label: line.label,
-                              value: valueFormatter(lineValue),
-                              color: line.color,
-                            });
-                          const referenceProps = getReferenceProps(
-                            items.length > 0
+                    {({
+                      activeIndex: tooltipIndex,
+                      getReferenceProps,
+                      hideTooltip,
+                    }) => {
+                      hideTooltipRef.current = hideTooltip;
+                      const plotRect = {
+                        left: plot.left,
+                        top: plot.top,
+                        width: plot.width,
+                        height: plot.height,
+                      };
+                      return (
+                        <CartesianChart
+                          width={width}
+                          height={height}
+                          ariaLabel={
+                            layout === "grouped"
+                              ? "Grouped bar chart"
+                              : "Stacked bar chart"
+                          }
+                          plot={plot}
+                          yTicks={yTicks}
+                          y={y}
+                          valueFormatter={valueFormatter}
+                          zeroY={min < 0 ? y(0) : undefined}
+                          activeX={
+                            !rangeSelectionActive &&
+                            activeIndex >= 0 &&
+                            data[activeIndex]
                               ? {
-                                  type: "items",
-                                  index,
-                                  heading: tooltipFormatter(datum.key),
-                                  anchor: {
-                                    type: "point",
-                                    x: left + x.bandwidth() / 2,
-                                    y:
-                                      layout === "grouped"
-                                        ? Math.min(
-                                            y(0),
-                                            ...visibleSeries.flatMap((item) => {
-                                              const value =
-                                                datum.values[item.id];
-                                              return typeof value ===
-                                                "number" &&
-                                                Number.isFinite(value)
-                                                ? [y(value)]
-                                                : [];
-                                            }),
-                                          )
-                                        : y(totals[index]?.positive ?? 0),
-                                  },
-                                  items: items.sort(
-                                    (a, b) =>
-                                      Number(a.id === LINE_ID) -
-                                        Number(b.id === LINE_ID) ||
-                                      (datum.values[b.id] ?? 0) -
-                                        (datum.values[a.id] ?? 0),
-                                  ),
+                                  key: data[activeIndex].key,
+                                  x:
+                                    (x(activeIndex) ?? plot.left) +
+                                    x.bandwidth() / 2,
+                                  label: tickFormatter(data[activeIndex].key),
                                 }
+                              : undefined
+                          }
+                          xAxis={
+                            hideXAxisLabels
+                              ? undefined
                               : {
-                                  type: "empty",
-                                  index,
-                                  heading: tooltipFormatter(datum.key),
-                                  anchor: {
-                                    type: "chart-column",
-                                    x: left + x.bandwidth() / 2,
-                                  },
-                                },
-                          );
-                          return (
-                            <g key={`${datum.key}-${index}`}>
-                              <defs>
-                                <clipPath id={`${clipId}-positive-${index}`}>
-                                  <path
-                                    d={barPath({
-                                      left,
-                                      top: y(totals[index]?.positive ?? 0),
-                                      width: x.bandwidth(),
-                                      height:
-                                        y(0) - y(totals[index]?.positive ?? 0),
-                                      radius: BAR_RADIUS,
-                                      roundTop: true,
-                                    })}
-                                  />
-                                </clipPath>
-                                <clipPath id={`${clipId}-negative-${index}`}>
-                                  <path
-                                    d={barPath({
-                                      left,
-                                      top: y(0),
-                                      width: x.bandwidth(),
-                                      height:
-                                        y(totals[index]?.negative ?? 0) - y(0),
-                                      radius: BAR_RADIUS,
-                                      roundTop: false,
-                                    })}
-                                  />
-                                </clipPath>
-                              </defs>
-                              <rect
-                                x={left}
-                                y={plot.top}
-                                width={x.bandwidth()}
-                                height={plot.height}
-                                fill="transparent"
-                                aria-hidden="true"
-                                {...referenceProps}
-                                onPointerEnter={(event) => {
-                                  referenceProps.onPointerEnter(event);
-                                  setHoveredIndex(index);
-                                  sync?.onActiveKeyChange(datum.key);
-                                }}
-                                onPointerMove={(event) => {
-                                  referenceProps.onPointerMove(event);
-                                  setHoveredIndex(index);
-                                  sync?.onActiveKeyChange(datum.key);
-                                }}
-                                onPointerLeave={() => {
-                                  referenceProps.onPointerLeave();
-                                  setHoveredIndex(undefined);
-                                  sync?.onActiveKeyChange(undefined);
-                                }}
-                              />
-                              {visibleSeries.map((item, seriesIndex) => {
-                                const value = datum.values[item.id];
-                                if (
-                                  typeof value !== "number" ||
-                                  !Number.isFinite(value)
-                                )
-                                  return null;
-                                let start = 0;
-                                if (layout === "stacked") {
-                                  start = value >= 0 ? positive : negative;
+                                  ticks: xTicks,
+                                  showCategoryTicks: layout === "grouped",
+                                  alignment: "center",
                                 }
-                                if (value >= 0) positive += value;
-                                else negative += value;
-                                const top =
-                                  value === 0
-                                    ? y(start) - 1
-                                    : Math.min(y(start), y(start + value));
-                                const barHeight = Math.max(
-                                  1,
-                                  Math.abs(y(start) - y(start + value)),
-                                );
-                                let colorStrength = 100;
-                                if (
-                                  highlightedId !== undefined &&
-                                  item.id !== highlightedId
-                                )
-                                  colorStrength = 20;
-                                else if (
-                                  tooltipIndex !== undefined &&
-                                  tooltipIndex !== index
-                                )
-                                  colorStrength = 30;
-                                const barWidth =
-                                  layout === "grouped"
-                                    ? x.bandwidth() /
-                                      Math.max(visibleSeries.length, 1)
-                                    : x.bandwidth();
-                                const barLeft =
-                                  left +
-                                  (layout === "grouped"
-                                    ? seriesIndex * barWidth
-                                    : 0);
-                                const seriesBarPath = barPath({
-                                  left: barLeft,
-                                  top,
-                                  width: barWidth,
-                                  height: barHeight,
-                                  radius: BAR_RADIUS,
-                                  roundTop: value >= 0,
-                                });
-                                const fill =
-                                  colorStrength === 100
-                                    ? item.color
-                                    : `color-mix(in srgb, ${item.color} ${colorStrength}%, hsl(var(--background)))`;
-                                const sharedBarProps = {
-                                  fill,
-                                  role: "graphics-symbol" as const,
-                                  tabIndex: 0,
-                                  "aria-label": `${item.label}: ${valueFormatter(value)}`,
-                                  className:
-                                    "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
-                                  style: {
-                                    transitionDuration:
-                                      CHART_TRANSITION_DURATION,
+                          }
+                        >
+                          {canSelectTime ? (
+                            <TimeRangeSelectionTarget
+                              plot={plotRect}
+                              onPointerDown={timeRangeSelection.onPointerDown}
+                            />
+                          ) : null}
+                          {data.map((datum, index) => {
+                            const left = x(index);
+                            if (left === undefined) return null;
+                            let positive = 0;
+                            let negative = 0;
+                            const items = visibleSeries.flatMap((item) => {
+                              const value = datum.values[item.id];
+                              return typeof value === "number" &&
+                                Number.isFinite(value)
+                                ? [
+                                    {
+                                      id: item.id,
+                                      label: item.label,
+                                      value: valueFormatter(value),
+                                      color: item.color,
+                                    },
+                                  ]
+                                : [];
+                            });
+                            const lineValue = lineValues[index];
+                            if (
+                              line &&
+                              lineValue !== null &&
+                              lineValue !== undefined
+                            )
+                              items.push({
+                                id: LINE_ID,
+                                label: line.label,
+                                value: valueFormatter(lineValue),
+                                color: line.color,
+                              });
+                            const referenceProps = getReferenceProps(
+                              items.length > 0
+                                ? {
+                                    type: "items",
+                                    index,
+                                    heading: tooltipFormatter(datum.key),
+                                    anchor: {
+                                      type: "point",
+                                      x: left + x.bandwidth() / 2,
+                                      y:
+                                        layout === "grouped"
+                                          ? Math.min(
+                                              y(0),
+                                              ...visibleSeries.flatMap(
+                                                (item) => {
+                                                  const value =
+                                                    datum.values[item.id];
+                                                  return typeof value ===
+                                                    "number" &&
+                                                    Number.isFinite(value)
+                                                    ? [y(value)]
+                                                    : [];
+                                                },
+                                              ),
+                                            )
+                                          : y(totals[index]?.positive ?? 0),
+                                    },
+                                    items: items.sort(
+                                      (a, b) =>
+                                        Number(a.id === LINE_ID) -
+                                          Number(b.id === LINE_ID) ||
+                                        (datum.values[b.id] ?? 0) -
+                                          (datum.values[a.id] ?? 0),
+                                    ),
+                                  }
+                                : {
+                                    type: "empty",
+                                    index,
+                                    heading: tooltipFormatter(datum.key),
+                                    anchor: {
+                                      type: "chart-column",
+                                      x: left + x.bandwidth() / 2,
+                                    },
                                   },
-                                  ...referenceProps,
-                                  onPointerEnter: (
-                                    event: React.PointerEvent<SVGElement>,
-                                  ) => {
+                            );
+                            return (
+                              <g key={`${datum.key}-${index}`}>
+                                <defs>
+                                  <clipPath id={`${clipId}-positive-${index}`}>
+                                    <path
+                                      d={barPath({
+                                        left,
+                                        top: y(totals[index]?.positive ?? 0),
+                                        width: x.bandwidth(),
+                                        height:
+                                          y(0) -
+                                          y(totals[index]?.positive ?? 0),
+                                        radius: BAR_RADIUS,
+                                        roundTop: true,
+                                      })}
+                                    />
+                                  </clipPath>
+                                  <clipPath id={`${clipId}-negative-${index}`}>
+                                    <path
+                                      d={barPath({
+                                        left,
+                                        top: y(0),
+                                        width: x.bandwidth(),
+                                        height:
+                                          y(totals[index]?.negative ?? 0) -
+                                          y(0),
+                                        radius: BAR_RADIUS,
+                                        roundTop: false,
+                                      })}
+                                    />
+                                  </clipPath>
+                                </defs>
+                                <rect
+                                  x={left}
+                                  y={plot.top}
+                                  width={x.bandwidth()}
+                                  height={plot.height}
+                                  fill="transparent"
+                                  aria-hidden="true"
+                                  style={
+                                    canSelectTime
+                                      ? timeRangeSelectionPointerStyle
+                                      : undefined
+                                  }
+                                  {...referenceProps}
+                                  onPointerDown={
+                                    canSelectTime
+                                      ? timeRangeSelection.onPointerDown
+                                      : undefined
+                                  }
+                                  onPointerEnter={(event) => {
+                                    if (rangeSelectionActive) return;
                                     referenceProps.onPointerEnter(event);
                                     setHoveredIndex(index);
                                     sync?.onActiveKeyChange(datum.key);
-                                  },
-                                  onPointerMove: (
-                                    event: React.PointerEvent<SVGElement>,
-                                  ) => {
+                                  }}
+                                  onPointerMove={(event) => {
+                                    if (rangeSelectionActive) return;
                                     referenceProps.onPointerMove(event);
                                     setHoveredIndex(index);
                                     sync?.onActiveKeyChange(datum.key);
-                                  },
-                                  onFocus: (
-                                    event: React.FocusEvent<SVGElement>,
-                                  ) => {
-                                    referenceProps.onFocus(event);
-                                    setHoveredIndex(index);
-                                    sync?.onActiveKeyChange(datum.key);
-                                  },
-                                  onPointerLeave: () => {
+                                  }}
+                                  onPointerLeave={() => {
+                                    if (
+                                      timeRangeSelection.dragActiveRef.current
+                                    )
+                                      return;
                                     referenceProps.onPointerLeave();
                                     setHoveredIndex(undefined);
                                     sync?.onActiveKeyChange(undefined);
-                                  },
-                                  onBlur: () => {
-                                    referenceProps.onBlur();
-                                    setHoveredIndex(undefined);
-                                    sync?.onActiveKeyChange(undefined);
-                                  },
-                                };
-                                if (layout === "stacked") {
+                                  }}
+                                />
+                                {visibleSeries.map((item, seriesIndex) => {
+                                  const value = datum.values[item.id];
+                                  if (
+                                    typeof value !== "number" ||
+                                    !Number.isFinite(value)
+                                  )
+                                    return null;
+                                  let start = 0;
+                                  if (layout === "stacked") {
+                                    start = value >= 0 ? positive : negative;
+                                  }
+                                  if (value >= 0) positive += value;
+                                  else negative += value;
+                                  const top =
+                                    value === 0
+                                      ? y(start) - 1
+                                      : Math.min(y(start), y(start + value));
+                                  const barHeight = Math.max(
+                                    1,
+                                    Math.abs(y(start) - y(start + value)),
+                                  );
+                                  let colorStrength = 100;
+                                  if (
+                                    highlightedId !== undefined &&
+                                    item.id !== highlightedId
+                                  )
+                                    colorStrength = 20;
+                                  else if (
+                                    tooltipIndex !== undefined &&
+                                    tooltipIndex !== index
+                                  )
+                                    colorStrength = 30;
+                                  const barWidth =
+                                    layout === "grouped"
+                                      ? x.bandwidth() /
+                                        Math.max(visibleSeries.length, 1)
+                                      : x.bandwidth();
+                                  const barLeft =
+                                    left +
+                                    (layout === "grouped"
+                                      ? seriesIndex * barWidth
+                                      : 0);
+                                  const seriesBarPath = barPath({
+                                    left: barLeft,
+                                    top,
+                                    width: barWidth,
+                                    height: barHeight,
+                                    radius: BAR_RADIUS,
+                                    roundTop: value >= 0,
+                                  });
+                                  const fill =
+                                    colorStrength === 100
+                                      ? item.color
+                                      : `color-mix(in srgb, ${item.color} ${colorStrength}%, hsl(var(--background)))`;
+                                  const sharedBarProps = {
+                                    fill,
+                                    role: "graphics-symbol" as const,
+                                    tabIndex: 0,
+                                    "aria-label": `${item.label}: ${valueFormatter(value)}`,
+                                    className:
+                                      "outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2",
+                                    style: {
+                                      transitionDuration:
+                                        CHART_TRANSITION_DURATION,
+                                      ...(canSelectTime
+                                        ? timeRangeSelectionPointerStyle
+                                        : {}),
+                                    },
+                                    ...referenceProps,
+                                    onPointerDown: canSelectTime
+                                      ? timeRangeSelection.onPointerDown
+                                      : undefined,
+                                    onPointerEnter: (
+                                      event: React.PointerEvent<SVGElement>,
+                                    ) => {
+                                      if (rangeSelectionActive) return;
+                                      referenceProps.onPointerEnter(event);
+                                      setHoveredIndex(index);
+                                      sync?.onActiveKeyChange(datum.key);
+                                    },
+                                    onPointerMove: (
+                                      event: React.PointerEvent<SVGElement>,
+                                    ) => {
+                                      if (rangeSelectionActive) return;
+                                      referenceProps.onPointerMove(event);
+                                      setHoveredIndex(index);
+                                      sync?.onActiveKeyChange(datum.key);
+                                    },
+                                    onFocus: (
+                                      event: React.FocusEvent<SVGElement>,
+                                    ) => {
+                                      referenceProps.onFocus(event);
+                                      setHoveredIndex(index);
+                                      sync?.onActiveKeyChange(datum.key);
+                                    },
+                                    onPointerLeave: () => {
+                                      referenceProps.onPointerLeave();
+                                      setHoveredIndex(undefined);
+                                      sync?.onActiveKeyChange(undefined);
+                                    },
+                                    onBlur: () => {
+                                      referenceProps.onBlur();
+                                      setHoveredIndex(undefined);
+                                      sync?.onActiveKeyChange(undefined);
+                                    },
+                                  };
+                                  if (layout === "stacked") {
+                                    return (
+                                      <rect
+                                        key={item.id}
+                                        x={barLeft}
+                                        y={top}
+                                        width={barWidth}
+                                        height={barHeight}
+                                        clipPath={
+                                          value === 0
+                                            ? undefined
+                                            : `url(#${clipId}-${value >= 0 ? "positive" : "negative"}-${index})`
+                                        }
+                                        {...sharedBarProps}
+                                      />
+                                    );
+                                  }
                                   return (
-                                    <rect
+                                    <path
                                       key={item.id}
-                                      x={barLeft}
-                                      y={top}
-                                      width={barWidth}
-                                      height={barHeight}
-                                      clipPath={
-                                        value === 0
-                                          ? undefined
-                                          : `url(#${clipId}-${value >= 0 ? "positive" : "negative"}-${index})`
-                                      }
+                                      d={seriesBarPath}
                                       {...sharedBarProps}
                                     />
                                   );
-                                }
-                                return (
-                                  <path
-                                    key={item.id}
-                                    d={seriesBarPath}
-                                    {...sharedBarProps}
-                                  />
-                                );
-                              })}
-                            </g>
-                          );
-                        })}
-                        {line ? (
-                          <BarChartLineOverlay
-                            values={lineValues}
-                            color={line.color}
-                            activeIndex={activeIndex}
-                            x={(index) =>
-                              (x(index) ?? plot.left) + x.bandwidth() / 2
-                            }
-                            y={y}
-                          />
-                        ) : null}
-                      </CartesianChart>
-                    )}
+                                })}
+                              </g>
+                            );
+                          })}
+                          {line ? (
+                            <BarChartLineOverlay
+                              values={lineValues}
+                              color={line.color}
+                              activeIndex={activeIndex}
+                              x={(index) =>
+                                (x(index) ?? plot.left) + x.bandwidth() / 2
+                              }
+                              y={y}
+                            />
+                          ) : null}
+                          {timeExtent && timeRangeSelection.selection ? (
+                            <TimeRangeSelectionBand
+                              selection={timeRangeSelection.selection}
+                              extent={timeExtent}
+                              plot={plotRect}
+                            />
+                          ) : null}
+                        </CartesianChart>
+                      );
+                    }}
                   </ChartTooltip>
                 );
               }}

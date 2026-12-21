@@ -1,4 +1,5 @@
 import { DashboardChartSyncProvider } from "@/src/features/dashboard/hooks/DashboardChartSyncProvider";
+import { TimeRangeSelection } from "@/src/components/design-system/charts/TimeRangeSelection/TimeRangeSelection";
 import { useRouter } from "next/router";
 import { ConnectedCloneDashboardDialogController } from "@/src/features/dashboard/components/ConnectedCloneDashboardDialogController";
 import { openPresetInDashboardCopy } from "./homePresetNavigation";
@@ -19,21 +20,25 @@ type GridProps = ComponentProps<typeof DashboardGrid>;
 export function DashboardWidgetsGrid({
   gridProps,
   dashboardName,
+  onTimeRangeSelect,
 }: {
   gridProps: GridProps;
   dashboardName?: string;
+  onTimeRangeSelect: (range: { from: Date; to: Date }) => void;
 }) {
   return (
-    <DashboardChartSyncProvider>
-      {gridProps.dashboardOwner === "LANGFUSE" && dashboardName ? (
-        <ManagedDashboardCanvas
-          gridProps={gridProps}
-          dashboardName={dashboardName}
-        />
-      ) : (
-        <DashboardWidgetsGridContent gridProps={gridProps} />
-      )}
-    </DashboardChartSyncProvider>
+    <TimeRangeSelection onTimeRangeSelect={onTimeRangeSelect}>
+      <DashboardChartSyncProvider>
+        {gridProps.dashboardOwner === "LANGFUSE" && dashboardName ? (
+          <ManagedDashboardCanvas
+            gridProps={gridProps}
+            dashboardName={dashboardName}
+          />
+        ) : (
+          <DashboardWidgetsGridContent gridProps={gridProps} />
+        )}
+      </DashboardChartSyncProvider>
+    </TimeRangeSelection>
   );
 }
 

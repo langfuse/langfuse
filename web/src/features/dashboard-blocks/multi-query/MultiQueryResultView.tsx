@@ -5,7 +5,7 @@ import {
   multiQueryFormatter,
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { cn } from "@/src/utils/tailwind";
 import { groupedMetricTable } from "./multiQueryTable";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
@@ -60,6 +60,11 @@ export function MultiQueryResultView({
 }) {
   const hidden = runtime.hiddenSeries;
   const [page, setPage] = useState({ pageIndex: 0, pageSize: 50 });
+  const settledChartRef = useRef<{
+    series: MultiQuerySeries[];
+    values: MultiQueryValue[];
+    bucketTimes: string[];
+  } | null>(null);
   const capture = usePostHogClientCapture();
   const result = runtime.result;
   const showTable = asTable || config.display.chartType === "PIVOT_TABLE";
@@ -164,11 +169,27 @@ export function MultiQueryResultView({
           .map((failure) => `${failure.label}: ${failure.message}`)
           .join(". ")
       : null);
+  if (!result.pending && !failure && result.values.length > 0) {
+    settledChartRef.current = {
+      series: visibleSeries,
+      values: visibleValues,
+      bucketTimes: result.bucketTimes,
+    };
+  } else if (!result.pending && !failure) {
+    settledChartRef.current = null;
+  }
+  const settledChart =
+    result.pending && result.values.length === 0
+      ? settledChartRef.current
+      : null;
   const content: Visualization | undefined = (() => {
     if (failure)
       return { type: "error", message: failure, onRetry: runtime.refresh };
-    if (result.pending && result.values.length === 0)
-      return { type: "loading", progress: { type: "spinner" } };
+    if (result.pending && result.values.length === 0) {
+      if (!settledChart)
+        return { type: "loading", progress: { type: "spinner" } };
+      return undefined;
+    }
     if (!runtime.hasVisibleMetrics)
       return {
         type: "empty",
@@ -271,10 +292,10 @@ export function MultiQueryResultView({
         ) : (
           <MultiQueryUnitChart
             config={config}
-            unit={visibleSeries[0]?.unit}
-            series={visibleSeries}
-            values={visibleValues}
-            bucketTimes={result.bucketTimes}
+            unit={(settledChart?.series ?? visibleSeries)[0]?.unit}
+            series={settledChart?.series ?? visibleSeries}
+            values={settledChart?.values ?? visibleValues}
+            bucketTimes={settledChart?.bucketTimes ?? result.bucketTimes}
           />
         )}
       </div>

@@ -1,6 +1,6 @@
 import { withAgentFilter } from "@/src/features/agents/lib/agentLinks";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, shouldRetryResourceQuery } from "@/src/utils/api";
 import { isTrpcNotFoundError } from "@/src/features/dashboard/lib/formatDashboardError";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
@@ -401,12 +401,22 @@ function ClassicDashboardWidget({
     setRetryCount((current) => current + 1);
   }, []);
 
+  // Keep the last settled rows while the next range loads so the chart does
+  // not flash a skeleton or an empty state between the drag and the zoom.
+  const settledRowsRef = useRef(queryResult.data);
+  if (!queryResult.isPending && !queryResult.isError) {
+    settledRowsRef.current = queryResult.data;
+  }
+  const chartRows =
+    queryResult.isPending && settledRowsRef.current !== undefined
+      ? settledRowsRef.current
+      : queryResult.data;
   const transformedData = useMemo<DataPoint[]>(
     () =>
-      widget.data && queryResult.data
-        ? toWidgetChartDataPoints(widget.data, queryResult.data)
+      widget.data && chartRows
+        ? toWidgetChartDataPoints(widget.data, chartRows)
         : [],
-    [queryResult.data, widget.data],
+    [chartRows, widget.data],
   );
 
   const chartPresentation = useMemo(() => {
@@ -668,7 +678,7 @@ function ClassicDashboardWidget({
               message: chartLoadingState.hintText ?? "Query failed",
               onRetry: handleRetry,
             };
-          if (queryResult.isPending)
+          if (queryResult.isPending && settledRowsRef.current === undefined)
             return {
               type: "loading",
               layout: loadingStateLayout,
