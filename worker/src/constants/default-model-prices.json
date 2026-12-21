@@ -5019,6 +5019,74 @@
     ]
   },
   {
+    "id": "d0a51d1d-7701-42ab-a495-a411a2c3ffa2",
+    "modelName": "claude-sonnet-5-6",
+    "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5-6|(global\\.)?anthropic\\.claude-sonnet-5-6(-v1(:0)?)?)$",
+    "createdAt": "2026-12-21T00:00:00.000Z",
+    "updatedAt": "2026-12-21T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": "claude",
+    "pricingTiers": [
+      {
+        "id": "d0a51d1d-7701-42ab-a495-a411a2c3ffa2_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2e-6,
+          "input_tokens": 2e-6,
+          "output": 10e-6,
+          "output_tokens": 10e-6,
+          "output_reasoning_tokens": 10e-6,
+          "output_reasoning": 10e-6,
+          "reasoning_tokens": 10e-6,
+          "cache_creation_input_tokens": 2.5e-6,
+          "input_cache_creation": 2.5e-6,
+          "input_cache_creation_5m": 2.5e-6,
+          "input_cache_creation_1h": 4e-6,
+          "cache_read_input_tokens": 0.1e-6,
+          "input_cached_tokens": 0.1e-6,
+          "input_cache_read": 0.1e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "6d75be62-b7a8-4b05-ac1c-4b7ef6e37fd4",
+    "modelName": "claude-sonnet-5-6-bedrock-regional",
+    "matchPattern": "(?i)^us\\.anthropic\\.claude-sonnet-5-6(-v1(:0)?)?$",
+    "createdAt": "2026-12-21T00:00:00.000Z",
+    "updatedAt": "2026-12-21T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": "claude",
+    "pricingTiers": [
+      {
+        "id": "6d75be62-b7a8-4b05-ac1c-4b7ef6e37fd4_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2.2e-6,
+          "input_tokens": 2.2e-6,
+          "output": 11e-6,
+          "output_tokens": 11e-6,
+          "output_reasoning_tokens": 11e-6,
+          "output_reasoning": 11e-6,
+          "reasoning_tokens": 11e-6,
+          "cache_creation_input_tokens": 2.75e-6,
+          "input_cache_creation": 2.75e-6,
+          "input_cache_creation_5m": 2.75e-6,
+          "input_cache_creation_1h": 4.4e-6,
+          "cache_read_input_tokens": 0.11e-6,
+          "input_cached_tokens": 0.11e-6,
+          "input_cache_read": 0.11e-6
+        }
+      }
+    ]
+  },
+  {
     "id": "a5b2c3d4-e5f6-4789-8abc-def012345678",
     "modelName": "claude-opus-5",
     "matchPattern": "(?i)^((anthropic\\/)?claude-opus-5|(global\\.)?anthropic\\.claude-opus-5(-v1(:0)?)?)$",
@@ -5244,6 +5312,104 @@
           "cache_read_input_tokens": 0.4e-6,
           "input_cached_tokens": 0.4e-6,
           "input_cache_read": 0.4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "46b0ba52-55e8-40ce-82c9-2c8a055332fe",
+    "modelName": "claude-opus-5-6",
+    "matchPattern": "(?i)^((anthropic\\/)?claude-opus-5-6|(global\\.)?anthropic\\.claude-opus-5-6(-v1(:0)?)?)$",
+    "createdAt": "2026-12-21T00:00:00.000Z",
+    "updatedAt": "2026-12-21T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": "claude",
+    "pricingTiers": [
+      {
+        "id": "46b0ba52-55e8-40ce-82c9-2c8a055332fe_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 4e-6,
+          "input_tokens": 4e-6,
+          "output": 20e-6,
+          "output_tokens": 20e-6,
+          "output_reasoning_tokens": 20e-6,
+          "output_reasoning": 20e-6,
+          "reasoning_tokens": 20e-6,
+          "cache_creation_input_tokens": 5e-6,
+          "input_cache_creation": 5e-6,
+          "input_cache_creation_5m": 5e-6,
+          "input_cache_creation_1h": 8e-6,
+          "cache_read_input_tokens": 0.2e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6
+        }
+      },
+      {
+        "id": "4d636429-8f85-40ce-b61c-1bdca8cafbe5",
+        "name": "Fast mode",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "speed",
+            "operator": "in",
+            "values": ["fast"]
+          }
+        ],
+        "prices": {
+          "input": 8e-6,
+          "input_tokens": 8e-6,
+          "output": 40e-6,
+          "output_tokens": 40e-6,
+          "output_reasoning_tokens": 40e-6,
+          "output_reasoning": 40e-6,
+          "reasoning_tokens": 40e-6,
+          "cache_creation_input_tokens": 10e-6,
+          "input_cache_creation": 10e-6,
+          "input_cache_creation_5m": 10e-6,
+          "input_cache_creation_1h": 16e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "2a81638c-e365-4db9-88e5-1defd8473baf",
+    "modelName": "claude-opus-5-6-bedrock-regional",
+    "matchPattern": "(?i)^us\\.anthropic\\.claude-opus-5-6(-v1(:0)?)?$",
+    "createdAt": "2026-12-21T00:00:00.000Z",
+    "updatedAt": "2026-12-21T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": "claude",
+    "pricingTiers": [
+      {
+        "id": "2a81638c-e365-4db9-88e5-1defd8473baf_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 4.4e-6,
+          "input_tokens": 4.4e-6,
+          "output": 22e-6,
+          "output_tokens": 22e-6,
+          "output_reasoning_tokens": 22e-6,
+          "output_reasoning": 22e-6,
+          "reasoning_tokens": 22e-6,
+          "cache_creation_input_tokens": 5.5e-6,
+          "input_cache_creation": 5.5e-6,
+          "input_cache_creation_5m": 5.5e-6,
+          "input_cache_creation_1h": 8.8e-6,
+          "cache_read_input_tokens": 0.22e-6,
+          "input_cached_tokens": 0.22e-6,
+          "input_cache_read": 0.22e-6
         }
       }
     ]
