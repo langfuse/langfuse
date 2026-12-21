@@ -28,10 +28,10 @@ export async function deleteApiKey({
         userId: true,
       },
     });
-    if (!apiKey) throw new LangfuseNotFoundError("API key not found");
+    if (!apiKey) throw new LangfuseNotFoundError();
     assertCanDeleteApiKey(txCtx, apiKey);
     const [deleted] = await deleteApiKeys({ ctx: txCtx, input: byId(apiKey) });
-    if (!deleted) throw new LangfuseNotFoundError("API key not found");
+    if (!deleted) throw new LangfuseNotFoundError();
   });
 }
 
