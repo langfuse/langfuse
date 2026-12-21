@@ -18,7 +18,7 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 
-import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKeys/fns/apiKeyRolesOfferedForScope";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type Principal } from "@/src/features/auth/policy/types";
 import { type ServerContext } from "@/src/features/context/server";

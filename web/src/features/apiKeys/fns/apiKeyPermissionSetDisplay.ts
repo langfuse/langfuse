@@ -1,7 +1,7 @@
 import { type SystemRole } from "@langfuse/shared/src/db";
 
-import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
-import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
+import { apiKeyRoleDisplay } from "@/src/features/apiKeys/fns/apiKeyRoleDisplay";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKeys/fns/apiKeyRolesOfferedForScope";
 import { type RoleDisplay } from "@/src/features/rbac/components/roleDisplay";
 
 /** apiKeyPermissionSetDisplay presents an offered role, or undefined for an unnamed legacy permission set. */

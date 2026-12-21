@@ -18,8 +18,8 @@ import { createTableColumn } from "@/src/components/design-system/table/columns/
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { apiKeyPermissionSetDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionSetDisplay";
-import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
+import { apiKeyPermissionSetDisplay } from "@/src/features/apiKeys/fns/apiKeyPermissionSetDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKeys/fns/apiKeyResourceKinds";
 import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
 import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
 
