@@ -35,13 +35,15 @@ import { ApiKeyPermissionCount } from "@/src/features/apiKeys/components/ApiKeyP
 import { type PermissionLimit } from "@/src/features/rbac/components/RolePermissionList";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
-
-type ApiKeyScope = "project" | "organization";
+import { ApiKeyResourceSelect } from "@/src/features/apiKeys/components/ApiKeyResourceSelect";
+import { type ApiKeyResourceOptions } from "@/src/features/apiKeys/fns/apiKeyResourceOptions";
+import { type ApiKeyResource } from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
 
 const DEFAULT_ROLE: SystemRole = "MEMBER";
 
 /** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
 export type ApiKeyCreateValues = {
+  resource: ApiKeyResource;
   name: string;
   role: SystemRole;
   expiresAt: Date | null;
@@ -49,8 +51,10 @@ export type ApiKeyCreateValues = {
 
 export type ApiKeyCreateDialogContentProps =
   | {
-      scope: ApiKeyScope;
       type: "form";
+      /** resources are the org and projects the key can be issued on. */
+      resources: ApiKeyResourceOptions;
+      defaultResource: ApiKeyResource;
       onSubmit: (values: ApiKeyCreateValues) => void;
       isPending?: boolean;
       expirationError?: string | null;
@@ -58,7 +62,10 @@ export type ApiKeyCreateDialogContentProps =
       formError?: string | null;
       onClearErrors?: () => void;
       /** roleDisabledReason makes a role unselectable and explains why. */
-      roleDisabledReason?: (role: SystemRole) => string | undefined;
+      roleDisabledReason?: (
+        role: SystemRole,
+        resource: ApiKeyResource,
+      ) => string | undefined;
       /** permissionLimit shows the roles' permissions as "N of M" under the limit. */
       permissionLimit?: PermissionLimit;
     }
@@ -101,7 +108,8 @@ export function ApiKeyCreateDialogContent(
 }
 
 function ApiKeyCreateForm({
-  scope,
+  resources,
+  defaultResource,
   onSubmit,
   isPending,
   expirationError,
@@ -111,6 +119,8 @@ function ApiKeyCreateForm({
   roleDisabledReason,
   permissionLimit,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
+  const [resource, setResource] = useState<ApiKeyResource>(defaultResource);
+  const scope = resourceScope(resource);
   const roles = apiKeyRolesOfferedForScope(scope);
   const resourceKinds = apiKeyResourceKinds(scope);
 
@@ -144,6 +154,12 @@ function ApiKeyCreateForm({
     onClearErrors?.();
   };
 
+  const handleResourceChange = (value: ApiKeyResource) => {
+    setResource(value);
+    setRole(roleOfferedFor(role, resourceScope(value)));
+    onClearErrors?.();
+  };
+
   const handleExpiryPresetChange = (value: ApiKeyExpirationPreset) => {
     setExpiryPreset(value);
     setLocalExpirationError(null);
@@ -170,11 +186,7 @@ function ApiKeyCreateForm({
     }
 
     setLocalExpirationError(null);
-    onSubmit({
-      name: name.trim(),
-      role,
-      expiresAt,
-    });
+    onSubmit({ resource, name: name.trim(), role, expiresAt });
   };
 
   const selectedRole = apiKeyRoleDisplay(role);
@@ -206,6 +218,16 @@ function ApiKeyCreateForm({
               }}
             />
             <FormError id="apiKeyName-error" message={nameError} announce />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="apiKeyResource">Resources</Label>
+            <ApiKeyResourceSelect
+              id="apiKeyResource"
+              options={resources}
+              value={resource}
+              onChange={handleResourceChange}
+            />
           </div>
 
           <ApiKeyExpirationInput
@@ -245,7 +267,7 @@ function ApiKeyCreateForm({
                     key={r}
                     role={r}
                     display={apiKeyRoleDisplay}
-                    disabledReason={roleDisabledReason?.(r)}
+                    disabledReason={roleDisabledReason?.(r, resource)}
                     showIcon
                     onViewPermissions={openPermissions}
                   />
@@ -294,4 +316,19 @@ function ApiKeyCreateForm({
       </DialogFooter>
     </DialogContent>
   );
+}
+
+/** resourceScope is the key scope a resource issues: a project key or an organization key. */
+function resourceScope(resource: ApiKeyResource): "project" | "organization" {
+  if ("projectId" in resource) return "project";
+  return "organization";
+}
+
+/** roleOfferedFor keeps the role when the scope offers it, else falls back to the default role. */
+function roleOfferedFor(
+  role: SystemRole,
+  scope: "project" | "organization",
+): SystemRole {
+  if (apiKeyRolesOfferedForScope(scope).includes(role)) return role;
+  return DEFAULT_ROLE;
 }
