@@ -20,6 +20,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { type useMultiQueryWidget } from "./useMultiQueryWidget";
 import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
+import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 
 const unitLabel = (unit: string | undefined) =>
   ({
@@ -52,10 +53,12 @@ type MultiQueryRuntime = Pick<
 export function MultiQueryResultView({
   config,
   runtime,
+  sync,
   asTable = false,
 }: {
   config: MultiQueryTab;
   runtime: MultiQueryRuntime;
+  sync?: ChartProps["sync"];
   asTable?: boolean;
 }) {
   const hidden = runtime.hiddenSeries;
@@ -305,6 +308,7 @@ export function MultiQueryResultView({
             series={heldChart?.series ?? visibleSeries}
             values={heldChart?.values ?? visibleValues}
             bucketTimes={heldChart?.bucketTimes ?? result.bucketTimes}
+            sync={sync}
           />
         )}
       </div>
@@ -341,12 +345,14 @@ function MultiQueryUnitChart({
   series,
   values,
   bucketTimes,
+  sync,
 }: {
   config: MultiQueryTab;
   unit: string | undefined;
   series: MultiQuerySeries[];
   values: MultiQueryValue[];
   bucketTimes: string[];
+  sync?: ChartProps["sync"];
 }) {
   const ids = new Set(series.map((series) => series.id));
   const rows = values.filter((row) => ids.has(row.seriesId));
@@ -364,6 +370,7 @@ function MultiQueryUnitChart({
     ]),
   );
   const prepared = usePreparedWidgetChart({
+    sync,
     chartType: config.display.chartType,
     active:
       config.display.chartType !== "HISTOGRAM" &&

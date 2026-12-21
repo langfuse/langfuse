@@ -20,7 +20,6 @@ import {
   seriesFillColor,
 } from "@/src/features/widgets/chart-library/seriesColors";
 import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
-import { useChartTimeRangeSelectionController } from "@/src/features/widgets/chart-library/ChartTimeRangeSelectionProvider";
 
 /** A bucket's instant, so differently formatted timestamps match; the raw value when it is not a timestamp. */
 const bucketId = (time: string | undefined) =>
@@ -39,7 +38,6 @@ export function useVerticalBarChartTimeSeries({
   missingValue = "gap",
   hideXAxisLabels = false,
 }: ChartProps) {
-  const timeRange = useChartTimeRangeSelectionController();
   const dimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
     () =>
@@ -162,8 +160,8 @@ export function useVerticalBarChartTimeSeries({
             ),
         }
       : undefined,
-    onTimeRangeSelect: timeRange?.commit,
-    timeRangeSync: timeRange,
+    onTimeRangeSelect: sync?.onTimeRangeSelect,
+    timeRangeSync: sync?.timeRangeSync,
   } satisfies ComponentProps<typeof StackedBarChart>;
   return {
     visualization: {

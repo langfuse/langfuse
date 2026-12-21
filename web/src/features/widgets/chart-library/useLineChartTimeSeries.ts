@@ -23,7 +23,6 @@ import {
 import { prepareVisibleSeries } from "@/src/features/widgets/chart-library/prepareVisibleSeries";
 import { seriesColor } from "@/src/features/widgets/chart-library/seriesColors";
 import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
-import { useChartTimeRangeSelectionController } from "@/src/features/widgets/chart-library/ChartTimeRangeSelectionProvider";
 
 const defaultConfig: NonNullable<ChartProps["config"]> = {
   metric: {
@@ -80,7 +79,6 @@ export function useLineChartTimeSeries({
   compactYAxis = false,
   yBounds,
 }: ChartProps) {
-  const timeRange = useChartTimeRangeSelectionController();
   const allDimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
     () =>
@@ -210,8 +208,8 @@ export function useLineChartTimeSeries({
     connectNulls,
     thresholds: chartThresholds,
     sync,
-    onTimeRangeSelect: timeRange?.commit,
-    timeRangeSync: timeRange,
+    onTimeRangeSelect: sync?.onTimeRangeSelect,
+    timeRangeSync: sync?.timeRangeSync,
     legend: chartLegend,
     compactYAxis,
     yBounds,

@@ -26,14 +26,18 @@ export function DashboardWidgetsGrid({
   onTimeRangeSelect: (range: { from: Date; to: Date }) => void;
 }) {
   return (
-    <DashboardChartSyncProvider onTimeRangeSelect={onTimeRangeSelect}>
+    <DashboardChartSyncProvider>
       {gridProps.dashboardOwner === "LANGFUSE" && dashboardName ? (
         <ManagedDashboardCanvas
           gridProps={gridProps}
           dashboardName={dashboardName}
+          onTimeRangeSelect={onTimeRangeSelect}
         />
       ) : (
-        <DashboardWidgetsGridContent gridProps={gridProps} />
+        <DashboardWidgetsGridContent
+          gridProps={gridProps}
+          onTimeRangeSelect={onTimeRangeSelect}
+        />
       )}
     </DashboardChartSyncProvider>
   );
@@ -42,9 +46,11 @@ export function DashboardWidgetsGrid({
 function ManagedDashboardCanvas({
   gridProps,
   dashboardName,
+  onTimeRangeSelect,
 }: {
   gridProps: GridProps;
   dashboardName: string;
+  onTimeRangeSelect: (range: { from: Date; to: Date }) => void;
 }) {
   const router = useRouter();
   const context = useDashboardBlocks();
@@ -119,6 +125,7 @@ function ManagedDashboardCanvas({
         >
           <DashboardWidgetsGridContent
             gridProps={gridProps}
+            onTimeRangeSelect={onTimeRangeSelect}
             onClonePreset={(preset) => {
               track("preset_edit", "multiQuery", false, preset.source.presetId);
               openDialog({
@@ -148,9 +155,11 @@ function ManagedDashboardCanvas({
 function DashboardWidgetsGridContent({
   gridProps,
   onClonePreset,
+  onTimeRangeSelect,
 }: {
   gridProps: GridProps;
   onClonePreset?: (preset: HomePresetDraft) => void;
+  onTimeRangeSelect: (range: { from: Date; to: Date }) => void;
 }) {
   const { canEdit, capabilities, openEditor } = useDashboardBlocks();
   const beginPresetEdit: NonNullable<GridProps["onEditPreset"]> = (
@@ -171,6 +180,7 @@ function DashboardWidgetsGridContent({
   return (
     <DashboardGrid
       {...gridProps}
+      onTimeRangeSelect={onTimeRangeSelect}
       onEditPreset={
         capabilities.multiQuery && (canEdit || onClonePreset)
           ? beginPresetEdit

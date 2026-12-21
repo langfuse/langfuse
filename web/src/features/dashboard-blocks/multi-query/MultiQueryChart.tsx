@@ -50,6 +50,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
       key={active.id}
       config={runtime.config}
       runtime={runtime}
+      sync={context.sync}
     />
   );
   return (
@@ -62,6 +63,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                 <MultiQueryResultView
                   config={runtime.config}
                   runtime={runtime}
+                  sync={context.sync}
                   asTable
                 />
               </div>
