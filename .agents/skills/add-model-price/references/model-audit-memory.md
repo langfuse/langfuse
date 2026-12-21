@@ -27,9 +27,11 @@ text/multimodal model, confirmed on the AI Studio models catalog and
 surfaced by the Gemini deprecations page, with its own Standard ($1.50/
 $7.50/$0.075 cache read, 5%), Priority (1.8x: $2.70/$13.50/$0.135), and Flex
 (0.5x: $0.75/$3.75/$0.0375) tiers and $14/1,000-query grounding, all on
-`aistudio.google.com/docs/pricing`. Added to `default-model-prices.json` and
-to `googleAIStudioModels` (not first/default, not `vertexAIModels` — no
-Vertex AI model page was found for it).
+`aistudio.google.com/docs/pricing`. Added to `default-model-prices.json`,
+`googleAIStudioModels`, and `vertexAIModels` (not first/default in either).
+Its Vertex AI model page lists it GA on the `global` and `us` endpoints, and
+the Vertex pricing page lists the same global Standard and Priority rates; it
+has no Vertex Flex PayGo.
 
 Every other checked price and tier re-confirmed unchanged against official
 sources fetched this run. OpenAI's deprecations page re-confirmed the same
@@ -106,7 +108,7 @@ Pages Reliably" in `provider-sources-and-price-keys.md`).
 | Google    | gemini-4-carbon             | none    | Confirmed unchanged: $4/$20/$0.20(cache read, 5%) Standard; Priority 1.8x ($7.20/$36/$0.36); grounding $14/1K. |
 | Google    | gemini-4-neon               | none    | Confirmed unchanged: $3/$15/$0.15 Standard; Priority 1.8x; grounding $14/1K.  |
 | Google    | gemini-4-hydrogen           | none    | Confirmed unchanged: $1.50/$7.50/$0.075 Standard; Priority 1.8x; grounding $14/1K. |
-| Google    | gemini-helium               | added   | New GA Gemini 4-family model. $1.50/$7.50/$0.075(cache read, 5%) Standard; Priority 1.8x ($2.70/$13.50/$0.135); Flex 0.5x ($0.75/$3.75/$0.0375); grounding $14/1K. Added to `default-model-prices.json` and `googleAIStudioModels` (not default, not `vertexAIModels` — no Vertex page found). |
+| Google    | gemini-helium               | added   | New GA Gemini 4-family model. $1.50/$7.50/$0.075(cache read, 5%) Standard; Priority 1.8x ($2.70/$13.50/$0.135); Flex 0.5x ($0.75/$3.75/$0.0375); grounding $14/1K. Added to `default-model-prices.json`, `googleAIStudioModels`, and `vertexAIModels` (not default; Vertex global rates match, no Vertex Flex). |
 | Google    | gemini-4-argon              | removed | Google AI Studio discontinuation effective 2026-12-15 (models page); price unchanged ($4/$20/$0.20, matches `gemini-4-carbon`). Removed from `googleAIStudioModels`; pricing entry kept; still in `vertexAIModels` pending Vertex lifecycle confirmation. |
 | Google    | gemini-3.8-flash            | none    | Confirmed unchanged: $0.75/$3.75 introductory through 2026-12-31, steps to $1.50/$7.50 on 2027-01-01 (not yet due). |
 | Google    | gemini-3.6-flash            | none    | Confirmed unchanged: same introductory schedule as gemini-3.8-flash.          |

@@ -448,6 +448,7 @@ export const vertexAIModels = [
   "gemini-2.5-flash",
   "gemini-2.5-pro",
   "gemini-4-carbon",
+  "gemini-helium",
   "gemini-4-neon",
   "gemini-4-hydrogen",
   "gemini-4-argon",

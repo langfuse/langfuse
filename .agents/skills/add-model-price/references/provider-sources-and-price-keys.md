@@ -268,8 +268,12 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   published Flex tier (`service_tier in ["flex"]`, 0.5x Standard) on
   `aistudio.google.com/docs/pricing`, in addition to the usual Standard and
   Priority (1.8x) tiers; implicit caching only, 5%-of-input cache-read ratio
-  like Argon/Carbon. No Vertex AI model page was found for it, so it is only
-  in `googleAIStudioModels`, not `vertexAIModels`.
+  like Argon/Carbon. In `googleAIStudioModels` and `vertexAIModels`: its
+  Vertex AI model page
+  (`docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium`)
+  lists it GA on the `global` and `us` endpoints under the same model ID, with
+  Standard and Priority PayGo at the AI Studio rates (global) and no Flex
+  PayGo, so its Flex tier matches only `["flex"]`.
 - **Auto-routed IDs** — The deprecations page lists `gemini-3.5-flash` and
   `gemini-3.7-flash` with shutdown date `N/A`; requests auto-route to
   `gemini-3.6-flash` and `gemini-3.8-flash`, and neither ID has its own pricing
@@ -365,7 +369,7 @@ need action.
 | 2027-04-01 | OpenAI batch shuts down `gpt-5.3-codex`, `gpt-5.4-nano`, `gpt-5.4-nano-2026-03-17`, `gpt-5.1`, and `gpt-5.1-2025-11-13`. Remove them from `openAIModels`.                                                                                                                        |
 | 2027-03-01 | `gpt-6.2-astra` and `gpt-6.2-sol` Ultrafast promotional pricing (3x Standard) steps up to 6x Standard. Re-check and update their Ultrafast and Ultrafast · Large context tier prices.                                                                                            |
 | 2027-05-07 | `gemini-3.1-flash-lite` shuts down on the Gemini API (replacement `gemini-3.5-flash-lite`). Remove it from `googleAIStudioModels`; check Vertex AI separately.                                                                                                                   |
-| 2027-01-12 | `gemini-4-neon` and `gemini-4-hydrogen` gain cache-write pricing on Vertex AI only (not Carbon, not Argon, and not Google AI Studio, which stays implicit-caching-only). Add Vertex-specific cache-write tiers once the Vertex pricing page publishes the rate.                 |
+| 2027-01-12 | `gemini-4-neon`, `gemini-4-hydrogen`, and `gemini-helium` gain cache-write pricing on Vertex AI only (not Carbon, not Argon, and not Google AI Studio, which stays implicit-caching-only). Add Vertex-specific cache-write tiers once the Vertex pricing page publishes the rate. |
 
 `claude-haiku-4-5-20251001` lists only a "not sooner than October 15, 2026"
 retirement floor and is still Active. A floor is not a retirement date. The bare
