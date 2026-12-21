@@ -4,9 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { Clock, Plus, Trash2 } from "@langfuse/icons";
 
+import { Button } from "@/src/components/design-system/Button/Button";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { ConversationActivityIndicator } from "../../../ConversationActivityIndicator";
 import { type InAppAgentActivityState } from "@/src/features/in-app-agent/lib/inAppAgentActivity";
@@ -64,8 +66,6 @@ type HaloSecondaryNavProps = {
 const NAV_ROW_CLASS =
   "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring flex h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-sm outline-hidden transition-colors focus-visible:ring-2";
 
-const NEW_CHAT_BUTTON_CLASS = `${NAV_ROW_CLASS} w-full cursor-pointer text-left`;
-
 const SECTION_HEADING_CLASS = "text-sidebar-foreground/70 text-xs font-bold";
 
 const COLLAPSED_CHAT_COUNT = 10;
@@ -106,9 +106,19 @@ export function HaloSecondaryNav({
 
     if (chatsSection.isAiFeaturesOff) {
       return (
-        <p className="text-muted-foreground px-2 py-1.5 text-xs">
-          Enable AI features to start and view chats.
-        </p>
+        <div className="flex flex-col gap-2 px-2 py-1.5">
+          <p className="text-muted-foreground text-xs">
+            Enable AI features to start and view chats.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            shouldFill
+            icon={Plus}
+            text="Enable AI features"
+            onClick={chatsSection.onEnableAiFeatures}
+          />
+        </div>
       );
     }
 
@@ -235,54 +245,38 @@ export function HaloSecondaryNav({
   };
 
   const renderNewChatAction = () => {
-    if (!chatsSection) {
+    if (!chatsSection || chatsSection.isAiFeaturesOff) {
       return null;
     }
 
-    if (chatsSection.isAiFeaturesOff) {
-      return (
-        <button
-          type="button"
-          onClick={chatsSection.onEnableAiFeatures}
-          className={NEW_CHAT_BUTTON_CLASS}
-        >
-          <Plus size="base" color="muted" aria-hidden />
-          <span className="truncate" title="Enable AI features">
-            Enable AI features
-          </span>
-        </button>
-      );
-    }
-
-    if (chatsSection.onSelectNewChat) {
-      return (
-        <button
-          type="button"
-          onClick={() => {
-            chatsSection.onSelectNewChat?.();
-            onNavigate?.();
-          }}
-          className={NEW_CHAT_BUTTON_CLASS}
-        >
-          <Plus size="base" color="muted" aria-hidden />
-          <span className="truncate" title="New chat">
-            New chat
-          </span>
-        </button>
-      );
-    }
-
     return (
-      <Link
-        href={chatsSection.newChatHref}
-        onClick={onNavigate}
-        className={NEW_CHAT_BUTTON_CLASS}
-      >
-        <Plus size="base" color="muted" aria-hidden />
-        <span className="truncate" title="New chat">
-          New chat
-        </span>
-      </Link>
+      <Tooltip label="New chat" hoverableContent={false}>
+        {({ getTriggerProps }) =>
+          chatsSection.onSelectNewChat ? (
+            <IconButton
+              {...getTriggerProps()}
+              icon={Plus}
+              size="sm"
+              variant="ghost"
+              label="New chat"
+              onClick={() => {
+                chatsSection.onSelectNewChat?.();
+                onNavigate?.();
+              }}
+            />
+          ) : (
+            <Link
+              {...getTriggerProps()}
+              href={chatsSection.newChatHref}
+              onClick={onNavigate}
+              aria-label="New chat"
+              className="hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10 inline-flex size-6 items-center justify-center rounded-sm transition-colors focus-visible:ring-3 focus-visible:inset-ring focus-visible:outline-hidden"
+            >
+              <Plus size="base" color="default" aria-hidden />
+            </Link>
+          )
+        }
+      </Tooltip>
     );
   };
 
@@ -300,10 +294,9 @@ export function HaloSecondaryNav({
     >
       {chatsSection !== null ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="shrink-0 pb-1.5">{renderNewChatAction()}</div>
-
-          <div className={`${SECTION_HEADING_CLASS} shrink-0 px-2 pb-1`}>
-            Recent chats
+          <div className="flex min-h-7 shrink-0 items-center justify-between gap-2 pr-1 pb-1 pl-2">
+            <span className={SECTION_HEADING_CLASS}>Recent chats</span>
+            {renderNewChatAction()}
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto pb-2">
