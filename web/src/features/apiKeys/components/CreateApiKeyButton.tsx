@@ -23,6 +23,7 @@ import {
 } from "@/src/features/apiKeys/fns/apiKeyRoleDisabledReason";
 import { useCreateApiKey } from "@/src/features/apiKeys/hooks/useCreateApiKey";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
 
 /** CreateApiKeyButton opens the create dialog for a service key on the org or one of its projects, preselecting defaultResource. */
@@ -203,10 +204,12 @@ function useResourceOptions(orgId: string): {
 } {
   const { data: session } = useSession();
   const ctx = authorizationContext(session);
+  const hasAdminApi = useHasEntitlement("admin-api");
   const org = session?.user?.organizations.find((o) => o.id === orgId);
   const resources = apiKeyResourceOptions({
     ctx,
     org: org ?? { id: orgId, name: "Organization", projects: [] },
+    hasAdminApi,
   });
   return { ctx, resources };
 }
