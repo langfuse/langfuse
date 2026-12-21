@@ -35,7 +35,7 @@ const tabsListVariants = cva(
     variants: {
       look: {
         inset:
-          "bg-muted text-foreground-tertiary relative isolate justify-center rounded-sm p-0.5",
+          "bg-control-track/60 text-foreground-tertiary relative isolate justify-center rounded-sm p-0.5",
         underline: "h-9 shrink-0 justify-start",
       },
       size: {
