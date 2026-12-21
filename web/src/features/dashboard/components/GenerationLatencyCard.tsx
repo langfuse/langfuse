@@ -170,6 +170,7 @@ export const GenerationLatencyCard = ({
   return (
     <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
+        allowLogYAxis
         chartType="LINE_TIME_SERIES"
         actions={
           actionsForSelection?.({

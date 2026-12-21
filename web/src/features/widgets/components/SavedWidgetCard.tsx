@@ -1,5 +1,6 @@
 import { type z } from "zod";
 import { type metricAggregations } from "@langfuse/shared/query";
+import { singleChart } from "@langfuse/shared/dashboards";
 import {
   buildWidgetExport,
   downloadWidgetJson,
@@ -23,6 +24,7 @@ import { MultiQueryChart } from "@/src/features/dashboard-blocks/multi-query/Mul
 import { DashboardMarkdown } from "@/src/features/dashboard-blocks/DashboardMarkdown";
 import { type DashboardWidget } from "./DashboardWidget";
 import { WidgetChartCard } from "./WidgetChartCard";
+import { useDashboardLogYAxis } from "./useDashboardLogYAxis";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
@@ -56,6 +58,11 @@ export function SavedWidgetCard({
     scope: "dashboards:CUD",
   });
   const definition = widget.definition;
+  const logYAxis = useDashboardLogYAxis(
+    props.allowLogYAxis && definition.kind !== "markdown"
+      ? singleChart(definition.config).display.chartType
+      : undefined,
+  );
   const markdownContainer = useRef<HTMLDivElement>(null);
   const contentSized =
     definition.kind === "markdown" && props.placement.x_size === 12;
@@ -181,6 +188,7 @@ export function SavedWidgetCard({
         ]
       : [],
     menu: [
+      ...(logYAxis.menuItem ? [logYAxis.menuItem] : []),
       {
         id: "copy",
         type: "item",
@@ -244,11 +252,13 @@ export function SavedWidgetCard({
           readPath={props.readPath}
           sync={props.chartSync}
           actions={actions}
+          yScale={logYAxis.yScale}
         />
       ) : (
         <WidgetChartCard
           title={definition.config.title}
           description={definition.config.description}
+          badge={logYAxis.badge}
           content={{ type: "loading", progress: { type: "spinner" } }}
           actions={actions}
         />

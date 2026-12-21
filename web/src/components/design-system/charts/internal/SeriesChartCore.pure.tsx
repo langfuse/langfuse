@@ -14,6 +14,7 @@ import {
   getValueDomain,
   type ValueBounds,
 } from "@/src/components/design-system/charts/internal/fns/getValueDomain.pure";
+import { createLogYAxis } from "@/src/components/design-system/charts/internal/fns/createLogYAxis.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
@@ -87,6 +88,7 @@ type CommonLineChartProps = {
   compactYAxis?: boolean;
   /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. */
   yBounds?: ValueBounds;
+  yScale?: "symlog";
   /**
    * Commits a horizontal drag on a time-series plot. Charts without this
    * prop do not select.
@@ -461,6 +463,7 @@ function LineChartContent(
     maxYTicks,
     plotForTicks,
     yBounds,
+    yScale: yScaleMode,
   } = props;
   const [hoveredIndex, setHoveredIndex] = useState<number>();
   const [hoveredSeriesId, setHoveredSeriesId] = useState<string>();
@@ -504,7 +507,7 @@ function LineChartContent(
       return offsets;
     });
   }, [areaStacked, data, series]);
-  const yScale = useMemo(() => {
+  const { scale: yScale, ticks: yTicks } = useMemo(() => {
     const values = areaStacked
       ? stackedValues.flatMap((offsets) =>
           [...offsets.values()].flatMap(({ base, top }) => [base, top]),
@@ -518,18 +521,20 @@ function LineChartContent(
           }),
         );
     values.push(...thresholds.map((threshold) => threshold.value));
-    return scaleLinear()
-      .domain(
-        getValueDomain(values, {
-          includeZero: areaVariant === true,
-          bounds: yBounds,
-        }),
-      )
+    const options = { includeZero: areaVariant === true, bounds: yBounds };
+    const range = [
+      measuredPlot.top + plotHeight - yRangePadding,
+      measuredPlot.top + yRangePadding,
+    ];
+    if (yScaleMode === "symlog") {
+      const { scale, ticks } = createLogYAxis(values, maxYTicks, options);
+      return { scale: scale.range(range), ticks };
+    }
+    const scale = scaleLinear()
+      .domain(getValueDomain(values, options))
       .nice(maxYTicks)
-      .range([
-        measuredPlot.top + plotHeight - yRangePadding,
-        measuredPlot.top + yRangePadding,
-      ]);
+      .range(range);
+    return { scale, ticks: scale.ticks(maxYTicks) };
   }, [
     data,
     areaVariant,
@@ -541,10 +546,10 @@ function LineChartContent(
     series,
     thresholds,
     yBounds,
+    yScaleMode,
     yRangePadding,
   ]);
 
-  const yTicks = yScale.ticks(maxYTicks);
   const tickPlot = plotForTicks(yTicks.map(valueFormatter));
   // The plot ends a dot's radius before the chart's right edge, so the last point's dot fits.
   const plotWidth = Math.max(0, tickPlot.width - MAX_VISIBLE_POINT_RADIUS);

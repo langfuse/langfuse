@@ -1,5 +1,6 @@
 import { type ComponentProps } from "react";
 import { usePreparedWidgetChart } from "./usePreparedWidgetChart";
+import { useDashboardLogYAxis } from "./useDashboardLogYAxis";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
 import { type ChartProps } from "../chart-library/chart-props";
@@ -35,6 +36,7 @@ type WidgetChartCardProps = Pick<
     onSortChange?: (sortState: OrderByState | null) => void;
     rowLimit?: number;
     overrideWarning?: boolean;
+    allowLogYAxis?: boolean;
     label?: string;
     unit?: Parameters<typeof usePreparedWidgetChart>[0]["unit"];
     metric?: { value: string | number; description?: string };
@@ -76,14 +78,17 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
     chartConfig,
     rowLimit = 100,
     overrideWarning = false,
+    allowLogYAxis = false,
     ...chart
   } = props;
+  const logYAxis = useDashboardLogYAxis(allowLogYAxis ? chartType : undefined);
   const displayContent =
     content ??
     (isChartDataEmpty(data) ? { type: "empty" as const } : undefined);
   const prepared = usePreparedWidgetChart({
     ...chart,
     chartType,
+    yScale: logYAxis.yScale,
     data,
     config,
     chartConfig,
@@ -97,11 +102,13 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
   const card = {
     title,
     description,
-    badge,
+    badge: logYAxis.badge ?? badge,
     filter,
     controls,
     tabs,
-    actions,
+    actions: logYAxis.menuItem
+      ? { ...actions, menu: [logYAxis.menuItem, ...(actions?.menu ?? [])] }
+      : actions,
     metric,
   };
   if (props.chartType === undefined)

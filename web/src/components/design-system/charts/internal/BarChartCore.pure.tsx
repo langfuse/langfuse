@@ -13,6 +13,7 @@ import {
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart.pure";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
+import { createLogYAxis } from "@/src/components/design-system/charts/internal/fns/createLogYAxis.pure";
 import {
   ChartLegend,
   type ChartLegendItem,
@@ -43,6 +44,7 @@ export type SingleBarChartCoreProps = {
   color?: string;
   hideXAxisLabels?: boolean;
   zeroBaseline?: boolean;
+  yScale?: "symlog";
   ariaLabel?: string;
   legend?: { items: ChartLegendItem[] };
   tooltipHeading?: (label: string) => string;
@@ -54,6 +56,7 @@ export type MultiSeriesBarChartCoreProps = {
   data: { key: string; values: Record<string, number | null> }[];
   series: { id: string; label: string; color: string }[];
   valueFormatter?: (value: number) => string;
+  yScale?: "symlog";
   tickFormatter?: (value: string) => string;
   categoryXAxisLabels?: boolean;
   tooltipFormatter?: (value: string) => string;
@@ -123,6 +126,7 @@ function SingleBarChart({
   color = "hsl(var(--chart-fill-1))",
   hideXAxisLabels = false,
   zeroBaseline = true,
+  yScale: yScaleMode,
   ariaLabel = "Bar chart",
   legend,
   tooltipHeading,
@@ -161,15 +165,23 @@ function SingleBarChart({
                 );
                 const domainPadding = Math.max(Math.abs(domainMin) * 0.1, 1);
                 let plotHeight = measuredPlot.height;
-                const yScale = scaleLinear()
-                  .domain(
-                    domainMin === domainMax
-                      ? [domainMin - domainPadding, domainMax + domainPadding]
-                      : [domainMin, domainMax],
-                  )
-                  .nice(maxYTicks)
-                  .range([measuredPlot.top + plotHeight, measuredPlot.top]);
-                const yTicks = yScale.ticks(maxYTicks);
+                const logAxis =
+                  yScaleMode === "symlog" && barSpacing !== "histogram"
+                    ? createLogYAxis(values, maxYTicks, {
+                        includeZero: zeroBaseline || min < 0,
+                      })
+                    : undefined;
+                const yScale = (
+                  logAxis?.scale ??
+                  scaleLinear()
+                    .domain(
+                      domainMin === domainMax
+                        ? [domainMin - domainPadding, domainMax + domainPadding]
+                        : [domainMin, domainMax],
+                    )
+                    .nice(maxYTicks)
+                ).range([measuredPlot.top + plotHeight, measuredPlot.top]);
+                const yTicks = logAxis?.ticks ?? yScale.ticks(maxYTicks);
                 let plot = plotForTicks(yTicks.map(valueFormatter));
                 const leftMargin = plot.left;
                 const plotWidth = plot.width;
@@ -380,6 +392,7 @@ function MultiSeriesBarChart({
   data,
   series,
   valueFormatter = (value) => value.toLocaleString(),
+  yScale: yScaleMode,
   tickFormatter = (value) => value,
   categoryXAxisLabels = false,
   tooltipFormatter = (value) => value,
@@ -536,14 +549,31 @@ function MultiSeriesBarChart({
               showXAxisLabels={!hideXAxisLabels}
             >
               {({ measuredPlot, maxYTicks, plotForTicks }) => {
-                const y = scaleLinear()
-                  .domain([min, max])
-                  .nice(maxYTicks)
-                  .range([
-                    measuredPlot.top + measuredPlot.height,
-                    measuredPlot.top,
-                  ]);
-                const yTicks = y.ticks(maxYTicks);
+                const logAxis =
+                  yScaleMode === "symlog"
+                    ? createLogYAxis(
+                        [
+                          ...individualValues,
+                          ...drawnLineValues,
+                          ...(layout === "stacked"
+                            ? totals.flatMap(({ positive, negative }) => [
+                                positive,
+                                negative,
+                              ])
+                            : []),
+                        ],
+                        maxYTicks,
+                        { includeZero: true },
+                      )
+                    : undefined;
+                const y = (
+                  logAxis?.scale ??
+                  scaleLinear().domain([min, max]).nice(maxYTicks)
+                ).range([
+                  measuredPlot.top + measuredPlot.height,
+                  measuredPlot.top,
+                ]);
+                const yTicks = logAxis?.ticks ?? y.ticks(maxYTicks);
                 let plot = plotForTicks(yTicks.map(valueFormatter));
                 const x = createBarBandScale(
                   data.length,

@@ -11,6 +11,7 @@ import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { useVerticalBarChart } from "@/src/features/widgets/chart-library/useVerticalBarChart";
+import { useDashboardLogYAxis } from "@/src/features/widgets/components/useDashboardLogYAxis";
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
 import {
   useLargeDatasetGuard,
@@ -112,6 +113,7 @@ export function CategoricalScoreCard(props: {
   const points = scoreChartDataToDataPoints(chartData, chartLabels);
   const { shouldWarn, proceed } = useLargeDatasetGuard(points.length, false);
   const hasFatalError = scores.isError && !scores.data;
+  const { yScale, menuItem, badge } = useDashboardLogYAxis("VERTICAL_BAR");
   const prepared = useVerticalBarChart({
     data:
       !scores.isPending && !hasFatalError && !shouldWarn
@@ -120,6 +122,8 @@ export function CategoricalScoreCard(props: {
   });
   const card = {
     title: props.agg ? "Scores over time" : "Total aggregate scores",
+    badge,
+    actions: menuItem ? { menu: [menuItem] } : undefined,
   };
 
   if (scores.isPending)
@@ -155,5 +159,13 @@ export function CategoricalScoreCard(props: {
         }}
       />
     );
-  return <DataCard {...card} {...prepared} content={prepared.visualization} />;
+  return (
+    <DataCard
+      {...card}
+      {...prepared}
+      content={
+        yScale ? { ...prepared.visualization, yScale } : prepared.visualization
+      }
+    />
+  );
 }

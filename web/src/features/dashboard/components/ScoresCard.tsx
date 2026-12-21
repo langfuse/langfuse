@@ -114,6 +114,7 @@ export function ScoresCard(props: {
   return (
     <div className={props.fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
+        allowLogYAxis
         chartType="LINE_TIME_SERIES"
         actions={props.actions}
         title="Scores"
