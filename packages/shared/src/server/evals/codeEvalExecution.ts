@@ -28,7 +28,7 @@ import { z } from "zod";
 import type { ExtractedVariable } from "./extractObservationVariables";
 import { toolCallForEvalSchema } from "../../features/evals/observationForEval";
 import { TRANSCRIPT_EVAL_COLUMN } from "../../features/evals/traceTranscriptEval";
-import type { CodeEvalTraceThread } from "../transcript/eval-threads";
+import type { CodeEvalThread } from "../transcript/eval-threads";
 
 const INTERNAL_CODE_EVAL_ERROR_MESSAGE = "An internal error occurred";
 const INTERNAL_CODE_EVAL_ERROR_CODE = "INTERNAL_ERROR" as const;
@@ -135,7 +135,7 @@ function buildCodeEvalPayload(params: {
   );
   if (params.targetType !== "observation") {
     // Transcript extraction already projects each message to { role, parts }.
-    const threads = byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalTraceThread[];
+    const threads = byName.get(TRANSCRIPT_EVAL_COLUMN) as CodeEvalThread[];
     return params.targetType === "trace"
       ? { targetType: "trace", trace: { threads } }
       : { targetType: "session", session: { threads } };

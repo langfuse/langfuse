@@ -3,7 +3,7 @@ import {
   AwsLambdaCodeEvalDispatcher,
   CodeEvalDispatcherError,
   type CodeEvalRuntimeLanguage,
-  type CodeEvalTraceThread,
+  type CodeEvalThread,
   type DispatchInput,
 } from "@langfuse/shared/src/server";
 
@@ -286,7 +286,7 @@ def evaluate(ctx):
     FLOCI_TEST_TIMEOUT_MS,
   );
 
-  const threads: CodeEvalTraceThread[] = [
+  const threads: CodeEvalThread[] = [
     {
       messages: [
         {
