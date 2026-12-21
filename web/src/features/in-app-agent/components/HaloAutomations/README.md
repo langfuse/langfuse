@@ -3,10 +3,10 @@
 ## Owner map
 
 - `ConnectedHaloAutomationsShell` owns the shared Halo automations `<Page>` shell, breadcrumbs, and internal-feature, assistant-enabled, and `haloAutomations:read` gates.
-- `ConnectedHaloAutomationsPage` owns `/project/[projectId]/halo/automations` (and redirects legacy `?automationId=` links to the nested detail route).
+- `ConnectedHaloAutomationsPage` owns `/project/[projectId]/halo/automations` (legacy `?automationId=` links redirect via `web/redirects.mjs`).
 - `ConnectedHaloAutomationCreatePage` owns `/project/[projectId]/halo/automations/new`, prefilling `HaloAutomationForm` from an optional `?template=` selection.
 - `ConnectedHaloAutomationDetailPage` owns `/project/[projectId]/halo/automations/[automationId]`.
-- `ConnectedHaloAutomationOverview` owns list queries, lifecycle mutations, the `haloAutomations:CUD` gate, `HaloAutomationsEmptyState`, `HaloAutomationTemplateGrid`, and `HaloAutomationTable`.
+- `ConnectedHaloAutomationOverview` owns list queries, lifecycle mutations, the `haloAutomations:CUD` gate, `HaloAutomationsEmptyState`, `HaloAutomationGalleryDialog`, and `HaloAutomationTable`.
 - `ConnectedHaloAutomationDetail` owns detail/history queries, inline save, pause/resume, manual run, and transcript modal wiring. `HaloAutomationDetail` renders pause/resume and run-now actions, inline `HaloAutomationForm`, and run history.
 - `HaloAutomationForm` owns the prop-driven automation configuration form using design-system `TimeInput` and `CronInput` fields.
 

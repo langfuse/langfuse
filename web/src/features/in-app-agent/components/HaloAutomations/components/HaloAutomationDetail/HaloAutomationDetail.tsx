@@ -66,7 +66,7 @@ export function HaloAutomationDetail({
   ]);
 
   const header = (
-    <header className="space-y-3 border-b pb-5">
+    <header className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -116,8 +116,8 @@ export function HaloAutomationDetail({
   );
 
   const afterForm = automation.isOwner ? (
-    <section className="space-y-3 border-t pt-6">
-      <h2 className="text-base font-bold">Run history</h2>
+    <section className="bg-card space-y-3 rounded-lg border p-5">
+      <h2 className="text-sm font-bold">Run history</h2>
       <HaloRunTable {...history} />
       {loadMoreHistory && (
         <Button variant="outline" text="Load more" {...loadMoreHistory} />

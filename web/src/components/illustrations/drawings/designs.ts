@@ -248,41 +248,6 @@ export const DESIGNS = {
     },
   ],
 
-  /** A scheduled Halo automation: a recurring time trigger wired to runs still to come */
-  haloAutomations: [
-    {
-      kind: "path",
-      points: [
-        [28, 42],
-        [28, 84],
-        [48, 84],
-      ],
-    },
-    {
-      kind: "path",
-      points: [
-        [28, 84],
-        [28, 126],
-        [48, 126],
-      ],
-      dashed: true,
-    },
-    { kind: "card", rect: r(48, 68, 152, 32), dashed: true },
-    { kind: "bar", rect: r(60, 79, 86, 10) },
-    { kind: "dot", at: [184, 84], r: 4, hollow: true, tone: "pass" },
-    { kind: "card", rect: r(48, 110, 152, 32), dashed: true },
-    { kind: "bar", rect: r(60, 121, 68, 10) },
-    { kind: "dot", at: [184, 126], r: 4, hollow: true, tone: "neutral" },
-    {
-      kind: "block",
-      rect: r(0, 0, 152, 42),
-      on: [
-        { kind: "chip", at: [12, 10], text: "09:00" },
-        { kind: "bar", rect: r(82, 16, 56, 10) },
-      ],
-    },
-  ],
-
   /** A user card, with an outline where the next user goes */
   users: [
     { kind: "card", rect: r(44, 98, 156, 56), dashed: true },

@@ -149,155 +149,174 @@ export function HaloAutomationForm({
     (mode === "create" || isDirty);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-4xl space-y-8 px-6 py-6">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="w-full space-y-6 p-6">
           {header}
-          <section className="ph-no-capture space-y-4">
-            <Form id={formId} density="compact" onSubmit={submit} actions={[]}>
-              <Form.InputField
-                control={control}
-                name="name"
-                label="Name"
-                placeholder="e.g. Daily trace summary"
-                required
-                disabled={readOnly}
-                maxLength={80}
-              />
-              <Form.CompositeField label="Triggers" required>
-                <div className="divide-y rounded-md border">
-                  {fields.map((trigger, index) => (
-                    <HaloAutomationTrigger
-                      key={trigger.id}
-                      control={control}
-                      index={index}
+          <Form id={formId} density="compact" onSubmit={submit} actions={[]}>
+            <div className="ph-no-capture space-y-6">
+              <section className="bg-card space-y-4 rounded-lg border p-5">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold">Details</h3>
+                  <p className="text-muted-foreground text-xs">
+                    Name this automation and describe what Halo should inspect
+                    or report on each run.
+                  </p>
+                </div>
+                <Form.InputField
+                  control={control}
+                  name="name"
+                  label="Name"
+                  placeholder="e.g. Daily trace summary"
+                  required
+                  disabled={readOnly}
+                  maxLength={80}
+                />
+                <Form.Field
+                  control={control}
+                  name="instruction"
+                  label="Instruction"
+                  required
+                >
+                  {({ inputDescribedById, error: fieldError, ...field }) => (
+                    <Textarea
+                      {...field}
                       disabled={readOnly}
-                      onRemove={
-                        !readOnly && fields.length > 1
-                          ? () => {
-                              remove(index);
-                            }
-                          : undefined
-                      }
+                      placeholder="e.g. Summarize yesterday’s trace errors and highlight recurring issues."
+                      aria-describedby={inputDescribedById}
+                      aria-invalid={Boolean(fieldError)}
                     />
-                  ))}
-                  {!readOnly && (
-                    <div className="px-1 py-2">
-                      <DropdownMenu
-                        ariaLabel="Trigger type"
-                        disabled={fields.length >= 10}
-                        items={triggerOptions.map(({ id, title, cron }) => ({
-                          id,
-                          title,
-                          type: "item",
-                          onClick: () => {
-                            append({ cron }, { shouldFocus: false });
-                          },
-                        }))}
-                      >
-                        {({ getTriggerProps }) => (
-                          <Button
-                            {...getTriggerProps()}
-                            variant="ghost"
-                            size="sm"
-                            icon={PlusIcon}
-                            text="Add trigger"
-                            disabled={fields.length >= 10}
-                          />
-                        )}
-                      </DropdownMenu>
-                    </div>
                   )}
+                </Form.Field>
+              </section>
+
+              <section className="bg-card space-y-4 rounded-lg border p-5">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold">Schedule</h3>
+                  <p className="text-muted-foreground text-xs">
+                    Configure when this automation runs. Each automation can run
+                    at most once every six hours.
+                  </p>
                 </div>
-              </Form.CompositeField>
-              <Form.Field
-                control={control}
-                name="instruction"
-                label="Instruction"
-                required
-              >
-                {({ inputDescribedById, error: fieldError, ...field }) => (
-                  <Textarea
-                    {...field}
-                    disabled={readOnly}
-                    placeholder="e.g. Summarize yesterday’s trace errors and highlight recurring issues."
-                    aria-describedby={inputDescribedById}
-                    aria-invalid={Boolean(fieldError)}
-                  />
-                )}
-              </Form.Field>
-              <details
-                ref={advancedRef}
-                className="group border-t pt-3"
-                onInvalid={() => {
-                  if (advancedRef.current) {
-                    advancedRef.current.open = true;
-                  }
-                }}
-              >
-                <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 text-sm font-bold [&::-webkit-details-marker]:hidden">
-                  Advanced
-                  <ChevronDown
-                    size="sm"
-                    aria-hidden
-                    __rawClassName="group-open:rotate-180"
-                  />
-                </summary>
-                <div className="pt-3">
-                  <Form.Field
-                    control={control}
-                    name="timeZone"
-                    label="Time zone"
-                    required
-                  >
-                    {({
-                      inputDescribedById,
-                      error: fieldError,
-                      value,
-                      onChange,
-                      id,
-                      ref,
-                      onBlur,
-                    }) => (
-                      <ControlledSelectInput
-                        id={id}
-                        ref={ref}
+                <Form.CompositeField label="Triggers" required>
+                  <div className="bg-background divide-y rounded-md border">
+                    {fields.map((trigger, index) => (
+                      <HaloAutomationTrigger
+                        key={trigger.id}
+                        control={control}
+                        index={index}
                         disabled={readOnly}
-                        onBlur={onBlur}
-                        aria-describedby={inputDescribedById}
-                        aria-invalid={Boolean(fieldError)}
-                        error={Boolean(fieldError)}
-                        value={value ? { label: value, value } : null}
-                        onValueChange={(option) => {
-                          onChange(option.value);
-                        }}
-                        placeholder="Select a time zone"
-                        options={timeZoneOptions}
-                        emptyMessage="No matching time zones."
-                        openState={{
-                          open: timeZoneOpen,
-                          onOpenChange: setTimeZoneOpen,
-                        }}
-                        search={{
-                          placeholder: "Search time zones",
-                          value: timeZoneSearch,
-                          onValueChange: setTimeZoneSearch,
-                        }}
-                        virtualized
+                        onRemove={
+                          !readOnly && fields.length > 1
+                            ? () => {
+                                remove(index);
+                              }
+                            : undefined
+                        }
                       />
+                    ))}
+                    {!readOnly && (
+                      <div className="px-1 py-2">
+                        <DropdownMenu
+                          ariaLabel="Trigger type"
+                          disabled={fields.length >= 10}
+                          items={triggerOptions.map(({ id, title, cron }) => ({
+                            id,
+                            title,
+                            type: "item",
+                            onClick: () => {
+                              append({ cron }, { shouldFocus: false });
+                            },
+                          }))}
+                        >
+                          {({ getTriggerProps }) => (
+                            <Button
+                              {...getTriggerProps()}
+                              variant="ghost"
+                              size="sm"
+                              icon={PlusIcon}
+                              text="Add trigger"
+                              disabled={fields.length >= 10}
+                            />
+                          )}
+                        </DropdownMenu>
+                      </div>
                     )}
-                  </Form.Field>
-                </div>
-              </details>
+                  </div>
+                </Form.CompositeField>
+                <details
+                  ref={advancedRef}
+                  className="group border-t pt-3"
+                  onInvalid={() => {
+                    if (advancedRef.current) {
+                      advancedRef.current.open = true;
+                    }
+                  }}
+                >
+                  <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 text-sm font-bold [&::-webkit-details-marker]:hidden">
+                    Advanced
+                    <ChevronDown
+                      size="sm"
+                      aria-hidden
+                      __rawClassName="group-open:rotate-180"
+                    />
+                  </summary>
+                  <div className="pt-3">
+                    <Form.Field
+                      control={control}
+                      name="timeZone"
+                      label="Time zone"
+                      required
+                    >
+                      {({
+                        inputDescribedById,
+                        error: fieldError,
+                        value,
+                        onChange,
+                        id,
+                        ref,
+                        onBlur,
+                      }) => (
+                        <ControlledSelectInput
+                          id={id}
+                          ref={ref}
+                          disabled={readOnly}
+                          onBlur={onBlur}
+                          aria-describedby={inputDescribedById}
+                          aria-invalid={Boolean(fieldError)}
+                          error={Boolean(fieldError)}
+                          value={value ? { label: value, value } : null}
+                          onValueChange={(option) => {
+                            onChange(option.value);
+                          }}
+                          placeholder="Select a time zone"
+                          options={timeZoneOptions}
+                          emptyMessage="No matching time zones."
+                          openState={{
+                            open: timeZoneOpen,
+                            onOpenChange: setTimeZoneOpen,
+                          }}
+                          search={{
+                            placeholder: "Search time zones",
+                            value: timeZoneSearch,
+                            onValueChange: setTimeZoneSearch,
+                          }}
+                          virtualized
+                        />
+                      )}
+                    </Form.Field>
+                  </div>
+                </details>
+              </section>
               <Form.Error announce message={error} />
-            </Form>
-          </section>
+            </div>
+          </Form>
           {afterForm}
         </div>
       </div>
 
       {!readOnly && (
-        <div className="bg-background sticky bottom-0 flex shrink-0 items-center justify-end gap-2 border-t px-6 py-2.5">
+        <div className="bg-background sticky bottom-0 z-10 flex shrink-0 items-center justify-end gap-2 border-t px-6 py-2.5">
           {mode === "create" && onCancel && (
             <Button variant="outline" text="Cancel" onClick={onCancel} />
           )}
