@@ -9,6 +9,26 @@ import {
 /** apiKeysRouter manages the organization's user, project, and organization api keys */
 export const apiKeysRouter = createTRPCRouter({
   delete: protectedOrganizationProcedure
-    .input(z.object({ orgId: z.string(), id: z.string() }))
+    .input(
+      z.discriminatedUnion("scope", [
+        z.object({
+          scope: z.literal("PROJECT"),
+          orgId: z.string(),
+          projectId: z.string(),
+          id: z.string(),
+        }),
+        z.object({
+          scope: z.literal("ORGANIZATION"),
+          orgId: z.string(),
+          id: z.string(),
+        }),
+        z.object({
+          scope: z.literal("USER"),
+          orgId: z.string(),
+          userId: z.string(),
+          id: z.string(),
+        }),
+      ]),
+    )
     .mutation(deleteApiKey),
 });

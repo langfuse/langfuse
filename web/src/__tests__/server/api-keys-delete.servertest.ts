@@ -57,7 +57,11 @@ describe("apiKeys.delete", () => {
     it("lets an org owner delete them", async () => {
       const key = await createOrgKey();
 
-      await callerFor(owner, "OWNER").apiKeys.delete({ orgId, id: key.id });
+      await callerFor(owner, "OWNER").apiKeys.delete({
+        scope: "ORGANIZATION",
+        orgId,
+        id: key.id,
+      });
 
       await expect(exists(key.id)).resolves.toBe(false);
     });
@@ -66,7 +70,11 @@ describe("apiKeys.delete", () => {
       const key = await createOrgKey();
 
       await expect(
-        callerFor(member, "ADMIN").apiKeys.delete({ orgId, id: key.id }),
+        callerFor(member, "ADMIN").apiKeys.delete({
+          scope: "ORGANIZATION",
+          orgId,
+          id: key.id,
+        }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(exists(key.id)).resolves.toBe(true);
     });
@@ -77,7 +85,9 @@ describe("apiKeys.delete", () => {
       const key = await createProjectKey(projectId);
 
       await callerFor(member, "MEMBER", "ADMIN").apiKeys.delete({
+        scope: "PROJECT",
         orgId,
+        projectId: projectId,
         id: key.id,
       });
 
@@ -89,7 +99,9 @@ describe("apiKeys.delete", () => {
 
       await expect(
         callerFor(member, "MEMBER", "MEMBER").apiKeys.delete({
+          scope: "PROJECT",
           orgId,
+          projectId: projectId,
           id: key.id,
         }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -101,7 +113,9 @@ describe("apiKeys.delete", () => {
 
       await expect(
         callerFor(member, "MEMBER", "ADMIN").apiKeys.delete({
+          scope: "PROJECT",
           orgId,
+          projectId: otherProjectId,
           id: key.id,
         }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -113,7 +127,12 @@ describe("apiKeys.delete", () => {
     it("lets the bound user delete their own key", async () => {
       const key = await createUserKey(member);
 
-      await callerFor(member, "VIEWER").apiKeys.delete({ orgId, id: key.id });
+      await callerFor(member, "VIEWER").apiKeys.delete({
+        scope: "USER",
+        orgId,
+        userId: member,
+        id: key.id,
+      });
 
       await expect(exists(key.id)).resolves.toBe(false);
     });
@@ -122,7 +141,12 @@ describe("apiKeys.delete", () => {
       const key = await createUserKey(member);
 
       await expect(
-        callerFor(otherMember, "MEMBER").apiKeys.delete({ orgId, id: key.id }),
+        callerFor(otherMember, "MEMBER").apiKeys.delete({
+          scope: "USER",
+          orgId,
+          userId: member,
+          id: key.id,
+        }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(exists(key.id)).resolves.toBe(true);
     });
@@ -131,7 +155,9 @@ describe("apiKeys.delete", () => {
       const key = await createUserKey(member);
 
       await callerFor(otherMember, "ADMIN").apiKeys.delete({
+        scope: "USER",
         orgId,
+        userId: member,
         id: key.id,
       });
 
@@ -141,7 +167,12 @@ describe("apiKeys.delete", () => {
     it("lets an org owner delete a member's key", async () => {
       const key = await createUserKey(member);
 
-      await callerFor(owner, "OWNER").apiKeys.delete({ orgId, id: key.id });
+      await callerFor(owner, "OWNER").apiKeys.delete({
+        scope: "USER",
+        orgId,
+        userId: member,
+        id: key.id,
+      });
 
       await expect(exists(key.id)).resolves.toBe(false);
     });
@@ -160,7 +191,11 @@ describe("apiKeys.delete", () => {
     });
 
     await expect(
-      callerFor(owner, "OWNER").apiKeys.delete({ orgId, id: key.id }),
+      callerFor(owner, "OWNER").apiKeys.delete({
+        scope: "ORGANIZATION",
+        orgId,
+        id: key.id,
+      }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(exists(key.id)).resolves.toBe(true);
     await prisma.organization.delete({ where: { id: otherOrgId } });
@@ -176,7 +211,12 @@ describe("apiKeys.delete", () => {
     });
 
     await expect(
-      callerFor(owner, "OWNER").apiKeys.delete({ orgId, id: key.id }),
+      callerFor(owner, "OWNER").apiKeys.delete({
+        scope: "PROJECT",
+        orgId,
+        projectId: projectId,
+        id: key.id,
+      }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(exists(key.id)).resolves.toBe(true);
   });
@@ -184,7 +224,12 @@ describe("apiKeys.delete", () => {
   it("audits the delete as the caller", async () => {
     const key = await createProjectKey(projectId);
 
-    await callerFor(owner, "OWNER").apiKeys.delete({ orgId, id: key.id });
+    await callerFor(owner, "OWNER").apiKeys.delete({
+      scope: "PROJECT",
+      orgId,
+      projectId: projectId,
+      id: key.id,
+    });
 
     const audit = await prisma.auditLog.findFirstOrThrow({
       where: { resourceType: "apiKey", resourceId: key.id, action: "delete" },

@@ -215,7 +215,9 @@ export const organizationApiKeysRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .mutation(deleteApiKey),
+    .mutation(({ ctx, input }) =>
+      deleteApiKey({ ctx, input: { scope: "ORGANIZATION", ...input } }),
+    ),
 });
 
 function hasName(name: string | null | undefined) {

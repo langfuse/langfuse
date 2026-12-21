@@ -16,18 +16,8 @@ export async function deleteApiKey({
   ctx: ServerContext;
   input: DeleteApiKeyInput;
 }) {
-  await withTransaction(ctx, async (txCtx, tx) => {
-    const [apiKey] = await apiKeyRepository.findApiKeys(tx, {
-      id: input.id,
-      isInAppAgentKey: false,
-    });
-    if (!apiKey || !belongsTo(apiKey, input)) throw new LangfuseNotFoundError();
-    const [deleted] = await deleteApiKeys({
-      ctx: txCtx,
-      input: scopedById(apiKey),
-    });
-    if (!deleted) throw new LangfuseNotFoundError();
-  });
+  const [deleted] = await deleteApiKeys({ ctx, input });
+  if (!deleted) throw new LangfuseNotFoundError();
 }
 
 /** deleteApiKeys deletes the api keys of one scope the input selects once the caller may delete them, and audits each delete as the caller */
@@ -155,37 +145,6 @@ function projectSelection(input: DeleteProjectApiKeysInput) {
   return { id: input.id, isInAppAgentKey: false, projectId: input.projectId };
 }
 
-/** belongsTo tells whether the api key belongs to the project or organization the input names */
-function belongsTo(apiKey: FoundApiKey, input: DeleteApiKeyInput) {
-  if ("projectId" in input) return apiKey.projectId === input.projectId;
-  return owningOrgId(apiKey) === input.orgId;
-}
-
-/** scopedById selects exactly the found api key under its own scope */
-function scopedById(apiKey: FoundApiKey): DeleteApiKeysInput {
-  switch (apiKey.scope) {
-    case "PROJECT":
-      return {
-        scope: "PROJECT",
-        projectId: apiKey.projectId ?? "",
-        id: apiKey.id,
-      };
-    case "USER":
-      return {
-        scope: "USER",
-        userId: apiKey.userId ?? "",
-        orgId: apiKey.orgId ?? undefined,
-        id: apiKey.id,
-      };
-    case "ORGANIZATION":
-      return {
-        scope: "ORGANIZATION",
-        orgId: apiKey.orgId ?? "",
-        id: apiKey.id,
-      };
-  }
-}
-
 /** owningOrgId is the organization of an org or user key, or of a project key's project */
 function owningOrgId(apiKey: FoundApiKey) {
   switch (apiKey.scope) {
@@ -203,11 +162,11 @@ function deletionReason(input: DeleteApiKeysInput) {
   return { reason: "user_unbound", userId: input.userId };
 }
 
-/** DeleteApiKeyInput names one api key and the project or organization it must belong to */
-export type DeleteApiKeyInput = { id: string } & (
-  | { orgId: string }
-  | { projectId: string }
-);
+/** DeleteApiKeyInput selects one api key of one scope */
+export type DeleteApiKeyInput =
+  | { scope: "PROJECT"; projectId: string; id: string }
+  | { scope: "ORGANIZATION"; orgId: string; id: string }
+  | { scope: "USER"; userId: string; orgId: string; id: string };
 
 /** DeleteApiKeysInput selects keys of one scope: one key, a project's or several projects' keys, or a user's keys */
 export type DeleteApiKeysInput =
