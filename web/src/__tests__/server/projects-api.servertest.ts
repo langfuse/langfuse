@@ -248,6 +248,7 @@ describe("Projects API", () => {
     });
 
     it("lists every project an organization key can read when it names none", async () => {
+      const projectIdsBefore = await seedOrgProjectIds();
       const response = await makeZodVerifiedAPICall(
         ProjectResponseSchema,
         "GET",
@@ -256,16 +257,12 @@ describe("Projects API", () => {
         `Bearer ${orgSecretKey}`,
         200,
       );
+      const projectIdsAfter = await seedOrgProjectIds();
 
-      const orgProjectIds = (
-        await prisma.project.findMany({
-          where: { orgId: "seed-org-id", deletedAt: null },
-          select: { id: true },
-        })
-      ).map((project) => project.id);
-      expect(response.body.data.map((project) => project.id).sort()).toEqual(
-        orgProjectIds.sort(),
-      );
+      const listedIds = response.body.data.map((project) => project.id);
+      // other suites add projects to seed-org-id concurrently
+      expect(listedIds).toEqual(expect.arrayContaining(projectIdsBefore));
+      expect(projectIdsAfter).toEqual(expect.arrayContaining(listedIds));
     });
 
     it("returns only the project an organization key names", async () => {
@@ -1757,3 +1754,12 @@ describe("Projects API", () => {
     expect(result.body.message).toContain("Method not allowed");
   });
 });
+
+/** seedOrgProjectIds lists the live projects of the seed organization */
+async function seedOrgProjectIds(): Promise<string[]> {
+  const projects = await prisma.project.findMany({
+    where: { orgId: "seed-org-id", deletedAt: null },
+    select: { id: true },
+  });
+  return projects.map((project) => project.id);
+}
