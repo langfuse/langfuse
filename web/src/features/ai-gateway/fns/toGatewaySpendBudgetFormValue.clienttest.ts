@@ -1,5 +1,5 @@
 import { DEFAULT_GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS } from "@/src/features/ai-gateway/constants/gatewaySpendBudgetAlertThresholds";
-import { toGatewaySpendBudgetFormValue } from "./gatewaySpendBudgetFormValue";
+import { toGatewaySpendBudgetFormValue } from "./toGatewaySpendBudgetFormValue";
 
 describe("toGatewaySpendBudgetFormValue", () => {
   it("defaults new budgets to never resetting", () => {

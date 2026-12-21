@@ -1,5 +1,3 @@
-import type { CodeblockLanguage } from "@/src/components/design-system/Codeblock/Codeblock";
-
 // Grammars and aliases available to Prism in `SyntaxHighlight`.
 const supportedLanguages = [
   "plain",
@@ -56,7 +54,9 @@ const supportedLanguages = [
   "sh",
   "shell",
   "toml",
-] as const satisfies readonly CodeblockLanguage[];
+] as const;
+
+export type CodeblockLanguage = (typeof supportedLanguages)[number];
 
 export function normalizeCodeblockLanguage(
   language: string,

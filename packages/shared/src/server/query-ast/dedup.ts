@@ -88,7 +88,11 @@ import {
   type ClickHouseSelectQueryNode,
   type DedupEntry,
 } from "./nodes";
-import { describeRelation } from "./relations";
+import {
+  canNullExtend,
+  describeRelation,
+  JOINED_ITEM_FILTERING_JOINS,
+} from "./relations";
 import { DEDUP_SPECS, type LatestKeyItem } from "./schema";
 import {
   ClickHouseOperationNodeTransformer,
@@ -175,12 +179,13 @@ function lowerSelect(
  *     WHERE copied:  the seek drops s1, t1 joins nothing, value 0 < 0.5 → one row
  *
  * Works on one select; the pass calls it for every select, nested or not.
- * A select's joins are a flat chain, `a join b join c` = `((a join b) join
- * c)`, so a join can null-extend only its own item or everything before it.
+ * Tenancy places its scope by the same rule (`filteringClause`); the
+ * later join's ON it picks for a null-extended FROM or right join item does
+ * not narrow the seek.
  *
  * @param where the select's WHERE, split into conjuncts
- * @param joinsAfter the joins that follow the item in the chain: for `a` in
- *   `a join b join c`, `[join b, join c]`; for `b`, `[join c]`
+ * @param joinsAfter the joins that follow the item, as {@link canNullExtend}
+ *   takes them
  * @param join the item's own join; absent for the FROM item
  */
 function seekSafeConjuncts(
@@ -188,20 +193,13 @@ function seekSafeConjuncts(
   joinsAfter: ReadonlyArray<JoinNode>,
   join?: JoinNode,
 ): OperationNode[] {
-  // A RIGHT or FULL join null-extends the items before it; a LEFT or FULL
-  // join its own item.
-  const keptByOwnJoin =
-    join === undefined || ["InnerJoin", "RightJoin"].includes(join.joinType);
-  const keptByJoinsAfter = joinsAfter.every(({ joinType }) =>
-    ["InnerJoin", "LeftJoin"].includes(joinType),
-  );
   // A RIGHT or FULL join's ON keeps an unmatched item row; an INNER or LEFT
   // join's ON only drops matches.
   const on =
-    join !== undefined && ["InnerJoin", "LeftJoin"].includes(join.joinType)
+    join !== undefined && JOINED_ITEM_FILTERING_JOINS.has(join.joinType)
       ? conjuncts(join.on?.on)
       : [];
-  return [...(keptByOwnJoin && keptByJoinsAfter ? where : []), ...on];
+  return [...(canNullExtend(joinsAfter, join) ? [] : where), ...on];
 }
 
 /**
