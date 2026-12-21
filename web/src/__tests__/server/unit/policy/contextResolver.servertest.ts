@@ -152,6 +152,7 @@ const apiKey = (over: Partial<ApiKey> = {}): ApiKey => ({
   displaySecretKey: "sk-...abc",
   lastUsedAt: null,
   expiresAt: null,
+  disabledAt: null,
   isInAppAgentKey: false,
   projectId: PRJ,
   orgId: ORG,

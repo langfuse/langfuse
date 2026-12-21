@@ -14,7 +14,10 @@ import {
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import {
+  deleteApiKeys,
+  setApiKeysDisabled,
+} from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -52,6 +55,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
           id: true,
           createdAt: true,
           expiresAt: true,
+          disabledAt: true,
           lastUsedAt: true,
           note: true,
           publicKey: true,
@@ -232,6 +236,37 @@ export const organizationApiKeysRouter = createTRPCRouter({
       );
 
       if (!deleted) {
+        throw new LangfuseNotFoundError("API key not found");
+      }
+
+      return true;
+    }),
+  setDisabled: protectedOrganizationProcedure
+    .input(
+      z.object({
+        orgId: z.string(),
+        id: z.string(),
+        disabled: z.boolean(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoOrganizationAccess({
+        session: ctx.session,
+        organizationId: input.orgId,
+        scope: "organization:CRUD_apiKeys",
+      });
+
+      const [updated] = await setApiKeysDisabled(
+        withPrisma(ctx.session, ctx.prisma),
+        {
+          id: input.id,
+          orgId: input.orgId,
+          isInAppAgentKey: false,
+          disabled: input.disabled,
+        },
+      );
+
+      if (!updated) {
         throw new LangfuseNotFoundError("API key not found");
       }
 

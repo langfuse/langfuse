@@ -11,6 +11,7 @@ import {
   AUTHZ_CONTEXT_CACHE_KEY_PREFIX,
   createShaHash,
   hashSecretKey,
+  invalidateCachedApiKeys,
 } from "@langfuse/shared/src/server";
 
 import { Authenticator } from "@/src/features/apiKey/authenticator";
@@ -42,6 +43,7 @@ const apiKey = (over: Partial<ApiKey> = {}): ApiKey => ({
   displaySecretKey: "sk-...abc",
   lastUsedAt: null,
   expiresAt: null,
+  disabledAt: null,
   isInAppAgentKey: false,
   projectId: PRJ,
   orgId: ORG,
@@ -632,5 +634,26 @@ describe("Authenticator consolidated context cache", () => {
     const ttl = setSpy.mock.calls[0][3] as unknown as number;
     expect(ttl).toBeGreaterThan(0);
     expect(ttl).toBeLessThanOrEqual(10);
+  });
+
+  it("rejects a previously cached key immediately after disable + cache invalidation", async () => {
+    const key = apiKey();
+    const mutableStore = store(key);
+    const mutableVerifier = new Verifier(mutableStore, SALT);
+    const redis = fakeRedis();
+    const auth = new Authenticator(
+      mutableVerifier,
+      resolver,
+      new AuthenticatorCache(redis, SALT),
+    );
+
+    const beforeDisable = await auth.authenticate(bearer(KNOWN_SECRET));
+    expect(beforeDisable.success).toBe(true);
+
+    key.disabledAt = new Date();
+    await invalidateCachedApiKeys([key], redis);
+
+    const afterDisable = await auth.authenticate(bearer(KNOWN_SECRET));
+    expect(afterDisable.success).toBe(false);
   });
 });

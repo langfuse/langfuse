@@ -9,6 +9,7 @@ const apiKey = {
   id: "key-1",
   createdAt: new Date("2026-09-01"),
   expiresAt: null,
+  disabledAt: null,
   lastUsedAt: null,
   note: "Production key",
   publicKey: "pk-lf-1234",
@@ -27,6 +28,7 @@ export const Default = meta.story({
   args: {
     editNameAction: { hasAccess: true, onClick: fn() },
     hasWriteAccess: true,
+    onToggleDisabled: fn(),
     onDelete: fn(),
     search: { value: "", onChange: fn() },
     data: {
@@ -54,6 +56,7 @@ export const Loading = meta.story({
   args: {
     editNameAction: { hasAccess: true, onClick: fn() },
     hasWriteAccess: true,
+    onToggleDisabled: fn(),
     onDelete: fn(),
     search: { value: "", onChange: fn() },
     data: { status: "loading" },

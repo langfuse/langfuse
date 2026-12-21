@@ -7,7 +7,10 @@ import {
   logger,
   redis,
 } from "@langfuse/shared/src/server";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import {
+  deleteApiKeys,
+  setApiKeysDisabled,
+} from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";
@@ -31,10 +34,35 @@ const InvalidateAllApiKeysSchema = z.object({
   action: z.literal("invalidate-all"),
 });
 
-const ApiKeyAction = z.discriminatedUnion("action", [
+const maxBulkApiKeyBatchSize = 1000;
+
+const SetDisabledTargetSchema = z.union([
+  z.object({
+    apiKeyIds: z.array(z.string().min(1)).min(1).max(maxBulkApiKeyBatchSize),
+  }),
+  z.object({
+    publicKeys: z.array(z.string().min(1)).min(1).max(maxBulkApiKeyBatchSize),
+  }),
+]);
+
+const DisableApiKeySchema = z
+  .object({
+    action: z.literal("disable"),
+  })
+  .and(SetDisabledTargetSchema);
+
+const EnableApiKeySchema = z
+  .object({
+    action: z.literal("enable"),
+  })
+  .and(SetDisabledTargetSchema);
+
+const ApiKeyAction = z.union([
   DeleteApiKeySchema,
   InvalidateApiKeySchema,
   InvalidateAllApiKeysSchema,
+  DisableApiKeySchema,
+  EnableApiKeySchema,
 ]);
 
 /** deleteProjectApiKeysTimeoutMs bounds the transaction that deletes and audits every key of the requested projects */
@@ -108,6 +136,33 @@ export default async function handler(
       return res.status(200).json({
         message: "All cached API keys invalidated",
         invalidatedCount,
+      });
+    } else if (
+      body.data.action === "disable" ||
+      body.data.action === "enable"
+    ) {
+      const disabled = body.data.action === "disable";
+      const target =
+        "apiKeyIds" in body.data
+          ? { ids: body.data.apiKeyIds }
+          : { publicKeys: body.data.publicKeys };
+
+      const updatedKeys = await withTransaction(
+        withPrisma(adminContext()),
+        (txCtx) =>
+          setApiKeysDisabled(txCtx, {
+            disabled,
+            ...target,
+          }),
+        { timeout: deleteProjectApiKeysTimeoutMs },
+      );
+
+      logger.info(
+        `${disabled ? "Disabled" : "Enabled"} ${updatedKeys.length} API key(s)`,
+      );
+      return res.status(200).json({
+        message: disabled ? "API keys disabled" : "API keys enabled",
+        updatedCount: updatedKeys.length,
       });
     }
 

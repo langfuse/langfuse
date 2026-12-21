@@ -14,7 +14,10 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import {
+  deleteApiKeys,
+  setApiKeysDisabled,
+} from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 
 export const projectApiKeysRouter = createTRPCRouter({
@@ -41,6 +44,7 @@ export const projectApiKeysRouter = createTRPCRouter({
           id: true,
           createdAt: true,
           expiresAt: true,
+          disabledAt: true,
           lastUsedAt: true,
           note: true,
           publicKey: true,
@@ -186,6 +190,37 @@ export const projectApiKeysRouter = createTRPCRouter({
       );
 
       if (!deleted) {
+        throw new LangfuseNotFoundError("API key not found");
+      }
+
+      return true;
+    }),
+  setDisabled: protectedProjectProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        id: z.string(),
+        disabled: z.boolean(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "apiKeys:CUD",
+      });
+
+      const [updated] = await setApiKeysDisabled(
+        withPrisma(ctx.session, ctx.prisma),
+        {
+          id: input.id,
+          projectId: input.projectId,
+          isInAppAgentKey: false,
+          disabled: input.disabled,
+        },
+      );
+
+      if (!updated) {
         throw new LangfuseNotFoundError("API key not found");
       }
 
