@@ -152,11 +152,11 @@ The shared `server/eventsDispatch` module uses the event-upload bucket and crede
 
 The stored envelope contains `schemaVersion`, a nullable transcript, `executionIssues` and trace context (nullable session/name, source timestamp and environment). The frozen schema is [versions/v1.ts](../../../../packages/shared/src/server/eventsDispatch/versions/v1.ts); [serialization.ts](../../../../packages/shared/src/server/eventsDispatch/serialization.ts) adapts it to live types. Schema version and readiness revision are independent.
 
-Events dispatch injects `TraceTranscriptStorage` from `createTraceTranscriptStorage()`. Keep storage details behind that interface. Context uses the Topics metadata selection; the transcript alone cannot reconstruct it. Dates inside messages are restored on read, while the trace-context timestamp stays an ISO string. Null transcripts are valid; missing objects, invalid content and download errors fail.
+Events dispatch injects `TranscriptStorage` from `createTranscriptStorage()`. Keep storage details behind that interface. Context uses the Topics metadata selection; the transcript alone cannot reconstruct it. Dates inside messages are restored on read, while the trace-context timestamp stays an ISO string. Null transcripts are valid; missing objects, invalid content and download errors fail.
 
 Mixed versions happen: rolling deploys, and self-hosters updating web and worker
 at different times. A reader that meets an unknown `schemaVersion` must fail with
-the retryable `UnsupportedTraceTranscriptVersionError`, never discard the job or
+the retryable `UnsupportedTranscriptVersionError`, never discard the job or
 treat the object as missing. Consumers read inside retried jobs whose backoff
 spans a deploy, so the retry lands on an updated reader. Deploy readers for a new
 version before enabling its writer; if a writer ships first, the retries cover the
@@ -168,7 +168,7 @@ Serialize the full envelope once. Skip the entire upload if `json.length` exceed
 
 Configure the event upload bucket to expire transcripts under `<prefix>events-dispatch/trace-transcript/` and `<prefix>events-dispatch/session-transcript/` after three days. Use a bucket lifecycle rule, the transcript cleaner below, or both. The cleaner deletes without a version ID, so on a bucket with versioning or soft delete it only hides objects; there, a lifecycle rule that expires noncurrent versions is still required. A rule for `evals/` alone does not cover this path. During rollout, check size-skip logs, S3 failures and Topics latency. Consumers that require files must schedule only after a successful PUT.
 
-Like temporary span-eval inputs, these objects have no ingestion deletion references. Trace and project deletion do not remove them. They expire after three days (`TRACE_TRANSCRIPT_RETENTION_MS`). `eventsDispatch/transcriptCleaner.ts` lists the trace and then the session transcript prefix with the shared event-upload client, under one Redis lock, and deletes older objects. The per-run page and delete limits cover both prefixes together. It starts when `LANGFUSE_EVENTS_DISPATCH_TRANSCRIPT_CLEANER_ENABLED=true` and emits `langfuse.events_dispatch.transcript_cleaner.{files_deleted,failures}`.
+Like temporary span-eval inputs, these objects have no ingestion deletion references. Trace and project deletion do not remove them. They expire after three days (`TRANSCRIPT_RETENTION_MS`). `eventsDispatch/transcriptCleaner.ts` lists the trace and then the session transcript prefix with the shared event-upload client, under one Redis lock, and deletes older objects. The per-run page and delete limits cover both prefixes together. It starts when `LANGFUSE_EVENTS_DISPATCH_TRANSCRIPT_CLEANER_ENABLED=true` and emits `langfuse.events_dispatch.transcript_cleaner.{files_deleted,failures}`.
 
 ## Per-trace transcripts
 

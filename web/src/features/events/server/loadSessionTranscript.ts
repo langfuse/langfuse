@@ -2,7 +2,7 @@ import {
   assembleTranscript,
   getObservationsWithIOForSessionFromEvents,
   orderObservations,
-  serializeTraceTranscriptInputs,
+  serializeTranscriptInputs,
 } from "@langfuse/shared/src/server";
 import {
   withStatusOnlyToolResult,
@@ -46,7 +46,7 @@ export async function loadSessionTranscript(session: {
     )
   )
     return unavailable("no_messages");
-  const { tooLarge } = serializeTraceTranscriptInputs({
+  const { tooLarge } = serializeTranscriptInputs({
     transcript,
     executionIssues: [],
     traceContext: {

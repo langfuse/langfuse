@@ -15,7 +15,7 @@ const retention = vi.hoisted(() => ({ ms: 0 }));
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
-  get TRACE_TRANSCRIPT_RETENTION_MS() {
+  get TRANSCRIPT_RETENTION_MS() {
     return retention.ms;
   },
 }));

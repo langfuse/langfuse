@@ -4,7 +4,7 @@ import {
   recordIncrement,
   SESSION_TRANSCRIPT_PREFIX,
   TRACE_TRANSCRIPT_PREFIX,
-  TRACE_TRANSCRIPT_RETENTION_MS,
+  TRANSCRIPT_RETENTION_MS,
 } from "@langfuse/shared/src/server";
 import { env } from "../../env";
 import { PeriodicExclusiveRunner } from "../../utils/PeriodicExclusiveRunner";
@@ -55,7 +55,7 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
     logger.info(`Starting ${this.instanceName}`, {
       intervalMs: INTERVAL_MS,
       maxDeletesPerRun: MAX_DELETES_PER_RUN,
-      retentionMs: TRACE_TRANSCRIPT_RETENTION_MS,
+      retentionMs: TRANSCRIPT_RETENTION_MS,
     });
     super.start();
   }
@@ -83,7 +83,7 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
     const storage = getS3EventStorageClient(
       env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
     );
-    const cutoff = Date.now() - TRACE_TRANSCRIPT_RETENTION_MS;
+    const cutoff = Date.now() - TRANSCRIPT_RETENTION_MS;
     let deleted = 0;
 
     for (

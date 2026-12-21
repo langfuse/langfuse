@@ -8,10 +8,10 @@ import {
   QueueJobs,
   recordIncrement,
   redis,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
+  TRANSCRIPT_MAX_CHARACTERS,
   type QueueName,
   type TQueueJobTypes,
-  type TraceTranscriptStorage,
+  type TranscriptStorage,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "../../env";
@@ -24,8 +24,8 @@ import {
 import { eventsDispatchQueueProcessor } from "../eventsDispatchQueue";
 
 const inputStorage = vi.hoisted(() => ({
-  put: vi.fn<TraceTranscriptStorage["put"]>(),
-  get: vi.fn<TraceTranscriptStorage["get"]>(),
+  put: vi.fn<TranscriptStorage["put"]>(),
+  get: vi.fn<TranscriptStorage["get"]>(),
 }));
 const topicsTraceAdd = vi.hoisted(() => vi.fn());
 const judgeAdd = vi.hoisted(() => vi.fn());
@@ -41,7 +41,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
     getEventsDispatchEventStream: vi.fn(),
     recordIncrement: vi.fn(),
     recordDistribution: vi.fn(),
-    createTraceTranscriptStorage: () => inputStorage,
+    createTranscriptStorage: () => inputStorage,
     TopicsTraceQueue: { getInstance: () => ({ add: topicsTraceAdd }) },
     LLMAsJudgeExecutionQueue: { getInstance: () => ({ add: judgeAdd }) },
   };
@@ -326,7 +326,7 @@ describe("events dispatch consumer", () => {
     streamRows(["large"]);
     inputStorage.put.mockResolvedValue({
       outcome: "too_large",
-      jsonLength: TRACE_TRANSCRIPT_MAX_CHARACTERS + 1,
+      jsonLength: TRANSCRIPT_MAX_CHARACTERS + 1,
     });
 
     const result = await eventsDispatchQueueProcessor(
