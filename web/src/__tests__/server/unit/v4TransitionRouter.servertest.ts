@@ -556,6 +556,12 @@ describe("v4TransitionRouter", () => {
     vi.clearAllMocks();
   });
 
+  it("always returns false from the forceV3Experience compatibility stub", async () => {
+    await expect(createCaller().forceV3Experience({ projectId })).resolves.toBe(
+      false,
+    );
+  });
+
   it("uses an authenticated account-wide migration banner procedure", async () => {
     v4MigrationTopBannerStateMock.mockResolvedValue({
       severity: "off",
