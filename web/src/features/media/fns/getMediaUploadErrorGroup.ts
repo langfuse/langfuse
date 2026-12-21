@@ -13,20 +13,22 @@ export function getMediaUploadErrorGroup({
   if (uploadHttpStatus === 200 || uploadHttpStatus === 201) return "none";
   if (uploadHttpError === null || uploadHttpError === undefined) return "other";
 
-  // S3, GCS and Azure all answer errors with an XML <Error><Code> body, so a body
-  // without one came from something between the client and the bucket (proxy, firewall).
-  const code = uploadHttpError.match(/<Code>([^<]+)<\/Code>/)?.[1];
-  if (!code) return "non_storage_response";
-
-  if (
-    code === "AccessDenied" &&
-    uploadHttpError.includes("Request has expired")
-  )
-    return "url_expired";
+  // Substring checks, because some clients send a summary instead of the raw XML body.
+  if (uploadHttpError.includes("Request has expired")) return "url_expired";
   // S3 names the signing role, but the endpoint is the client's own VPC endpoint.
   if (uploadHttpError.includes("VPC endpoint policy"))
     return "client_network_policy";
-  if (code === "SignatureDoesNotMatch") return "signature_mismatch";
+  if (uploadHttpError.includes("SignatureDoesNotMatch"))
+    return "signature_mismatch";
+
+  // Object storage answers errors with an XML <Error><Code> body. A 4xx that is
+  // empty or an HTML page came from a proxy or firewall in front of the client.
+  // 5xx stays `other`, since a storage outage can also return a bare gateway page.
+  const isClientError = uploadHttpStatus >= 400 && uploadHttpStatus < 500;
+  const isEmptyOrHtml =
+    uploadHttpError.trim() === "" ||
+    /<(!doctype\s+)?html/i.test(uploadHttpError);
+  if (isClientError && isEmptyOrHtml) return "non_storage_response";
 
   return "other";
 }

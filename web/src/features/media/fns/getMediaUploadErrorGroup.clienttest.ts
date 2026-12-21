@@ -39,6 +39,10 @@ describe("getMediaUploadErrorGroup", () => {
         "The request signature we calculated does not match the signature you provided.",
       ),
     ],
+    ["signature_mismatch", 403, "SignatureDoesNotMatch"],
+    ["other", 403, "403 Forbidden"],
+    ["other", 503, ""],
+    ["other", 502, "<html><body>Bad Gateway</body></html>"],
     ["other", 403, s3Error("AccessDenied", "Access Denied")],
     [
       "other",
