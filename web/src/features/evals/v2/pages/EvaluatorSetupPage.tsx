@@ -70,6 +70,7 @@ import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import {
   createEvaluatorSetupStore,
   type EvaluatorSetupStore,
+  type EvaluatorSetupStoreState,
   type EvaluatorTargetObject,
 } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
@@ -197,6 +198,33 @@ export function restoreEvaluatorVersion({
     .getState()
     .actions.applyDefinition(getEvaluatorVersionDefinition(version));
   resetTestState();
+}
+
+/** The sample a test runs on for the setup's target, or null until one is picked. */
+function toTestSample({
+  targetObject,
+  selectedSession,
+  selectedObservation,
+}: Pick<
+  EvaluatorSetupStoreState,
+  "targetObject" | "selectedSession" | "selectedObservation"
+>) {
+  if (targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    return selectedSession
+      ? {
+          sessionId: selectedSession.sessionId,
+          startTime: selectedSession.timestamp,
+        }
+      : null;
+  }
+  if (!selectedObservation?.traceId) return null;
+  return {
+    ...(targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? {}
+      : { observationId: selectedObservation.id }),
+    traceId: selectedObservation.traceId,
+    startTime: selectedObservation.startTime,
+  };
 }
 
 export function EvaluatorSetupPage(
@@ -890,23 +918,7 @@ export function EvaluatorSetupPage(
         state.variableFields,
       ),
     });
-    const sample = (() => {
-      if (state.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
-        const session = state.selectedSession;
-        return session
-          ? { sessionId: session.sessionId, startTime: session.timestamp }
-          : null;
-      }
-      const observation = state.selectedObservation;
-      if (!observation?.traceId) return null;
-      return {
-        ...(state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-          ? {}
-          : { observationId: observation.id }),
-        traceId: observation.traceId,
-        startTime: observation.startTime,
-      };
-    })();
+    const sample = toTestSample(state);
     if (!definition || !sample) return;
     capture("evaluators:test", {
       evaluatorType: state.type,
