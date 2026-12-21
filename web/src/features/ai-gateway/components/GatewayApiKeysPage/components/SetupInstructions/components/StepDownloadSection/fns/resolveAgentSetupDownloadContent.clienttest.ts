@@ -3,7 +3,15 @@ import { resolveAgentSetupDownloadContent } from "./resolveAgentSetupDownloadCon
 
 describe("resolveAgentSetupDownloadContent", () => {
   const template = JSON.stringify(
-    { inferenceGatewayApiKey: GATEWAY_KEY_PLACEHOLDER },
+    {
+      inferenceGatewayApiKey: GATEWAY_KEY_PLACEHOLDER,
+      managedMcpServers: [
+        {
+          name: "github",
+          headers: { Authorization: `Bearer ${GATEWAY_KEY_PLACEHOLDER}` },
+        },
+      ],
+    },
     null,
     2,
   );
@@ -24,6 +32,12 @@ describe("resolveAgentSetupDownloadContent", () => {
 
     expect(JSON.parse(resolved)).toEqual({
       inferenceGatewayApiKey: secretKey,
+      managedMcpServers: [
+        {
+          name: "github",
+          headers: { Authorization: `Bearer ${secretKey}` },
+        },
+      ],
     });
   });
 });

@@ -112,6 +112,40 @@ describe("agent setup instructions", () => {
       claudeAiImport: { enabled: true },
     });
     expect(instructions.fallback?.steps.length).toBeGreaterThan(0);
+
+    const withMcp = buildClaudeDesktopInstructions({
+      ...context,
+      mcpServers: ["github", "linear"],
+    });
+    expect(JSON.parse(withMcp.steps[0]?.download?.content ?? "{}")).toEqual({
+      inferenceProvider: "gateway",
+      inferenceGatewayBaseUrl: "https://gateway.example.com/anthropic",
+      inferenceCredentialKind: "static",
+      inferenceGatewayApiKey: GATEWAY_KEY_PLACEHOLDER,
+      inferenceGatewayAuthScheme: "bearer",
+      modelDiscoveryEnabled: true,
+      defaultModelEffort: "medium",
+      coworkEgressAllowedHosts: ["*"],
+      claudeAiImport: { enabled: true },
+      managedMcpServers: [
+        {
+          name: "github",
+          transport: "http",
+          url: "https://gateway.example.com/mcp/github",
+          headers: {
+            Authorization: `Bearer ${GATEWAY_KEY_PLACEHOLDER}`,
+          },
+        },
+        {
+          name: "linear",
+          transport: "http",
+          url: "https://gateway.example.com/mcp/linear",
+          headers: {
+            Authorization: `Bearer ${GATEWAY_KEY_PLACEHOLDER}`,
+          },
+        },
+      ],
+    });
   });
 
   it("copies markdown with a heading and docs link", () => {

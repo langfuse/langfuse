@@ -8,6 +8,8 @@ export type AgentSetupContext = {
   providers: GatewayApiFamily[];
   /** API families served by an enabled connection over any of their routes. */
   apiProviders: GatewayApiFamily[];
+  /** Gateway MCP server names accessible to the caller or key. */
+  mcpServers?: readonly string[];
 };
 
 export type AgentSetupDownload = {

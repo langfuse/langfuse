@@ -2,6 +2,7 @@ import {
   AGENT_SETUP_DOCS_URLS,
   GATEWAY_KEY_PLACEHOLDER,
 } from "@/src/features/ai-gateway/constants/agentSetupInstructions";
+import { buildGatewayMcpEndpointUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpEndpointUrl";
 import type {
   AgentSetupContext,
   AgentSetupInstructions,
@@ -15,6 +16,8 @@ const CLAUDE_DESKTOP_IMPORT_DOCS_URL =
 export function buildClaudeDesktopInstructions(
   context: AgentSetupContext,
 ): AgentSetupInstructions {
+  const mcpServers = context.mcpServers ?? [];
+
   return {
     id: "claude-desktop",
     label: "Claude Desktop",
@@ -29,11 +32,16 @@ export function buildClaudeDesktopInstructions(
       {
         title: "Download the configuration profile",
         description:
-          "Download the preconfigured Claude Desktop third-party inference profile for this gateway.",
+          mcpServers.length > 0
+            ? "Download the preconfigured Claude Desktop third-party inference profile for this gateway, including your accessible MCP servers."
+            : "Download the preconfigured Claude Desktop third-party inference profile for this gateway.",
         download: {
           filename: CLAUDE_DESKTOP_PROFILE_FILENAME,
           label: `Download ${CLAUDE_DESKTOP_PROFILE_FILENAME}`,
-          content: buildClaudeDesktopProfileJson(context.gatewayOrigin),
+          content: buildClaudeDesktopProfileJson(
+            context.gatewayOrigin,
+            mcpServers,
+          ),
           mimeType: "application/json",
           secretKeyWarning:
             "This file contains your gateway key in plain text. Delete it after importing.",
@@ -63,7 +71,10 @@ export function buildClaudeDesktopInstructions(
   };
 }
 
-function buildClaudeDesktopProfileJson(gatewayOrigin: string) {
+function buildClaudeDesktopProfileJson(
+  gatewayOrigin: string,
+  mcpServers: readonly string[],
+) {
   return `${JSON.stringify(
     {
       inferenceProvider: "gateway",
@@ -77,6 +88,18 @@ function buildClaudeDesktopProfileJson(gatewayOrigin: string) {
       claudeAiImport: {
         enabled: true,
       },
+      ...(mcpServers.length > 0
+        ? {
+            managedMcpServers: mcpServers.map((name) => ({
+              name,
+              transport: "http",
+              url: buildGatewayMcpEndpointUrl(gatewayOrigin, name),
+              headers: {
+                Authorization: `Bearer ${GATEWAY_KEY_PLACEHOLDER}`,
+              },
+            })),
+          }
+        : {}),
     },
     null,
     2,
