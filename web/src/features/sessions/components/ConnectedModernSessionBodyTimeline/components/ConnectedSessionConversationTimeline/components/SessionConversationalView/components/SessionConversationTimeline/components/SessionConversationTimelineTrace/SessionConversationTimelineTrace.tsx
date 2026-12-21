@@ -293,7 +293,9 @@ export function SessionConversationTimelineTrace({
             </div>
           )}
 
-          {state.type === "loading" && <SessionTranscriptContent.Loading />}
+          {state.type === "loading" && (
+            <SessionTranscriptContent variant="loading" />
+          )}
           {state.type === "error" && (
             <div className="border-destructive/40 bg-destructive/5 text-foreground rounded-lg border p-4 text-xs">
               Failed to load messages.

@@ -44,27 +44,41 @@ const rolePresentation = {
   }
 >;
 
-function SessionTimelineLoadingMessage({
-  role,
-}: {
-  role: "user" | "assistant";
-}) {
-  const presentation = rolePresentation[role];
-  return (
-    <div className={cn("flex w-full", presentation.wrapper)}>
-      <div
-        data-session-message-bubble=""
-        data-session-message-role={role}
-        className={cn(
-          "bg-skeleton max-w-[min(85%,48rem)] rounded-2xl",
-          role === "user" ? "h-20 w-3/5" : "h-24 w-4/5",
-        )}
-      />
-    </div>
-  );
+export function SessionTimelineContentMessage(
+  props:
+    | {
+        variant: "loading";
+        role: "user" | "assistant";
+      }
+    | {
+        variant?: "session" | "single-trace";
+        role: Exclude<NormalizedMessage["role"], "system">;
+        parts: NormalizedMessage["parts"];
+        senderName?: NormalizedMessage["senderName"];
+        timestamp?: Date | null;
+        onOpenObservation?: () => void;
+        expandRequestId?: number;
+      },
+) {
+  if (props.variant === "loading") {
+    const presentation = rolePresentation[props.role];
+    return (
+      <div className={cn("flex w-full", presentation.wrapper)}>
+        <div
+          data-session-message-bubble=""
+          data-session-message-role={props.role}
+          className={cn(
+            "bg-skeleton max-w-[min(85%,48rem)] rounded-2xl",
+            props.role === "user" ? "h-20 w-3/5" : "h-24 w-4/5",
+          )}
+        />
+      </div>
+    );
+  }
+  return <ReadySessionTimelineContentMessage {...props} />;
 }
 
-export function SessionTimelineContentMessage({
+function ReadySessionTimelineContentMessage({
   role,
   parts,
   senderName,
@@ -76,7 +90,7 @@ export function SessionTimelineContentMessage({
   variant?: "session" | "single-trace";
   role: Exclude<NormalizedMessage["role"], "system">;
   parts: NormalizedMessage["parts"];
-  senderName: NormalizedMessage["senderName"];
+  senderName?: NormalizedMessage["senderName"];
   timestamp?: Date | null;
   onOpenObservation?: () => void;
   expandRequestId?: number;
@@ -262,5 +276,3 @@ export function SessionTimelineContentMessage({
     </div>
   );
 }
-
-SessionTimelineContentMessage.Loading = SessionTimelineLoadingMessage;

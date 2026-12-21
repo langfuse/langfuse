@@ -23,36 +23,42 @@ import { SessionToolStatusCountBadge } from "@/src/features/sessions/components/
 /** Space before a full message that follows another full message. */
 const sessionFullMessageGapClassName = "mt-4";
 
-function SessionTranscriptLoading() {
-  return (
-    <div role="status" aria-label="Loading messages">
-      <SessionTimelineContentMessage.Loading role="user" />
-      <div className={sessionFullMessageGapClassName}>
-        <SessionTimelineContentMessage.Loading role="assistant" />
-      </div>
-    </div>
-  );
-}
+type SessionMessageLayout = "session" | "single-trace";
 
-export function SessionTranscriptContent({
-  result,
-  onOpenObservation,
-  scrollTarget,
-  threadIndex: selectedThreadIndex,
-  variant,
-  includeNestedThreads = false,
-}: {
-  includeNestedThreads?: boolean;
-  variant?: ComponentProps<typeof SessionTimelineContentMessage>["variant"];
-  threadIndex?: number;
-  result: Extract<SessionTraceTranscriptState, { state: "loaded" }>;
-  onOpenObservation?: (observationId: string) => void;
-  scrollTarget: {
-    observationId: string;
-    rowId?: string;
-    requestId: number;
-  } | null;
-}) {
+export function SessionTranscriptContent(
+  props:
+    | { variant: "loading" }
+    | {
+        includeNestedThreads?: boolean;
+        variant?: SessionMessageLayout;
+        threadIndex?: number;
+        result: Extract<SessionTraceTranscriptState, { state: "loaded" }>;
+        onOpenObservation?: (observationId: string) => void;
+        scrollTarget: {
+          observationId: string;
+          rowId?: string;
+          requestId: number;
+        } | null;
+      },
+) {
+  if (props.variant === "loading") {
+    return (
+      <div role="status" aria-label="Loading messages">
+        <SessionTimelineContentMessage variant="loading" role="user" />
+        <div className={sessionFullMessageGapClassName}>
+          <SessionTimelineContentMessage variant="loading" role="assistant" />
+        </div>
+      </div>
+    );
+  }
+  const {
+    result,
+    onOpenObservation,
+    scrollTarget,
+    threadIndex: selectedThreadIndex,
+    variant,
+    includeNestedThreads = false,
+  } = props;
   const rows = getSessionTranscriptRows(
     result.transcript,
     includeNestedThreads,
@@ -94,8 +100,6 @@ export function SessionTranscriptContent({
   );
 }
 
-SessionTranscriptContent.Loading = SessionTranscriptLoading;
-
 type DisplayMessage = NormalizedMessage & {
   timing: { startTime: Date; endTime: Date | null } | null;
   observationId: string | null;
@@ -112,7 +116,7 @@ function SessionTranscriptThread({
   scrollTarget,
 }: {
   rows: ReturnType<typeof getSessionTranscriptRows>;
-  variant?: ComponentProps<typeof SessionTimelineContentMessage>["variant"];
+  variant?: SessionMessageLayout;
   onOpenObservation?: (observationId: string) => void;
   scrollTarget: {
     observationId: string;
@@ -442,7 +446,7 @@ function SessionTranscriptMessage({
   expandRequestId,
 }: {
   message: DisplayMessage;
-  variant?: ComponentProps<typeof SessionTimelineContentMessage>["variant"];
+  variant?: SessionMessageLayout;
   trailingContent: ReactNode;
   onOpenObservation?: (observationId: string) => void;
   expandRequestId?: number;
