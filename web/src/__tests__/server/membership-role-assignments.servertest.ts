@@ -10,6 +10,7 @@ import { provisionStarterOrganizationForNewUser } from "@/src/features/onboardin
 import {
   createOrgMembership,
   createProjectMembership,
+  deleteOrgMembership,
   deleteProjectMemberships,
   findOrCreateOrgMembership,
   findOrCreateProjectMembership,
@@ -806,6 +807,7 @@ describe("membership role assignments", () => {
       "LANGFUSE_DEFAULT_ORG_ID",
       "LANGFUSE_DEFAULT_ORG_ROLE",
       "LANGFUSE_DEFAULT_PROJECT_ID",
+      "LANGFUSE_DEFAULT_PROJECT_ROLE",
     ] as const;
     const savedEnv: Record<string, unknown> = {};
     const mutableEnv = env as Record<string, unknown>;
@@ -875,6 +877,89 @@ describe("membership role assignments", () => {
       expect(
         await prisma.membershipInvitation.count({
           where: { email: user.email! },
+        }),
+      ).toBe(0);
+    });
+
+    it("lets invited roles win over default org config while preserving pre-existing memberships without rolling back", async () => {
+      mutableEnv.LANGFUSE_DEFAULT_ORG_ID = [orgId];
+      mutableEnv.LANGFUSE_DEFAULT_ORG_ROLE = Role.VIEWER;
+      mutableEnv.LANGFUSE_DEFAULT_PROJECT_ID = [projectId];
+      mutableEnv.LANGFUSE_DEFAULT_PROJECT_ROLE = Role.VIEWER;
+      const existingOrg = await prisma.organization.create({
+        data: { name: randomUUID() },
+      });
+      const existingOrgProject = await prisma.project.create({
+        data: { name: randomUUID(), orgId: existingOrg.id },
+      });
+      const otherOrg = await prisma.organization.create({
+        data: { name: randomUUID() },
+      });
+      const user = await createUser();
+      await createOrgMembership(prisma, {
+        userId: user.id,
+        orgId: existingOrg.id,
+        role: Role.OWNER,
+      });
+      await prisma.membershipInvitation.createMany({
+        data: [
+          {
+            email: user.email!,
+            orgId,
+            orgRole: Role.MEMBER,
+          },
+          {
+            email: user.email!,
+            orgId: existingOrg.id,
+            orgRole: Role.VIEWER,
+            projectId: existingOrgProject.id,
+            projectRole: Role.VIEWER,
+          },
+          {
+            email: user.email!,
+            orgId: otherOrg.id,
+            orgRole: Role.AI_GATEWAY,
+          },
+        ],
+      });
+
+      await createProjectMembershipsOnSignup(user);
+
+      // Existing OWNER keeps full org access without a lower VIEWER project override.
+      expect(await rolesOf(user.id)).toEqual(
+        sorted([
+          org(orgId, "MEMBER"),
+          org(existingOrg.id, "OWNER"),
+          org(otherOrg.id, "AI_GATEWAY"),
+        ]),
+      );
+      expect(
+        await prisma.membershipInvitation.count({
+          where: { email: user.email! },
+        }),
+      ).toBe(0);
+    });
+
+    it("deletes leftover pending invitations for the org when removing an org membership", async () => {
+      const user = await createUser();
+      await createOrgMembership(prisma, {
+        userId: user.id,
+        orgId,
+        role: Role.MEMBER,
+      });
+      await prisma.membershipInvitation.create({
+        data: {
+          email: user.email!,
+          orgId,
+          orgRole: Role.ADMIN,
+        },
+      });
+
+      await deleteOrgMembership(prisma, { orgId, userId: user.id });
+
+      expect(
+        await prisma.membershipInvitation.count({
+          where: { orgId, email: user.email! },
         }),
       ).toBe(0);
     });
