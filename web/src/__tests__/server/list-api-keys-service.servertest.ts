@@ -62,6 +62,21 @@ describe("listApiKeys", () => {
     expect(user.apiKeys.map((key) => key.id)).toEqual([org.keys.bob]);
   });
 
+  it("shows a project member, who only holds apiKeys:read, their project's keys", async () => {
+    const org = await createOrgWithKeys();
+    const ctx = asUser(org.bob.id, org, {
+      orgRole: "NONE",
+      projectRoles: { alpha: "MEMBER" },
+    });
+
+    const { apiKeys } = await listApiKeys({
+      ctx,
+      input: { orgId: org.id, scopes: ["ORGANIZATION", "PROJECT"] },
+    });
+
+    expect(apiKeys.map((key) => key.id)).toEqual([org.keys.alpha]);
+  });
+
   it("shows a member without apiKeys:read only their own user keys", async () => {
     const org = await createOrgWithKeys();
     const ctx = asUser(org.alice.id, org, { orgRole: "VIEWER" });
