@@ -5023,7 +5023,7 @@
     "modelName": "claude-sonnet-5-6",
     "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5-6|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-sonnet-5-6(-v1(:0)?)?)$",
     "createdAt": "2026-12-21T00:00:00.000Z",
-    "updatedAt": "2026-12-21T00:00:00.000Z",
+    "updatedAt": "2026-12-21T21:30:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5287,7 +5287,7 @@
     "modelName": "claude-opus-5-6",
     "matchPattern": "(?i)^((anthropic\\/)?claude-opus-5-6|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-opus-5-6(-v1(:0)?)?)$",
     "createdAt": "2026-12-21T00:00:00.000Z",
-    "updatedAt": "2026-12-21T00:00:00.000Z",
+    "updatedAt": "2026-12-21T21:30:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
