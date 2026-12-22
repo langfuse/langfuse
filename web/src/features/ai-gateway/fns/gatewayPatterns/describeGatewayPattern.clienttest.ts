@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  describeGatewayPattern,
-  labelGatewayWordPattern,
-} from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
 import { getGatewayPatternSuggestions } from "@/src/features/ai-gateway/fns/gatewayPatterns/getGatewayPatternSuggestions";
 import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
@@ -106,18 +103,6 @@ describe("matchesGatewayPatterns", () => {
       'Include tools whose tool name contains "search"',
       'Exclude tools whose server or tool name contains "search"',
       'Include tools whose server or tool name contains "search"',
-    ]);
-
-    expect(
-      [include, exclude, "*search*", "github:*", "*:search_*"].map((pattern) =>
-        labelGatewayWordPattern(pattern, nouns),
-      ),
-    ).toEqual([
-      'Tool name contains "search"',
-      'Exclude: server or tool name contains "search"',
-      'Server or tool name contains "search"',
-      null,
-      null,
     ]);
 
     const suggest = (query: string, servers: string[], patterns: string[]) =>

@@ -12,7 +12,7 @@ import {
   type GatewayPatternSuggestionOption,
 } from "@/src/features/ai-gateway/components/GatewayPatternsInput/GatewayPatternsInput";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
-import type { GatewayPatternNouns } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import type { GatewayPatternNouns } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayWordMatch";
 import { getGatewayModelPatternSuggestions } from "@/src/features/ai-gateway/fns/getGatewayModelPatternSuggestions";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 import type { GatewayModelPatternSuggestion } from "@/src/features/ai-gateway/types/gatewayModelPatternSuggestion";

@@ -34,7 +34,7 @@ import {
   GATEWAY_DEFAULT_EVERYONE_LABEL,
   GATEWAY_TARGET_MAX_ASSIGNMENTS,
 } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
-import type { GatewayPatternNouns } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import type { GatewayPatternNouns } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayWordMatch";
 import {
   getGatewayPatternSuggestions,
   type GatewayPatternCatalog,

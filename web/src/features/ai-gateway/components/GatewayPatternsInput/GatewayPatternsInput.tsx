@@ -6,11 +6,11 @@ import {
   type AsyncAutocompleteNotice,
   type AsyncAutocompleteOption,
 } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
+import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
 import {
-  describeGatewayPattern,
-  labelGatewayWordPattern,
+  describeGatewayWordMatch,
   type GatewayPatternNouns,
-} from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+} from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayWordMatch";
 import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 
 const ALL_ITEMS_VALUE = "__all_gateway_items__";
@@ -78,7 +78,7 @@ export function GatewayPatternsInput({
             title: describeGatewayPattern(pattern, nouns),
           };
         }
-        const wordLabel = labelGatewayWordPattern(pattern, nouns);
+        const wordLabel = toWordLabel(pattern, nouns);
         if (wordLabel !== null) {
           return {
             value: pattern,
@@ -100,8 +100,7 @@ export function GatewayPatternsInput({
   const options = useMemo<AsyncAutocompleteOption[]>(
     () =>
       getSuggestions(query).map(({ pattern, icon }) => {
-        const wordLabel =
-          pattern === null ? null : labelGatewayWordPattern(pattern, nouns);
+        const wordLabel = pattern === null ? null : toWordLabel(pattern, nouns);
         return {
           value: pattern ?? ALL_ITEMS_VALUE,
           label: wordLabel ?? pattern ?? allLabel,
@@ -209,6 +208,14 @@ export function GatewayPatternsInput({
       inputRef={inputRef}
     />
   );
+}
+
+function toWordLabel(pattern: string, nouns: GatewayPatternNouns) {
+  const match = describeGatewayWordMatch(pattern, nouns);
+  if (match === null) return null;
+  return pattern.startsWith("-")
+    ? `Exclude: ${match}`
+    : `${match.charAt(0).toUpperCase()}${match.slice(1)}`;
 }
 
 function isSuggestionChecked(
