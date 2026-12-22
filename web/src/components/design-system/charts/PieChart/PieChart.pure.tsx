@@ -38,7 +38,9 @@ const INNER_RADIUS = VIEWBOX_SIZE * (23 / 70);
 const OUTER_RADIUS = VIEWBOX_SIZE * (3 / 7);
 const ACTIVE_OUTER_RADIUS = VIEWBOX_SIZE * (13 / 28);
 const SMALL_SLICE_THRESHOLD = 0.02;
-const SLICE_GAP_PX = 3;
+const MIN_SLICE_GAP_PX = 2;
+const MAX_SLICE_GAP_PX = 4;
+const SLICE_GAP_SIZE_RATIO = 0.01;
 const MIN_SLICE_ANGLE = 2 * Math.PI * 0.0125;
 const MIN_CENTER_LABEL_CHART_SIZE = 160;
 const CENTER_LABEL_SIZES = [
@@ -164,6 +166,14 @@ function PieChartContent({
       });
   }, [data, totalValue]);
 
+  const sliceGap = Math.min(
+    MAX_SLICE_GAP_PX,
+    Math.max(
+      MIN_SLICE_GAP_PX,
+      Math.round(availableSize * SLICE_GAP_SIZE_RATIO),
+    ),
+  );
+
   const centerLabelSize = useMemo(() => {
     if (availableSize >= 420) return "2xlarge";
     if (availableSize >= 320) return "xlarge";
@@ -259,7 +269,7 @@ function PieChartContent({
                     d={isActive ? activePath : path}
                     fill={fill}
                     stroke="hsl(var(--background))"
-                    strokeWidth={SLICE_GAP_PX}
+                    strokeWidth={sliceGap}
                     vectorEffect="non-scaling-stroke"
                     className="outline-hidden transition-[fill] focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{
