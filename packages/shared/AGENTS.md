@@ -58,7 +58,9 @@
 - Queue payload schemas: `src/server/queues.ts`. `EvalJobExecutionEventSchema`
   is a union on `type`. Observation jobs carry `observationS3Path`.
   Trace-transcript jobs carry `traceId`, `revision`, and `transcriptS3Path`
-  (the object key returned when the envelope was stored).
+  (the object key returned when the envelope was stored). Session-transcript
+  jobs carry `sessionId` instead of `traceId`; nothing enqueues them yet, and
+  the worker fails them as unrecoverable.
   `BlobStorageIntegrationProcessingQueue` jobs are a union on `name`: project
   exports and organization audit log exports share the queue.
 - Queue helpers: `src/server/redis/*`

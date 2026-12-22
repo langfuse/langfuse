@@ -190,6 +190,13 @@ export const EvalJobExecutionEventSchema = z.union([
     transcriptS3Path: z.string(),
     ...evalJobExecutionFields,
   }),
+  z.object({
+    type: z.literal("session-transcript"),
+    sessionId: z.string(),
+    revision: z.string(),
+    transcriptS3Path: z.string(),
+    ...evalJobExecutionFields,
+  }),
   // Observation-based eval execution payload shared by LLM-as-judge and code eval queues.
   z.object({
     type: z.literal("observation").optional(),

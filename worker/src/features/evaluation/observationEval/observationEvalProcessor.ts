@@ -115,6 +115,12 @@ function isTraceTranscriptJob(
   return "type" in event && event.type === "trace-transcript";
 }
 
+function isSessionTranscriptJob(
+  event: EvalJobExecutionInput,
+): event is Extract<EvalJobExecutionInput, { type: "session-transcript" }> {
+  return "type" in event && event.type === "session-transcript";
+}
+
 type ProcessEvalParams = {
   event: EvalJobExecutionInput;
   executionType: ObservationEvalExecutionType;
@@ -192,6 +198,12 @@ export async function processEval(
     jobExecutionId: event.jobExecutionId,
     projectId: event.projectId,
   };
+  if (isSessionTranscriptJob(event)) {
+    throw new UnrecoverableEvalFailureError(
+      "Session transcript evaluation is not supported.",
+      EvalFailureReason.InvalidObservationData,
+    );
+  }
   const prepared = isTraceTranscriptJob(event)
     ? await prepare(transcriptTarget(event.transcriptS3Path), prepareParams)
     : await prepare(
