@@ -1021,12 +1021,27 @@ pub(crate) fn is_json_rpc_response_payload(payload: &[u8], expected_id: Option<&
         })
 }
 
+/// Whether the call failed, the error message, and the captured output.
+pub(crate) type ResponseOutcome = (bool, Option<String>, Option<Value>);
+
+const TOOL_ERROR_MESSAGE: &str = "Tool returned isError=true";
+
+fn json_rpc_error_message(code: Option<i64>) -> String {
+    match code {
+        Some(code) => format!("JSON-RPC error ({code})"),
+        None => "JSON-RPC error".to_owned(),
+    }
+}
+
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of
 /// `result`/`error` when `include_content` is true to avoid cloning large payloads.
+/// Returns `None` when `value` does not answer the request with `expected_id`. Errors
+/// count regardless of their id, because servers may not know it when they fail.
 pub(crate) fn extract_response_outcome(
     value: &mut Value,
+    expected_id: Option<&Value>,
     include_content: bool,
-) -> (bool, Option<String>, Option<Value>) {
+) -> Option<ResponseOutcome> {
     if jsonrpc_has_error(value)
         && let Some(error) = value.get_mut("error")
     {
@@ -1036,19 +1051,17 @@ pub(crate) fn extract_response_outcome(
                 .and_then(Value::as_str)
                 .map(|text| text.chars().take(512).collect::<String>())
                 .filter(|text| !text.is_empty())
-                .or_else(|| Some("JSON-RPC error".to_owned()))
+                .or_else(|| Some(json_rpc_error_message(None)))
         } else {
-            let code = error.get("code").and_then(Value::as_i64);
-            Some(match code {
-                Some(code) => format!("JSON-RPC error ({code})"),
-                None => "JSON-RPC error".to_owned(),
-            })
+            Some(json_rpc_error_message(
+                error.get("code").and_then(Value::as_i64),
+            ))
         };
         let output = include_content.then(|| error.take());
-        return (true, message, output);
+        return Some((true, message, output));
     }
 
-    if jsonrpc_has_result(value)
+    if expected_id.is_none_or(|id| value.get("id") == Some(id))
         && let Some(result) = value.get_mut("result")
     {
         let is_tool_error = result
@@ -1057,10 +1070,9 @@ pub(crate) fn extract_response_outcome(
             .unwrap_or(false);
         let error_message = if is_tool_error {
             if include_content {
-                extract_tool_error_text(result)
-                    .or_else(|| Some("Tool returned isError=true".to_owned()))
+                extract_tool_error_text(result).or_else(|| Some(TOOL_ERROR_MESSAGE.to_owned()))
             } else {
-                Some("Tool returned isError=true".to_owned())
+                Some(TOOL_ERROR_MESSAGE.to_owned())
             }
         } else {
             None
@@ -1071,10 +1083,42 @@ pub(crate) fn extract_response_outcome(
             }
             result.take()
         });
-        return (is_tool_error, error_message, output);
+        return Some((is_tool_error, error_message, output));
     }
 
-    (false, None, None)
+    None
+}
+
+/// Like `extract_response_outcome`, without output, for answers that clients accept but
+/// `Value` rejects, such as lone surrogates in strings.
+pub(crate) fn probe_response_outcome(
+    payload: &[u8],
+    expected_id: Option<&Value>,
+) -> Option<ResponseOutcome> {
+    #[derive(Deserialize)]
+    struct ErrorProbe {
+        code: i64,
+    }
+    #[derive(Deserialize)]
+    struct ResultProbe {
+        #[serde(rename = "isError")]
+        is_error: bool,
+    }
+
+    let probe: RawRpcProbe<'_> = serde_json::from_slice(payload).ok()?;
+    if let Some(error) = probe.error {
+        let code = serde_json::from_str::<ErrorProbe>(error.get())
+            .ok()
+            .map(|error| error.code);
+        return Some((true, Some(json_rpc_error_message(code)), None));
+    }
+    let result = probe
+        .result
+        .filter(|_| expected_id.is_none_or(|id| probe.id.as_ref() == Some(id)))?;
+    let is_tool_error =
+        serde_json::from_str::<ResultProbe>(result.get()).is_ok_and(|result| result.is_error);
+    let error_message = is_tool_error.then(|| TOOL_ERROR_MESSAGE.to_owned());
+    Some((is_tool_error, error_message, None))
 }
 
 pub(crate) fn jsonrpc_result(id: &Value, result: &Value) -> Value {

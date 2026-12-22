@@ -1,5 +1,5 @@
 //! Incremental SSE framing. A bad or oversized event only affects capture.
-const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+pub(crate) const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
 /// Strips a single leading UTF-8 BOM (`0xEF 0xBB 0xBF`) at stream offset 0,
 /// handling BOMs split across arbitrary chunks so SSE field parsing matches
