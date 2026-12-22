@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::BTreeMap, fmt};
+use std::{borrow::Cow, collections::BTreeMap, fmt, ops::Range};
 
 use axum::{
     body::Bytes,
@@ -243,6 +243,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
     raw_body: Option<Bytes>,
+    initialize_version_span: Option<Range<usize>>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) client_capabilities_json: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -272,6 +273,19 @@ impl ParsedMcpRequest {
 
     pub(crate) fn take_raw_body(&mut self) -> Bytes {
         self.raw_body.take().unwrap_or_default()
+    }
+
+    /// Splits an `initialize` body so upstream is asked for the version the
+    /// gateway supports. MCP lets a server answer with another version than
+    /// requested, so older clients can continue on it instead of failing to
+    /// connect. Returns `None` when the body can be forwarded unchanged.
+    pub(crate) fn rewrite_initialize_version(&self, raw_body: &Bytes) -> Option<Vec<Bytes>> {
+        let span = self.initialize_version_span.as_ref()?;
+        Some(vec![
+            raw_body.slice(..span.start),
+            Bytes::from_static(MCP_LEGACY_PROTOCOL_VERSION.as_bytes()),
+            raw_body.slice(span.end..),
+        ])
     }
 }
 
@@ -408,18 +422,7 @@ pub(crate) fn parse_mcp_request(
         ));
     };
 
-    // A server that ignores case or spaces would run these as tool calls the gateway did not check.
-    if !method.bytes().all(|byte| byte.is_ascii_graphic())
-        || (method != "tools/call" && method.eq_ignore_ascii_case("tools/call"))
-    {
-        return Err(ProtocolRejection::jsonrpc(
-            StatusCode::BAD_REQUEST,
-            error_id,
-            JSONRPC_INVALID_REQUEST,
-            "JSON-RPC \"method\" is not a valid MCP method name",
-            None,
-        ));
-    }
+    validate_method_name(&method, error_id)?;
 
     if method == "initialize"
         && !matches!(
@@ -455,6 +458,20 @@ pub(crate) fn parse_mcp_request(
         error_id,
     )?;
 
+    let initialize_version_span = match params_protocol_version {
+        Some(requested) if method == "initialize" && requested != MCP_LEGACY_PROTOCOL_VERSION => {
+            let span = find_initialize_version_span(&raw_body).ok_or_else(|| {
+                ProtocolRejection::unsupported_version(
+                    error_id,
+                    "Unsupported protocol version",
+                    Some(requested),
+                )
+            })?;
+            Some(span)
+        }
+        _ => None,
+    };
+
     let trace_headers = effective_trace_headers(headers, params_meta);
     let client_capabilities_json = params_meta
         .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
@@ -473,10 +490,27 @@ pub(crate) fn parse_mcp_request(
         protocol_version,
         session_id,
         raw_body: Some(raw_body),
+        initialize_version_span,
         params_raw: envelope.params,
         client_capabilities_json,
         trace_headers,
     })
+}
+
+/// A server that ignores case or spaces would run these as tool calls the gateway did not check.
+fn validate_method_name(method: &str, error_id: &Value) -> Result<(), ProtocolRejection> {
+    if !method.bytes().all(|byte| byte.is_ascii_graphic())
+        || (method != "tools/call" && method.eq_ignore_ascii_case("tools/call"))
+    {
+        return Err(ProtocolRejection::jsonrpc(
+            StatusCode::BAD_REQUEST,
+            error_id,
+            JSONRPC_INVALID_REQUEST,
+            "JSON-RPC \"method\" is not a valid MCP method name",
+            None,
+        ));
+    }
+    Ok(())
 }
 
 fn parse_jsonrpc_envelope(raw_body: &[u8]) -> Result<JsonRpcEnvelope, ProtocolRejection> {
@@ -547,6 +581,7 @@ fn try_parse_legacy_client_response(
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
         raw_body: Some(raw_body.clone()),
+        initialize_version_span: None,
         params_raw: None,
         client_capabilities_json: None,
         trace_headers: HeaderMap::new(),
@@ -599,16 +634,6 @@ fn validate_protocol_and_metadata_headers(
                 JSONRPC_INVALID_HEADER_METADATA,
                 "Legacy initialize handshake cannot use MCP-Protocol-Version: 2026-07-28",
                 None,
-            ));
-        }
-        if method == "initialize"
-            && let Some(requested_version) = params_protocol_version
-            && requested_version != MCP_LEGACY_PROTOCOL_VERSION
-        {
-            return Err(ProtocolRejection::unsupported_version(
-                error_id,
-                "Unsupported protocol version",
-                Some(requested_version),
             ));
         }
         // Strip inbound Mcp-Session-Id on `initialize` to prevent session fixation;
@@ -834,6 +859,24 @@ pub(crate) fn rewrite_virtual_tools_call_body(
     }
     chunks.push(raw_body.slice(cursor..));
     Some(chunks)
+}
+
+/// Locates the text between the quotes of `params.protocolVersion`.
+fn find_initialize_version_span(raw_body: &Bytes) -> Option<Range<usize>> {
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: Params<'a>,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow, rename = "protocolVersion")]
+        protocol_version: &'a RawValue,
+    }
+
+    let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
+    let (start, end) = raw_value_byte_span(raw_body, envelope.params.protocol_version)?;
+    Some(start + 1..end - 1)
 }
 
 fn raw_value_byte_span(raw_body: &Bytes, value: &RawValue) -> Option<(usize, usize)> {

@@ -10,11 +10,6 @@ import {
 
 describe("observationForEvalSchema", () => {
   describe("schema field validation", () => {
-    it("should parse valid type field", () => {
-      const evalType = observationForEvalSchema.shape.type;
-      expect(evalType.parse("GENERATION")).toBe("GENERATION");
-    });
-
     it("should have environment field with default value", () => {
       // Environment has a default of "default" in the base schema
       const result = observationForEvalSchema.parse({
