@@ -134,6 +134,7 @@ export function useSampleObservationFilterOptions({
   const observed = useMemo(() => {
     const visibleOptions = removeInternalEvaluationEnvironmentOptions(
       toObservedOptions(filterOptions, isFilterOptionsPending),
+      { includePromptExperiments },
     );
     const aliasedOptions =
       visibleOptions !== undefined && visibleOptions.traceTags !== undefined
@@ -144,6 +145,7 @@ export function useSampleObservationFilterOptions({
   }, [
     datasetOptions,
     filterOptions,
+    includePromptExperiments,
     isFilterOptionsPending,
     mapObservedOptions,
   ]);
@@ -160,6 +162,7 @@ export function useSampleObservationFilterOptions({
           [...builderDefinition.columns],
         ),
       ),
+      { includePromptExperiments },
     ).filter(
       (column) => !supportsDatasetName || column.id !== "experimentDatasetId",
     );
@@ -179,7 +182,13 @@ export function useSampleObservationFilterOptions({
     return supportsDatasetName
       ? [...columnsWithOptions, datasetColumn]
       : columnsWithOptions;
-  }, [builderDefinition, datasetOptions, filterOptions, searchRegistry]);
+  }, [
+    builderDefinition,
+    datasetOptions,
+    filterOptions,
+    includePromptExperiments,
+    searchRegistry,
+  ]);
 
   const queryOnlyColumnIds = useMemo(
     () => [
@@ -191,7 +200,7 @@ export function useSampleObservationFilterOptions({
         ? TRACE_EVAL_HIDDEN_FILTER_COLUMNS
         : []),
     ],
-    [searchRegistry, targetObject],
+    [isTraceTarget, searchRegistry],
   );
 
   return {
