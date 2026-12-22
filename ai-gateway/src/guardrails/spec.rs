@@ -58,7 +58,8 @@ pub(crate) enum Shape {
     Parts { strict: bool },
     /// Every string anywhere below, such as a tool's input object.
     Strings,
-    /// Like `Strings`, plus every object key as `Fixed` text.
+    /// Like `Strings`, plus every object key and number as `Fixed` text. Numbers
+    /// in a value that is itself `Fixed` are skipped.
     Everything,
     /// A string the sender must get back unchanged, or that holds encoded bytes,
     /// is skipped; any other value is read like `Everything`.

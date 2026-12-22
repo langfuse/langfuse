@@ -61,6 +61,7 @@ pub(crate) struct PayloadSpec {
 /// Evaluates local regex and external provider guardrails against a request's
 /// configured scope (`last_turn` or `entire_input`), keeping CPU work off the
 /// async workers and reserving memory for external prompt copies.
+#[derive(Clone)]
 pub(crate) struct Guardrails {
     external: ExternalGuardrailClient,
     max_scan_bytes: usize,

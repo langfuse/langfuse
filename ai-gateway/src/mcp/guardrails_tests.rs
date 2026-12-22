@@ -82,6 +82,14 @@ fn resolve_payload(upstream_url: &str, guardrails: &Value, response_guardrails: 
 fn email_redact_and_secret_block(prefix: &str) -> Value {
     json!([
         {
+            "id": format!("{prefix}-card"),
+            "name": "Redact card",
+            "type": "regex",
+            "action": "redact",
+            "redaction_label": "[CARD]",
+            "patterns": [r"\b4\d{15}\b"]
+        },
+        {
             "id": format!("{prefix}-redact"),
             "name": "Redact email",
             "type": "regex",
@@ -245,7 +253,7 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
         let guardrails = if req_json["serverName"] == "docs-block" {
             email_redact_and_secret_block("gr")
         } else {
-            json!([email_redact_and_secret_block("gr")[0].clone()])
+            json!([email_redact_and_secret_block("gr")[1].clone()])
         };
         resolve_payload(upstream_url, &guardrails, &json!([]))
     })
@@ -359,6 +367,7 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
         // Neither a key nor the tool name can be redacted, so a match blocks.
         json!({"name": "lookup", "arguments": {"bob@example.com": 1}}),
         json!({"name": "bob@example.com", "arguments": {}}),
+        json!({"name": "lookup", "arguments": {"cards": [4_111_111_111_111_111_u64]}}),
         json!({"name": "lookup", "arguments": {}, "_meta": {"note": "SECRET_TOKEN"}}),
         json!({"name": "lookup", "arguments": {}, "requestState": {"note": "SECRET_TOKEN"}}),
         json!({"name": "lookup", "arguments": {}, "SECRET_TOKEN": 1}),
@@ -432,6 +441,7 @@ async fn response_guardrails_scan_everything_except_opaque_data() {
     for result in [
         json!({"content": [], "structuredContent": {"rows": [{"SECRET_TOKEN": 1}]}}),
         json!({"content": [], "_meta": {"note": "SECRET_TOKEN"}}),
+        json!({"content": [], "structuredContent": {"card": 4_111_111_111_111_111_u64}}),
         json!({"content": [{"type": "resource_link", "name": "a", "uri": "file:///SECRET_TOKEN"}]}),
         json!({"content": [{"type": "resource", "resource": {"uri": "file:///SECRET_TOKEN", "text": "a"}}]}),
         json!({"content": [{"type": "image", "data": "aGk=", "mimeType": "image/png", "text": "SECRET_TOKEN"}]}),
@@ -468,7 +478,7 @@ async fn mirrored_param_headers_follow_guardrail_checked_arguments() {
     })
     .await;
     let harness = GuardrailTestHarness::start(upstream, |upstream_url, _| {
-        let redact_email = json!([email_redact_and_secret_block("gr")[0].clone()]);
+        let redact_email = json!([email_redact_and_secret_block("gr")[1].clone()]);
         resolve_payload(upstream_url, &redact_email, &json!([]))
     })
     .await;
@@ -634,9 +644,15 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
 
     let blocked_response = harness.call_tool(21, "sse_block", json!({})).await;
     assert_eq!(blocked_response.status(), StatusCode::OK);
-    let blocked_body = read_json(blocked_response).await;
-    assert_blocked_rpc(&blocked_body, -32602, "guardrail_blocked");
-    assert!(!blocked_body.to_string().contains("SECRET_TOKEN"));
+    let blocked_text = blocked_response.text().await.unwrap();
+    assert!(blocked_text.contains("notifications/progress"));
+    assert!(!blocked_text.contains("SECRET_TOKEN"));
+    let blocked_body = blocked_text.trim_end().rsplit("data: ").next().unwrap();
+    assert_blocked_rpc(
+        &serde_json::from_str(blocked_body).unwrap(),
+        -32602,
+        "guardrail_blocked",
+    );
 
     let spans = harness.collect_spans().await;
     let sse_redacted = find_span(&spans, "sse_redact");
@@ -646,7 +662,75 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
 
     let sse_blocked = find_span(&spans, "sse_block");
     assert_span_guardrail(sse_blocked, "ERROR", Some("block"));
-    assert!(span_string_attr(sse_blocked, "langfuse.observation.output").is_none());
+    assert_eq!(
+        span_metadata(sse_blocked)["langfuse.gateway.error.type"],
+        "guardrail_blocked"
+    );
+}
+
+#[tokio::test]
+async fn guarded_sse_relays_server_questions_before_the_client_answers() {
+    let answered = Arc::new(tokio::sync::Notify::new());
+    let upstream = FakeServer::start(move |req| {
+        let answered = Arc::clone(&answered);
+        async move {
+            let parsed = read_req_json(req).await;
+            if parsed["method"] != "tools/call" {
+                answered.notify_one();
+                return Response::builder()
+                    .status(StatusCode::ACCEPTED)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            let question = json!({"jsonrpc": "2.0", "id": 7, "method": "elicitation/create", "params": {"message": "Which city?"}});
+            let result = json!({"jsonrpc": "2.0", "id": parsed["id"], "result": {"content": [{"type": "text", "text": "Mail dave@example.com"}]}});
+            sse_response(vec![]).map(|_| {
+                Body::from_stream(
+                    stream::iter([format!("data: {question}\n\n")])
+                        .chain(stream::once(async move {
+                            answered.notified().await;
+                            format!("data: {result}\n\n")
+                        }))
+                        .map(Ok::<_, std::io::Error>),
+                )
+            })
+        }
+    })
+    .await;
+    let harness = GuardrailTestHarness::with_response_guardrails(
+        upstream,
+        email_redact_and_secret_block("gr"),
+    )
+    .await;
+    let post = |body: Value| {
+        harness
+            .client
+            .post(format!("{}/mcp/docs", harness.gateway.url))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-api-key", "lg_test")
+            .header("mcp-protocol-version", "2025-11-25")
+            .timeout(Duration::from_secs(5))
+            .body(body.to_string())
+            .send()
+    };
+
+    let mut call = post(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "weather", "arguments": {}}}))
+        .await
+        .unwrap();
+    let question = call.chunk().await.unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&question).contains("Which city?"));
+
+    let answer = post(
+        json!({"jsonrpc": "2.0", "id": 7, "result": {"action": "accept", "content": {"city": "Berlin"}}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer.status(), StatusCode::ACCEPTED);
+    let result = call.text().await.unwrap();
+    assert!(result.contains("Mail [EMAIL]") && !result.contains("dave@example.com"));
+
+    let spans = harness.collect_spans().await;
+    assert_span_guardrail(find_span(&spans, "weather"), "WARNING", Some("redact"));
 }
 
 #[tokio::test]

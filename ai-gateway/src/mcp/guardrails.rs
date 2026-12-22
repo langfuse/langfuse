@@ -7,12 +7,12 @@
 //! - Request guardrails run on every string and object key of the request before
 //!   forwarding upstream, and of a client's answer to a server's question.
 //! - Response guardrails run on every string and object key in `result` and
-//!   `error`, for both buffered JSON and buffered SSE responses. `notifications/*`
-//!   frames stay intact.
-//! - Object keys, tool names and other protocol values cannot be redacted, so a
-//!   match there blocks.
+//!   `error`, for both JSON and SSE responses. Messages an SSE response carries
+//!   before the result, such as progress and questions, are relayed live, unchecked.
+//! - Object keys, numbers, tool names and other protocol values cannot be
+//!   redacted, so a match there blocks.
 //! - `requestState` and base64 data (`data` of images and audio, `blob`) are
-//!   skipped, since the receiver needs them unchanged. JSON numbers are not text.
+//!   skipped, since the receiver needs them unchanged.
 
 use std::{borrow::Cow, sync::Arc};
 
@@ -35,9 +35,7 @@ use crate::{
     },
     inference::{InferenceService, MemoryReservation},
     observability::ErrorOrigin,
-    providers::{
-        GuardedStreamFailure, GuardedStreamOutcome, GuardedStreamParams, buffer_and_check_response,
-    },
+    providers::{GuardedStreamFailure, GuardedStreamOutcome},
     resolution::{McpResolvedContext, ResolutionError},
     transport::{self, ProviderError},
 };
@@ -47,12 +45,13 @@ use super::{
         JSONRPC_INTERNAL_ERROR, UpstreamReadError, accepted_response, apply_mcp_response_headers,
         json_mcp_response, mcp_http_error, resolution_error_response,
     },
+    live_sse::{ResultCheck, ServerMessages},
     param_headers::{has_param_headers, sync_param_headers},
     protocol::{
         JSONRPC_INVALID_PARAMS, META_PROTOCOL_VERSION_KEY, ParsedMcpRequest, jsonrpc_error,
     },
-    proxy::{MAX_MCP_RESPONSE_BYTES, finish_with_error},
-    sse::{SseRelayConfig, end_after_json_rpc_response, relay_sse_stream, upstream_sse_chunks},
+    proxy::finish_with_error,
+    sse::{SseRelayConfig, relay_sse_stream, upstream_sse_chunks},
     telemetry::McpTelemetrySession,
 };
 
@@ -171,7 +170,7 @@ const MCP_REQUEST_SPEC: PayloadSpec = PayloadSpec {
     speaker: Speaker::User,
 };
 
-const fn mcp_response_spec(format: ResponseFormat) -> PayloadSpec {
+pub(super) const fn mcp_response_spec(format: ResponseFormat) -> PayloadSpec {
     PayloadSpec {
         node: &MCP_RESPONSE_NODE,
         format,
@@ -207,6 +206,31 @@ pub(super) struct GuardrailCallContext<'a> {
     pub(super) resolved: &'a McpResolvedContext,
     pub(super) parsed: &'a ParsedMcpRequest,
     pub(super) correlation: &'a RequestCorrelation,
+}
+
+/// The JSON-RPC error a client gets instead of a blocked call or its result.
+pub(super) fn rejection_error(
+    request_id: Option<&Value>,
+    rejection: &GuardrailRejection,
+    server_name: &str,
+    tool_name: Option<&str>,
+) -> Value {
+    let rpc_code = if rejection.error_origin() == ErrorOrigin::Client {
+        JSONRPC_INVALID_PARAMS
+    } else {
+        JSONRPC_INTERNAL_ERROR
+    };
+    jsonrpc_error(
+        request_id.unwrap_or(&Value::Null),
+        rpc_code,
+        rejection.message(),
+        Some(json!({
+            "type": rejection.error_type(),
+            "code": rejection.error_code(),
+            "server": server_name,
+            "tool": tool_name.unwrap_or(""),
+        })),
+    )
 }
 
 type GuardrailRejected = Box<(Response, String)>;
@@ -260,7 +284,9 @@ impl GuardrailCallContext<'_> {
         session_id: Option<HeaderValue>,
         telemetry_session: &mut McpTelemetrySession,
     ) -> (Response, String) {
-        telemetry_session.record_guardrail_error(rejection.error_origin(), rejection.error_code());
+        telemetry_session
+            .guardrails()
+            .record_error(rejection.error_origin(), rejection.error_code());
         self.correlation
             .observation()
             .record_error(rejection.error_origin(), rejection.error_code());
@@ -276,21 +302,11 @@ impl GuardrailCallContext<'_> {
         } else if self.parsed.is_notification() {
             accepted_response(protocol_version, None)
         } else {
-            let rpc_code = if rejection.error_origin() == ErrorOrigin::Client {
-                JSONRPC_INVALID_PARAMS
-            } else {
-                JSONRPC_INTERNAL_ERROR
-            };
-            let body = jsonrpc_error(
-                self.parsed.id.as_ref().unwrap_or(&Value::Null),
-                rpc_code,
-                rejection.message(),
-                Some(json!({
-                    "type": rejection.error_type(),
-                    "code": rejection.error_code(),
-                    "server": self.resolved.server().name(),
-                    "tool": self.parsed.target_name.as_deref().unwrap_or(""),
-                })),
+            let body = rejection_error(
+                self.parsed.id.as_ref(),
+                rejection,
+                self.resolved.server().name(),
+                self.parsed.target_name.as_deref(),
             );
             let mut response = json_mcp_response(StatusCode::OK, body, protocol_version);
             apply_mcp_response_headers(response.headers_mut(), None, session_id);
@@ -308,7 +324,7 @@ impl GuardrailCallContext<'_> {
     ) -> GuardrailEvalResult {
         let rejection = outcome.rejection();
         let (findings, rewritten, reservations) = outcome.into_response_parts();
-        telemetry_session.record_guardrails(findings);
+        telemetry_session.guardrails().record_findings(findings);
         if let Some(rejection) = rejection {
             return Err(Box::new(self.record_rejection_response(
                 &rejection,
@@ -453,10 +469,9 @@ impl GuardrailCallContext<'_> {
         Ok((Vec::from(rewritten.unwrap_or(body)), reservations))
     }
 
-    /// Buffers an MCP `tools/call` SSE response up to the matching JSON-RPC
-    /// response or `MAX_MCP_RESPONSE_BYTES`,
-    /// evaluates it through the shared [`buffer_and_check_response`] pipeline,
-    /// and relays the checked stream via [`relay_sse_stream`].
+    /// Checks the result of an MCP `tools/call` SSE response. When the server first
+    /// sends other messages, those are relayed live and the checked result follows on
+    /// the same stream; otherwise the response waits for the check.
     pub(super) async fn relay_guarded_sse(
         &self,
         upstream: reqwest::Response,
@@ -466,37 +481,51 @@ impl GuardrailCallContext<'_> {
     ) -> Response {
         self.correlation.observation().record_guardrails_evaluated();
         let status = upstream.status();
-        let format =
-            transport::identity_encoding(upstream.headers()).then_some(ResponseFormat::Sse);
-        let upstream = if format.is_some() {
-            end_after_json_rpc_response(
-                upstream,
-                self.parsed.id.clone(),
-                Arc::clone(self.inference.guardrails().memory_budget()),
-                self.inference.cpu(),
-            )
-        } else {
-            upstream
-        };
         let remaining = config
             .max_execution_time
             .saturating_sub(telemetry_session.started().elapsed());
-        let params = GuardedStreamParams {
-            format,
-            max_bytes: MAX_MCP_RESPONSE_BYTES,
-            response_guardrails: self.resolved.response_guardrails(),
-            memory_budget: self.inference.guardrails().memory_budget(),
+        let check = ResultCheck {
+            guardrails: self.inference.guardrails().clone(),
+            response_guardrails: self.resolved.response_guardrails().to_vec(),
+            organization_id: self
+                .resolved
+                .attribution()
+                .organization_id()
+                .as_str()
+                .to_owned(),
+            incoming_headers: self.incoming_headers.clone(),
+            correlation: self.correlation.clone(),
+            cpu: self.inference.cpu(),
+            request_id: self.parsed.id.clone(),
+            server_name: self.resolved.server().name().to_owned(),
+            tool_name: self.parsed.target_name.clone(),
             deadline: tokio::time::Instant::now() + remaining,
             stall_timeout: config.stall_timeout,
+            record: telemetry_session.guardrails().clone(),
         };
-        let outcome = buffer_and_check_response(upstream, params, |format, chunks| {
-            self.evaluate(
-                mcp_response_spec(format),
-                self.resolved.response_guardrails(),
-                chunks,
-            )
-        })
-        .await;
+        let outcome = if transport::identity_encoding(upstream.headers()) {
+            let mut messages = ServerMessages::new(
+                upstream,
+                self.inference.cpu(),
+                Arc::clone(self.inference.guardrails().memory_budget()),
+            );
+            let first = tokio::time::timeout_at(check.deadline, messages.next()).await;
+            if let Ok(Some(first)) = first {
+                return relay_sse_stream(
+                    self.inference,
+                    status,
+                    check.into_live_stream(first, messages),
+                    reservation,
+                    telemetry_session,
+                    config,
+                );
+            }
+            check
+                .check(messages.into_rest(), Some(ResponseFormat::Sse))
+                .await
+        } else {
+            check.check(upstream, None).await
+        };
         self.finish_guarded_sse(status, outcome, reservation, telemetry_session, config)
     }
 
@@ -515,7 +544,7 @@ impl GuardrailCallContext<'_> {
                 body_reservation,
                 guardrail_reservations,
             } => {
-                telemetry_session.record_guardrails(findings);
+                telemetry_session.guardrails().record_findings(findings);
                 relay_sse_stream(
                     self.inference,
                     status,
@@ -531,7 +560,7 @@ impl GuardrailCallContext<'_> {
                 reservation: buf_reservation,
                 findings,
             } => {
-                telemetry_session.record_guardrails(findings);
+                telemetry_session.guardrails().record_findings(findings);
                 let combined =
                     stream::iter(prefix.into_iter().map(Ok)).chain(upstream_sse_chunks(response));
                 relay_sse_stream(
@@ -546,7 +575,7 @@ impl GuardrailCallContext<'_> {
             GuardedStreamOutcome::Failed {
                 cause, findings, ..
             } => {
-                telemetry_session.record_guardrails(findings);
+                telemetry_session.guardrails().record_findings(findings);
                 let (response, message) = match cause {
                     GuardedStreamFailure::Rejected(rejection) => self.record_rejection_response(
                         &rejection,

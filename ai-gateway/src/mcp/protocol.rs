@@ -1053,6 +1053,25 @@ pub(crate) fn is_json_rpc_response_payload(payload: &[u8], expected_id: Option<&
         })
 }
 
+/// Whether an SSE event's `data` payload is a request or notification from the
+/// server, or an empty priming event. A payload a client could read as a
+/// response is not.
+pub(crate) fn is_server_message_payload(payload: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Probe<'a> {
+        #[serde(borrow)]
+        method: Cow<'a, str>,
+        #[serde(borrow)]
+        result: Option<&'a RawValue>,
+        #[serde(borrow)]
+        error: Option<&'a RawValue>,
+    }
+    payload.trim_ascii().is_empty()
+        || serde_json::from_slice::<Probe<'_>>(payload).is_ok_and(|probe| {
+            !probe.method.is_empty() && probe.result.is_none() && probe.error.is_none()
+        })
+}
+
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of
 /// `result`/`error` when `include_content` is true to avoid cloning large payloads.
 pub(crate) fn extract_response_outcome(

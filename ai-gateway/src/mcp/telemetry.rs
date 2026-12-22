@@ -1,4 +1,7 @@
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
 
 use serde_json::{Value, value::RawValue};
 
@@ -30,12 +33,40 @@ struct PendingTelemetry {
     input: Option<Box<RawValue>>,
     /// The raw input was withheld because a guardrail may rewrite it.
     needs_checked_input: bool,
-    guardrails: Vec<Finding>,
-    guardrail_error: Option<(ErrorOrigin, &'static str)>,
+}
+
+#[derive(Default)]
+struct GuardrailResults {
+    findings: Vec<Finding>,
+    error: Option<(ErrorOrigin, &'static str)>,
+}
+
+/// The guardrail results of one call. Clones share them, so a check that ends while
+/// the response is already streaming still reaches the session's observation.
+#[derive(Clone, Default)]
+pub(super) struct GuardrailRecord(Arc<Mutex<GuardrailResults>>);
+
+impl GuardrailRecord {
+    pub(super) fn record_findings(&self, findings: Vec<Finding>) {
+        self.update(|results| results.findings.extend(findings));
+    }
+
+    pub(super) fn record_error(&self, origin: ErrorOrigin, code: &'static str) {
+        self.update(|results| results.error = Some((origin, code)));
+    }
+
+    fn take(&self) -> GuardrailResults {
+        self.update(std::mem::take)
+    }
+
+    fn update<T>(&self, update: impl FnOnce(&mut GuardrailResults) -> T) -> T {
+        update(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
 }
 
 pub(super) struct McpTelemetrySession {
     pending: Option<PendingTelemetry>,
+    guardrails: GuardrailRecord,
     ingestion_mode: IngestionMode,
     started: Instant,
 }
@@ -83,13 +114,12 @@ impl McpTelemetrySession {
                 start_time_unix_ms: now_unix_ms(),
                 input,
                 needs_checked_input,
-                guardrails: Vec::new(),
-                guardrail_error: None,
             }),
             _ => None,
         };
         Self {
             pending,
+            guardrails: GuardrailRecord::default(),
             ingestion_mode,
             started: Instant::now(),
         }
@@ -119,16 +149,8 @@ impl McpTelemetrySession {
         }
     }
 
-    pub(super) fn record_guardrails(&mut self, findings: Vec<Finding>) {
-        if let Some(pending) = &mut self.pending {
-            pending.guardrails.extend(findings);
-        }
-    }
-
-    pub(super) fn record_guardrail_error(&mut self, origin: ErrorOrigin, code: &'static str) {
-        if let Some(pending) = &mut self.pending {
-            pending.guardrail_error = Some((origin, code));
-        }
+    pub(super) fn guardrails(&self) -> &GuardrailRecord {
+        &self.guardrails
     }
 
     pub(super) fn finish(
@@ -151,6 +173,7 @@ impl McpTelemetrySession {
         let Some(pending) = self.pending.take() else {
             return;
         };
+        let guardrails = self.guardrails.take();
         let duration_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let facts = McpCallFacts {
             server_id: pending.server_id,
@@ -169,8 +192,8 @@ impl McpTelemetrySession {
             error_message,
             input: pending.input,
             output,
-            guardrails: pending.guardrails,
-            guardrail_error: pending.guardrail_error,
+            guardrails: guardrails.findings,
+            guardrail_error: guardrails.error,
         };
         pending.telemetry.record_mcp(pending.delivery, facts);
     }

@@ -131,7 +131,7 @@ impl SseDecoder {
         self.line.len() + self.data.len()
     }
 
-    pub(super) fn finish(&self) -> bool {
+    pub(crate) fn finish(&self) -> bool {
         !self.incomplete
             && !self.line_nonempty
             && self.data.is_empty()

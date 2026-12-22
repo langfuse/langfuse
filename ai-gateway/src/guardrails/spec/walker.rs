@@ -338,7 +338,7 @@ impl<'a> Walker<'_, 'a> {
         }
     }
 
-    /// Every string and object key below `raw`.
+    /// Every string, number and object key below `raw`.
     fn read_everything(
         &mut self,
         emit: Emit,
@@ -368,6 +368,11 @@ impl<'a> Walker<'_, 'a> {
                     Ok(())
                 },
             ),
+            // Redacting a number would change its type, so a match blocks. Protocol
+            // values such as request ids are not worth blocking a call for.
+            Some(b'-' | b'0'..=b'9') if !matches!(emit, Emit::Fixed) => {
+                self.emit_fixed(Cow::Borrowed(raw))
+            }
             _ => Ok(()),
         }
     }
