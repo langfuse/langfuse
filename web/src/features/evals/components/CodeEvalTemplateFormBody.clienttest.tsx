@@ -25,6 +25,9 @@ vi.mock("@/src/features/notifications/showErrorToast", () => ({
 vi.mock("@/src/features/evals/transcriptEvalsAccess", () => ({
   useCanViewTraceTranscriptsEvals: () => false,
 }));
+vi.mock("@/src/features/evals/sessionEvalsAccess", () => ({
+  useCanViewSessionEvals: () => false,
+}));
 
 beforeAll(() => {
   Object.defineProperty(Range.prototype, "getClientRects", {

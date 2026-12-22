@@ -1,4 +1,6 @@
 import type * as SharedServer from "@langfuse/shared/src/server";
+import type { NextApiRequest, NextApiResponse } from "next";
+import { createMocks } from "node-mocks-http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const EVENT_BUS_ARN =
@@ -6,6 +8,7 @@ const EVENT_BUS_ARN =
 
 const mocks = vi.hoisted(() => ({
   env: {
+    ADMIN_API_KEY: "test-admin-api-key",
     NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" as string | undefined,
     CLICKHOUSE_BILLING_EVENT_BUS_ARN:
       "arn:aws:events:eu-central-1:720474339533:event-bus/control-plane-events" as
@@ -58,6 +61,7 @@ import {
   emitChbProjectEvent,
   sendChbProjectEvent,
 } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
+import replayProjects from "@/src/pages/api/admin/chb-project-backfill";
 import { logger } from "@langfuse/shared/src/server";
 
 const loggerError = vi
@@ -298,6 +302,64 @@ describe("chbProjectEvents", () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
+  async function replay(
+    body = { organizationId: ORG_ID },
+    token = mocks.env.ADMIN_API_KEY,
+  ) {
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body,
+    });
+    await replayProjects(req, res);
+    return res;
+  }
+
+  describe("POST /api/admin/chb-project-backfill", () => {
+    it("requires the admin key before looking up an organization", async () => {
+      const res = await replay({ organizationId: ORG_ID }, "wrong-key");
+      expect(res.statusCode).toBe(401);
+      expect(mocks.findOrg).not.toHaveBeenCalled();
+    });
+
+    it("rejects a blank organization ID", async () => {
+      expect((await replay({ organizationId: " " })).statusCode).toBe(400);
+      expect(mocks.findOrg).not.toHaveBeenCalled();
+    });
+
+    it("distinguishes a missing org from an org without a billing link", async () => {
+      mocks.findOrg
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(orgRow({}));
+      expect((await replay()).statusCode).toBe(404);
+      expect((await replay()).statusCode).toBe(409);
+      expect(mocks.findProjects).not.toHaveBeenCalled();
+    });
+
+    it("refuses a manual link that conflicts with an active Stripe subscription", async () => {
+      mocks.findOrg.mockResolvedValue(
+        orgRow({
+          clickhouse: { organizationId: CHB_ORG_ID },
+          stripe: { activeSubscriptionId: "sub_1" },
+        }),
+      );
+      expect((await replay()).statusCode).toBe(409);
+      expect(mocks.findProjects).not.toHaveBeenCalled();
+    });
+
+    it("distinguishes an empty project list from a failed lookup", async () => {
+      mocks.findOrg.mockResolvedValue(
+        orgRow({ clickhouse: { organizationId: CHB_ORG_ID } }),
+      );
+      const empty = await replay();
+      expect(empty.statusCode).toBe(200);
+      expect(empty._getJSONData()).toEqual({ sent: 0, failed: 0 });
+
+      mocks.findProjects.mockRejectedValueOnce(new Error("postgres down"));
+      expect((await replay()).statusCode).toBe(500);
+    });
+  });
+
   describe("backfillChbProjectEvents", () => {
     it("sends CREATED for every existing project once the org has checked out", async () => {
       mocks.findOrg.mockResolvedValue(
@@ -308,9 +370,10 @@ describe("chbProjectEvents", () => {
         { id: "project-b" },
       ]);
 
-      await expect(
-        backfillChbProjectEvents({ orgId: ORG_ID }),
-      ).resolves.toEqual({ sent: 2, failed: 0 });
+      const res = await replay();
+      expect(res.statusCode).toBe(200);
+      expect(res._getJSONData()).toEqual({ sent: 2, failed: 0 });
+      expect(mocks.findOrg).toHaveBeenCalledWith({ where: { id: ORG_ID } });
 
       // Soft-deleted projects must stay out of the backfill: CHB would start
       // metering a project the org can no longer see.
@@ -339,7 +402,7 @@ describe("chbProjectEvents", () => {
 
       await expect(
         backfillChbProjectEvents({ orgId: ORG_ID }),
-      ).resolves.toEqual({ sent: 0, failed: 0 });
+      ).resolves.toEqual({ error: "not_linked" });
 
       expect(mocks.findProjects).not.toHaveBeenCalled();
       expect(mocks.send).not.toHaveBeenCalled();
@@ -370,9 +433,9 @@ describe("chbProjectEvents", () => {
         });
       });
 
-      await expect(
-        backfillChbProjectEvents({ orgId: ORG_ID }),
-      ).resolves.toEqual({ sent: 1, failed: 1 });
+      const res = await replay();
+      expect(res.statusCode).toBe(502);
+      expect(res._getJSONData()).toMatchObject({ sent: 1, failed: 1 });
 
       // Retry #2 and #3 carry only project-a; project-b is not resent.
       expect(
@@ -403,7 +466,7 @@ describe("chbProjectEvents", () => {
 
       await expect(
         backfillChbProjectEvents({ orgId: ORG_ID }),
-      ).resolves.toEqual({ sent: 0, failed: 0 });
+      ).resolves.toEqual({ error: "backfill_failed" });
       expect(loggerError).toHaveBeenCalled();
     });
   });

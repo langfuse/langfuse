@@ -443,6 +443,7 @@ export function CreateProjectMemberDialog({
                           `(${MEMBER_INVITE_FAILURE_LABELS[reason].toLowerCase()})`
                         }
                         status={reason === undefined ? "default" : "error"}
+                        corners="nested"
                         remove={remove}
                       />
                     );

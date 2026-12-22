@@ -1,6 +1,10 @@
 // @vitest-environment node
 
-import { getSafeRedirectPath, stripBasePath } from "@/src/utils/redirect";
+import {
+  buildSignInRedirectUrl,
+  getSafeRedirectPath,
+  stripBasePath,
+} from "@/src/utils/redirect";
 import { env } from "@/src/env.mjs";
 
 describe("getSafeRedirectPath", () => {
@@ -459,5 +463,59 @@ describe("stripBasePath", () => {
         "/appslication/dashboard",
       );
     });
+  });
+});
+
+describe("buildSignInRedirectUrl", () => {
+  const originalBasePath = env.NEXT_PUBLIC_BASE_PATH;
+
+  afterEach(() => {
+    (env as any).NEXT_PUBLIC_BASE_PATH = originalBasePath;
+  });
+
+  it("stores the current path so sign-in can return to it", () => {
+    (env as any).NEXT_PUBLIC_BASE_PATH = undefined;
+
+    expect(
+      buildSignInRedirectUrl({
+        asPath: "/project/p1/traces/t1?observation=o1",
+        pathname: "/project/[projectId]/traces/[traceId]",
+      }),
+    ).toBe(
+      `/auth/sign-in?targetPath=${encodeURIComponent("/project/p1/traces/t1?observation=o1")}`,
+    );
+  });
+
+  it("strips the configured base path before storing targetPath", () => {
+    (env as any).NEXT_PUBLIC_BASE_PATH = "/my-app";
+
+    expect(
+      buildSignInRedirectUrl({
+        asPath: "/my-app/project/p1/sessions/s1",
+        pathname: "/project/[projectId]/sessions/[sessionId]",
+      }),
+    ).toBe(
+      `/auth/sign-in?targetPath=${encodeURIComponent("/project/p1/sessions/s1")}`,
+    );
+  });
+
+  it("omits targetPath when the only safe destination is root", () => {
+    (env as any).NEXT_PUBLIC_BASE_PATH = undefined;
+
+    expect(buildSignInRedirectUrl({ asPath: "/", pathname: "/" })).toBe(
+      "/auth/sign-in",
+    );
+    expect(
+      buildSignInRedirectUrl({
+        asPath: "//evil.example/phish",
+        pathname: "/",
+      }),
+    ).toBe("/auth/sign-in");
+    expect(
+      buildSignInRedirectUrl({
+        asPath: "/project/[projectId]/traces/[traceId]",
+        pathname: "/project/[projectId]/traces/[traceId]",
+      }),
+    ).toBe("/auth/sign-in");
   });
 });
