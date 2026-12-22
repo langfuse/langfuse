@@ -23,7 +23,10 @@ use crate::{
 use super::{
     errors::apply_mcp_response_headers,
     legacy_session::{NegotiatedSource, is_genuine_protocol_mismatch},
-    protocol::{extract_response_outcome, insert_modern_result_type},
+    protocol::{
+        ResponseOutcome, extract_response_outcome, insert_modern_result_type,
+        probe_response_outcome,
+    },
     proxy::MAX_MCP_RESPONSE_BYTES,
     telemetry::McpTelemetrySession,
 };
@@ -33,16 +36,16 @@ pub(super) struct SseRelayConfig {
     pub(super) session_id: Option<HeaderValue>,
     pub(super) max_execution_time: Duration,
     pub(super) stall_timeout: Duration,
+    pub(super) expected_id: Option<Value>,
     pub(super) source: NegotiatedSource,
 }
-
-type SseOutcome = (bool, Option<String>, Option<Value>);
 
 struct McpSseObserver {
     decoder: SseDecoder,
     status: StatusCode,
     include_content: bool,
-    final_outcome: Option<SseOutcome>,
+    expected_id: Option<Value>,
+    final_outcome: Option<ResponseOutcome>,
     telemetry_session: McpTelemetrySession,
     source: NegotiatedSource,
 }
@@ -64,12 +67,18 @@ impl StreamObserver for McpSseObserver {
                 {
                     tokio::spawn(async move { cache.invalidate().await });
                 }
-                if capture_telemetry
-                    && let Ok(mut value) = serde_json::from_slice::<Value>(payload)
-                    && (value.get("result").is_some() || value.get("error").is_some())
-                {
-                    self.final_outcome =
-                        Some(extract_response_outcome(&mut value, self.include_content));
+                if !capture_telemetry {
+                    return;
+                }
+                let expected_id = self.expected_id.as_ref();
+                let outcome = match serde_json::from_slice::<Value>(payload) {
+                    Ok(mut value) => {
+                        extract_response_outcome(&mut value, expected_id, self.include_content)
+                    }
+                    Err(_) => probe_response_outcome(payload, expected_id),
+                };
+                if outcome.is_some() {
+                    self.final_outcome = outcome;
                 }
             });
     }
@@ -93,7 +102,14 @@ impl StreamObserver for McpSseObserver {
                 McpObservationLevel::Warning,
                 Some("Client cancelled the response".to_owned()),
             ),
-            RelayOutcome::Eof if !http_is_error && !has_rpc_outcome && !decoder_incomplete => (
+            RelayOutcome::Eof if !http_is_error && !has_rpc_outcome && decoder_incomplete => (
+                McpObservationLevel::Warning,
+                Some(
+                    "Upstream MCP response was too large to capture; its result is unknown"
+                        .to_owned(),
+                ),
+            ),
+            RelayOutcome::Eof if !http_is_error && !has_rpc_outcome => (
                 McpObservationLevel::Error,
                 Some("Upstream MCP SSE stream ended without a JSON-RPC response".to_owned()),
             ),
@@ -141,6 +157,7 @@ pub(super) fn relay_sse_response(
         decoder: SseDecoder::default(),
         status,
         include_content: telemetry_session.is_full_ingestion(),
+        expected_id: config.expected_id,
         final_outcome: None,
         telemetry_session,
         source: config.source,

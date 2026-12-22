@@ -3,6 +3,9 @@ import { prisma } from "@langfuse/shared/src/db";
 export const PLAN_DISABLED_ERROR =
   "Scheduled blob storage exports are not included in your organization's plan. Upgrade the plan to re-enable the export, or delete the integration.";
 
+export const AUDIT_LOG_EXPORT_PLAN_DISABLED_ERROR =
+  "The audit log export is not included in your organization's plan. Upgrade the plan to re-enable the export, or delete it.";
+
 // Selects the integration unless the scheduler disabled it for its plan. An
 // export run that was already in flight must not replace that reason.
 const unlessPlanDisabled = (integrationId: string) => ({
@@ -10,7 +13,11 @@ const unlessPlanDisabled = (integrationId: string) => ({
   OR: [
     { enabled: true },
     { lastError: null },
-    { lastError: { not: PLAN_DISABLED_ERROR } },
+    {
+      lastError: {
+        notIn: [PLAN_DISABLED_ERROR, AUDIT_LOG_EXPORT_PLAN_DISABLED_ERROR],
+      },
+    },
   ],
 });
 

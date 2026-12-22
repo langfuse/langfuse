@@ -112,7 +112,7 @@ export function DeleteButton({
       {({ openDialog }) =>
         icon ? (
           <IconOnlyButton
-            icon={<TrashIcon size="base" />}
+            icon={<TrashIcon size="base" color="default" />}
             label={title ?? "Delete"}
             aria-label={ariaLabel ?? "delete"}
             disabledReason={

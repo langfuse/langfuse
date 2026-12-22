@@ -329,6 +329,11 @@ function starterForTarget(
         getDefaultCodeEvalSource(
           sourceCodeLanguage,
           EvalTargetObject.TRACE_TRANSCRIPT,
+        ) ||
+      sourceCode ===
+        getDefaultCodeEvalSource(
+          sourceCodeLanguage,
+          EvalTargetObject.SESSION_TRANSCRIPT,
         ));
   return isUneditedStarter
     ? getDefaultCodeEvalSource(sourceCodeLanguage, targetObject)

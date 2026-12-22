@@ -19,7 +19,7 @@ import {
 
 const makeEntry = (table: string) => ({
   jobId: `job-${table}`,
-  projectId: "p-1",
+  owner: { projectId: "p-1" },
   table,
   minTimestamp: "2025-12-01T00:00:00.000Z",
   maxTimestamp: "2025-12-02T00:00:00.000Z",
