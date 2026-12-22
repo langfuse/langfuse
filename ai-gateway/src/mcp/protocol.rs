@@ -347,6 +347,19 @@ pub(crate) fn parse_mcp_request(
         error_id,
     )?;
 
+    let raw_body = match params_protocol_version {
+        Some(requested) if method == "initialize" && requested != MCP_LEGACY_PROTOCOL_VERSION => {
+            rewrite_initialize_version(&raw_body).ok_or_else(|| {
+                ProtocolRejection::unsupported_version(
+                    error_id,
+                    "Unsupported protocol version",
+                    Some(requested),
+                )
+            })?
+        }
+        _ => raw_body,
+    };
+
     let trace_headers = effective_trace_headers(headers, params_meta);
     let client_capabilities_json = params_meta
         .and_then(|meta| meta.get(META_CLIENT_CAPABILITIES_KEY))
@@ -491,16 +504,6 @@ fn validate_protocol_and_metadata_headers(
                 JSONRPC_INVALID_HEADER_METADATA,
                 "Legacy initialize handshake cannot use MCP-Protocol-Version: 2026-07-28",
                 None,
-            ));
-        }
-        if method == "initialize"
-            && let Some(requested_version) = params_protocol_version
-            && requested_version != MCP_LEGACY_PROTOCOL_VERSION
-        {
-            return Err(ProtocolRejection::unsupported_version(
-                error_id,
-                "Unsupported protocol version",
-                Some(requested_version),
             ));
         }
         // Strip inbound Mcp-Session-Id on `initialize` to prevent session fixation;
@@ -726,6 +729,28 @@ pub(crate) fn rewrite_virtual_tools_call_body(
     }
     chunks.push(raw_body.slice(cursor..));
     Some(chunks)
+}
+
+/// Asks upstream for the `initialize` version the gateway supports. MCP lets a
+/// server answer with another version than requested, so older clients can
+/// continue on it instead of failing to connect.
+fn rewrite_initialize_version(raw_body: &Bytes) -> Option<Bytes> {
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        params: Params<'a>,
+    }
+    #[derive(Deserialize)]
+    struct Params<'a> {
+        #[serde(borrow, rename = "protocolVersion")]
+        protocol_version: &'a RawValue,
+    }
+
+    let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
+    let (start, end) = raw_value_byte_span(raw_body, envelope.params.protocol_version)?;
+    let version = serde_json::to_vec(MCP_LEGACY_PROTOCOL_VERSION).ok()?;
+    let body = [raw_body.get(..start)?, &version, raw_body.get(end..)?].concat();
+    Some(body.into())
 }
 
 fn raw_value_byte_span(raw_body: &Bytes, value: &RawValue) -> Option<(usize, usize)> {
