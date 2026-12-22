@@ -206,7 +206,8 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
   // Enter picks the first option, so a word must not select a whole source or everything.
   const itemNamePatterns =
     options.matchItemNameOnly &&
-    (allMatch.length > 0 || sources.length > 0 || matchingItems.length >= 2)
+    needle !== options.allSearchText &&
+    (allMatch.length > 0 || sources.length > 0)
       ? wordPatterns.map((pattern) => ({ kind: "pattern" as const, pattern }))
       : [];
 
