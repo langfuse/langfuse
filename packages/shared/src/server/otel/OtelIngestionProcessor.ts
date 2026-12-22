@@ -3296,9 +3296,11 @@ export class OtelIngestionProcessor {
 
         // Try reading token details from ai.usage
         if (
-          ["ai.usage.cachedInputTokens", "ai.usage.reasoningTokens"].some((k) =>
-            Object.keys(attributes).includes(k),
-          )
+          [
+            "ai.usage.cachedInputTokens",
+            "ai.usage.reasoningTokens",
+            "ai.usage.inputTokenDetails.cacheWriteTokens",
+          ].some((k) => Object.keys(attributes).includes(k))
         ) {
           if ("ai.usage.cachedInputTokens" in attributes) {
             const value = attributes["ai.usage.cachedInputTokens"] as string;
@@ -3313,6 +3315,15 @@ export class OtelIngestionProcessor {
 
             usageDetails["output_reasoning_tokens"] =
               typeof parsed === "number" ? parsed : JSON.parse(value).intValue;
+          }
+          if ("ai.usage.inputTokenDetails.cacheWriteTokens" in attributes) {
+            const value = attributes[
+              "ai.usage.inputTokenDetails.cacheWriteTokens"
+            ] as string;
+            const parsed = JSON.parse(value);
+
+            usageDetails["input_cache_creation"] =
+              typeof parsed === "number" ? parsed : parsed.intValue;
           }
         }
 
