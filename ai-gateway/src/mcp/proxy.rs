@@ -11,7 +11,7 @@ use reqwest_tracing::DisableOtelPropagation;
 use serde_json::Value;
 
 use crate::{
-    capture::sse::SseDecoder,
+    capture::sse::{SseDecoder, UTF8_BOM},
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
     http::{InferenceHttpError, read_request_body},
@@ -43,7 +43,7 @@ use super::{
         McpProtocolEra, ParsedMcpRequest, check_request_capabilities, extract_response_outcome,
         filter_upstream_json_response, insert_modern_result_type, is_json_rpc_response_payload,
         jsonrpc_has_error, jsonrpc_has_result, needs_capability_response_filtering,
-        parse_mcp_request, validate_http_headers,
+        parse_mcp_request, probe_response_outcome, validate_http_headers,
     },
     sse::{SseRelayConfig, relay_sse_response},
     telemetry::McpTelemetrySession,
@@ -87,7 +87,7 @@ enum ProcessedUpstreamBody {
     UnparseableFiltered,
     Raw {
         bytes: Vec<u8>,
-        error_message: Option<&'static str>,
+        error_message: Option<String>,
     },
 }
 
@@ -1072,7 +1072,7 @@ fn finalize_buffered_response(
             telemetry_session.finish(
                 Some(upstream_status.as_u16()),
                 level,
-                error_message.map(str::to_owned).or_else(|| {
+                error_message.or_else(|| {
                     http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16()))
                 }),
                 None,
@@ -1136,12 +1136,21 @@ fn process_buffered_response(
     let requires_answer =
         needs_telemetry && options.upstream_status.is_success() && expected_id.is_some();
     let Some(mut json_value) = parsed else {
-        // `Value` rejects some answers that clients accept, such as lone surrogates in strings.
-        let is_invalid =
-            requires_answer && !is_json_rpc_response_payload(&output_bytes, expected_id);
+        let error_message = if requires_answer {
+            // HTTP clients ignore a leading BOM when they decode a JSON body.
+            let payload = output_bytes
+                .strip_prefix(&UTF8_BOM)
+                .unwrap_or(&output_bytes);
+            probe_response_outcome(payload, expected_id).map_or_else(
+                || Some(INVALID_ANSWER_MESSAGE.to_owned()),
+                |(_, error_message, _)| error_message,
+            )
+        } else {
+            None
+        };
         return ProcessedUpstreamBody::Raw {
             bytes: output_bytes,
-            error_message: is_invalid.then_some(INVALID_ANSWER_MESSAGE),
+            error_message,
         };
     };
     let initialize_accepted = method == "initialize"

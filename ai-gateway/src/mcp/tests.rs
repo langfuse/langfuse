@@ -3565,18 +3565,19 @@ struct AnswerCase {
 fn answer_cases() -> Vec<AnswerCase> {
     const JSON: &str = "application/json";
     const SSE: &str = "text/event-stream";
-    const INVALID: Option<&str> =
-        Some("Upstream MCP server did not return a valid JSON-RPC response to this request");
-    const NO_ANSWER: Option<&str> =
-        Some("Upstream MCP SSE stream ended without a JSON-RPC response");
-    const TOO_LARGE: Option<&str> =
-        Some("Upstream MCP response was too large to capture; its result is unknown");
+    const INVALID: &str =
+        "Upstream MCP server did not return a valid JSON-RPC response to this request";
+    const NO_ANSWER: &str = "Upstream MCP SSE stream ended without a JSON-RPC response";
+    const TOO_LARGE: &str = "Upstream MCP response was too large to capture; its result is unknown";
     const NO_ID_ERROR: &str =
         r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"bad"}}"#;
 
     let answer = r#"{"jsonrpc":"2.0","id":"call-1","result":{"content":[]}}"#;
     let other_id = answer.replace("call-1", "call-2");
     let lone_surrogate = answer.replace("[]", r#"[{"type":"text","text":"\ud83d"}]"#);
+    let surrogate_tool_error = lone_surrogate.replace("}]", r#"}],"isError":true"#);
+    let surrogate_error =
+        r#"{"jsonrpc":"2.0","id":"call-1","error":{"code":-32602,"message":"\ud83d"}}"#;
     let progress = r#"{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"p","progress":1}}"#;
     let server_request = r#"{"jsonrpc":"2.0","id":"srv-1","method":"roots/list"}"#;
     let filler = "x".repeat(crate::capture::MAX_OUTPUT_CAPTURE_BYTES);
@@ -3587,70 +3588,62 @@ fn answer_cases() -> Vec<AnswerCase> {
     let large_message = format!(r#"{{"jsonrpc":"2.0","method":"{filler}"}}"#);
     let events = |payloads: &[&str]| format!("data: {}\n\n", payloads.join("\n\ndata: "));
 
-    [
-        (
-            "html",
-            "text/html",
-            "<html>Down</html>".to_owned(),
-            "ERROR",
-            INVALID,
-        ),
-        ("empty", JSON, String::new(), "ERROR", INVALID),
-        (
-            "other_json",
-            JSON,
-            r#"{"ok":true}"#.to_owned(),
-            "ERROR",
-            INVALID,
-        ),
-        (
-            "sse_other_id",
-            SSE,
-            events(&[&other_id]),
-            "ERROR",
-            NO_ANSWER,
-        ),
-        ("other_id", JSON, other_id, "ERROR", INVALID),
-        (
-            "error_without_id",
-            JSON,
-            NO_ID_ERROR.to_owned(),
-            "ERROR",
-            Some("JSON-RPC error (-32700)"),
-        ),
-        (
-            "sse_large_error",
-            SSE,
-            events(&[&large_error]),
-            "WARNING",
-            TOO_LARGE,
-        ),
-        ("valid", JSON, answer.to_owned(), "DEFAULT", None),
-        ("lone_surrogate", JSON, lone_surrogate, "DEFAULT", None),
-        (
-            "sse_messages_first",
-            SSE,
-            events(&[progress, server_request, answer]),
-            "DEFAULT",
-            None,
-        ),
-        (
-            "sse_large_message_first",
-            SSE,
-            events(&[&large_message, answer]),
-            "DEFAULT",
-            None,
-        ),
-    ]
-    .into_iter()
-    .map(|(name, content_type, body, level, message)| AnswerCase {
+    let case = |name, content_type, body, level, message| AnswerCase {
         name,
         content_type,
         body,
         level,
         message,
-    })
-    .collect()
+    };
+    let valid = |name, content_type, body| case(name, content_type, body, "DEFAULT", None);
+    let error =
+        |name, content_type, body, message| case(name, content_type, body, "ERROR", Some(message));
+    let null_result = answer.replace(r#"{"content":[]}"#, "null");
+    let messages_first = events(&[progress, server_request, answer]);
+
+    vec![
+        error("html", "text/html", "<html>Down</html>".to_owned(), INVALID),
+        error("empty", JSON, String::new(), INVALID),
+        error("other_json", JSON, r#"{"ok":true}"#.to_owned(), INVALID),
+        error("sse_other_id", SSE, events(&[&other_id]), NO_ANSWER),
+        error("other_id", JSON, other_id, INVALID),
+        error(
+            "no_id",
+            JSON,
+            NO_ID_ERROR.to_owned(),
+            "JSON-RPC error (-32700)",
+        ),
+        error(
+            "surrogate_tool_error",
+            JSON,
+            surrogate_tool_error,
+            "Tool returned isError=true",
+        ),
+        error(
+            "sse_surrogate_error",
+            SSE,
+            events(&[surrogate_error]),
+            "JSON-RPC error (-32602)",
+        ),
+        case(
+            "sse_large_error",
+            SSE,
+            events(&[&large_error]),
+            "WARNING",
+            Some(TOO_LARGE),
+        ),
+        valid("valid", JSON, answer.to_owned()),
+        valid("null_result", JSON, null_result),
+        valid("bom", JSON, format!("\u{feff}{answer}")),
+        valid("sse_surrogate", SSE, events(&[&lone_surrogate])),
+        valid("surrogate", JSON, lone_surrogate),
+        valid("sse_messages_first", SSE, messages_first),
+        valid(
+            "sse_large_message_first",
+            SSE,
+            events(&[&large_message, answer]),
+        ),
+    ]
 }
 
 async fn start_answer_upstream(cases: Arc<[AnswerCase]>) -> FakeServer {

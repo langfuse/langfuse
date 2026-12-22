@@ -23,7 +23,10 @@ use crate::{
 use super::{
     errors::apply_mcp_response_headers,
     legacy_session::{NegotiatedSource, is_genuine_protocol_mismatch},
-    protocol::{extract_response_outcome, insert_modern_result_type},
+    protocol::{
+        ResponseOutcome, extract_response_outcome, insert_modern_result_type,
+        probe_response_outcome,
+    },
     proxy::MAX_MCP_RESPONSE_BYTES,
     telemetry::McpTelemetrySession,
 };
@@ -37,14 +40,12 @@ pub(super) struct SseRelayConfig {
     pub(super) source: NegotiatedSource,
 }
 
-type SseOutcome = (bool, Option<String>, Option<Value>);
-
 struct McpSseObserver {
     decoder: SseDecoder,
     status: StatusCode,
     include_content: bool,
     expected_id: Option<Value>,
-    final_outcome: Option<SseOutcome>,
+    final_outcome: Option<ResponseOutcome>,
     telemetry_session: McpTelemetrySession,
     source: NegotiatedSource,
 }
@@ -66,15 +67,18 @@ impl StreamObserver for McpSseObserver {
                 {
                     tokio::spawn(async move { cache.invalidate().await });
                 }
-                if capture_telemetry
-                    && let Ok(mut value) = serde_json::from_slice::<Value>(payload)
-                    && let Some(outcome) = extract_response_outcome(
-                        &mut value,
-                        self.expected_id.as_ref(),
-                        self.include_content,
-                    )
-                {
-                    self.final_outcome = Some(outcome);
+                if !capture_telemetry {
+                    return;
+                }
+                let expected_id = self.expected_id.as_ref();
+                let outcome = match serde_json::from_slice::<Value>(payload) {
+                    Ok(mut value) => {
+                        extract_response_outcome(&mut value, expected_id, self.include_content)
+                    }
+                    Err(_) => probe_response_outcome(payload, expected_id),
+                };
+                if outcome.is_some() {
+                    self.final_outcome = outcome;
                 }
             });
     }
