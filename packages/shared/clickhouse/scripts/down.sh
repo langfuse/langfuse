@@ -36,6 +36,9 @@ export CLICKHOUSE_DB="${CLICKHOUSE_DB:-default}"
 # Ensure CLICKHOUSE_CLUSTER_NAME is set
 export CLICKHOUSE_CLUSTER_NAME="${CLICKHOUSE_CLUSTER_NAME:-default}"
 
+# Export so prepare-migrations.mjs sees a value loaded from .env.
+export CLICKHOUSE_MIGRATION_REPLICA_SYNC="${CLICKHOUSE_MIGRATION_REPLICA_SYNC:-}"
+
 MIGRATION_MODE="clustered"
 MIGRATIONS_TABLE_ENGINE="ReplicatedMergeTree"
 CLICKHOUSE_CLUSTER_NAME_ENCODED=""
