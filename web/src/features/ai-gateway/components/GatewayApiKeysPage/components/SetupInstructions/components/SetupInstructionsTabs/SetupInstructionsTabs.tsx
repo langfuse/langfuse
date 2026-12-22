@@ -27,15 +27,15 @@ const VARIANT_TABS: Record<
   claude: {
     ariaLabel: "Claude app",
     variants: [
-      { id: "claude-code", label: "Code" },
       { id: "claude-desktop", label: "Desktop" },
+      { id: "claude-code", label: "Code" },
     ],
   },
   copilot: {
     ariaLabel: "GitHub Copilot app",
     variants: [
-      { id: "copilot-cli", label: "CLI" },
       { id: "copilot-desktop", label: "Desktop" },
+      { id: "copilot-cli", label: "CLI" },
     ],
   },
 };
@@ -69,7 +69,7 @@ export function SetupInstructionsTabs({
   const [activeTab, setActiveTab] = useState<string>(DEFAULT_TAB);
   const [activeVariants, setActiveVariants] = useState<
     Record<VariantTabId, AgentId>
-  >({ claude: "claude-code", copilot: "copilot-cli" });
+  >({ claude: "claude-desktop", copilot: "copilot-desktop" });
 
   const findEntry = (id: string) =>
     instructions.find((entry) => entry.id === id);

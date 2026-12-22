@@ -198,7 +198,9 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
       - name: Lint Rust targets
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features fips -- -D warnings
       - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-machete@0.9.2,cargo-deny@0.20.2
@@ -211,7 +213,9 @@ jobs:
       - name: Check Rust dependency bans, licenses, and sources
         run: cargo deny --locked check bans licenses sources
       - name: Run Rust tests
-        run: cargo test --locked
+        run: |
+          cargo test --locked
+          cargo test --locked --features fips
       # Persistent layer cache, so the toolchain and compiled-dependency layers
       # are reused until the Dockerfile, Cargo.toml or Cargo.lock change.
       - name: Setup Blacksmith Builder
@@ -332,6 +336,8 @@ jobs:
         run: node --test scripts/agents/sync-agent-shims.test.mjs
       - name: cursor PR label tests
         run: node --test scripts/github/label-cursor-prs.test.mjs
+      - name: unit test discovery
+        run: node --test scripts/run-unit-tests.test.mjs
       - name: vitest CI reporter tests
         run: node --test scripts/vitest/ci-reporter.test.mjs
       - name: merge gate tests
@@ -1139,7 +1145,7 @@ jobs:
         # parallel job below.
         env:
           NODE_COMPILE_CACHE: /tmp/node-compile-cache
-        run: npx dotenv -e ../.env.test -e ../.env -- vitest run -c vitest.server.config.mts --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
+        run: pnpm exec dotenv -e ../.env.test -e ../.env -- pnpm run test
       - name: Langfuse server log
         # The server writes to a file rather than the job log, so surface it
         # when something failed — a test that fails for a server-side reason is

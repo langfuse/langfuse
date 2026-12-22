@@ -8,9 +8,11 @@ import type { JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import type { ProjectDefaultModelConfig } from "@/src/features/evals/v2/types/ProjectDefaultModelConfig";
 import type { CodeEvalValidationResult } from "@/src/features/evals/utils/code-eval-template-validation";
+import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function EvaluatorSetupEditor({
   projectId,
+  timeRange,
   isEditing,
   defaultModel,
   providerGroups,
@@ -25,6 +27,7 @@ export function EvaluatorSetupEditor({
   codeValidationResult,
 }: {
   projectId: string;
+  timeRange: AbsoluteTimeRange | null;
   isEditing: boolean;
   defaultModel: JudgeModel | null;
   providerGroups: Array<[string, string[]]>;
@@ -46,6 +49,7 @@ export function EvaluatorSetupEditor({
     <div className="overflow-y-auto pt-4 pr-5 pb-6 pl-4">
       <DefinitionStepContainer
         projectId={projectId}
+        timeRange={timeRange}
         isEditing={isEditing}
         defaultModel={defaultModel}
         providerGroups={providerGroups}
@@ -60,6 +64,7 @@ export function EvaluatorSetupEditor({
       {type === "LLM_AS_JUDGE" || type === "DECISION_MODEL" ? (
         <VariableMappingStepContainer
           projectId={projectId}
+          timeRange={timeRange}
           onStepOpenChange={onStepOpenChange}
         />
       ) : null}

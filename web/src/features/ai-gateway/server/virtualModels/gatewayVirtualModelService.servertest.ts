@@ -181,6 +181,7 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     expect(toTypedGatewayPattern("route:coding-v2")).toBe("route:coding-v2");
     expect(toTypedGatewayPattern("-route:coding-v2")).toBe("-route:coding-v2");
     const modelDescribeOpts = {
+      itemSingular: "model",
       itemPlural: "models",
       sourceSingular: "connection",
       supportVirtualModels: true,

@@ -206,7 +206,7 @@ export function DefaultEvalModelSetup({
                 </a>
               </>
             }
-            className="text-sm font-normal"
+            labelEmphasis="normal"
             showEditButton={false}
           />
         </CardContent>

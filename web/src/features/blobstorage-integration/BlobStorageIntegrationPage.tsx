@@ -48,7 +48,7 @@ export default function BlobStorageIntegrationPage() {
           Set up a hourly, daily, or weekly export to your own storage for data
           analysis or backup purposes. Use the &quot;Validate&quot; button to
           test your configuration by uploading a small test file, and the
-          &quot;Run Now&quot; button to trigger an immediate export.
+          &quot;Run now&quot; button to trigger an immediate export.
         </p>
         {!hasEntitlement && (
           <>

@@ -1,11 +1,11 @@
 //! Incremental SSE framing. A bad or oversized event only affects capture.
-const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+pub(crate) const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
 /// Strips a single leading UTF-8 BOM (`0xEF 0xBB 0xBF`) at stream offset 0,
 /// handling BOMs split across arbitrary chunks so SSE field parsing matches
 /// WHATWG `TextDecoder` / `EventSource` clients.
 #[derive(Default)]
-struct BomStripper {
+pub(crate) struct BomStripper {
     len: u8,
     done: bool,
 }
@@ -13,7 +13,7 @@ struct BomStripper {
 impl BomStripper {
     /// Returns `(flushed_partial_prefix, remaining_slice)` after stripping any
     /// single leading UTF-8 BOM at byte offset 0.
-    fn strip<'a>(&mut self, bytes: &'a [u8]) -> (&'static [u8], &'a [u8]) {
+    pub(crate) fn strip<'a>(&mut self, bytes: &'a [u8]) -> (&'static [u8], &'a [u8]) {
         if self.done {
             return (&[], bytes);
         }
@@ -35,10 +35,20 @@ impl BomStripper {
         }
         (&[], &[])
     }
+
+    pub(crate) fn flush_partial(&mut self) -> &'static [u8] {
+        if self.done || self.len == 0 {
+            return &[];
+        }
+        let pos = usize::from(self.len);
+        self.done = true;
+        self.len = 0;
+        UTF8_BOM.get(..pos).unwrap_or_default()
+    }
 }
 
 /// Extracts the value portion of an SSE `data` field line (`data: ...` or `data`).
-fn sse_data_value(line: &[u8]) -> Option<&[u8]> {
+pub(crate) fn sse_data_value(line: &[u8]) -> Option<&[u8]> {
     line.strip_prefix(b"data:")
         .map(|value| value.strip_prefix(b" ").unwrap_or(value))
         .or_else(|| (line == b"data").then_some(b"".as_slice()))

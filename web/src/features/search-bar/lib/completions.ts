@@ -13,7 +13,9 @@
 // text (plus input:/output:) offers scoped full-text search rewrites.
 
 import {
+  groupedValueSeparator,
   indexOfOutsideQuotes,
+  isBooleanOperatorToken,
   lexTokens,
   parseGlob,
   parse,
@@ -1541,7 +1543,7 @@ function groupedValueSegment(
   let toInner = inner.length;
 
   for (const token of lexTokens(inner)) {
-    if (token.type !== "term" || (token.raw !== "OR" && token.raw !== "AND"))
+    if (token.type !== "term" || groupedValueSeparator(token.raw) === null)
       continue;
     if (token.span.to <= innerCaret) {
       fromInner = token.span.to;
@@ -1603,15 +1605,33 @@ function freeTextRun(
   // both treat `tags`/`env`/… as text, so the run must too. Without this, a run
   // like `tags hello` stops expanding at `tags`, the scope rewrite wraps only
   // `hello`, and picking `input:hello` would strand `tags` as separate free text.
-  const isFreeText = (raw: string) =>
-    !raw.startsWith("-") &&
-    indexOfOutsideQuotes(raw, ":") === -1 &&
-    !["AND", "OR", "NOT"].includes(raw);
-  const terms = lexTokens(input).filter((t) => t.type === "term");
-  const idx = terms.findIndex(
-    (t) => caret >= t.span.from && caret <= t.span.to,
+  // `and` / `or` / `not` break the run in any case, using the same neighbour
+  // rule as the parser: a non-uppercase `and` between plain words stays in the
+  // phrase (`terms and conditions`).
+  const tokens = lexTokens(input);
+  const isFreeText = (index: number) => {
+    const token = tokens[index];
+    if (token?.type !== "term") return false;
+    if (
+      token.raw.startsWith("-") ||
+      indexOfOutsideQuotes(token.raw, ":") !== -1
+    ) {
+      return false;
+    }
+    return (
+      isBooleanOperatorToken(token.raw, {
+        prev: tokens[index - 1] ?? null,
+        next: tokens[index + 1] ?? null,
+      }) === null
+    );
+  };
+  const idx = tokens.findIndex(
+    (token) =>
+      token.type === "term" &&
+      caret >= token.span.from &&
+      caret <= token.span.to,
   );
-  if (idx === -1 || !isFreeText(terms[idx]!.raw)) return null;
+  if (idx === -1 || !isFreeText(idx)) return null;
   // Expand over adjacent free-text terms separated only by whitespace (a paren
   // or any other token between two words breaks the run).
   let lo = idx;
@@ -1619,27 +1639,29 @@ function freeTextRun(
   const gapIsBlank = (a: number, b: number) => input.slice(a, b).trim() === "";
   while (
     lo > 0 &&
-    isFreeText(terms[lo - 1]!.raw) &&
-    gapIsBlank(terms[lo - 1]!.span.to, terms[lo]!.span.from)
+    isFreeText(lo - 1) &&
+    gapIsBlank(tokens[lo - 1]!.span.to, tokens[lo]!.span.from)
   )
     lo--;
   while (
-    hi < terms.length - 1 &&
-    isFreeText(terms[hi + 1]!.raw) &&
-    gapIsBlank(terms[hi]!.span.to, terms[hi + 1]!.span.from)
+    hi < tokens.length - 1 &&
+    isFreeText(hi + 1) &&
+    gapIsBlank(tokens[hi]!.span.to, tokens[hi + 1]!.span.from)
   )
     hi++;
-  const from = terms[lo]!.span.from;
-  const to = terms[hi]!.span.to;
+  const from = tokens[lo]!.span.from;
+  const to = tokens[hi]!.span.to;
   // `text` is the LOGICAL phrase: each term unquoted and joined by single
   // spaces — NOT the raw slice. So a run that already mixes a quoted phrase with
   // bare words (`"abc abc" abc`) reconstructs to `abc abc abc`, and the scope
   // rewrite re-serializes it as ONE clean `"abc abc abc"` instead of compounding
   // escaped quotes (`"abc abc\" abc"`). `from`/`to` stay the raw span so the
   // pick replaces the whole run, original quotes and all.
-  const text = terms
+  const text = tokens
     .slice(lo, hi + 1)
-    .map((t) => stripValueQuotes(t.raw))
+    .flatMap((token) =>
+      token.type === "term" ? [stripValueQuotes(token.raw)] : [],
+    )
     .join(" ");
   return { from, to, text };
 }

@@ -17,7 +17,11 @@ import { clearAgentNameSnapshots } from "@/src/features/agents/lib/nameSnapshot"
  * the mobile TopbarAccount, and account-switch actions — so cleanup stays in
  * one place.
  */
-export const signOutCleanly = async (options?: { targetPath?: string }) => {
+export const signOutCleanly = async (options?: {
+  targetPath?: string;
+  /** Full app-relative auth path (e.g. `/auth/sign-up?targetPath=...&email=...`) to land on directly. */
+  callbackPath?: string;
+}) => {
   sessionStorage.clear();
   clearAgentNameSnapshots();
   // NextAuth redirecting signOut unloads the page before UserTracking can
@@ -27,14 +31,24 @@ export const signOutCleanly = async (options?: { targetPath?: string }) => {
   if (isPostHogClientEnabled()) {
     posthog.reset();
   }
+  const basePath = env.NEXT_PUBLIC_BASE_PATH ?? "";
+  let authPath = "/auth/sign-in";
   const params = new URLSearchParams();
-  // On preview deployments the sign-in page signs visitors back in
-  // automatically; an explicit sign-out must land on the opted-out form or
-  // staying signed out via the UI is impossible.
-  if (env.NEXT_PUBLIC_PREVIEW_DEMO_AUTO_SIGN_IN === "true") {
-    params.set("autoSignIn", "false");
-  }
-  if (options?.targetPath) {
+  if (options?.callbackPath) {
+    const safeCallbackPath = stripBasePath(
+      getSafeRedirectPath(options.callbackPath),
+    );
+    const parsed = new URL(safeCallbackPath, "https://langfuse.invalid");
+    if (
+      parsed.pathname === "/auth/sign-in" ||
+      parsed.pathname === "/auth/sign-up"
+    ) {
+      authPath = parsed.pathname;
+      parsed.searchParams.forEach((value, key) => {
+        params.append(key, value);
+      });
+    }
+  } else if (options?.targetPath) {
     const safeTargetPath = stripBasePath(
       getSafeRedirectPath(options.targetPath),
     );
@@ -42,8 +56,14 @@ export const signOutCleanly = async (options?: { targetPath?: string }) => {
       params.set("targetPath", safeTargetPath);
     }
   }
+  // On preview deployments the sign-in page signs visitors back in
+  // automatically; an explicit sign-out must land on the opted-out form or
+  // staying signed out via the UI is impossible.
+  if (env.NEXT_PUBLIC_PREVIEW_DEMO_AUTO_SIGN_IN === "true") {
+    params.set("autoSignIn", "false");
+  }
   const query = params.toString();
   await signOut({
-    callbackUrl: `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/auth/sign-in${query ? `?${query}` : ""}`,
+    callbackUrl: `${basePath}${authPath}${query ? `?${query}` : ""}`,
   });
 };

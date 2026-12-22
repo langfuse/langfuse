@@ -198,11 +198,9 @@ const OrganizationProjectTiles = ({
                     </CardTitle>
                   </div>
                   {!project.deletedAt &&
-                    (migrationReadiness === "action-needed" ||
-                      migrationReadiness === "partner-managed") && (
+                    migrationReadiness === "action-needed" && (
                       <V4MigrationProjectChip
                         project={{ id: project.id, name: project.name }}
-                        readiness={migrationReadiness}
                       />
                     )}
                 </div>
@@ -478,6 +476,11 @@ export const OrganizationProjectOverview = () => {
       <ErrorPage
         title="Organization not found"
         message="This organization does not exist or you do not have access to it."
+        showSwitchAccount
+        additionalButton={{
+          label: "Go to home",
+          href: "/",
+        }}
       />
     );
   }
