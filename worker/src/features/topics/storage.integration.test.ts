@@ -775,6 +775,7 @@ describe("Topics definition persistence", () => {
   const projectId = randomUUID();
   const otherProjectId = randomUUID();
   const telemetryProjectId = randomUUID();
+  const analyticsProjectId = randomUUID();
 
   const summary = exampleSummary(projectId);
 
@@ -787,7 +788,12 @@ describe("Topics definition persistence", () => {
       await clickhouseClient().command({
         query: `DELETE FROM ${table} WHERE project_id IN {projectIds:Array(String)}`,
         query_params: {
-          projectIds: [projectId, otherProjectId, telemetryProjectId],
+          projectIds: [
+            projectId,
+            otherProjectId,
+            telemetryProjectId,
+            analyticsProjectId,
+          ],
         },
         clickhouse_settings: { mutations_sync: "1" },
       });
@@ -856,6 +862,92 @@ describe("Topics definition persistence", () => {
     expect(
       counts.find((count) => count.projectId === telemetryProjectId)?.count,
     ).toBe(4);
+  });
+
+  it("counts each retained summary by closed processing hour and billable state", async () => {
+    const row = {
+      ...summary,
+      projectId: analyticsProjectId,
+      traceId: randomUUID(),
+      unitStartTime: "2025-01-01T00:00:00.000Z",
+      createdAt: "2025-06-01T12:15:00.000Z",
+    };
+    const replaced = { ...row, traceId: randomUUID() };
+    await writeTopicSummaries([
+      row,
+      { ...row, facetVersion: 2 },
+      { ...row, facetVersion: 2, createdAt: "2025-06-01T12:45:00.000Z" },
+      {
+        ...row,
+        traceId: null,
+        sessionId: row.traceId,
+        triggerType: "snapshot",
+      },
+      { ...row, traceId: randomUUID(), state: "insufficient_input" },
+      { ...row, traceId: randomUUID(), state: "not_applicable" },
+      { ...row, traceId: randomUUID(), state: "input_too_large" },
+      replaced,
+      {
+        ...row,
+        traceId: randomUUID(),
+        // Allow the test to cross an hour boundary.
+        createdAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+    ]);
+    // The replacement is in a separate part beyond the first cursor range.
+    await writeTopicSummaries([
+      {
+        ...replaced,
+        createdAt: "2025-06-01T13:00:00.000Z",
+        state: "empty_input",
+      },
+    ]);
+    // Out-of-order delivery must not restore the old group.
+    await writeTopicSummaries([{ ...replaced, triggerType: "snapshot" }]);
+
+    const read = async (until: string) => {
+      const result = await clickhouseClient().query({
+        query: `SELECT * FROM analytics_topic_facet_summaries
+          WHERE project_id = {projectId:String}
+            AND hour >= toDateTime('2025-06-01 12:00:00', 'UTC')
+            AND hour < {until:DateTime('UTC')}
+          ORDER BY hour, unit_type, processing_state`,
+        query_params: { projectId: analyticsProjectId, until },
+        clickhouse_settings: { output_format_json_quote_64bit_integers: 0 },
+        format: "JSONEachRow",
+      });
+      return result.json();
+    };
+    const base = {
+      project_id: analyticsProjectId,
+      hour: "2025-06-01 12:00:00",
+      unit_type: "trace",
+      trigger_type: "rule",
+      processing_state: "complete",
+      summary_count: 1,
+      billable_summary_count: 1,
+    };
+    const firstHour = [
+      { ...base, unit_type: "session", trigger_type: "snapshot" },
+      { ...base, summary_count: 2, billable_summary_count: 2 },
+      {
+        ...base,
+        processing_state: "input_too_large",
+        billable_summary_count: 0,
+      },
+      { ...base, processing_state: "insufficient_input" },
+      { ...base, processing_state: "not_applicable" },
+    ];
+    expect(await read("2025-06-01 13:00:00")).toEqual(firstHour);
+    expect(await read("2100-01-01 00:00:00")).toEqual([
+      ...firstHour,
+      {
+        ...base,
+        hour: "2025-06-01 13:00:00",
+        processing_state: "empty_input",
+        billable_summary_count: 0,
+      },
+    ]);
   });
 
   it("partitions by source time while preserving replacement and published map identities", async () => {
