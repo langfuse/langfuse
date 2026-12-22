@@ -215,6 +215,10 @@ fn skill_resource_from_arguments(
             canonical_skill_name(string_argument(args, keys)?, available)
         }
         SkillNameSource::FromPath => {
+            // The skill URI scheme identifies a skill without a catalog or skills directory.
+            if file_path.starts_with(SKILL_URI_SCHEME) {
+                return extract_skill_resource_from_uri(file_path, available);
+            }
             return extract_skill_resource_from_path(Some(file_path), available, true);
         }
     };
@@ -297,6 +301,52 @@ fn get_skill_resources_from_command(
     resources
 }
 
+const SKILL_URI_SCHEME: &str = "skill://";
+
+/// Resolves `skill://<name>[/<path>]` and namespaced `skill://<namespace>/<name>[/<path>]` reads.
+///
+/// The catalog disambiguates namespaced URIs when it lists `<namespace>/<name>` or `<name>`;
+/// otherwise the first segment is the skill name and the rest is the file path.
+fn extract_skill_resource_from_uri(
+    uri: &str,
+    available: &[SkillAvailableInput],
+) -> Option<SkillResourceInput> {
+    let rest = uri.strip_prefix(SKILL_URI_SCHEME)?.trim_end_matches('/');
+    let segments = rest.split('/').collect::<Vec<_>>();
+    if rest.is_empty()
+        || segments
+            .iter()
+            .any(|segment| segment.is_empty() || *segment == "." || *segment == "..")
+    {
+        return None;
+    }
+    let listed = |name: &str| available.iter().any(|skill| skill.name == name);
+    let namespaced = segments.len() >= 2
+        && (listed(&format!("{}/{}", segments[0], segments[1]))
+            || (!listed(segments[0]) && listed(segments[1])));
+    let (skill_name, file_segments) = if namespaced {
+        (
+            if listed(segments[1]) {
+                segments[1].to_owned()
+            } else {
+                format!("{}/{}", segments[0], segments[1])
+            },
+            &segments[2..],
+        )
+    } else {
+        (segments[0].to_owned(), &segments[1..])
+    };
+    Some(SkillResourceInput {
+        skill_name,
+        file_path: if file_segments.is_empty() {
+            "SKILL.md".to_owned()
+        } else {
+            file_segments.join("/")
+        },
+        skill_version: None,
+    })
+}
+
 fn extract_skill_resource_from_path(
     path: Option<&str>,
     available: &[SkillAvailableInput],
@@ -377,6 +427,56 @@ mod tests {
                 .map(|resource| (resource.skill_name.as_str(), resource.file_path.as_str()))
                 .collect::<Vec<_>>();
             assert_eq!(loaded, [("pdf", file_path)], "{tool_name}");
+        }
+    }
+
+    #[test]
+    fn file_reads_recognize_skill_uris() {
+        for (catalog, path, expected) in [
+            (None, "skill://pdf", Some(("pdf", "SKILL.md"))),
+            (None, "skill://pdf/", Some(("pdf", "SKILL.md"))),
+            (
+                None,
+                "skill://pdf/references/tables.md",
+                Some(("pdf", "references/tables.md")),
+            ),
+            (
+                Some(json!([{"name": "pdf"}])),
+                "skill://org/pdf/SKILL.md",
+                Some(("pdf", "SKILL.md")),
+            ),
+            (
+                Some(json!([{"name": "org/pdf"}])),
+                "skill://org/pdf/references/tables.md",
+                Some(("org/pdf", "references/tables.md")),
+            ),
+            (
+                None,
+                "skill://org/pdf/SKILL.md",
+                Some(("org", "pdf/SKILL.md")),
+            ),
+            (None, "skill://", None),
+            (None, "skill:///", None),
+            (None, "skill://pdf/../secret.md", None),
+        ] {
+            let attributes = catalog
+                .map(|catalog| json!({SKILLS_AVAILABLE_ATTRIBUTE: catalog}))
+                .unwrap_or_else(|| json!({}));
+            let input = json!({"file_path": path});
+            let (_, loaded) = extract_skills(
+                attributes.as_object().unwrap(),
+                &JsonObject::new(),
+                "TOOL",
+                "Read",
+                Some(&input),
+                Some(&json!("ok")),
+                false,
+            );
+            let loaded = loaded
+                .iter()
+                .map(|resource| (resource.skill_name.as_str(), resource.file_path.as_str()))
+                .collect::<Vec<_>>();
+            assert_eq!(loaded, expected.into_iter().collect::<Vec<_>>(), "{path}");
         }
     }
 
