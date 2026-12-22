@@ -73,7 +73,7 @@ export function TopicSetupNotice({
             <Button
               variant="outline"
               text="Learn more"
-              href="https://langfuse.com/docs/observability/features/topics"
+              href="https://langfuse.com/topics"
             />
           </div>
         </div>
