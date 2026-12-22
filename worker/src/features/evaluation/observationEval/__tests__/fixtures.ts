@@ -23,6 +23,9 @@ type MockSchedulerDeps = ObservationEvalSchedulerDeps & {
     ObservationEvalSchedulerDeps["uploadObservationToS3"]
   >;
   enqueueEvalJob: Mock<ObservationEvalSchedulerDeps["enqueueEvalJob"]>;
+  deletePendingJobExecution: Mock<
+    ObservationEvalSchedulerDeps["deletePendingJobExecution"]
+  >;
 };
 
 type MockProcessorDeps = ObservationEvalProcessorDeps & {
@@ -140,6 +143,9 @@ export function createMockSchedulerDeps(
       ObservationEvalSchedulerDeps["uploadObservationToS3"]
     >;
     enqueueEvalJob: Mock<ObservationEvalSchedulerDeps["enqueueEvalJob"]>;
+    deletePendingJobExecution: Mock<
+      ObservationEvalSchedulerDeps["deletePendingJobExecution"]
+    >;
   }> = {},
 ): MockSchedulerDeps {
   return {
@@ -157,6 +163,11 @@ export function createMockSchedulerDeps(
       overrides.enqueueEvalJob ??
       vi
         .fn<ObservationEvalSchedulerDeps["enqueueEvalJob"]>()
+        .mockResolvedValue(undefined),
+    deletePendingJobExecution:
+      overrides.deletePendingJobExecution ??
+      vi
+        .fn<ObservationEvalSchedulerDeps["deletePendingJobExecution"]>()
         .mockResolvedValue(undefined),
   };
 }
@@ -364,6 +375,9 @@ export function createFullyMockedEvalPipeline(
       }),
     enqueueEvalJob: vi
       .fn<ObservationEvalSchedulerDeps["enqueueEvalJob"]>()
+      .mockResolvedValue(undefined),
+    deletePendingJobExecution: vi
+      .fn<ObservationEvalSchedulerDeps["deletePendingJobExecution"]>()
       .mockResolvedValue(undefined),
   };
 

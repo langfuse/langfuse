@@ -150,4 +150,13 @@ export interface ObservationEvalSchedulerDeps {
     /** Batch action of a manual batch run; omitted for live ingestion. */
     batchActionId?: string;
   }) => Promise<void>;
+
+  /**
+   * Remove a PENDING execution whose queue job was never created, so a later
+   * scheduling pass can recreate it instead of leaving the row stuck.
+   */
+  deletePendingJobExecution: (params: {
+    id: string;
+    projectId: string;
+  }) => Promise<void>;
 }

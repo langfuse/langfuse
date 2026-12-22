@@ -264,6 +264,7 @@ describe("processBatchedObservationEval", () => {
       uploadObservationToS3: vi.fn().mockResolvedValue("observation.json"),
       upsertJobExecution: vi.fn().mockResolvedValue({ id: "execution-1" }),
       enqueueEvalJob: vi.fn().mockRejectedValue(enqueueError),
+      deletePendingJobExecution: vi.fn().mockResolvedValue(undefined),
     };
     const actualModule = await vi.importActual<
       typeof import("../evaluation/observationEval/scheduleObservationEvals")

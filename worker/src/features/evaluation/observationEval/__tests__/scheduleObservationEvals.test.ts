@@ -128,6 +128,9 @@ describe("scheduleObservationEvals", () => {
     enqueueEvalJob: vi
       .fn<ObservationEvalSchedulerDeps["enqueueEvalJob"]>()
       .mockResolvedValue(undefined),
+    deletePendingJobExecution: vi
+      .fn<ObservationEvalSchedulerDeps["deletePendingJobExecution"]>()
+      .mockResolvedValue(undefined),
   });
 
   beforeEach(() => {
@@ -524,6 +527,35 @@ describe("scheduleObservationEvals", () => {
         ],
       });
       expect(schedulerDeps.enqueueEvalJob).toHaveBeenCalledTimes(2);
+    });
+
+    it("should delete the pending job execution when enqueue fails", async () => {
+      const schedulerDeps = createMockSchedulerDeps();
+      schedulerDeps.enqueueEvalJob = vi
+        .fn<ObservationEvalSchedulerDeps["enqueueEvalJob"]>()
+        .mockRejectedValue(new Error("Queue unavailable"));
+      const observation = createMockObservation();
+      const config = createMockConfig();
+
+      await expect(
+        scheduleObservationEvals({
+          observation,
+          loadSnapshot: () => observation,
+          configs: [config],
+          schedulerDeps,
+        }),
+      ).rejects.toMatchObject({
+        name: "AggregateError",
+        message: expect.stringContaining("Queue unavailable"),
+      });
+
+      const jobExecutionId = vi.mocked(schedulerDeps.upsertJobExecution).mock
+        .calls[0]![0].id;
+      expect(schedulerDeps.deletePendingJobExecution).toHaveBeenCalledTimes(1);
+      expect(schedulerDeps.deletePendingJobExecution).toHaveBeenCalledWith({
+        id: jobExecutionId,
+        projectId: observation.project_id,
+      });
     });
 
     it("should pass code template type to the scheduler deps", async () => {

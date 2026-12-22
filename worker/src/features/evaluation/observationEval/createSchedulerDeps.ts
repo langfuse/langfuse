@@ -1,4 +1,8 @@
-import { EvalTemplateType, prisma } from "@langfuse/shared/src/db";
+import {
+  EvalTemplateType,
+  JobExecutionStatus,
+  prisma,
+} from "@langfuse/shared/src/db";
 import {
   CodeEvalExecutionQueue,
   LLMAsJudgeExecutionQueue,
@@ -132,6 +136,16 @@ export function createObservationEvalSchedulerDeps(): ObservationEvalSchedulerDe
         },
         { delay: params.delay },
       );
+    },
+
+    deletePendingJobExecution: async ({ id, projectId }) => {
+      await prisma.jobExecution.deleteMany({
+        where: {
+          id,
+          projectId,
+          status: JobExecutionStatus.PENDING,
+        },
+      });
     },
   };
 }

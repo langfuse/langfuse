@@ -292,26 +292,42 @@ async function processMatchingConfig(
 
   // Enqueue eval job. The evaluator identity travels with the payload so the
   // executor never has to re-derive it from ids the legacy backfill reuses.
-  await schedulerDeps.enqueueEvalJob({
-    jobExecutionId,
-    projectId: observation.project_id,
-    observationS3Path,
-    delay: 0,
-    evalTemplateType: assignment.evaluatorType,
-    ...(executionMode ? { executionMode } : {}),
-    ...(assignment.evaluatorId
-      ? {
-          evaluatorId: assignment.evaluatorId,
-          ...(assignment.evaluationRuleId
-            ? { evaluationRuleId: assignment.evaluationRuleId }
-            : {}),
-        }
-      : {}),
-    ...(assignment.variableMapping != null
-      ? { variableMapping: assignment.variableMapping }
-      : {}),
-    ...(batchActionId ? { batchActionId } : {}),
-  });
+  try {
+    await schedulerDeps.enqueueEvalJob({
+      jobExecutionId,
+      projectId: observation.project_id,
+      observationS3Path,
+      delay: 0,
+      evalTemplateType: assignment.evaluatorType,
+      ...(executionMode ? { executionMode } : {}),
+      ...(assignment.evaluatorId
+        ? {
+            evaluatorId: assignment.evaluatorId,
+            ...(assignment.evaluationRuleId
+              ? { evaluationRuleId: assignment.evaluationRuleId }
+              : {}),
+          }
+        : {}),
+      ...(assignment.variableMapping != null
+        ? { variableMapping: assignment.variableMapping }
+        : {}),
+      ...(batchActionId ? { batchActionId } : {}),
+    });
+  } catch (error) {
+    // The row exists but nothing will ever pick it up. Without this
+    // compensating delete a later delivery would upsert the same PENDING
+    // execution while the original enqueue failure may already have been
+    // swallowed by ingestion, stranding the eval with no queue job.
+    logger.warn(
+      `Failed to enqueue observation eval execution ${jobExecutionId}, removing the orphaned job execution so a later delivery can recreate it`,
+      error,
+    );
+    await schedulerDeps.deletePendingJobExecution({
+      id: jobExecutionId,
+      projectId: observation.project_id,
+    });
+    throw error;
+  }
 
   logger.debug("Scheduled observation eval job", {
     configId: matchingConfig.id,

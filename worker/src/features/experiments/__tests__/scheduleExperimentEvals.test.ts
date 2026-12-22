@@ -556,6 +556,7 @@ describe("scheduleExperimentObservationEvals", () => {
       uploadObservationToS3: vi.fn(),
       upsertJobExecution: vi.fn(),
       enqueueEvalJob: vi.fn(),
+      deletePendingJobExecution: vi.fn(),
     });
     mockScheduleObservationEvals.mockResolvedValue(undefined);
   });
