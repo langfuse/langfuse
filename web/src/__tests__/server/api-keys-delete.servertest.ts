@@ -127,19 +127,35 @@ describe("apiKeys.delete", () => {
       await callerFor(member, "VIEWER").apiKeys.delete({
         scope: "USER",
         orgId,
+        userId: member,
         id: key.id,
       });
 
       await expect(exists(key.id)).resolves.toBe(false);
     });
 
-    it("hides another member's key", async () => {
+    it("forbids a member deleting another member's key", async () => {
       const key = await createUserKey(member);
 
       await expect(
         callerFor(otherMember, "MEMBER").apiKeys.delete({
           scope: "USER",
           orgId,
+          userId: member,
+          id: key.id,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(exists(key.id)).resolves.toBe(true);
+    });
+
+    it("returns NOT_FOUND when the key is bound to another user", async () => {
+      const key = await createUserKey(member);
+
+      await expect(
+        callerFor(otherMember, "MEMBER").apiKeys.delete({
+          scope: "USER",
+          orgId,
+          userId: otherMember,
           id: key.id,
         }),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -152,6 +168,7 @@ describe("apiKeys.delete", () => {
       await callerFor(otherMember, "ADMIN").apiKeys.delete({
         scope: "USER",
         orgId,
+        userId: member,
         id: key.id,
       });
 
@@ -164,6 +181,7 @@ describe("apiKeys.delete", () => {
       await callerFor(owner, "OWNER").apiKeys.delete({
         scope: "USER",
         orgId,
+        userId: member,
         id: key.id,
       });
 

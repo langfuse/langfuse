@@ -447,6 +447,7 @@ export async function withGatewayApiKey(
       orgId: ORGANIZATION_ID,
       id: gatewayKey.id,
       issuedAs: "user",
+      userId: suite.admin.userId,
     });
     apiKeyIds.delete(gatewayKey.id);
   }

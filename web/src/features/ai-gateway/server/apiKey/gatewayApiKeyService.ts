@@ -30,7 +30,7 @@ import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKe
 import { GatewayConfigRepository } from "@/src/features/ai-gateway/server/config/gatewayConfigRepository";
 import { GatewayApiKeyRepository } from "./gatewayApiKeyRepository";
 
-type GatewayApiKeyIssuedAs = "user" | "serviceAccount";
+type GatewayApiKeyIssuedAs = GatewayKeyOwner["issuedAs"];
 
 export class GatewayApiKeyService {
   private readonly repository: GatewayApiKeyRepository;
@@ -197,12 +197,13 @@ export class GatewayApiKeyService {
     return after;
   }
 
-  async revoke(params: {
-    organizationId: string;
-    apiKeyId: string;
-    issuedAs: GatewayApiKeyIssuedAs;
-    session: OrgAuthedContext["session"];
-  }): Promise<void> {
+  async revoke(
+    params: {
+      organizationId: string;
+      apiKeyId: string;
+      session: OrgAuthedContext["session"];
+    } & GatewayKeyOwner,
+  ): Promise<void> {
     const [deleted] = await deleteApiKeys({
       ctx: withPrisma(params.session, this.prisma),
       input: gatewayKeySelection(params),
@@ -214,17 +215,17 @@ export class GatewayApiKeyService {
 }
 
 /** gatewayKeySelection selects one of the organization's gateway keys under the scope it was issued as */
-function gatewayKeySelection(params: {
-  organizationId: string;
-  apiKeyId: string;
-  issuedAs: GatewayApiKeyIssuedAs;
-}): DeleteApiKeysInput {
+function gatewayKeySelection(
+  params: { organizationId: string; apiKeyId: string } & GatewayKeyOwner,
+): DeleteApiKeysInput {
   const key = {
     orgId: params.organizationId,
     id: params.apiKeyId,
     isGatewayKey: true,
   };
-  if (params.issuedAs === "user") return { scope: "USER", ...key };
+  if (params.issuedAs === "user") {
+    return { scope: "USER", userId: params.userId, ...key };
+  }
   return { scope: "ORGANIZATION", ...key };
 }
 
@@ -257,3 +258,8 @@ function assertCreatorCanInvokeGateway(params: {
     );
   }
 }
+
+/** GatewayKeyOwner is how a gateway key was issued and, for user keys, the user it is bound to */
+export type GatewayKeyOwner =
+  | { issuedAs: "user"; userId: string }
+  | { issuedAs: "serviceAccount" };

@@ -124,7 +124,7 @@ export function ConnectedGatewayApiKeysTable({
         await revoke.mutateAsync({
           orgId: organizationId,
           id: apiKey.apiKey.id,
-          issuedAs: gatewayApiKeyIssuedAs(apiKey),
+          ...gatewayKeyOwner(apiKey),
         });
         capture("ai_gateway:api_key_revoked", { orgId: organizationId });
         const remainingCount = (apiKeysQuery.data?.totalCount ?? 1) - 1;
@@ -205,8 +205,9 @@ export function ConnectedGatewayApiKeysTable({
   );
 }
 
-/** gatewayApiKeyIssuedAs tells how a gateway key was issued: service-account keys have no bound user */
-function gatewayApiKeyIssuedAs(apiKey: GatewayApiKey) {
-  if (apiKey.apiKey.user === null) return "serviceAccount" as const;
-  return "user" as const;
+/** gatewayKeyOwner tells how a gateway key was issued and, for user keys, the user it is bound to */
+function gatewayKeyOwner(apiKey: GatewayApiKey) {
+  const { userId } = apiKey.apiKey;
+  if (userId === null) return { issuedAs: "serviceAccount" as const };
+  return { issuedAs: "user" as const, userId };
 }
