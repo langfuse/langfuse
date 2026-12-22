@@ -31,6 +31,14 @@ const terminatedByDriverAdapter = () =>
 
 const loginTimedOutInDriverAdapter = () => new Error("timeout expired");
 
+// A host with several addresses fails with an AggregateError, which the adapter
+// does not map to a Prisma code.
+const refusedOnEveryAddress = () =>
+  new Prisma.PrismaClientKnownRequestError("", {
+    code: "ECONNREFUSED",
+    clientVersion: "test",
+  });
+
 describe("withPostgresConnectionRetry", () => {
   it.each([
     ["unreachable server", unreachable],
@@ -38,6 +46,7 @@ describe("withPostgresConnectionRetry", () => {
     ["connection closed", connectionClosedOnInit],
     ["connection terminated (driver adapter)", terminatedByDriverAdapter],
     ["login timeout (driver adapter)", loginTimedOutInDriverAdapter],
+    ["refused on every address (driver adapter)", refusedOnEveryAddress],
   ])("retries reads on %s", async (_, makeError) => {
     const run = vi
       .fn()

@@ -42,12 +42,28 @@ const CONNECTION_ERROR_MESSAGES = [
   "Connection terminated unexpectedly",
   // Raised by the same adapter when a login exceeds connect_timeout.
   "timeout expired",
+  // The adapter reports a socket that timed out (ETIMEDOUT) as an error kind
+  // that Prisma cannot parse.
+  "unknown variant `SocketTimeout`",
 ];
 
-// P1001: server unreachable, P1017: server closed the connection.
+const CONNECTION_ERROR_CODES = new Set([
+  // Server unreachable, and server closed the connection.
+  "P1001",
+  "P1017",
+  // Node errors that the pg driver adapter passes on without a Prisma code. It
+  // maps ECONNREFUSED only for hosts with a single address.
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EAI_AGAIN",
+  "EPIPE",
+]);
+
 const isConnectionError = (error: unknown): boolean => {
   const code = errorCode(error);
-  if (code === "P1001" || code === "P1017") return true;
+  if (code !== undefined && CONNECTION_ERROR_CODES.has(code)) return true;
   const message = errorMessage(error);
   return CONNECTION_ERROR_MESSAGES.some((m) => message.includes(m));
 };
