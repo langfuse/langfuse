@@ -91,7 +91,7 @@ export function AuditLogExportSettingsPage({
           help={{
             description:
               "Learn more about exporting audit logs to blob storage",
-            href: "https://langfuse.com/docs/administration/audit-logs",
+            href: "https://langfuse.com/docs/administration/audit-logs#blob-storage-export",
           }}
         />
         <p className="text-muted-foreground text-sm">
