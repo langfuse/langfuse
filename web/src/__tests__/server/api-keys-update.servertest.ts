@@ -147,7 +147,6 @@ describe("apiKeys.update", () => {
 
       await callerFor(member, "VIEWER").apiKeys.update({
         scope: "USER",
-        userId: member,
         orgId,
         id: key.id,
         name: "renamed",
@@ -156,33 +155,31 @@ describe("apiKeys.update", () => {
       await expect(nameOf(key.id)).resolves.toBe("renamed");
     });
 
-    it("forbids another member", async () => {
+    it("hides the key from another member", async () => {
       const key = await createUserKey(member);
 
       await expect(
         callerFor(otherMember, "ADMIN").apiKeys.update({
           scope: "USER",
-          userId: member,
           orgId,
           id: key.id,
           name: "renamed",
         }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(nameOf(key.id)).resolves.toBe("original");
     });
 
-    it("forbids an org owner renaming a member's key", async () => {
+    it("hides a member's key from an org owner", async () => {
       const key = await createUserKey(member);
 
       await expect(
         callerFor(owner, "OWNER").apiKeys.update({
           scope: "USER",
-          userId: member,
           orgId,
           id: key.id,
           name: "renamed",
         }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(nameOf(key.id)).resolves.toBe("original");
     });
   });
