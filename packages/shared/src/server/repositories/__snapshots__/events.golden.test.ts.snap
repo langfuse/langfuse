@@ -4988,7 +4988,7 @@ exports[`golden: events filtered streams family > getEventsStreamForEval cutoff=
     mapFromArrays(e.experiment_item_metadata_names, e.experiment_item_metadata_values) AS experiment_item_metadata,
     input,
     output,
-    toString(e.start_time) AS cursor_start_time
+    toString(toTimeZone(e.start_time, 'UTC')) AS cursor_start_time
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
     AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
@@ -5061,7 +5061,7 @@ exports[`golden: events filtered streams family > getEventsStreamForEval cutoff=
     mapFromArrays(e.experiment_item_metadata_names, e.experiment_item_metadata_values) AS experiment_item_metadata,
     input,
     output,
-    toString(e.start_time) AS cursor_start_time
+    toString(toTimeZone(e.start_time, 'UTC')) AS cursor_start_time
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
     AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
