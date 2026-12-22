@@ -28,7 +28,7 @@ use crate::{
     },
     inference::{InferenceService, MemoryReservation},
     observability::ErrorOrigin,
-    providers::{BufferedResponse, read_bounded_response},
+    providers::{GuardedStreamOutcome, GuardedStreamParams, buffer_and_check_response},
     resolution::{McpResolvedContext, ResolutionError},
     telemetry::McpObservationLevel,
     transport::{self, ProviderError},
@@ -377,83 +377,124 @@ impl GuardrailCallContext<'_> {
     }
 
     /// Buffers an MCP `tools/call` SSE response up to `MAX_MCP_RESPONSE_BYTES`,
-    /// evaluates it through the shared [`ResponseFormat::Sse`] guardrail pipeline,
+    /// evaluates it through the shared [`buffer_and_check_response`] pipeline,
     /// and relays the checked stream via [`relay_sse_stream`].
     pub(super) async fn relay_guarded_sse(
         &self,
         upstream: reqwest::Response,
         reservation: MemoryReservation,
-        mut telemetry_session: McpTelemetrySession,
+        telemetry_session: McpTelemetrySession,
         config: SseRelayConfig,
     ) -> Response {
+        self.correlation.observation().record_guardrails_evaluated();
         let status = upstream.status();
-        if !transport::identity_encoding(upstream.headers()) {
-            if let Some((response, message)) = self.fail_closed_response(
-                BlockReason::Unreadable,
-                config.protocol_version,
-                config.session_id.clone(),
-                &mut telemetry_session,
-            ) {
-                return finish_sse_rejection(response, message, telemetry_session, config);
-            }
-            return relay_sse_response(
-                self.inference,
-                upstream,
-                reservation,
-                telemetry_session,
-                config,
-            );
-        }
-
+        let format =
+            transport::identity_encoding(upstream.headers()).then_some(ResponseFormat::Sse);
         let remaining = config
             .max_execution_time
             .saturating_sub(telemetry_session.started().elapsed());
-        let deadline = tokio::time::Instant::now() + remaining;
+        let params = GuardedStreamParams {
+            format,
+            max_bytes: MAX_MCP_RESPONSE_BYTES,
+            response_guardrails: self.resolved.response_guardrails(),
+            memory_budget: self.inference.guardrails().memory_budget(),
+            deadline: tokio::time::Instant::now() + remaining,
+            stall_timeout: config.stall_timeout,
+        };
+        let outcome = buffer_and_check_response(upstream, params, |_format, chunks| {
+            self.inference.guardrails().check_payload(
+                MCP_SSE_RESPONSE_SPEC,
+                self.resolved.response_guardrails(),
+                self.resolved.attribution().organization_id().as_str(),
+                chunks,
+                self.incoming_headers,
+                self.correlation.observation(),
+            )
+        })
+        .await;
+        self.finish_guarded_sse(status, outcome, reservation, telemetry_session, config)
+    }
 
-        let (chunks, buf_reservation) = match read_bounded_response(
-            upstream,
-            MAX_MCP_RESPONSE_BYTES,
-            self.inference.guardrails().memory_budget(),
-            deadline,
-            config.stall_timeout,
-        )
-        .await
-        {
-            BufferedResponse::Complete(chunks, buf_reservation) => (chunks, buf_reservation),
-            BufferedResponse::TooLarge {
+    fn finish_guarded_sse(
+        &self,
+        status: StatusCode,
+        outcome: GuardedStreamOutcome,
+        reservation: MemoryReservation,
+        mut telemetry_session: McpTelemetrySession,
+        config: SseRelayConfig,
+    ) -> Response {
+        match outcome {
+            GuardedStreamOutcome::Allowed {
+                chunks,
+                findings,
+                body_reservation,
+                guardrail_reservations,
+                ..
+            } => {
+                telemetry_session.record_guardrails(findings);
+                relay_sse_stream(
+                    self.inference,
+                    status,
+                    stream::iter(chunks.into_iter().map(Ok)),
+                    (reservation, body_reservation, guardrail_reservations),
+                    telemetry_session,
+                    config,
+                )
+            }
+            GuardedStreamOutcome::Passthrough {
                 prefix,
                 response,
                 reservation: buf_reservation,
+                findings,
             } => {
-                if let Some((response, message)) = self.fail_closed_response(
-                    BlockReason::InputTooLarge,
-                    config.protocol_version,
-                    config.session_id.clone(),
-                    &mut telemetry_session,
-                ) {
-                    return finish_sse_rejection(response, message, telemetry_session, config);
+                telemetry_session.record_guardrails(findings);
+                if prefix.is_empty() {
+                    return relay_sse_response(
+                        self.inference,
+                        response,
+                        reservation,
+                        telemetry_session,
+                        config,
+                    );
                 }
                 let combined =
                     stream::iter(prefix.into_iter().map(Ok)).chain(upstream_sse_chunks(response));
-                return relay_sse_stream(
+                relay_sse_stream(
                     self.inference,
                     status,
                     combined,
                     (reservation, buf_reservation),
                     telemetry_session,
                     config,
-                );
+                )
             }
-            BufferedResponse::Busy(_) => {
+            GuardedStreamOutcome::Rejected {
+                rejection,
+                findings,
+                ..
+            } => {
+                telemetry_session.record_guardrails(findings);
+                let (response, message) = self.record_rejection_response(
+                    &rejection,
+                    config.protocol_version,
+                    config.session_id.clone(),
+                    &mut telemetry_session,
+                );
+                finish_sse_rejection(response, message, telemetry_session, config)
+            }
+            GuardedStreamOutcome::Busy(_) => {
                 let response = resolution_error_response(ResolutionError::Busy, self.correlation);
-                return finish_sse_rejection(
+                finish_sse_rejection(
                     response,
-                    "Gateway capacity exceeded while buffering MCP SSE response".to_owned(),
+                    "Gateway capacity exceeded while evaluating MCP SSE guardrails".to_owned(),
                     telemetry_session,
                     config,
-                );
+                )
             }
-            BufferedResponse::UpstreamError(error, _) => {
+            GuardedStreamOutcome::UpstreamError {
+                error, findings, ..
+            } => {
+                telemetry_session.record_guardrails(findings);
                 let (err_status, code, message) = match error {
                     ProviderError::Timeout => (
                         StatusCode::GATEWAY_TIMEOUT,
@@ -467,113 +508,9 @@ impl GuardrailCallContext<'_> {
                     ),
                 };
                 let response = mcp_http_error(err_status, code, message, self.correlation);
-                return finish_sse_rejection(
-                    response,
-                    message.to_owned(),
-                    telemetry_session,
-                    config,
-                );
+                finish_sse_rejection(response, message.to_owned(), telemetry_session, config)
             }
-        };
-
-        self.evaluate_and_relay_buffered_sse(
-            status,
-            deadline,
-            chunks,
-            (reservation, buf_reservation),
-            telemetry_session,
-            config,
-        )
-        .await
-    }
-
-    async fn evaluate_and_relay_buffered_sse(
-        &self,
-        status: StatusCode,
-        deadline: tokio::time::Instant,
-        chunks: Vec<Bytes>,
-        (reservation, buf_reservation): (MemoryReservation, MemoryReservation),
-        mut telemetry_session: McpTelemetrySession,
-        config: SseRelayConfig,
-    ) -> Response {
-        let outcome = match tokio::time::timeout_at(
-            deadline,
-            self.inference.guardrails().check_payload(
-                MCP_SSE_RESPONSE_SPEC,
-                self.resolved.response_guardrails(),
-                self.resolved.attribution().organization_id().as_str(),
-                chunks.clone(),
-                self.incoming_headers,
-                self.correlation.observation(),
-            ),
-        )
-        .await
-        {
-            Ok(Ok(outcome)) => outcome,
-            Err(_) => {
-                let message = "Upstream MCP SSE stream timed out";
-                let response = mcp_http_error(
-                    StatusCode::GATEWAY_TIMEOUT,
-                    "upstream_timeout",
-                    message,
-                    self.correlation,
-                );
-                return finish_sse_rejection(
-                    response,
-                    message.to_owned(),
-                    telemetry_session,
-                    config,
-                );
-            }
-            Ok(Err(ResolutionError::Busy)) => {
-                let response = resolution_error_response(ResolutionError::Busy, self.correlation);
-                return finish_sse_rejection(
-                    response,
-                    "Failed to evaluate MCP response guardrails".to_owned(),
-                    telemetry_session,
-                    config,
-                );
-            }
-            Ok(Err(_)) => fail_closed_response_outcome(
-                self.resolved.response_guardrails(),
-                BlockReason::Unavailable,
-            ),
-        };
-
-        let (rewritten, guardrail_reservations) = match self.consume_outcome(
-            outcome,
-            config.protocol_version,
-            config.session_id.clone(),
-            &mut telemetry_session,
-        ) {
-            Ok(result) => result,
-            Err(rejected) => {
-                let (response, message) = *rejected;
-                return finish_sse_rejection(response, message, telemetry_session, config);
-            }
-        };
-
-        let (output_chunks, retained_buf_reservation) = match rewritten {
-            Some(rewritten) => {
-                drop(chunks);
-                drop(buf_reservation);
-                (vec![rewritten], None)
-            }
-            None => (chunks, Some(buf_reservation)),
-        };
-
-        relay_sse_stream(
-            self.inference,
-            status,
-            stream::iter(output_chunks.into_iter().map(Ok)),
-            (
-                reservation,
-                retained_buf_reservation,
-                guardrail_reservations,
-            ),
-            telemetry_session,
-            config,
-        )
+        }
     }
 }
 

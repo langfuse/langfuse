@@ -647,73 +647,149 @@ struct ResponseGuardrailRun {
     execution: InFlight,
 }
 
-enum UnreadableSource {
-    Stream(reqwest::Response, Vec<Bytes>, Option<MemoryReservation>),
-    Buffered(Vec<Bytes>, MemoryReservation),
-}
-
 impl ResponseGuardrailRun {
     fn relay_passthrough(self, response: reqwest::Response) -> Response<Body> {
+        self.relay_stream(Vec::new(), response, None)
+    }
+
+    fn relay_stream(
+        self,
+        prefix: Vec<Bytes>,
+        response: reqwest::Response,
+        reservation: Option<MemoryReservation>,
+    ) -> Response<Body> {
         let provider = self.execution.api_format.provider().as_str();
-        build_downstream_response(
-            self.status,
-            self.headers,
+        let deadline = self.execution.permit.deadline;
+        let owner = (
+            self.execution.permit,
+            self.execution.context,
+            self.execution.reservation,
+            reservation,
+        );
+        let body = if prefix.is_empty() {
             transport::relay(
                 response,
                 provider,
-                self.execution.permit.deadline,
+                deadline,
                 self.execution.stall_timeout,
-                (
-                    self.execution.permit,
-                    self.execution.context,
-                    self.execution.reservation,
-                ),
+                owner,
                 self.execution.capture,
-            ),
-        )
+            )
+        } else {
+            transport::relay_with_prefix(
+                prefix,
+                response,
+                provider,
+                deadline,
+                self.execution.stall_timeout,
+                owner,
+                self.execution.capture,
+            )
+        };
+        build_downstream_response(self.status, self.headers, body)
     }
 
     async fn execute(
-        mut self,
+        self,
         response: reqwest::Response,
         guardrails: &Guardrails,
         incoming_headers: &HeaderMap,
     ) -> Result<Response<Body>, ForwardError> {
-        let Some(format) = ResponseFormat::from_headers(response.headers()) else {
-            return self.fail_closed_or_relay(
-                UnreadableSource::Stream(response, Vec::new(), None),
-                BlockReason::Unreadable,
-            );
-        };
+        let format = ResponseFormat::from_headers(response.headers());
         let max_bytes = match format {
-            ResponseFormat::Json => MAX_JSON_RESPONSE_GUARDRAIL_BYTES,
-            ResponseFormat::Sse => MAX_SSE_RESPONSE_GUARDRAIL_BYTES,
+            Some(ResponseFormat::Sse) => MAX_SSE_RESPONSE_GUARDRAIL_BYTES,
+            Some(ResponseFormat::Json) | None => MAX_JSON_RESPONSE_GUARDRAIL_BYTES,
         };
-        let (raw_bytes, buffer_reservation) = match read_bounded_response(
-            response,
+        let params = GuardedStreamParams {
+            format,
             max_bytes,
-            guardrails.memory_budget(),
-            self.execution.permit.deadline,
-            self.execution.stall_timeout,
-        )
-        .await
-        {
-            BufferedResponse::Complete(bytes, reservation) => (bytes, reservation),
-            BufferedResponse::TooLarge {
+            response_guardrails: self.execution.context.response_guardrails(),
+            memory_budget: guardrails.memory_budget(),
+            deadline: self.execution.permit.deadline,
+            stall_timeout: self.execution.stall_timeout,
+        };
+        let api_format = self.execution.api_format;
+        let context = &self.execution.context;
+        let outcome = buffer_and_check_response(response, params, |format, raw_bytes| {
+            guardrails.check_response(api_format, format, context, raw_bytes, incoming_headers)
+        })
+        .await;
+        self.finish_outcome(outcome)
+    }
+
+    fn finish_outcome(
+        mut self,
+        outcome: GuardedStreamOutcome,
+    ) -> Result<Response<Body>, ForwardError> {
+        let provider = self.execution.api_format.provider().as_str();
+        match outcome {
+            GuardedStreamOutcome::Allowed {
+                chunks,
+                rewritten,
+                findings,
+                body_reservation,
+                guardrail_reservations,
+            } => {
+                if rewritten {
+                    self.headers.remove(header::CONTENT_LENGTH);
+                }
+                for chunk in &chunks {
+                    self.execution.capture.push_bytes(chunk);
+                }
+                self.execution.capture.end_body();
+                self.execution.capture.record_guardrails(&findings);
+                Ok(build_downstream_response(
+                    self.status,
+                    self.headers,
+                    transport::relay_buffered_observed(
+                        chunks,
+                        provider,
+                        self.execution.permit.deadline,
+                        self.execution.stall_timeout,
+                        (
+                            self.execution.permit,
+                            self.execution.context,
+                            self.execution.reservation,
+                            body_reservation,
+                            guardrail_reservations,
+                        ),
+                        self.execution.capture,
+                    ),
+                ))
+            }
+            GuardedStreamOutcome::Passthrough {
                 prefix,
                 response,
                 reservation,
+                findings,
             } => {
-                return self.fail_closed_or_relay(
-                    UnreadableSource::Stream(response, prefix, reservation),
-                    BlockReason::InputTooLarge,
-                );
+                self.execution.capture.record_guardrails(&findings);
+                Ok(self.relay_stream(prefix, response, reservation))
             }
-            BufferedResponse::Busy(partial) => {
-                return Err(reject_busy_response(self.execution.capture, &partial));
-            }
-            BufferedResponse::UpstreamError(error, partial) => {
+            GuardedStreamOutcome::Rejected {
+                rejection,
+                findings,
+                partial,
+            } => {
                 capture_usage_without_output(&mut self.execution.capture, &partial);
+                Err(reject_blocked_response(
+                    rejection,
+                    &findings,
+                    self.execution.capture,
+                ))
+            }
+            GuardedStreamOutcome::Busy(partial) => {
+                Err(reject_busy_response(self.execution.capture, &partial))
+            }
+            GuardedStreamOutcome::UpstreamError {
+                error,
+                findings,
+                partial,
+            } => {
+                capture_usage_without_output(&mut self.execution.capture, &partial);
+                if !findings.is_empty() {
+                    self.execution.capture.record_guardrails(&findings);
+                }
                 self.execution
                     .capture
                     .finish(if matches!(error, ProviderError::Timeout) {
@@ -721,183 +797,9 @@ impl ResponseGuardrailRun {
                     } else {
                         RelayOutcome::TransportError
                     });
-                return Err(error.into());
+                Err(error.into())
             }
-        };
-
-        let outcome = match tokio::time::timeout_at(
-            self.execution.permit.deadline,
-            guardrails.check_response(
-                self.execution.api_format,
-                format,
-                &self.execution.context,
-                raw_bytes.clone(),
-                incoming_headers,
-            ),
-        )
-        .await
-        {
-            Ok(Ok(outcome)) => outcome,
-            Err(_) => {
-                capture_usage_without_output(&mut self.execution.capture, &raw_bytes);
-                self.execution.capture.finish(RelayOutcome::Timeout);
-                return Err(ProviderError::Timeout.into());
-            }
-            Ok(Err(crate::resolution::ResolutionError::Busy)) => {
-                return Err(reject_busy_response(self.execution.capture, &raw_bytes));
-            }
-            Ok(Err(_)) => {
-                return self.fail_closed_or_relay(
-                    UnreadableSource::Buffered(raw_bytes, buffer_reservation),
-                    BlockReason::Unreadable,
-                );
-            }
-        };
-
-        self.finish_checked(raw_bytes, buffer_reservation, outcome)
-    }
-
-    fn finish_checked(
-        mut self,
-        raw_bytes: Vec<Bytes>,
-        buffer_reservation: MemoryReservation,
-        outcome: crate::guardrails::Outcome,
-    ) -> Result<Response<Body>, ForwardError> {
-        if let Some(rejection) = outcome.rejection() {
-            capture_usage_without_output(&mut self.execution.capture, &raw_bytes);
-            return Err(reject_blocked_response(
-                rejection,
-                &outcome.into_findings(),
-                self.execution.capture,
-            ));
         }
-
-        if Instant::now() >= self.execution.permit.deadline {
-            capture_usage_without_output(&mut self.execution.capture, &raw_bytes);
-            self.execution
-                .capture
-                .record_guardrails(&outcome.into_findings());
-            self.execution.capture.finish(RelayOutcome::Timeout);
-            return Err(ProviderError::Timeout.into());
-        }
-
-        let (findings, rewritten, redaction_reservations) = outcome.into_response_parts();
-        let (final_bytes, body_reservation) = match rewritten {
-            Some(rewritten) => {
-                self.headers.remove(header::CONTENT_LENGTH);
-                drop(raw_bytes);
-                drop(buffer_reservation);
-                (vec![rewritten], None)
-            }
-            None => (raw_bytes, Some(buffer_reservation)),
-        };
-        for chunk in &final_bytes {
-            self.execution.capture.push_bytes(chunk);
-        }
-        self.execution.capture.end_body();
-        self.execution.capture.record_guardrails(&findings);
-
-        Ok(build_downstream_response(
-            self.status,
-            self.headers,
-            transport::relay_buffered_observed(
-                final_bytes,
-                self.execution.api_format.provider().as_str(),
-                self.execution.permit.deadline,
-                self.execution.stall_timeout,
-                (
-                    self.execution.permit,
-                    self.execution.context,
-                    self.execution.reservation,
-                    body_reservation,
-                    redaction_reservations,
-                ),
-                self.execution.capture,
-            ),
-        ))
-    }
-
-    fn fail_closed_or_relay(
-        mut self,
-        source: UnreadableSource,
-        reason: BlockReason,
-    ) -> Result<Response<Body>, ForwardError> {
-        let outcome = crate::guardrails::fail_closed_response_outcome(
-            self.execution.context.response_guardrails(),
-            reason,
-        );
-        if let Some(rejection) = outcome.rejection() {
-            match &source {
-                UnreadableSource::Stream(_, prefix, _) => {
-                    capture_usage_without_output(&mut self.execution.capture, prefix);
-                }
-                UnreadableSource::Buffered(raw_bytes, _) => {
-                    capture_usage_without_output(&mut self.execution.capture, raw_bytes);
-                }
-            }
-            return Err(reject_blocked_response(
-                rejection,
-                &outcome.into_findings(),
-                self.execution.capture,
-            ));
-        }
-        self.execution
-            .capture
-            .record_guardrails(&outcome.into_findings());
-        let provider = self.execution.api_format.provider().as_str();
-        let body = match source {
-            UnreadableSource::Stream(response, prefix, buffer_reservation) if prefix.is_empty() => {
-                transport::relay(
-                    response,
-                    provider,
-                    self.execution.permit.deadline,
-                    self.execution.stall_timeout,
-                    (
-                        self.execution.permit,
-                        self.execution.context,
-                        self.execution.reservation,
-                        buffer_reservation,
-                    ),
-                    self.execution.capture,
-                )
-            }
-            UnreadableSource::Stream(response, prefix, buffer_reservation) => {
-                transport::relay_with_prefix(
-                    prefix,
-                    response,
-                    provider,
-                    self.execution.permit.deadline,
-                    self.execution.stall_timeout,
-                    (
-                        self.execution.permit,
-                        self.execution.context,
-                        self.execution.reservation,
-                        buffer_reservation,
-                    ),
-                    self.execution.capture,
-                )
-            }
-            UnreadableSource::Buffered(raw_bytes, buffer_reservation) => {
-                for chunk in &raw_bytes {
-                    self.execution.capture.push_bytes(chunk);
-                }
-                self.execution.capture.end_body();
-                transport::relay_buffered_observed(
-                    raw_bytes,
-                    provider,
-                    self.execution.permit.deadline,
-                    self.execution.stall_timeout,
-                    (
-                        self.execution.permit,
-                        self.execution.context,
-                        self.execution.reservation,
-                        buffer_reservation,
-                    ),
-                    self.execution.capture,
-                )
-            }
-        };
-        Ok(build_downstream_response(self.status, self.headers, body))
     }
 }
 
@@ -909,7 +811,163 @@ fn capture_usage_without_output(capture: &mut ExecutionCapture, chunks: &[Bytes]
     capture.suppress_output();
 }
 
-pub(crate) enum BufferedResponse {
+pub(crate) struct GuardedStreamParams<'a> {
+    pub(crate) format: Option<ResponseFormat>,
+    pub(crate) max_bytes: usize,
+    pub(crate) response_guardrails: &'a [Guardrail],
+    pub(crate) memory_budget: &'a Arc<tokio::sync::Semaphore>,
+    pub(crate) deadline: Instant,
+    pub(crate) stall_timeout: Duration,
+}
+
+pub(crate) enum GuardedStreamOutcome {
+    Allowed {
+        chunks: Vec<Bytes>,
+        rewritten: bool,
+        findings: Vec<crate::guardrails::Finding>,
+        body_reservation: Option<MemoryReservation>,
+        guardrail_reservations: Vec<MemoryReservation>,
+    },
+    Passthrough {
+        prefix: Vec<Bytes>,
+        response: reqwest::Response,
+        reservation: Option<MemoryReservation>,
+        findings: Vec<crate::guardrails::Finding>,
+    },
+    Rejected {
+        rejection: GuardrailRejection,
+        findings: Vec<crate::guardrails::Finding>,
+        partial: Vec<Bytes>,
+    },
+    Busy(Vec<Bytes>),
+    UpstreamError {
+        error: ProviderError,
+        findings: Vec<crate::guardrails::Finding>,
+        partial: Vec<Bytes>,
+    },
+}
+
+/// Buffers a streaming response up to `params.max_bytes`, runs `evaluate`
+/// within `params.deadline`, applies fail-closed response guardrails when the
+/// body is unreadable or oversized, and releases the read buffer reservation
+/// immediately if a guardrail rewrites the response.
+pub(crate) async fn buffer_and_check_response<F, Fut>(
+    response: reqwest::Response,
+    params: GuardedStreamParams<'_>,
+    evaluate: F,
+) -> GuardedStreamOutcome
+where
+    F: FnOnce(ResponseFormat, Vec<Bytes>) -> Fut,
+    Fut: Future<Output = Result<crate::guardrails::Outcome, crate::resolution::ResolutionError>>,
+{
+    let fail_closed_stream = |prefix: Vec<Bytes>,
+                              response: reqwest::Response,
+                              reservation: Option<MemoryReservation>,
+                              reason: BlockReason| {
+        let outcome =
+            crate::guardrails::fail_closed_response_outcome(params.response_guardrails, reason);
+        if let Some(rejection) = outcome.rejection() {
+            GuardedStreamOutcome::Rejected {
+                rejection,
+                findings: outcome.into_findings(),
+                partial: prefix,
+            }
+        } else {
+            GuardedStreamOutcome::Passthrough {
+                prefix,
+                response,
+                reservation,
+                findings: outcome.into_findings(),
+            }
+        }
+    };
+
+    let Some(format) = params.format else {
+        return fail_closed_stream(Vec::new(), response, None, BlockReason::Unreadable);
+    };
+
+    let (raw_bytes, buf_reservation) = match read_bounded_response(
+        response,
+        params.max_bytes,
+        params.memory_budget,
+        params.deadline,
+        params.stall_timeout,
+    )
+    .await
+    {
+        BufferedResponse::Complete(bytes, reservation) => (bytes, reservation),
+        BufferedResponse::TooLarge {
+            prefix,
+            response,
+            reservation,
+        } => {
+            return fail_closed_stream(prefix, response, reservation, BlockReason::InputTooLarge);
+        }
+        BufferedResponse::Busy(partial) => return GuardedStreamOutcome::Busy(partial),
+        BufferedResponse::UpstreamError(error, partial) => {
+            return GuardedStreamOutcome::UpstreamError {
+                error,
+                findings: Vec::new(),
+                partial,
+            };
+        }
+    };
+
+    let outcome =
+        match tokio::time::timeout_at(params.deadline, evaluate(format, raw_bytes.clone())).await {
+            Ok(Ok(outcome)) => outcome,
+            Err(_) => {
+                return GuardedStreamOutcome::UpstreamError {
+                    error: ProviderError::Timeout,
+                    findings: Vec::new(),
+                    partial: raw_bytes,
+                };
+            }
+            Ok(Err(crate::resolution::ResolutionError::Busy)) => {
+                return GuardedStreamOutcome::Busy(raw_bytes);
+            }
+            Ok(Err(_)) => crate::guardrails::fail_closed_response_outcome(
+                params.response_guardrails,
+                BlockReason::Unreadable,
+            ),
+        };
+
+    if let Some(rejection) = outcome.rejection() {
+        return GuardedStreamOutcome::Rejected {
+            rejection,
+            findings: outcome.into_findings(),
+            partial: raw_bytes,
+        };
+    }
+
+    if Instant::now() >= params.deadline {
+        return GuardedStreamOutcome::UpstreamError {
+            error: ProviderError::Timeout,
+            findings: outcome.into_findings(),
+            partial: raw_bytes,
+        };
+    }
+
+    let (findings, rewritten, guardrail_reservations) = outcome.into_response_parts();
+    let (chunks, rewritten, body_reservation) = match rewritten {
+        Some(rewritten) => {
+            drop(raw_bytes);
+            drop(buf_reservation);
+            (vec![rewritten], true, None)
+        }
+        None => (raw_bytes, false, Some(buf_reservation)),
+    };
+
+    GuardedStreamOutcome::Allowed {
+        chunks,
+        rewritten,
+        findings,
+        body_reservation,
+        guardrail_reservations,
+    }
+}
+
+enum BufferedResponse {
     Complete(Vec<Bytes>, MemoryReservation),
     TooLarge {
         prefix: Vec<Bytes>,
@@ -928,7 +986,7 @@ const RESPONSE_SEGMENT_BYTES: usize = 64 * 1024;
 /// the gateway owns so hyper can reuse its read buffer, reserving their capacity
 /// from the shared memory budget and honoring both the execution deadline and
 /// per-chunk stall timeout.
-pub(crate) async fn read_bounded_response(
+async fn read_bounded_response(
     mut response: reqwest::Response,
     max_bytes: usize,
     budget: &Arc<tokio::sync::Semaphore>,
