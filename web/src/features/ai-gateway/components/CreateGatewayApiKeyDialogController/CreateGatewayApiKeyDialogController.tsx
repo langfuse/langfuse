@@ -33,9 +33,10 @@ export function CreateGatewayApiKeyDialogController({
   // A key's own budget replaces the default, so only managers may give a new key one.
   const isSpendBudgetLocked =
     !canIssueServiceAccountKeys && Boolean(defaultKeyBudget);
-  const [generatedSecretKey, setGeneratedSecretKey] = useState<string | null>(
-    null,
-  );
+  const [generatedKey, setGeneratedKey] = useState<{
+    id: string;
+    secretKey: string;
+  } | null>(null);
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
@@ -44,7 +45,7 @@ export function CreateGatewayApiKeyDialogController({
       reportTrpcErrorWithoutToast(error, "ai-gateway-api-keys"),
   });
 
-  const reset = () => setGeneratedSecretKey(null);
+  const reset = () => setGeneratedKey(null);
 
   const submit: ComponentProps<
     typeof ConnectedGatewayApiKeyDialog
@@ -72,7 +73,7 @@ export function CreateGatewayApiKeyDialogController({
           spendLimit: input.spendLimit,
         });
       }
-      setGeneratedSecretKey(created.secretKey);
+      setGeneratedKey({ id: created.id, secretKey: created.secretKey });
       await Promise.all([
         utils.aiGateway.listApiKeys.invalidate({ orgId: organizationId }),
         utils.aiGateway.getAnalyticsLabels.invalidate({
@@ -88,14 +89,15 @@ export function CreateGatewayApiKeyDialogController({
     <DialogController
       onBeforeClose={() => !create.isPending}
       onDismiss={() => {
-        if (generatedSecretKey) onAfterCreatedKeyDismiss?.();
+        if (generatedKey) onAfterCreatedKeyDismiss?.();
       }}
       renderDialog={({ isOpen }) =>
-        generatedSecretKey ? (
+        generatedKey ? (
           <GeneratedKeyDialog>
             <GeneratedKeyContent
               organizationId={organizationId}
-              secretKey={generatedSecretKey}
+              apiKeyId={generatedKey.id}
+              secretKey={generatedKey.secretKey}
             />
           </GeneratedKeyDialog>
         ) : (

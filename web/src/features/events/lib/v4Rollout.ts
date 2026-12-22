@@ -55,8 +55,6 @@ export function canToggleV4({
  *   self-hosted once the operator set ALLOW_PREVIEW_OPT_IN.
  * - `events_only`: off for self-hosted (the migration is already over) and on
  *   Cloud only for users with access to a cutoff-exempt project.
- *
- * Per-project exceptions are handled downstream by LANGFUSE_FORCE_V3_EXPERIENCE.
  */
 export function isV4UpgradeUiAvailable({
   isLangfuseCloud,

@@ -1,7 +1,7 @@
 import { Plus } from "@langfuse/icons";
 
 import { GatewayCatalogEmptyState } from "@/src/features/ai-gateway/components/GatewayCatalogEmptyState/GatewayCatalogEmptyState";
-import { NoMcpServersDiagram } from "@/src/features/ai-gateway/components/GatewayMcpPage/components/GatewayMcpServersEmptyState/components/NoMcpServersDiagram";
+import { GatewayMcpTrafficDiagram } from "@/src/features/ai-gateway/components/GatewayMcpTrafficDiagram";
 import { GATEWAY_SETUP_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import {
   GATEWAY_MCP_SERVER_TEMPLATES,
@@ -52,7 +52,7 @@ export function GatewayMcpServersEmptyState(
         requestNew="mcp"
         options={buildTemplateOptions()}
       >
-        <NoMcpServersDiagram />
+        <GatewayMcpTrafficDiagram />
       </GatewayCatalogEmptyState>
     );
   }
@@ -77,7 +77,7 @@ export function GatewayMcpServersEmptyState(
       requestNew="mcp"
       options={buildTemplateOptions(props.onSelectTemplate)}
     >
-      <NoMcpServersDiagram />
+      <GatewayMcpTrafficDiagram />
     </GatewayCatalogEmptyState>
   );
 }

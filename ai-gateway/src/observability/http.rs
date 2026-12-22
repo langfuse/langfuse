@@ -13,7 +13,7 @@ use tower_http::trace::TraceLayer;
 use tracing::Span;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
-use super::request::{ErrorOrigin, RequestObservation, Summary};
+use super::request::{ErrorOrigin, RequestObservation};
 use crate::server::ConnectionId;
 
 /// Instrument application routes; mount health probes outside this router.
@@ -81,7 +81,9 @@ async fn observe_request(mut request: Request<Body>, next: Next) -> Response {
             provider: summary.provider,
         },
     );
-    record_overhead(&route, &summary, elapsed);
+    if let Some(overhead) = summary.overhead(elapsed) {
+        super::metrics::overhead(&route, summary.provider, summary.has_guardrails, overhead);
+    }
     if let Some(bytes) = summary.request_bytes {
         super::metrics::request_body_size(&route, summary.provider, bytes);
     }
@@ -106,16 +108,6 @@ fn record_span_error(origin: ErrorOrigin, reason: &'static str, status: StatusCo
     span.record("error.type", reason);
     if status.is_server_error() {
         span.record("otel.status_description", reason);
-    }
-}
-
-/// Overhead is only defined for requests that waited on a provider.
-fn record_overhead(route: &str, summary: &Summary, elapsed: Duration) {
-    if let Some(provider_headers) = summary.provider_headers {
-        let total = elapsed
-            .saturating_sub(summary.request_body.unwrap_or_default())
-            .saturating_sub(provider_headers);
-        super::metrics::overhead(route, summary.provider, summary.has_guardrails, total);
     }
 }
 

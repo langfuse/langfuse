@@ -194,6 +194,8 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
               plan: "cloud:hobby",
               rateLimitOverrides: [],
               isIngestionSuspended: false,
+              accessAuditLogEnabled: false,
+              supportAccess: false,
             },
           ],
         },

@@ -220,7 +220,7 @@ test("lists a failed test that no other block would have shown", () => {
     testCase({
       // The reporter prints vitest's relativeModuleId, which is relative to
       // the package the suite runs from — never package-prefixed.
-      file: "src/__tests__/nativeOtelMedia.unit.test.ts",
+      file: "src/__tests__/nativeOtelMedia.test.ts",
       name: "native media > compares generated media spellings",
       duration: 12,
       state: "failed",
@@ -228,7 +228,7 @@ test("lists a failed test that no other block would have shown", () => {
   ]);
 
   assert.deepEqual(block(output, "\nFailed tests (1):"), [
-    "1. retries=0 src/__tests__/nativeOtelMedia.unit.test.ts > native media > compares generated media spellings",
+    "1. retries=0 src/__tests__/nativeOtelMedia.test.ts > native media > compares generated media spellings",
   ]);
   assert.ok(
     !output.includes("Retried tests"),

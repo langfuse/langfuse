@@ -176,14 +176,14 @@ export const projectApiKeysRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "apiKeys:CUD",
       });
-      const [deleted] = await deleteApiKeys(
-        withPrisma(ctx.session, ctx.prisma),
-        {
+      const [deleted] = await deleteApiKeys({
+        ctx: withPrisma(ctx.session, ctx.prisma),
+        input: {
           id: input.id,
           isInAppAgentKey: false,
           projectId: input.projectId,
         },
-      );
+      });
 
       if (!deleted) {
         throw new LangfuseNotFoundError("API key not found");

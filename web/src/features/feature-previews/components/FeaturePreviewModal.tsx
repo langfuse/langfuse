@@ -87,6 +87,12 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
     details:
       "Requires Internal view. Halo can read, edit, and validate your reports where you have permission.",
   },
+  {
+    flag: "haloAutomations",
+    description:
+      "Schedule and manage recurring Halo automations in the Halo section.",
+    details: "Requires Internal view and Halo enabled on this instance.",
+  },
 ];
 
 const FEATURE_PREVIEW_MODAL_TITLE = "Feature preview";

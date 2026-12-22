@@ -99,6 +99,32 @@ export function buildGatewayMcpConnectSnippet({
         note: "Export LANGFUSE_GATEWAY_KEY in your shell before starting Codex.",
       };
 
+    case "opencode":
+      return {
+        step: "Add to ~/.config/opencode/opencode.json:",
+        language: "json",
+        code: JSON.stringify(
+          {
+            $schema: "https://opencode.ai/config.json",
+            mcp: {
+              servers: {
+                [serverName]: {
+                  type: "remote",
+                  url: endpointUrl,
+                  oauth: false,
+                  headers: {
+                    Authorization: "Bearer {env:LANGFUSE_GATEWAY_KEY}",
+                  },
+                },
+              },
+            },
+          },
+          null,
+          2,
+        ),
+        note: "Requires OpenCode 2.0 or later. Export LANGFUSE_GATEWAY_KEY in your shell, then run opencode service restart so that OpenCode reads it.",
+      };
+
     case "vscode":
       return {
         step: "Add to .vscode/mcp.json:",

@@ -53,7 +53,12 @@ vi.mock("@/src/features/widgets/components/SavedWidgetEditor", () => ({
   ),
 }));
 
-vi.mock("@/src/features/widgets/utils", () => ({}));
+// Chart config calls this while the module loads. Keep it aligned with
+// getWidgetMissingBucketValue: count, uniq, and sum fill empty buckets.
+vi.mock("@/src/features/widgets/utils", () => ({
+  getWidgetMissingBucketValue: (agg: string) =>
+    agg === "count" || agg === "uniq" || agg === "sum" ? "zero" : "gap",
+}));
 
 vi.mock("@/src/features/dashboard/components/SelectDashboardDialog", () => ({
   SelectDashboardDialog: () => null,

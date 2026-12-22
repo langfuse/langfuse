@@ -39,7 +39,7 @@ import {
   type MigrationCountState,
 } from "@/src/features/v4-migration/migrationData";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
-import { formatCompactRelativeTime } from "@/src/utils/dates";
+import { formatCompactRelativeTime } from "@/src/fns/formatting/formatCompactRelativeTime";
 import { encodeFiltersGeneric, type FilterState } from "@langfuse/shared";
 import {
   getApiMigrationGuidance,
@@ -1174,10 +1174,7 @@ export function V4MigrationChecklist({
   onNavigate,
   defaultOpen,
 }: {
-  migrationData: Omit<
-    ReturnType<typeof useProjectV4MigrationData>,
-    "forceV3Experience"
-  >;
+  migrationData: ReturnType<typeof useProjectV4MigrationData>;
   evidenceProjectId?: string;
   assistant: Parameters<typeof V4MigrationEvalsSection>[0]["assistant"];
   evalsUrl?: string;

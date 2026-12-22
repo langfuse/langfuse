@@ -160,6 +160,8 @@ export function useVerticalBarChartTimeSeries({
             ),
         }
       : undefined,
+    onTimeRangeSelect: sync?.onTimeRangeSelect,
+    timeRangeSync: sync?.timeRangeSync,
   } satisfies ComponentProps<typeof StackedBarChart>;
   return {
     visualization: {

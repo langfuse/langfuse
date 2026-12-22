@@ -2,6 +2,7 @@ import { useState } from "react";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { GatewayAnalyticsDashboard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsDashboard/GatewayAnalyticsDashboard";
+import { GatewayAnalyticsMcpEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsMcpEmptyState/GatewayAnalyticsMcpEmptyState";
 import { GatewayAnalyticsNoKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsNoKeysEmptyState/GatewayAnalyticsNoKeysEmptyState";
 import { GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgetSizeClasses";
 import { GATEWAY_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
@@ -10,6 +11,7 @@ import { useGatewayAnalyticsView } from "@/src/features/ai-gateway/components/Ga
 import {
   GATEWAY_ANALYTICS_DOCS_URL,
   GATEWAY_FIRST_REQUEST_DOCS_URL,
+  GATEWAY_MCP_DOCS_URL,
 } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { CreateGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/CreateGatewayApiKeyDialogController/CreateGatewayApiKeyDialogController";
 import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
@@ -83,18 +85,33 @@ function GatewayAnalyticsContent({
     />
   ) : null;
 
+  if (view === "noMcpServers") {
+    return (
+      <div className="flex flex-col gap-4">
+        {exceededBanner}
+        <GatewayAnalyticsMcpEmptyState
+          variant="noMcpServers"
+          canManageGateway={canManageGateway}
+          mcpGatewayHref={buildGatewayPagePath(
+            organizationId,
+            GATEWAY_PAGE_SLUGS.mcp,
+          )}
+          docsHref={GATEWAY_MCP_DOCS_URL}
+        />
+      </div>
+    );
+  }
+
   if (view === "noKeys") {
     return (
       <div className="flex flex-col gap-4">
         {exceededBanner}
-        {canManageGateway ? (
-          <NoKeysEmptyState organizationId={organizationId} />
-        ) : (
-          <ConnectedGatewayCreateFirstKeyPlaceholder
-            organizationId={organizationId}
-            onCreateKey={onCreateKey}
-          />
-        )}
+        <EmptyKeysPlaceholder
+          activeTab={activeTab}
+          canManageGateway={canManageGateway}
+          organizationId={organizationId}
+          onCreateKey={onCreateKey}
+        />
       </div>
     );
   }
@@ -127,14 +144,54 @@ function GatewayAnalyticsContent({
   );
 }
 
-function NoKeysEmptyState({ organizationId }: { organizationId: string }) {
+function EmptyKeysPlaceholder({
+  activeTab,
+  canManageGateway,
+  organizationId,
+  onCreateKey,
+}: {
+  activeTab: GatewayOverviewTab;
+  canManageGateway: boolean;
+  organizationId: string;
+  onCreateKey: () => void;
+}) {
+  const gatewayKeysHref = buildGatewayPagePath(
+    organizationId,
+    GATEWAY_PAGE_SLUGS.apiKeys,
+  );
+
+  if (activeTab === GATEWAY_OVERVIEW_TABS.mcp) {
+    if (canManageGateway) {
+      return (
+        <GatewayAnalyticsMcpEmptyState
+          variant="noKeys"
+          gatewayKeysHref={gatewayKeysHref}
+          docsHref={GATEWAY_MCP_DOCS_URL}
+        />
+      );
+    }
+    return (
+      <GatewayAnalyticsMcpEmptyState
+        variant="createFirstKey"
+        onCreateKey={onCreateKey}
+        docsHref={GATEWAY_MCP_DOCS_URL}
+      />
+    );
+  }
+
+  if (canManageGateway) {
+    return (
+      <GatewayAnalyticsNoKeysEmptyState
+        gatewayKeysHref={gatewayKeysHref}
+        docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
+      />
+    );
+  }
+
   return (
-    <GatewayAnalyticsNoKeysEmptyState
-      gatewayKeysHref={buildGatewayPagePath(
-        organizationId,
-        GATEWAY_PAGE_SLUGS.apiKeys,
-      )}
-      docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
+    <ConnectedGatewayCreateFirstKeyPlaceholder
+      organizationId={organizationId}
+      onCreateKey={onCreateKey}
     />
   );
 }

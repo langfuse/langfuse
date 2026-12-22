@@ -141,6 +141,7 @@ describe("getConversationMessagesForReplay", () => {
         prisma,
         projectId: "project-1",
         conversationId: "conversation-1",
+        replay: { isProviderTool: () => false, hidesResultMeta: () => true },
       });
 
       const modelVisible = messages.filter(

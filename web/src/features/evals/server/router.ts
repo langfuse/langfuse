@@ -604,7 +604,6 @@ export const evalRouter = createTRPCRouter({
       });
 
       assertCanCreateLegacyEvalJob({
-        projectId: input.projectId,
         target: input.target,
       });
 
@@ -939,7 +938,6 @@ export const evalRouter = createTRPCRouter({
       }
 
       assertCanUpdateLegacyEvalJob({
-        projectId,
         target: existingJob.targetObject,
         update: config,
       });
