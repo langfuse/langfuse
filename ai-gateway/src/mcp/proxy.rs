@@ -573,6 +573,24 @@ pub(super) async fn forward_mcp_request(
         Ok(checked) => checked,
         Err(rejected) => {
             let (response, error_message) = *rejected;
+            if let Some(answer) = parsed.rejected_answer() {
+                // Without an answer the server's tool call would hang until a timeout. The
+                // client gets the rejection whether or not the server can be reached.
+                let _ = dispatch_upstream_mcp_request(
+                    inference,
+                    incoming_headers,
+                    resolved,
+                    upstream_server,
+                    upstream_url,
+                    &parsed,
+                    answer,
+                    mode,
+                    telemetry_session.started(),
+                    execution_limits,
+                    reservation,
+                )
+                .await;
+            }
             return finish_with_error(telemetry_session, response, error_message);
         }
     };

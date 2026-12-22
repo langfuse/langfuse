@@ -258,6 +258,19 @@ impl ParsedMcpRequest {
         self.id.is_none() || self.is_client_response
     }
 
+    /// What the server gets instead of a client's rejected answer: an error for its
+    /// question, without the answer or the guardrail that rejected it.
+    pub(crate) fn rejected_answer(&self) -> Option<Bytes> {
+        let id = self.id.as_ref().filter(|_| self.is_client_response)?;
+        let error = jsonrpc_error(
+            id,
+            super::errors::JSONRPC_INTERNAL_ERROR,
+            "The client's answer was rejected by the gateway",
+            None,
+        );
+        Some(Bytes::from(error.to_string()))
+    }
+
     pub(crate) fn observation_kind(&self) -> Option<McpObservationKind> {
         match self.method.as_str() {
             "tools/call" => Some(McpObservationKind::Tool),

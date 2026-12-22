@@ -399,7 +399,10 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
     let blocked = answer("SECRET_TOKEN").await.unwrap();
     assert_eq!(blocked.status(), StatusCode::BAD_REQUEST);
     assert_blocked_rpc(&read_json(blocked).await, -32602, "guardrail_blocked");
-    assert!(upstream_bodies.lock().unwrap().is_empty());
+    // The server learns that its question failed, so the tool call does not hang.
+    let failed = upstream_bodies.lock().unwrap().remove(0);
+    assert_eq!(failed["id"], 7);
+    assert!(failed["error"].is_object() && !failed.to_string().contains("SECRET_TOKEN"));
 
     answer("bob@example.com").await.unwrap();
     let state = "opaque bob@example.com";
