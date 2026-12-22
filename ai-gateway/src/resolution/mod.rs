@@ -181,6 +181,12 @@ impl ControlPlaneConfig {
         url
     }
 
+    /// Whether the Web URL uses HTTPS.
+    #[must_use]
+    pub fn is_https(&self) -> bool {
+        self.web_url.scheme() == "https"
+    }
+
     /// Whether the Web URL is plain HTTP off loopback, so provider API keys, the service
     /// key and ingestion tokens travel unencrypted.
     #[must_use]

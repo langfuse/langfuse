@@ -60,6 +60,7 @@ pub fn init(config: &GatewayConfig) -> Result<Observability, ObservabilityError>
     let resource = resource()?;
     let ratio = sampling_ratio(setting("OTEL_TRACES_SAMPLER_ARG")?.as_deref())?;
     let mut traces = SdkTracerProvider::builder()
+        .with_id_generator(crate::crypto::AwsLcIdGenerator)
         .with_resource(resource.clone())
         .with_sampler(Sampler::ParentBased(Box::new(Sampler::TraceIdRatioBased(
             ratio,

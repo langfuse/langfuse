@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { compactEvents } from "@ag-ui/client";
 import { EventType } from "@ag-ui/core";
 
@@ -1359,11 +1358,11 @@ function mergeToolCalls(
   existing: Extract<AgUiMessage, { role: "assistant" }>["toolCalls"],
   next: Extract<AgUiMessage, { role: "assistant" }>["toolCalls"],
 ) {
-  if (!existing?.length) {
+  if (existing == null || existing.length === 0) {
     return next;
   }
 
-  if (!next?.length) {
+  if (next == null || next.length === 0) {
     return existing;
   }
 

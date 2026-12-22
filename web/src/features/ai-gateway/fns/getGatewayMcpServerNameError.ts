@@ -18,5 +18,8 @@ export function getGatewayMcpServerNameError(name: string) {
   if (name.includes("__")) {
     return GATEWAY_MCP_SERVER_NAME_ERRORS.reservedSeparator;
   }
+  if (name.endsWith("_")) {
+    return GATEWAY_MCP_SERVER_NAME_ERRORS.trailingUnderscore;
+  }
   return null;
 }

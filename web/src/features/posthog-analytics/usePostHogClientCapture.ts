@@ -570,6 +570,7 @@ const events = {
     "budget_reset",
     "agent_setup_instructions_viewed",
     "agent_setup_instructions_copied",
+    "agent_setup_profile_downloaded",
     "guardrail_created",
     "guardrail_updated",
     "guardrail_targets_updated",
