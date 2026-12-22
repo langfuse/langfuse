@@ -8,9 +8,7 @@ import {
   TrendingDown,
   type IconComponent,
 } from "@langfuse/icons";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { describeSchedule } from "../../fns/describeSchedule";
 import { getHaloAutomationTemplates } from "../../fns/getHaloAutomationTemplates";
 
 const templateIcons: Record<string, IconComponent> = {
@@ -71,9 +69,6 @@ export function HaloAutomationGalleryDialog({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {templates.map((template) => {
                 const Icon = templateIcons[template.id] ?? Clock;
-                const primaryTrigger = template.triggers[0] ?? "";
-                const scheduleLabel =
-                  describeSchedule(primaryTrigger) ?? primaryTrigger;
 
                 return (
                   <button
@@ -84,16 +79,8 @@ export function HaloAutomationGalleryDialog({
                     }}
                     className="bg-popover hover:border-foreground/30 hover:bg-accent/40 flex h-full w-full cursor-pointer flex-col justify-between gap-3 rounded-lg border p-3.5 text-left transition-colors"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-md border">
-                        <Icon size="base" color="muted" aria-hidden />
-                      </div>
-                      <Badge
-                        size="sm"
-                        color="outline"
-                        leadingIcon={Clock}
-                        text={scheduleLabel}
-                      />
+                    <div className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-md border">
+                      <Icon size="base" color="muted" aria-hidden />
                     </div>
                     <div className="flex flex-1 flex-col">
                       <span className="line-clamp-2 text-xs font-bold">
