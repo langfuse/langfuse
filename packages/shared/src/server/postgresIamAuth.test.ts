@@ -12,7 +12,7 @@ describe("parseIamConnectionConfig", () => {
     writeFileSync(caFile, "test-ca");
 
     const config = parseIamConnectionConfig(
-      `postgresql://lf%40admin@[::1]:6543/lang%2Dfuse?schema=lf&connection_limit=4&pool_timeout=0&sslmode=require&sslcert=${encodeURIComponent(caFile)}`,
+      `postgresql://lf%40admin@[::1]:6543/lang%2Dfuse?schema=lf&connection_limit=4&pool_timeout=0&connect_timeout=3&socket_timeout=30&max_connection_lifetime=600&options=-c%20statement_timeout%3D60000&sslmode=require&sslcert=${encodeURIComponent(caFile)}`,
     );
 
     expect(config).toEqual({
@@ -20,6 +20,7 @@ describe("parseIamConnectionConfig", () => {
       port: 6543,
       user: "lf@admin",
       schema: "lf",
+      connectTimeoutMillis: 3000,
       poolConfig: {
         host: "::1",
         port: 6543,
@@ -28,8 +29,10 @@ describe("parseIamConnectionConfig", () => {
         max: 4,
         connectionTimeoutMillis: 0,
         idleTimeoutMillis: 300_000,
+        maxLifetimeSeconds: 600,
+        query_timeout: 30_000,
         application_name: `langfuse/${VERSION.replace("v", "")}`,
-        options: '-c search_path="lf"',
+        options: '-c statement_timeout=60000 -c search_path="lf"',
         ssl: { rejectUnauthorized: true, ca: "test-ca" },
       },
     });
@@ -43,6 +46,10 @@ describe("parseIamConnectionConfig", () => {
       "postgresql://u@db:5432/langfuse?sslaccept=accept_invalid_certs",
     ],
     ["no database", "postgresql://u@db:5432"],
+    [
+      "an unsupported parameter",
+      "postgresql://u@db:5432/langfuse?sslidentity=/client.p12",
+    ],
   ])("rejects a URL with %s", (_, url) => {
     expect(() => parseIamConnectionConfig(url)).toThrow(/DATABASE/);
   });

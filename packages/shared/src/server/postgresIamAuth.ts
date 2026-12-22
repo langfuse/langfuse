@@ -3,15 +3,37 @@ import { availableParallelism } from "os";
 import { isAbsolute } from "path";
 import { Signer } from "@aws-sdk/rds-signer";
 import { PrismaPg } from "@prisma/adapter-pg";
-import type { PoolConfig } from "pg";
+import { Client, type ClientConfig, type PoolConfig } from "pg";
 import { logger } from "./logger";
 import { withPostgresApplicationName } from "./postgresApplicationName";
 
 // Prisma's own defaults, kept so that switching the auth mode does not change
 // pool sizing or how long a query waits for a free connection.
 const defaultConnectionLimit = () => availableParallelism() * 2 + 1;
+const DEFAULT_CONNECT_TIMEOUT_SECONDS = 5;
 const DEFAULT_POOL_TIMEOUT_SECONDS = 10;
 const DEFAULT_MAX_IDLE_CONNECTION_LIFETIME_SECONDS = 300;
+
+// Any other parameter is rejected at startup, so that a setting that works in
+// password mode is never dropped silently.
+const SUPPORTED_PARAMS = new Set([
+  "application_name",
+  "connect_timeout",
+  "connection_limit",
+  "max_connection_lifetime",
+  "max_idle_connection_lifetime",
+  "options",
+  "pool_timeout",
+  "schema",
+  "socket_timeout",
+  "sslaccept",
+  "sslcert",
+  "sslmode",
+  // Both tune the prepared statement cache of Prisma's engine. The adapter
+  // does not use named prepared statements, so there is nothing to configure.
+  "pgbouncer",
+  "statement_cache_size",
+]);
 
 const intParam = (
   params: URLSearchParams,
@@ -41,16 +63,16 @@ type IamConnectionConfig = {
   host: string;
   port: number;
   user: string;
+  connectTimeoutMillis: number;
   poolConfig: Omit<PoolConfig, "password">;
   schema?: string;
 };
 
 /**
  * Reads the connection settings for `DATABASE_AUTH_MODE=aws-iam` from a
- * Prisma-style DATABASE_URL. Supported parameters: `schema`,
- * `connection_limit`, `pool_timeout`, `max_idle_connection_lifetime`, `application_name`, and `sslcert` (an
- * absolute path to the CA bundle, e.g. the RDS global bundle, also read by the
- * Prisma CLI for migrations). TLS with certificate verification is always on.
+ * Prisma-style DATABASE_URL; see SUPPORTED_PARAMS. `sslcert` is an absolute
+ * path to the CA bundle, e.g. the RDS global bundle, and is also read for
+ * migrations. TLS with certificate verification is always on.
  */
 export const parseIamConnectionConfig = (
   databaseUrl: string,
@@ -70,6 +92,14 @@ export const parseIamConnectionConfig = (
   }
 
   const params = url.searchParams;
+  const unsupported = [...params.keys()].filter(
+    (name) => !SUPPORTED_PARAMS.has(name),
+  );
+  if (unsupported.length > 0) {
+    throw new Error(
+      `DATABASE_URL has parameters that DATABASE_AUTH_MODE=aws-iam does not support: ${unsupported.join(", ")}`,
+    );
+  }
   if (params.get("sslaccept") === "accept_invalid_certs") {
     throw new Error(
       "DATABASE_AUTH_MODE=aws-iam requires certificate verification; remove sslaccept=accept_invalid_certs",
@@ -90,27 +120,41 @@ export const parseIamConnectionConfig = (
   const maxIdleSeconds =
     intParam(params, "max_idle_connection_lifetime", 0) ??
     DEFAULT_MAX_IDLE_CONNECTION_LIFETIME_SECONDS;
+  const connectTimeoutSeconds =
+    intParam(params, "connect_timeout", 0) ?? DEFAULT_CONNECT_TIMEOUT_SECONDS;
+  // The last value of a setting wins, so `schema` takes precedence over a
+  // search_path in `options`, as with Prisma's engine.
+  const options = [
+    params.get("options"),
+    schema !== undefined ? searchPathOption(schema) : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return {
     host,
     port,
     user,
     schema,
+    connectTimeoutMillis: connectTimeoutSeconds * 1000,
     poolConfig: {
       host,
       port,
       user,
       database,
       max: intParam(params, "connection_limit", 1) ?? defaultConnectionLimit(),
-      // pg applies this both to opening a connection and to waiting for a
-      // free one; 0 waits without limit, as Prisma's pool_timeout=0 does.
+      // Limits the whole wait for a connection, including opening a new one; 0
+      // waits without limit, as Prisma's pool_timeout=0 does.
       connectionTimeoutMillis: poolTimeoutSeconds * 1000,
       // pg closes idle clients after 10s by default; keep them as long as
       // Prisma's pool does, so quiet periods do not force new logins. 0 keeps
       // them open, as Prisma's max_idle_connection_lifetime=0 does.
       idleTimeoutMillis: maxIdleSeconds * 1000,
+      // 0 disables both limits, as in Prisma, where they are off by default.
+      maxLifetimeSeconds: intParam(params, "max_connection_lifetime", 0) ?? 0,
+      query_timeout: (intParam(params, "socket_timeout", 0) ?? 0) * 1000,
       application_name: params.get("application_name") ?? undefined,
-      ...(schema !== undefined ? { options: searchPathOption(schema) } : {}),
+      ...(options ? { options } : {}),
       ssl: {
         rejectUnauthorized: true,
         ...(caFile !== null ? { ca: readFileSync(caFile, "utf8") } : {}),
@@ -119,6 +163,21 @@ export const parseIamConnectionConfig = (
   };
 };
 
+// pg hands its pool timeout to the client as the login timeout too. This keeps
+// the two apart, so that a login to an unreachable host fails after
+// connect_timeout even when pool_timeout is longer or off.
+const clientWithConnectTimeout = (connectionTimeoutMillis: number) =>
+  class extends Client {
+    constructor(config?: ClientConfig) {
+      super({
+        ...config,
+        // The pool makes the password non-enumerable, so the spread skips it.
+        password: config?.password,
+        connectionTimeoutMillis,
+      });
+    }
+  };
+
 /**
  * Creates a Prisma driver adapter whose pool signs a fresh RDS IAM
  * authentication token for every new connection. Tokens are valid for 15
@@ -126,12 +185,16 @@ export const parseIamConnectionConfig = (
  * them. Region and credentials come from the AWS SDK default chain.
  */
 export const createIamAuthPrismaAdapter = (databaseUrl: string): PrismaPg => {
-  const { host, port, user, poolConfig, schema } =
+  const { host, port, user, poolConfig, schema, connectTimeoutMillis } =
     parseIamConnectionConfig(databaseUrl);
   const signer = new Signer({ hostname: host, port, username: user });
 
   return new PrismaPg(
-    { ...poolConfig, password: () => signer.getAuthToken() },
+    {
+      ...poolConfig,
+      Client: clientWithConnectTimeout(connectTimeoutMillis),
+      password: () => signer.getAuthToken(),
+    },
     {
       schema,
       onPoolError: (error) =>

@@ -40,6 +40,8 @@ const CONNECTION_ERROR_MESSAGES = [
   // Raised by the pg driver adapter (DATABASE_AUTH_MODE=aws-iam) when the
   // server closes a connection, e.g. during a failover.
   "Connection terminated unexpectedly",
+  // Raised by the same adapter when a login exceeds connect_timeout.
+  "timeout expired",
 ];
 
 // P1001: server unreachable, P1017: server closed the connection.

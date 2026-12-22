@@ -29,12 +29,15 @@ const terminatedByDriverAdapter = () =>
     { clientVersion: "test" },
   );
 
+const loginTimedOutInDriverAdapter = () => new Error("timeout expired");
+
 describe("withPostgresConnectionRetry", () => {
   it.each([
     ["unreachable server", unreachable],
     ["server starting up", startingUp],
     ["connection closed", connectionClosedOnInit],
     ["connection terminated (driver adapter)", terminatedByDriverAdapter],
+    ["login timeout (driver adapter)", loginTimedOutInDriverAdapter],
   ])("retries reads on %s", async (_, makeError) => {
     const run = vi
       .fn()
