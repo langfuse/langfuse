@@ -48,6 +48,8 @@ type GetGatewayPatternSuggestionsOptions = {
   /** Marks low-signal items skipped when choosing empty-state wildcard prefixes. */
   isIgnoredExampleItem?: (name: string) => boolean;
   maxEmptyExamples?: number;
+  /** See `toTypedGatewayPattern`. */
+  plainIncludesMatchItemOnly?: boolean;
 };
 
 /**
@@ -112,7 +114,7 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
     ];
   }
 
-  const typedPattern = toTypedGatewayPattern(trimmed);
+  const typedPattern = toTypedGatewayPattern(trimmed, options);
   if (typedPattern === null) return [];
   if (typedPattern === "*" && canSuggestAll) {
     return [{ kind: "all", pattern: null }];
@@ -180,6 +182,7 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
     : buildTypedSyntaxSuggestions(
         term,
         prefix,
+        typedPattern,
         sources,
         suggestableItems,
         matchingItems,
@@ -285,6 +288,7 @@ function buildEmptySuggestions<TMeta>(
 function buildTypedSyntaxSuggestions<TMeta>(
   term: string,
   prefix: string,
+  typedPattern: string,
   sources: readonly { pattern: string }[],
   suggestableItems: readonly GatewayPatternCatalogItem<TMeta>[],
   matchingItems: readonly GatewayPatternCatalogItem<TMeta>[],
@@ -311,7 +315,10 @@ function buildTypedSyntaxSuggestions<TMeta>(
   );
   if (wildcard === null) return suggestions;
 
-  suggestions.push({ kind: "pattern", pattern: `${prefix}${wildcard}` });
+  suggestions.push({
+    kind: "pattern",
+    pattern: term.includes(":") ? `${prefix}${wildcard}` : typedPattern,
+  });
   if (
     activePatterns !== null &&
     sources.length === 0 &&

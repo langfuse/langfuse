@@ -26,6 +26,8 @@ export type GatewayPatternsInputProps = {
   emptyMessage: string;
   /** True when empty patterns mean all items (API keys); false when `*` must be explicit (policies). */
   emptyRepresentsAll?: boolean;
+  /** See `toTypedGatewayPattern`. */
+  plainIncludesMatchItemOnly?: boolean;
   describePattern: (pattern: string) => string;
   getSuggestions: (query: string) => GatewayPatternSuggestionOption[];
   loadingMessage?: string;
@@ -49,6 +51,7 @@ export function GatewayPatternsInput({
   placeholder,
   emptyMessage,
   emptyRepresentsAll = false,
+  plainIncludesMatchItemOnly = false,
   describePattern,
   getSuggestions,
   loadingMessage,
@@ -133,7 +136,9 @@ export function GatewayPatternsInput({
       onQueryChange?.(value);
       return;
     }
-    onPatternsChange(addGatewayPatterns(patterns, value));
+    onPatternsChange(
+      addGatewayPatterns(patterns, value, { plainIncludesMatchItemOnly }),
+    );
     setQuery("");
     onQueryChange?.("");
   };
@@ -141,14 +146,20 @@ export function GatewayPatternsInput({
   const handleEditItem = (item: AsyncAutocompleteOption) => {
     const remaining = patterns.filter((candidate) => candidate !== item.value);
     onPatternsChange(
-      query.trim() ? addGatewayPatterns(remaining, query) : remaining,
+      query.trim()
+        ? addGatewayPatterns(remaining, query, { plainIncludesMatchItemOnly })
+        : remaining,
     );
     setQuery(item.value);
   };
 
   const handleBlur = (currentQuery: string) => {
     if (currentQuery.trim()) {
-      onPatternsChange(addGatewayPatterns(patterns, currentQuery));
+      onPatternsChange(
+        addGatewayPatterns(patterns, currentQuery, {
+          plainIncludesMatchItemOnly,
+        }),
+      );
     }
     setQuery("");
     onBlur();
@@ -201,11 +212,12 @@ function isSuggestionChecked(
 function addGatewayPatterns(
   patterns: readonly string[],
   draft: string,
+  options: { plainIncludesMatchItemOnly: boolean },
 ): string[] {
   const seen = new Set(patterns.map((pattern) => pattern.toLowerCase()));
   const next = [...patterns];
   for (const text of draft.split(",")) {
-    const pattern = toTypedGatewayPattern(text);
+    const pattern = toTypedGatewayPattern(text, options);
     if (pattern === null) continue;
     const lower = pattern.toLowerCase();
     if (seen.has(lower)) continue;

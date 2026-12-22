@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { describeGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/describeGatewayPattern";
+import { getGatewayPatternSuggestions } from "@/src/features/ai-gateway/fns/gatewayPatterns/getGatewayPatternSuggestions";
 import { matchesGatewayPatterns } from "@/src/features/ai-gateway/fns/gatewayPatterns/matchesGatewayPatterns";
 import { toTypedGatewayPattern } from "@/src/features/ai-gateway/fns/gatewayPatterns/toTypedGatewayPattern";
 
@@ -42,6 +43,7 @@ describe("matchesGatewayPatterns", () => {
     expect(allowed(["*GPT-5*", "- OpenAI:*Mini"])).toEqual(["openai:gpt-5"]);
     expect(toTypedGatewayPattern("- github:delete_*")).toBe("-github:delete_*");
     expect(toTypedGatewayPattern("openai*")).toBe("openai*");
+    expect(toTypedGatewayPattern("mini")).toBe("*mini*");
     expect(describeModelPattern("-*:gpt-*")).toBe(
       "Exclude models matching gpt-* from any connection",
     );
@@ -68,5 +70,64 @@ describe("matchesGatewayPatterns", () => {
       "Include models matching open*:o3",
       "Include all models",
     ]);
+  });
+
+  it("limits plain include words to tool names for MCP while plain excludes also cover servers", () => {
+    const options = { plainIncludesMatchItemOnly: true };
+    const include = toTypedGatewayPattern("search", options)!;
+    const exclude = toTypedGatewayPattern("-search", options)!;
+    const tools = [
+      "github:search_code",
+      "github:search_issues",
+      "github:delete_repo",
+      "elasticsearch:drop_cluster",
+    ];
+    const allowedTools = (patterns: string[]) =>
+      tools.filter((tool) => matchesGatewayPatterns(patterns, tool));
+
+    expect(allowedTools([include])).toEqual([
+      "github:search_code",
+      "github:search_issues",
+    ]);
+    expect(allowedTools(["*", exclude])).toEqual(["github:delete_repo"]);
+
+    const describeToolPattern = (pattern: string) =>
+      describeGatewayPattern(pattern, {
+        itemPlural: "tools",
+        itemSingular: "tool",
+        sourceSingular: "server",
+      });
+    expect([include, exclude, "*search*"].map(describeToolPattern)).toEqual([
+      "Include tools matching *search* from any server",
+      'Exclude tools whose server or tool name contains "search"',
+      'Include tools whose server or tool name contains "search"',
+    ]);
+
+    const suggest = (query: string, servers: string[], patterns: string[]) =>
+      getGatewayPatternSuggestions(
+        query,
+        {
+          sources: servers.map((name) => ({ name, isCatalogUnknown: false })),
+          items: tools
+            .filter((slug) => servers.includes(slug.split(":")[0]!))
+            .map((slug) => ({
+              slug,
+              name: slug.split(":")[1]!,
+              meta: undefined,
+            })),
+        },
+        patterns,
+        { allSearchText: "all tools", ...options },
+      ).map(({ pattern }) => pattern);
+    expect(suggest("search", ["github"], ["*"])).toEqual([
+      "*:*search*",
+      "-*search*",
+      "github:search_code",
+      "github:search_issues",
+    ]);
+    expect(suggest("search", ["github", "elasticsearch"], []).at(-1)).toBe(
+      "*:*search*",
+    );
+    expect(suggest("-search", ["github"], [])).toContain("-*search*");
   });
 });

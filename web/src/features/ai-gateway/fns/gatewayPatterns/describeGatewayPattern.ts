@@ -1,11 +1,15 @@
 import { GATEWAY_VIRTUAL_MODEL_PREFIX } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 
+const CONTAINS_WORD_RE = /^\*([^*:]+)\*$/;
+
 /** Describes a gateway glob/exclude pattern in plain English (e.g. "Exclude tools matching delete_* from any server"). */
 export function describeGatewayPattern(
   pattern: string,
   options: {
     itemPlural: string;
     sourceSingular: string;
+    /** When set, `*word*` is described as matching the source or item name. */
+    itemSingular?: string;
     supportVirtualModels?: boolean;
   },
 ): string {
@@ -20,10 +24,11 @@ function describeTerm(
   options: {
     itemPlural: string;
     sourceSingular: string;
+    itemSingular?: string;
     supportVirtualModels?: boolean;
   },
 ): string {
-  const { itemPlural, sourceSingular } = options;
+  const { itemPlural, sourceSingular, itemSingular } = options;
   if (term === "*") return `all ${itemPlural}`;
   if (options.supportVirtualModels) {
     const lowerTerm = term.toLowerCase();
@@ -38,6 +43,10 @@ function describeTerm(
   }
   const separator = term.indexOf(":");
   if (separator === -1) {
+    const word = CONTAINS_WORD_RE.exec(term)?.[1];
+    if (itemSingular && word) {
+      return `${itemPlural} whose ${sourceSingular} or ${itemSingular} name contains "${word}"`;
+    }
     return term.startsWith("*")
       ? `${itemPlural} matching ${term} from any ${sourceSingular}`
       : `${itemPlural} whose ${sourceSingular}:name slug matches ${term}`;

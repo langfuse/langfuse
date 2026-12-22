@@ -168,6 +168,7 @@ export function GatewayMcpAccessPolicyFormDialog({
         allSearchText: "all tools",
         allowAllWhenNonEmpty: true,
         maxEmptyExamples: 3,
+        plainIncludesMatchItemOnly: true,
       }).map((suggestion) => ({
         pattern: suggestion.pattern,
         icon: toMcpSuggestionIcon(suggestion),
@@ -283,6 +284,7 @@ export function GatewayMcpAccessPolicyFormDialog({
                   name="patterns"
                   patterns={value}
                   allLabel="All tools"
+                  plainIncludesMatchItemOnly
                   placeholder="Add servers, tools or patterns"
                   emptyMessage="No matching servers or tools."
                   describePattern={describeMcpToolPattern}
@@ -360,6 +362,7 @@ function buildUnavailableServerToolsNotice(
 function describeMcpToolPattern(pattern: string): string {
   return describeGatewayPattern(pattern, {
     itemPlural: "tools",
+    itemSingular: "tool",
     sourceSingular: "server",
   });
 }
