@@ -7,9 +7,35 @@ import { Client, type ClientConfig, type PoolConfig } from "pg";
 import { logger } from "./logger";
 import { withPostgresApplicationName } from "./postgresApplicationName";
 
+/**
+ * Counts physical cores in the content of /proc/cpuinfo: the cores of each
+ * socket, without hyperthreads. 0 when it does not list them, as on ARM.
+ */
+export const parsePhysicalCores = (cpuinfo: string): number => {
+  const coresBySocket = new Map<string, number>();
+  for (const cpu of cpuinfo.split(/\n\s*\n/)) {
+    const socket = /^physical id\s*:\s*(\d+)/m.exec(cpu)?.[1];
+    const cores = /^cpu cores\s*:\s*(\d+)/m.exec(cpu)?.[1];
+    if (socket && cores) coresBySocket.set(socket, Number(cores));
+  }
+  return [...coresBySocket.values()].reduce((sum, cores) => sum + cores, 0);
+};
+
+// Node only reports logical CPUs. Prisma's engine reads physical cores from
+// the same file and falls back to logical CPUs too.
+const physicalCores = (): number => {
+  try {
+    const cores = parsePhysicalCores(readFileSync("/proc/cpuinfo", "utf8"));
+    if (cores > 0) return cores;
+  } catch {
+    // Not Linux.
+  }
+  return availableParallelism();
+};
+
 // Prisma's own defaults, kept so that switching the auth mode does not change
 // pool sizing or how long a query waits for a free connection.
-const defaultConnectionLimit = () => availableParallelism() * 2 + 1;
+const defaultConnectionLimit = () => physicalCores() * 2 + 1;
 const DEFAULT_CONNECT_TIMEOUT_SECONDS = 5;
 const DEFAULT_POOL_TIMEOUT_SECONDS = 10;
 const DEFAULT_MAX_IDLE_CONNECTION_LIFETIME_SECONDS = 300;

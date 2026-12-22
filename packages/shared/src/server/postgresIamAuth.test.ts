@@ -4,7 +4,10 @@ import { join } from "path";
 import { describe, expect, it } from "vitest";
 
 import { VERSION } from "../constants/VERSION";
-import { parseIamConnectionConfig } from "./postgresIamAuth";
+import {
+  parseIamConnectionConfig,
+  parsePhysicalCores,
+} from "./postgresIamAuth";
 
 describe("parseIamConnectionConfig", () => {
   it("maps a Prisma-style URL to a verified TLS pool config", () => {
@@ -63,5 +66,19 @@ describe("parseIamConnectionConfig", () => {
     ],
   ])("rejects a URL with %s", (_, url) => {
     expect(() => parseIamConnectionConfig(url)).toThrow(/DATABASE/);
+  });
+});
+
+describe("parsePhysicalCores", () => {
+  const cpu = (socket: number) =>
+    `processor\t: 0\nphysical id\t: ${socket}\nsiblings\t: 16\ncore id\t\t: 0\ncpu cores\t: 8\n`;
+
+  it("counts each socket's cores once, not its hardware threads", () => {
+    const cpuinfo = [cpu(0), cpu(0), cpu(1), cpu(1)].join("\n");
+    expect(parsePhysicalCores(cpuinfo)).toBe(16);
+  });
+
+  it("returns 0 when the topology is not listed, as on ARM", () => {
+    expect(parsePhysicalCores("processor\t: 0\nBogoMIPS\t: 243.75\n")).toBe(0);
   });
 });
