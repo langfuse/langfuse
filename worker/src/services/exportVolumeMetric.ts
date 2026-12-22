@@ -9,20 +9,25 @@ export const EXPORT_VOLUME_METRIC = "langfuse.export.serialized_bytes";
 
 type ExportIntegration =
   | "blob_storage"
+  | "audit_log_export"
   | "posthog"
   | "mixpanel"
   | "llmaj"
   | "topics";
 
-type ExportVolume = {
-  integration: ExportIntegration;
+type ExportVolume = (
+  | {
+      integration: Exclude<ExportIntegration, "audit_log_export">;
+      // Only tagged for blob_storage (per-project egress cost attribution);
+      // the API-based integrations omit it to keep metric cardinality down.
+      projectId: string;
+    }
+  // Tagged per organization.
+  | { integration: "audit_log_export"; orgId: string }
+) & {
   // On-wire egress bytes shipped this run: gzipped for blob/posthog/mixpanel,
   // uncompressed for llmaj and topics (LLM requests aren't gzipped).
   bytes: number;
-  // Only tagged for blob_storage (per-project egress cost attribution); the
-  // API-based integrations (posthog/mixpanel/llmaj/topics) omit it to keep custom
-  // metric cardinality down.
-  projectId: string;
   // Egress-cost classification; blob only (S3 / S3_COMPATIBLE / AZURE_*).
   destinationType?: string;
   // Blob-only dimensions: export format, table, and codepath.
@@ -35,19 +40,14 @@ type ExportVolume = {
  * Single metric for total outbound export volume, so egress can be summed
  * across integrations and split by `integration` / `destination_type` for
  * cost. Undefined tags are omitted so each integration sets only the
- * dimensions it has. `projectId` is tagged for blob_storage only.
+ * dimensions it has. `projectId` is tagged for blob_storage only, `orgId` for
+ * audit_log_export only.
  */
-export const recordExportVolume = ({
-  integration,
-  bytes,
-  projectId,
-  destinationType,
-  source,
-  table,
-  path,
-}: ExportVolume): void => {
+export const recordExportVolume = (volume: ExportVolume): void => {
+  const { integration, bytes, destinationType, source, table, path } = volume;
   const tags: Record<string, string> = { integration };
-  if (integration === "blob_storage") tags.projectId = projectId;
+  if (volume.integration === "blob_storage") tags.projectId = volume.projectId;
+  if (volume.integration === "audit_log_export") tags.orgId = volume.orgId;
   if (destinationType !== undefined) tags.destination_type = destinationType;
   if (source !== undefined) tags.source = source;
   if (table !== undefined) tags.table = table;

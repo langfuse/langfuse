@@ -135,7 +135,7 @@ We built a monorepo using [pnpm](https://pnpm.io/motivation) and [turbo](https:/
 Requirements
 
 - Node.js 26 as specified in the [.nvmrc](.nvmrc)
-- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`. The web, shared and worker type checks use `pnpm dlx` to download and cache Bun 1.5.0 on first use. On x64, Bun requires [SSE4.2](https://bun.com/docs/installation#cpu-requirements).
+- The pnpm version pinned in `package.json` under `devEngines.packageManager`. From the repository root, `source scripts/agents/enable-pnpm.sh` activates it in Bash. With system-managed Node, include `~/.local/bin` on your shell's `PATH`. CI reads the same pin through `pnpm/setup`. The web, shared and worker type checks and selected unit tests use `pnpm dlx` to download and cache Bun 1.5.0 on first use. On x64, Bun requires [SSE4.2](https://bun.com/docs/installation#cpu-requirements).
 - [Rust via rustup](https://rust-lang.org/tools/install/) and a native compiler/linker, for the AI gateway (which starts with `pnpm dev`, see [gateway setup](ai-gateway/README.md#run-locally)) and for the worker's native addon (compiled during the worker build, see [packages/native/README.md](packages/native/README.md)). Each crate pins its own toolchain in `rust-toolchain.toml`; rustup installs it on first use.
 - Docker to run the database locally
 - Clickhouse client
@@ -414,7 +414,29 @@ On the main branch, we adhere to the best practices of [conventional commits](ht
 ## Running Unit Tests
 
 All tests run in the CI and must pass before merging.
-All tests run against a running langfuse instance and **write/delete real data from the database**.
+Run the service-independent unit tests with Bun after installing dependencies.
+
+```bash
+pnpm run test:unit
+pnpm --filter @langfuse/shared run test:unit -t "provider convention registry"
+```
+
+The root command generates the Prisma client, builds shared, and runs the
+web, worker, shared and sandbox unit tests. No running services are required.
+
+Name service-independent tests `*.unit.test.ts` and keep the `vitest` imports.
+In web, put server units in `src/__tests__/server/unit/` and client units next
+to their source. Keep tests that need a DOM, Vite transforms, Vitest module
+mocks, native addons or running services on Vitest with their existing suffix
+(`*.clienttest.ts(x)`, `*.servertest.ts` or `*.test.ts`).
+
+Unfiltered `test` in shared, worker and web, web `test-client`, and worker
+`test:exclude-llm-connections` run unit files with four isolated Bun workers
+and the rest with Vitest. In CI both runners start together. Passing a filename
+or flags to these commands selects from the full suite with Vitest. FIPS
+runs always use Node.
+
+Integration tests **write and delete real data**. Set up a test database first.
 
 ### Test Database Setup
 
@@ -436,7 +458,7 @@ Tests automatically create the PostgreSQL test database if it doesn't exist and 
 
 ### Tests in the `web` package (public API)
 
-We're using Vitest in the `web` package. There are two types of unit tests:
+The `web` package has two main test commands.
 
 - `test` (server tests)
 - `test-client`
@@ -462,7 +484,7 @@ pnpm run test:watch
 
 ### Tests in the `worker` package
 
-For the `worker` package, we're also using Vitest to run unit tests.
+Run a specific worker test with Vitest.
 
 ```sh
 pnpm --filter worker run test FILE_YOU_WANT_TO_TEST.ts -t "test name"

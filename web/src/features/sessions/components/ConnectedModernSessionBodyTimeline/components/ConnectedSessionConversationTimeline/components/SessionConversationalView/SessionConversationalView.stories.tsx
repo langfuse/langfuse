@@ -2636,7 +2636,8 @@ export const CollapsibleSidebar = meta.story({
   args: {
     sidebarMode: "collapsible",
     viewportWidth: 1000,
-    viewportHeight: 600,
+    // Short pane so the two-turn fixture overflows and scroll position can be checked.
+    viewportHeight: 360,
   },
   beforeEach: () => {
     sessionStorage.removeItem("annotation-session-conversation-sidebar:open");

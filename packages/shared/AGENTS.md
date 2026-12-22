@@ -59,6 +59,8 @@
   is a union on `type`. Observation jobs carry `observationS3Path`.
   Trace-transcript jobs carry `traceId`, `revision`, and `transcriptS3Path`
   (the object key returned when the envelope was stored).
+  `BlobStorageIntegrationProcessingQueue` jobs are a union on `name`: project
+  exports and organization audit log exports share the queue.
 - Queue helpers: `src/server/redis/*`
   `getShardIndex` from `src/server/redis/sharding.ts` is exported by the server
   barrel; hash the unit identity when a project can dominate traffic.
@@ -251,6 +253,7 @@ the same PR.
 - Dev watch build: `pnpm --filter @langfuse/shared run dev`
 - Lint: `pnpm --filter @langfuse/shared run lint`
 - Lint fix: `pnpm --filter @langfuse/shared run lint:fix`
+- Use `*.unit.test.ts` with Vitest imports for service-independent Bun tests. Run them with `pnpm --filter @langfuse/shared run test:unit` after Prisma generation. Keep service and Vitest module-mock tests in `*.test.ts`.
 - Tests: `pnpm --filter @langfuse/shared run test`; Topics queue integration
   coverage requires Redis configured through the shared environment.
 - `pnpm --filter @langfuse/shared run typecheck` uses Bun incrementally.
@@ -293,8 +296,9 @@ the same PR.
 4. If the change affects columns, types, or nullability of tables read by blob
    storage export queries (`getTracesForBlobStorageExport`,
    `getObservationsForBlobStorageExport`, `getScoresForBlobStorageExport`,
-   `getEventsForBlobStorageExport`, or the EventsQueryBuilder `export` field
-   set), fetch the latest published docs and check for discrepancies:
+   `getEventsForBlobStorageExport`, `getAuditLogsForBlobStorageExport`, or the
+   EventsQueryBuilder `export` field set), fetch the latest published docs and
+   check for discrepancies:
    - https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage
    - https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields
      Surface any mismatches in field names, types, nullability, or filter
