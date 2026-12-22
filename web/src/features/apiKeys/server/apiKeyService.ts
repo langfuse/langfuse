@@ -1,4 +1,8 @@
-import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  ForbiddenError,
+  InvalidRequestError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
 import { type Prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
@@ -13,6 +17,7 @@ import { assertAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
 // Gateway traffic from keys without a bound user reports the key name as its user ID.
 const gatewayKeyNameRequired = "Gateway keys need a name";
+const userKeyOwnerOnly = "Only the key's owner can rename a user API key";
 
 /** deleteApiKey deletes one api key the caller may delete and audits it as the caller */
 export async function deleteApiKey({
@@ -183,7 +188,7 @@ export async function updateApiKey({
   input: UpdateApiKeyInput;
 }) {
   const apiKey = await withTransaction(ctx, async (txCtx, tx) => {
-    const apiKey = await findUpdatableApiKey(tx, txCtx.principal, input);
+    const apiKey = await findUpdatableApiKey(tx, input);
     if (!apiKey || !isInTenant(txCtx.principal, input)) {
       throw new LangfuseNotFoundError();
     }
@@ -211,14 +216,13 @@ export async function updateApiKey({
   return { id: input.id, name: input.name };
 }
 
-/** findUpdatableApiKey loads the non-agent api key the input names within its scope; a user key only when it is the caller's */
+/** findUpdatableApiKey loads the non-agent api key the input names within its scope */
 async function findUpdatableApiKey(
   tx: Prisma.TransactionClient,
-  principal: Principal,
   input: UpdateApiKeyInput,
 ) {
   return tx.apiKey.findFirst({
-    where: updatableWhere(principal, input),
+    where: updatableWhere(input),
     select: {
       note: true,
       projectId: true,
@@ -233,11 +237,8 @@ async function findUpdatableApiKey(
   });
 }
 
-/** updatableWhere selects the non-agent api key the input names within its scope, narrowing user keys to the caller's own */
-function updatableWhere(
-  principal: Principal,
-  input: UpdateApiKeyInput,
-): Prisma.ApiKeyWhereInput {
+/** updatableWhere selects the non-agent api key the input names within its scope */
+function updatableWhere(input: UpdateApiKeyInput): Prisma.ApiKeyWhereInput {
   const key = { id: input.id, isInAppAgentKey: false, scope: input.scope };
   switch (input.scope) {
     case "PROJECT":
@@ -245,11 +246,7 @@ function updatableWhere(
     case "ORGANIZATION":
       return { ...key, orgId: input.orgId };
     case "USER":
-      return {
-        ...key,
-        orgId: input.orgId,
-        userId: principalUserId(principal) ?? null,
-      };
+      return { ...key, orgId: input.orgId, userId: input.userId };
   }
 }
 
@@ -277,8 +274,8 @@ function assertCanUpdateApiKey(
         projectId: input.projectId,
       });
     case "USER":
-      // the lookup only finds the caller's own user key
-      return;
+      if (input.userId === principalUserId(ctx.principal)) return;
+      throw new ForbiddenError(userKeyOwnerOnly);
     case "ORGANIZATION":
       return assertAccess({
         ctx,
