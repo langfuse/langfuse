@@ -636,15 +636,16 @@ const TRACE_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> E
   )`;
 
 const SESSION_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext<"session">): EvaluationResult {
-  const messages: Message[] = ctx.session.threads.flatMap(
-    (thread: Thread) => thread.messages,
+  const messageCount = ctx.session.threads.reduce(
+    (count, thread) => count + thread.messages.length,
+    0,
   );
 
   return {
     scores: [
       {
         name: "Message count",
-        value: messages.length,
+        value: messageCount,
         dataType: "NUMERIC",
         comment: "Messages across all threads of the session transcript.",
       },
