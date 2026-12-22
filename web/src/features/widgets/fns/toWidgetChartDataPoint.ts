@@ -10,6 +10,7 @@ export function toWidgetChartDataPoint({
   isTimeSeries,
   dimensionLabelMap,
   normalizeHistogram,
+  nullMetric,
 }: {
   metricValue: unknown;
   metricField: string;
@@ -19,6 +20,8 @@ export function toWidgetChartDataPoint({
   isTimeSeries: boolean;
   dimensionLabelMap: ReadonlyMap<string, string> | undefined;
   normalizeHistogram: boolean;
+  /** Keep a null metric null instead of coercing it to zero. */
+  nullMetric?: "gap";
 }): DataPoint {
   // Gap-filled buckets must retain their axis position without inventing a
   // series. A real dimension-less average of zero is not filler. (LFE-10694)
@@ -55,7 +58,8 @@ export function toWidgetChartDataPoint({
           Array.isArray(bin) ? bin.map(Number) : [],
         );
       }
-      if (isTimeSeries && metricValue == null) return null;
+      if (metricValue == null && (isTimeSeries || nullMetric === "gap"))
+        return null;
       return Number(metricValue || 0);
     })(),
   };

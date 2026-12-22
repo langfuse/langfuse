@@ -14,6 +14,7 @@ const PURE_TRUSTED_IMPORTS = [
   "tailwind-merge",
   "class-variance-authority",
   "react-hook-form",
+  "react-responsive",
   "@floating-ui/react",
   "prism-react-renderer",
   "@radix-ui/react-accordion",
@@ -334,6 +335,24 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/fns/formatting/**/*"],
+      rules: {
+        "@repo/export-rules": [
+          "error",
+          {
+            allow: [
+              {
+                kind: "function",
+                max: 1,
+                name: ["^format[A-Z]", "matchesFilename"],
+              },
+              "type",
+            ],
+          },
+        ],
+      },
+    },
+    {
       files: [
         "**/fns/**/*.{test,spec,clienttest,servertest,stories,story}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
         "**/fns/**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
@@ -411,6 +430,7 @@ export default defineConfig({
       rules: {
         "@repo/storybook-play-requires-test-name": "warn",
         "@repo/storybook-play-no-implementation-detail-assertions": "warn",
+        "@repo/storybook-play-wait-for-overlay-visibility": "warn",
       },
     },
     {
@@ -595,6 +615,18 @@ export default defineConfig({
       jsPlugins: ["@repo/eslint-plugin"],
       rules: {
         "@repo/no-style-props": "warn",
+      },
+    },
+    {
+      files: ["src/components/design-system/**/*.{ts,tsx}"],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-internal-barrel-files": [
+          "error",
+          {
+            allowFrom: ["./{basename}.pure", "./{basename}.pure{extension}"],
+          },
+        ],
       },
     },
     {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+/* oxlint-disable no-lonely-if -- baseline before rule enablement */
 /* eslint-disable turbo/no-undeclared-env-vars */
 
 /**

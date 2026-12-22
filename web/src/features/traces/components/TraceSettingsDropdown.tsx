@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable @repo/no-abstracted-overlay-trigger, @repo/component-file-structure */
 /**
  * TraceSettingsDropdown - View preferences dropdown component

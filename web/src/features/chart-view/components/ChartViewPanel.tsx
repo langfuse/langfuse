@@ -1,5 +1,3 @@
-/* eslint-disable no-nested-ternary */
-/* eslint-disable @repo/no-style-props */
 import React, { useCallback, useState } from "react";
 import {
   AlertCircle,
@@ -10,7 +8,6 @@ import {
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { Button } from "@/src/components/ui/button";
-import { cn } from "@/src/utils/tailwind";
 import {
   type AggregationFn,
   type ChartViewConfig,
@@ -39,7 +36,6 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
   isLoading = false,
   error = null,
   chartActions,
-  className,
 }: {
   config: ChartViewConfig;
   onConfigChange: (patch: Partial<ChartViewConfig>) => void;
@@ -48,10 +44,6 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
   error?: string | null;
   /** Right-aligned actions next to the chart subtitle (e.g. "Add to dashboard"). */
   chartActions?: React.ReactNode;
-  /** Root class passthrough. The panel fills a bounded-height flex ancestor via
-   *  `flex-1`; a standalone caller (e.g. a story) can give it an explicit height
-   *  here instead of relying on a host. */
-  className?: string;
 }) {
   const [open, setOpen] = useState(true);
   const metric = getMetric(config.metric);
@@ -74,7 +66,7 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
   );
 
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col md:flex-row", className)}>
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       {/* Canvas — floored on mobile so a tall stacked config panel can't shrink
           the chart to 0 on short viewports (flex-basis:0 gets none of a negative
           deficit); desktop keeps min-h-0 for the side-by-side row. */}
@@ -89,16 +81,18 @@ export const ChartViewPanel = React.memo(function ChartViewPanel({
           {chartActions}
         </div>
         <div className="min-h-0 flex-1">
-          {error ? (
+          {error && (
             <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
               <AlertCircle __rawClassName="h-10 w-10 opacity-40" />
               <p className="max-w-md text-sm">{error}</p>
             </div>
-          ) : isLoading ? (
+          )}
+          {!error && isLoading && (
             <div className="text-muted-foreground flex h-full items-center justify-center">
               <Loader2 size="lg" __rawClassName="animate-spin" />
             </div>
-          ) : (
+          )}
+          {!error && !isLoading && (
             <ChartCanvas
               data={data}
               chartType={config.chartType}

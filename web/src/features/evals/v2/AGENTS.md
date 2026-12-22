@@ -16,8 +16,10 @@ FACET evaluators are internal and must be excluded from user-facing evaluator an
 
 ## Rule visibility
 
-- Every evaluation-rule read must go through `visibleRuleWhere` (in `server/rules/ruleRepository.ts`). It is the single place that hides FACET-assigned rules and, unless the caller opts in, trace transcript rules.
-- The tRPC rule router opts into `trace_transcript` rules (via `includeTraceTranscriptRules`) behind the trace transcript evals gate; the public REST API and the MCP rule tools opt in unconditionally and name them `target: "trace"`. Evaluator reads and writes that return rule assignments opt in the same way with `includeTraceTranscriptAssignments`, including the MCP evaluator tools.
+- Every evaluation-rule read must go through `visibleRuleWhere` (in `server/rules/ruleRepository.ts`). It is the single place that hides FACET-assigned rules and, unless the caller opts in, trace and session transcript rules.
+- The tRPC rule router opts into `trace_transcript` rules (via `includeTraceTranscriptRules`) behind the trace transcript evals gate; the public REST API and the MCP rule tools opt in unconditionally and name them `target: "trace"`. Evaluator reads and writes that return rule assignments take a `ruleVisibility` the same way; the MCP evaluator tools and public REST pass trace only.
+- The tRPC rule router and the tRPC evaluator list, bulk delete, and `update` opt into `session_transcript` rules behind the session evals gate (`canViewSessionEvals`), so session-only evaluators count as active.
+- `session_transcript` rules are hidden unless a caller sets `includeSessionTranscriptRules`; the public REST API and MCP do (`PUBLIC_API_RULE_VISIBILITY`). They have no public target name yet, so those lists skip them and reads omit `target`; DELETE works, and other rule writes return 400 (`assertRuleChangeableViaPublicApi`).
 - Never expose `trace_transcript` in public API or MCP responses, errors, or docs. Public names are "trace" for the target and `threads` for the mapping source.
 
 Traces captured during the eval executions in the past only captured `job_configuration_id`.

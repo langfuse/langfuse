@@ -281,6 +281,7 @@ const createMonitorForMcpReadTest = async (
       warningThreshold: null,
       noData: { mode: "SHOW_NO_DATA" },
       renotify: { mode: "OFF" },
+      notifyOnRecovery: true,
       status: "ACTIVE",
       name: params.name,
       tags: params.tags ?? [],
@@ -953,7 +954,7 @@ describe("MCP Read Tools", () => {
     });
   });
 
-  describe("listManagedEvaluatorTemplates tool", () => {
+  describe("listEvaluatorTemplates tool", () => {
     it("lists filtered managed templates without database state", async () => {
       verifyToolAnnotations(listManagedEvaluatorTemplatesTool, {
         readOnlyHint: true,

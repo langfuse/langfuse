@@ -21,24 +21,16 @@
 //
 // `inputCost` / `outputCost` share the `inputTokens` template and have no
 // case.
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { env } from "../../../env";
-import type { AgentScope } from "../../../query-ast/agentScope";
+import type { Condition } from "../../../server/repositories/events-predicate";
+import { agentScopeConditions } from "../../agentScope/server/agentScopeConditions";
 import { granularities, metricAggregations, type QueryType } from "../types";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
+  describeGolden,
   normalizeCapturedQueries,
-  resetCaptures,
 } from "../../../server/repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse.
@@ -53,7 +45,12 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/clickhouse/queryOptions", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", async (importOriginal) => ({
+  SKIP_SCORES_DEDUP_REASON: (
+    await importOriginal<
+      typeof import("../../../server/clickhouse/queryOptions")
+    >()
+  ).SKIP_SCORES_DEDUP_REASON,
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
@@ -82,22 +79,12 @@ const BASE: QueryType = {
 async function golden(
   overrides: Partial<QueryType>,
   singleLevel = true,
-  agentScope?: AgentScope,
+  extraEventsConditions?: readonly Condition[],
 ) {
   await executeQuery(PROJECT, { ...BASE, ...overrides }, "v2", singleLevel, {
-    agentScope,
+    extraEventsConditions,
   });
   return normalizeCapturedQueries(capturedQueries);
-}
-
-const describeWithClickhouse = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
-if (!clickhouseFormatAvailable()) {
-  console.warn(
-    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
-  );
 }
 
 // One measure per way its SQL template interacts with `@@AGG@@` substitution
@@ -432,7 +419,7 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   ],
 ];
 
-describeWithClickhouse("golden: executeQuery v2 observations", () => {
+describeGolden("golden: executeQuery v2 observations", () => {
   const originalSingleLevel =
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION;
 
@@ -443,7 +430,6 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
   afterAll(() => {
     env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION = originalSingleLevel;
   });
-  beforeEach(resetCaptures);
 
   describe("bucketing", () => {
     it("build bucket=none", async () => {
@@ -475,7 +461,7 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
             ],
           },
           true,
-          { name: "研".repeat(200) },
+          agentScopeConditions({ name: "研".repeat(200) }),
         ),
       ).toMatchSnapshot();
     });

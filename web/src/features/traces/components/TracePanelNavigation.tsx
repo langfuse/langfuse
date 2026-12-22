@@ -32,6 +32,10 @@ export function TracePanelNavigation() {
   const {
     isGraphViewAvailable,
     isLoading: isGraphLoading,
+    isError: isGraphError = false,
+    isTooLargeError: isGraphTooLarge = false,
+    isRetrying: isGraphRetrying = false,
+    refetch: refetchGraph,
     agentGraphData,
   } = useTraceGraphData();
   const [viewParam] = useQueryParam("view", StringParam);
@@ -41,12 +45,15 @@ export function TracePanelNavigation() {
 
   const hasQuery = searchQuery.trim().length > 0;
   const isTimelineView = viewMode === "timeline";
+  const showGraphError = isGraphError && agentGraphData.length === 0;
   // Availability is false while the graph query loads, so hold the view until it
   // resolves. Stale ?view=graph then falls back to tree. TraceGraphView mounts
-  // only once data is present; loading UI lives here.
+  // only once data is present; loading and error states live here.
   const isGraphView =
     viewMode === "graph" &&
-    (isGraphLoading || (isGraphViewAvailable && agentGraphData.length > 0));
+    (isGraphLoading ||
+      showGraphError ||
+      (isGraphViewAvailable && agentGraphData.length > 0));
 
   // Memoize to prevent recreation when deps haven't changed
   const content = useMemo(() => {
@@ -62,6 +69,18 @@ export function TracePanelNavigation() {
       if (isGraphLoading) {
         return <TraceGraphView variant="loading" />;
       }
+      if (showGraphError) {
+        if (isGraphTooLarge) {
+          return <TraceGraphView variant="too-large" />;
+        }
+        return (
+          <TraceGraphView
+            variant="error"
+            onRetry={refetchGraph}
+            isRetrying={isGraphRetrying}
+          />
+        );
+      }
       return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
     }
     if (isTimelineView) {
@@ -71,7 +90,17 @@ export function TracePanelNavigation() {
       return <TraceSearchList />;
     }
     return <TraceTree />;
-  }, [agentGraphData, hasQuery, isGraphLoading, isGraphView, isTimelineView]);
+  }, [
+    agentGraphData,
+    hasQuery,
+    isGraphLoading,
+    isGraphRetrying,
+    isGraphTooLarge,
+    isGraphView,
+    isTimelineView,
+    refetchGraph,
+    showGraphError,
+  ]);
 
   return content;
 }

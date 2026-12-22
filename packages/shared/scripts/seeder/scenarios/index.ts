@@ -1,6 +1,8 @@
 import { agentGraphScenario } from "./agent-graph";
 import { agentScopeScenario } from "./agent-scope";
 import { agentTimelineScenario } from "./agent-timeline";
+import { agentsMvpScenario } from "./agents-mvp";
+import { agentsMvpApiScenario } from "./agents-mvp-api";
 import { annotationQueueScenario } from "./annotation-queue";
 import { assistantSkillsScenario } from "./assistant-skills";
 import { customModelsScenario } from "./custom-models";
@@ -26,6 +28,7 @@ import { timelineAnnotatedScenario } from "./timeline-annotated";
 import { timelineShapesScenario } from "./timeline-shapes";
 import { topicsScenario } from "./topics";
 import { topicsMapScenario } from "./topics-map";
+import { topicsGroupsScenario } from "./topics-groups";
 import { traceTreeScenario } from "./trace-tree";
 import { ScenarioDefinition } from "./types";
 
@@ -37,6 +40,8 @@ export const scenarios: Record<string, ScenarioDefinition> = {
   "agent-timeline": agentTimelineScenario,
   "agent-graph": agentGraphScenario,
   "agent-scope": agentScopeScenario,
+  "agents-mvp": agentsMvpScenario,
+  "agents-mvp-api": agentsMvpApiScenario,
   "assistant-skills": assistantSkillsScenario,
   "deep-chain": deepChainScenario,
   "evaluator-gallery": evaluatorGalleryScenario,
@@ -62,6 +67,7 @@ export const scenarios: Record<string, ScenarioDefinition> = {
   "timeline-shapes": timelineShapesScenario,
   topics: topicsScenario,
   "topics-map": topicsMapScenario,
+  "topics-groups": topicsGroupsScenario,
 };
 
 export * from "./types";

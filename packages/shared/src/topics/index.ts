@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { singleFilterList } from "../interfaces/filters";
-import { TopicsTargetObject } from "../features/evals/types";
+import { EvalTargetObject } from "../features/evals/types";
 import { validateEvaluatorFiltersForTarget } from "../features/evals/validateEvaluatorFilters";
 import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 
 export {
   BUILT_IN_TOPIC_FACETS,
   DEFAULT_TOPIC_FACETS,
-  latestBuiltInTopicFacetVersion,
+  latestReleasedBuiltInTopicFacetVersion,
   resolveBuiltInTopicFacetUpdate,
   type BuiltInTopicFacet,
   type BuiltInTopicFacetVersion,
@@ -232,8 +232,12 @@ export const topicRuleSettingsSchema = topicRuleConfigSchema.extend({
 export const TOPICS_MAX_RULES = 5;
 /** Name of the map the first Topics setup creates. */
 export const DEFAULT_TOPIC_RULE_NAME = "Default";
-/** Largest random cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
-export const TOPICS_SLICE_MAX_TRACES = 10_000;
+/** Largest cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
+export const TOPICS_SLICE_MAX_TRACES = 20_000;
+/** Maximum number of trace references returned alongside a map preview's counts. */
+export const TOPICS_PREVIEW_MAX_EXAMPLES = 10;
+/** Longest map preview window; each preview scans every observation in it. */
+export const TOPICS_PREVIEW_MAX_DAYS = 7;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */
@@ -248,7 +252,7 @@ export function topicRuleFilterError(
   filter: z.infer<typeof singleFilterList>,
 ): string | null {
   const { issues } = validateEvaluatorFiltersForTarget({
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     filter,
   });
   return issues[0]?.message ?? null;
@@ -406,11 +410,121 @@ export function reportedTopicSummaryState(
     : state;
 }
 
+const topicFacetClusteringModeSchema = z.enum(["per_label", "global"]);
+
+const topicLabelValueSchema = z.string().trim().min(1).max(64);
+
+const topicFacetLabelsDefinitionSchema = z.object({
+  description: z.string().trim().max(500).optional(),
+  options: z
+    .array(
+      z.object({
+        value: topicLabelValueSchema,
+        description: z.string().trim().max(500).optional(),
+      }),
+    )
+    .min(2, "Add at least 2 options.")
+    .max(20, "Use at most 20 options."),
+  shouldAllowMultipleMatches: z.literal(false).default(false),
+});
+
+export const topicFacetOutputDefinitionSchema = z
+  .object({ labels: topicFacetLabelsDefinitionSchema.optional() })
+  .superRefine((value, ctx) => {
+    const values = new Set<string>();
+    value.labels?.options.forEach(({ value: label }, index) => {
+      if (values.has(label.toLowerCase()))
+        ctx.addIssue({
+          code: "custom",
+          message: "Options must be unique.",
+          path: ["labels", "options", index, "value"],
+        });
+      values.add(label.toLowerCase());
+    });
+  });
+export type TopicFacetOutputDefinition = z.infer<
+  typeof topicFacetOutputDefinitionSchema
+>;
+
+/** The category hues a label can take, by token name, in the order groups take them automatically. */
+export const TOPIC_LABEL_COLORS = [
+  "violet",
+  "blue",
+  "amber",
+  "pink",
+  "green",
+  "teal",
+] as const;
+export const topicLabelColorSchema = z.enum(TOPIC_LABEL_COLORS);
+export type TopicLabelColor = z.infer<typeof topicLabelColorSchema>;
+
+/** How maps are built from a facet's summaries and how views show them; unversioned. */
+export const topicFacetOutputConfigSchema = z.object({
+  clustering: z
+    .object({
+      mode: topicFacetClusteringModeSchema.default("global"),
+    })
+    .default({ mode: "global" }),
+  display: z
+    .object({
+      /** Hidden in views until picked. */
+      hiddenLabels: z.array(topicLabelValueSchema).default([]),
+      /** Picked color per label; labels without one take an automatic color. */
+      labelColors: z
+        .record(topicLabelValueSchema, topicLabelColorSchema)
+        .optional(),
+    })
+    .default({ hiddenLabels: [] }),
+});
+export type TopicFacetOutputConfig = z.infer<
+  typeof topicFacetOutputConfigSchema
+>;
+/** A label's picked color; own entries only, so a label named like an object member has none. */
+export const topicLabelColor = (
+  { labelColors }: TopicFacetOutputConfig["display"],
+  label: string,
+): TopicLabelColor | undefined =>
+  labelColors && Object.hasOwn(labelColors, label)
+    ? labelColors[label]
+    : undefined;
+
+export const DEFAULT_TOPIC_FACET_OUTPUT_CONFIG =
+  topicFacetOutputConfigSchema.parse({});
+
+/** The label values a facet version lets the model pick, in their defined order. */
+export function topicFacetLabelValues(
+  outputDefinition: TopicFacetOutputDefinition | null | undefined,
+): string[] {
+  return outputDefinition?.labels?.options.map((option) => option.value) ?? [];
+}
+
+/** Returns the primary single-select category label for a summary or topic, if any. */
+export function primaryTopicLabel(
+  labels: readonly string[] | undefined,
+): string | null {
+  return labels?.[0] ?? null;
+}
+
+/** Strips a redundant leading "<Label>: " prefix when displaying a summary alongside its label badge. */
+export function stripLeadingTopicLabel(
+  summary: string,
+  labels: readonly string[] | undefined,
+): string {
+  const label = primaryTopicLabel(labels);
+  if (!label) return summary;
+  const trimmed = summary.trim();
+  const prefix = `${label}:`;
+  if (trimmed.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase())
+    return summary;
+  return trimmed.slice(prefix.length).trimStart();
+}
+
 export interface TopicFacetVersion {
   projectId: string;
   facetId: string;
   version: number;
   prompt: string;
+  outputDefinition?: TopicFacetOutputDefinition | null;
   createdAt: string;
 }
 export interface TopicFacet {
@@ -420,6 +534,8 @@ export interface TopicFacet {
   description: string;
   isBuiltIn: boolean;
   versions: TopicFacetVersion[];
+  /** Stored output config over the built-in or plain defaults. */
+  outputConfig: TopicFacetOutputConfig;
 }
 export const topicSourceSchema = z.union([
   z.object({
@@ -444,6 +560,7 @@ export type TopicSummary = z.infer<typeof topicSourceSchema> & {
   unitStartTime: string;
   state: TopicSummaryState;
   summary: string;
+  labels?: string[];
   embedding: number[];
   transcriptId: string;
   transcriptVersion: string;
@@ -496,6 +613,10 @@ export interface TopicDefinition {
     "facetId" | "facetVersion" | "traceId" | "sessionId"
   >[];
   metadata: Record<string, unknown>;
+  /** Stable ID of the parent topic; absent at the top level. */
+  parentTopicId?: string;
+  /** A parent groups other topics and is never assigned traces; absent for a leaf. */
+  type?: "parent";
 }
 
 /** Compares finite classifier geometry with a bounded Float64 roundoff tolerance. */

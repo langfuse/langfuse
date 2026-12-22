@@ -50,7 +50,9 @@ export function EmailTagInput({
   draft,
   onDraftChange,
   onEnterWithoutAddress,
-  renderTag = (email, { remove }) => <Tag text={email} remove={remove} />,
+  renderTag = (email, { remove }) => (
+    <Tag text={email} remove={remove} corners="nested" />
+  ),
   "aria-describedby": ariaDescribedBy,
   readOnly = false,
   children,
@@ -135,7 +137,7 @@ export function EmailTagInput({
 
   return (
     // A long list scrolls inside the field, about five rows of chips tall.
-    <div className="has-[input:focus]:border-ring max-h-40 overflow-y-auto rounded-md border px-3 py-2">
+    <div className="has-[input:focus]:border-ring max-h-40 overflow-y-auto rounded-sm border px-3 py-2">
       <div className="ph-no-capture flex min-h-6 min-w-0 flex-wrap items-center gap-1.5 text-sm">
         {children}
         {value.map((email) =>

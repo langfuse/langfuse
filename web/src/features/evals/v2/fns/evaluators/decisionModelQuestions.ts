@@ -9,7 +9,7 @@ import {
   type DecisionModelQuestions,
 } from "@langfuse/shared";
 
-import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
 import type {
   DecisionModelQuestionDraft,
   DecisionModelQuestionDraftErrors,

@@ -130,6 +130,7 @@ describe("monitorToDefaults", () => {
       warningThreshold: null,
       noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
       renotify: { mode: "OFF" },
+      notifyOnRecovery: true,
       name: "My Monitor",
       tags: [],
       triggerIds: ["t-a", "t-b"],

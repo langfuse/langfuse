@@ -51,10 +51,7 @@ export const [updateEvaluatorTool, handleUpdateEvaluator] = defineTool({
             projectId: context.projectId,
           },
           context.userId ?? null,
-          {
-            ruleVisibility: { includeTraceTranscriptRules: true },
-            includeTraceTranscriptAssignments: true,
-          },
+          { ruleVisibility: { includeTraceTranscriptRules: true } },
         );
         return {
           ...toMcpEvaluator(evaluator, context.projectId),

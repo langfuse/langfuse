@@ -7,6 +7,7 @@ interface UseUniqueNameValidationProps {
   form: UseFormReturn<any>;
   errorMessage: string;
   whitelistedName?: string;
+  enabled?: boolean;
 }
 
 export const useUniqueNameValidation = ({
@@ -15,8 +16,13 @@ export const useUniqueNameValidation = ({
   form,
   errorMessage,
   whitelistedName,
+  enabled = true,
 }: UseUniqueNameValidationProps) => {
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
     if (!currentName) {
       form.clearErrors("name");
       return;
@@ -32,5 +38,5 @@ export const useUniqueNameValidation = ({
     } else {
       form.clearErrors("name");
     }
-  }, [currentName, allNames, form, errorMessage, whitelistedName]);
+  }, [currentName, allNames, enabled, form, errorMessage, whitelistedName]);
 };

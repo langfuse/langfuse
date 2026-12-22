@@ -141,6 +141,10 @@ export function getLLMErrorInfo(error: unknown): LLMErrorInfo | null {
     return {
       kind: "timeout",
       message: timeoutError.message,
+      // The request reached us but the provider did not respond in time.
+      // 504 is the gateway-timeout status; 400 would mislabel this as
+      // invalid client input.
+      statusCode: 504,
       isRetryable: false,
       error,
       retryError,
@@ -152,6 +156,7 @@ export function getLLMErrorInfo(error: unknown): LLMErrorInfo | null {
     return {
       kind: "abort",
       message: abortError.message,
+      statusCode: 400,
       isRetryable: false,
       error,
       retryError,

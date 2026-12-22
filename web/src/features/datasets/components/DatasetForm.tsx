@@ -160,8 +160,8 @@ export const DatasetForm = (props: DatasetFormProps) => {
   const createMutation = api.datasets.createDataset.useMutation();
   const updateMutation = api.datasets.updateDataset.useMutation();
 
-  const allDatasets = api.datasets.allDatasetMeta.useQuery(
-    { projectId: props.projectId },
+  const allDatasets = api.datasets.allNamesAndIds.useQuery(
+    { projectId: props.projectId, recentFirst: false },
     {
       enabled: props.mode === "create" || props.mode === "update",
     },

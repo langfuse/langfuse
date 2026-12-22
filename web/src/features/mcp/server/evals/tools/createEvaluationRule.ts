@@ -1,8 +1,4 @@
-import {
-  EvalTargetObject,
-  ForbiddenError,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, ForbiddenError } from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
@@ -61,8 +57,8 @@ export const [createEvaluationRuleTool, handleCreateEvaluationRule] =
           const createdByUserId = context.userId ?? null;
           const evaluationRule =
             input.target === "trace"
-              ? await service.createTraceTranscriptRule(
-                  { ...rule, targetObject: TopicsTargetObject },
+              ? await service.createTranscriptRule(
+                  { ...rule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
                   createdByUserId,
                 )
               : await service.create(

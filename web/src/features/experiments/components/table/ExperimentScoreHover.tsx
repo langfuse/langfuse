@@ -1,6 +1,6 @@
 import { cloneElement, type ReactElement, useState } from "react";
 import { type AggregatedScoreData } from "@langfuse/shared";
-import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants";
+import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants.pure";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";

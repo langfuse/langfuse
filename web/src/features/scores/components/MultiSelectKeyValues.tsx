@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- Retained for legacy dropdown compatibility. */
 /* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger */
 import * as React from "react";
 import { Archive, Component, Search } from "@langfuse/icons";
@@ -5,13 +6,12 @@ import { DropdownIndicator } from "@/src/components/design-system/DropdownIndica
 
 import { cn } from "@/src/utils/tailwind";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Button, type ButtonProps } from "@/src/components/ui/button";
+import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -48,12 +48,10 @@ type MultiSelectKeyValuesProps<
   groupedOptions?: MultiSelectGroup[];
   className?: string;
   controlButtons?: React.ReactNode;
-  hideClearButton?: boolean;
   iconLeft?: React.ReactNode;
-  variant?: ButtonProps["variant"];
-  showSelectedValueStrings?: boolean;
 };
 
+/** @deprecated Retained for legacy experiment views. Do not use in new views. */
 export function MultiSelectKeyValues<
   T extends { key: string; value: string } | string,
 >({
@@ -65,10 +63,7 @@ export function MultiSelectKeyValues<
   groupedOptions,
   className,
   controlButtons,
-  hideClearButton = false,
   iconLeft,
-  variant = "secondary",
-  showSelectedValueStrings = true,
 }: MultiSelectKeyValuesProps<T>) {
   const [isOpen, setIsOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -76,7 +71,6 @@ export function MultiSelectKeyValues<
   const selectedValueKeys = new Set(
     values.map((value) => (typeof value === "string" ? value : value.key)),
   );
-  const showClearItems = selectedValueKeys.size > 0 && !hideClearButton;
 
   function formatFilterValues(): T[] {
     if (values.length > 0 && typeof values[0] === "string") {
@@ -167,9 +161,9 @@ export function MultiSelectKeyValues<
     >
       <DropdownMenuTrigger asChild>
         <Button
-          variant={variant}
+          variant="outline"
           className={cn(
-            "placeholder:text-muted-foreground flex h-8 w-full items-center justify-between rounded-md px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+            "placeholder:text-muted-foreground flex h-7 w-full items-center justify-between px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50",
             className,
           )}
         >
@@ -187,23 +181,11 @@ export function MultiSelectKeyValues<
                 />
               </span>
               <div className="hidden space-x-1 overflow-x-auto lg:flex">
-                {selectedValueKeys.size > 2 || !showSelectedValueStrings ? (
-                  <Badge
-                    color="filled"
-                    size="md"
-                    text={String(selectedValueKeys.size)}
-                  />
-                ) : (
-                  options
-                    .filter((option) =>
-                      selectedValueKeys.has(option.key ?? option.value),
-                    )
-                    .map((option) => (
-                      <span key={option.key} className="capitalize">
-                        <Badge color="filled" size="md" text={option.value} />
-                      </span>
-                    ))
-                )}
+                <Badge
+                  color="filled"
+                  size="md"
+                  text={String(selectedValueKeys.size)}
+                />
               </div>
             </>
           )}
@@ -269,19 +251,6 @@ export function MultiSelectKeyValues<
               </div>
             )}
 
-          {showClearItems && !searchQuery && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={(e) => {
-                  e.preventDefault();
-                  onValueChange([]);
-                }}
-              >
-                Clear items
-              </DropdownMenuItem>
-            </>
-          )}
           {controlButtons && (
             <>
               <DropdownMenuSeparator />

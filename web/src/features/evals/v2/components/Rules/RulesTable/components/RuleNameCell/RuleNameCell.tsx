@@ -1,10 +1,9 @@
 /* eslint-disable no-nested-ternary */
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import { V4MigrationBadgeContent } from "@/src/features/v4-migration/V4MigrationBadgeContent";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 
 export function RuleNameCell({
   name,
@@ -14,8 +13,8 @@ export function RuleNameCell({
 }: {
   name: string;
   legacy: boolean;
-  /** A trace transcript rule evaluates whole traces; the badge tells it apart in the list. */
-  targetObject: RuleTargetObject;
+  /** Trace and session transcript rules evaluate whole traces or sessions; the badge tells them apart in the list. */
+  targetObject: EvalTargetObject;
   onUpgrade?: () => void;
 }) {
   return (
@@ -23,8 +22,11 @@ export function RuleNameCell({
       <span className="block truncate font-bold" title={name}>
         {name}
       </span>
-      {targetObject === TopicsTargetObject ? (
+      {targetObject === EvalTargetObject.TRACE_TRANSCRIPT ? (
         <Badge color="outline" size="sm" text="Trace" />
+      ) : null}
+      {targetObject === EvalTargetObject.SESSION_TRANSCRIPT ? (
+        <Badge color="outline" size="sm" text="Session" />
       ) : null}
       {legacy ? (
         onUpgrade ? (

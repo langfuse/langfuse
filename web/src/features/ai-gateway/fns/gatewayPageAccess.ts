@@ -38,6 +38,7 @@ export function gatewayPageAccess({
     /** Members manage their own gateway keys; managers see every key. */
     showApiKeys: isAiGatewayEnabled && canInvokeGateway,
     showModels: isAiGatewayEnabled && canRead,
+    showMcp: isAiGatewayEnabled && (canRead || canManageGateway),
     showGuardrails: isAiGatewayEnabled && (canRead || canManageGateway),
   };
 }
@@ -52,6 +53,7 @@ export function gatewayPageVisibility(
   return {
     [GATEWAY_PAGE_SLUGS.overview]: showSetup || showOwnUsageAnalytics,
     [GATEWAY_PAGE_SLUGS.models]: access.showModels || showSetup,
+    [GATEWAY_PAGE_SLUGS.mcp]: access.showMcp,
     [GATEWAY_PAGE_SLUGS.budgets]: access.showApiKeys,
     [GATEWAY_PAGE_SLUGS.guardrails]: access.showGuardrails,
     [GATEWAY_PAGE_SLUGS.apiKeys]: access.showApiKeys,

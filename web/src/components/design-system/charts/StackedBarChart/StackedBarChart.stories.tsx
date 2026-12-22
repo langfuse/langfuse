@@ -28,6 +28,21 @@ const meta = preview.meta({
 
 export const Default = meta.story({});
 
+export const WithLine = meta.story({
+  args: {
+    line: {
+      label: "Last week",
+      color: "hsl(var(--chart-4))",
+      values: { Monday: 16, Tuesday: 22, Wednesday: 19 },
+    },
+    legend: {
+      visibility: "visible",
+      interaction: "highlight",
+      summary: "none",
+    },
+  },
+});
+
 export const NoRoomForLabels = meta.story({
   name: "(Test) No Room For Labels",
   args: {

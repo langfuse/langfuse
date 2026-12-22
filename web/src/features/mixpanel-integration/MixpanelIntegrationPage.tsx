@@ -40,6 +40,7 @@ import {
   isExportSourceSelectable,
 } from "@/src/features/analytics-integrations/exportSource";
 import { IntegrationSettingsSkeleton } from "@/src/features/analytics-integrations/components/IntegrationSettingsSkeleton";
+import { AnalyticsExportStatusSection } from "@/src/features/analytics-integrations/components/AnalyticsExportStatusSection";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { useMixpanelIntegration } from "@/src/features/mixpanel-integration/useMixpanelIntegration";
@@ -117,16 +118,8 @@ export default function MixpanelIntegrationPage() {
           </Card>
         </>
       )}
-      {state.data?.config?.enabled && (
-        <>
-          <Header title="Status" className="mt-8" />
-          <p className="text-primary text-sm">
-            Data synced until:{" "}
-            {state.data?.config?.lastSyncAt
-              ? new Date(state.data.config.lastSyncAt).toLocaleString()
-              : "Never (pending)"}
-          </p>
-        </>
+      {state.data?.config && (
+        <AnalyticsExportStatusSection config={state.data.config} />
       )}
     </ContainerPage>
   );

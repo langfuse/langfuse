@@ -1,7 +1,4 @@
-import {
-  TopicsTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
-} from "@langfuse/shared";
+import { EvalTargetObject, TRANSCRIPT_EVAL_COLUMN } from "@langfuse/shared";
 
 import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/managedTemplatesCatalog";
 import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
@@ -54,7 +51,7 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
         (template) =>
           managedTemplateToEvaluatorSetupDraft(template, {
             traceEvalsAvailable: true,
-          }).targetObject === TopicsTargetObject,
+          }).targetObject === EvalTargetObject.TRACE_TRANSCRIPT,
       )
       .map(({ key }) => key);
 
@@ -76,13 +73,13 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
         traceEvalsAvailable: true,
       }),
     ).toMatchObject({
-      targetObject: TopicsTargetObject,
+      targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       definition: {
         type: "DECISION_MODEL",
         variableMapping: [
           {
             templateVariable: "input",
-            selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+            selectedColumnId: TRANSCRIPT_EVAL_COLUMN,
             jsonSelector: null,
           },
         ],

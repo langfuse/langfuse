@@ -5,9 +5,12 @@ import {
   type PeekPanelStore,
 } from "@/src/components/table/peek/store/peekPanelStore";
 
-/** Viewport fraction to the RIGHT of the pointer (the panel is docked right). */
-function widthFractionFromClientX(clientX: number): number {
-  return 1 - clientX / window.innerWidth;
+/** Viewport fraction between the pointer and the panel's right edge. */
+function widthFractionFromClientX(
+  clientX: number,
+  rightInsetPx: number,
+): number {
+  return 1 - (clientX + rightInsetPx) / window.innerWidth;
 }
 
 /**
@@ -40,13 +43,16 @@ export function beginPeekResize(
   // Notified once per drag gesture that commits a widget width (not on
   // expand-commits or cancelled drags) — the hook's analytics seam.
   onWidthCommit?: (fraction: number) => void,
+  // Px between the panel's right edge and the viewport's, so the handle
+  // stays under the pointer.
+  rightInsetPx = 0,
 ): () => void {
   // Only primary-button drags; the keyboard path handles the rest.
   if (event.button !== 0) return () => {};
   event.preventDefault();
 
   const onPointerMove = (move: PointerEvent) => {
-    const fraction = widthFractionFromClientX(move.clientX);
+    const fraction = widthFractionFromClientX(move.clientX, rightInsetPx);
     const { actions } = store.getState();
     // At/past the sidebar edge (incl. the pointer leaving the window) →
     // expanded; never let the widget width overshoot onto the sidebar.

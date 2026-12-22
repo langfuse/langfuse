@@ -1,5 +1,6 @@
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { logger, queryClickhouse } from "@langfuse/shared/src/server";
+import { BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES } from "@langfuse/shared/src/server";
 import { BlobStorageExportMode } from "@langfuse/shared";
 import { resolveFirstExportStart } from "./firstExportStart";
 
@@ -95,7 +96,7 @@ export const getMinTimestampForExport = async (
  * Get the frequency interval in milliseconds for a given export frequency.
  * This is used to chunk historic exports into manageable time windows.
  */
-export const getFrequencyIntervalMs = (frequency: string): number => {
+const getFrequencyIntervalMs = (frequency: string): number => {
   switch (frequency) {
     case "every_20_minutes":
       return 20 * 60 * 1000; // 20 minutes
@@ -109,3 +110,73 @@ export const getFrequencyIntervalMs = (frequency: string): number => {
       throw new Error(`Unsupported export frequency: ${frequency}`);
   }
 };
+
+export const BLOB_STORAGE_SCHEDULER_INTERVAL_MS =
+  BLOB_STORAGE_SCHEDULER_INTERVAL_MINUTES * 60 * 1000;
+
+/** Clock difference between worker hosts that still counts as the same scheduler run. */
+export const BLOB_STORAGE_DUE_TOLERANCE_MS = 60 * 1000;
+
+/**
+ * The scheduler run that exports the window starting at `nextWindowStart`: its
+ * end plus the lag buffer and the due tolerance, rounded down to a run.
+ */
+export const getNextBlobExportSyncAt = (
+  nextWindowStart: Date,
+  frequencyIntervalMs: number,
+): Date => {
+  const readyAtMs =
+    nextWindowStart.getTime() +
+    frequencyIntervalMs +
+    BLOB_STORAGE_LAG_BUFFER_MS +
+    BLOB_STORAGE_DUE_TOLERANCE_MS;
+  return new Date(readyAtMs - (readyAtMs % BLOB_STORAGE_SCHEDULER_INTERVAL_MS));
+};
+
+/** A run's half-open export window `[minTimestamp, maxTimestamp)`. */
+export type BlobExportWindow = {
+  minTimestamp: Date;
+  maxTimestamp: Date;
+  /** Where the window would end without the one-interval cap. */
+  uncappedMaxTimestamp: Date;
+  frequencyIntervalMs: number;
+};
+
+/**
+ * Ends the window a lag buffer before now, and at most one export interval
+ * after its start so a backlog exports in interval-sized chunks.
+ */
+export const getBlobExportWindow = ({
+  minTimestamp,
+  exportFrequency,
+  now,
+}: {
+  minTimestamp: Date;
+  exportFrequency: string;
+  now: Date;
+}): BlobExportWindow => {
+  const uncappedMaxTimestamp = new Date(
+    now.getTime() - BLOB_STORAGE_LAG_BUFFER_MS,
+  );
+  const frequencyIntervalMs = getFrequencyIntervalMs(exportFrequency);
+  const maxTimestamp = new Date(
+    Math.min(
+      minTimestamp.getTime() + frequencyIntervalMs,
+      uncappedMaxTimestamp.getTime(),
+    ),
+  );
+  return {
+    minTimestamp,
+    maxTimestamp,
+    uncappedMaxTimestamp,
+    frequencyIntervalMs,
+  };
+};
+
+/**
+ * Whether the window reaches the lag buffer. A remainder below
+ * BLOB_STORAGE_REMAINDER_COALESCE_MS counts as caught up (see the constant).
+ */
+export const isBlobExportWindowCaughtUp = (window: BlobExportWindow): boolean =>
+  window.uncappedMaxTimestamp.getTime() - window.maxTimestamp.getTime() <
+  BLOB_STORAGE_REMAINDER_COALESCE_MS;

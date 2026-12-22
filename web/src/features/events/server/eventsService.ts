@@ -26,6 +26,8 @@ import {
   type EventBatchIOResult,
   type EventsToolData,
   type ClickhouseQueryOpts,
+  agentScopeConditions,
+  agentEventSelection,
 } from "@langfuse/shared/src/server";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -271,7 +273,7 @@ const toScoreTimestampFilters = (
 export async function getEventList(params: GetObservationsListParams) {
   const queryOpts = {
     projectId: params.projectId,
-    agentScope: params.agentScope,
+    ...agentEventSelection(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -291,7 +293,7 @@ export async function getEventListCursor(
 ) {
   const page = await getEventListPage(params, {
     projectId: params.projectId,
-    agentScope: params.agentScope,
+    extraEventsConditions: agentScopeConditions(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -331,7 +333,7 @@ async function getEventListPage(
     : fetchedObservations;
 
   if (observations.length === 0) {
-    return { observations, hasMore };
+    return { observations: [], hasMore };
   }
 
   const traceIds = Array.from(
@@ -425,23 +427,26 @@ async function getEventListPage(
     }
   }
 
-  const observationsWithScores = observations.map((observation) => {
-    const observationScores = scoresByObservationId.get(observation.id) ?? [];
-    const traceScores = observation.traceId
-      ? (scoresByTraceId.get(observation.traceId) ?? [])
-      : [];
-    return {
-      ...observation,
-      // Level-agnostic "Scores": roll up this observation's scores together with
-      // the trace's trace-level scores into a single aggregate, so a trace-level
-      // score (e.g. CSAT) shows in the one "Scores" column — matching the
-      // level-agnostic score filter (LFE-10596). aggregateScores groups by
-      // name/source/dataType, so a score present at both levels merges cleanly.
-      scores: aggregateScores([...observationScores, ...traceScores]),
-      // Trace-only aggregate, retained for callers that need the breakdown.
-      traceScores: aggregateScores(traceScores),
-    };
-  });
+  const observationsWithScores = observations.map(
+    ({ rowFlag, ...observation }) => {
+      const observationScores = scoresByObservationId.get(observation.id) ?? [];
+      const traceScores = observation.traceId
+        ? (scoresByTraceId.get(observation.traceId) ?? [])
+        : [];
+      return {
+        ...observation,
+        ...(rowFlag === undefined ? {} : { isInferred: rowFlag }),
+        // Level-agnostic "Scores": roll up this observation's scores together with
+        // the trace's trace-level scores into a single aggregate, so a trace-level
+        // score (e.g. CSAT) shows in the one "Scores" column — matching the
+        // level-agnostic score filter (LFE-10596). aggregateScores groups by
+        // name/source/dataType, so a score present at both levels merges cleanly.
+        scores: aggregateScores([...observationScores, ...traceScores]),
+        // Trace-only aggregate, retained for callers that need the breakdown.
+        traceScores: aggregateScores(traceScores),
+      };
+    },
+  );
 
   return { observations: observationsWithScores, hasMore };
 }
@@ -453,7 +458,7 @@ async function getEventListPage(
 export async function getEventCount(params: GetObservationsCountParams) {
   const queryOpts = {
     projectId: params.projectId,
-    agentScope: params.agentScope,
+    ...agentEventSelection(params.agentScope),
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -810,7 +815,7 @@ export async function getEventFilterOptions(
     eventColumns.length > 0
       ? getEventsFilterOptionsForColumns({
           projectId,
-          agentScope: scopedParams.agentScope,
+          extraEventsConditions: agentScopeConditions(scopedParams.agentScope),
           filter: refinedEventsFilter,
           columns: eventColumns,
           // Only the eager bulk request sets includeApproxCount, so the

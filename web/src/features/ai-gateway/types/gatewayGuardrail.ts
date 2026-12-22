@@ -27,7 +27,7 @@ import {
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
-import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatting/formatDecisionModelPredicateInstructions";
 
 export type GatewayGuardrailPresetGroup =
   | "pii"
@@ -171,6 +171,34 @@ export const GATEWAY_GUARDRAIL_PRESETS = {
       // Anchored to a German tax-ID keyword so bare 11-digit numbers never match;
       // named capture group `__lf_match` isolates the 11-digit ID for redaction.
       String.raw`\b(?:${escapeAsciiCaseInsensitive("steuer")}(?:[ -]?${escapeAsciiCaseInsensitive("id")}(?:${escapeAsciiCaseInsensitive("nr")}\.?)?|[ -]?${escapeAsciiCaseInsensitive("identifikationsnummer")})|${escapeAsciiCaseInsensitive("id")}[ ._-]?${escapeAsciiCaseInsensitive("nr")}\.?)(?:[ \t]*[:=#-][ \t]*|[ \t]+(?:${escapeAsciiCaseInsensitive("is")}[Tt]?[ \t]+)?)(?<__lf_match>[1-9]\d{10}|[1-9]\d \d{3} \d{3} \d{3}|[1-9]\d-\d{3}-\d{3}-\d{3})\b`,
+    ],
+  },
+  india_pan: {
+    group: "pii",
+    patterns: [
+      // Income Tax PAN: 5 letters, 4 digits, 1 letter; the 4th letter is the
+      // holder status (A AOP, B BOI, C company, F firm/LLP, G Government,
+      // H HUF, J artificial juridical person, L local authority,
+      // P individual, T trust).
+      String.raw`\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b`,
+    ],
+  },
+  india_aadhaar: {
+    group: "pii",
+    patterns: [
+      // UIDAI Aadhaar number (12 digits) in the printed 4-4-4 form. The 2-9
+      // leading digit is a false-positive filter, not a validated rule; use
+      // [0-9] instead to match any leading digit. Neighbouring digit groups are
+      // rejected so 16-digit card numbers and longer digit runs do not match.
+      // The check digit is not validated: the engine has no lookaround or
+      // arithmetic. ASCII digits only, so non-ASCII (e.g. Devanagari) digits
+      // are not detected.
+      String.raw`(?:^|[^0-9A-Za-z_ .+-]|(?:^|[^0-9.+-]) )(?<__lf_match>[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
+      // After an Aadhaar keyword (also as a quoted JSON key or value): bare
+      // 12 digits, so order IDs and timestamps never match unanchored, and the
+      // 4-4-4 forms after prefixes the first pattern rejects ("No. ", "- ").
+      // `__lf_match` isolates the number for redaction.
+      String.raw`\b(?:${escapeAsciiCaseInsensitive("aadhaar")}|${escapeAsciiCaseInsensitive("aadhar")})(?:[ _-]?(?:${escapeAsciiCaseInsensitive("number")}|${escapeAsciiCaseInsensitive("no")}\.?))?(?:["']?[ \t]*[:=#-][ \t]*["']?|[ \t]+(?:${escapeAsciiCaseInsensitive("is")}[ \t]+)?)(?<__lf_match>[2-9]\d{11}|[2-9]\d{3} \d{4} \d{4}|[2-9]\d{3}-\d{4}-\d{4})(?:$|\.(?:$|[^0-9A-Za-z_])|[^0-9A-Za-z_ .-]|[ -](?:$|[^0-9]))`,
     ],
   },
   phone_number: {

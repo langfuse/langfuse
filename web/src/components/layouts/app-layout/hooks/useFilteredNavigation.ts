@@ -31,12 +31,15 @@ import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/u
 import { useGatewaySetupRequiredReason } from "@/src/features/ai-gateway/hooks/useGatewaySetupRequiredReason";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
 import { useGatewayEntryHref } from "@/src/features/ai-gateway/hooks/useGatewayEntryHref";
+import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
 
 /** Organization type from user session (can be null when not in project/org context) */
 type Organization =
   | NonNullable<Session["user"]>["organizations"][number]
   | null
   | undefined;
+
+const SIDEBAR_PROJECT_LIMIT = 5;
 
 /** Grouped navigation structure */
 type GroupedNavigation = {
@@ -110,6 +113,7 @@ export function useFilteredNavigation(
     refetchInterval: 5 * 60 * 1000,
     staleTime: 5 * 60 * 1000,
     enabled: isLangfuseCloud,
+    meta: { silentAllErrors: true },
   });
   const hasActiveCloudIncident =
     cloudStatus?.status === "degraded" || cloudStatus?.status === "downtime";
@@ -171,12 +175,43 @@ export function useFilteredNavigation(
     gatewayEntryHref,
   ]);
 
+  const haloDefaultPathname = useMemo(
+    () =>
+      getHaloSectionAccess({
+        session,
+        projectId: routerProjectId,
+        hasOrganization: Boolean(organization),
+        entitlements,
+        internalFeaturesEnabled,
+      }).defaultPathname,
+    [
+      entitlements,
+      internalFeaturesEnabled,
+      organization,
+      routerProjectId,
+      session,
+    ],
+  );
+
   // Map filtered routes to NavigationItems with url and isActive
   // This is O(n) - we map directly over filteredRoutes instead of re-iterating ROUTES
   return useMemo(() => {
+    // Same order as the organization's projects page.
+    const organizationProjectLinks = (organization?.projects ?? [])
+      .filter((project) => !project.deletedAt)
+      .slice(0, SIDEBAR_PROJECT_LIMIT)
+      .map((project) => ({
+        title: project.name,
+        url: `/project/${project.id}`,
+      }));
+
     const mapRouteToNavigationItem = (route: Route): NavigationItem => {
+      const routeHref =
+        route.id === "halo" && haloDefaultPathname
+          ? haloDefaultPathname
+          : route.href;
       const pathname = resolveRoutePathname({
-        pathname: route.href,
+        pathname: routeHref,
         legacyPathname: route.legacyPathname,
         v4Enabled: session?.user?.v4BetaEnabled === true,
         forceV3Experience,
@@ -208,6 +243,7 @@ export function useFilteredNavigation(
         url: route.id === "ai-gateway" ? (gatewayEntryHref ?? "") : url,
         disabledReason:
           route.gatewayPage === GATEWAY_PAGE_SLUGS.models ||
+          route.gatewayPage === GATEWAY_PAGE_SLUGS.mcp ||
           route.gatewayPage === GATEWAY_PAGE_SLUGS.budgets ||
           route.gatewayPage === GATEWAY_PAGE_SLUGS.guardrails ||
           route.gatewayPage === GATEWAY_PAGE_SLUGS.apiKeys
@@ -221,6 +257,11 @@ export function useFilteredNavigation(
               isPathActive(route.legacyPathname, router.pathname),
             ),
         items: items && items.length > 0 ? items : undefined,
+        sidebarLinks:
+          route.id === "organization-projects" &&
+          organizationProjectLinks.length > 0
+            ? organizationProjectLinks
+            : undefined,
       };
     };
 
@@ -248,6 +289,7 @@ export function useFilteredNavigation(
     };
   }, [
     filteredRoutes,
+    organization,
     migrationProject,
     routerProjectId,
     routerOrganizationId,
@@ -258,5 +300,6 @@ export function useFilteredNavigation(
     gatewaySetupRequiredReason,
     gatewayIngestionProjectId,
     gatewayEntryHref,
+    haloDefaultPathname,
   ]);
 }
