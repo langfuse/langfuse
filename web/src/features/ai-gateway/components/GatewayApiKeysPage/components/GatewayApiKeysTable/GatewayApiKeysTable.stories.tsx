@@ -26,6 +26,7 @@ const apiKeys = [
       note: "Production application",
       createdAt: new Date("2026-09-04T12:00:00.000Z"),
       expiresAt: new Date("2027-09-04T23:59:59.999Z"),
+      userId: "user-marc",
       user: { name: "Marc Klingen", email: "marc@example.com", image: null },
     },
   },
@@ -53,6 +54,7 @@ const manyApiKeys = Array.from({ length: 30 }, (_, index) => ({
     note: `Application ${index + 1}`,
     createdAt: new Date(Date.UTC(2026, 8, 4 - (index % 28))),
     expiresAt: null,
+    userId: memberUserId(index),
     user:
       index % 5 === 0
         ? null
@@ -453,3 +455,9 @@ export const NextPage = meta.story({
     });
   },
 });
+
+/** memberUserId is the bound user of the index-th fixture key; every fifth key is a service-account key */
+function memberUserId(index: number) {
+  if (index % 5 === 0) return null;
+  return `member-${index + 1}`;
+}

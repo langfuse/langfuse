@@ -50,6 +50,7 @@ export type GatewayApiKey = {
     note: string | null;
     createdAt: Date;
     expiresAt: Date | null;
+    userId: string | null;
     user: {
       name: string | null;
       email: string | null;

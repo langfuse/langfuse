@@ -25,6 +25,7 @@ export const apiKeysRouter = createTRPCRouter({
         z.object({
           scope: z.literal("USER"),
           orgId: z.string(),
+          userId: z.string(),
           id: z.string(),
         }),
       ]),

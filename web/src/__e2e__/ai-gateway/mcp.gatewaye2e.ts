@@ -822,6 +822,7 @@ describe("AI gateway MCP end-to-end", () => {
               orgId: ORGANIZATION_ID,
               issuedAs: "user",
               id: memberGatewayKeyId,
+              userId: memberUser.id,
             })
             .catch(() => {});
         }
@@ -1224,6 +1225,7 @@ describe("AI gateway MCP end-to-end", () => {
               orgId: ORGANIZATION_ID,
               id: memberGatewayKeyId,
               issuedAs: "user",
+              userId: memberUser.id,
             })
             .catch(() => {});
         }
