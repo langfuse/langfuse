@@ -79,7 +79,7 @@ test("leave ambiguous or oversized issue bodies untouched", async () => {
     "<!-- unfinished",
     "<details>\nHidden text",
     body.replace("### Voting", "Edited by author"),
-    body.replace(/<!-- .* -->/g, ""),
+    "### Voting\n\nThis is the author's own voting section.",
     "a".repeat(65_530),
   ];
   assert.deepEqual(
