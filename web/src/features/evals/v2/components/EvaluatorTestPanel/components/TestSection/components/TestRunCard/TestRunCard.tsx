@@ -5,11 +5,11 @@ import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function TestRunCard({
   projectId,
-  sessionWindow,
+  timeRange,
   onRunTest,
 }: {
   projectId: string;
-  sessionWindow: AbsoluteTimeRange;
+  timeRange: AbsoluteTimeRange | null;
   onRunTest: () => void;
 }) {
   const selectedSampleLabel = useEvaluatorSetupStore((state) => {
@@ -20,7 +20,7 @@ export function TestRunCard({
   });
   const disabledReason = useEvaluatorTestAvailability({
     projectId,
-    sessionWindow,
+    timeRange,
   });
 
   return (

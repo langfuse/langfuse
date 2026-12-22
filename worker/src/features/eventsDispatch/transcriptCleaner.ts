@@ -2,32 +2,35 @@ import {
   getS3EventStorageClient,
   logger,
   recordIncrement,
+  SESSION_TRANSCRIPT_PREFIX,
   TRACE_TRANSCRIPT_PREFIX,
-  TRACE_TRANSCRIPT_RETENTION_MS,
+  TRANSCRIPT_RETENTION_MS,
 } from "@langfuse/shared/src/server";
 import { env } from "../../env";
 import { PeriodicExclusiveRunner } from "../../utils/PeriodicExclusiveRunner";
 
 const METRIC_PREFIX = "langfuse.events_dispatch.transcript_cleaner";
 
-/** Pause after a full pass of the prefix. */
+/** Pause after a full pass of both prefixes. */
 const INTERVAL_MS = 60 * 60 * 1000;
 
-/** Expired objects deleted per run. Checked between pages, so a run can exceed it by up to one list page. */
+/** Expired objects deleted per prefix per run. Checked between pages, so a run can exceed it by up to one list page. */
 const MAX_DELETES_PER_RUN = 1_000;
 
-/** Pages listed per run. A saved continuation token resumes the next run. */
+/** Pages listed per prefix per run. A saved continuation token resumes that prefix in the next run. */
 const MAX_PAGES_PER_RUN = 50;
 
 /**
  * Deletes stored events-dispatch transcripts older than the retention window.
  *
  * These objects are not blob-storage references, so project and trace deletion
- * do not remove them. One worker holds the lock, pages through the event-upload
- * prefix, and deletes a bounded batch with the shared event storage client.
+ * do not remove them. One worker holds the lock, pages through the trace and
+ * then the session prefix, and deletes a bounded batch from each with the
+ * shared event storage client.
  */
 export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
-  private continuationToken: string | undefined;
+  /** Where each prefix's unfinished pass resumes, keyed by list prefix. */
+  private readonly continuationTokens = new Map<string, string>();
 
   protected get defaultIntervalMs(): number {
     return INTERVAL_MS;
@@ -47,7 +50,7 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
     logger.info(`Starting ${this.instanceName}`, {
       intervalMs: INTERVAL_MS,
       maxDeletesPerRun: MAX_DELETES_PER_RUN,
-      retentionMs: TRACE_TRANSCRIPT_RETENTION_MS,
+      retentionMs: TRANSCRIPT_RETENTION_MS,
     });
     super.start();
   }
@@ -55,8 +58,10 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
   protected async execute(): Promise<number> {
     const nextDelay = await this.withLock(
       async () => {
-        const deleted = await this.deleteExpiredBatch();
-        if (this.continuationToken) return 0;
+        const deleted =
+          (await this.deleteExpiredBatch(TRACE_TRANSCRIPT_PREFIX)) +
+          (await this.deleteExpiredBatch(SESSION_TRANSCRIPT_PREFIX));
+        if (this.continuationTokens.size > 0) return 0;
         if (deleted === 0) {
           logger.info(`${this.instanceName}: No expired transcripts`);
         }
@@ -71,12 +76,12 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
     return nextDelay ?? this.defaultIntervalMs;
   }
 
-  private async deleteExpiredBatch(): Promise<number> {
+  private async deleteExpiredBatch(transcriptPrefix: string): Promise<number> {
     const storage = getS3EventStorageClient(
       env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET,
     );
-    const prefix = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${TRACE_TRANSCRIPT_PREFIX}`;
-    const cutoff = Date.now() - TRACE_TRANSCRIPT_RETENTION_MS;
+    const prefix = `${env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX}${transcriptPrefix}`;
+    const cutoff = Date.now() - TRANSCRIPT_RETENTION_MS;
     let deleted = 0;
 
     for (
@@ -85,7 +90,7 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
       page++
     ) {
       await this.extendLockOnProgress();
-      const requestedToken = this.continuationToken;
+      const requestedToken = this.continuationTokens.get(prefix);
       const listed = await storage.listFilePage({
         prefix,
         continuationToken: requestedToken,
@@ -106,10 +111,10 @@ export class EventsDispatchTranscriptCleaner extends PeriodicExclusiveRunner {
 
       const nextToken = listed.continuationToken;
       if (!nextToken || nextToken === requestedToken) {
-        this.continuationToken = undefined;
+        this.continuationTokens.delete(prefix);
         break;
       }
-      this.continuationToken = nextToken;
+      this.continuationTokens.set(prefix, nextToken);
     }
 
     return deleted;

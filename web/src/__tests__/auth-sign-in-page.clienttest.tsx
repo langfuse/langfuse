@@ -2,13 +2,19 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import SignInPage, { type PageProps } from "@/src/features/auth/SignInPage";
 
-const { captureExceptionMock, addBreadcrumbMock, signInMock, routerState } =
-  vi.hoisted(() => ({
-    captureExceptionMock: vi.fn(),
-    addBreadcrumbMock: vi.fn(),
-    signInMock: vi.fn(),
-    routerState: { query: {} as Record<string, string | string[]> },
-  }));
+const {
+  captureExceptionMock,
+  addBreadcrumbMock,
+  signInMock,
+  routerReplaceMock,
+  routerState,
+} = vi.hoisted(() => ({
+  captureExceptionMock: vi.fn(),
+  addBreadcrumbMock: vi.fn(),
+  signInMock: vi.fn(),
+  routerReplaceMock: vi.fn(async () => true),
+  routerState: { query: {} as Record<string, string | string[]> },
+}));
 
 vi.mock("@sentry/nextjs", () => ({
   captureException: captureExceptionMock,
@@ -25,7 +31,7 @@ vi.mock("next/router", () => ({
     asPath: "/auth/sign-in",
     query: routerState.query,
     push: vi.fn(),
-    replace: vi.fn(),
+    replace: routerReplaceMock,
   }),
 }));
 
@@ -178,6 +184,33 @@ describe("sign-in page NextAuth error classification", () => {
     ).toBeInTheDocument();
   });
 
+  it("clears mismatched query email before credentials sign-in and navigates to targetPath", async () => {
+    routerReplaceMock.mockClear();
+    routerState.query = {
+      targetPath: "/organization/org-1",
+      email: "invited@example.com",
+    };
+    signInMock.mockResolvedValue({ ok: true, status: 200, error: null });
+    renderSignIn();
+    submitCredentials();
+
+    await waitFor(() => {
+      expect(routerReplaceMock).toHaveBeenCalledWith("/organization/org-1");
+    });
+    expect(routerReplaceMock).toHaveBeenNthCalledWith(
+      1,
+      {
+        pathname: "/auth/sign-in",
+        query: { targetPath: "/organization/org-1" },
+      },
+      undefined,
+      { shallow: true },
+    );
+    expect(routerReplaceMock.mock.invocationCallOrder[0]).toBeLessThan(
+      signInMock.mock.invocationCallOrder[0]!,
+    );
+  });
+
   it("treats next-auth's missing data.url TypeError as expected", async () => {
     signInMock.mockRejectedValue(
       new TypeError("URL constructor: undefined is not a valid URL."),
@@ -250,7 +283,9 @@ describe("sign-in page JumpCloud provider button", () => {
     const button = screen.getByRole("button", { name: /JumpCloud/ });
     fireEvent.click(button);
 
-    expect(signInMock).toHaveBeenCalledWith("jumpcloud");
+    expect(signInMock).toHaveBeenCalledWith("jumpcloud", {
+      callbackUrl: "/",
+    });
   });
 
   it("still renders JumpCloud when username/password auth is disabled", () => {
@@ -455,7 +490,9 @@ describe("sign-in page last used SSO email", () => {
     continueWithEmail("jane@acme.com");
 
     await waitFor(() => {
-      expect(signInMock).toHaveBeenCalledWith("acme.com.okta", undefined);
+      expect(signInMock).toHaveBeenCalledWith("acme.com.okta", {
+        callbackUrl: "/",
+      });
       expect(storedSsoEmail()).toBe("jane@acme.com");
     });
   });

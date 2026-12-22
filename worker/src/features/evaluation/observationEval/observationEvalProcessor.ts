@@ -3,8 +3,8 @@ import { z } from "zod";
 import {
   DEFAULT_TRACE_ENVIRONMENT,
   EvalJobExecutionEventSchema,
-  UnsupportedTraceTranscriptVersionError,
-  createTraceTranscriptStorage,
+  UnsupportedTranscriptVersionError,
+  createTranscriptStorage,
   extractObservationVariables,
   logger,
   recordIncrement,
@@ -440,10 +440,9 @@ function transcriptTarget(
     async load(path = transcriptS3Path) {
       let stored;
       try {
-        stored = await createTraceTranscriptStorage().get(path);
+        stored = await createTranscriptStorage().get(path);
       } catch (error) {
-        if (error instanceof UnsupportedTraceTranscriptVersionError)
-          throw error;
+        if (error instanceof UnsupportedTranscriptVersionError) throw error;
         if (
           error instanceof SyntaxError ||
           error instanceof z.ZodError ||
@@ -494,7 +493,7 @@ function transcriptTarget(
 }
 
 type StoredTraceInputs = Awaited<
-  ReturnType<ReturnType<typeof createTraceTranscriptStorage>["get"]>
+  ReturnType<ReturnType<typeof createTranscriptStorage>["get"]>
 >;
 type StoredTranscript = StoredTraceInputs & {
   transcript: NonNullable<StoredTraceInputs["transcript"]>;

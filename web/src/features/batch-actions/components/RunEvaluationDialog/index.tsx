@@ -9,7 +9,6 @@ import {
   BatchEvalSourceTable as SourceTable,
   extractVariables,
   getEvalTargetObjectFromSourceTable,
-  observationVariableMappingList,
 } from "@langfuse/shared";
 import {
   api,
@@ -27,18 +26,12 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
-import { ErrorBanner } from "@/src/components/design-system/ErrorBanner/ErrorBanner";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { type QueuedEvaluationSummary } from "@/src/features/batch-actions/components/QueuedEvaluationStatus";
-import { ChevronLeft, SquareArrowOutUpRight, Plus } from "@langfuse/icons";
-import {
-  EvaluatorSelectionStep,
-  type BatchEvaluator,
-} from "./EvaluatorSelectionStep";
+import { SquareArrowOutUpRight, Plus } from "@langfuse/icons";
 import { EvaluatorMappingStep } from "./EvaluatorMappingStep";
-import { ConfirmationStep } from "./ConfirmationStep";
 import {
   buildQueryWithSelectedIds,
   getBatchEvalCostObservationCount,
@@ -75,8 +68,6 @@ type RunEvaluationDialogProps = {
   };
   sourceTable?: BatchEvalSourceTable;
 };
-
-type DialogStep = "select-evaluator" | "confirm";
 
 const GENERIC_TRPC_TITLES =
   /^(bad request|forbidden|not found|precondition failed|internal server error)$/i;
@@ -134,12 +125,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   } = props;
 
   const capture = useEvalCapture();
-  const [step, setStep] = useState<DialogStep>("select-evaluator");
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [selectedEvaluators, setSelectedEvaluators] = useState<
-    BatchEvaluator[]
-  >([]);
-  const [evaluatorSearchQuery, setEvaluatorSearchQuery] = useState("");
   const [mappingSearch, setMappingSearch] = useState("");
   const [mappingSearchQuery, setMappingSearchQuery] = useState("");
   const debouncedMappingSearch = useDebounce(setMappingSearchQuery, 300, false);
@@ -165,29 +151,12 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     targetObject: getEvalTargetObjectFromSourceTable(sourceTable),
   });
 
-  const forceV3Query = api.v4Transition.forceV3Experience.useQuery(
-    { projectId },
-    {
-      enabled: Boolean(projectId),
-      staleTime: Infinity,
-      meta: { silentAllErrors: true },
-    },
-  );
-  const forceV3Experience = forceV3Query.data === true;
-  const isExperiencePending = forceV3Query.isPending;
-  const isExperienceError = forceV3Query.isError;
-  const showMappingEditor =
-    !isExperiencePending && !isExperienceError && !forceV3Experience;
-
   const evaluatorsQuery = api.evalsV2.options.useQuery(
     {
       projectId,
       limit: BATCH_EVAL_EVALUATOR_LIMIT,
       excludeLegacyEvaluators: true,
-      search:
-        showMappingEditor && mappingSearchQuery.trim()
-          ? mappingSearchQuery.trim()
-          : undefined,
+      search: mappingSearchQuery.trim() ? mappingSearchQuery.trim() : undefined,
     },
     {
       placeholderData: (previousData) => previousData,
@@ -237,22 +206,6 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     },
   );
 
-  const eligibleEvaluators = useMemo(
-    () =>
-      (evaluatorsQuery.data ?? [])
-        .filter((evaluator) => evaluator.blockedAt === null)
-        .map((evaluator): BatchEvaluator => ({
-          id: evaluator.id,
-          scoreName: evaluator.name,
-          variableMapping:
-            observationVariableMappingList.safeParse(
-              evaluator.latestVersion?.variableMapping,
-            ).data ?? [],
-          prompt: evaluator.latestVersion?.prompt ?? null,
-        })),
-    [evaluatorsQuery.data],
-  );
-
   const evaluatorOptions = useMemo(
     () =>
       (evaluatorsQuery.data ?? [])
@@ -284,19 +237,12 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     [evaluatorsQuery.data],
   );
 
-  const selectedEvaluatorIds = useMemo(
-    () => selectedEvaluators.map((evaluator) => evaluator.id),
-    [selectedEvaluators],
-  );
-
   const sampleObject = buildSelectedSampleObject({
     observation: props.exampleObservation?.id ? props.exampleObservation : null,
     eventDetails: previewQuery.data?.[0],
   });
 
-  const selectedCount = showMappingEditor
-    ? mappingAssignments.length
-    : selectedEvaluators.length;
+  const selectedCount = mappingAssignments.length;
   const mappingsComplete = hasCompleteBatchEvalMappings(mappingAssignments);
   const costObservationCount = getBatchEvalCostObservationCount({
     displayCount,
@@ -315,25 +261,11 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     return "Map every evaluator variable to a source column before running.";
   })();
 
-  const toggleEvaluatorSelection = (evaluatorId: string) => {
-    setSelectedEvaluators((previous) => {
-      if (previous.some((evaluator) => evaluator.id === evaluatorId)) {
-        return previous.filter((evaluator) => evaluator.id !== evaluatorId);
-      }
-      const evaluator = eligibleEvaluators.find(
-        (candidate) => candidate.id === evaluatorId,
-      );
-      return evaluator ? [...previous, evaluator] : previous;
-    });
-  };
-
   const onSubmit = async () => {
-    if (selectedCount === 0) {
-      return;
-    }
     if (
-      showMappingEditor &&
-      (unreadableEvaluator !== null || !mappingsComplete)
+      selectedCount === 0 ||
+      unreadableEvaluator !== null ||
+      !mappingsComplete
     ) {
       return;
     }
@@ -343,16 +275,14 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
       selectAll,
       selectedObservationIds,
     });
-    const evaluatorIds = showMappingEditor
-      ? mappingAssignments.map((assignment) => assignment.evaluatorId)
-      : selectedEvaluators.map((evaluator) => evaluator.id);
-    const evaluatorMappings = showMappingEditor
-      ? mappingAssignments.map((assignment) => ({
-          evaluatorId: assignment.evaluatorId,
-          variableMapping: assignment.variableMapping,
-        }))
-      : undefined;
-    const mappingOverrideCount = (evaluatorMappings ?? []).filter(
+    const evaluatorIds = mappingAssignments.map(
+      (assignment) => assignment.evaluatorId,
+    );
+    const evaluatorMappings = mappingAssignments.map((assignment) => ({
+      evaluatorId: assignment.evaluatorId,
+      variableMapping: assignment.variableMapping,
+    }));
+    const mappingOverrideCount = evaluatorMappings.filter(
       (mapping) => mapping.variableMapping !== null,
     ).length;
 
@@ -365,7 +295,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
         evaluatorIds,
         sourceTable,
         evalVersion: "v2",
-        ...(evaluatorMappings ? { evaluatorMappings } : {}),
+        evaluatorMappings,
       });
     } catch {
       return;
@@ -375,7 +305,6 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
       evaluatorCount: evaluatorIds.length,
       mappingOverrideCount,
       sourceTable,
-      isForceV3Experience: forceV3Experience,
       isV4: true,
     });
 
@@ -390,10 +319,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     props.onClose();
   };
 
-  const createEvaluatorHref = getCreateEvaluatorHref({
-    projectId,
-    forceV3Experience,
-  });
+  const createEvaluatorHref = getCreateEvaluatorHref(projectId);
 
   return (
     <RuleSetupStoreProvider store={ruleSetupStore}>
@@ -404,13 +330,9 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
         }
       >
         <DialogContent
-          {...(showMappingEditor ? { size: "lg" as const } : {})}
+          size="lg"
           onCloseAutoFocus={props.onCloseAutoFocus}
-          className={
-            showMappingEditor
-              ? "flex max-h-[85vh] min-h-[38vh] flex-col"
-              : "flex max-h-[62vh] min-h-[38vh] max-w-2xl flex-col"
-          }
+          className="flex max-h-[85vh] min-h-[38vh] flex-col"
         >
           <DialogHeader>
             <DialogTitle>
@@ -421,86 +343,34 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
                   : `Evaluate ${displayCount} ${scopeLabel}${displayCount === 1 ? "" : "s"}`}
             </DialogTitle>
             <DialogDescription>
-              {step === "confirm"
-                ? "Review your evaluation configuration before running."
-                : showMappingEditor
-                  ? "Select evaluators and review their variable mappings."
-                  : "Select one or more evaluators."}
+              Select evaluators and review their variable mappings.
             </DialogDescription>
           </DialogHeader>
 
-          <DialogBody
-            className={
-              showMappingEditor
-                ? "min-h-0 flex-1 overflow-y-auto"
-                : "flex-1 overflow-hidden"
-            }
-          >
-            {isExperiencePending ? (
-              <div className="bg-skeleton h-20 w-full rounded-md" />
-            ) : isExperienceError ? (
-              <ErrorBanner
-                message="Couldn't load evaluation settings"
-                description="Retry to load the right evaluator setup for this project."
+          <DialogBody className="min-h-0 flex-1 overflow-y-auto">
+            {previewQuery.isError ? (
+              <InlineErrorState
+                message="Couldn't load sample observation preview"
                 onRetry={() => {
-                  forceV3Query.refetch();
+                  previewQuery.refetch();
                 }}
-                isRetrying={forceV3Query.isFetching}
+                isRetrying={previewQuery.isFetching}
               />
-            ) : step === "select-evaluator" ? (
-              <>
-                {previewQuery.isError ? (
-                  <InlineErrorState
-                    message="Couldn't load sample observation preview"
-                    onRetry={() => {
-                      previewQuery.refetch();
-                    }}
-                    isRetrying={previewQuery.isFetching}
-                  />
-                ) : null}
-                {showMappingEditor ? (
-                  <EvaluatorMappingStep
-                    projectId={projectId}
-                    evaluatorOptions={evaluatorOptions}
-                    isQueryLoading={evaluatorsQuery.isLoading}
-                    isQueryError={evaluatorsQuery.isError}
-                    queryErrorMessage={evaluatorsQuery.error?.message}
-                    search={mappingSearch}
-                    onSearchChange={(value) => {
-                      setMappingSearch(value);
-                      debouncedMappingSearch(value);
-                    }}
-                    sampleObject={sampleObject}
-                    costObservationCount={costObservationCount}
-                  />
-                ) : (
-                  <EvaluatorSelectionStep
-                    eligibleEvaluators={eligibleEvaluators}
-                    selectedEvaluators={selectedEvaluators}
-                    isQueryLoading={evaluatorsQuery.isLoading}
-                    isQueryError={evaluatorsQuery.isError}
-                    queryErrorMessage={evaluatorsQuery.error?.message}
-                    previewObservation={previewQuery.data?.[0]}
-                    isPreviewLoading={previewQuery.isLoading}
-                    selectedEvaluatorIds={selectedEvaluatorIds}
-                    evaluatorSearchQuery={evaluatorSearchQuery}
-                    onSearchQueryChange={setEvaluatorSearchQuery}
-                    onToggleEvaluator={toggleEvaluatorSelection}
-                  />
-                )}
-              </>
-            ) : (
-              <ConfirmationStep
-                projectId={projectId}
-                displayCount={displayCount}
-                evaluators={selectedEvaluators.map((evaluator) => ({
-                  id: evaluator.id,
-                  name: evaluator.scoreName,
-                }))}
-                hideCount={sourceTable !== SourceTable.EVENTS}
-                sourceTable={sourceTable}
-              />
-            )}
+            ) : null}
+            <EvaluatorMappingStep
+              projectId={projectId}
+              evaluatorOptions={evaluatorOptions}
+              isQueryLoading={evaluatorsQuery.isLoading}
+              isQueryError={evaluatorsQuery.isError}
+              queryErrorMessage={evaluatorsQuery.error?.message}
+              search={mappingSearch}
+              onSearchChange={(value) => {
+                setMappingSearch(value);
+                debouncedMappingSearch(value);
+              }}
+              sampleObject={sampleObject}
+              costObservationCount={costObservationCount}
+            />
           </DialogBody>
 
           <DialogFooter className="flex flex-col gap-2 sm:flex-col">
@@ -510,71 +380,22 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
               announce
             />
             <div className="flex w-full items-center justify-between gap-2">
-              {step === "confirm" ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setSubmitError(null);
-                    setStep("select-evaluator");
-                  }}
-                  disabled={runEvaluationMutation.isPending}
-                >
-                  <ChevronLeft
-                    size="base"
-                    color="default"
-                    __rawClassName="mr-1"
-                  />
-                  Back
-                </Button>
-              ) : (
-                <div />
-              )}
-
+              <div />
               <div className="flex items-center gap-2">
-                {step !== "confirm" ? (
-                  <CreateEvaluatorButton
-                    href={createEvaluatorHref}
-                    onClick={() => {
-                      // The legacy (v3) editor is not part of the onboarding funnel.
-                      if (forceV3Experience) return;
-                      capture("eval:onboarding_started", {
-                        entryPoint: "batch_evaluation",
-                      });
-                    }}
-                  />
-                ) : null}
-                {showMappingEditor ? (
-                  <MappingRunButton
-                    disabledReason={mappingRunDisabledReason}
-                    selectedCount={selectedCount}
-                    loading={runEvaluationMutation.isPending}
-                    onClick={onSubmit}
-                  />
-                ) : step === "select-evaluator" ? (
-                  <Button
-                    onClick={() => {
-                      setSubmitError(null);
-                      setStep("confirm");
-                    }}
-                    disabled={
-                      isExperiencePending ||
-                      isExperienceError ||
-                      selectedCount === 0
-                    }
-                  >
-                    Continue{" "}
-                    {selectedCount > 0
-                      ? `with ${selectedCount} evaluator(s)`
-                      : null}
-                  </Button>
-                ) : (
-                  <Button
-                    onClick={onSubmit}
-                    loading={runEvaluationMutation.isPending}
-                  >
-                    Run Evaluation
-                  </Button>
-                )}
+                <CreateEvaluatorButton
+                  href={createEvaluatorHref}
+                  onClick={() => {
+                    capture("eval:onboarding_started", {
+                      entryPoint: "batch_evaluation",
+                    });
+                  }}
+                />
+                <MappingRunButton
+                  disabledReason={mappingRunDisabledReason}
+                  selectedCount={selectedCount}
+                  loading={runEvaluationMutation.isPending}
+                  onClick={onSubmit}
+                />
               </div>
             </div>
           </DialogFooter>

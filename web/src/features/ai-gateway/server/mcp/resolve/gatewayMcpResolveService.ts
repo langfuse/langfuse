@@ -8,7 +8,10 @@ import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/aut
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import { resolveMcpGuardrails } from "@/src/features/ai-gateway/server/guardrails/resolveCachedGuardrails";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
-import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
+import {
+  GatewayMcpOAuthService,
+  type OnLoginProviderWait,
+} from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
   GatewayMcpServerRepository,
   type GatewayMcpServerWithCredentialsRecord,
@@ -136,6 +139,8 @@ export const GatewayMcpResolveResponseSchema = z
     guardrails: GatewayResolveGuardrailsSchema,
     response_guardrails: GatewayResolveGuardrailsSchema,
     attribution: GatewayResolveBaseAttributionSchema,
+    // Lets the gateway exclude this wait from its overhead metric.
+    login_provider_wait_ms: z.number().int().nonnegative().optional(),
     ...gatewayResolveIngestionFields,
   })
   .strict();
@@ -238,6 +243,13 @@ export class GatewayMcpResolveService {
     const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
       requireGatewayIngestionConfig(context);
 
+    // Virtual servers resolve their sources in parallel, so waits overlap and must
+    // not be summed.
+    let loginProviderWaitMs = 0;
+    const onLoginProviderWait: OnLoginProviderWait = (waitMs) => {
+      loginProviderWaitMs = Math.max(loginProviderWaitMs, waitMs);
+    };
+
     const [wireServer, resolvedGuardrails] = await Promise.all([
       server.type === "REMOTE"
         ? this.buildRemoteServerWire({
@@ -245,12 +257,14 @@ export class GatewayMcpResolveService {
             userId: context.userId,
             server,
             loadedUserCredential: resolvedServer.userCredential,
+            onLoginProviderWait,
           })
         : this.buildVirtualServerWire({
             organizationId: context.organizationId,
             userId: context.userId,
             server,
             preloadedSources: resolvedServer.resolvedSources,
+            onLoginProviderWait,
           }),
       resolveMcpGuardrails(context.guardrails, context.organizationId),
     ]);
@@ -265,6 +279,7 @@ export class GatewayMcpResolveService {
         context,
         ingestionProjectId,
       ),
+      login_provider_wait_ms: loginProviderWaitMs || undefined,
       ...buildGatewayResolveIngestionPayload({
         organizationId: context.organizationId,
         ingestionMode,
@@ -279,6 +294,7 @@ export class GatewayMcpResolveService {
     userId: string | null;
     server: CachedRemoteMcpServer;
     loadedUserCredential?: string | null;
+    onLoginProviderWait: OnLoginProviderWait;
   }): Promise<z.infer<typeof GatewayMcpRemoteServerWireSchema>> {
     const target = await this.resolveRemoteTargetWireFields({
       organizationId: params.organizationId,
@@ -286,6 +302,7 @@ export class GatewayMcpResolveService {
       server: params.server,
       setupServerId: params.server.id,
       loadedUserCredential: params.loadedUserCredential,
+      onLoginProviderWait: params.onLoginProviderWait,
     });
     return { type: "remote", ...target };
   }
@@ -295,6 +312,7 @@ export class GatewayMcpResolveService {
     userId: string | null;
     server: CachedVirtualMcpServer;
     preloadedSources?: ResolvedRemoteSourceEntry[];
+    onLoginProviderWait: OnLoginProviderWait;
   }): Promise<z.infer<typeof GatewayMcpVirtualServerWireSchema>> {
     const sourceEntries =
       params.preloadedSources ??
@@ -319,6 +337,7 @@ export class GatewayMcpResolveService {
               ? params.server.id
               : entry.server.id,
           loadedUserCredential: entry.userCredential,
+          onLoginProviderWait: params.onLoginProviderWait,
         })),
         updated_at: entry.server.updatedAt,
         tools: entry.tools,
@@ -340,6 +359,7 @@ export class GatewayMcpResolveService {
     server: CachedRemoteMcpServer;
     setupServerId: string;
     loadedUserCredential?: string | null;
+    onLoginProviderWait: OnLoginProviderWait;
   }): Promise<z.infer<typeof GatewayMcpRemoteTargetFieldsSchema>> {
     const credential = await this.resolveCredential(params);
     return {
@@ -555,6 +575,7 @@ export class GatewayMcpResolveService {
     server: CachedRemoteMcpServer;
     setupServerId: string;
     loadedUserCredential?: string | null;
+    onLoginProviderWait: OnLoginProviderWait;
   }) {
     const { organizationId, userId, server, setupServerId } = params;
     if (server.authType === "NONE") {
@@ -600,12 +621,14 @@ export class GatewayMcpResolveService {
         userId,
         userEncryptedCredential,
         isResolvePath: true,
+        onLoginProviderWait: params.onLoginProviderWait,
       });
     } else if (server.authType === "OAUTH_CLIENT_CREDENTIALS") {
       const m2m = await this.oauthService.resolveClientCredentialsBearerHeader({
         organizationId,
         server,
         isResolvePath: true,
+        onLoginProviderWait: params.onLoginProviderWait,
       });
       authHeader = m2m.status === "ready" ? m2m.header : null;
     } else {

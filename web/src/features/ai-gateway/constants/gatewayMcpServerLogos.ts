@@ -7,7 +7,6 @@ import styles from "./gatewayMcpServerLogoColors.module.css";
  */
 export const GATEWAY_MCP_ICON_COLOR_CLASSES: Partial<Record<string, string>> = {
   linear: styles.linear,
-  slack: styles.slack,
   sentry: styles.sentry,
   stripe: styles.stripe,
   cloudflare: styles.cloudflare,

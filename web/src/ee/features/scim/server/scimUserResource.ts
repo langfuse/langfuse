@@ -297,7 +297,10 @@ async function deprovisionOrReject(
         from: membership.role,
       });
       await deleteOrgMembership(tx, { orgId, userId });
-      await deleteApiKeys(withPrisma(ctx, tx), { userId, orgId });
+      await deleteApiKeys({
+        ctx: withPrisma(ctx, tx),
+        input: { userId, orgId },
+      });
       await deleteSessionViewsWithoutProjectAccess(tx, { userId, orgId });
       return { result: "deleted" as const, membership };
     });

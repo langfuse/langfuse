@@ -131,20 +131,21 @@
   `TOPICS_TEXT_VERSION`); the worker and the trace "Show topics
   transcript" dialog share it.
 
-- `src/server/eventsDispatch`: versioned trace transcript storage through the server barrel.
-  `createTraceTranscriptStorage()` returns the `TraceTranscriptStorage` interface
+- `src/server/eventsDispatch`: versioned trace and session transcript storage through the server barrel.
+  Names that cover both say "transcript"; only `TraceTranscriptReference` and `TRACE_TRANSCRIPT_PREFIX` are trace-only.
+  `createTranscriptStorage()` returns the `TranscriptStorage` interface
   with `put` and `get`, and one lazily initialized provider client across
   factory calls. `put` returns the object key when the envelope is stored.
   `get` reads that key. Topics and trace-transcript eval jobs carry it as `transcriptS3Path`; readers never rebuild it.
   Consumers
-  receive the storage object. The writer takes `TraceTranscriptData` with transcript,
+  receive the storage object. The writer takes `TranscriptData` with transcript,
   `executionIssues` (empty without a transcript) and required `traceContext`; session ID and trace name are nullable. The reader
   requires and returns both. Context timestamps
   stay ISO strings. The writer skips envelopes over `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` (default 1,000,000) UTF-16
   units; the reader validates the stored version and restores message dates, and
-  throws `UnsupportedTraceTranscriptVersionError` for a newer version, which
+  throws `UnsupportedTranscriptVersionError` for a newer version, which
   callers treat as retryable. Same-revision PUTs may overwrite.
-  Objects live under `TRACE_TRANSCRIPT_PREFIX` for `TRACE_TRANSCRIPT_RETENTION_MS` (three days). The worker events-dispatch transcript cleaner deletes expired objects; trace and project deletion do not.
+  Objects live under `TRACE_TRANSCRIPT_PREFIX`, or `SESSION_TRANSCRIPT_PREFIX` when `put` gets a session reference (same envelope), for `TRANSCRIPT_RETENTION_MS` (three days). The worker events-dispatch transcript cleaner deletes expired objects under both prefixes; trace and project deletion do not.
   `src/server/eventsDispatch/versions/v1.ts` freezes the complete envelope, including
   transcript and trace context, without importing live schemas; `serialization.ts` owns the typed
   transcript adapters and `storage-schema.ts` only probes the version. Compatible

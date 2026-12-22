@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::http::{HeaderName, HeaderValue};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -290,6 +292,7 @@ struct WireMcpResolutionResponse {
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
+    login_provider_wait_ms: Option<u64>,
 }
 
 pub(crate) struct McpResolvedContext {
@@ -300,6 +303,7 @@ pub(crate) struct McpResolvedContext {
     attribution: GatewayAttribution,
     ingestion_mode: IngestionMode,
     ingestion: Option<IngestionGrant>,
+    login_provider_wait: Option<Duration>,
 }
 
 impl McpResolvedContext {
@@ -325,6 +329,12 @@ impl McpResolvedContext {
 
     pub(crate) fn ingestion_mode(&self) -> IngestionMode {
         self.ingestion_mode
+    }
+
+    /// How long Web waited on the customer's login provider for an OAuth token during
+    /// this lookup. Absent if it did not call one.
+    pub(crate) fn login_provider_wait(&self) -> Option<Duration> {
+        self.login_provider_wait
     }
 
     pub(crate) fn delivery_target(&self) -> Option<(&ProjectId, &IngestionGrant)> {
@@ -398,6 +408,7 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         attribution: wire.attribution,
         ingestion_mode: wire.ingestion_mode,
         ingestion: wire.ingestion,
+        login_provider_wait: wire.login_provider_wait_ms.map(Duration::from_millis),
     })
 }
 
