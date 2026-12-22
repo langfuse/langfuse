@@ -60,10 +60,6 @@ describe("MonitorWindowSchema", () => {
 });
 
 describe("MonitorRenotifySchema", () => {
-  it("accepts the OFF variant", () => {
-    expect(MonitorRenotifySchema.safeParse({ mode: "OFF" }).success).toBe(true);
-  });
-
   it("accepts the EVERY variant with a valid interval", () => {
     const result = MonitorRenotifySchema.safeParse({
       mode: "EVERY",

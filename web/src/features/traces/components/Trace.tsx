@@ -780,10 +780,10 @@ function TraceLoading({
 }: { desktopLayout: DesktopLayout } & Pick<TraceProps, "header">) {
   const isMobile = useIsMobile();
   const { presentation, isEmbedded } = useTracePresentation();
-  // A messages-only embed loads as a transcript, at the transcript's padding.
+  // Messages-only embeds load through the transcript frame, which owns its padding.
   if (presentation === "messages") {
     return (
-      <SkeletonGroup className={cn(traceContentClassName, "px-3 pt-2")}>
+      <SkeletonGroup className={traceContentClassName}>
         <TraceMessagesView variant="loading" />
       </SkeletonGroup>
     );

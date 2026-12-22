@@ -318,6 +318,7 @@ export class GatewayMcpServerService {
 
     return this.createServerInOrg({
       organizationId: params.organizationId,
+      name: normalizedName,
       session: params.session,
       insert: (tx) =>
         this.repo.create(
@@ -465,13 +466,15 @@ export class GatewayMcpServerService {
 
     return this.createServerInOrg({
       organizationId: params.organizationId,
+      name: normalizedName,
       session: params.session,
       insert: async (tx) => {
-        await this.assertValidRemoteSources(
-          params.organizationId,
-          normalizedSources,
+        await this.assertValidRemoteSources({
+          organizationId: params.organizationId,
+          sources: normalizedSources,
+          currentSourceIds: [],
           tx,
-        );
+        });
         return this.repo.createVirtual(
           {
             organizationId: params.organizationId,
@@ -489,6 +492,7 @@ export class GatewayMcpServerService {
 
   private async createServerInOrg(params: {
     organizationId: string;
+    name: string;
     session: OrgAuthedContext["session"];
     insert: (tx: Prisma.TransactionClient) => Promise<GatewayMcpServerRecord>;
   }): Promise<GatewayMcpServerRow> {
@@ -496,6 +500,7 @@ export class GatewayMcpServerService {
     let seededDefaultPolicy = false;
     try {
       const result = await this.prisma.$transaction(async (tx) => {
+        await this.repo.lockOrganizationForCreate(params.organizationId, tx);
         const existingCount = await this.repo.countByOrganization(
           params.organizationId,
           tx,
@@ -504,6 +509,9 @@ export class GatewayMcpServerService {
           throw new InvalidRequestError(
             `Organizations can have at most ${GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION} MCP servers`,
           );
+        }
+        if (await this.repo.hasServerNamedIgnoringCase(params, tx)) {
+          throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
         }
         const record = await params.insert(tx);
         const seeded =
@@ -583,11 +591,14 @@ export class GatewayMcpServerService {
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (normalizedSources !== undefined) {
-        await this.assertValidRemoteSources(
-          params.organizationId,
-          normalizedSources,
+        await this.assertValidRemoteSources({
+          organizationId: params.organizationId,
+          sources: normalizedSources,
+          currentSourceIds: existing.virtualSources.map(
+            ({ serverId }) => serverId,
+          ),
           tx,
-        );
+        });
       }
       return this.repo.updateVirtual(
         {
@@ -666,38 +677,51 @@ export class GatewayMcpServerService {
     return { id: existing.id };
   }
 
-  private async assertValidRemoteSources(
-    organizationId: string,
-    sources: ReadonlyArray<{ serverId: string; tools: string[] }>,
-    db?: Prisma.TransactionClient,
-  ) {
-    const requestedIds = sources.map(({ serverId }) => serverId);
+  private async assertValidRemoteSources(params: {
+    organizationId: string;
+    sources: ReadonlyArray<{ serverId: string; tools: string[] }>;
+    currentSourceIds: readonly string[];
+    tx: Prisma.TransactionClient;
+  }) {
+    const requestedIds = params.sources.map(({ serverId }) => serverId);
     const remoteServers = await this.repo.findRemoteServerNamesByIds(
-      organizationId,
+      params.organizationId,
       requestedIds,
-      db,
+      params.tx,
     );
     if (remoteServers.length !== requestedIds.length) {
       throw new InvalidRequestError(
         "Every included server must be an existing remote MCP server in this organization.",
       );
     }
+    assertNoNewOverlappingServerNames(remoteServers, params.currentSourceIds);
 
     const nameById = new Map(
       remoteServers.map((server) => [server.id, server.name]),
     );
-    const seenQualifiedNames = new Set<string>();
-    for (const source of sources) {
+    // Access policies ignore case, so names differing only by case are ambiguous across servers.
+    const ownerByLowerQualifiedName = new Map<
+      string,
+      { serverName: string; toolName: string }
+    >();
+    for (const source of params.sources) {
       const serverName = nameById.get(source.serverId);
       if (!serverName) continue;
       for (const toolName of source.tools) {
-        const qualifiedName = formatVirtualMcpToolName(serverName, toolName);
-        if (seenQualifiedNames.has(qualifiedName)) {
+        const lowerQualifiedName = formatVirtualMcpToolName(
+          serverName,
+          toolName,
+        ).toLowerCase();
+        const owner = ownerByLowerQualifiedName.get(lowerQualifiedName);
+        if (owner && owner.serverName !== serverName) {
           throw new InvalidRequestError(
-            `Selected tools produce duplicate virtual tool name "${qualifiedName}".`,
+            `Tool "${owner.toolName}" from "${owner.serverName}" and tool "${toolName}" from "${serverName}" produce the same virtual tool name "${lowerQualifiedName}" when case is ignored. Remove one of them.`,
           );
         }
-        seenQualifiedNames.add(qualifiedName);
+        ownerByLowerQualifiedName.set(lowerQualifiedName, {
+          serverName,
+          toolName,
+        });
       }
     }
   }
@@ -885,6 +909,31 @@ function validateServerName(rawName: string): string {
   const error = getGatewayMcpServerNameError(trimmed);
   if (error) throw new InvalidRequestError(error);
   return trimmed;
+}
+
+/**
+ * A policy for `docs__*` also matches the tools of `Docs` and `docs_`. Pairs that
+ * are already in the virtual server stay allowed so it remains editable.
+ */
+function assertNoNewOverlappingServerNames(
+  servers: ReadonlyArray<{ id: string; name: string }>,
+  currentSourceIds: readonly string[],
+) {
+  const toOverlapKey = (name: string) => name.toLowerCase().replace(/_$/, "");
+  const addedServers = servers.filter(
+    ({ id }) => !currentSourceIds.includes(id),
+  );
+  for (const added of addedServers) {
+    const overlapping = servers.find(
+      ({ id, name }) =>
+        id !== added.id && toOverlapKey(name) === toOverlapKey(added.name),
+    );
+    if (overlapping) {
+      throw new InvalidRequestError(
+        `"${added.name}" and "${overlapping.name}" cannot be added to the same virtual server because access policies cannot tell their tools apart. Remove one of them.`,
+      );
+    }
+  }
 }
 
 async function validateMcpServerUrl(rawUrl: string): Promise<string> {
