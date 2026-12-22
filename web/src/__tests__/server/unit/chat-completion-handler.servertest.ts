@@ -228,6 +228,92 @@ describe("chatCompletionHandler", () => {
     );
   });
 
+  describe("with both tools and a structured output schema", () => {
+    const toolSet = { lookup: { description: "Look up a value" } };
+    const output = { kind: "object-output" };
+    const body = {
+      ...baseBody,
+      tools: [
+        {
+          name: "lookup",
+          description: "Look up a value",
+          parameters: {
+            type: "object",
+            properties: { key: { type: "string" } },
+            required: ["key"],
+          },
+        },
+      ],
+      structuredOutputSchema: {
+        type: "object",
+        properties: { answer: { type: "number" } },
+        required: ["answer"],
+      },
+    };
+
+    beforeEach(() => {
+      mocks.createToolSet.mockReturnValue(toolSet);
+      mocks.createOutput.mockReturnValue(output);
+    });
+
+    it("returns the tool calls when the model calls a tool", async () => {
+      mocks.generate.mockResolvedValue({
+        text: "Let me look that up",
+        finalStep: {},
+        toolCalls: [
+          {
+            toolName: "lookup",
+            toolCallId: "call-1",
+            input: { key: "value" },
+          },
+        ],
+        // The AI SDK getter throws when the model has not answered yet.
+        get output() {
+          throw createAiSdkError(
+            "AI_NoOutputGeneratedError",
+            "No output generated.",
+          );
+        },
+      });
+
+      const response = await chatCompletionHandler(createRequest(body));
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({
+        content: "Let me look that up",
+        tool_calls: [{ name: "lookup", id: "call-1", args: { key: "value" } }],
+      });
+      expect(mocks.generate).toHaveBeenCalledWith(
+        expect.objectContaining({ tools: toolSet, output }),
+      );
+    });
+
+    it("returns the structured output when the model answers", async () => {
+      mocks.generate.mockResolvedValue({
+        text: '{"answer":42}',
+        finalStep: {},
+        // Provider-executed calls are already resolved, so this is an answer.
+        toolCalls: [
+          {
+            toolName: "web_search",
+            toolCallId: "call-1",
+            input: { query: "value" },
+            providerExecuted: true,
+          },
+        ],
+        output: { answer: 42 },
+      });
+
+      const response = await chatCompletionHandler(createRequest(body));
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({
+        content: JSON.stringify({ answer: 42 }, null, 2),
+        tool_calls: [],
+      });
+    });
+  });
+
   it("preserves the text/plain streaming response", async () => {
     const textStream = new ReadableStream<string>({
       start(controller) {

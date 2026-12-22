@@ -203,3 +203,87 @@ describe("PlaygroundProvider inline run errors", () => {
     expect(result.current.output).toBe("Streamed reply");
   });
 });
+
+describe("PlaygroundProvider tools with structured output", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it("sends both in one request and shows tool calls, then the answer", async () => {
+    const toolCall = {
+      id: "call-1",
+      name: "get_weather",
+      args: { city: "Berlin" },
+    };
+    const answer = JSON.stringify({ city: "Berlin", temperature: 2 }, null, 2);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ content: "", tool_calls: [toolCall] }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ content: answer, tool_calls: [] }),
+      );
+    globalThis.fetch = fetchMock;
+
+    const { result } = renderHook(() => usePlaygroundContext(), {
+      wrapper: createWrapper("window-tools-schema"),
+    });
+
+    const tool = {
+      id: "tool-1",
+      name: "get_weather",
+      description: "Get the weather",
+      parameters: {
+        type: "object",
+        properties: { city: { type: "string" } },
+        required: ["city"],
+      },
+    };
+    const schema = {
+      type: "object",
+      properties: {
+        city: { type: "string" },
+        temperature: { type: "number" },
+      },
+      required: ["city", "temperature"],
+    };
+
+    act(() => {
+      result.current.setMessages([
+        {
+          id: "msg-1",
+          type: ChatMessageType.User,
+          role: ChatMessageRole.User,
+          content: "Weather in Berlin?",
+        },
+      ]);
+      result.current.setTools([tool]);
+      result.current.setStructuredOutputSchema({
+        id: "schema-1",
+        name: "weather",
+        description: "Weather report",
+        schema,
+      });
+    });
+
+    await act(async () => {
+      await result.current.handleSubmit(false);
+    });
+
+    expect(result.current.outputError).toBeNull();
+    expect(result.current.outputToolCalls).toEqual([toolCall]);
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(payload.tools).toEqual([tool]);
+    expect(payload.structuredOutputSchema).toEqual(schema);
+
+    await act(async () => {
+      await result.current.handleSubmit(false);
+    });
+
+    expect(result.current.outputToolCalls).toEqual([]);
+    expect(result.current.output).toBe(answer);
+  });
+});

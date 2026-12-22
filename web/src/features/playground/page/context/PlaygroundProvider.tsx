@@ -393,12 +393,6 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
           );
         }
 
-        if (tools.length > 0 && structuredOutputSchema) {
-          throw new Error(
-            "Cannot use both tools and structured output at the same time.",
-          );
-        }
-
         let response = "";
         if (tools.length > 0) {
           const completion = await getChatCompletionWithTools(
@@ -406,6 +400,7 @@ export const PlaygroundProvider: React.FC<PlaygroundProviderProps> = ({
             finalMessages,
             modelParams,
             tools,
+            structuredOutputSchema,
             shouldStream,
           );
 
@@ -917,6 +912,7 @@ async function getChatCompletionWithTools(
   messages: ChatMessageWithIdNoPlaceholders[],
   modelParams: UIModelParams,
   tools: unknown[],
+  structuredOutputSchema: PlaygroundSchema | null,
   streaming = false,
 ): Promise<ToolCallResponse & { reasoning?: string }> {
   if (!projectId) throw new Error("Project ID is not set.");
@@ -926,6 +922,7 @@ async function getChatCompletionWithTools(
     messages,
     modelParams: getFinalModelParams(modelParams),
     tools,
+    structuredOutputSchema: structuredOutputSchema?.schema,
     streaming,
   });
 
