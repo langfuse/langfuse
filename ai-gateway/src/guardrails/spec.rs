@@ -21,6 +21,9 @@ pub(crate) enum Node {
         strict: bool,
     },
     Text(Shape, Emit),
+    /// An object, or each object of an array. Any other value is read like
+    /// `Everything`.
+    OneOrMany(&'static Node),
     /// Every node, each reading the same value.
     OneOf(&'static [Node]),
     /// Each member value of an object, in order and duplicates included.
@@ -30,11 +33,11 @@ pub(crate) enum Node {
 /// An object and the fields that lead to text, read in this order. A null field
 /// is absent; a `strict` object fails the read when the value, such as an array
 /// item, is anything else. An `open` object also reads every member it does not
-/// name, keys included.
+/// name along that node, keys included.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Object {
     strict: bool,
-    open: bool,
+    open: Option<&'static Node>,
     index: &'static [&'static str],
     fields: &'static [(&'static str, Node)],
     by: Option<Switch>,
@@ -58,12 +61,10 @@ pub(crate) enum Shape {
     Parts { strict: bool },
     /// Every string anywhere below, such as a tool's input object.
     Strings,
-    /// Like `Strings`, plus every object key and number as `Fixed` text. Numbers
-    /// in a value that is itself `Fixed` are skipped.
+    /// Like `Strings`, plus every object key and number as `Fixed` text. Only
+    /// the integer part of a number is read, so the digits of a fraction cannot
+    /// look like a card number. Numbers in a value that is itself `Fixed` are skipped.
     Everything,
-    /// Like `Everything`, but skips the base64 strings of MCP content blocks:
-    /// `data` of an image or audio, and `blob` of a resource.
-    EverythingButMedia,
     /// A string the sender must get back unchanged, or that holds encoded bytes,
     /// is skipped; any other value is read like `Everything`.
     Opaque,
@@ -101,7 +102,7 @@ impl Object {
     pub(crate) const fn new(fields: &'static [(&'static str, Node)]) -> Self {
         Self {
             strict: false,
-            open: false,
+            open: None,
             index: &[],
             fields,
             by: None,
@@ -118,9 +119,14 @@ impl Object {
 
     /// Also reads the members the tree does not name. Implies [`Self::strict`].
     pub(crate) const fn open(self) -> Self {
+        self.open_with(&EVERYTHING)
+    }
+
+    /// Like [`Self::open`], but reads the unnamed members along `node`.
+    pub(crate) const fn open_with(self, node: &'static Node) -> Self {
         Self {
             strict: true,
-            open: true,
+            open: Some(node),
             ..self
         }
     }
@@ -201,7 +207,6 @@ pub(crate) const fn strings(emit: Emit) -> Node {
 }
 
 pub(crate) const EVERYTHING: Node = Node::Text(Shape::Everything, LEAF);
-pub(crate) const EVERYTHING_BUT_MEDIA: Node = Node::Text(Shape::EverythingButMedia, LEAF);
 pub(crate) const FIXED: Node = Node::Text(Shape::Everything, Emit::Fixed);
 pub(crate) const OPAQUE: Node = Node::Text(Shape::Opaque, LEAF);
 

@@ -37,7 +37,6 @@ pub(in crate::guardrails) fn read(
         entries: Vec::new(),
         fixed: HashSet::new(),
         signed: false,
-        skip_media: false,
     }
     .read_node(node, json)
 }
@@ -61,7 +60,6 @@ pub(in crate::guardrails) fn read_leaves(
         entries: Vec::new(),
         fixed: HashSet::new(),
         signed: false,
-        skip_media: false,
     }
     .read_node(node, raw)
 }
@@ -86,8 +84,6 @@ struct Walker<'c, 'a> {
     fixed: HashSet<Cow<'a, str>>,
     /// Whether the object being read carries a non-empty signature.
     signed: bool,
-    /// Whether the value being read is [`Shape::EverythingButMedia`].
-    skip_media: bool,
 }
 
 impl<'a> Walker<'_, 'a> {
@@ -118,6 +114,10 @@ impl<'a> Walker<'_, 'a> {
                     read
                 })
             }
+            Node::OneOrMany(item) if raw.starts_with('[') => {
+                self.read_items(raw, |walker, _, value| walker.read_one(item, value))
+            }
+            Node::OneOrMany(item) => self.read_one(item, raw),
             Node::OneOf(nodes) => {
                 for node in nodes {
                     self.read_node(node, raw)?;
@@ -129,6 +129,14 @@ impl<'a> Walker<'_, 'a> {
             }
             Node::Values(_) => Ok(()),
             Node::Text(shape, emit) => self.read_text(shape, emit, raw),
+        }
+    }
+
+    fn read_one(&mut self, item: &Node, raw: &'a str) -> Result<(), Unreadable> {
+        if raw.starts_with('{') {
+            self.read_node(item, raw)
+        } else {
+            self.read_everything(LEAF, raw, 0)
         }
     }
 
@@ -212,8 +220,10 @@ impl<'a> Walker<'_, 'a> {
             }
             selected = case;
         }
-        if read.is_ok() && object.open {
-            read = self.read_unnamed(object, selected, start);
+        if read.is_ok()
+            && let Some(node) = object.open
+        {
+            read = self.read_unnamed(object, selected, node, start);
         }
         self.signed = signed;
         self.index.truncate(depth);
@@ -225,21 +235,23 @@ impl<'a> Walker<'_, 'a> {
         &mut self,
         object: &Object,
         selected: Option<&Object>,
+        node: &Node,
         start: usize,
     ) -> Result<(), Unreadable> {
         let names = |object: &Object, key: &str| object.fields.iter().any(|(name, _)| *name == key);
-        self.read_entries(LEAF, start, 0, |key| {
-            names(object, key) || selected.is_some_and(|case| names(case, key))
-        })
+        self.read_entries(
+            start,
+            |key| names(object, key) || selected.is_some_and(|case| names(case, key)),
+            |walker, value| walker.read_node(node, value),
+        )
     }
 
-    /// The key and everything in the value of each member from `start`, unless `skip`ped.
+    /// The key of each member from `start`, and its value with `read`, unless `skip`ped.
     fn read_entries(
         &mut self,
-        emit: Emit,
         start: usize,
-        depth: usize,
         skip: impl Fn(&str) -> bool,
+        read: impl Fn(&mut Self, &'a str) -> Result<(), Unreadable>,
     ) -> Result<(), Unreadable> {
         for at in start..self.entries.len() {
             let Some((key, value)) = self.entries.get_mut(at) else {
@@ -250,7 +262,7 @@ impl<'a> Walker<'_, 'a> {
             }
             let (key, value) = (std::mem::take(key), *value);
             self.emit_fixed(key)?;
-            self.read_everything(emit, value, depth)?;
+            read(self, value)?;
         }
         Ok(())
     }
@@ -263,12 +275,6 @@ impl<'a> Walker<'_, 'a> {
             Shape::Strings => self.read_strings(emit, raw, 0),
             Shape::Opaque if raw.starts_with('"') => Ok(()),
             Shape::Opaque | Shape::Everything => self.read_everything(emit, raw, 0),
-            Shape::EverythingButMedia => {
-                self.skip_media = true;
-                let read = self.read_everything(emit, raw, 0);
-                self.skip_media = false;
-                read
-            }
         }
     }
 
@@ -380,34 +386,21 @@ impl<'a> Walker<'_, 'a> {
                 raw,
                 |_| true,
                 |walker, start| {
-                    let media = walker.media_member(start);
-                    walker.read_entries(emit, start, depth + 1, |key| media == Some(key))
+                    walker.read_entries(
+                        start,
+                        |_| false,
+                        |walker, value| walker.read_everything(emit, value, depth + 1),
+                    )
                 },
             ),
             // Redacting a number would change its type, so a match blocks. Protocol
             // values such as request ids are not worth blocking a call for.
             Some(b'-' | b'0'..=b'9') if !matches!(emit, Emit::Fixed) => {
-                self.emit_fixed(Cow::Borrowed(raw))
+                let integer = raw.split(['.', 'e', 'E']).next().unwrap_or(raw);
+                self.emit_fixed(Cow::Borrowed(integer))
             }
             _ => Ok(()),
         }
-    }
-
-    /// The member holding base64 to skip in the object at `start`.
-    fn media_member(&self, start: usize) -> Option<&'static str> {
-        if !self.skip_media {
-            return None;
-        }
-        let tag = self.member(start, "type").and_then(decode);
-        let name = match tag.as_deref() {
-            Some("image" | "audio") => "data",
-            // Resource contents have no `type`, but always a `uri`.
-            None if self.member(start, "uri").is_some() => "blob",
-            _ => return None,
-        };
-        self.member(start, name)
-            .is_some_and(|value| value.starts_with('"'))
-            .then_some(name)
     }
 
     fn read_items(
@@ -481,7 +474,7 @@ impl<'a> Walker<'_, 'a> {
 
 /// Whether `object` or one of its cases reads member `key`.
 fn wants(object: &Object, key: &str) -> bool {
-    object.open
+    object.open.is_some()
         || object.fields.iter().any(|(name, _)| *name == key)
         || object.index.contains(&key)
         || object.by.is_some_and(|by| {

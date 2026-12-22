@@ -375,6 +375,10 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
         json!({"name": "lookup", "arguments": {}, "_meta": {"note": "SECRET_TOKEN"}}),
         json!({"name": "lookup", "arguments": {}, "requestState": {"note": "SECRET_TOKEN"}}),
         json!({"name": "lookup", "arguments": {}, "SECRET_TOKEN": 1}),
+        // Form answers can have the fields of an image without being one.
+        json!({"name": "lookup", "arguments": {}, "inputResponses": {
+            "q": {"action": "accept", "content": {"type": "image", "data": "SECRET_TOKEN"}}
+        }}),
     ] {
         let blocked = read_json(harness.post("docs", "lg_test", &call(params)).await).await;
         assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
@@ -589,6 +593,7 @@ async fn response_guardrails_scan_everything_except_opaque_data() {
                 ]}]}
             ]}}
         },
+        "structuredContent": {"score": 0.411_111_111_111_111_1},
         "requestState": "opaque bob@example.com"
     });
     let redacted = harness.call_tool_json(2, "echo", result.clone()).await;

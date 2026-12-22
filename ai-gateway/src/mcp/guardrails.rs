@@ -75,7 +75,12 @@ static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
                 .open()
                 .node(),
             ),
-            ("inputResponses", spec::EVERYTHING_BUT_MEDIA),
+            (
+                "inputResponses",
+                spec::Object::new(&[])
+                    .open_with(&MCP_ANSWER_OR_MESSAGE)
+                    .node(),
+            ),
             ("taskId", spec::FIXED),
             ("requestState", spec::OPAQUE),
         ])
@@ -83,15 +88,7 @@ static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
         .node(),
     ),
     // A client's answer to a question the server asked.
-    (
-        "result",
-        spec::Object::new(&[
-            ("content", spec::EVERYTHING_BUT_MEDIA),
-            ("_meta", MCP_RESULT_META),
-        ])
-        .open()
-        .node(),
-    ),
+    ("result", MCP_ANSWER_OR_MESSAGE),
     ("error", MCP_ERROR),
 ])
 .open()
@@ -112,6 +109,8 @@ const MCP_ERROR: spec::Node = spec::Object::new(&[
 .open()
 .node();
 
+const MCP_MEDIA: spec::Object = spec::Object::new(&[("data", spec::OPAQUE)]);
+
 const MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
     ("type", spec::FIXED),
     ("text", spec::EVERYTHING),
@@ -127,8 +126,8 @@ const MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
 .by(
     "type",
     &[
-        ("image", spec::Object::new(&[("data", spec::OPAQUE)])),
-        ("audio", spec::Object::new(&[("data", spec::OPAQUE)])),
+        ("image", MCP_MEDIA),
+        ("audio", MCP_MEDIA),
         (
             "resource",
             spec::Object::new(&[(
@@ -149,13 +148,62 @@ const MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
 )
 .node();
 
+/// A sampling message, or a client's answer to a question. Only sampling content
+/// comes with a `role`; form answers in `content` are read in full.
+const MCP_ANSWER_OR_MESSAGE: spec::Node = spec::Object::new(&[("_meta", MCP_RESULT_META)])
+    .open()
+    .by(
+        "role",
+        &[
+            ("user", MCP_SAMPLING_CONTENT),
+            ("assistant", MCP_SAMPLING_CONTENT),
+        ],
+        None,
+    )
+    .node();
+
+const MCP_SAMPLING_CONTENT: spec::Object = spec::Object::new(&[(
+    "content",
+    spec::Node::OneOrMany(
+        &spec::Object::new(&[])
+            .open()
+            .by(
+                "type",
+                &[
+                    ("image", MCP_MEDIA),
+                    ("audio", MCP_MEDIA),
+                    (
+                        "tool_result",
+                        spec::Object::new(&[("content", spec::Node::OneOrMany(&MCP_CONTENT_ITEM))]),
+                    ),
+                ],
+                None,
+            )
+            .node(),
+    ),
+)]);
+
+/// The questions a server asks before it returns a result, by their key.
+const MCP_INPUT_REQUESTS: spec::Node = spec::Object::new(&[])
+    .open_with(
+        &spec::Object::new(&[(
+            "params",
+            spec::Object::new(&[("messages", spec::Node::OneOrMany(&MCP_ANSWER_OR_MESSAGE))])
+                .open()
+                .node(),
+        )])
+        .open()
+        .node(),
+    )
+    .node();
+
 const MCP_TOOL_RESULT: spec::Node = spec::Object::new(&[
     ("content", spec::each(&MCP_CONTENT_ITEM)),
     ("structuredContent", spec::EVERYTHING),
     ("isError", spec::EVERYTHING),
     ("_meta", MCP_RESULT_META),
     ("resultType", spec::FIXED),
-    ("inputRequests", spec::EVERYTHING_BUT_MEDIA),
+    ("inputRequests", MCP_INPUT_REQUESTS),
     ("requestState", spec::OPAQUE),
     // A call that became a task returns its state in `task` (2025-11-25) or
     // directly in the result (2026-07-28).
@@ -182,7 +230,7 @@ const MCP_TOOL_RESULT: spec::Node = spec::Object::new(&[
 const MCP_TASK: spec::Node = spec::Object::new(&[
     ("result", MCP_TOOL_RESULT),
     ("error", MCP_ERROR),
-    ("inputRequests", spec::EVERYTHING_BUT_MEDIA),
+    ("inputRequests", MCP_INPUT_REQUESTS),
     ("_meta", MCP_RESULT_META),
     ("resultType", spec::FIXED),
     ("taskId", spec::FIXED),
