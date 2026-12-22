@@ -315,6 +315,7 @@ describe("native Rust trace activity", () => {
         undefined,
         undefined,
         traceIds,
+        undefined,
       );
       expect(addToQueue).toHaveBeenCalledTimes(records.length);
       expect(recordDistribution).toHaveBeenCalledWith(
@@ -466,6 +467,7 @@ describe("native Rust trace activity", () => {
           index,
           reference: `@@@langfuseMedia:type=text/plain|id=media-${index}|source=field_size_limit@@@`,
         })),
+        undefined,
         undefined,
         undefined,
       );

@@ -59,6 +59,7 @@ type EvalRuleResolution = {
   traceDispatchSamplingRate: number;
   sampledTraceIds: string[];
   sessionDispatchSamplingRate: number;
+  sampledSessionIds: string[];
   evalConfigs: EvalRules;
 };
 
@@ -114,7 +115,7 @@ function fetchSampledEvalRules(
   return traceDispatchSamplingRatePromise.then(
     async (traceDispatchSamplingRate) => {
       // Select transcript rules using `process`'s trace and session IDs. Pass selected
-      // trace IDs to `complete`/`finalize` to measure rows after oversized fields are replaced.
+      // IDs to `complete`/`finalize` to measure rows after oversized fields are replaced.
       const sampledTraceIds = traceIds.filter((traceId) =>
         isDispatchSampled(traceId, traceDispatchSamplingRate),
       );
@@ -142,6 +143,7 @@ function fetchSampledEvalRules(
         traceDispatchSamplingRate,
         sampledTraceIds,
         sessionDispatchSamplingRate,
+        sampledSessionIds,
         evalConfigs,
       };
     },
@@ -168,6 +170,7 @@ async function completeOrFinalizeBatch(
     evalConfigs,
     sampledTraceIds,
     sessionDispatchSamplingRate,
+    sampledSessionIds,
   }: EvalRuleResolution,
   projectId: string,
 ): Promise<FinalizedOtelBatch> {
@@ -185,6 +188,8 @@ async function completeOrFinalizeBatch(
       : undefined;
   const traceActivityIds =
     sampledTraceIds.length > 0 ? sampledTraceIds : undefined;
+  const sessionActivityIds =
+    sampledSessionIds.length > 0 ? sampledSessionIds : undefined;
   const encodedLookups = encodeOtelLookups(lookups);
   const completion = await processing.complete(
     mediaResults,
@@ -192,6 +197,7 @@ async function completeOrFinalizeBatch(
     overflowLimitBytes,
     evaluationFilterColumns,
     traceActivityIds,
+    sessionActivityIds,
   );
   if (completion.finalized) {
     return completion.finalized;
@@ -206,6 +212,7 @@ async function completeOrFinalizeBatch(
     overflowResults,
     evaluationFilterColumns,
     traceActivityIds,
+    sessionActivityIds,
   );
 }
 
@@ -422,7 +429,7 @@ async function writeRecordsAndScheduleEvals(
           schedulerDeps.collectSessionActivity({
             ...sessionActivity,
             ruleIds: scheduled.sessionRuleIds,
-            // Native measures only rows of sampled traces.
+            // Native measures every row whose session is in `sessionActivityIds`.
             serializedEventBytes: record.serializedEventBytes ?? 0,
           });
         }

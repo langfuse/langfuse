@@ -299,10 +299,11 @@ describe("session recording at ingestion", () => {
     ]);
   });
 
-  it("queries session rules on the Rust path only when native returns a sampled session", async () => {
+  it("queries session rules and weighs spans on the Rust path only for a sampled session", async () => {
     vi.spyOn(ClickhouseWriter, "getNativeInstance").mockReturnValue({
       addToQueue: () => {},
     } as unknown as ClickhouseWriter);
+    const recorded = captureRecordedActivity();
     // An over-length session ID is never sampled, even at a sampling rate of 1.
     for (const [sessionId, sampled] of [
       ["s".repeat(201), false],
@@ -346,6 +347,12 @@ describe("session recording at ingestion", () => {
         expect.objectContaining({ includeSessionTranscriptRules: sampled }),
       );
     }
+    // The project samples no traces, so only the sampled session gets its spans measured.
+    expect(
+      recorded.flatMap(([, activity]) =>
+        activity.map(({ serializedEventBytes }) => serializedEventBytes > 0),
+      ),
+    ).toEqual([true, true]);
   });
 
   it("drops the cached gate answer when a rule change invalidates eval configs", async () => {
