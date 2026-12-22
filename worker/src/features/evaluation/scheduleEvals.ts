@@ -189,12 +189,7 @@ export async function scheduleEvals({
       });
     }
   } catch (error) {
-    reportSchedulingFailure(
-      error,
-      rules,
-      buildFailureContext(),
-      Boolean(traceActivity && rules.traceTranscriptRules.length > 0),
-    );
+    reportSchedulingFailure(error, rules, buildFailureContext());
   }
   return { traceRuleIds, sessionRuleIds };
 }
@@ -237,20 +232,14 @@ function reportSchedulingFailure(
   error: unknown,
   rules: EvalRules,
   context: SchedulingFailureContext,
-  matchesTraceRules: boolean,
 ): void {
   if (rules.observationRules.length > 0) {
     traceException(error);
     logger.error("Failed to schedule observation evals", { error, ...context });
-  } else if (matchesTraceRules) {
-    logger.warn("Failed to normalize observation for trace transcript rules", {
+  } else {
+    logger.warn("Failed to normalize observation for transcript rules", {
       error,
       ...context,
     });
-  } else {
-    logger.warn(
-      "Failed to normalize observation for session transcript rules",
-      { error, ...context },
-    );
   }
 }
