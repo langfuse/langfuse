@@ -42,7 +42,7 @@ use super::{
     },
     protocol::{JSONRPC_INVALID_PARAMS, ParsedMcpRequest, jsonrpc_error},
     proxy::{MAX_MCP_RESPONSE_BYTES, finish_with_error},
-    sse::{SseRelayConfig, relay_sse_stream, upstream_sse_chunks},
+    sse::{SseRelayConfig, end_after_json_rpc_response, relay_sse_stream, upstream_sse_chunks},
     telemetry::McpTelemetrySession,
 };
 
@@ -354,7 +354,8 @@ impl GuardrailCallContext<'_> {
         Ok((Vec::from(rewritten.unwrap_or(body)), reservations))
     }
 
-    /// Buffers an MCP `tools/call` SSE response up to `MAX_MCP_RESPONSE_BYTES`,
+    /// Buffers an MCP `tools/call` SSE response up to the matching JSON-RPC
+    /// response or `MAX_MCP_RESPONSE_BYTES`,
     /// evaluates it through the shared [`buffer_and_check_response`] pipeline,
     /// and relays the checked stream via [`relay_sse_stream`].
     pub(super) async fn relay_guarded_sse(
@@ -368,6 +369,21 @@ impl GuardrailCallContext<'_> {
         let status = upstream.status();
         let format =
             transport::identity_encoding(upstream.headers()).then_some(ResponseFormat::Sse);
+        let upstream = if format.is_some()
+            && let Ok(decoder_reservation) = MemoryReservation::from_budget(
+                self.inference.guardrails().memory_budget(),
+                0,
+                "mcp_response",
+            ) {
+            end_after_json_rpc_response(
+                upstream,
+                self.parsed.id.clone(),
+                decoder_reservation,
+                self.inference.cpu(),
+            )
+        } else {
+            upstream
+        };
         let remaining = config
             .max_execution_time
             .saturating_sub(telemetry_session.started().elapsed());

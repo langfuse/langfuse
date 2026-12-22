@@ -7,6 +7,7 @@ use axum::{
     body::{Body, Bytes},
     http::{Request, Response, StatusCode, header},
 };
+use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -24,7 +25,7 @@ async fn read_req_json(req: Request<Body>) -> Value {
 }
 
 fn sse_response(chunks: Vec<Bytes>) -> Response<Body> {
-    let stream = futures_util::stream::iter(chunks.into_iter().map(Ok::<Bytes, std::io::Error>));
+    let stream = stream::iter(chunks.into_iter().map(Ok::<Bytes, std::io::Error>));
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/event-stream")
@@ -404,6 +405,8 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
             Bytes::from(format!("event: message\nid: p-1\ndata: {progress}\n\n")),
             Bytes::from(format!("event: message\nid: r-1\ndata: {final_msg}\n\n")),
         ])
+        // Keeps the stream open after the response, as some MCP servers do.
+        .map(|body| Body::from_stream(body.into_data_stream().chain(stream::pending())))
     })
     .await;
 

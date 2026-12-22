@@ -1,6 +1,7 @@
-use std::{borrow::Cow, collections::VecDeque, sync::Arc, time::Duration};
+use std::{borrow::Cow, collections::VecDeque, pin::Pin, sync::Arc, time::Duration};
 
 use axum::{
+    BoxError,
     body::Bytes,
     http::{HeaderName, HeaderValue, StatusCode, header},
     response::Response,
@@ -23,7 +24,7 @@ use crate::{
 use super::{
     errors::apply_mcp_response_headers,
     legacy_session::{NegotiatedSource, is_genuine_protocol_mismatch},
-    protocol::{extract_response_outcome, insert_modern_result_type},
+    protocol::{extract_response_outcome, insert_modern_result_type, is_json_rpc_response_payload},
     proxy::MAX_MCP_RESPONSE_BYTES,
     telemetry::McpTelemetrySession,
 };
@@ -113,8 +114,77 @@ impl StreamObserver for McpSseObserver {
 
 pub(super) fn upstream_sse_chunks(
     upstream: reqwest::Response,
-) -> std::pin::Pin<Box<dyn Stream<Item = Result<Bytes, ProviderError>> + Send + 'static>> {
+) -> Pin<Box<dyn Stream<Item = Result<Bytes, ProviderError>> + Send + 'static>> {
     Box::pin(transport::upstream_chunks(upstream))
+}
+
+struct ResponseEndState {
+    upstream: Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>> + Send>>,
+    decoder: SseDecoder,
+    reservation: MemoryReservation,
+    event_bytes: usize,
+    ended: bool,
+}
+
+/// Ends an upstream SSE body once the JSON-RPC response matching `expected_id`
+/// arrives, so buffering it does not wait on servers that keep the stream open.
+pub(super) fn end_after_json_rpc_response(
+    upstream: reqwest::Response,
+    expected_id: Option<Value>,
+    reservation: MemoryReservation,
+    cpu: CpuWork,
+) -> reqwest::Response {
+    let mut head = Response::new(());
+    *head.status_mut() = upstream.status();
+    *head.headers_mut() = upstream.headers().clone();
+    let initial = ResponseEndState {
+        upstream: Box::pin(upstream.bytes_stream()),
+        decoder: SseDecoder::default(),
+        reservation,
+        event_bytes: 0,
+        ended: false,
+    };
+    let body = stream::try_unfold(initial, move |mut state| {
+        let expected_id = expected_id.clone();
+        let cpu = cpu.clone();
+        async move {
+            if state.ended {
+                return Ok::<_, BoxError>(None);
+            }
+            let Some(chunk) = state.upstream.next().await.transpose()? else {
+                return Ok(None);
+            };
+            state.event_bytes = state
+                .event_bytes
+                .saturating_add(chunk.len())
+                .min(MAX_MCP_RESPONSE_BYTES);
+            // The decoder holds the current event, and its payload is copied once to parse it.
+            state
+                .reservation
+                .try_reserve_body(state.event_bytes.saturating_mul(2), "mcp_response")
+                .map_err(|_| ProviderError::Transport)?;
+            let mut payloads = Vec::new();
+            state
+                .decoder
+                .push(&chunk, MAX_MCP_RESPONSE_BYTES, |payload| {
+                    payloads.push(payload.to_vec());
+                });
+            if !payloads.is_empty() {
+                state.event_bytes = 0;
+                let len = payloads.iter().map(Vec::len).sum();
+                state.ended = cpu
+                    .run(CpuJob::ParseRequest, CpuClass::Standard, len, move || {
+                        payloads.iter().any(|payload| {
+                            is_json_rpc_response_payload(payload, expected_id.as_ref())
+                        })
+                    })
+                    .await
+                    .ok_or(ProviderError::Transport)?;
+            }
+            Ok(Some((chunk, state)))
+        }
+    });
+    head.map(|()| reqwest::Body::wrap_stream(body)).into()
 }
 
 pub(super) fn relay_sse_response(
