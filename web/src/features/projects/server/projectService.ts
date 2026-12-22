@@ -23,7 +23,7 @@ import {
   auditLog,
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
-import { deleteApiKeys } from "@/src/features/apiKeys/server/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
@@ -218,7 +218,6 @@ export class ProjectService {
         await deleteApiKeys({
           ctx: txCtx,
           input: {
-            scope: "PROJECT",
             projectId: params.projectId,
           },
         });

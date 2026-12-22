@@ -162,17 +162,18 @@ describe("apiKeys.delete", () => {
       await expect(exists(key.id)).resolves.toBe(true);
     });
 
-    it("lets an org admin who manages members delete a member's key", async () => {
+    it("forbids an org admin deleting a member's key", async () => {
       const key = await createUserKey(member);
 
-      await callerFor(otherMember, "ADMIN").apiKeys.delete({
-        scope: "USER",
-        orgId,
-        userId: member,
-        id: key.id,
-      });
-
-      await expect(exists(key.id)).resolves.toBe(false);
+      await expect(
+        callerFor(otherMember, "ADMIN").apiKeys.delete({
+          scope: "USER",
+          orgId,
+          userId: member,
+          id: key.id,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(exists(key.id)).resolves.toBe(true);
     });
 
     it("lets an org owner delete a member's key", async () => {
@@ -212,6 +213,49 @@ describe("apiKeys.delete", () => {
     await prisma.organization.delete({ where: { id: otherOrgId } });
   });
 
+  it("returns NOT_FOUND for a project key claimed under another project", async () => {
+    const key = await createProjectKey(projectId);
+
+    await expect(
+      callerFor(member, "MEMBER", "MEMBER", "ADMIN").apiKeys.delete({
+        scope: "PROJECT",
+        orgId,
+        projectId: otherProjectId,
+        id: key.id,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(exists(key.id)).resolves.toBe(true);
+  });
+
+  it("returns NOT_FOUND for a user key claimed as an organization key", async () => {
+    const key = await createUserKey(member);
+
+    await expect(
+      callerFor(owner, "OWNER").apiKeys.delete({
+        scope: "ORGANIZATION",
+        orgId,
+        id: key.id,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(exists(key.id)).resolves.toBe(true);
+  });
+
+  it("returns NOT_FOUND for a gateway key", async () => {
+    const key = await createOrgKey();
+    await prisma.gatewayApiKeyAssociation.create({
+      data: { apiKeyId: key.id, metadata: {} },
+    });
+
+    await expect(
+      callerFor(owner, "OWNER").apiKeys.delete({
+        scope: "ORGANIZATION",
+        orgId,
+        id: key.id,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(exists(key.id)).resolves.toBe(true);
+  });
+
   it("returns NOT_FOUND for an in-app agent key", async () => {
     const key = await createApiKey(prisma, {
       tenant: OrganizationId(orgId),
@@ -248,7 +292,12 @@ describe("apiKeys.delete", () => {
     expect(audit).toMatchObject({ userId: owner, orgId, projectId });
   });
 
-  function sessionFor(userId: string, orgRole: Role, projectRole?: Role) {
+  function sessionFor(
+    userId: string,
+    orgRole: Role,
+    projectRole?: Role,
+    otherProjectRole?: Role,
+  ) {
     return createSession({
       user: { id: userId },
       organizations: [
@@ -257,15 +306,20 @@ describe("apiKeys.delete", () => {
           role: orgRole,
           projects: [
             { id: projectId, role: projectRole ?? orgRole },
-            { id: otherProjectId, role: orgRole },
+            { id: otherProjectId, role: otherProjectRole ?? orgRole },
           ],
         },
       ],
     });
   }
 
-  function callerFor(userId: string, orgRole: Role, projectRole?: Role) {
-    const session = sessionFor(userId, orgRole, projectRole);
+  function callerFor(
+    userId: string,
+    orgRole: Role,
+    projectRole?: Role,
+    otherProjectRole?: Role,
+  ) {
+    const session = sessionFor(userId, orgRole, projectRole, otherProjectRole);
     const ctx = createInnerTRPCContext({ session, headers: {} });
     return appRouter.createCaller({ ...ctx, prisma });
   }

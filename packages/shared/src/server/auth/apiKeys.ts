@@ -351,8 +351,17 @@ function toWhere(params: DeleteApiKeysParams): Prisma.ApiKeyWhereInput {
   return {
     ...selectionWhere(selection),
     ...(scope && { scope }),
-    ...(isGatewayKey && { gatewayAssociation: { isNot: null } }),
+    ...gatewayAssociationWhere(isGatewayKey),
   };
+}
+
+/** gatewayAssociationWhere keeps only gateway keys, only other keys, or both */
+function gatewayAssociationWhere(
+  isGatewayKey: boolean | undefined,
+): Prisma.ApiKeyWhereInput {
+  if (isGatewayKey === undefined) return {};
+  if (isGatewayKey) return { gatewayAssociation: { isNot: null } };
+  return { gatewayAssociation: null };
 }
 
 /** selectionWhere filters the api keys a selection names */
@@ -361,7 +370,7 @@ function selectionWhere(selection: ApiKeySelection): Prisma.ApiKeyWhereInput {
   return { projectId: { in: selection.projectIds } };
 }
 
-/** DeleteApiKeysParams selects api keys, optionally only those of one scope or with a gateway association */
+/** DeleteApiKeysParams selects api keys, optionally only those of one scope, or only gateway or only other keys */
 export type DeleteApiKeysParams = ApiKeySelection & {
   scope?: ApiKeyScope;
   isGatewayKey?: boolean;

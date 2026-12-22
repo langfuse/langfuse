@@ -23,7 +23,6 @@ const GATEWAY_API_KEY_SELECT = {
       expiresAt: true,
       lastUsedAt: true,
       createdByUserId: true,
-      userId: true,
       user: { select: { name: true, email: true, image: true } },
     },
   },

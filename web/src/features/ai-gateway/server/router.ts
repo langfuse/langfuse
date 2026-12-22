@@ -42,7 +42,6 @@ import {
 import {
   GatewayApiKeyService,
   gatewayApiKeyCreatorScopes,
-  type GatewayKeyOwner,
 } from "./apiKey/gatewayApiKeyService";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import {
@@ -258,15 +257,6 @@ function requireGroupScopeEntitlement(
   if (scope === "GROUP" || scope === "GROUP_MEMBER_DEFAULT") {
     requireGroupsEntitlement(session, orgId);
   }
-}
-
-/** createdKeyOwner is the owner of a key the session just issued */
-function createdKeyOwner(
-  issuedAs: GatewayKeyOwner["issuedAs"],
-  userId: string,
-): GatewayKeyOwner {
-  if (issuedAs === "user") return { issuedAs, userId };
-  return { issuedAs };
 }
 
 export const aiGatewayRouter = createTRPCRouter({
@@ -1201,7 +1191,6 @@ export const aiGatewayRouter = createTRPCRouter({
           await apiKeys.revoke({
             organizationId: input.orgId,
             apiKeyId: key.id,
-            ...createdKeyOwner(input.issuedAs, ctx.session.user.id),
             session: ctx.session,
           });
           throw error;
@@ -1253,21 +1242,17 @@ export const aiGatewayRouter = createTRPCRouter({
     }),
 
   revokeApiKey: protectedOrganizationProcedure
-    .input(
-      connectionInput.and(
-        z.discriminatedUnion("issuedAs", [
-          z.object({ issuedAs: z.literal("user"), userId: z.string() }),
-          z.object({ issuedAs: z.literal("serviceAccount") }),
-        ]),
-      ),
-    )
+    .input(connectionInput)
     .mutation(async ({ input, ctx }) => {
       requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      const { orgId, id, ...owner } = input;
+      const usageScope = getGatewayUsageScope({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
       await new GatewayApiKeyService(ctx.prisma).revoke({
-        organizationId: orgId,
-        apiKeyId: id,
-        ...owner,
+        organizationId: input.orgId,
+        ownerUserId: getKeyOwnerFilter(usageScope),
+        apiKeyId: input.id,
         session: ctx.session,
       });
       return { success: true };

@@ -820,9 +820,7 @@ describe("AI gateway MCP end-to-end", () => {
           await memberCaller.aiGateway
             .revokeApiKey({
               orgId: ORGANIZATION_ID,
-              issuedAs: "user",
               id: memberGatewayKeyId,
-              userId: memberUser.id,
             })
             .catch(() => {});
         }
@@ -1221,21 +1219,12 @@ describe("AI gateway MCP end-to-end", () => {
         await mockOAuth.close();
         if (memberGatewayKeyId) {
           await suite.admin.caller.aiGateway
-            .revokeApiKey({
-              orgId: ORGANIZATION_ID,
-              id: memberGatewayKeyId,
-              issuedAs: "user",
-              userId: memberUser.id,
-            })
+            .revokeApiKey({ orgId: ORGANIZATION_ID, id: memberGatewayKeyId })
             .catch(() => {});
         }
         if (orgGatewayKeyId) {
           await suite.admin.caller.aiGateway
-            .revokeApiKey({
-              orgId: ORGANIZATION_ID,
-              id: orgGatewayKeyId,
-              issuedAs: "serviceAccount",
-            })
+            .revokeApiKey({ orgId: ORGANIZATION_ID, id: orgGatewayKeyId })
             .catch(() => {});
         }
         for (const id of createdServerIds) {

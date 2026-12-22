@@ -14,7 +14,7 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
-import { deleteApiKey } from "@/src/features/apiKeys/server/apiKeyService";
+import { deleteApiKey } from "@/src/features/apiKeys/server/deleteApiKey";
 
 export const projectApiKeysRouter = createTRPCRouter({
   byProjectId: protectedProjectProcedure
