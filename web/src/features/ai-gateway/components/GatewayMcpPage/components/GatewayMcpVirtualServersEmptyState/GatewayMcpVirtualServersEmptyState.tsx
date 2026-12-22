@@ -4,6 +4,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
 import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/gatewayFanOutDiagram.module.css";
 import { GATEWAY_SETUP_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
+import { buildGatewayMcpDiagramPills } from "@/src/features/ai-gateway/fns/buildGatewayMcpDiagramPills";
 import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
 import { cn } from "@/src/utils/tailwind";
 
@@ -13,29 +14,25 @@ const SAMPLE_VIRTUAL_TOOLS = [
   formatVirtualMcpToolName("linear", "list_issues"),
   formatVirtualMcpToolName("linear", "get_issue"),
   formatVirtualMcpToolName("sentry", "search_issues"),
-  formatVirtualMcpToolName("internal-docs", "search_docs"),
+  formatVirtualMcpToolName("notion", "search"),
 ] as const;
 
-const SAMPLE_TARGETS = [
-  {
-    id: "linear",
-    initials: "LI",
-    label: "linear",
-    badgeClassName: "bg-light-violet text-dark-violet",
-  },
-  {
-    id: "sentry",
-    initials: "SE",
-    label: "sentry",
-    badgeClassName: "bg-light-yellow text-dark-yellow",
-  },
-  {
-    id: "internal-docs",
-    initials: "ID",
-    label: "internal-docs",
-    badgeClassName: "bg-light-blue text-dark-blue",
-  },
-] as const;
+/** Upstream MCP servers the sample tools come from, drawn as brand pills like the MCP traffic diagram. */
+const SAMPLE_TARGETS = buildGatewayMcpDiagramPills([
+  "linear",
+  "sentry",
+  "notion",
+]);
+
+const TARGET_PILL = {
+  x: 608,
+  width: 156,
+  height: 36,
+  rx: 6,
+  paddingX: 12,
+  iconPx: 20,
+  iconGap: 10,
+};
 
 export type GatewayMcpVirtualServersEmptyStateProps =
   | {
@@ -191,28 +188,31 @@ function VirtualServersEmptyDiagram() {
         {/* Right target MCP server pills */}
         {SAMPLE_TARGETS.map((target, index) => {
           const y = 58 + index * 72;
+          const Logo = target.icon;
           return (
             <g key={target.id}>
               <rect
-                x={608}
-                y={y - 19}
-                width={168}
-                height={38}
-                rx={7}
+                x={TARGET_PILL.x}
+                y={y - TARGET_PILL.height / 2}
+                width={TARGET_PILL.width}
+                height={TARGET_PILL.height}
+                rx={TARGET_PILL.rx}
                 className={cn("fill-popover", diagramStyles.chip)}
               />
-              <foreignObject x={618} y={y - 11} width={22} height={22}>
-                <div
-                  className={cn(
-                    "flex size-5.5 items-center justify-center rounded font-mono text-[10px] font-bold",
-                    target.badgeClassName,
-                  )}
-                >
-                  {target.initials}
-                </div>
-              </foreignObject>
+              <g className={target.iconClassName}>
+                <Logo
+                  size="lg"
+                  x={TARGET_PILL.x + TARGET_PILL.paddingX}
+                  y={y - TARGET_PILL.iconPx / 2}
+                />
+              </g>
               <text
-                x={648}
+                x={
+                  TARGET_PILL.x +
+                  TARGET_PILL.paddingX +
+                  TARGET_PILL.iconPx +
+                  TARGET_PILL.iconGap
+                }
                 y={y}
                 dominantBaseline="central"
                 fontSize={13}
