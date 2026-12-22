@@ -15,7 +15,6 @@ use super::protocol::MCP_PARAM_HEADER_PREFIX;
 
 const BASE64_PREFIX: &str = "=?base64?";
 const BASE64_SUFFIX: &str = "?=";
-const MAX_ARGUMENT_DEPTH: usize = 128;
 
 pub(super) fn has_param_headers(headers: &HeaderMap) -> bool {
     headers.keys().any(is_param_header)
@@ -34,7 +33,7 @@ pub(super) fn sync_param_headers(
     if let Some(original) = arguments(original_body)
         && let Some(checked) = arguments(checked_body)
     {
-        match_arguments(original, checked, MAX_ARGUMENT_DEPTH, &mut checked_values);
+        match_arguments(original, checked, &mut checked_values);
     }
 
     let mut synced = HeaderMap::with_capacity(headers.len());
@@ -72,39 +71,43 @@ fn arguments(body: &[u8]) -> Option<&RawValue> {
     Some(envelope.params.arguments)
 }
 
-/// Records the checked form of every argument a header mirrors. The header does
-/// not say which argument it mirrors, so a rewritten match wins over an unchanged one.
+/// Records the checked form of every argument a header mirrors. Guardrails only
+/// rewrite string contents, so both bodies list their members in the same order.
+/// The header does not say which argument it mirrors, so a rewritten match wins
+/// over an unchanged one.
 fn match_arguments(
     original: &RawValue,
     checked: &RawValue,
-    depth: usize,
     checked_values: &mut HashMap<String, Option<String>>,
 ) {
-    if original.get().starts_with('{') {
-        let Some(depth) = depth.checked_sub(1) else {
-            return;
-        };
-        let (Ok(original), Ok(checked)) = (members(original), members(checked)) else {
-            return;
-        };
-        for (key, member) in original {
-            if let Some(checked) = checked.get(&key) {
-                match_arguments(member, checked, depth, checked_values);
-            }
+    for (original, checked) in member_values(original).zip(member_values(checked)) {
+        if let Some(mirrored) = primitive_text(original)
+            && let Some(slot) = checked_values.get_mut(&mirrored)
+            && let Some(value) = primitive_text(checked)
+            && (slot.is_none() || value != mirrored)
+        {
+            *slot = Some(value);
         }
-        return;
-    }
-    if let Some(mirrored) = primitive_text(original)
-        && let Some(slot) = checked_values.get_mut(&mirrored)
-        && let Some(value) = primitive_text(checked)
-        && (slot.is_none() || value != mirrored)
-    {
-        *slot = Some(value);
     }
 }
 
-fn members(object: &RawValue) -> serde_json::Result<HashMap<String, &RawValue>> {
-    serde_json::from_str(object.get())
+/// Every member value of `object` and its nested objects, arrays as one value.
+/// Reads forward only, since parsing each nested object again would let deep
+/// nesting multiply the cost of a large body.
+fn member_values(object: &RawValue) -> impl Iterator<Item = &RawValue> {
+    let mut rest = object.get();
+    std::iter::from_fn(move || {
+        loop {
+            rest = rest.trim_start_matches([' ', '\t', '\r', '\n', '{', '}', ',', ':']);
+            let mut values = serde_json::Deserializer::from_str(rest).into_iter::<&RawValue>();
+            let value = values.next()?.ok()?;
+            rest = rest.get(values.byte_offset()..)?;
+            let is_key = rest.trim_ascii_start().starts_with(':');
+            if !is_key {
+                return Some(value);
+            }
+        }
+    })
 }
 
 /// Numbers keep their raw text, so large or exponent-form values still match.
