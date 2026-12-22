@@ -22,6 +22,11 @@ function toPosix(file) {
   return file.replaceAll(sep, "/");
 }
 
+export function bunWorkers(env = process.env) {
+  const limit = Number(env.VITEST_MAX_WORKERS);
+  return Number.isInteger(limit) && limit > 0 ? Math.min(limit, 4) : 4;
+}
+
 function pnpm(args, env = process.env) {
   return new Promise((resolve, reject) => {
     const child = spawn("pnpm", args, { stdio: "inherit", env });
@@ -45,7 +50,7 @@ async function main([mode, ...args]) {
     "--no-env-file",
     "--no-install",
     "--isolate",
-    "--parallel=4",
+    `--parallel=${bunWorkers()}`,
     "--only-failures",
     ...(pkg === "web" ? ["--globals=vitest", "--timeout=30000"] : []),
     ...args,

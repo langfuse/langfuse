@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { unitTestFiles } from "./run-unit-tests.mjs";
+import { createCheckEnv } from "./check.mjs";
+import { bunWorkers, unitTestFiles } from "./run-unit-tests.mjs";
+
+test("Bun respects the pnpm check worker limit without scaling up to the Vitest CI pool", () => {
+  const ci = { VITEST_MAX_WORKERS: "12" };
+  assert.equal(bunWorkers(createCheckEnv(ci)), 1);
+  assert.equal(bunWorkers(ci), 4);
+});
 
 test("web client and server partition the Bun suite without picking up Vitest or build output", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "web-tests-"));
