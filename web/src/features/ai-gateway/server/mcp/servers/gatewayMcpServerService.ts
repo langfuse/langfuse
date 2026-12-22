@@ -875,20 +875,17 @@ function assertNoNewOverlappingServerNames(
   currentSourceIds: readonly string[],
 ) {
   const toOverlapKey = (name: string) => name.toLowerCase().replace(/_$/, "");
-  for (const [index, server] of servers.entries()) {
-    const overlapping = servers
-      .slice(index + 1)
-      .find(
-        (other) =>
-          toOverlapKey(other.name) === toOverlapKey(server.name) &&
-          !(
-            currentSourceIds.includes(server.id) &&
-            currentSourceIds.includes(other.id)
-          ),
-      );
+  const addedServers = servers.filter(
+    ({ id }) => !currentSourceIds.includes(id),
+  );
+  for (const added of addedServers) {
+    const overlapping = servers.find(
+      ({ id, name }) =>
+        id !== added.id && toOverlapKey(name) === toOverlapKey(added.name),
+    );
     if (overlapping) {
       throw new InvalidRequestError(
-        `"${server.name}" and "${overlapping.name}" cannot be added to the same virtual server because access policies cannot tell their tools apart. Remove one of them.`,
+        `"${added.name}" and "${overlapping.name}" cannot be added to the same virtual server because access policies cannot tell their tools apart. Remove one of them.`,
       );
     }
   }

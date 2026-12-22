@@ -260,26 +260,19 @@ impl McpVirtualServerTarget {
         &self,
         prefixed_name: &'a str,
     ) -> Option<(&McpVirtualSourceTarget, &'a str)> {
-        let (owner_index, owner, tool_name) =
-            self.sources
-                .iter()
-                .enumerate()
-                .find_map(|(index, source)| {
-                    let tool_name = prefixed_name
-                        .strip_prefix(source.server.name.as_str())?
-                        .strip_prefix("__")?;
-                    source
-                        .allows_tool(tool_name)
-                        .then_some((index, source, tool_name))
-                })?;
+        let (owner, tool_name) = self.sources.iter().find_map(|source| {
+            let tool_name = prefixed_name
+                .strip_prefix(source.server.name.as_str())?
+                .strip_prefix("__")?;
+            source.allows_tool(tool_name).then_some((source, tool_name))
+        })?;
         if owner.server.is_disabled(McpCapability::Tools) {
             return None;
         }
         let is_ambiguous = self
             .sources
             .iter()
-            .enumerate()
-            .any(|(index, source)| index != owner_index && source.collides_with(prefixed_name));
+            .any(|source| !std::ptr::eq(source, owner) && source.collides_with(prefixed_name));
         (!is_ambiguous).then_some((owner, tool_name))
     }
 }

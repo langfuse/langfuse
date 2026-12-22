@@ -286,9 +286,9 @@ export class GatewayMcpServerRepository {
 
   async hasServerNamedIgnoringCase(
     params: { organizationId: string; name: string },
-    db: PrismaClient | Prisma.TransactionClient = this.prisma,
+    tx: Prisma.TransactionClient,
   ) {
-    const servers = await db.gatewayMcpServer.findMany({
+    const servers = await tx.gatewayMcpServer.findMany({
       where: { organizationId: params.organizationId },
       select: { name: true },
     });
