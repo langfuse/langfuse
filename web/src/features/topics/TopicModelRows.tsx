@@ -1,10 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, Info } from "@langfuse/icons";
-import {
-  TOPICS_MAX_EMBEDDING_DIMENSIONS,
-  TOPICS_MIN_EMBEDDING_DIMENSIONS,
-  type TopicsModelSlotName,
-} from "@langfuse/shared/topics";
+import type { TopicsModelSlotName } from "@langfuse/shared/topics";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
