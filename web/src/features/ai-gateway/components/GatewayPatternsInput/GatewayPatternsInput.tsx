@@ -67,6 +67,14 @@ export function GatewayPatternsInput({
   inputRef,
 }: GatewayPatternsInputProps) {
   const [query, setQuery] = useState("");
+  const [editedPattern, setEditedPattern] = useState<string | null>(null);
+  const typedPatternOptions = { matchItemNameOnly, editedPattern };
+  const isUnchangedEdit = editedPattern !== null && query === editedPattern;
+
+  const resetQuery = () => {
+    setQuery("");
+    setEditedPattern(null);
+  };
 
   const selectedItems = useMemo<AsyncAutocompleteOption[]>(
     () =>
@@ -97,25 +105,41 @@ export function GatewayPatternsInput({
     [patterns, allLabel, nouns],
   );
 
-  const options = useMemo<AsyncAutocompleteOption[]>(
-    () =>
-      getSuggestions(query).map(({ pattern, icon }) => {
-        const wordLabel = pattern === null ? null : toWordLabel(pattern, nouns);
-        return {
-          value: pattern ?? ALL_ITEMS_VALUE,
-          label: wordLabel ?? pattern ?? allLabel,
-          secondaryLabel:
-            wordLabel === null ? undefined : (pattern ?? undefined),
-          icon,
-          mono: pattern !== null && wordLabel === null,
-          checked: isSuggestionChecked(pattern, patterns, emptyRepresentsAll),
-        };
-      }),
-    [query, getSuggestions, allLabel, nouns, patterns, emptyRepresentsAll],
-  );
+  const options = useMemo<AsyncAutocompleteOption[]>(() => {
+    const suggestions = getSuggestions(query);
+    const [first] = suggestions;
+    // Enter picks the first option, so an unchanged edit must offer the original pattern first.
+    const ordered =
+      isUnchangedEdit && editedPattern !== "*" && first
+        ? [
+            { pattern: editedPattern, icon: first.icon },
+            ...suggestions.filter(({ pattern }) => pattern !== editedPattern),
+          ]
+        : suggestions;
+    return ordered.map(({ pattern, icon }) => {
+      const wordLabel = pattern === null ? null : toWordLabel(pattern, nouns);
+      return {
+        value: pattern ?? ALL_ITEMS_VALUE,
+        label: wordLabel ?? pattern ?? allLabel,
+        secondaryLabel: wordLabel === null ? undefined : (pattern ?? undefined),
+        icon,
+        mono: pattern !== null && wordLabel === null,
+        checked: isSuggestionChecked(pattern, patterns, emptyRepresentsAll),
+      };
+    });
+  }, [
+    query,
+    getSuggestions,
+    allLabel,
+    nouns,
+    patterns,
+    emptyRepresentsAll,
+    isUnchangedEdit,
+    editedPattern,
+  ]);
 
   const handleOptionSelect = (option: AsyncAutocompleteOption) => {
-    setQuery("");
+    resetQuery();
     if (option.value === ALL_ITEMS_VALUE) {
       if (emptyRepresentsAll) {
         onPatternsChange([]);
@@ -150,10 +174,8 @@ export function GatewayPatternsInput({
       onQueryChange?.(value);
       return;
     }
-    onPatternsChange(
-      addGatewayPatterns(patterns, value, { matchItemNameOnly }),
-    );
-    setQuery("");
+    onPatternsChange(addGatewayPatterns(patterns, value, typedPatternOptions));
+    resetQuery();
     onQueryChange?.("");
   };
 
@@ -161,27 +183,26 @@ export function GatewayPatternsInput({
     const remaining = patterns.filter((candidate) => candidate !== item.value);
     onPatternsChange(
       query.trim()
-        ? addGatewayPatterns(remaining, query, { matchItemNameOnly })
+        ? addGatewayPatterns(remaining, query, typedPatternOptions)
         : remaining,
     );
     setQuery(item.value);
+    setEditedPattern(item.value);
   };
 
   const handleBlur = (currentQuery: string) => {
     if (currentQuery.trim()) {
       onPatternsChange(
-        addGatewayPatterns(patterns, currentQuery, {
-          matchItemNameOnly,
-        }),
+        addGatewayPatterns(patterns, currentQuery, typedPatternOptions),
       );
     }
-    setQuery("");
+    resetQuery();
     onBlur();
   };
 
   const handleClear = () => {
     onPatternsChange([]);
-    setQuery("");
+    resetQuery();
   };
 
   return (
@@ -234,7 +255,7 @@ function isSuggestionChecked(
 function addGatewayPatterns(
   patterns: readonly string[],
   draft: string,
-  options: { matchItemNameOnly: boolean },
+  options: { matchItemNameOnly: boolean; editedPattern: string | null },
 ): string[] {
   const seen = new Set(patterns.map((pattern) => pattern.toLowerCase()));
   const next = [...patterns];

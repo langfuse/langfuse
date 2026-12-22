@@ -99,6 +99,11 @@ describe("matchesGatewayPatterns", () => {
         toTypedGatewayPattern(text, options),
       ),
     ).toEqual(["-*:search*", "*", "-elasticsearch:*"]);
+    expect(
+      ["-*search*", "-*searches*"].map((text) =>
+        toTypedGatewayPattern(text, { ...options, editedPattern: "-*search*" }),
+      ),
+    ).toEqual(["-*search*", "-*:*searches*"]);
 
     const nouns = {
       itemPlural: "tools",
