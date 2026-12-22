@@ -34,7 +34,7 @@ import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGa
 import { isGatewayApiKeyBudgetLockedByAdmin } from "@/src/features/ai-gateway/fns/spendLimits/isGatewayApiKeyBudgetLockedByAdmin";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 
-type GatewayApiKey = {
+export type GatewayApiKey = {
   metadata: unknown;
   allowedModels: unknown;
   spendLimit: GatewaySpendLimit | null;
@@ -97,7 +97,7 @@ export function GatewayApiKeysTable({
   spend: GatewayApiKeysSpendState;
   onEdit: (apiKey: GatewayApiKey) => void;
   onResetBudget: (apiKey: GatewayApiKey) => void;
-  onRevoke: (apiKeyId: string) => void;
+  onRevoke: (apiKey: GatewayApiKey) => void;
   onCreateKey: () => void;
   /** Configured ingestion project the user can open; hides "Show traces" when absent. */
   ingestionProjectId?: string | null;
@@ -272,7 +272,7 @@ export function GatewayApiKeysTable({
       title: "Revoke key",
       icon: Trash,
       variant: "destructive" as const,
-      onClick: () => onRevoke(row.apiKey.id),
+      onClick: () => onRevoke(row),
     },
   ];
 

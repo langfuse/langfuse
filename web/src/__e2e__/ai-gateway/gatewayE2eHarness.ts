@@ -446,6 +446,7 @@ export async function withGatewayApiKey(
     await suite.admin.caller.aiGateway.revokeApiKey({
       orgId: ORGANIZATION_ID,
       id: gatewayKey.id,
+      issuedAs: "user",
     });
     apiKeyIds.delete(gatewayKey.id);
   }

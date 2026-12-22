@@ -1191,6 +1191,7 @@ export const aiGatewayRouter = createTRPCRouter({
           await apiKeys.revoke({
             organizationId: input.orgId,
             apiKeyId: key.id,
+            issuedAs: input.issuedAs,
             session: ctx.session,
           });
           throw error;
@@ -1242,17 +1243,15 @@ export const aiGatewayRouter = createTRPCRouter({
     }),
 
   revokeApiKey: protectedOrganizationProcedure
-    .input(connectionInput)
+    .input(
+      connectionInput.extend({ issuedAs: z.enum(["user", "serviceAccount"]) }),
+    )
     .mutation(async ({ input, ctx }) => {
       requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      const usageScope = getGatewayUsageScope({
-        session: ctx.session,
-        orgId: input.orgId,
-      });
       await new GatewayApiKeyService(ctx.prisma).revoke({
         organizationId: input.orgId,
-        ownerUserId: getKeyOwnerFilter(usageScope),
         apiKeyId: input.id,
+        issuedAs: input.issuedAs,
         session: ctx.session,
       });
       return { success: true };

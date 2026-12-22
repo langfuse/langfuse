@@ -4,11 +4,7 @@ import {
   LangfuseNotFoundError,
   type OrderByState,
 } from "@langfuse/shared";
-import {
-  type ApiKeyScope,
-  Prisma,
-  type PrismaClient,
-} from "@langfuse/shared/src/db";
+import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import { getGatewayApiKeysLastUsedAtFromEvents } from "@langfuse/shared/src/server";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
@@ -203,49 +199,33 @@ export class GatewayApiKeyService {
 
   async revoke(params: {
     organizationId: string;
-    ownerUserId?: string;
     apiKeyId: string;
+    issuedAs: GatewayApiKeyIssuedAs;
     session: OrgAuthedContext["session"];
   }): Promise<void> {
-    const apiKey = await this.repository.getGatewayApiKeyScope(params);
-    if (!apiKey) {
-      throw new LangfuseNotFoundError("Gateway key not found");
-    }
     const [deleted] = await deleteApiKeys({
       ctx: withPrisma(params.session, this.prisma),
-      input: gatewayKeyDeletion({
-        ...apiKey,
-        orgId: params.organizationId,
-        id: params.apiKeyId,
-      }),
+      input: gatewayKeySelection(params),
     });
     if (!deleted) {
-      throw new LangfuseNotFoundError("Gateway API key not found");
+      throw new LangfuseNotFoundError("Gateway key not found");
     }
   }
 }
 
-/** gatewayKeyDeletion selects a gateway key for deletion under its own scope */
-function gatewayKeyDeletion(apiKey: {
-  scope: ApiKeyScope;
-  userId: string | null;
-  orgId: string;
-  id: string;
+/** gatewayKeySelection selects one of the organization's gateway keys under the scope it was issued as */
+function gatewayKeySelection(params: {
+  organizationId: string;
+  apiKeyId: string;
+  issuedAs: GatewayApiKeyIssuedAs;
 }): DeleteApiKeysInput {
-  if (apiKey.scope === "USER") {
-    return {
-      scope: "USER",
-      userId: apiKey.userId ?? "",
-      orgId: apiKey.orgId,
-      id: apiKey.id,
-    };
-  }
-  return {
-    scope: "ORGANIZATION",
-    orgId: apiKey.orgId,
-    id: apiKey.id,
+  const key = {
+    orgId: params.organizationId,
+    id: params.apiKeyId,
     isGatewayKey: true,
   };
+  if (params.issuedAs === "user") return { scope: "USER", ...key };
+  return { scope: "ORGANIZATION", ...key };
 }
 
 /** gatewayApiKeyCreatorScopes lists the scopes a creator needs: service-account keys survive membership changes, so only gateway managers may issue them. */
