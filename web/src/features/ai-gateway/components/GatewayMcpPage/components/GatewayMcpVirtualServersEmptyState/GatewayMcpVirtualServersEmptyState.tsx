@@ -11,18 +11,24 @@ import { cn } from "@/src/utils/tailwind";
 const SAMPLE_SOURCES = ["Claude Code", "Your agents"] as const;
 
 const SAMPLE_VIRTUAL_TOOLS = [
+  formatVirtualMcpToolName("github", "search_issues"),
   formatVirtualMcpToolName("linear", "list_issues"),
-  formatVirtualMcpToolName("linear", "get_issue"),
-  formatVirtualMcpToolName("sentry", "search_issues"),
   formatVirtualMcpToolName("notion", "search"),
+  formatVirtualMcpToolName("sentry", "search_issues"),
 ] as const;
 
 /** Upstream MCP servers the sample tools come from, drawn as brand pills like the MCP traffic diagram. */
 const SAMPLE_TARGETS = buildGatewayMcpDiagramPills([
+  "github",
   "linear",
-  "sentry",
   "notion",
+  "sentry",
 ]);
+
+const TARGETS_FOOTER_LABEL = "and any remote MCP server";
+
+/** The dashed fan-out to the upstream servers starts at the card's right edge, level with its center. */
+const FAN_OUT = { x: 524, y: 130, rowSpacing: 52 };
 
 const TARGET_PILL = {
   x: 608,
@@ -103,23 +109,23 @@ function VirtualServersEmptyDiagram() {
         />
 
         {/* Outgoing dashed curves from the virtual server card to upstream servers */}
+        {SAMPLE_TARGETS.map((target, index) => {
+          const y = targetRowY(index);
+          return (
+            <path
+              key={target.id}
+              d={fanOutPath(y, TARGET_PILL.x)}
+              strokeWidth={1.25}
+              strokeDasharray="3 4"
+              className="stroke-foreground-tertiary opacity-70"
+            />
+          );
+        })}
         <path
-          d="M524 130C562 130 568 58 608 58"
+          d={fanOutPath(targetRowY(SAMPLE_TARGETS.length), TARGET_PILL.x - 6)}
           strokeWidth={1.25}
           strokeDasharray="3 4"
-          className="stroke-foreground-tertiary opacity-70"
-        />
-        <path
-          d="M524 130H608"
-          strokeWidth={1.25}
-          strokeDasharray="3 4"
-          className="stroke-foreground-tertiary opacity-70"
-        />
-        <path
-          d="M524 130C562 130 568 202 608 202"
-          strokeWidth={1.25}
-          strokeDasharray="3 4"
-          className="stroke-foreground-tertiary opacity-70"
+          className="stroke-foreground-tertiary opacity-40"
         />
 
         {/* Left source chips */}
@@ -187,7 +193,7 @@ function VirtualServersEmptyDiagram() {
 
         {/* Right target MCP server pills */}
         {SAMPLE_TARGETS.map((target, index) => {
-          const y = 58 + index * 72;
+          const y = targetRowY(index);
           const Logo = target.icon;
           return (
             <g key={target.id}>
@@ -223,7 +229,26 @@ function VirtualServersEmptyDiagram() {
             </g>
           );
         })}
+        <text
+          x={TARGET_PILL.x}
+          y={targetRowY(SAMPLE_TARGETS.length)}
+          dominantBaseline="central"
+          fontSize={13}
+          className="fill-foreground-secondary font-mono"
+        >
+          {TARGETS_FOOTER_LABEL}
+        </text>
       </svg>
     </div>
   );
+}
+
+/** Vertical center of a right-hand row; the footer label is the row after the last pill. */
+function targetRowY(index: number) {
+  const rowCount = SAMPLE_TARGETS.length + 1;
+  return FAN_OUT.y + (index - (rowCount - 1) / 2) * FAN_OUT.rowSpacing;
+}
+
+function fanOutPath(y: number, endX: number) {
+  return `M${FAN_OUT.x} ${FAN_OUT.y}C562 ${FAN_OUT.y} 568 ${y} ${endX} ${y}`;
 }
