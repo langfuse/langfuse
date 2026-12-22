@@ -119,6 +119,7 @@ export function CategoricalScoreCard(props: {
       !scores.isPending && !hasFatalError && !shouldWarn
         ? points.slice(0, 100)
         : [],
+    yScale,
   });
   const card = {
     title: props.agg ? "Scores over time" : "Total aggregate scores",
@@ -159,13 +160,5 @@ export function CategoricalScoreCard(props: {
         }}
       />
     );
-  return (
-    <DataCard
-      {...card}
-      {...prepared}
-      content={
-        yScale ? { ...prepared.visualization, yScale } : prepared.visualization
-      }
-    />
-  );
+  return <DataCard {...card} {...prepared} content={prepared.visualization} />;
 }

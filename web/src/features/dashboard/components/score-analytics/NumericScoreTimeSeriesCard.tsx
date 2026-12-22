@@ -132,6 +132,7 @@ export function NumericScoreTimeSeriesCard(props: {
     sync: props.sync,
     missingValue: "gap",
     showDataPointDots: false,
+    yScale,
   });
   const card = {
     title:
@@ -172,13 +173,5 @@ export function NumericScoreTimeSeriesCard(props: {
         }}
       />
     );
-  return (
-    <DataCard
-      {...card}
-      {...prepared}
-      content={
-        yScale ? { ...prepared.visualization, yScale } : prepared.visualization
-      }
-    />
-  );
+  return <DataCard {...card} {...prepared} content={prepared.visualization} />;
 }

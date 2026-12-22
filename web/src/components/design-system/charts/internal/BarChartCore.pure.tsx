@@ -14,6 +14,7 @@ import { CartesianChart } from "@/src/components/design-system/charts/internal/C
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
 import { createLogYAxis } from "@/src/components/design-system/charts/internal/fns/createLogYAxis.pure";
+import { symlogSingleBarAxis } from "@/src/components/design-system/charts/internal/fns/symlogSingleBarAxis.pure";
 import {
   ChartLegend,
   type ChartLegendItem,
@@ -165,12 +166,11 @@ function SingleBarChart({
                 );
                 const domainPadding = Math.max(Math.abs(domainMin) * 0.1, 1);
                 let plotHeight = measuredPlot.height;
-                const logAxis =
-                  yScaleMode === "symlog" && barSpacing !== "histogram"
-                    ? createLogYAxis(values, maxYTicks, {
-                        includeZero: zeroBaseline || min < 0,
-                      })
-                    : undefined;
+                const symlog =
+                  yScaleMode === "symlog" && barSpacing !== "histogram";
+                const logAxis = symlog
+                  ? symlogSingleBarAxis(values, maxYTicks)
+                  : undefined;
                 const yScale = (
                   logAxis?.scale ??
                   scaleLinear()
@@ -207,9 +207,10 @@ function SingleBarChart({
                   plotHeight = plot.height;
                   yScale.range([plot.top + plotHeight, plot.top]);
                 }
-                const baseline = yScale(
-                  zeroBaseline || min < 0 ? 0 : (yScale.domain()[0] ?? 0),
-                );
+                let baselineValue = yScale.domain()[0] ?? 0;
+                if (logAxis) baselineValue = logAxis.baselineValue;
+                else if (zeroBaseline || min < 0) baselineValue = 0;
+                const baseline = yScale(baselineValue);
 
                 if (
                   width <= 0 ||
