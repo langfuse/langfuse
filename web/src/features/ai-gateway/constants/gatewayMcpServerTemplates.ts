@@ -575,19 +575,6 @@ export const GATEWAY_MCP_SERVER_TEMPLATES: readonly GatewayMcpServerTemplate[] =
       auth: OAUTH_USER_AUTOMATIC,
     },
     {
-      id: "ramp",
-      name: "Ramp",
-      description: "Card transactions, bills, reimbursements and spend data.",
-      category: "business",
-      logo: mcpSvgLogo("ramp", "ramp-dark"),
-      docsUrl: "https://docs.ramp.com/developer-api/v1/guides/ramp-mcp-remote",
-      setupNote:
-        "Ramp restricts OAuth to allowlisted redirect URIs. Ask Ramp to allowlist your Langfuse URL followed by /api/ai-gateway/mcp/oauth/callback before connecting.",
-      defaultName: "ramp",
-      url: "https://mcp.ramp.com/mcp",
-      auth: OAUTH_USER_AUTOMATIC,
-    },
-    {
       id: "wix",
       name: "Wix",
       description: "Wix sites, apps, CMS collections and platform docs.",
