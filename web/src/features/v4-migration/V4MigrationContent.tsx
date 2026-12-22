@@ -385,6 +385,7 @@ export function V4MigrationAgentUpgradeSection({
     generatedKeys?.projectId === projectId ? generatedKeys : null;
 
   const utils = api.useUtils();
+  const orgId = useQueryProjectOrOrganization().organization?.id;
   const mutCreateProjectApiKey = api.apiKeys.create.useMutation({
     onSuccess: () => utils.apiKeys.invalidate(),
   });
@@ -397,6 +398,7 @@ export function V4MigrationAgentUpgradeSection({
     // Guards double-clicks and re-creation once keys exist for this project.
     if (
       !projectId ||
+      !orgId ||
       !hasApiKeyCreateAccess ||
       mutCreateProjectApiKey.isPending ||
       generatedKeysForProject
@@ -407,6 +409,7 @@ export function V4MigrationAgentUpgradeSection({
     mutCreateProjectApiKey
       .mutateAsync({
         scope: "PROJECT",
+        orgId,
         projectId,
         name: "v4-migration-key",
         role: V4_MIGRATION_API_KEY_ROLE,

@@ -1522,6 +1522,7 @@ describe("V4MigrationHeaderContent", () => {
     fireEvent.click(createButton);
     expect(mocks.createProjectApiKey).toHaveBeenCalledWith({
       scope: "PROJECT",
+      orgId: "org-1",
       projectId: "project-1",
       name: "v4-migration-key",
       role: "MEMBER",
@@ -1591,6 +1592,7 @@ describe("V4MigrationHeaderContent", () => {
     );
     expect(mocks.createProjectApiKey).toHaveBeenLastCalledWith({
       scope: "PROJECT",
+      orgId: "org-1",
       projectId: "project-2",
       name: "v4-migration-key",
       role: "MEMBER",
