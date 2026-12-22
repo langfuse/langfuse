@@ -194,16 +194,7 @@ describe("InAppAgentDockLayout", () => {
   });
 
   it("widens the docked window from its left edge, up to the page's share, and keeps the width", () => {
-    // jsdom lays nothing out and has no pointer events or pointer capture.
-    class PointerEventStub extends MouseEvent {
-      pointerId: number;
-
-      constructor(type: string, init: MouseEventInit & { pointerId?: number }) {
-        super(type, init);
-        this.pointerId = init.pointerId ?? 1;
-      }
-    }
-    vi.stubGlobal("PointerEvent", PointerEventStub);
+    // jsdom lays nothing out and has no pointer capture.
     HTMLElement.prototype.setPointerCapture = vi.fn();
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1400);
@@ -224,7 +215,6 @@ describe("InAppAgentDockLayout", () => {
     fireEvent.pointerUp(handle, { clientX: 840, pointerId: 1 });
     expect(mocks.capture).toHaveBeenCalledWith("in_app_agent:dock_resized", {
       widthPx: 560,
-      trigger: "drag",
     });
 
     unmount();
@@ -302,5 +292,39 @@ describe("InAppAgentDockLayout", () => {
 
     unmount();
     await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it("suppresses the docked overlay on Halo chat routes while allowing it on Reports and Automations", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    mocks.open = true;
+
+    const haloChatPathnames = [
+      "/project/[projectId]/halo",
+      "/project/[projectId]/halo/chats/[conversationId]",
+    ] as const;
+
+    const overlayAllowedPathnames = [
+      "/project/[projectId]/reports",
+      "/project/[projectId]/reports/[reportId]/[[...documentPath]]",
+      "/project/[projectId]/halo/automations",
+      "/project/[projectId]/traces",
+    ] as const;
+
+    mocks.pathname = haloChatPathnames[0];
+    const { rerender } = render(layout(), { wrapper: LayerProvider });
+
+    for (const pathname of haloChatPathnames) {
+      mocks.pathname = pathname;
+      rerender(layout());
+      expect(screen.queryByTestId("window")).toBeNull();
+      expect(screen.getByTestId("page-area").textContent).toBe("0px shown");
+    }
+
+    for (const pathname of overlayAllowedPathnames) {
+      mocks.pathname = pathname;
+      rerender(layout());
+      expect(screen.getByTestId("window").closest("aside")).not.toBeNull();
+      expect(screen.getByTestId("page-area").textContent).toBe("400px shown");
+    }
   });
 });

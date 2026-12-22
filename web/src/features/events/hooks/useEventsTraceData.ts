@@ -37,7 +37,7 @@ interface UseEventsTraceDataProps {
   traceId: string;
   timestamp?: Date;
   enabled?: boolean;
-  /** Silence global 404 error toasts when the caller renders an inline not-found state. */
+  /** Silence global 401 and 404 toasts when the caller renders them inline. */
   silenceNotFound?: boolean;
 }
 
@@ -79,7 +79,9 @@ export function useEventsTraceData(
   props: UseEventsTraceDataProps,
 ): UseEventsTraceDataResult {
   const { projectId, traceId, enabled = true, silenceNotFound = false } = props;
-  const notFoundMeta = silenceNotFound ? { silentHttpCodes: [404] } : undefined;
+  const notFoundMeta = silenceNotFound
+    ? { silentHttpCodes: [401, 404] }
+    : undefined;
 
   // Step 1: Fetch all observations for this trace (without I/O for performance)
   const eventsQuery = api.events.byTraceId.useQuery(

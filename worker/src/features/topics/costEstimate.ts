@@ -5,7 +5,7 @@ import {
   assembleTranscriptContext,
   getTopicCostEstimateEventStream,
   getTopicCostEstimateSample,
-  getTraceTranscriptMaxCharacters,
+  getTranscriptMaxCharacters,
   getTracingReadinessSettings,
   logger,
   orderObservations,
@@ -189,7 +189,7 @@ export async function runTopicCostEstimate(
         record.skipped.noContent++;
         return;
       }
-      if (JSON.stringify(context).length > getTraceTranscriptMaxCharacters()) {
+      if (JSON.stringify(context).length > getTranscriptMaxCharacters()) {
         record.skipped.tooLarge++;
         return;
       }

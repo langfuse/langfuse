@@ -119,7 +119,7 @@ export const Messages: React.FC<MessagesContext> = (props) => {
         <ResizablePanel minSize="10%">
           <ChatMessages {...props} />
         </ResizablePanel>
-        <ResizableHandle withHandle className="bg-transparent" />
+        <ResizableHandle variant="gap" />
         <ResizablePanel
           minSize="20%"
           defaultSize="20%"

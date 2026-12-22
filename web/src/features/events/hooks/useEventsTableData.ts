@@ -25,6 +25,7 @@ import {
 type FullEventsObservation = FullEventsObservations[number] & {
   scores?: ScoreAggregate;
   traceScores?: ScoreAggregate;
+  isInferred?: boolean;
 };
 
 type UseEventsTableDataParams = {

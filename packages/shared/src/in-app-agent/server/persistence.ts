@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { compactEvents } from "@ag-ui/client";
 import { EventType } from "@ag-ui/core";
 
@@ -23,10 +22,6 @@ import { getProductBaseUrl } from "../../server/utils/baseUrl";
 import { truncate } from "../../utils/stringChecks";
 import { assertUnreachable } from "../../utils/typeChecks";
 import { AgUiMessageSchema, type AgUiEvent, type AgUiMessage } from "../schema";
-import {
-  dropEmptyAssistantMessages,
-  dropUnpairedAssistantToolCalls,
-} from "../messages";
 import { compactPersistedEventDeltas } from "./eventCompaction";
 import { safeJsonParse } from "../../utils/json";
 import {
@@ -35,7 +30,6 @@ import {
   getPublicInAppAgentMcpToolResultContent,
   getSandboxInAppAgentMcpToolResultContent,
   toModelVisibleMcpToolResult,
-  toModelVisibleMcpToolResultContent,
   toSandboxToolCallFileResult,
 } from "./toolResults";
 import {
@@ -43,6 +37,7 @@ import {
   IN_APP_AGENT_SANDBOX_TOOL_NAMES,
 } from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
+import { getModelReplayMessages, type ModelReplayOptions } from "./modelReplay";
 
 export const ACTIVE_RUN_CONFLICT_MESSAGE =
   "Halo is already responding in this conversation";
@@ -172,6 +167,8 @@ export async function appendRunEvents(params: {
     errorCode?: InAppAgentRunErrorCode;
     errorMessage?: string;
   };
+  /** Runs under the conversation lock after a SUCCEEDED finish commits its events. */
+  onSucceededInTransaction?: (tx: InAppAgentTx) => Promise<void>;
 }): Promise<boolean> {
   const appended = await params.prisma.$transaction(async (tx) => {
     if (params.automationRunId) {
@@ -308,6 +305,10 @@ export async function appendRunEvents(params: {
       },
       data: { updatedAt: new Date() },
     });
+
+    if (params.finish?.status === InAppAgentRunStatus.SUCCEEDED) {
+      await params.onSucceededInTransaction?.(tx);
+    }
 
     return true;
   });
@@ -508,13 +509,16 @@ export async function getConversationMessages(params: {
   return getMessagesFromPersistedEvents(await getConversationEvents(params));
 }
 
+/** The conversation as the model saw it; see {@link getModelReplayMessages}. */
 export async function getConversationMessagesForReplay(params: {
   prisma: PrismaClient;
   projectId: string;
   conversationId: string;
+  replay: ModelReplayOptions;
 }) {
-  return sanitizeConversationMessagesForReplay(
-    await getConversationMessages(params),
+  return getModelReplayMessages(
+    await getConversationEvents(params),
+    params.replay,
   );
 }
 
@@ -680,36 +684,6 @@ function getMessagesFromPersistedEvents(
   return redactSilentToolMessages(accumulator.getMessages());
 }
 
-function sanitizeConversationMessagesForReplay(
-  messages: readonly AgUiMessage[],
-): readonly AgUiMessage[] {
-  const messagesWithoutReasoning = messages.filter(
-    (message) => message.role !== "reasoning",
-  );
-  const messagesWithoutOrphanToolCalls = dropUnpairedAssistantToolCalls(
-    messagesWithoutReasoning,
-  );
-  return stripAssistantRunIds(
-    dropEmptyAssistantMessages(
-      stripToolResultMeta(messagesWithoutOrphanToolCalls),
-    ),
-  );
-}
-
-/** UI-only `_meta` of MCP tool results (e.g. widget rows) never reaches the model. */
-function stripToolResultMeta(
-  messages: readonly AgUiMessage[],
-): readonly AgUiMessage[] {
-  return messages.map((message) => {
-    if (message.role !== "tool") {
-      return message;
-    }
-
-    const content = toModelVisibleMcpToolResultContent(message.content);
-    return content === message.content ? message : { ...message, content };
-  });
-}
-
 export function redactSilentToolMessages(messages: readonly AgUiMessage[]) {
   let changed = false;
   const sanitizedMessages = messages.map((message): AgUiMessage => {
@@ -752,6 +726,9 @@ export async function flushPendingRunEvents(params: {
   automationRunId?: string;
   pendingEvents: AgUiEvent[];
   finish?: Parameters<typeof appendRunEvents>[0]["finish"];
+  onSucceededInTransaction?: Parameters<
+    typeof appendRunEvents
+  >[0]["onSucceededInTransaction"];
 }) {
   const pendingEventCount = params.pendingEvents.length;
 
@@ -770,6 +747,7 @@ export async function flushPendingRunEvents(params: {
       automationRunId: params.automationRunId,
       events: eventsToAppend,
       finish: params.finish,
+      onSucceededInTransaction: params.onSucceededInTransaction,
     });
 
     if (!appended) {
@@ -941,6 +919,17 @@ export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
     });
   }
 
+  // The provider's signature for a reasoning message, so the reasoning can
+  // replay to the model in later runs. The browser never receives it.
+  if (event.type === EventType.REASONING_ENCRYPTED_VALUE) {
+    return compactObject({
+      type: event.type,
+      subtype: getString(event, "subtype"),
+      entityId: getString(event, "entityId"),
+      encryptedValue: getString(event, "encryptedValue"),
+    });
+  }
+
   if (event.type === EventType.RUN_FINISHED) {
     return compactObject({
       type: event.type,
@@ -968,7 +957,6 @@ export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
     event.type === EventType.STEP_STARTED ||
     event.type === EventType.STEP_FINISHED ||
     event.type === EventType.TOOL_CALL_CHUNK ||
-    event.type === EventType.REASONING_ENCRYPTED_VALUE ||
     event.type === EventType.SUBAGENT_STARTED ||
     event.type === EventType.SUBAGENT_FINISHED ||
     event.type === EventType.SUBAGENT_ERROR
@@ -1302,23 +1290,6 @@ export function createConversationMessageAccumulator(
   };
 }
 
-function stripAssistantRunIds(messages: readonly AgUiMessage[]) {
-  let changed = false;
-
-  const sanitizedMessages = messages.map((message): AgUiMessage => {
-    if (message.role !== "assistant" || !message.runId) {
-      return message;
-    }
-
-    changed = true;
-    const sanitizedMessage = { ...message };
-    delete sanitizedMessage.runId;
-    return sanitizedMessage;
-  });
-
-  return changed ? sanitizedMessages : messages;
-}
-
 export type InAppAgentTx = Prisma.TransactionClient;
 
 /** Serialize run mutations and reject conversations deleted while waiting. */
@@ -1387,11 +1358,11 @@ function mergeToolCalls(
   existing: Extract<AgUiMessage, { role: "assistant" }>["toolCalls"],
   next: Extract<AgUiMessage, { role: "assistant" }>["toolCalls"],
 ) {
-  if (!existing?.length) {
+  if (existing == null || existing.length === 0) {
     return next;
   }
 
-  if (!next?.length) {
+  if (next == null || next.length === 0) {
     return existing;
   }
 

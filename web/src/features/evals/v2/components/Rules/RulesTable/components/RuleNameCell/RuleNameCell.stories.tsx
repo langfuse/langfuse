@@ -21,6 +21,14 @@ export const TraceTranscript = meta.story({
   },
 });
 
+export const SessionTranscript = meta.story({
+  args: {
+    name: "Multi-turn support sessions",
+    legacy: false,
+    targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+  },
+});
+
 export const Legacy = meta.story({
   args: {
     name: "Legacy trace evaluator",

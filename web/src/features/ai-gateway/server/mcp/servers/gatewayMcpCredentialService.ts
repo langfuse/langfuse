@@ -15,6 +15,7 @@ import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import { invalidateGatewayMcpUserCredentialCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
+  GatewayMcpAuthHeaderNameSchema,
   GatewayMcpAuthHeaderValueSchema,
   type GatewayMcpUserCredentialRow,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
@@ -103,6 +104,10 @@ export class GatewayMcpCredentialService {
     headerPrefix: string | null;
   }): DecryptedMcpAuthHeader | null {
     if (!params.encryptedCredential || !params.headerName) return null;
+    const validHeaderName = GatewayMcpAuthHeaderNameSchema.safeParse(
+      params.headerName,
+    );
+    if (!validHeaderName.success) return null;
     let rawSecret: string;
     try {
       rawSecret = decrypt(params.encryptedCredential);
@@ -121,7 +126,7 @@ export class GatewayMcpCredentialService {
       }
     }
     return {
-      name: params.headerName,
+      name: validHeaderName.data,
       value: formatHeaderValue(params.headerPrefix, trimmedSecret),
     };
   }
@@ -139,7 +144,12 @@ export class GatewayMcpCredentialService {
     if (!server) {
       throw new LangfuseNotFoundError("MCP server not found");
     }
-    if (server.authType !== "API_KEY_USER" || !server.authHeaderName) {
+    if (
+      server.type !== "REMOTE" ||
+      !server.url ||
+      server.authType !== "API_KEY_USER" ||
+      !server.authHeaderName
+    ) {
       throw new InvalidRequestError(
         "This MCP server does not accept per-user API keys",
       );

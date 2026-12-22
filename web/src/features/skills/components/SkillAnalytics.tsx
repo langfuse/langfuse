@@ -176,7 +176,6 @@ function SkillAnalyticsDashboard({
           </ResizablePanel>
           <ResizableHandle
             variant="gap"
-            withHandle="hover"
             className="my-1.5"
             aria-label="Resize file usage and observations"
           />

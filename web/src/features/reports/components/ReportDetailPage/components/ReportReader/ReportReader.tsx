@@ -1,11 +1,31 @@
-import { Check, Copy, Download, History, Trash2 } from "@langfuse/icons";
+import {
+  Check,
+  Copy,
+  Download,
+  History,
+  Lock,
+  Share2,
+  Trash2,
+  Users,
+} from "@langfuse/icons";
+import {
+  buildReportDocumentUrl,
+  type ReportLinkContext,
+  type ReportVisibility,
+} from "@langfuse/shared";
+import { HeaderActionButton } from "@/src/components/HeaderActionButton";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
-import { type ComponentProps } from "react";
+import {
+  type ComponentProps,
+  type RefCallback,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
@@ -16,13 +36,16 @@ import {
 } from "./components/ReportDocument/ReportDocument";
 import { type ReportCtaConfig } from "./components/ReportDocument/components/ReportCtaBanner/ReportCtaBanner";
 import { ReportInboxSidebar } from "./components/ReportInboxSidebar/ReportInboxSidebar";
+import { ReportTableOfContents } from "./components/ReportTableOfContents/ReportTableOfContents";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { extractReportTocItems } from "./fns/extractReportTocItems";
+import { useShouldShowReportToc } from "./hooks/useShouldShowReportToc";
 import { getReportProperties } from "../../../../fns/getReportProperties";
 import { ReportRevisionHistorySheet } from "./components/ReportRevisionHistorySheet/ReportRevisionHistorySheet";
 import {
-  buildReportDocumentUrl,
-  type ReportLinkContext,
-} from "@langfuse/shared";
+  ReportShareDialog,
+  type ReportShareConfig,
+} from "./components/ReportShareDialog/ReportShareDialog";
 
 const propertyBadgeColors = {
   danger: "error",
@@ -32,6 +55,18 @@ const propertyBadgeColors = {
   warning: "warning",
 } as const;
 
+const visibilityBadges = {
+  PRIVATE: { text: "Private", color: "outline", icon: Lock },
+  PROJECT: { text: "Project", color: "info", icon: Users },
+} as const satisfies Record<
+  ReportVisibility,
+  {
+    text: string;
+    color: ComponentProps<typeof Badge>["color"];
+    icon: ComponentProps<typeof Badge>["leadingIcon"];
+  }
+>;
+
 type Report = RouterOutputs["reports"]["view"];
 type Revision = RouterOutputs["reports"]["history"][number];
 
@@ -40,7 +75,10 @@ type ReaderState =
   | { type: "unavailable" }
   | {
       type: "ready";
-      report: Pick<Report, "title" | "number" | "layout" | "documents">;
+      report: Pick<
+        Report,
+        "title" | "number" | "layout" | "documents" | "visibility"
+      >;
       history: Revision[];
       refreshFailed?: boolean;
       documentLoading?: boolean;
@@ -108,6 +146,7 @@ export function ReportReader({
   cta,
   reportsPath,
   search,
+  share,
   exportActions,
   deleteAction,
   linkContext,
@@ -121,85 +160,166 @@ export function ReportReader({
   cta: ReportCtaConfig;
   reportsPath?: string;
   search?: string;
+  share: ReportShareConfig | null;
   exportActions?: ReportExportActions;
   deleteAction: ReportDeleteAction;
   linkContext?: ReportLinkContext;
   resolvedEntities?: RouterOutputs["reports"]["view"]["resolvedEntities"];
   onPeekEntity?: (target: ReportPeekTarget) => void;
 }) {
+  const scrollContainerRef = useRef<HTMLElement>(null);
+  const sectionTargetsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const registerSectionTarget = useCallback(
+    (
+      id: string,
+      options?: { isTocTarget?: boolean },
+    ): RefCallback<HTMLElement> =>
+      (element) => {
+        if (!element) return;
+        if (options?.isTocTarget || !sectionTargetsRef.current.has(id)) {
+          sectionTargetsRef.current.set(id, element);
+        }
+        return () => {
+          if (sectionTargetsRef.current.get(id) === element) {
+            sectionTargetsRef.current.delete(id);
+          }
+        };
+      },
+    [],
+  );
+  const documentJsonl =
+    state.type === "ready" ? state.document?.jsonl : undefined;
+  const { items: tocItems, tocIdsByPath } = useMemo(
+    () =>
+      documentJsonl
+        ? extractReportTocItems(documentJsonl)
+        : {
+            items: [],
+            tocIdsByPath: new Map<string, string>(),
+          },
+    [documentJsonl],
+  );
+  const showToc = useShouldShowReportToc(
+    scrollContainerRef,
+    sectionTargetsRef,
+    tocItems,
+    documentJsonl,
+  );
+  const title = state.type === "ready" ? state.report.title : "Report";
+  const visibilityBadge =
+    state.type === "ready"
+      ? visibilityBadges[state.report.visibility]
+      : undefined;
   const isExportBusy =
     exportActions?.status === "downloading" ||
     exportActions?.status === "copying";
   const downloadDisabled = getDownloadDisabled(state, isExportBusy);
   const copyDisabled = getCopyDisabled(state, isExportBusy);
-  const headerActions = state.type === "ready" && (
-    <div className="flex items-center gap-1">
-      {exportActions && (
-        <DropdownMenu
-          ariaLabel="Export report"
-          placement="bottom-end"
-          noCapture
-          items={[
-            {
-              type: "item",
-              id: "download-markdown",
-              title: DOWNLOAD_MARKDOWN_TITLES[exportActions.status],
-              icon: Download,
-              disabled: downloadDisabled,
-              onClick: exportActions.onDownloadMarkdown,
-            },
-            {
-              type: "item",
-              id: "copy-markdown",
-              title: COPY_MARKDOWN_TITLES[exportActions.status],
-              icon: exportActions.status === "copied" ? Check : Copy,
-              disabled: copyDisabled,
-              onClick: exportActions.onCopyMarkdown,
-            },
-          ]}
-        >
-          {({ getTriggerProps }) => (
-            <IconButton
-              icon={Download}
-              label="Export report"
-              {...getTriggerProps()}
+  const headerActions =
+    state.type === "ready" ? (
+      <div className="flex items-center gap-1">
+        {share ? (
+          <DialogController
+            renderDialog={({ closeDialog }) => (
+              <ReportShareDialog
+                share={share}
+                reportTitle={title}
+                closeDialog={closeDialog}
+              />
+            )}
+          >
+            {({ openDialog }) => (
+              <HeaderActionButton
+                label={share.mode === "owner" ? "Share" : "Unshare"}
+                icon={
+                  share.mode === "owner" ? (
+                    <Share2 size="base" />
+                  ) : (
+                    <Lock size="base" />
+                  )
+                }
+                showLabel
+                onClick={openDialog}
+              />
+            )}
+          </DialogController>
+        ) : null}
+        {exportActions ? (
+          <DropdownMenu
+            ariaLabel="Export report"
+            placement="bottom-end"
+            noCapture
+            items={[
+              {
+                type: "item",
+                id: "download-markdown",
+                title: DOWNLOAD_MARKDOWN_TITLES[exportActions.status],
+                icon: Download,
+                disabled: downloadDisabled,
+                onClick: exportActions.onDownloadMarkdown,
+              },
+              {
+                type: "item",
+                id: "copy-markdown",
+                title: COPY_MARKDOWN_TITLES[exportActions.status],
+                icon: exportActions.status === "copied" ? Check : Copy,
+                disabled: copyDisabled,
+                onClick: exportActions.onCopyMarkdown,
+              },
+            ]}
+          >
+            {({ getTriggerProps }) => (
+              <HeaderActionButton
+                {...getTriggerProps()}
+                label="Export report"
+                icon={<Download size="base" />}
+              />
+            )}
+          </DropdownMenu>
+        ) : null}
+        {state.history.length > 0 ? (
+          <Sheet>
+            <SheetTrigger asChild>
+              <HeaderActionButton
+                label="Revision history"
+                icon={<History size="base" />}
+              />
+            </SheetTrigger>
+            <ReportRevisionHistorySheet
+              reportPath={reportPath}
+              search={search}
+              revision={revision}
+              history={state.history}
+              documentId={state.pendingDocumentId ?? state.document?.id}
             />
-          )}
-        </DropdownMenu>
-      )}
-      {state.history.length > 0 && (
-        <Sheet>
-          <SheetTrigger asChild>
-            <IconButton icon={History} label="Revision history" />
-          </SheetTrigger>
-          <ReportRevisionHistorySheet
-            reportPath={reportPath}
-            search={search}
-            revision={revision}
-            history={state.history}
-            documentId={state.pendingDocumentId ?? state.document?.id}
+          </Sheet>
+        ) : null}
+        {deleteAction.disabled ? (
+          <DisabledActionTooltip label={deleteAction.disabled.reason}>
+            <HeaderActionButton
+              label="Delete report"
+              icon={<Trash2 size="base" />}
+              disabled
+            />
+          </DisabledActionTooltip>
+        ) : (
+          <HeaderActionButton
+            label="Delete report"
+            icon={<Trash2 size="base" />}
+            onClick={deleteAction.onDelete}
           />
-        </Sheet>
-      )}
-      {deleteAction.disabled ? (
-        <Tooltip label={deleteAction.disabled.reason}>
-          {({ getTriggerProps }) => (
-            <span {...getTriggerProps()}>
-              <IconButton icon={Trash2} label="Delete report" disabled />
-            </span>
-          )}
-        </Tooltip>
-      ) : (
-        <IconButton
-          icon={Trash2}
-          label="Delete report"
-          onClick={deleteAction.onDelete}
-        />
-      )}
-    </div>
-  );
+        )}
+      </div>
+    ) : null;
 
-  const title = state.type === "ready" ? state.report.title : "Report";
+  const titleBadges = visibilityBadge ? (
+    <Badge
+      size="md"
+      color={visibilityBadge.color}
+      leadingIcon={visibilityBadge.icon}
+      text={visibilityBadge.text}
+    />
+  ) : undefined;
   const documentTitle =
     state.type === "ready" ? state.document?.title : undefined;
   const showDocumentTitle =
@@ -256,87 +376,103 @@ export function ReportReader({
                 />
               )}
             {state.document ? (
-              <article className="@container/report min-h-0 w-full min-w-0 flex-1 overflow-y-auto">
-                <div
-                  className={cn(
-                    state.report.layout.kind === "inbox"
-                      ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
-                      : readingColumnClassName,
-                    "py-6 wrap-break-word",
-                  )}
+              <div className="@container/report relative flex min-h-0 min-w-0 flex-1">
+                <article
+                  ref={scrollContainerRef}
+                  className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto"
                 >
-                  {(showDocumentTitle || properties.length > 0) && (
-                    <header className="mb-6 space-y-3">
-                      {showDocumentTitle && (
-                        <h2 className="text-2xl leading-tight font-bold wrap-break-word">
-                          {documentTitle}
-                        </h2>
-                      )}
-                      {properties.length > 0 && (
-                        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                          {properties.map(({ key, label, text, tone }) => (
-                            <div
-                              key={key}
-                              className="flex min-w-0 items-baseline gap-1"
-                            >
-                              <dt className="text-muted-foreground shrink-0">
-                                {label}:
-                              </dt>
-                              <dd className="min-w-0 wrap-break-word">
-                                {tone ? (
-                                  <Badge
-                                    size="sm"
-                                    text={text ?? ""}
-                                    color={propertyBadgeColors[tone]}
-                                  />
-                                ) : (
-                                  <span
-                                    className="bg-muted rounded px-1.5"
-                                    title={text}
-                                  >
-                                    {text}
-                                  </span>
-                                )}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-                    </header>
-                  )}
-                  <ReportDocument
-                    key={`${state.report.number}:${state.document.id}`}
-                    jsonl={state.document.jsonl}
-                    renderBlock={renderBlock}
-                    cta={cta}
-                    promptContext={{
-                      reportId:
-                        linkContext?.reportId ??
-                        reportPath.split("/").filter(Boolean).at(-1) ??
-                        "",
-                      reportTitle: state.report.title,
-                      documentId: state.document.id,
-                      revision: revision ?? state.report.number,
-                      reportUrl: buildReportDocumentUrl({
-                        reportPath,
+                  <div
+                    className={cn(
+                      state.report.layout.kind === "inbox"
+                        ? "mx-auto w-full max-w-4xl px-4 sm:px-6"
+                        : readingColumnClassName,
+                      "py-6 wrap-break-word",
+                    )}
+                  >
+                    {(showDocumentTitle || properties.length > 0) && (
+                      <header className="mb-6 space-y-3">
+                        {showDocumentTitle && (
+                          <h2 className="text-2xl leading-tight font-bold wrap-break-word">
+                            {documentTitle}
+                          </h2>
+                        )}
+                        {properties.length > 0 && (
+                          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                            {properties.map(({ key, label, text, tone }) => (
+                              <div
+                                key={key}
+                                className="flex min-w-0 items-baseline gap-1"
+                              >
+                                <dt className="text-muted-foreground shrink-0">
+                                  {label}:
+                                </dt>
+                                <dd className="min-w-0 wrap-break-word">
+                                  {tone ? (
+                                    <Badge
+                                      size="sm"
+                                      text={text ?? ""}
+                                      color={propertyBadgeColors[tone]}
+                                    />
+                                  ) : (
+                                    <span
+                                      className="bg-muted rounded px-1.5"
+                                      title={text}
+                                    >
+                                      {text}
+                                    </span>
+                                  )}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
+                      </header>
+                    )}
+                    <ReportDocument
+                      key={`${state.report.number}:${state.document.id}`}
+                      jsonl={state.document.jsonl}
+                      tocIdsByPath={tocIdsByPath}
+                      sectionTargetsRef={sectionTargetsRef}
+                      registerSectionTarget={registerSectionTarget}
+                      renderBlock={renderBlock}
+                      cta={cta}
+                      promptContext={{
+                        reportId:
+                          linkContext?.reportId ??
+                          reportPath.split("/").filter(Boolean).at(-1) ??
+                          "",
+                        reportTitle: state.report.title,
                         documentId: state.document.id,
+                        revision: revision ?? state.report.number,
+                        reportUrl: buildReportDocumentUrl({
+                          reportPath,
+                          documentId: state.document.id,
+                          revision,
+                          origin: linkContext?.origin,
+                          basePath: linkContext?.basePath,
+                        }),
+                      }}
+                      links={{
+                        context: linkContext,
+                        reportPath,
                         revision,
-                        origin: linkContext?.origin,
-                        basePath: linkContext?.basePath,
-                      }),
-                    }}
-                    links={{
-                      context: linkContext,
-                      reportPath,
-                      revision,
-                      search,
-                      documentTitles,
-                      resolvedEntities,
-                      onPeekEntity,
-                    }}
+                        search,
+                        documentTitles,
+                        resolvedEntities,
+                        onPeekEntity,
+                      }}
+                    />
+                  </div>
+                </article>
+                {showToc && (
+                  <ReportTableOfContents
+                    key={`${state.report.number}:${state.document.id}`}
+                    items={tocItems}
+                    scrollContainerRef={scrollContainerRef}
+                    sectionTargetsRef={sectionTargetsRef}
                   />
-                </div>
-              </article>
+                )}
+              </div>
             ) : (
               <ReportDocumentFallback loading={state.documentLoading} />
             )}
@@ -352,7 +488,7 @@ export function ReportReader({
         <Page
           headerProps={{
             title,
-            titleBadges: <FeatureReleaseStatus status="internal" />,
+            titleBadges,
             titleLayout: readingLayout ? "reading" : "full",
             actionButtonsRight: headerActions,
             mobileActionButtons: headerActions,
@@ -376,7 +512,7 @@ export function ReportReader({
               >
                 {title}
               </h1>
-              <FeatureReleaseStatus status="internal" />
+              {titleBadges}
               <div className="ml-auto shrink-0">{headerActions}</div>
             </div>
           </header>

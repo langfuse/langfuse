@@ -3,11 +3,13 @@ mod errors;
 mod legacy_session;
 pub(crate) mod policy;
 mod protocol;
+pub(crate) mod protocol_cache;
 mod proxy;
 mod sse;
 mod telemetry;
 #[cfg(test)]
 mod tests;
+mod virtual_proxy;
 
 use axum::{
     Json,

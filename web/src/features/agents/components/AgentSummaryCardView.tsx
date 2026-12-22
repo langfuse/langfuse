@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { chartFillColors } from "@/src/components/design-system/charts/constants.pure";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type useAgentDashboard } from "../hooks/useAgentDashboard";
@@ -32,7 +33,7 @@ export type AgentSummaryCardViewProps = {
   name: string;
   /** The agent's picture: its avatar, its mark, or none. */
   mark: "avatar" | "mark" | null;
-  /** Unknown while it is read; null when the agent has no recorded run. */
+  /** Unknown while it is read; null when the agent has no run. */
   lastRun: Date | null | undefined;
   cost: ReturnType<typeof useAgentDashboard>["cost"];
   tools: ReturnType<typeof useAgentDashboard>["tools"];
@@ -60,6 +61,8 @@ export function AgentSummaryCardView({
   const shown = hovered ?? picked.model;
   const dimmed = (model: string) => shown !== null && shown !== model;
   const priced = cost.total !== null && cost.total > 0;
+  const costTotal =
+    cost.total === null ? null : formatUsd(cost.total, { style: "adaptive" });
   const mostCalls = Math.max(1, ...tools.data.map((tool) => tool.metric));
   const toolsNote =
     tools.content && "message" in tools.content ? tools.content.message : null;
@@ -84,19 +87,30 @@ export function AgentSummaryCardView({
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-bold">Cost by model</h3>
           <span
-            className="text-muted-foreground font-mono text-xs tabular-nums"
+            className="text-muted-foreground flex items-baseline gap-3 font-mono text-xs tabular-nums"
             aria-busy={cost.busy}
-            title={
-              cost.total === null
-                ? undefined
-                : "Model calls with a recorded cost"
-            }
           >
-            {cost.total === null
-              ? "—"
-              : formatNumber(cost.recordedModelCalls, { notation: "compact" }) +
-                (cost.recordedModelCalls === 1 ? " call · " : " calls · ") +
-                formatUsd(cost.total, { style: "adaptive" })}
+            {costTotal === null ? (
+              "—"
+            ) : (
+              <>
+                <span>
+                  {formatNumber(cost.recordedModelCalls, {
+                    notation: "compact",
+                  }) + (cost.recordedModelCalls === 1 ? " call" : " calls")}
+                </span>
+                <Tooltip label="Only named model calls with recorded costs are included.">
+                  {({ getTriggerProps }) => (
+                    <span
+                      {...getTriggerProps({ tabIndex: 0 })}
+                      className="underline-dotted rounded-sm focus-visible:outline-2"
+                    >
+                      {costTotal}
+                    </span>
+                  )}
+                </Tooltip>
+              </>
+            )}
           </span>
         </div>
         {priced && (

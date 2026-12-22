@@ -8,6 +8,7 @@ import { TRPCClientError } from "@trpc/client";
 import { History, Trash2 } from "@langfuse/icons";
 import {
   isEvaluatorBlockReasonRecoverableByDefinitionUpdate,
+  isTranscriptTargetObject,
   type EvaluatorBlockReason,
   EvalTargetObject,
   type EvalTemplateType,
@@ -32,6 +33,7 @@ import { EvaluatorSetupFooter } from "@/src/features/evals/v2/components/Evaluat
 import { SampleObservationSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleObservationSelectorContainer/SampleObservationSelectorContainer";
 import { EvaluatorTestPanelContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/EvaluatorTestPanelContainer/EvaluatorTestPanelContainer";
 import { TraceSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TraceSampleSelectorContainer/TraceSampleSelectorContainer";
+import { SessionSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SessionSampleSelectorContainer/SessionSampleSelectorContainer";
 import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleScopeSwitcher/SampleScopeSwitcher";
 import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
@@ -67,6 +69,7 @@ import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import {
   createEvaluatorSetupStore,
   type EvaluatorSetupStore,
+  type EvaluatorSetupStoreState,
   type EvaluatorTargetObject,
 } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
@@ -194,6 +197,33 @@ export function restoreEvaluatorVersion({
     .getState()
     .actions.applyDefinition(getEvaluatorVersionDefinition(version));
   resetTestState();
+}
+
+/** The sample a test runs on for the setup's target, or null until one is picked. */
+function toTestSample({
+  targetObject,
+  selectedSession,
+  selectedObservation,
+}: Pick<
+  EvaluatorSetupStoreState,
+  "targetObject" | "selectedSession" | "selectedObservation"
+>) {
+  if (targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    return selectedSession
+      ? {
+          sessionId: selectedSession.sessionId,
+          startTime: selectedSession.timestamp,
+        }
+      : null;
+  }
+  if (!selectedObservation?.traceId) return null;
+  return {
+    ...(targetObject === EvalTargetObject.TRACE_TRANSCRIPT
+      ? {}
+      : { observationId: selectedObservation.id }),
+    traceId: selectedObservation.traceId,
+    startTime: selectedObservation.startTime,
+  };
 }
 
 export function EvaluatorSetupPage(
@@ -405,9 +435,7 @@ export function EvaluatorSetupPage(
     sampleFilter: FilterState;
     hasCompletedTestCall: boolean;
     testRunCostUsd: number | null;
-    targetObject:
-      | typeof EvalTargetObject.EVENT
-      | typeof EvalTargetObject.TRACE_TRANSCRIPT;
+    targetObject: EvaluatorTargetObject;
     rulesNeedingOverride: RuleNeedingOverride[];
   } | null>(null);
   const { timeRange, setTimeRange } = useTableDateRange(projectId);
@@ -698,11 +726,11 @@ export function EvaluatorSetupPage(
       });
       if (!definition) return;
       const { name, description } = metadata;
-      const isTraceTranscript =
-        state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
-      const sampleFilter = isTraceTranscript
-        ? state.traceSampleFilter
-        : state.sampleFilter;
+      const sampleFilter = {
+        [EvalTargetObject.EVENT]: state.sampleFilter,
+        [EvalTargetObject.TRACE_TRANSCRIPT]: state.traceSampleFilter,
+        [EvalTargetObject.SESSION_TRANSCRIPT]: state.sessionSampleFilter,
+      }[state.targetObject];
       const defaultVariableMapping = prepareModernRuleVariableMapping(
         definition.type === "CODE" ? undefined : definition.variableMapping,
         state.type,
@@ -719,9 +747,7 @@ export function EvaluatorSetupPage(
           sampleFilter,
           hasCompletedTestCall,
           testRunCostUsd: lastTestRunCostUsd,
-          targetObject: isTraceTranscript
-            ? EvalTargetObject.TRACE_TRANSCRIPT
-            : EvalTargetObject.EVENT,
+          targetObject: state.targetObject,
           rulesNeedingOverride: overrideRules,
         });
       };
@@ -779,12 +805,12 @@ export function EvaluatorSetupPage(
           }
         };
         const overrideRules = await findRulesNeedingOverride();
-        // Evaluators opened on Trace messages already have trace rules.
-        const switchedToTraceMessages =
-          isTraceTranscript &&
-          props.initialTargetObject !== EvalTargetObject.TRACE_TRANSCRIPT;
+        // Evaluators opened on a transcript target already have rules for it.
+        const switchedToTranscript =
+          isTranscriptTargetObject(state.targetObject) &&
+          props.initialTargetObject !== state.targetObject;
         const needsSavedDialog =
-          overrideRules.length > 0 || switchedToTraceMessages;
+          overrideRules.length > 0 || switchedToTranscript;
         if (shouldOfferRuleAttachment(evaluator) && needsSavedDialog) {
           offerRuleAttachment(evaluator, overrideRules);
           return;
@@ -885,23 +911,14 @@ export function EvaluatorSetupPage(
         state.variableFields,
       ),
     });
-    const selectedObservation = state.selectedObservation;
-    if (!definition || !selectedObservation?.traceId) return;
-    const isTraceTest =
-      state.targetObject === EvalTargetObject.TRACE_TRANSCRIPT;
+    const sample = toTestSample(state);
+    if (!definition || !sample) return;
     capture("evaluators:test", {
       evaluatorType: state.type,
       targetObject: state.targetObject,
       isEditing: Boolean(initialEvaluator),
     });
-    testEvaluator.mutate({
-      projectId,
-      evaluatorId,
-      definition,
-      ...(isTraceTest ? {} : { observationId: selectedObservation.id }),
-      traceId: selectedObservation.traceId,
-      startTime: selectedObservation.startTime,
-    });
+    testEvaluator.mutate({ projectId, evaluatorId, definition, ...sample });
   };
 
   const reactivationDisabledReason = (() => {
@@ -923,6 +940,7 @@ export function EvaluatorSetupPage(
       {({ openDialog }) => (
         <EvaluatorSetupEditor
           projectId={projectId}
+          timeRange={absoluteTimeRange}
           isEditing={Boolean(initialEvaluator)}
           defaultModel={projectDefaultModel.defaultModel}
           providerGroups={projectDefaultModel.providerGroups}
@@ -1016,6 +1034,7 @@ export function EvaluatorSetupPage(
   const evaluatorTestPanel = (
     <EvaluatorTestPanelContainer
       projectId={projectId}
+      timeRange={absoluteTimeRange}
       sampleSelector={
         <SampleObservationSelectorContainer
           projectId={projectId}
@@ -1030,8 +1049,17 @@ export function EvaluatorSetupPage(
           onOpenTrace={openSampleTrace}
         />
       }
+      sessionSampleSelector={
+        <SessionSampleSelectorContainer
+          projectId={projectId}
+          timeRange={absoluteTimeRange}
+        />
+      }
       heading={
-        <SampleScopeSwitcher onTargetObjectChange={changeSampleTarget} />
+        <SampleScopeSwitcher
+          projectId={projectId}
+          onTargetObjectChange={changeSampleTarget}
+        />
       }
       testResult={testResult}
       testPending={testEvaluator.isPending}

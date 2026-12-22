@@ -65,6 +65,7 @@ const SECTION_PAGE_TAGS = new Map<string, NonNullable<PageContext["tag"]>>([
   ["widgets", { label: "Dashboards", icon: LayoutDashboard }],
   ["skills", { label: "Skills", icon: FolderCode }],
   ["prompts", { label: "Prompts", icon: FileJson }],
+  ["reports", { label: "Reports", icon: ClipboardPen }],
   ["playground", { label: "Playground", icon: TerminalIcon }],
   ["scores", { label: "Scores", icon: SquarePercent }],
   ["evals", { label: "Evaluators", icon: Lightbulb }],
@@ -98,9 +99,22 @@ export function getInAppAgentAskPageContext(
     };
   }
 
-  const section = pageUrl
-    ? getInAppAgentProjectRoute(pageUrl)?.routeSegments[0]
+  const routeSegments = pageUrl
+    ? getInAppAgentProjectRoute(pageUrl)?.routeSegments
     : undefined;
+  const section = routeSegments?.[0];
+
+  if (section === "halo") {
+    if (routeSegments?.[1] === "automations") {
+      return {
+        tag: { label: "Automations", icon: AppWindow },
+        placeholder: "Ask about this page…",
+      };
+    }
+
+    return { placeholder: "Ask about your traces, costs or scores…" };
+  }
+
   const sectionTag = section ? SECTION_PAGE_TAGS.get(section) : undefined;
 
   return {

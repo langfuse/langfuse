@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ReportBlock as ReportBlockView } from "./components/ReportBlock/ReportBlock";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
@@ -167,6 +168,14 @@ export const IssueTracker = meta.story({
     return (
       <ReportReader
         reportPath="/project/project-1/reports/support-issues"
+        share={{
+          mode: "owner",
+          visibility: "PROJECT",
+          canShare: true,
+          isPending: false,
+          onShare: async () => {},
+          onUnshare: async () => {},
+        }}
         cta={defaultStoryCta}
         linkContext={{
           projectId: "project-1",
@@ -196,6 +205,7 @@ export const IssueTracker = meta.story({
           ],
           report: {
             title: "Support issue tracker",
+            visibility: "PROJECT",
             number: 2,
             layout: {
               kind: "inbox",
@@ -363,6 +373,7 @@ export const ToolLoopRootCause = meta.story({
   render: () => (
     <ReportReader
       reportPath="/project/project-1/reports/tool-loop-root-cause"
+      share={null}
       cta={defaultStoryCta}
       state={{
         type: "ready",
@@ -375,6 +386,7 @@ export const ToolLoopRootCause = meta.story({
         ],
         report: {
           title: "Tool loop investigation",
+          visibility: "PRIVATE",
           number: 1,
           layout: { kind: "default" },
           documents: [],
@@ -423,6 +435,130 @@ export const ToolLoopRootCause = meta.story({
   ),
 });
 
+export const LongTextTable = meta.story({
+  render: () => {
+    const blocks = [
+      {
+        id: "intro",
+        schema: "text@1",
+        props: {},
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "Error rates over the 30-day window, with the main cause and a suggested fix. Most errors are schema friction the server could absorb itself.",
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "tool-reliability-table",
+        schema: "table@1",
+        props: {
+          columns: ["Tool", "Error rate", "Main cause", "Fix"],
+          rows: [
+            {
+              id: "row-1",
+              cells: [
+                "listObservations",
+                "8.3% (255)",
+                "Name-like columns need 'any of' instead of '=' in advanced filters",
+                "Accept '=' and coerce into single-value array on the server",
+              ],
+            },
+            {
+              id: "row-2",
+              cells: [
+                "queryMetrics",
+                "4.5% (98)",
+                "High-cardinality dimensions need an explicit row limit and sort order",
+                "Auto-fill default row limits and add concrete examples to tool schema",
+              ],
+            },
+            {
+              id: "row-3",
+              cells: [
+                "createScoreConfig",
+                "78% (81/104)",
+                "Wrong categories format passed when creating categorical score configs",
+                "Accept a plain list of labels and assign sequential numeric values",
+              ],
+            },
+            {
+              id: "row-4",
+              cells: [
+                "patchReportDraft",
+                "21%",
+                "Wrong block format when upserting nested row@1 children",
+                "Return the exact accepted block schema in validation error messages",
+              ],
+            },
+          ],
+        },
+      },
+    ] satisfies ReportBlock[];
+
+    return (
+      <ReportReader
+        reportPath="/project/project-1/reports/tool-reliability"
+        share={null}
+        cta={defaultStoryCta}
+        state={{
+          type: "ready",
+          history: [
+            {
+              number: 1,
+              editedAt: new Date("2026-12-18T16:47:00Z"),
+              documentIds: ["tool-reliability"],
+            },
+          ],
+          report: {
+            title: "Tool call reliability",
+            visibility: "PRIVATE",
+            number: 1,
+            layout: {
+              kind: "inbox",
+              documents: ["tool-reliability"],
+              propertyDisplay: [
+                { key: "area", label: "Area" },
+                {
+                  key: "impact",
+                  label: "Impact",
+                  options: [{ value: "High", tone: "danger" }],
+                },
+              ],
+            },
+            documents: [
+              {
+                documentId: "tool-reliability",
+                title: "Tool call reliability",
+                properties: { area: "Tools", impact: "High" },
+              },
+            ],
+          },
+          document: {
+            id: "tool-reliability",
+            title: "Tool call reliability",
+            jsonl: blocks.map((block) => JSON.stringify(block)).join("\n"),
+          },
+        }}
+        deleteAction={{ onDelete: () => {} }}
+        renderBlock={(block) =>
+          block.schema === "table@1" && !("source" in block.props) ? (
+            <ReportBlockView
+              kind="table"
+              state={{ ...block.props, type: "ready" }}
+            />
+          ) : null
+        }
+      />
+    );
+  },
+});
+
 export const SortReplayPrivacy = meta.story({
   name: "(Test) Replay excludes open report sort menu",
   render: () => (
@@ -430,12 +566,14 @@ export const SortReplayPrivacy = meta.story({
       <span>Public report navigation sentinel</span>
       <ReportReader
         reportPath="/report"
+        share={null}
         cta={defaultStoryCta}
         state={{
           type: "ready",
           history: [],
           report: {
             title: "Private report title sentinel",
+            visibility: "PRIVATE",
             number: 1,
             layout: {
               kind: "inbox",
@@ -511,6 +649,7 @@ export const RevisionDocumentLinks = meta.story({
   render: () => (
     <ReportReader
       reportPath="/report"
+      share={null}
       cta={defaultStoryCta}
       state={{
         type: "ready",
@@ -533,6 +672,7 @@ export const RevisionDocumentLinks = meta.story({
         ],
         report: {
           title: "Report",
+          visibility: "PRIVATE",
           number: 3,
           layout: { kind: "inbox", documents: ["issue"] },
           documents: [{ documentId: "issue", title: "Issue", properties: {} }],
@@ -557,6 +697,62 @@ export const RevisionDocumentLinks = meta.story({
     await expect(
       body.getByRole("link", { name: /Revision 1/ }),
     ).toHaveAttribute("href", "/report?revision=1");
+  },
+});
+
+export const ShareConfirmation = meta.story({
+  name: "(Test) Share dialog shows warning before sharing with project",
+  render: () => {
+    const [visibility, setVisibility] = useState<"PRIVATE" | "PROJECT">(
+      "PRIVATE",
+    );
+    return (
+      <ReportReader
+        reportPath="/report"
+        cta={defaultStoryCta}
+        state={{
+          type: "ready",
+          history: [],
+          report: {
+            title: "Incident review",
+            visibility,
+            number: 1,
+            layout: { kind: "default" },
+            documents: [],
+          },
+          document: { id: "main", title: "Incident review", jsonl: "" },
+        }}
+        share={{
+          mode: "owner",
+          visibility,
+          canShare: true,
+          isPending: false,
+          onShare: async () => {
+            setVisibility("PROJECT");
+          },
+          onUnshare: async () => {
+            setVisibility("PRIVATE");
+          },
+        }}
+        deleteAction={{ onDelete: () => {} }}
+        renderBlock={() => null}
+      />
+    );
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Share" }));
+    const body = within(document.body);
+    await expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(body.getByRole("radio", { name: /Project/ }));
+    await waitFor(() =>
+      expect(
+        body.getByText(/visible to project members with report access/i),
+      ).toBeVisible(),
+    );
+    await userEvent.click(
+      body.getByRole("button", { name: "Share with project" }),
+    );
+    await waitFor(() => expect(canvas.getByText("Project")).toBeVisible());
   },
 });
 
@@ -602,6 +798,7 @@ export const EntityPillsAndSidebarOverflow = meta.story({
     return (
       <ReportReader
         reportPath="/project/proj-1/reports/rep-1"
+        share={null}
         cta={defaultStoryCta}
         linkContext={{ projectId: "proj-1", reportId: "rep-1" }}
         resolvedEntities={{
@@ -615,6 +812,7 @@ export const EntityPillsAndSidebarOverflow = meta.story({
           history: [],
           report: {
             title: "Incident summary",
+            visibility: "PRIVATE",
             number: 1,
             layout: {
               kind: "inbox",
@@ -695,6 +893,232 @@ export const EntityPillsAndSidebarOverflow = meta.story({
   },
 });
 
+const longHeadingReport = [
+  {
+    id: "section-overview",
+    schema: "text@1",
+    props: {},
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Overview" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Summary of production latency and error-rate changes across the checkout assistant after the tool-calling rollout. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 3 },
+        content: [{ type: "text", text: "Latency regression" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Hourly p95 latency rose from 1.2s to 4.8s during peak traffic because lookup retries waited synchronously. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Root cause" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Terminal not_found responses from the order service were classified as transient timeouts and retried up to eight times. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 2 },
+        content: [{ type: "text", text: "Mitigation plan" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Treat not_found as terminal in the adapter and cap retry budgets per tool call to 850ms. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 3 },
+        content: [{ type: "text", text: "Rollout checklist" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Run a 30-minute canary with synthetic slow backends and confirm zero retry bursts before full rollout. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 4 },
+        content: [{ type: "text", text: "Canary metrics" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Track p95 latency, timeout count, and retry rate across checkout traces during the 30-minute canary window. ".repeat(
+              16,
+            ),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "cta-edit-prompt",
+    schema: "cta@1",
+    props: {
+      title: "Update the checkout prompt to confirm missing order IDs",
+      description:
+        "Draft support/checkout-v2 and add a regression evaluator for retry loops.",
+      action: {
+        kind: "halo",
+        label: "Edit prompt with Halo",
+        prompt:
+          "Update support/checkout-v2 so the assistant asks customers to confirm their order ID when lookup_order returns not_found.",
+      },
+    },
+  },
+  {
+    id: "cta-fix-adapter",
+    schema: "cta@1",
+    props: {
+      title: "Treat not_found as terminal in the lookup_order adapter",
+      description:
+        "Update the retry classifier and add a replay test for missing orders.",
+      action: {
+        kind: "coding_agent",
+        prompt:
+          "In the lookup_order adapter, return not_found as a terminal result instead of a retryable error.",
+      },
+    },
+  },
+] satisfies ReportBlock[];
+
+export const TableOfContentsNavigation = meta.story({
+  name: "(Test) Table of contents shows floating preview on bar hover and scrolls to headings and CTAs",
+  render: () => {
+    const jsonl = longHeadingReport
+      .map((block) => JSON.stringify(block))
+      .join("\n");
+    return (
+      <ReportReader
+        reportPath="/project/proj-1/reports/rep-toc"
+        share={null}
+        cta={defaultStoryCta}
+        state={{
+          type: "ready",
+          history: [],
+          report: {
+            title: "Checkout latency postmortem",
+            visibility: "PRIVATE",
+            number: 1,
+            layout: { kind: "default" },
+            documents: [],
+          },
+          document: {
+            id: "main",
+            title: "Checkout latency postmortem",
+            jsonl,
+          },
+        }}
+        deleteAction={{ onDelete: () => {} }}
+        renderBlock={() => null}
+      />
+    );
+  },
+  play: async ({ canvas }) => {
+    const article = canvas.getByRole("article");
+    const tocNav = canvas.getByRole("navigation", {
+      name: "Table of contents",
+    });
+    const overviewLink = within(tocNav).getByRole("link", {
+      name: "Overview",
+    });
+    const latencyLink = within(tocNav).getByRole("link", {
+      name: "Latency regression",
+    });
+    const canaryLink = within(tocNav).getByRole("link", {
+      name: "Canary metrics",
+    });
+    const ctaLink = within(tocNav).getByRole("link", {
+      name: "Update the checkout prompt to confirm missing order IDs",
+    });
+
+    const getBarWidth = (link: HTMLElement) =>
+      link
+        .querySelector<HTMLElement>("[aria-hidden='true']")!
+        .getBoundingClientRect().width;
+
+    await expect(getBarWidth(overviewLink)).toBeGreaterThan(
+      getBarWidth(latencyLink),
+    );
+    await expect(getBarWidth(latencyLink)).toBeGreaterThan(
+      getBarWidth(canaryLink),
+    );
+
+    const idleCtaWidth = getBarWidth(ctaLink);
+    await userEvent.hover(canaryLink);
+    await waitFor(() => {
+      expect(canvas.getByRole("tooltip")).toBeVisible();
+    });
+    const canaryTooltipLeft = canvas
+      .getByRole("tooltip")
+      .getBoundingClientRect().left;
+
+    await userEvent.hover(ctaLink);
+    await waitFor(() => {
+      expect(canvas.getByRole("tooltip")).toBeVisible();
+      expect(getBarWidth(ctaLink)).toBeGreaterThan(idleCtaWidth);
+    });
+    await expect(
+      canvas.getByRole("tooltip").getBoundingClientRect().left,
+    ).toBeCloseTo(canaryTooltipLeft, 1);
+    await expect(canvas.getByRole("tooltip")).toHaveTextContent(
+      "Update the checkout prompt to confirm missing order IDs",
+    );
+
+    await userEvent.click(ctaLink);
+    await expect(ctaLink).toHaveAttribute("aria-current", "location");
+    await waitFor(() => {
+      expect(article.scrollTop).toBeGreaterThan(0);
+    });
+  },
+});
+
 const onPrefillHalo = fn();
 const onOpenInAgent = fn();
 
@@ -751,6 +1175,7 @@ export const CtaBanners = meta.story({
     return (
       <ReportReader
         reportPath="/project/proj-1/reports/rep-cta"
+        share={null}
         linkContext={{
           projectId: "proj-1",
           reportId: "rep-cta",
@@ -774,6 +1199,7 @@ export const CtaBanners = meta.story({
           ],
           report: {
             title: "Order assistant retry investigation",
+            visibility: "PRIVATE",
             number: 3,
             layout: { kind: "default" },
             documents: [{ documentId: "main", title: "Main", properties: {} }],

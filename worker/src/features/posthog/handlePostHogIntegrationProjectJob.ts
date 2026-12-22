@@ -13,6 +13,7 @@ import {
   validateWebhookURL,
   recordIncrement,
   dispatchProjectNotification,
+  buildIntegrationSettingsUrl,
   fetchWithSecureRedirects,
   classifyCustomerFault,
   type CustomerFaultReason,
@@ -664,7 +665,6 @@ async function notifyPostHogExportFailed(
   host: string,
 ): Promise<void> {
   try {
-    const settingsPath = `/project/${projectId}/settings/integrations/posthog`;
     await dispatchProjectNotification({
       projectId,
       event: {
@@ -678,7 +678,7 @@ async function notifyPostHogExportFailed(
         resourceName: host || "PostHog integration",
         message: `The PostHog export for project "${projectName}" has been disabled after a configuration fault. This usually means the PostHog host is no longer reachable or valid, or PostHog rejected the API key. Once you have fixed it, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
         url: env.NEXTAUTH_URL
-          ? `${env.NEXTAUTH_URL}${settingsPath}`
+          ? buildIntegrationSettingsUrl({ projectId, integration: "posthog" })
           : undefined,
         disabled: true,
       },

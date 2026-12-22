@@ -5,8 +5,11 @@ import { type RouterOutputs } from "@/src/utils/api";
 import {
   Fragment,
   createElement,
+  useEffect,
   type MouseEvent,
   type ReactNode,
+  type RefCallback,
+  type RefObject,
 } from "react";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
@@ -49,6 +52,10 @@ export type ReportDocumentLinksConfig = {
 };
 
 type RenderBlock = (block: DelegatedReportBlock) => ReactNode;
+type RegisterSectionTarget = (
+  id: string,
+  options?: { isTocTarget?: boolean },
+) => RefCallback<HTMLElement>;
 
 function isPlainLeftClick(event: MouseEvent<HTMLAnchorElement>) {
   return (
@@ -229,6 +236,9 @@ function getEntityLinkMark(
 function renderContent(
   content: ReportTextNode[] | undefined,
   links: ReportDocumentLinksConfig,
+  tocIdsByPath: ReadonlyMap<string, string>,
+  registerSectionTarget: RegisterSectionTarget,
+  pathPrefix: string,
 ): ReactNode {
   if (!content) return null;
   const elements: ReactNode[] = [];
@@ -245,7 +255,17 @@ function renderContent(
         continue;
       }
     }
-    elements.push(<Fragment key={index}>{renderText(child, links)}</Fragment>);
+    elements.push(
+      <Fragment key={index}>
+        {renderText(
+          child,
+          links,
+          tocIdsByPath,
+          registerSectionTarget,
+          `${pathPrefix}.${index}`,
+        )}
+      </Fragment>,
+    );
   }
   return elements;
 }
@@ -253,9 +273,20 @@ function renderContent(
 function renderText(
   node: ReportTextNode,
   links: ReportDocumentLinksConfig,
+  tocIdsByPath: ReadonlyMap<string, string>,
+  registerSectionTarget: RegisterSectionTarget,
+  nodePath: string,
 ): ReactNode {
   const children =
-    "content" in node ? renderContent(node.content, links) : undefined;
+    "content" in node
+      ? renderContent(
+          node.content,
+          links,
+          tocIdsByPath,
+          registerSectionTarget,
+          nodePath,
+        )
+      : undefined;
   switch (node.type) {
     case "text":
       return (
@@ -281,8 +312,20 @@ function renderText(
       );
     case "paragraph":
       return <p>{children}</p>;
-    case "heading":
-      return createElement(`h${node.attrs.level}`, {}, children);
+    case "heading": {
+      const headingId = tocIdsByPath.get(nodePath);
+      return createElement(
+        `h${node.attrs.level}`,
+        headingId
+          ? {
+              id: headingId,
+              className: "scroll-mt-6",
+              ref: registerSectionTarget(headingId, { isTocTarget: true }),
+            }
+          : {},
+        children,
+      );
+    }
     case "code_block": {
       const codeContent = node.content?.map(({ text }) => text).join("") ?? "";
       return (
@@ -320,15 +363,33 @@ export function ReportDocument({
   jsonl,
   renderBlock,
   links,
+  tocIdsByPath,
+  sectionTargetsRef,
+  registerSectionTarget,
   cta,
   promptContext,
 }: {
   jsonl: string;
   renderBlock: RenderBlock;
   links: ReportDocumentLinksConfig;
+  tocIdsByPath: ReadonlyMap<string, string>;
+  sectionTargetsRef: RefObject<ReadonlyMap<string, HTMLElement>>;
+  registerSectionTarget: RegisterSectionTarget;
   cta: ReportCtaConfig;
   promptContext: ReportCtaPromptContext;
 }) {
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (!hash) return;
+    let targetId = hash;
+    try {
+      targetId = decodeURIComponent(hash);
+    } catch {
+      // Keep raw hash when percent-encoding is malformed.
+    }
+    sectionTargetsRef.current.get(targetId)?.scrollIntoView();
+  }, [sectionTargetsRef]);
+
   return (
     <div className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6 [&>section+[data-heading-start]]:mt-4">
       {jsonl.split("\n").map((line, index) => {
@@ -343,6 +404,9 @@ export function ReportDocument({
             value={decoded.value}
             renderBlock={renderBlock}
             links={links}
+            tocIdsByPath={tocIdsByPath}
+            registerSectionTarget={registerSectionTarget}
+            blockPath={String(index)}
             cta={cta}
             promptContext={promptContext}
           />
@@ -356,6 +420,9 @@ function DocumentBlock({
   value,
   renderBlock,
   links,
+  tocIdsByPath,
+  registerSectionTarget,
+  blockPath,
   cta,
   promptContext,
   depth = 0,
@@ -363,6 +430,9 @@ function DocumentBlock({
   value: unknown;
   renderBlock: RenderBlock;
   links: ReportDocumentLinksConfig;
+  tocIdsByPath: ReadonlyMap<string, string>;
+  registerSectionTarget: RegisterSectionTarget;
+  blockPath: string;
   cta: ReportCtaConfig;
   promptContext: ReportCtaPromptContext;
   depth?: number;
@@ -387,14 +457,16 @@ function DocumentBlock({
     Array.isArray(value.props.children)
       ? value.props.children
       : undefined;
-  const scrollToBlock = (element: HTMLElement | null) => {
-    if (id && window.location.hash === `#${id}`) element?.scrollIntoView();
-  };
+  const tocSectionId = tocIdsByPath.get(blockPath);
+  const sectionId = tocSectionId ?? id;
+  const sectionRef = sectionId
+    ? registerSectionTarget(sectionId, { isTocTarget: Boolean(tocSectionId) })
+    : undefined;
   if (row)
     return (
       <section
-        id={id}
-        ref={scrollToBlock}
+        id={sectionId}
+        ref={sectionRef}
         className="flex min-w-0 scroll-mt-20 flex-wrap items-stretch gap-4"
       >
         {row.map((child, index) => (
@@ -406,6 +478,9 @@ function DocumentBlock({
               value={child}
               renderBlock={renderBlock}
               links={links}
+              tocIdsByPath={tocIdsByPath}
+              registerSectionTarget={registerSectionTarget}
+              blockPath={`${blockPath}.${index}`}
               cta={cta}
               promptContext={promptContext}
               depth={depth + 1}
@@ -419,8 +494,8 @@ function DocumentBlock({
     depth > 0 && parsed.success && parsed.data.schema === "cta@1";
   return (
     <section
-      id={id}
-      ref={scrollToBlock}
+      id={sectionId}
+      ref={sectionRef}
       data-heading-start={
         parsed.success &&
         parsed.data.schema === "text@1" &&
@@ -437,6 +512,9 @@ function DocumentBlock({
           block={parsed.data}
           renderBlock={renderBlock}
           links={links}
+          tocIdsByPath={tocIdsByPath}
+          registerSectionTarget={registerSectionTarget}
+          blockPath={blockPath}
           cta={cta}
           promptContext={promptContext}
         />
@@ -451,6 +529,9 @@ function DocumentBlockContent({
   block,
   renderBlock,
   links,
+  tocIdsByPath,
+  registerSectionTarget,
+  blockPath,
   cta,
   promptContext,
 }: {
@@ -459,6 +540,9 @@ function DocumentBlockContent({
     | DelegatedReportBlock;
   renderBlock: RenderBlock;
   links: ReportDocumentLinksConfig;
+  tocIdsByPath: ReadonlyMap<string, string>;
+  registerSectionTarget: RegisterSectionTarget;
+  blockPath: string;
   cta: ReportCtaConfig;
   promptContext: ReportCtaPromptContext;
 }) {
@@ -466,7 +550,15 @@ function DocumentBlockContent({
     return (
       <div className="prose prose-sm dark:prose-invert prose-headings:mb-2 prose-headings:font-bold prose-h1:text-xl prose-h2:text-xl prose-h3:text-lg prose-li:my-1 prose-li:[&>p]:my-1 prose-code:font-normal prose-code:text-foreground prose-code:before:content-none prose-code:after:content-none max-w-none [&>:is(h1,h2,h3,h4,h5,h6)+p]:mt-2 [&>:not(:first-child):is(h1,h2,h3,h4,h5,h6)]:mt-8">
         {block.content.map((node, index) => (
-          <Fragment key={index}>{renderText(node, links)}</Fragment>
+          <Fragment key={index}>
+            {renderText(
+              node,
+              links,
+              tocIdsByPath,
+              registerSectionTarget,
+              `${blockPath}.${index}`,
+            )}
+          </Fragment>
         ))}
       </div>
     );
