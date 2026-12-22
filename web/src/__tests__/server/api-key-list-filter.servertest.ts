@@ -127,16 +127,15 @@ describe("public API key list filters", () => {
       isInAppAgentKey: true,
     });
 
-    const response = createMockResponse();
-    await handleDeleteProjectApiKey(
-      {} as NextApiRequest,
-      response,
-      projectId,
-      inAppAgentKey.id,
-      withPrisma(adminContext()),
-    );
-
-    expect(response.statusCode).toBe(404);
+    await expect(
+      handleDeleteProjectApiKey(
+        {} as NextApiRequest,
+        createMockResponse(),
+        projectId,
+        inAppAgentKey.id,
+        withPrisma(adminContext()),
+      ),
+    ).rejects.toMatchObject({ httpCode: 404 });
     await expect(
       prisma.apiKey.findUniqueOrThrow({ where: { id: inAppAgentKey.id } }),
     ).resolves.toBeDefined();
