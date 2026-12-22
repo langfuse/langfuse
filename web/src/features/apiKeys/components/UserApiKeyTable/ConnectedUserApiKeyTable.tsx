@@ -6,7 +6,10 @@ import { type Action } from "@langfuse/shared/rbac";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import { ApiKeysEmptyState } from "@/src/features/apiKeys/components/ApiKeysEmptyState/ApiKeysEmptyState";
-import { ApiKeyNameDialogController } from "@/src/features/apiKeys/components/ApiKeyNameDialogController";
+import {
+  ApiKeyNameDialogController,
+  type ApiKeyTarget,
+} from "@/src/features/apiKeys/components/ApiKeyNameDialogController";
 import { ApiKeyPermissionsPopup } from "@/src/features/apiKeys/components/ApiKeyPermissionsPopup";
 import { type ViewedPermissions } from "@/src/features/apiKeys/components/ApiKeyPermissionsCell";
 import { useApiKeyListPage } from "@/src/features/apiKeys/hooks/useApiKeyListPage";
@@ -54,9 +57,9 @@ export function ConnectedUserApiKeyTable({
 
   return (
     <>
-      <ApiKeyNameDialogController orgId={orgId}>
+      <ApiKeyNameDialogController>
         {({ openDialog: openEditNameDialog }) => (
-          <ConfirmationDialogController<{ id: string }>
+          <ConfirmationDialogController<UserApiKeyRow>
             title="Delete API key"
             text="Are you sure you want to delete this API key? This action cannot be undone."
             confirmLabel="Permanently delete"
@@ -66,7 +69,10 @@ export function ConnectedUserApiKeyTable({
             onAfterDismiss={deleteApiKey.reset}
             onConfirm={async (apiKey) => {
               try {
-                await deleteApiKey.mutateAsync({ orgId, id: apiKey.id });
+                await deleteApiKey.mutateAsync({
+                  ...userKeyTarget(apiKey, orgId),
+                  id: apiKey.id,
+                });
                 capture("organization_settings:api_key_delete", {
                   issuedAs: "user",
                 });
@@ -93,7 +99,12 @@ export function ConnectedUserApiKeyTable({
                   state: pagination.state,
                   onChange: pagination.onChange,
                 }}
-                onEditName={openEditNameDialog}
+                onEditName={(apiKey) =>
+                  openEditNameDialog({
+                    ...apiKey,
+                    target: userKeyTarget(apiKey, orgId),
+                  })
+                }
                 onViewPermissions={onViewPermissions}
                 onDelete={openDeleteDialog}
               />
@@ -157,6 +168,7 @@ function toRow(
     name: apiKey.name,
     role: apiKey.role,
     owner: toOwner(apiKey),
+    ownerId: apiKey.user?.id,
     isOwn,
     limit: ownerLimit(apiKey.ownerActions, isOwn, apiKey.user?.name),
     expiresAt: apiKey.expiresAt,
@@ -193,6 +205,12 @@ function limitLabel(isOwn: boolean, ownerName: string | null | undefined) {
   if (isOwn) return "Limited by your permissions";
   if (!ownerName) return "Limited by the owner's permissions";
   return `Limited by ${ownerName}'s permissions`;
+}
+
+/** userKeyTarget is the scope a row's user key is renamed or deleted under */
+function userKeyTarget(apiKey: UserApiKeyRow, orgId: string): ApiKeyTarget {
+  if (!apiKey.ownerId) throw new Error("User API key has no owner");
+  return { scope: "USER", orgId, userId: apiKey.ownerId };
 }
 
 type ListedApiKey = RouterOutput["apiKeys"]["list"]["apiKeys"][number];

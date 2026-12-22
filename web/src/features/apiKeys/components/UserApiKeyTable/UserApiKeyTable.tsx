@@ -190,6 +190,8 @@ export type UserApiKeyRow = {
   name: string | null;
   role: SystemRole | null;
   owner: { name: string; image?: string } | null;
+  /** ownerId is the user the key acts as, unset once that user is gone. */
+  ownerId?: string;
   isOwn: boolean;
   /** limit withholds the role's permissions its owner lacks. */
   limit?: PermissionLimit;
