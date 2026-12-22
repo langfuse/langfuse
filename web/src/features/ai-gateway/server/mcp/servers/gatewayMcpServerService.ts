@@ -18,6 +18,7 @@ import {
   GATEWAY_MCP_SERVER_NAME_ERRORS,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
+import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayPolicyForServer";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 import { assertNotGatewayOrigin } from "@/src/features/ai-gateway/server/assertNotGatewayOrigin";
@@ -29,9 +30,14 @@ import {
 import { GatewayMcpAccessPolicyService } from "@/src/features/ai-gateway/server/mcp/accessPolicies/gatewayMcpAccessPolicyService";
 import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import {
+  GatewayPolicyService,
+  parseAssignedAccessPolicies,
+} from "@/src/features/ai-gateway/server/policies/gatewayPolicyService";
+import {
   invalidateGatewayMcpServerCache,
   invalidateGatewayResolveCacheForOrganization,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import { GatewayMcpEffectivePolicySchema } from "@/src/features/ai-gateway/types/gatewayMcpAccessPolicy";
 import {
   GatewayMcpAuthHeaderNameSchema,
   GatewayMcpAuthHeaderPrefixSchema,
@@ -84,6 +90,7 @@ export class GatewayMcpServerService {
   private readonly credentialService: GatewayMcpCredentialService;
   private readonly oauthService: GatewayMcpOAuthService;
   private readonly mcpAccessPolicies: GatewayMcpAccessPolicyService;
+  private readonly policies: GatewayPolicyService;
 
   constructor(private readonly prisma: PrismaClient) {
     this.repo = new GatewayMcpServerRepository(prisma);
@@ -91,6 +98,7 @@ export class GatewayMcpServerService {
     this.credentialService = new GatewayMcpCredentialService(prisma);
     this.oauthService = new GatewayMcpOAuthService(prisma);
     this.mcpAccessPolicies = new GatewayMcpAccessPolicyService(prisma);
+    this.policies = new GatewayPolicyService(prisma);
   }
 
   private getGatewayBaseUrl(): string {
@@ -167,6 +175,43 @@ export class GatewayMcpServerService {
     searchQuery?: string;
   }): Promise<{ id: string; name: string }[]> {
     return this.repo.listMatching(params);
+  }
+
+  /** Lists MCP server names in the organization allowed by the caller's or key's active MCP access policies. */
+  async listAccessibleNames(params: {
+    organizationId: string;
+    apiKeyId?: string | null;
+    userId: string | null;
+    includeGroups: boolean;
+  }): Promise<string[]> {
+    const servers = await this.repo.listMatching({
+      organizationId: params.organizationId,
+    });
+    if (servers.length === 0) return [];
+
+    const assignedPolicies = await this.policies.resolveAssignedForKey({
+      organizationId: params.organizationId,
+      apiKeyId: params.apiKeyId,
+      userId: params.userId,
+      includeGroups: params.includeGroups,
+      types: ["MCP_ACCESS"],
+    });
+    const mcpAccessPolicies = parseAssignedAccessPolicies(
+      assignedPolicies,
+      "MCP_ACCESS",
+      GatewayMcpEffectivePolicySchema,
+    );
+    if (mcpAccessPolicies.length === 0) return [];
+
+    return servers
+      .filter((server) =>
+        mcpAccessPolicies.some(
+          (policy) =>
+            filterGatewayPolicyForServer(policy, server.name) !== null,
+        ),
+      )
+      .map((server) => server.name)
+      .sort((a, b) => a.localeCompare(b));
   }
 
   async getCallsTimeSeries(params: {

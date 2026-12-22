@@ -785,4 +785,74 @@ describe("AI Gateway MCP access policies", () => {
       await prisma.auditLog.count({ where: { orgId: { in: orgIds } } }),
     ).toBe(auditCountBefore);
   });
+
+  it("returns only MCP servers allowed by active policies from getClientSetup", async () => {
+    const { orgId, admin, adminCaller } = await setupOrgWithServers([
+      "linear",
+      "github",
+      "slack",
+    ]);
+    const member = await createUser("Member");
+    await Promise.all([
+      createOrgMembership(prisma, {
+        orgId,
+        userId: admin.id,
+        role: Role.OWNER,
+      }),
+      createOrgMembership(prisma, {
+        orgId,
+        userId: member.id,
+        role: Role.MEMBER,
+      }),
+    ]);
+    const memberCaller = createCaller({
+      orgId,
+      userId: member.id,
+      role: Role.MEMBER,
+    });
+
+    const memberKey = await createGatewayKey(orgId, member.id);
+    const serviceAccountKey = await createGatewayKey(orgId, null);
+
+    // Restrict the member to `github` and the admin to `linear`, while the org default stays `*`.
+    await adminCaller.aiGateway.mcpAccessPolicies.create({
+      orgId,
+      name: "Member GitHub only",
+      patterns: ["github:*"],
+      assignments: [{ scope: "USER", userId: member.id }],
+    });
+    await adminCaller.aiGateway.mcpAccessPolicies.create({
+      orgId,
+      name: "Admin Linear only",
+      patterns: ["linear:*"],
+      assignments: [{ scope: "USER", userId: admin.id }],
+    });
+
+    const memberSetup = await memberCaller.aiGateway.getClientSetup({ orgId });
+    expect(memberSetup.mcpServers).toEqual(["github"]);
+
+    const memberKeySetup = await memberCaller.aiGateway.getClientSetup({
+      orgId,
+      apiKeyId: memberKey.id,
+    });
+    expect(memberKeySetup.mcpServers).toEqual(["github"]);
+
+    // Service-account keys evaluate org/key policies rather than the admin's personal user policy.
+    const serviceAccountSetup = await adminCaller.aiGateway.getClientSetup({
+      orgId,
+      apiKeyId: serviceAccountKey.id,
+    });
+    expect(serviceAccountSetup.mcpServers).toEqual([
+      "github",
+      "linear",
+      "slack",
+    ]);
+
+    // Non-admins cannot probe a service-account key's accessible MCP servers.
+    const hiddenKeySetup = await memberCaller.aiGateway.getClientSetup({
+      orgId,
+      apiKeyId: serviceAccountKey.id,
+    });
+    expect(hiddenKeySetup.mcpServers).toEqual([]);
+  });
 });
