@@ -33,7 +33,7 @@ const [definition, handleAskHalo] = defineTool({
   description: [
     "Ask Halo, Langfuse's AI agent, to investigate this project: it reads traces, observations, scores, sessions, prompts, datasets and metrics, and answers with findings. Use it for open questions that need many queries, such as 'why did latency regress yesterday'; for a single known lookup, call the specific tool instead.",
     "Halo takes from a few seconds to several minutes, so this returns a task: poll it with tasks/get and stop it with tasks/cancel. The completed task's result holds Halo's reply and the conversationId to continue with.",
-    "Halo runs as the API key's user, in a conversation that appears in their Halo chats in Langfuse. Halo asks before it changes anything; the user approves in Langfuse.",
+    "Halo runs as the API key's user, in a conversation that appears in their Halo chats in Langfuse. It needs a key with full project access. Halo asks before it changes anything; the user approves in Langfuse.",
   ].join("\n\n"),
   baseSchema: AskHaloInput,
   inputSchema: AskHaloInput,

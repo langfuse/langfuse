@@ -65,7 +65,8 @@ Managed dashboard examples are read-only definitions from the code catalog. Copy
 The `halo` toolset (`server/halo/`) lets external clients delegate an investigation to Halo. Halo runs as the API key's user (a user-scoped key's user, else the key's creator), in a conversation that appears in that user's Halo chats; Halo's own keys never see it.
 
 - `askHalo` starts a turn and answers only with a task, read with `tasks/get` and stopped with `tasks/cancel`. Clients that do not declare the MCP tasks extension are not offered it.
-- Halo's writes wait for the user's approval in Langfuse: the task stays `working`, with the conversation's URL in its status message.
+- Halo's writes wait for the user's approval in Langfuse: the task stays `working`, with the conversation's URL in its status message. A conversation with always-allow grants or auto mode cannot be continued over MCP.
+- The key must hold every action Halo could take as its user without asking (the `approval: "none"` scopes in `IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES`), so a restricted key cannot read more through Halo than it can directly.
 - MCP turns carry `run_source: mcp` in their trace metadata and count against Halo's usual run limits.
 
 ### Task tools

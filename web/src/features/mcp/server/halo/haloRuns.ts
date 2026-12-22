@@ -5,7 +5,8 @@
  * background run, the same run the Langfuse UI starts, in a conversation owned
  * by the API key's user. The conversation shows up in that user's Halo chats,
  * where tool approvals are decided: MCP clients read and cancel a turn as a
- * task but never approve one of Halo's writes.
+ * task but never approve one of Halo's writes. What Halo does without asking
+ * stays within what both the user and the calling key may do.
  */
 
 import {
@@ -15,9 +16,11 @@ import {
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
   InAppAgentRunStatus,
   InAppAgentRunStatusSchema,
   type AgUiMessage,
+  type InAppAgentMcpToolPolicy,
 } from "@langfuse/shared/in-app-agent";
 import { isInAppAgentInstanceEnabled } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
@@ -29,8 +32,12 @@ import {
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
 import { assertInAppAgentRateLimit } from "@/src/features/in-app-agent/server/rateLimit";
-import { authorize } from "@/src/features/rbac/authorize";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import { authorize, authorizeProject } from "@/src/features/rbac/authorize";
+import {
+  OrganizationId,
+  ProjectId,
+  type ProjectAction,
+} from "@langfuse/shared/rbac";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 import type { AuthorizedServerContext, ServerContext } from "../../types";
 
@@ -49,9 +56,23 @@ export function isHaloOverMcpEnabled(context: ServerContext): boolean {
   );
 }
 
+/** What Halo's tools that never ask for approval require. */
+const HALO_UNATTENDED_ACTIONS: readonly ProjectAction[] = [
+  ...new Set(
+    Object.values<InAppAgentMcpToolPolicy>(
+      IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+    ).flatMap((policy) =>
+      policy.approval === "none"
+        ? [policy.scope, ...(policy.additionalScopes ?? [])]
+        : [],
+    ),
+  ),
+];
+
 /**
  * The user Halo runs as: the user a user-scoped key is bound to, else the
- * key's creator. They must still be able to read the project, and the
+ * key's creator. They must still be able to read the project, the key must
+ * hold every action Halo could take as them without asking, and the
  * organization must have AI features on.
  */
 async function resolveHaloUser(context: AuthorizedServerContext) {
@@ -66,13 +87,26 @@ async function resolveHaloUser(context: AuthorizedServerContext) {
     );
   }
 
-  const decision = authorize(
-    { policies: [await getPoliciesForUser(prisma, userId)] },
-    OrganizationId(context.orgId),
-    "project:read",
-    ProjectId(context.projectId),
-  );
+  const userPolicies = { policies: [await getPoliciesForUser(prisma, userId)] };
+  const userCan = (action: ProjectAction) =>
+    authorize(
+      userPolicies,
+      OrganizationId(context.orgId),
+      action,
+      ProjectId(context.projectId),
+    );
+  const decision = userCan("project:read");
   if (!decision.success) throw decision.error;
+  const beyondKey = HALO_UNATTENDED_ACTIONS.filter(
+    (action) =>
+      userCan(action).success &&
+      !authorizeProject(context.auth, action, context.projectId).success,
+  );
+  if (beyondKey.length > 0) {
+    throw new ForbiddenError(
+      `Halo would read with permissions this API key lacks: ${beyondKey.join(", ")}. Use a key with full project access.`,
+    );
+  }
 
   const [user, project] = await Promise.all([
     prisma.user.findUnique({
@@ -114,6 +148,23 @@ export async function startHaloTurn(params: {
 }) {
   const { context } = params;
   const user = await resolveHaloUser(context);
+  if (params.conversationId) {
+    // Grants let Halo write without asking; over MCP every write asks.
+    const conversation = await prisma.inAppAgentConversation.findFirst({
+      where: {
+        id: params.conversationId,
+        projectId: context.projectId,
+        createdByUserId: user.userId,
+        deletedAt: null,
+      },
+      select: { alwaysAllowedTools: true },
+    });
+    if (conversation && conversation.alwaysAllowedTools.length > 0) {
+      throw new ForbiddenError(
+        "This conversation lets Halo make changes without asking, so it can only be continued in Langfuse.",
+      );
+    }
+  }
   const modelConfig = assertInAppAgentModelConfigured();
   await assertInAppAgentRateLimit(
     {
