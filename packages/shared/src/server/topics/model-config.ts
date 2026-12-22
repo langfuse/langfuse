@@ -606,11 +606,12 @@ async function findOrganizationEmbeddingChange(projectId: string) {
   };
 }
 
-const embeddingConflictMessage = (stored: {
+function embeddingConflictMessage(stored: {
   embeddingModel: string;
   embeddingDimensions: number;
-}) =>
-  `Your organization uses a different embedding model than this project's existing topics. Ask an organization admin to switch to ${stored.embeddingModel} at ${stored.embeddingDimensions} dimensions or to stop managing models, then turn Topics on again.`;
+}) {
+  return `Your organization uses a different embedding model than this project's existing topics. Ask an organization admin to switch to ${stored.embeddingModel} at ${stored.embeddingDimensions} dimensions or to stop managing models, then turn Topics on again.`;
+}
 
 const managedSettingsMessage =
   "Topics models are managed by your organization. Contact an organization admin to change them.";
