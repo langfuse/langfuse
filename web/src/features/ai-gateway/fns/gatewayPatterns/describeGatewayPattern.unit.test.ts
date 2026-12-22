@@ -84,6 +84,8 @@ describe("matchesGatewayPatterns", () => {
       "elasticsearch:drop_cluster",
       "issues:issue",
       "issues:issue_list",
+      "notion:fetch",
+      "slack:fetch",
     ];
     const allowedTools = (patterns: string[]) =>
       tools.filter((tool) => matchesGatewayPatterns(patterns, tool));
@@ -97,6 +99,8 @@ describe("matchesGatewayPatterns", () => {
       "elasticsearch:drop_cluster",
       "issues:issue",
       "issues:issue_list",
+      "notion:fetch",
+      "slack:fetch",
     ]);
     expect(
       ["-search*", "*", "-elasticsearch:*"].map((text) =>
@@ -154,6 +158,7 @@ describe("matchesGatewayPatterns", () => {
       ["all", "all tools"].map((query) => suggest(query, ["github"], [])[0]),
     ).toEqual(["*:*all*", null]);
     expect(suggest("issue", ["issues"], [])[0]).toBe("issues:issue");
+    expect(suggest("-fetch", ["notion", "slack"], [])[0]).toBe("-*:*fetch*");
     expect(suggest("delete", ["github"], [])).toEqual([
       "github:delete_repo",
       "*:*delete*",

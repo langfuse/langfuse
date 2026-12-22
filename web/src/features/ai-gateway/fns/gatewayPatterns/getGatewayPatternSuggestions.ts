@@ -203,17 +203,20 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
     .slice(0, MAX_ITEM_SUGGESTIONS)
     .map(toItemSuggestion);
 
-  // Enter picks the first option, so a word must not select a whole source or everything.
+  // Enter picks the first option, so a word must not select a whole source, everything,
+  // or just one of several items that share the exact name.
   const itemNamePatterns =
     options.matchItemNameOnly &&
     needle !== options.allSearchText &&
-    (allMatch.length > 0 || sources.length > 0)
+    (allMatch.length > 0 || sources.length > 0 || exactItems.length > 1)
       ? wordPatterns.map((pattern) => ({ kind: "pattern" as const, pattern }))
       : [];
 
   const matches = dedupeSuggestions(
     [
-      ...(options.matchItemNameOnly ? exactItems : []),
+      ...(options.matchItemNameOnly && exactItems.length === 1
+        ? exactItems
+        : []),
       ...itemNamePatterns,
       ...allMatch,
       ...sources,
