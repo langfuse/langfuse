@@ -17,21 +17,22 @@ const SCOPE_CAPTIONS = {
   [EvalTargetObject.SESSION_TRANSCRIPT]: "Evaluate the whole conversation",
 } satisfies Record<EvaluatorTargetObject, string>;
 
+/** Bar widths standing in for the words of each message; the conversation is a placeholder. */
 const DEMO_TURNS = [
   {
-    question: "My headphones arrived broken.",
-    tool: "lookup_order",
-    answer: "Sorry about that. I found your order.",
+    question: ["w-18", "w-10", "w-10"],
+    tool: "w-17",
+    answer: ["w-16", "w-10", "w-14", "w-8"],
   },
   {
-    question: "Can I get a refund?",
-    tool: "issue_refund",
-    answer: "Done. $79 is on its way back.",
+    question: ["w-12", "w-12"],
+    tool: "w-17",
+    answer: ["w-12", "w-12", "w-12"],
   },
   {
-    question: "How long will it take?",
+    question: ["w-11", "w-10", "w-7"],
     tool: null,
-    answer: "3 to 5 business days.",
+    answer: ["w-8", "w-11", "w-7"],
   },
 ];
 
@@ -41,8 +42,41 @@ const SCOPED_TURN = 1;
 const SCOPE_HIGHLIGHT =
   "bg-light-blue/50 outline-dark-blue/30 outline outline-1 -outline-offset-1";
 const OUT_OF_SCOPE = "opacity-30";
+const BAR = "h-1.5 rounded-xs";
 
-/** A demo support conversation; the part the hovered or focused scope scores is highlighted. */
+function MessageBars({
+  widths,
+  speaker,
+  inScope,
+}: {
+  widths: string[];
+  speaker: "user" | "agent";
+  inScope: boolean;
+}) {
+  const user = speaker === "user";
+  return (
+    <div
+      className={cn(
+        "flex h-4 items-center gap-1 rounded-sm px-2",
+        user ? "bg-light-blue self-end" : "bg-foreground/5 self-start",
+        !inScope && OUT_OF_SCOPE,
+      )}
+    >
+      {widths.map((width, index) => (
+        <span
+          key={index}
+          className={cn(
+            BAR,
+            width,
+            user ? "bg-dark-blue/30" : "bg-foreground/20",
+          )}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** A placeholder support conversation; the part the hovered or focused scope scores is highlighted. */
 function ScopeConversationPreview({
   highlighted,
 }: {
@@ -53,10 +87,7 @@ function ScopeConversationPreview({
   const step = highlighted === EvalTargetObject.EVENT;
   return (
     <div className="flex w-80 flex-col gap-2 p-3 text-xs">
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="text-sm font-bold">{SCOPE_CAPTIONS[highlighted]}</p>
-        <span className="text-muted-foreground">Example</span>
-      </div>
+      <p className="text-sm font-bold">{SCOPE_CAPTIONS[highlighted]}</p>
       <div
         aria-hidden="true"
         className={cn("flex flex-col rounded-md", session && SCOPE_HIGHLIGHT)}
@@ -67,9 +98,9 @@ function ScopeConversationPreview({
           const stepInScope = turnInScope || (step && scoped);
           return (
             <div
-              key={turn.question}
+              key={index}
               className={cn(
-                "flex flex-col gap-1.5 rounded-md px-2 pt-2 pb-2.5",
+                "flex flex-col gap-1 rounded-md px-2 pt-1.5 pb-2",
                 trace && scoped && SCOPE_HIGHLIGHT,
               )}
             >
@@ -84,37 +115,31 @@ function ScopeConversationPreview({
                 </span>
                 <span className="border-foreground/10 min-w-0 flex-1 border-t border-dashed" />
               </div>
-              <p
-                className={cn(
-                  "bg-light-blue text-foreground/80 max-w-[82%] self-end rounded-md px-2.5 py-1",
-                  !turnInScope && OUT_OF_SCOPE,
-                )}
-              >
-                {turn.question}
-              </p>
+              <MessageBars
+                widths={turn.question}
+                speaker="user"
+                inScope={turnInScope}
+              />
               {turn.tool ? (
                 <div
                   className={cn(
-                    "-ml-0.5 flex items-center gap-1.5 self-start rounded-sm px-1.5 py-px",
+                    "-ml-0.5 flex h-4 items-center gap-1.5 self-start rounded-sm px-1.5",
                     step && scoped && SCOPE_HIGHLIGHT,
                     !stepInScope && OUT_OF_SCOPE,
                   )}
                 >
                   {renderFilterIcon("TOOL")}
-                  <span>{turn.tool}</span>
+                  <span className={cn(BAR, turn.tool, "bg-foreground/20")} />
                   <span className="text-muted-foreground flex">
                     <ChevronRight size="sm" />
                   </span>
                 </div>
               ) : null}
-              <p
-                className={cn(
-                  "bg-foreground/5 text-foreground/80 max-w-[82%] self-start rounded-md px-2.5 py-1",
-                  !turnInScope && OUT_OF_SCOPE,
-                )}
-              >
-                {turn.answer}
-              </p>
+              <MessageBars
+                widths={turn.answer}
+                speaker="agent"
+                inScope={turnInScope}
+              />
             </div>
           );
         })}
