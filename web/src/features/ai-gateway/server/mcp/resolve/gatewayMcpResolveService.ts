@@ -2,6 +2,8 @@ import type { PrismaClient } from "@langfuse/shared/src/db";
 import { z } from "zod/v4";
 
 import { GATEWAY_MCP_DETAIL_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
+import { formatVirtualMcpToolName } from "@/src/features/ai-gateway/fns/formatVirtualMcpToolName";
+import { filterGatewayMcpToolsByPolicy } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayMcpToolsByPolicy";
 import { filterGatewayPolicyForServer } from "@/src/features/ai-gateway/fns/gatewayPatterns/filterGatewayPolicyForServer";
 import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
@@ -22,6 +24,7 @@ import {
 import { enforceGatewayRateLimits } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import {
   type CachedRemoteMcpServer,
+  type CachedResolveContext,
   type CachedVirtualMcpServer,
   GatewayResolveCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -218,14 +221,8 @@ export class GatewayMcpResolveService {
     }
 
     const { server } = resolvedServer;
-    const virtualSources =
-      server.type === "VIRTUAL" ? server.sources : undefined;
     const matchingToolPolicies = context.mcpAccessPolicies.flatMap((policy) => {
-      const narrowed = filterGatewayPolicyForServer(
-        policy,
-        server.name,
-        virtualSources,
-      );
+      const narrowed = filterGatewayPolicyForServer(policy, server.name);
       return narrowed ? [narrowed] : [];
     });
     if (matchingToolPolicies.length === 0) {
@@ -266,7 +263,10 @@ export class GatewayMcpResolveService {
     return {
       version: 1,
       server: wireServer,
-      tool_policies: matchingToolPolicies,
+      tool_policies:
+        server.type === "VIRTUAL"
+          ? [this.buildVirtualToolPolicy(context.mcpAccessPolicies, server)]
+          : matchingToolPolicies,
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,
@@ -279,6 +279,34 @@ export class GatewayMcpResolveService {
         deliversToLangfuse,
       }),
     };
+  }
+
+  /**
+   * The gateway only sees `<source>__<tool>` names, which policies never match, so
+   * every source tool is checked here and the blocked ones are excluded by full name.
+   */
+  private buildVirtualToolPolicy(
+    policies: CachedResolveContext["mcpAccessPolicies"],
+    server: CachedVirtualMcpServer,
+  ): z.infer<typeof GatewayMcpToolPolicyWireSchema> {
+    const excludes = server.sources.flatMap(({ serverName, tools }) => {
+      const allowed = new Set(
+        policies.flatMap((policy) =>
+          filterGatewayMcpToolsByPolicy({
+            policy,
+            serverName: server.name,
+            sourceServerName: serverName,
+            tools,
+          }),
+        ),
+      );
+      return tools
+        .filter((tool) => !allowed.has(tool))
+        .map((tool) =>
+          `${server.name}:${formatVirtualMcpToolName(serverName, tool)}`.toLowerCase(),
+        );
+    });
+    return { includes: ["*"], excludes };
   }
 
   private async buildRemoteServerWire(params: {
