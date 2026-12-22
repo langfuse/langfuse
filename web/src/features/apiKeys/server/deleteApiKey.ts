@@ -29,7 +29,7 @@ export const DeleteApiKeySchema = z.discriminatedUnion("scope", [
   }),
 ]);
 
-/** deleteApiKey deletes one non-gateway api key of the project, organization, or user it claims, once the caller may, and audits it as the caller */
+/** deleteApiKey deletes one api key of the project, organization, or user it claims, once the caller may, and audits it as the caller */
 export async function deleteApiKey({
   ctx,
   input,
@@ -91,12 +91,22 @@ function principalUserId(principal: Principal): string | undefined {
 function toFilters(
   input: DeleteApiKeyInput,
 ): apiKeyRepository.DeleteApiKeysParams {
-  const filters = { id: input.id, scope: input.scope, isGatewayKey: false };
+  const filters = { id: input.id, scope: input.scope };
+  // service keys of the gateway are managed on the gateway pages; user keys are gateway keys too
+  const serviceKeyFilters = { ...filters, isGatewayKey: false };
   switch (input.scope) {
     case "PROJECT":
-      return { ...filters, isInAppAgentKey: false, projectId: input.projectId };
+      return {
+        ...serviceKeyFilters,
+        isInAppAgentKey: false,
+        projectId: input.projectId,
+      };
     case "ORGANIZATION":
-      return { ...filters, isInAppAgentKey: false, orgId: input.orgId };
+      return {
+        ...serviceKeyFilters,
+        isInAppAgentKey: false,
+        orgId: input.orgId,
+      };
     case "USER":
       return { ...filters, orgId: input.orgId, userId: input.userId };
   }
