@@ -94,6 +94,13 @@ export type TraceTranscriptEvalRule = Omit<
   ruleId: string;
 };
 
+export type SessionTranscriptEvalRule = Omit<
+  TraceTranscriptEvalRule,
+  "targetObject"
+> & {
+  targetObject: typeof EvalTargetObject.SESSION_TRANSCRIPT;
+};
+
 /**
  * What the scheduler matches an observation against: an evaluation rule, or
  * the legacy job configuration it replaced (still reachable through manual

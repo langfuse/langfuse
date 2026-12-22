@@ -115,6 +115,7 @@ describe("scheduleEvals", () => {
       const rules: EvalRules = {
         observationRules: [createTestEvalConfig()],
         traceTranscriptRules: recordTraces ? [facetRule] : [],
+        sessionTranscriptRules: [],
       };
       const schedulerDeps = createEvalSchedulerDeps(projectId, rules);
       const observation = createTestObservation({ name: "selected" });
@@ -178,7 +179,11 @@ describe("scheduleEvals", () => {
   );
 
   it("records sampled traces without converting payloads when no rules need them", async () => {
-    const rules = { observationRules: [], traceTranscriptRules: [] };
+    const rules = {
+      observationRules: [],
+      traceTranscriptRules: [],
+      sessionTranscriptRules: [],
+    };
     const parseObservation = vi.fn(() => loaded(createTestObservation()));
     const buildFailureContext = vi.fn();
     const matched = await scheduleEvals({
@@ -202,6 +207,7 @@ describe("scheduleEvals", () => {
       const rules: EvalRules = {
         observationRules: level === "error" ? [createTestEvalConfig()] : [],
         traceTranscriptRules: [facetRule],
+        sessionTranscriptRules: [],
       };
       try {
         await scheduleEvals({
@@ -235,6 +241,7 @@ describe("scheduleEvals", () => {
     const rules: EvalRules = {
       observationRules: [],
       traceTranscriptRules: [facetRule],
+      sessionTranscriptRules: [],
     };
     const firstBatch = createEvalSchedulerDeps(projectId, rules);
     const secondBatch = createEvalSchedulerDeps(projectId, rules);
@@ -298,6 +305,7 @@ describe("scheduleEvals", () => {
       const schedulerDeps = createEvalSchedulerDeps(projectId, {
         observationRules: [],
         traceTranscriptRules: [],
+        sessionTranscriptRules: [],
       });
       schedulerDeps.collectTraceActivity({
         ...createTraceActivity("trace"),
@@ -336,6 +344,7 @@ describe("scheduleEvals", () => {
         const rules: EvalRules = {
           observationRules: hasObservationRule ? [observationRule] : [],
           traceTranscriptRules,
+          sessionTranscriptRules: [],
         };
         const schedulerDeps = createEvalSchedulerDeps(projectId, rules);
         const matchedRuleIds = [];

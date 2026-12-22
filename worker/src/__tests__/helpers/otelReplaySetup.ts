@@ -90,6 +90,7 @@ export function configureDefaultOtelReplayMocks(): void {
     // Exercise the production evaluation parser on corpus and property replays.
     observationRules: [{}],
     traceTranscriptRules: [],
+    sessionTranscriptRules: [],
   });
   otelReplayMocks.hasNoEvalConfigsCache.mockResolvedValue(true);
   otelReplayMocks.createEvalSchedulerDeps.mockImplementation(() => ({

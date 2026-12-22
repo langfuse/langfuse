@@ -2,33 +2,18 @@ import {
   getSessionEvalsProcessingSampling,
   logger,
   recordIncrement,
-  traceException,
 } from "@langfuse/shared/src/server";
-import { isEventsDispatchEnabled } from "../eventsDispatch/config";
 import {
-  fetchSessionEvalRules,
-  noSessionEvalRules,
-  type SessionEvalRules,
-} from "./sessionDispatchRules";
+  getDeterministicSamplingValue,
+  shouldSampleEvaluation,
+} from "../evaluation/deterministicSampling";
+import { isEventsDispatchEnabled } from "../eventsDispatch/config";
+import type { SessionSpanActivity } from "./sessionRecording";
 
-/** The session sampling rate and, when sessions are recorded, the rules to match once per batch. */
-export async function resolveSessionEvalRules(
-  projectId: string,
-): Promise<SessionEvalRules> {
-  const samplingRate = await resolveSessionDispatchSamplingRate(projectId);
-  if (samplingRate === 0) return noSessionEvalRules;
-  const rules = await fetchSessionEvalRules(projectId).catch((error) => {
-    traceException(error);
-    logger.warn(
-      `Failed to fetch session eval rules for project ${projectId}`,
-      error,
-    );
-    return [];
-  });
-  return { samplingRate, rules };
-}
+const MAX_SESSION_ID_LENGTH = 200;
 
-async function resolveSessionDispatchSamplingRate(
+/** The share of the project's sessions admitted to session recording. */
+export async function resolveSessionDispatchSamplingRate(
   projectId: string,
 ): Promise<number> {
   if (!isEventsDispatchEnabled()) return 0;
@@ -43,4 +28,53 @@ async function resolveSessionDispatchSamplingRate(
     );
     return 0;
   }
+}
+
+/** Admission and every session rule sample on this value, so rule samples stay within admitted sessions. */
+export function getSessionSamplingValue(
+  projectId: string,
+  sessionId: string,
+): number {
+  return getDeterministicSamplingValue(JSON.stringify([projectId, sessionId]));
+}
+
+export function isSessionDispatchSampled(
+  projectId: string,
+  sessionId: string | null | undefined,
+  samplingRate: number,
+): boolean {
+  if (samplingRate <= 0 || typeof sessionId !== "string" || !sessionId) {
+    return false;
+  }
+  if (sessionId.length > MAX_SESSION_ID_LENGTH) return false;
+  return shouldSampleEvaluation({
+    samplingValue: getSessionSamplingValue(projectId, sessionId),
+    samplingRate,
+  });
+}
+
+/** The span's session activity when its session is admitted, before rule matching. */
+export function sessionDispatchActivity({
+  projectId,
+  sessionId,
+  spanStartTimeISO,
+  samplingRate,
+}: {
+  projectId: string;
+  sessionId: string | null | undefined;
+  spanStartTimeISO: string;
+  samplingRate: number;
+}): Omit<SessionSpanActivity, "ruleIds"> | undefined {
+  if (samplingRate <= 0 || typeof sessionId !== "string" || !sessionId) {
+    return undefined;
+  }
+  if (sessionId.length > MAX_SESSION_ID_LENGTH) {
+    recordIncrement("langfuse.session_dispatch.skipped_spans", 1, {
+      reason: "session_id_too_long",
+    });
+    return undefined;
+  }
+  return isSessionDispatchSampled(projectId, sessionId, samplingRate)
+    ? { sessionId, spanStartTimeISO }
+    : undefined;
 }

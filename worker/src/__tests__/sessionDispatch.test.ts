@@ -81,11 +81,12 @@ const ingestTypeScript: Ingest = async (projectId) => {
   await processOtelEvents({
     processor: {
       processToEvent: () =>
-        spans.map(({ traceId, spanId, startTimeISO }) => ({
+        spans.map(({ traceId, spanId, startTimeISO, sessionId }) => ({
           projectId,
           traceId,
           spanId,
           startTimeISO,
+          sessionId,
         })),
     } as unknown as OtelIngestionProcessor,
     ingestionService: {

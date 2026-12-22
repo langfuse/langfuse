@@ -121,6 +121,7 @@ vi.mock("../features/evaluation/fetchEvalRules", () => ({
   fetchEvalRules: vi.fn().mockResolvedValue({
     observationRules: [],
     traceTranscriptRules: [],
+    sessionTranscriptRules: [],
   }),
 }));
 

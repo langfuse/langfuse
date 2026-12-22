@@ -17,8 +17,11 @@ import {
   isTraceDispatchSampled,
   resolveTraceDispatchSamplingRate,
 } from "../traceDispatch/traceDispatchSampling";
-import { noSessionEvalRules } from "../sessionDispatch/sessionDispatchRules";
-import { resolveSessionEvalRules } from "../sessionDispatch/sessionDispatchSampling";
+import {
+  isSessionDispatchSampled,
+  resolveSessionDispatchSamplingRate,
+  sessionDispatchActivity,
+} from "../sessionDispatch/sessionDispatchSampling";
 import {
   createDirectOtelMediaTargets,
   processOtelEventMedia,
@@ -91,9 +94,9 @@ export async function processOtelEvents({
   }
 
   // Session recording, like trace recording, requires direct events-table writes.
-  const sessionEvalRulesPromise = shouldWriteToEventsTable
-    ? resolveSessionEvalRules(projectId)
-    : Promise.resolve(noSessionEvalRules);
+  const sessionDispatchSamplingRatePromise = shouldWriteToEventsTable
+    ? resolveSessionDispatchSamplingRate(projectId)
+    : Promise.resolve(0);
   // Trace recording requires direct events-table writes.
   const traceDispatchSamplingRate =
     shouldWriteToEventsTable && isEventsDispatchEnabled()
@@ -102,18 +105,26 @@ export async function processOtelEvents({
   const includeTraceTranscriptRules = eventInputs.some(({ traceId }) =>
     isTraceDispatchSampled(traceId, traceDispatchSamplingRate),
   );
+  const sessionDispatchSamplingRate = await sessionDispatchSamplingRatePromise;
+  const includeSessionTranscriptRules = eventInputs.some(({ sessionId }) =>
+    isSessionDispatchSampled(projectId, sessionId, sessionDispatchSamplingRate),
+  );
   const rules = await fetchEvalRules(projectId, {
     includeTraceTranscriptRules,
+    includeSessionTranscriptRules,
   }).catch((error) => {
     traceException(error);
     logger.warn(`Failed to fetch eval rules for project ${projectId}`, error);
-    return { observationRules: [], traceTranscriptRules: [] };
+    return {
+      observationRules: [],
+      traceTranscriptRules: [],
+      sessionTranscriptRules: [],
+    };
   });
-  const sessionEvalRules = await sessionEvalRulesPromise;
   const needsScheduler =
     rules.observationRules.length > 0 ||
     includeTraceTranscriptRules ||
-    sessionEvalRules.samplingRate > 0;
+    rules.sessionTranscriptRules.length > 0;
 
   // Early exit if no processing needed
   if (!needsScheduler && !shouldWriteToEventsTable) {
@@ -147,7 +158,7 @@ export async function processOtelEvents({
   }
 
   const schedulerDeps = needsScheduler
-    ? createEvalSchedulerDeps(projectId, rules, sessionEvalRules)
+    ? createEvalSchedulerDeps(projectId, rules)
     : null;
 
   await Promise.all(
@@ -179,6 +190,12 @@ export async function processOtelEvents({
             spanStartTimeISO: eventInput.startTimeISO,
           }
         : undefined;
+      const sessionActivity = sessionDispatchActivity({
+        projectId,
+        sessionId: eventRecord.session_id,
+        spanStartTimeISO: eventInput.startTimeISO,
+        samplingRate: sessionDispatchSamplingRate,
+      });
       const scheduled = schedulerDeps
         ? await scheduleEvals({
             parseObservation: () => {
@@ -188,6 +205,7 @@ export async function processOtelEvents({
             },
             environment: eventRecord.environment,
             traceActivity,
+            sessionActivity,
             rules,
             schedulerDeps,
             buildFailureContext: () => ({
@@ -217,10 +235,14 @@ export async function processOtelEvents({
                 Buffer.byteLength(JSON.stringify(persistedRecord), "utf8"),
             });
           }
-          if (scheduled?.session) {
-            schedulerDeps?.collectSessionActivity({
-              ...scheduled.session,
-              spanStartTimeISO: eventInput.startTimeISO,
+          if (
+            sessionActivity &&
+            schedulerDeps &&
+            scheduled?.sessionRuleIds !== undefined
+          ) {
+            schedulerDeps.collectSessionActivity({
+              ...sessionActivity,
+              ruleIds: scheduled.sessionRuleIds,
             });
           }
         } catch (error) {
