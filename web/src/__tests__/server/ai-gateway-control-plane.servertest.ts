@@ -2602,7 +2602,11 @@ describe("AI gateway control plane", () => {
     ).rejects.toThrow();
 
     await expect(
-      caller.aiGateway.revokeApiKey({ orgId: org.id, id: created.id }),
+      caller.aiGateway.revokeApiKey({
+        orgId: org.id,
+        id: created.id,
+        issuedAs: "user",
+      }),
     ).resolves.toEqual({ success: true });
     expect(
       await prisma.gatewayApiKeyAssociation.findUnique({
@@ -2611,7 +2615,11 @@ describe("AI gateway control plane", () => {
     ).toBeNull();
 
     await expect(
-      caller.aiGateway.revokeApiKey({ orgId: org.id, id: created.id }),
+      caller.aiGateway.revokeApiKey({
+        orgId: org.id,
+        id: created.id,
+        issuedAs: "user",
+      }),
     ).rejects.toThrow("Gateway key not found");
   });
 
@@ -2668,10 +2676,18 @@ describe("AI gateway control plane", () => {
     expect(await search(member, "owner key")).toEqual([]);
 
     await expect(
-      member.aiGateway.revokeApiKey({ orgId: owner.org.id, id: ownerKey.id }),
+      member.aiGateway.revokeApiKey({
+        orgId: owner.org.id,
+        id: ownerKey.id,
+        issuedAs: "user",
+      }),
     ).rejects.toThrow("Gateway key not found");
     await expect(
-      member.aiGateway.revokeApiKey({ orgId: owner.org.id, id: memberKey.id }),
+      member.aiGateway.revokeApiKey({
+        orgId: owner.org.id,
+        id: memberKey.id,
+        issuedAs: "user",
+      }),
     ).resolves.toEqual({ success: true });
 
     await expect(
@@ -4779,7 +4795,11 @@ describe("AI gateway control plane", () => {
     });
 
     await expect(
-      admin.aiGateway.revokeApiKey({ orgId: owner.org.id, id: serviceKey.id }),
+      admin.aiGateway.revokeApiKey({
+        orgId: owner.org.id,
+        id: serviceKey.id,
+        issuedAs: "serviceAccount",
+      }),
     ).resolves.toEqual({ success: true });
     expect(
       await prisma.apiKey.findUnique({ where: { id: serviceKey.id } }),
@@ -4867,6 +4887,7 @@ describe("AI gateway control plane", () => {
     await apiKeyService.revoke({
       organizationId: org.id,
       apiKeyId: key.id,
+      issuedAs: "user",
       session,
     });
     const auditCountAfterSuccess = await prisma.auditLog.count({
@@ -4876,6 +4897,7 @@ describe("AI gateway control plane", () => {
       apiKeyService.revoke({
         organizationId: org.id,
         apiKeyId: key.id,
+        issuedAs: "user",
         session,
       }),
     ).rejects.toThrow("Gateway key not found");

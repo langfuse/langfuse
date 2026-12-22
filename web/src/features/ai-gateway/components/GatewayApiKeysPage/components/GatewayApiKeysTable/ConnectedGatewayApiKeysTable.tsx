@@ -16,7 +16,7 @@ import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import { api } from "@/src/utils/api";
 import { EditGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/EditGatewayApiKeyDialogController/EditGatewayApiKeyDialogController";
 import { GatewayResetBudgetDialogController } from "@/src/features/ai-gateway/components/GatewayResetBudgetDialogController/GatewayResetBudgetDialogController";
-import { GatewayApiKeysTable } from "./GatewayApiKeysTable";
+import { type GatewayApiKey, GatewayApiKeysTable } from "./GatewayApiKeysTable";
 
 export function ConnectedGatewayApiKeysTable({
   organizationId,
@@ -112,7 +112,7 @@ export function ConnectedGatewayApiKeysTable({
   if (hasNoKeys && emptyState !== undefined) return emptyState;
 
   return (
-    <ConfirmationDialogController<string>
+    <ConfirmationDialogController<GatewayApiKey>
       title="Revoke gateway key"
       text="Requests using this key will immediately be rejected. This action cannot be undone."
       confirmLabel="Revoke key"
@@ -120,8 +120,12 @@ export function ConnectedGatewayApiKeysTable({
       loading={revoke.isPending}
       error={revoke.error?.message}
       onAfterDismiss={revoke.reset}
-      onConfirm={async (apiKeyId) => {
-        await revoke.mutateAsync({ orgId: organizationId, id: apiKeyId });
+      onConfirm={async (apiKey) => {
+        await revoke.mutateAsync({
+          orgId: organizationId,
+          id: apiKey.apiKey.id,
+          issuedAs: gatewayApiKeyIssuedAs(apiKey),
+        });
         capture("ai_gateway:api_key_revoked", { orgId: organizationId });
         const remainingCount = (apiKeysQuery.data?.totalCount ?? 1) - 1;
         const lastPageIndex = Math.max(
@@ -199,4 +203,10 @@ export function ConnectedGatewayApiKeysTable({
       )}
     </ConfirmationDialogController>
   );
+}
+
+/** gatewayApiKeyIssuedAs tells how a gateway key was issued: service-account keys have no bound user */
+function gatewayApiKeyIssuedAs(apiKey: GatewayApiKey) {
+  if (apiKey.apiKey.user === null) return "serviceAccount" as const;
+  return "user" as const;
 }
