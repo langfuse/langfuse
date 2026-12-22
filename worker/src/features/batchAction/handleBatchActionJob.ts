@@ -446,54 +446,26 @@ export const handleBatchActionJob = async (
     // Parse and validate config
     const parsedConfig = ObservationAddToDatasetConfigSchema.parse(config);
 
-    // Get observation stream — use events table when tableName indicates it
-    const convertedFilter = convertDatesInFiltersFromStrings(
-      query.filter ?? [],
-    );
-    const filter = await resolveObservationCommentFilters({
-      projectId,
-      filter: convertedFilter,
-    });
-
-    const streamParams = {
-      projectId,
-      cutoffCreatedAt: new Date(cutoffCreatedAt),
-      filter,
-      searchQuery: query.searchQuery ?? undefined,
-      searchType: query.searchType ?? ["id" as const],
-    };
-    const dbReadStream =
-      tableName === BatchTableNames.Events
-        ? await getEventsStreamForDataset(streamParams)
-        : await getObservationStream(streamParams);
-
-    // Collect all observations
-    const observations: Array<{
-      id: string;
-      traceId: string;
-      input: unknown;
-      output: unknown;
-      metadata: unknown;
-    }> = [];
-
-    for await (const record of dbReadStream) {
-      if (record?.id) {
-        observations.push({
-          id: record.id,
-          traceId: record.traceId,
-          input: record.input,
-          output: record.output,
-          metadata: record.metadata,
-        });
-      }
-    }
-
-    // Process observations and add to dataset
     await processAddObservationsToDataset({
       projectId,
-      batchActionId: batchActionId as string,
+      batchActionId,
       config: parsedConfig,
-      observations,
+      openObservationStream: async () => {
+        const filter = await resolveObservationCommentFilters({
+          projectId,
+          filter: convertDatesInFiltersFromStrings(query.filter ?? []),
+        });
+        const streamParams = {
+          projectId,
+          cutoffCreatedAt: new Date(cutoffCreatedAt),
+          filter,
+          searchQuery: query.searchQuery ?? undefined,
+          searchType: query.searchType ?? ["id" as const],
+        };
+        return tableName === BatchTableNames.Events
+          ? getEventsStreamForDataset(streamParams)
+          : getObservationStream(streamParams);
+      },
     });
   } else if (actionId === "observation-run-batched-evaluation") {
     const {
