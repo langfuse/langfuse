@@ -3,14 +3,12 @@
 import { EvalTemplateType, EvaluatorBlockReason, Prisma } from "@prisma/client";
 import { prisma } from "../../db";
 import { env } from "../../env";
-import {
-  getEvaluatorBlockMetadata,
-  getEvaluatorBlockResolutionPath,
-} from "../../features/evals/evalConfigBlocking";
+import { getEvaluatorBlockMetadata } from "../../features/evals/evalConfigBlocking";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
 import { recordIncrement } from "../instrumentation";
 import { logger } from "../logger";
 import { dispatchProjectNotification } from "../notifications/dispatchProjectNotification";
+import { buildEvaluatorBlockResolutionUrl } from "../utils/productUrl";
 
 export const EvaluatorBlockSource = {
   DEFAULT_EVAL_MODEL_DELETION: "default_eval_model_deletion",
@@ -353,13 +351,8 @@ export async function notifyBlockedEvaluators({
   }
 
   await Promise.allSettled(
-    blockedEvaluators.map((evaluator) => {
-      const resolutionPath = getEvaluatorBlockResolutionPath({
-        projectId,
-        blockReason,
-        evaluatorId: evaluator.id,
-      });
-      return dispatchProjectNotification({
+    blockedEvaluators.map((evaluator) =>
+      dispatchProjectNotification({
         projectId,
         event: {
           eventType: "evaluator-blocked",
@@ -369,13 +362,17 @@ export async function notifyBlockedEvaluators({
           resourceName: evaluator.name,
           message: blockMessage,
           url: env.NEXTAUTH_URL
-            ? `${env.NEXTAUTH_URL}${resolutionPath}`
+            ? buildEvaluatorBlockResolutionUrl({
+                projectId,
+                blockReason,
+                evaluatorId: evaluator.id,
+              })
             : undefined,
           projectName: project.name,
           blockReason,
           evaluatorId: evaluator.id,
         },
-      });
-    }),
+      }),
+    ),
   );
 }

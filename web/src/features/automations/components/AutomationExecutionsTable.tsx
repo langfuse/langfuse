@@ -8,7 +8,7 @@ import { createStatusTableColumn } from "@/src/components/design-system/table/co
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { useQueryParams, withDefault, NumberParam } from "use-query-params";
 import { formatDistanceToNow } from "date-fns";
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import {
   customRowHeightMenu,
   useRowHeightLocalStorage,

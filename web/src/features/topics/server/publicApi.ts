@@ -8,6 +8,7 @@ import {
   InMemoryFilterService,
   listCurrentTopicAssignments,
   listCurrentTopicSummaries,
+  logger,
   TOPIC_ASSIGNMENT_STATUSES,
   TOPIC_SUMMARY_STATES,
   type TopicAssignmentRow,
@@ -26,6 +27,7 @@ import {
 import {
   getCurrentTopicMapRows,
   getTopicCreatorRunIds,
+  getTopicExecutionQueueState,
   getTopicRule,
   getTopicRunRows,
   getTopicRuns,
@@ -35,6 +37,7 @@ import {
   listTopicFacets,
   listTopicRules,
   readTopicExecution,
+  STALE_OPEN_RUN_MS,
 } from "@langfuse/shared/topics/server";
 import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEntitlementLimit";
 import { createStructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
@@ -51,7 +54,7 @@ const SNAPSHOT_MAP_PREFIX = "snapshot_";
 // Name and kind filters match the newest snapshots; older ones need a mapId.
 const MAX_MATCHED_SNAPSHOTS = 100;
 
-const toLiveMapId = (ruleId: string) => `${LIVE_MAP_PREFIX}${ruleId}`;
+export const toLiveMapId = (ruleId: string) => `${LIVE_MAP_PREFIX}${ruleId}`;
 const toSnapshotMapId = (executionId: string) =>
   `${SNAPSHOT_MAP_PREFIX}${executionId}`;
 
@@ -244,6 +247,13 @@ type PublicTopicMap = {
   facets: TopicMapFacetSummary[];
 };
 
+/** A run row lists parent topics too; the run's config holds how many. */
+function leafTopicCount(run: { topicVersionIds: string[]; config: unknown }) {
+  const parents = (run.config as { hierarchy?: { parents?: number } } | null)
+    ?.hierarchy?.parents;
+  return run.topicVersionIds.length - (parents ?? 0);
+}
+
 async function hydrateTopicMaps(params: {
   projectId: string;
   rules: TopicRule[];
@@ -290,7 +300,7 @@ async function hydrateTopicMaps(params: {
         clusteringRunId: run?.id ?? null,
         outcome: null,
         completedAt: run?.finishedAt ?? null,
-        topicCount: run?.topicVersionIds.length ?? 0,
+        topicCount: run ? leafTopicCount(run) : 0,
       };
     });
     let lastRefitAt: Date | null = null;
@@ -335,7 +345,7 @@ async function hydrateTopicMaps(params: {
           clusteringRunId: run?.id ?? null,
           outcome: progress?.outcome ?? null,
           completedAt: run?.finishedAt ?? null,
-          topicCount: run?.topicVersionIds.length ?? 0,
+          topicCount: run ? leafTopicCount(run) : 0,
         };
       },
     );
@@ -435,6 +445,47 @@ export async function listPublicTopicMaps(params: {
   };
 }
 
+/** Detail and deletion must agree about interrupted jobs and resumed snapshots. */
+export async function readPublicSnapshot(
+  projectId: string,
+  executionId: string,
+): Promise<{ execution: TopicExecution; busy: boolean }> {
+  const execution = await readTopicExecution(projectId, executionId);
+  if (!execution) throw new LangfuseNotFoundError("Topic map not found.");
+  if (execution.status === "completed") return { execution, busy: false };
+
+  const state = await getTopicExecutionQueueState(execution).catch(
+    (error: unknown) => {
+      logger.warn("Could not verify Topics snapshot queue state", {
+        projectId,
+        executionId,
+        error,
+      });
+      return "unknown" as const;
+    },
+  );
+  if (state === "unknown") return { execution, busy: true };
+  if (state !== "failed" && state !== "completed" && state !== "missing")
+    return {
+      execution: {
+        ...execution,
+        status: state === "active" ? "running" : "queued",
+      },
+      busy: true,
+    };
+  if (execution.status !== "queued" && execution.status !== "running")
+    return { execution, busy: false };
+
+  // Both initial dispatch and the handoff from summarizing to fitting write
+  // Postgres before enqueueing. A fresh missing job can still be on its way.
+  if (
+    state === "missing" &&
+    Date.now() - Date.parse(execution.updatedAt) < STALE_OPEN_RUN_MS
+  )
+    return { execution, busy: true };
+  return { execution: { ...execution, status: "failed" }, busy: false };
+}
+
 export async function getPublicTopicMap(params: {
   projectId: string;
   mapId: string;
@@ -451,8 +502,10 @@ export async function getPublicTopicMap(params: {
     });
     return map;
   }
-  const execution = await readTopicExecution(params.projectId, parsed.rawId);
-  if (!execution) throw new LangfuseNotFoundError("Topic map not found.");
+  const { execution } = await readPublicSnapshot(
+    params.projectId,
+    parsed.rawId,
+  );
   const [map] = await hydrateTopicMaps({
     projectId: params.projectId,
     rules: [],
@@ -526,11 +579,17 @@ export async function getPublicTopicFacet(params: {
   projectId: string;
   facetId: string;
 }) {
-  const facet = (await loadPublicFacets(params.projectId)).find(
-    ({ id }) => id === params.facetId,
-  );
+  const [facets, scope] = await Promise.all([
+    listTopicFacets(params.projectId),
+    loadRuleScope(params.projectId),
+  ]);
+  const facet = facets.find(({ id }) => id === params.facetId);
   if (!facet) throw new LangfuseNotFoundError("Facet not found.");
-  return facet;
+  return {
+    ...publicFacet(facet, scope),
+    outputDefinition: facet.versions[0]?.outputDefinition ?? null,
+    outputConfig: facet.outputConfig,
+  };
 }
 
 type ResolvedMapTarget =
@@ -1009,10 +1068,11 @@ async function loadPublicTopics(params: TopicsRequest) {
   const completedRunIds = (await getTopicRunRows(params.projectId, runIds))
     .filter(({ status }) => status === "completed")
     .map(({ id }) => id);
+  // Parent topics only group leaves; the API lists leaves.
   const runsById = new Map(
     (await getTopicRuns(params.projectId, completedRunIds)).map((run) => [
       run.id,
-      run,
+      { ...run, topics: run.topics.filter(({ type }) => type !== "parent") },
     ]),
   );
   entries = entries.map((entry) =>

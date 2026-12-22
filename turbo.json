@@ -13,7 +13,8 @@
     "NEXT_PUBLIC_LANGFUSE_BLOB_EXPORT_CUTOFF",
     "NEXT_PUBLIC_LANGFUSE_BLOB_EXPORTER_CUTOFF",
     "NEXT_PUBLIC_LANGFUSE_ANALYTICS_EXPORTER_CUTOFF",
-    "CLICKHOUSE_BIN"
+    "CLICKHOUSE_BIN",
+    "REQUIRE_CLICKHOUSE_BIN"
   ],
   "envMode": "loose",
   "tasks": {
@@ -151,6 +152,22 @@
       "dependsOn": ["db:generate", "^build"],
       "cache": true
     },
+    "test:unit": {
+      "dependsOn": ["db:generate"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-unit-tests.mjs"]
+    },
+    "web#test:unit": {
+      "dependsOn": ["@langfuse/shared#build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-unit-tests.mjs"]
+    },
+    "worker#test:unit": {
+      "dependsOn": ["@langfuse/shared#build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-unit-tests.mjs"]
+    },
+    "@langfuse/shared#test": {
+      "dependsOn": ["^build", "^test", "db:generate"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-unit-tests.mjs"]
+    },
     "test": {
       // Tests consume compiled workspace packages. The edge must be explicit
       // now that typechecks, lint, and tests can share one concurrent run.
@@ -163,6 +180,7 @@
       "dependsOn": ["^build", "^test", "db:generate"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/run-unit-tests.mjs",
         "$TURBO_ROOT$/scripts/vitest/ci-reporter.ts",
         "$TURBO_ROOT$/fern/apis/server/definition/**",
         "$TURBO_ROOT$/scripts/code-eval-runners/python/code_based_eval_handler.py",
@@ -175,6 +193,7 @@
       "dependsOn": ["db:generate", "^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/run-unit-tests.mjs",
         "$TURBO_ROOT$/scripts/vitest/ci-reporter.ts",
         "$TURBO_ROOT$/.env.test"
       ]
@@ -224,6 +243,7 @@
       "dependsOn": ["^build", "^test", "db:generate", "@langfuse/native#build"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/run-unit-tests.mjs",
         "$TURBO_ROOT$/scripts/vitest/ci-reporter.ts"
       ]
     },

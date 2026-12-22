@@ -1,4 +1,4 @@
-import { numberFormatter } from "@/src/utils/numbers";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { type MeasureName, type ViewVersion } from "@langfuse/shared/query";
 import {
   type ScoreOutlierAggKey,
@@ -39,8 +39,12 @@ export const SCORE_OUTLIER_STRIP_METRICS = {
     measure: "count",
     aggregations: [{ key: "count", queryAggregation: "count" }],
     fromRaw: (raw) => raw,
-    format: (value) => numberFormatter(value, 0),
-    color: "hsl(var(--chart-4))",
+    format: (value) =>
+      formatNumber(value, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      }),
+    color: "hsl(var(--chart-1))",
   },
   value: {
     shortLabel: "Value",
@@ -51,7 +55,11 @@ export const SCORE_OUTLIER_STRIP_METRICS = {
       { key: "max", queryAggregation: "max" },
     ],
     fromRaw: (raw) => raw,
-    format: (value) => numberFormatter(value, 2),
-    color: "hsl(var(--chart-1))",
+    format: (value) =>
+      formatNumber(value, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    color: "hsl(var(--chart-4))",
   },
 } satisfies Record<ScoreOutlierMetricKey, ScoreOutlierMetricDef>;

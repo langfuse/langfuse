@@ -2,7 +2,7 @@ import { env } from "@/src/env.mjs";
 import { isRegionProduction } from "@/src/features/organizations/cloudRegions";
 import { getServerPosthog } from "@/src/features/posthog-analytics/ServerPosthog";
 import { type RequestableFeature } from "@/src/features/feature-enablement-requests/features";
-import { type FeatureEnablementRequestStatus } from "@/src/features/feature-enablement-requests/server/requestFeatureFromAdmins";
+import { type FeatureEnablementRequestStatus } from "@/src/features/feature-enablement-requests/server/featureEnablementRequestService";
 
 /**
  * Records a member asking their org admins to enable a feature. The requester

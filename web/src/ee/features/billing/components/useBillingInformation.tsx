@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { useSession } from "next-auth/react";
 
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
-import { formatLocalIsoDate } from "@/src/utils/dates";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
+import { formatLocalIsoDate } from "@/src/fns/formatting/formatLocalIsoDate.pure";
 import { type BillingProvider, type Plan, planLabels } from "@langfuse/shared";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import { mapChbPlanCodeToStripeProductId } from "@/src/ee/features/billing/utils/chbCatalogue";
@@ -24,11 +25,27 @@ type BillingScheduledSwitchInfo = {
   message: string | null | undefined;
 };
 
+type BillingMigrationInfo = {
+  /**
+   * "scheduled": Stripe bills as before until `startDate`, and billing
+   * changes are paused. "switched": ClickHouse billing took over at
+   * `startDate`.
+   */
+  status: "scheduled" | "switched";
+  startDate: Date;
+};
+
 export type UseBillingInformationResult = {
   isLoading: boolean;
   organization: ReturnType<typeof useQueryOrganization>;
   planLabel: string;
+  /**
+   * A cancellation the organization asked for. A Stripe subscription that
+   * ends at the start of a scheduled move to ClickHouse billing is the move,
+   * not a cancellation, and is not reported here.
+   */
   cancellation: BillingCancellationInfo | null;
+  migration: BillingMigrationInfo | null;
   scheduledPlanSwitch: BillingScheduledSwitchInfo | null;
   isLegacySubscription: boolean;
   hasActiveSubscription: boolean;
@@ -49,10 +66,14 @@ export type UseBillingInformationResult = {
 
 export const useBillingInformation = (): UseBillingInformationResult => {
   const organization = useQueryOrganization();
+  const hasBillingAccess = useHasOrganizationAccess({
+    organizationId: organization?.id,
+    scope: "langfuseCloudBilling:CRUD",
+  });
   const { data: subscriptionInfo, isLoading: isLoadingSubscriptionInfo } =
     api.cloudBilling.getSubscriptionInfo.useQuery(
       { orgId: organization?.id ?? "" },
-      { enabled: Boolean(organization?.id) },
+      { enabled: Boolean(organization?.id) && hasBillingAccess },
     );
 
   const planLabel = useMemo(() => {
@@ -62,9 +83,27 @@ export const useBillingInformation = (): UseBillingInformationResult => {
     return planLabels["cloud:hobby"];
   }, [organization]);
 
+  const migrationConfig = organization?.cloudConfig?.migration;
+  const migration = useMemo<BillingMigrationInfo | null>(
+    () =>
+      migrationConfig
+        ? {
+            status: migrationConfig.status,
+            startDate: new Date(migrationConfig.startDate),
+          }
+        : null,
+    [migrationConfig],
+  );
+
   const cancellation = useMemo<BillingCancellationInfo | null>(() => {
     const cancel = subscriptionInfo?.cancellation;
     if (!cancel) return null;
+    if (
+      migration?.status === "scheduled" &&
+      cancel.cancelAt * 1000 === migration.startDate.getTime()
+    ) {
+      return null;
+    }
     try {
       const date =
         typeof cancel.cancelAt === "number" && !Number.isNaN(cancel.cancelAt)
@@ -76,7 +115,7 @@ export const useBillingInformation = (): UseBillingInformationResult => {
     } catch {
       return null;
     }
-  }, [subscriptionInfo]);
+  }, [subscriptionInfo, migration]);
 
   const scheduledPlanSwitch = useMemo<BillingScheduledSwitchInfo | null>(() => {
     const sc = subscriptionInfo?.scheduledChange;
@@ -125,6 +164,7 @@ export const useBillingInformation = (): UseBillingInformationResult => {
     organization,
     planLabel,
     cancellation,
+    migration,
     scheduledPlanSwitch,
     isLegacySubscription: Boolean(
       organization?.cloudConfig?.stripe?.isLegacySubscription,

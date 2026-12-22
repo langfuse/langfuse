@@ -8,21 +8,31 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImportSkillsDialog } from "./ImportSkillsDialog";
 
-const { discoverLocalSkills, byName, createVersion } = vi.hoisted(() => ({
+const {
+  discoverLocalSkills,
+  byName,
+  createVersion,
+  createVersionUseMutation,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+} = vi.hoisted(() => ({
   discoverLocalSkills: vi.fn(),
   byName: vi.fn(),
   createVersion: vi.fn(),
+  createVersionUseMutation: vi.fn(),
+  reportNonTrpcError: vi.fn(),
+  reportTrpcErrorWithoutToast: vi.fn(),
 }));
 
 vi.mock("../utils/local-import", () => ({ discoverLocalSkills }));
-vi.mock("@/src/features/notifications/showSuccessToast", () => ({
-  showSuccessToast: vi.fn(),
-}));
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
 }));
 vi.mock("@/src/utils/api", () => ({
   getTrpcErrorCode: vi.fn(),
+  isNetworkConnectivityError: vi.fn(() => false),
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
   api: {
     useUtils: () => ({
       skills: { invalidate: vi.fn() },
@@ -30,7 +40,10 @@ vi.mock("@/src/utils/api", () => ({
     }),
     skills: {
       createVersion: {
-        useMutation: () => ({ mutateAsync: createVersion, reset: vi.fn() }),
+        useMutation: (options?: { onError?: (error: unknown) => void }) => {
+          createVersionUseMutation(options);
+          return { mutateAsync: createVersion, reset: vi.fn() };
+        },
       },
     },
   },
@@ -94,5 +107,15 @@ describe("ImportSkillsDialog", () => {
       secondSkill.files,
       secondSkill.files,
     ]);
+    const mutationOptions = createVersionUseMutation.mock.calls.at(-1)?.[0] as
+      | { onError?: (error: unknown) => void }
+      | undefined;
+    expect(mutationOptions?.onError).toBeTypeOf("function");
+    const sampleError = new Error("Internal server error");
+    mutationOptions?.onError?.(sampleError);
+    expect(reportTrpcErrorWithoutToast).toHaveBeenCalledWith(
+      sampleError,
+      "skills",
+    );
   });
 });

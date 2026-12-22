@@ -175,8 +175,15 @@ jobs:
         env:
           API_TIMEOUT_MS: "900000"
           BASH_DEFAULT_TIMEOUT_MS: "120000"
+          # Langfuse AI Gateway (EU region); Claude Code appends /v1/messages.
+          ANTHROPIC_BASE_URL: "https://gateway.cloud.langfuse.com/anthropic"
+          ANTHROPIC_CUSTOM_HEADERS: |-
+            langfuse-environment: github-actions
+            langfuse-tags: model-price-audit,github-actions
+            langfuse-session-id: langfuse/langfuse:model-price-audit:${{ github.run_id }}
+            langfuse-metadata: repo:langfuse/langfuse,run_id:${{ github.run_id }}
         with:
-          anthropic_api_key: ${{ secrets.CLAUDE_API_KEY }}
+          anthropic_api_key: ${{ secrets.LANGFUSE_AI_GATEWAY_KEY }}
           github_token: ${{ github.token }}
           display_report: "true"
           prompt: |
@@ -696,6 +703,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -705,4 +713,5 @@ jobs:
         uses: ./.github/actions/notify-slack-failure
         with:
           message: "❌ Model price audit failed on ${{ github.ref_name }}"
+          severity: CI
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}

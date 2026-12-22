@@ -27,7 +27,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
 import { cn } from "@/src/utils/tailwind";
 import { TopicFilterChip } from "./TopicFilterChip";
 import { treemapSwatchColor } from "./topic-map-colors";
@@ -259,6 +259,12 @@ export function TopicsMapPicker({
     return items;
   }
 
+  /** Phones have no preview card, so each row carries its map's actions. */
+  function rowMenu(name: string, items: DropdownMenuItem[]) {
+    if (hasPreviewPane || items.length === 0) return undefined;
+    return <MapActionMenu ariaLabel={`Actions for ${name}`} items={items} />;
+  }
+
   return (
     <FloatingController
       open={open}
@@ -302,6 +308,7 @@ export function TopicsMapPicker({
                           setPreviewed({ kind: "rule", id: rule.id })
                         }
                         onSelect={() => choose({ kind: "rule", id: rule.id })}
+                        menu={rowMenu(rule.name, ruleMenuItems(rule))}
                       />
                     ))}
                   </Section>
@@ -322,6 +329,10 @@ export function TopicsMapPicker({
                           onSelect={() =>
                             choose({ kind: "analysis", id: analysis.id })
                           }
+                          menu={rowMenu(
+                            analysis.label,
+                            analysisMenuItems(analysis),
+                          )}
                         />
                       ))}
                     </Section>
@@ -370,41 +381,43 @@ export function TopicsMapPicker({
                 )}
               </div>
               {/* Too narrow on phones, where a tap selects before the preview could help. */}
-              <div className="hidden w-3/5 min-w-0 overflow-y-auto sm:block">
-                {/* At least as tall as a map preview with three top topics, so hovering between entries keeps the popover's height. Set inside the pane so short viewports still scroll it. */}
-                <div className="min-h-89.5 p-4">
-                  {shownRule && (
-                    <RulePreview
-                      key={shownRule.id}
-                      projectId={projectId}
-                      usePreviewTopics={usePreviewTopics}
-                      rule={shownRule}
-                      costRow={hasPreviewPane ? costRow : undefined}
-                      facetId={facetId}
-                      processingOn={processingOn}
-                      menuItems={ruleMenuItems(shownRule)}
-                    />
-                  )}
-                  {shownAnalysis && (
-                    <AnalysisPreview
-                      key={shownAnalysis.id}
-                      projectId={projectId}
-                      usePreviewTopics={usePreviewTopics}
-                      analysis={shownAnalysis}
-                      costRow={hasPreviewPane ? costRow : undefined}
-                      facetId={facetId}
-                      menuItems={analysisMenuItems(shownAnalysis)}
-                    />
-                  )}
-                  {shown.kind === "create" && (
-                    <CreatePreview
-                      entry={shown.entry}
-                      disabledReason={create?.[shown.entry]?.disabledReason}
-                      processingOn={processingOn}
-                    />
-                  )}
+              {hasPreviewPane && (
+                <div className="w-3/5 min-w-0 overflow-y-auto">
+                  {/* At least as tall as a map preview with three top topics, so hovering between entries keeps the popover's height. Set inside the pane so short viewports still scroll it. */}
+                  <div className="min-h-89.5 p-4">
+                    {shownRule && (
+                      <RulePreview
+                        key={shownRule.id}
+                        projectId={projectId}
+                        usePreviewTopics={usePreviewTopics}
+                        rule={shownRule}
+                        costRow={costRow}
+                        facetId={facetId}
+                        processingOn={processingOn}
+                        menuItems={ruleMenuItems(shownRule)}
+                      />
+                    )}
+                    {shownAnalysis && (
+                      <AnalysisPreview
+                        key={shownAnalysis.id}
+                        projectId={projectId}
+                        usePreviewTopics={usePreviewTopics}
+                        analysis={shownAnalysis}
+                        costRow={costRow}
+                        facetId={facetId}
+                        menuItems={analysisMenuItems(shownAnalysis)}
+                      />
+                    )}
+                    {shown.kind === "create" && (
+                      <CreatePreview
+                        entry={shown.entry}
+                        disabledReason={create?.[shown.entry]?.disabledReason}
+                        processingOn={processingOn}
+                      />
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </PopoverLayerProvider>
           <div
@@ -421,7 +434,7 @@ export function TopicsMapPicker({
           type="button"
           aria-label={`Topic map: ${selectedName}`}
           className={cn(
-            "ph-no-capture text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-8 max-w-72 min-w-0 items-center gap-1.5 rounded-md border pr-2 text-xs font-bold focus-visible:ring-2 focus-visible:outline-hidden md:h-7",
+            "ph-no-capture text-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 max-w-72 min-w-0 items-center gap-1.5 rounded-sm border pr-2 text-xs font-bold focus-visible:ring-2 focus-visible:outline-hidden md:h-7",
             // A leading badge sits closer to the border than plain text.
             selectedRule || selectedAnalysis ? "pl-1" : "pl-2",
           )}
@@ -569,38 +582,44 @@ function MapRow({
   selected,
   onPreview,
   onSelect,
+  menu,
 }: {
   name: string;
   meta: (string | null)[];
   selected: boolean;
   onPreview: () => void;
   onSelect: () => void;
+  /** Sits after the row's select button, outside it. */
+  menu?: ReactNode;
 }) {
   const metaText = meta.filter(Boolean).join(" · ");
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onMouseEnter={onPreview}
-      onFocus={onPreview}
-      onClick={onSelect}
-      className="hover:bg-accent focus-visible:bg-accent flex items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left focus-visible:outline-hidden"
-    >
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm" title={name}>
-            {name}
+    <div className="hover:bg-accent has-focus-visible:bg-accent flex items-center rounded-md">
+      <button
+        type="button"
+        aria-pressed={selected}
+        onMouseEnter={onPreview}
+        onFocus={onPreview}
+        onClick={onSelect}
+        className="flex min-w-0 flex-1 items-center justify-between gap-3 px-2.5 py-2 text-left focus-visible:outline-hidden"
+      >
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm" title={name}>
+              {name}
+            </span>
+          </span>
+          <span
+            className="text-muted-foreground truncate text-xs"
+            title={metaText}
+          >
+            {metaText}
           </span>
         </span>
-        <span
-          className="text-muted-foreground truncate text-xs"
-          title={metaText}
-        >
-          {metaText}
-        </span>
-      </span>
-      {selected && <Check size="base" color="default" aria-hidden />}
-    </button>
+        {selected && <Check size="base" color="default" aria-hidden />}
+      </button>
+      {menu && <div className="shrink-0 pr-1">{menu}</div>}
+    </div>
   );
 }
 

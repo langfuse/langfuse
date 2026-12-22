@@ -310,7 +310,7 @@ export function SessionConversationalView(
         </div>
         {props.controller.entrySettled ? null : (
           <div className="absolute inset-0 overflow-auto">
-            <SessionConversationTimeline variant="loading" />
+            <SessionConversationTimeline variant="loading" surface="session" />
           </div>
         )}
       </div>

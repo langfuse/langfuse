@@ -337,16 +337,16 @@ describe("DataTableToolbar presentation controls", () => {
           />
         }
       />,
+      { wrapper: LayerProvider },
     );
 
     expect(
-      screen.queryByRole("menuitem", { name: "Off — values only" }),
+      screen.queryByRole("menuitemradio", { name: "Off — values only" }),
     ).toBeNull();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Display" }), {
-      key: "Enter",
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Display" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Diff" }));
     fireEvent.click(
-      screen.getByRole("menuitem", { name: "Off — values only" }),
+      screen.getByRole("menuitemradio", { name: "Off — values only" }),
     );
     expect(onDiffModeChange).toHaveBeenCalledExactlyOnceWith("off");
     fireEvent.click(screen.getByRole("button", { name: /^Columns/ }));

@@ -366,6 +366,8 @@ const genericUsageNames = [
   "cache_creation.5m_input_tokens",
   "cache_creation.1h_input_tokens",
   "reasoning.output_tokens",
+  "reasoning_tokens",
+  "details.reasoning_tokens",
   "completion_details.reasoning",
   "completion_details.audio",
 ] as const;

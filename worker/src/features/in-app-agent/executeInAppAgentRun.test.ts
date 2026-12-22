@@ -19,7 +19,7 @@ import {
 } from "@langfuse/shared/rbac";
 import { ResumeForwardedPropsSchema } from "./runtime/types";
 import { env } from "../../env";
-import { InAppAgentSkillSource } from "./runtime/skill-source";
+import { InAppAgentSkillSource } from "./runtime/skills/skill-source";
 import { LANGFUSE_HALO_SKILLS } from "@repo/langfuse-skills";
 
 const createConversationId = () => `aconv_${randomUUID()}`;
@@ -104,6 +104,7 @@ const scenarioRef = vi.hoisted(() => ({
 
 const observabilityRef = vi.hoisted(() => ({
   traceException: vi.fn(),
+  recordIncrement: vi.fn(),
 }));
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
@@ -113,6 +114,10 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
     ...actual,
     traceException: (...args: unknown[]) =>
       observabilityRef.traceException(...args),
+    recordIncrement: (...args: Parameters<typeof actual.recordIncrement>) => {
+      observabilityRef.recordIncrement(...args);
+      return actual.recordIncrement(...args);
+    },
   };
 });
 
@@ -400,6 +405,7 @@ describe("executeInAppAgentRun", () => {
     scenarioRef.instanceEnabled = true;
     scenarioRef.failFinishClaimedRun = false;
     observabilityRef.traceException.mockClear();
+    observabilityRef.recordIncrement.mockClear();
   });
 
   it("executes linked automations through the shared driver with read-only policy", async () => {
@@ -607,11 +613,12 @@ describe("executeInAppAgentRun", () => {
     await executeInAppAgentRun({ projectId, runId: run.id });
   });
 
-  it("defaults legacy continuation context to an empty array", async () => {
+  it("uses the current role for legacy continuations without saved context", async () => {
     const { projectId, run } = await seedApprovedContinuation();
 
     scenarioRef.current = async ({ input, options }) => {
       expect(input.context).toEqual([]);
+      expect(options.langfuseMcp.toolPolicy.available).toContain("listTopics");
       await options.onComplete();
       await options.onFinish();
     };
@@ -771,6 +778,54 @@ describe("executeInAppAgentRun", () => {
     expect(finished.errorCode).toBe("output_limit");
     expect(finished.errorMessage).toMatch(/output-token limit/i);
   });
+
+  it.each([
+    {
+      ending: "after a tool result",
+      expectedClass: "after_tool_result",
+      tail: [] as unknown[],
+    },
+    {
+      ending: "with thinking only",
+      expectedClass: "thinking_only",
+      tail: [
+        { type: "REASONING_START", messageId: "r-1" },
+        { type: "REASONING_MESSAGE_CONTENT", messageId: "r-1", delta: "So" },
+      ],
+    },
+    {
+      ending: "with an answer",
+      expectedClass: undefined,
+      tail: [textChunk("The prompt is live.")],
+    },
+  ])(
+    "counts SUCCEEDED turns ending $ending by empty-answer class",
+    async ({ expectedClass, tail }) => {
+      const { projectId, run } = await seedBackgroundRun();
+
+      scenarioRef.current = async ({ options }) => {
+        await options.onEvent(textChunk("Let me check."));
+        await options.onEvent({
+          type: "TOOL_CALL_RESULT",
+          messageId: "tool-msg-1",
+          toolCallId: "tool-call-read",
+          content: "{}",
+          role: "tool",
+        });
+        for (const event of tail) await options.onEvent(event);
+        await options.onComplete();
+        await options.onFinish();
+      };
+
+      await executeInAppAgentRun({ projectId, runId: run.id });
+
+      expect((await getRun(projectId, run.id)).status).toBe("SUCCEEDED");
+      const emptyAnswerCalls = observabilityRef.recordIncrement.mock.calls
+        .filter(([stat]) => stat === "langfuse.in_app_agent.empty_final_answer")
+        .map(([, , tags]) => tags?.class);
+      expect(emptyAnswerCalls).toEqual(expectedClass ? [expectedClass] : []);
+    },
+  );
 
   it("acknowledges duplicate delivery without executing (claim CAS returns no row)", async () => {
     const { projectId, run } = await seedBackgroundRun({ status: "RUNNING" });

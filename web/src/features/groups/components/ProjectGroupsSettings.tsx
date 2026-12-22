@@ -1,3 +1,4 @@
+import { PlanLockedPage } from "@/src/features/plan-locks/components/PlanLockedPage/PlanLockedPage";
 import { useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import { projectRoleAccessRights, type Role } from "@langfuse/shared";
@@ -114,14 +115,7 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
   const closeGroup = () => setOpenGroupId(undefined);
 
   const groups = useProjectGroups(projectId, hasAdminApi && canRead);
-  const setRole = useSetGroupProjectRole(
-    (groupId) =>
-      groups.data?.find((group) => group.id === groupId)?.displayName ??
-      "Group",
-  );
-  const pendingGroupId = setRole.isPending
-    ? (setRole.variables?.groupId ?? null)
-    : null;
+  const setRole = useSetGroupProjectRole();
 
   // A role can be granted or taken away only if you hold all of its permissions.
   const projectRoles = (current: string | null): Role[] => [
@@ -165,17 +159,6 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
     </>
   );
 
-  if (!hasAdminApi) {
-    return (
-      <div>
-        {header}
-        <Banner title="Not available">
-          Groups are not available on your plan. Please upgrade to access this
-          feature.
-        </Banner>
-      </div>
-    );
-  }
   if (!canRead) {
     return (
       <div>
@@ -183,6 +166,19 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
         <Banner title="Access denied">
           You do not have permission to view the members of this project.
         </Banner>
+      </div>
+    );
+  }
+  if (!hasAdminApi) {
+    return (
+      <div>
+        {header}
+        <PlanLockedPage lock="groups">
+          <Banner title="Not available">
+            Groups are not available on your plan. Please upgrade to access this
+            feature.
+          </Banner>
+        </PlanLockedPage>
       </div>
     );
   }
@@ -194,13 +190,6 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
         <div className="mb-4">
           <Banner title="Project roles are not available on your plan">
             Groups can still get access through their organization role.
-          </Banner>
-        </div>
-      )}
-      {setRole.error && (
-        <div className="mb-4">
-          <Banner variant="error" title="Could not save the group role">
-            {setRole.error.message}
           </Banner>
         </div>
       )}
@@ -222,13 +211,15 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
               orgRole={group.orgRole}
               projectRole={group.projectRole}
               grantableRoles={projectRoles(group.projectRole)}
-              disabledReason={
-                pendingGroupId === group.id ? "Saving…" : editBlockedReason
-              }
+              disabledReason={editBlockedReason}
               onChange={(role) => {
                 // Project group roles never include AI Gateway.
                 if (role === "AI_GATEWAY") return;
-                setRole.mutate({ projectId, groupId: group.id, role });
+                return setRole.mutateAsync({
+                  projectId,
+                  groupId: group.id,
+                  role,
+                });
               }}
               onDone={() => {
                 closeDialog();

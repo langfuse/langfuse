@@ -19,10 +19,18 @@ const sharedExclude = ["**/node_modules/**", "**/.next/**", "**/dist/**"];
 const GLOBAL_STATE_PATTERN =
   /vi\.(mock|doMock|unmock|spyOn|useFakeTimers|setSystemTime|resetModules|stubEnv|stubGlobal|unstubAllEnvs|unstubAllGlobals)|process\.env\.[A-Z0-9_]+\s*=[^=]|process\.env\[[^\]]+\]\s*=[^=]|delete\s+process\.env|\(env as any\)\.\w+\s*=[^=]|\.(disconnect|quit|shutdown)\(|disconnectQueues/;
 
-const allServerTestFiles = globSync("src/**/server/**/*.servertest.{ts,tsx}", {
-  cwd: import.meta.dirname,
-  exclude: ["**/node_modules/**", "src/__e2e__/**"],
-});
+const allServerTestFiles = globSync(
+  [
+    "src/**/server/**/*.servertest.{ts,tsx}",
+    ...(process.env.VITEST_SKIP_BUN_TESTS === "1"
+      ? []
+      : ["src/__tests__/server/unit/**/*.unit.test.ts"]),
+  ],
+  {
+    cwd: import.meta.dirname,
+    exclude: ["**/node_modules/**", "src/__e2e__/**"],
+  },
+);
 const SHARED_SOURCE_IDENTITY_PATTERN =
   /@langfuse\/shared\/(?:in-app-agent|topics|src\/env)/;
 // Derive membership from imports so new tests cannot silently miss aliases.
@@ -175,11 +183,14 @@ export default mergeConfig(sharedConfig, {
         extends: "./vitest.shared.mts",
         test: {
           name: "in-source",
+          // Only collect import.meta.vitest blocks, not standalone *.test.ts files.
+          include: [],
           includeSource: ["./src/**/*.{ts,tsx}"],
           exclude: [
             ...sharedExclude,
             "src/**/*.clienttest.{ts,tsx}",
             "src/**/*.servertest.{ts,tsx}",
+            "src/**/*.unit.test.ts",
             "src/**/__tests__/**",
             "src/**/__e2e__/**",
           ],
@@ -224,7 +235,11 @@ export default mergeConfig(sharedConfig, {
         "ai-gateway-e2e-server",
         ["src/__e2e__/ai-gateway/*.gatewaye2e.{ts,tsx}"],
         // Every suite reconfigures the same organization's connections.
-        { isolate: true, fileParallelism: false },
+        {
+          isolate: true,
+          fileParallelism: false,
+          resolve: sharedSourceResolve,
+        },
       ),
     ],
   },

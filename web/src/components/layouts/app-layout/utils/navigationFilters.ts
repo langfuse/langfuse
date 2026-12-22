@@ -11,6 +11,8 @@ import type { Session } from "next-auth";
 import { isInternalFeaturePreviewFlag } from "@/src/features/feature-flags/available-flags";
 import { getContextualFeatureFlags } from "@/src/features/feature-flags/utils";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
+import { getHaloSectionAccess } from "@/src/features/in-app-agent/fns/getHaloSectionAccess";
 import { visibleGatewayPages } from "@/src/features/ai-gateway/fns/visibleGatewayPages";
 /** Organization type from user session (can be null when not in project/org context) */
 type Organization =
@@ -22,7 +24,6 @@ function canRecoverV4(ctx: NavigationFilterContext): boolean {
   return (
     ctx.isLangfuseCloud &&
     Boolean(ctx.routerProjectId) &&
-    ctx.forceV3Experience !== true &&
     ctx.session?.environment?.v4WriteMode === "dual" &&
     ctx.session?.user?.canToggleV4 === false &&
     ctx.session?.user?.v4BetaEnabled === false
@@ -94,7 +95,8 @@ const filters = {
     if (route.featureFlag === undefined) return route;
 
     if (isInternalFeaturePreviewFlag(route.featureFlag)) {
-      return ctx.session?.user?.featureFlags?.[route.featureFlag] === true
+      return ctx.internalFeaturesEnabled &&
+        ctx.session?.user?.featureFlags?.[route.featureFlag] === true
         ? route
         : null;
     }
@@ -158,17 +160,20 @@ const filters = {
   },
 
   /**
-   * Filter routes based on organization-level RBAC scope
+   * Filter routes based on organization-level RBAC scope; on project pages,
+   * the scope is checked in the project's organization
    */
   organizationRbac: (
     route: Route,
     ctx: NavigationFilterContext,
+    organization: Organization,
   ): Route | null => {
-    if (!route.organizationRbacScope || !ctx.routerOrganizationId) return route;
+    const organizationId = ctx.routerOrganizationId ?? organization?.id;
+    if (!route.organizationRbacScope || !organizationId) return route;
 
     const hasScope = hasOrganizationAccess({
       session: ctx.session,
-      organizationId: ctx.routerOrganizationId,
+      organizationId,
       scope: route.organizationRbacScope,
     });
 
@@ -193,13 +198,20 @@ const filters = {
     return route.show({
       organization: organization ?? undefined,
       projectId: ctx.routerProjectId,
+      canViewHalo: getHaloSectionAccess({
+        session: ctx.session,
+        projectId: ctx.routerProjectId,
+        hasOrganization: Boolean(organization),
+        entitlements: ctx.entitlements,
+        internalFeaturesEnabled: ctx.internalFeaturesEnabled,
+      }).canViewHaloSection,
       canViewTopics: canViewTopics(ctx.session, ctx.routerProjectId),
+      canViewAgents: canViewAgents(ctx.session, ctx.routerProjectId),
       visibleGatewayPages: gatewayPages,
       isLangfuseCloud: ctx.isLangfuseCloud,
       hasActiveCloudIncident: ctx.hasActiveCloudIncident,
       canToggleV4: ctx.session?.user?.canToggleV4 === true,
       canRecoverV4: canRecoverV4(ctx),
-      forceV3Experience: ctx.forceV3Experience,
       v4WriteMode: ctx.session?.environment?.v4WriteMode,
       v4UpgradeUiAvailable: ctx.session?.user?.v4UpgradeUiAvailable === true,
     })
@@ -226,7 +238,7 @@ function applyFiltersToRoute(
     filters.featureFlags,
     filters.entitlements,
     filters.projectRbac,
-    filters.organizationRbac,
+    (r: Route) => filters.organizationRbac(r, ctx, organization),
     (r: Route) => filters.customShow(r, ctx, organization),
   ];
 

@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { useMemo, useState } from "react";
 import { type FilterState, type QueryType } from "@langfuse/shared";
 import {
@@ -7,7 +6,7 @@ import {
   type ViewVersion,
 } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import {
   MetricStripBand,
   type MetricStripStatus,
@@ -290,13 +289,18 @@ export function ScoresOutlierStrip({
       (valueQueryResult.isPending && !valueQueryResult.isError) ||
       placeholderMissesGrid);
 
-  const status: MetricStripStatus = !canApplyFilters
-    ? "ready"
-    : isLoading || width === 0
-      ? "loading"
-      : countQueryResult.isError || valueQueryResult.isError
-        ? "empty"
-        : "ready";
+  const status: MetricStripStatus = ((): MetricStripStatus => {
+    if (!canApplyFilters) {
+      return "ready";
+    }
+    if (isLoading || width === 0) {
+      return "loading";
+    }
+    if (countQueryResult.isError || valueQueryResult.isError) {
+      return "empty";
+    }
+    return "ready";
+  })();
 
   return (
     <MetricStripBand
@@ -317,7 +321,7 @@ export function ScoresOutlierStrip({
         />
       }
     >
-      {!canApplyFilters ? (
+      {!canApplyFilters && (
         <ScoreOutlierBarStrip
           dense={[]}
           maxValue={0}
@@ -327,7 +331,8 @@ export function ScoresOutlierStrip({
           widthPx={chartWidth}
           disabledReason="Chart unavailable for the current filters"
         />
-      ) : (
+      )}
+      {canApplyFilters && (
         <ScoreOutlierBarStrip
           dense={series.dense}
           maxValue={series.maxValue}

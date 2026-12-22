@@ -1,10 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { hasProjectAccessByRole, type Role } from "@langfuse/shared";
 import { EventType } from "@ag-ui/core";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   getLangfuseAIAwsProfile,
   getLangfuseAITraceSinkParams,
+  InAppAgentRunQueue,
   logger,
+  QueueJobs,
   recordIncrement,
   traceException,
   type InAppAgentRunQueueEventType,
@@ -43,6 +46,7 @@ import {
   finishClaimedRun,
   heartbeatClaimedRun,
   reconcileConversationRuns,
+  startNextQueuedMessageInTransaction,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import {
   assertHaloAutomationLease,
@@ -54,9 +58,8 @@ import {
   buildInAppAgentToolApprovalSidecar,
   createInAppAgentMcpRunOverride,
   createInAppAgentToolPolicy,
+  getInAppAgentApprovedMcpToolNames,
   getInAppAgentMcpAllowedToolNames,
-  getInAppAgentRegistryToolName,
-  type InAppAgentUserAccess,
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   IN_APP_AGENT_HEARTBEAT_INTERVAL_MS,
@@ -70,10 +73,13 @@ import {
 import { createInAppAgentSandbox } from "./runtime/sandbox/service";
 import { executeAgentRun } from "./executeAgentRun";
 import { getInAppAgentPromptAndSkills } from "./runtime/promptAndSkills";
+import { getInAppAgentToolSearchTool } from "./runtime/model";
+import { isLangfuseMcpToolName } from "./runtime/tools";
 import { resolveLangfuseMcpUrl } from "./resolveLangfuseMcpUrl";
 import type { AgUiRunAgentInput } from "./runtime/types";
 
 import { env } from "../../env";
+import { isContextLengthExceededError } from "../../utils/llmContextLengthError";
 
 const inAppAgentApiKeyName = "In-app agent MCP session";
 
@@ -383,10 +389,15 @@ export async function executeInAppAgentRun(
     }
 
     const request = parsedRequest.data;
+    const toolSearchToolName = getInAppAgentToolSearchTool(modelConfig)?.name;
     const replayMessages = await getConversationMessagesForReplay({
       prisma,
       projectId,
       conversationId: conversation.id,
+      replay: {
+        isProviderTool: (toolName) => toolName === toolSearchToolName,
+        hidesResultMeta: isLangfuseMcpToolName,
+      },
     });
     const approvalRequest =
       request.kind === "approvalDecision"
@@ -435,30 +446,27 @@ export async function executeInAppAgentRun(
 
     isApprovedContinuation =
       request.kind === "approvalDecision" && request.approved;
-    const approvedRegistryToolName = isApprovedContinuation
-      ? getInAppAgentRegistryToolName(approvalRequest?.toolName)
-      : undefined;
-
-    const userAccess: InAppAgentUserAccess = {
-      projectRole: access.projectRole,
-      topicsAvailable: request.topicsAvailable === true,
-    };
+    const approvedMcpToolNames = isApprovedContinuation
+      ? getInAppAgentApprovedMcpToolNames(approvalRequest)
+      : [];
 
     // Rebuild each run so grants invalidated by role changes drop out.
     const toolPolicy =
       automation?.toolPolicy ??
       createInAppAgentToolPolicy({
-        userAccess,
+        userAccess: { projectRole: access.projectRole },
         alwaysAllowedTools: conversation.alwaysAllowedTools,
       });
 
     const allowedToolNames = getInAppAgentMcpAllowedToolNames(
       toolPolicy,
-      approvedRegistryToolName,
+      approvedMcpToolNames,
     );
     const runOverride =
       allowedToolNames.length > 0
-        ? await createInAppAgentMcpRunOverride({ toolNames: allowedToolNames })
+        ? await createInAppAgentMcpRunOverride({
+            toolNames: allowedToolNames,
+          })
         : undefined;
 
     // ---- Sandbox (session created/resumed lazily per tool call). ----
@@ -527,6 +535,9 @@ export async function executeInAppAgentRun(
     const pendingPersistedEvents: AgUiEvent[] = [];
     const flushPersistedRunEvents = (
       finish?: Parameters<typeof flushPendingRunEvents>[0]["finish"],
+      onSucceededInTransaction?: Parameters<
+        typeof flushPendingRunEvents
+      >[0]["onSucceededInTransaction"],
     ) =>
       flushPendingRunEvents({
         prisma,
@@ -536,9 +547,15 @@ export async function executeInAppAgentRun(
         automationRunId,
         pendingEvents: pendingPersistedEvents,
         finish,
+        onSucceededInTransaction,
       });
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
+    let turnTail: TurnTail = {
+      afterToolResult: false,
+      reasoning: false,
+      visibleText: false,
+    };
 
     const execution = {
       input: agentInput,
@@ -597,6 +614,7 @@ export async function executeInAppAgentRun(
           }
 
           pendingPersistedEvents.push(persistedEvent);
+          turnTail = nextTurnTail(turnTail, persistedEvent);
 
           if (persistedEvent.type === "TOOL_CALL_START") {
             const toolCallId =
@@ -648,12 +666,39 @@ export async function executeInAppAgentRun(
           if (outcome?.truncatedByOutputLimit) {
             recordIncrement("langfuse.in_app_agent.output_limit_reached", 1);
           }
+          const emptyAnswerClass =
+            interruptRequest ||
+            outcome?.truncatedByStepLimit ||
+            outcome?.truncatedByOutputLimit
+              ? undefined
+              : classifyEmptyFinalAnswer(turnTail);
+          if (emptyAnswerClass) {
+            recordIncrement("langfuse.in_app_agent.empty_final_answer", 1, {
+              class: emptyAnswerClass,
+            });
+          }
 
+          // The next queued follow-up starts in the transaction that settles
+          // this run, so a watching browser never sees the conversation idle.
+          const queued: { runId: string | null } = { runId: null };
           await flushPersistedRunEvents(
             interruptRequest
               ? { status: InAppAgentRunStatus.AWAITING_APPROVAL }
               : resolveCompletedRunFinish(outcome),
+            automationRunId
+              ? undefined
+              : async (tx) => {
+                  queued.runId = await startNextQueuedMessageInTransaction({
+                    tx,
+                    projectId,
+                    conversationId: conversation.id,
+                    finishedRunId: runId,
+                  });
+                },
           );
+          if (queued.runId) {
+            await enqueueQueuedFollowUpRun(projectId, queued.runId);
+          }
         },
         onAbort: async () => {
           const reason = abortController.signal.reason as AbortReason;
@@ -695,6 +740,9 @@ export async function executeInAppAgentRun(
           // erroring it. Mark the job span now so Datadog APM status:error
           // still has @error.message after we ACK the BullMQ job.
           traceException(error);
+          if (isContextLengthExceededError(error)) {
+            recordIncrement("langfuse.in_app_agent.context_length_exceeded", 1);
+          }
           await flushPersistedRunEvents({
             status: InAppAgentRunStatus.FAILED,
             ...(failureCode() ?? {
@@ -731,7 +779,7 @@ export async function executeInAppAgentRun(
           user: {
             id: triggeredByUserId,
             email: access.email,
-            projectRole: userAccess.projectRole,
+            projectRole: access.projectRole,
           },
         }),
         sandbox: sandboxState?.sandbox,
@@ -805,7 +853,7 @@ async function resolveUserProjectAccess(params: {
   orgId: string;
   authorizedByAutomation: boolean;
 }): Promise<{
-  projectRole?: Role;
+  projectRole: Role;
   email: string | null;
   v4BetaEnabled: boolean;
 } | null> {
@@ -845,6 +893,40 @@ async function resolveUserProjectAccess(params: {
   };
 }
 
+async function enqueueQueuedFollowUpRun(projectId: string, runId: string) {
+  try {
+    const queue = InAppAgentRunQueue.getInstance();
+    if (!queue) {
+      throw new Error("In-app agent run queue is unavailable");
+    }
+    await queue.add(
+      QueueJobs.InAppAgentRunJob,
+      {
+        timestamp: new Date(),
+        id: randomUUID(),
+        name: QueueJobs.InAppAgentRunJob,
+        payload: { projectId, runId },
+      },
+      { jobId: runId },
+    );
+  } catch (error) {
+    logger.error("Failed to enqueue queued in-app agent follow-up", {
+      error,
+      projectId,
+      runId,
+    });
+    await prisma.inAppAgentRun.updateMany({
+      where: { id: runId, projectId, status: InAppAgentRunStatus.QUEUED },
+      data: {
+        status: InAppAgentRunStatus.FAILED,
+        finishedAt: new Date(),
+        errorCode: InAppAgentRunErrorCode.ENQUEUE_FAILED,
+        errorMessage: "Couldn't start the queued message",
+      },
+    });
+  }
+}
+
 function resolveCompletedRunFinish(outcome?: {
   truncatedByStepLimit: boolean;
   truncatedByOutputLimit: boolean;
@@ -865,6 +947,45 @@ function resolveCompletedRunFinish(outcome?: {
     };
   }
   return { status: InAppAgentRunStatus.SUCCEEDED };
+}
+
+/** What the turn produced since its last tool result. */
+type TurnTail = {
+  afterToolResult: boolean;
+  reasoning: boolean;
+  visibleText: boolean;
+};
+
+function nextTurnTail(tail: TurnTail, event: AgUiEvent): TurnTail {
+  switch (event.type) {
+    case EventType.TOOL_CALL_RESULT:
+      return { afterToolResult: true, reasoning: false, visibleText: false };
+    case EventType.TEXT_MESSAGE_CHUNK:
+    case EventType.TEXT_MESSAGE_CONTENT:
+      return typeof event.delta === "string" && event.delta.trim()
+        ? { ...tail, visibleText: true }
+        : tail;
+    case EventType.REASONING_START:
+    case EventType.REASONING_MESSAGE_START:
+    case EventType.REASONING_MESSAGE_CHUNK:
+    case EventType.REASONING_MESSAGE_CONTENT:
+      return { ...tail, reasoning: true };
+    default:
+      // A tool call alone does not end the tail: only its result does.
+      return tail;
+  }
+}
+
+/**
+ * A turn that ends without text after its last tool result shows the user no
+ * answer, yet Mastra treats an empty or reasoning-only `stop` as final.
+ */
+function classifyEmptyFinalAnswer(
+  tail: TurnTail,
+): "thinking_only" | "after_tool_result" | "empty_step" | undefined {
+  if (tail.visibleText) return undefined;
+  if (tail.reasoning) return "thinking_only";
+  return tail.afterToolResult ? "after_tool_result" : "empty_step";
 }
 
 function findPersistedApprovalRequest(

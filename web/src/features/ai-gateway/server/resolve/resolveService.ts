@@ -3,6 +3,7 @@ import type { GatewayIngestionMode } from "@langfuse/shared/src/db";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
+  decryptSecretHeaders,
   instrumentAsync,
   logger,
 } from "@langfuse/shared/src/server";
@@ -13,8 +14,11 @@ import {
   type Es256JwtSigner,
 } from "@/src/server/utils/jwt";
 
+import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
+import { resolveGatewayRateLimits } from "@/src/features/ai-gateway/fns/resolveGatewayRateLimits";
 import {
   type GatewayApiKeyAuthContext,
   type GatewayVirtualModelResolvedStep,
@@ -36,10 +40,12 @@ import {
   type GatewayResolveResponseV1,
   type GatewayResolveResponseV2,
   type GatewayResolveSteps,
+  type GatewayResolveTargetRequestConfig,
   type GatewayResolveVersion,
   getGatewayUpstream,
   getGatewayUpstreamSecret,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import type { GatewayVirtualModelConfig } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import { findGatewayModelPricing } from "@/src/features/ai-gateway/server/resolve/gatewayModelPricing";
 
 export { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -168,18 +174,8 @@ export class GatewayResolveService {
         params.context.organizationId,
       );
       const { context } = params;
-      const { ingestionProjectId } = context;
-      const ingestionMode = getIngestionMode(context);
-      // NONE mode delivers nothing to Langfuse, so it needs neither an
-      // ingestion project nor ingestion signing keys.
-      const deliversToLangfuse = ingestionMode !== "NONE";
-
-      if (!ingestionMode || (deliversToLangfuse && !ingestionProjectId)) {
-        throw new GatewayResolveError(
-          "Gateway ingestion project is unavailable",
-          403,
-        );
-      }
+      const { ingestionMode, ingestionProjectId, deliversToLangfuse } =
+        requireGatewayIngestionConfig(context);
       if (!context.connection || !context.providerModel) {
         throw new GatewayResolveError(
           "No enabled gateway connection supports this API format",
@@ -205,30 +201,39 @@ export class GatewayResolveService {
         resolveGuardrails(context.guardrails, context.organizationId),
       ]);
       const resolveVersion = params.resolveVersion ?? 1;
+      const policySlug = resolvedTarget.virtualModel
+        ? formatGatewayModelSlug(
+            GATEWAY_VIRTUAL_MODEL_NAMESPACE,
+            resolvedTarget.virtualModel.slug,
+          )
+        : formatGatewayModelSlug(
+            resolvedTarget.primaryConnection.name,
+            resolvedTarget.primaryConnection.provider_model,
+          );
+      // Rate limits run in every ingestion mode, including NONE (like guardrails).
+      const rateLimits = resolveGatewayRateLimits({
+        policies: context.rateLimitPolicies,
+        policySlug,
+        apiKeyId: context.apiKeyId,
+        userId: context.userId,
+        userGroupIds: context.userGroups.map((group) => group.id),
+        connectionId: resolvedTarget.primaryConnection.id,
+        providerModel: resolvedTarget.primaryConnection.provider_model,
+        virtualModelId: resolvedTarget.virtualModel?.id ?? null,
+      });
       const base = {
         attribution: {
-          organization_id: context.organizationId,
-          project_id: ingestionProjectId,
-          key_id: context.apiKeyId,
-          user_id: context.userId,
-          key_name: context.apiKeyName,
-          user_name: context.userName,
-          user_email: context.userEmail,
-          user_groups: context.userGroups,
-          key_metadata: context.keyMetadata,
+          ...buildGatewayResolveBaseAttribution(context, ingestionProjectId),
           provider_connection_id: resolvedTarget.primaryConnection.id,
         },
-        ingestion_mode:
-          ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
-        ingestion:
-          deliversToLangfuse && ingestionProjectId
-            ? this.createIngestionResponse({
-                mode: ingestionMode,
-                organizationId: context.organizationId,
-                projectId: ingestionProjectId,
-              })
-            : null,
+        ...buildGatewayResolveIngestionPayload({
+          organizationId: context.organizationId,
+          ingestionMode,
+          ingestionProjectId,
+          deliversToLangfuse,
+        }),
         spend_limits: spendLimits,
+        rate_limits: rateLimits,
         ...resolvedGuardrails,
         request_limits: {
           allow_fast_mode: context.requestOptions.allowFastMode,
@@ -394,6 +399,7 @@ export class GatewayResolveService {
         targets: step.targets.flatMap((target) => {
           const baseConnection = connectionById.get(target.connection.id);
           if (!baseConnection) return [];
+          const requestConfig = toWireTargetRequestConfig(target.requestConfig);
           return [
             {
               connection: {
@@ -402,6 +408,7 @@ export class GatewayResolveService {
               },
               pricing: pricingByModel.get(target.providerModel) ?? null,
               weight: target.weight,
+              ...(requestConfig ? { request_config: requestConfig } : {}),
             },
           ];
         }),
@@ -513,45 +520,157 @@ export class GatewayResolveService {
       );
     }
   }
+}
 
-  private createIngestionResponse(params: {
-    mode: GatewayIngestionMode;
-    organizationId: string;
-    projectId: string;
-  }) {
-    const signer = getGatewayIngestionTokenSigner();
-    if (!signer) {
-      throw new GatewayResolveError(
-        "Gateway ingestion signing is not configured",
-        503,
-      );
-    }
-    return {
-      access_token: signer.sign({
-        expiresInSeconds: GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
-        claims: {
-          version: 1,
-          organization_id: params.organizationId,
-          project_id: params.projectId,
-          ingestion_mode:
-            params.mode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
-          scope: "gateway-ingest",
-        },
-      }),
-      token_type: "Bearer" as const,
-      expires_at:
-        Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
-    };
+export function buildGatewayResolveBaseAttribution(
+  context: Pick<
+    GatewayApiKeyAuthContext,
+    | "organizationId"
+    | "apiKeyId"
+    | "userId"
+    | "apiKeyName"
+    | "userName"
+    | "userEmail"
+    | "userGroups"
+    | "keyMetadata"
+  >,
+  ingestionProjectId: string | null,
+) {
+  return {
+    organization_id: context.organizationId,
+    project_id: ingestionProjectId,
+    key_id: context.apiKeyId,
+    user_id: context.userId,
+    key_name: context.apiKeyName,
+    user_name: context.userName,
+    user_email: context.userEmail,
+    user_groups: context.userGroups,
+    key_metadata: context.keyMetadata,
+  };
+}
+
+export function buildGatewayResolveIngestionPayload(params: {
+  organizationId: string;
+  ingestionMode: GatewayIngestionMode;
+  ingestionProjectId: string | null;
+  deliversToLangfuse: boolean;
+}) {
+  return {
+    ingestion_mode:
+      params.ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
+    ingestion:
+      params.deliversToLangfuse && params.ingestionProjectId
+        ? createGatewayIngestionGrant({
+            mode: params.ingestionMode,
+            organizationId: params.organizationId,
+            projectId: params.ingestionProjectId,
+          })
+        : null,
+  };
+}
+
+function createGatewayIngestionGrant(params: {
+  mode: GatewayIngestionMode;
+  organizationId: string;
+  projectId: string;
+}) {
+  const signer = getGatewayIngestionTokenSigner();
+  if (!signer) {
+    throw new GatewayResolveError(
+      "Gateway ingestion signing is not configured",
+      503,
+    );
   }
+  return {
+    access_token: signer.sign({
+      expiresInSeconds: GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
+      claims: {
+        version: 1,
+        organization_id: params.organizationId,
+        project_id: params.projectId,
+        ingestion_mode:
+          params.mode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
+        scope: "gateway-ingest",
+      },
+    }),
+    token_type: "Bearer" as const,
+    expires_at:
+      Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
+  };
+}
+
+function toWireTargetRequestConfig(
+  config: GatewayVirtualModelConfig | undefined,
+): GatewayResolveTargetRequestConfig | undefined {
+  if (!config) return undefined;
+  let wireHeaders: GatewayResolveTargetRequestConfig["headers"];
+  if (config.headers) {
+    const decryptedSet = config.headers.set
+      ? decryptSecretHeaders(config.headers.set)
+      : undefined;
+    const flatSetEntries = decryptedSet
+      ? Object.entries(decryptedSet).map(
+          ([name, headerObj]) => [name, headerObj.value] as const,
+        )
+      : [];
+    const set =
+      flatSetEntries.length > 0
+        ? Object.fromEntries(flatSetEntries)
+        : undefined;
+    const remove =
+      config.headers.remove && config.headers.remove.length > 0
+        ? config.headers.remove
+        : undefined;
+    if (set || remove) {
+      wireHeaders = {
+        ...(set ? { set } : {}),
+        ...(remove ? { remove } : {}),
+      };
+    }
+  }
+  const wire: GatewayResolveTargetRequestConfig = {
+    ...(config.overrideParams
+      ? { override_params: config.overrideParams }
+      : {}),
+    ...(config.dropParams ? { drop_params: config.dropParams } : {}),
+    ...(config.timeoutMs !== undefined ? { timeout_ms: config.timeoutMs } : {}),
+    ...(config.retries !== undefined && config.retries > 0
+      ? { retries: config.retries }
+      : {}),
+    ...(wireHeaders ? { headers: wireHeaders } : {}),
+  };
+  return Object.keys(wire).length > 0 ? wire : undefined;
 }
 
 // Applied after the resolve cache, so an entry cached as NONE still captures
 // on Cloud.
-function getIngestionMode(context: GatewayApiKeyAuthContext) {
+function getIngestionMode(
+  context: Pick<GatewayApiKeyAuthContext, "ingestionMode">,
+) {
   return (
     context.ingestionMode &&
     getEffectiveGatewayIngestionMode(context.ingestionMode)
   );
+}
+
+export function requireGatewayIngestionConfig(
+  context: Pick<
+    GatewayApiKeyAuthContext,
+    "ingestionMode" | "ingestionProjectId"
+  >,
+) {
+  const ingestionMode = getIngestionMode(context);
+  const { ingestionProjectId } = context;
+  // NONE mode delivers nothing to Langfuse, so it needs neither an
+  // ingestion project nor ingestion signing keys.
+  const deliversToLangfuse = ingestionMode !== "NONE";
+  if (!ingestionMode || (deliversToLangfuse && !ingestionProjectId)) {
+    throw new GatewayResolveError(
+      "Gateway ingestion project is unavailable",
+      403,
+    );
+  }
+  return { ingestionMode, ingestionProjectId, deliversToLangfuse };
 }
 
 // NONE mode records no spend, so it enforces no limits.

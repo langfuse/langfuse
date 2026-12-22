@@ -1,3 +1,4 @@
+import { agentScopeFromSelection } from "@/src/features/agents/lib/agentScope";
 /**
  * Tests for the dashboard query scheduler and its reset-key contract.
  *
@@ -85,6 +86,95 @@ it.each([
     render(createElement(Page));
     await screen.findByText(message);
     expect(errorToast).toHaveBeenCalledTimes(inline ? 0 : 1);
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
+
+it("keeps scoped retries on tRPC", async () => {
+  let attempts = 0;
+  let name = "Researcher";
+  const fetchMock = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (request) => {
+      if (String(request).includes("execute-query-stream"))
+        return new Response(JSON.stringify({ message: "Wrong transport" }), {
+          status: 503,
+        });
+      attempts++;
+      if (attempts === 1)
+        return new Response(
+          JSON.stringify({
+            error: {
+              json: {
+                message: "Temporary query failure",
+                code: -32603,
+                data: {
+                  code: "INTERNAL_SERVER_ERROR",
+                  httpStatus: 503,
+                  path: "dashboard.executeQuery",
+                },
+              },
+            },
+          }),
+          { status: 503, headers: { "Content-Type": "application/json" } },
+        );
+      const queryInput = JSON.parse(
+        new URL(String(request)).searchParams.get("input") ?? "{}",
+      );
+      const count = queryInput.json?.agentScope?.name === "Archive" ? 13 : 7;
+      return new Response(
+        JSON.stringify({
+          result: { data: { json: [{ count_count: count }] } },
+        }),
+        {
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    });
+  const Page = api.withTRPC(() => {
+    const result = useScheduledDashboardExecuteQuery(
+      {
+        projectId: "project-retry",
+        version: "v2",
+        agentScope: { name },
+        query: {
+          view: "observations",
+          dimensions: [],
+          metrics: [{ measure: "count", aggregation: "count" }],
+          filters: [],
+          timeDimension: null,
+          fromTimestamp: "2026-01-01T00:00:00.000Z",
+          toTimestamp: "2026-01-02T00:00:00.000Z",
+          orderBy: null,
+        },
+      },
+      {
+        queryId: "scoped-transport-retry",
+        retry: 1,
+        retryDelay: 0,
+        meta: { silentAllErrors: true },
+      },
+    );
+    return createElement(
+      "div",
+      null,
+      result.isSuccess ? String(result.data?.[0]?.count_count) : result.error,
+    );
+  });
+  try {
+    const { rerender } = render(createElement(Page));
+    await screen.findByText("7");
+    expect(attempts).toBe(2);
+    name = "Archive";
+    rerender(createElement(Page));
+    expect(screen.queryByText("7")).not.toBeInTheDocument();
+    await screen.findByText("13");
+    expect(attempts).toBe(3);
+    name = "Researcher";
+    rerender(createElement(Page));
+    await screen.findByText("7");
+    expect(attempts).toBe(3);
   } finally {
     fetchMock.mockRestore();
   }
@@ -567,3 +657,216 @@ it.each([
     }
   },
 );
+
+it.each([false, true])(
+  "keeps dashboard scope for supported widgets (SSE requested=%s)",
+  async (useSSE) => {
+    let name: string | null = "Researcher";
+    let legacy = false;
+    let requireRun = false;
+    const inputs: Array<{
+      agentScope?: { name?: string; requireRun?: boolean };
+      planHistory?: boolean;
+    }> = [];
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (request, init) => {
+        const stream = String(request).includes("execute-query-stream");
+        const parsed = stream
+          ? JSON.parse(String(init?.body))
+          : JSON.parse(
+              new URL(String(request)).searchParams.get("input") ?? "{}",
+            ).json;
+        inputs.push(parsed);
+        const counts: Record<string, number> = { Researcher: 7, Archive: 13 };
+        const count = parsed.agentScope?.requireRun
+          ? 17
+          : (counts[parsed.agentScope?.name ?? ""] ?? 41);
+        if (stream)
+          return new Response(
+            "event: row\ndata: " +
+              JSON.stringify({ count_count: count }) +
+              "\n\nevent: done\ndata: {}\n\n",
+            { headers: { "Content-Type": "text/event-stream" } },
+          );
+        return new Response(
+          JSON.stringify({
+            result: { data: { json: [{ count_count: count }] } },
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      });
+    function Widget() {
+      const result = useScheduledDashboardExecuteQuery(
+        {
+          projectId: "project-inherited-filter",
+          version: legacy ? "v1" : "v2",
+          query: {
+            view: legacy ? "traces" : "observations",
+            dimensions: [],
+            metrics: [{ measure: "count", aggregation: "count" }],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: "2026-01-01T00:00:00.000Z",
+            toTimestamp: "2026-01-02T00:00:00.000Z",
+            orderBy: null,
+          },
+        },
+        {
+          useSSE,
+          queryId: "inherited-agent-filter",
+          meta: { silentAllErrors: true },
+        },
+      );
+      return createElement(
+        "div",
+        null,
+        result.isSuccess ? String(result.data?.[0]?.count_count) : result.error,
+      );
+    }
+    const Page = api.withTRPC(() => {
+      const store = useDashboardQueryScheduler({ maxConcurrent: 3 });
+      return (
+        <DashboardQuerySchedulerProvider
+          store={store}
+          keepsToPlanHistory
+          agentScope={agentScopeFromSelection(name, requireRun)}
+        >
+          <Widget />
+        </DashboardQuerySchedulerProvider>
+      );
+    });
+    try {
+      const { rerender } = render(createElement(Page));
+      await screen.findByText("7");
+      expect(inputs[0]?.agentScope).toEqual({ name: "Researcher" });
+      name = "Archive";
+      rerender(createElement(Page));
+      expect(screen.queryByText("7")).not.toBeInTheDocument();
+      await screen.findByText("13");
+      name = null;
+      requireRun = true;
+      rerender(createElement(Page));
+      expect(screen.queryByText("13")).not.toBeInTheDocument();
+      await screen.findByText("17");
+      expect(inputs[2]?.agentScope).toEqual({ requireRun: true });
+      legacy = true;
+      rerender(createElement(Page));
+      await screen.findByText("Clear the Agent filter to view this widget.");
+      expect(inputs).toHaveLength(3);
+      legacy = false;
+      requireRun = false;
+      rerender(createElement(Page));
+      await screen.findByText("41");
+      expect(Object.hasOwn(inputs[3]!, "agentScope")).toBe(false);
+      expect(
+        fetchMock.mock.calls.every(
+          ([url, init]) =>
+            String(url).includes("execute-query-stream") &&
+            init?.method === "POST",
+        ),
+      ).toBe(useSSE);
+      expect(inputs.every((input) => input.planHistory === true)).toBe(true);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  },
+);
+it.each([
+  { surface: "Home and dashboards", keepsToPlanHistory: true, sent: true },
+  { surface: "any other page", keepsToPlanHistory: false, sent: undefined },
+])(
+  "asks for the plan's data history only on $surface",
+  async ({ keepsToPlanHistory, sent }) => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response("event: done\ndata: {}\n\n", {
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      });
+    function Source() {
+      useScheduledDashboardExecuteQuery(
+        {
+          projectId: "history",
+          version: "v2",
+          query: {
+            view: "observations",
+            dimensions: [],
+            metrics: [{ measure: "count", aggregation: "count" }],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: "2026-01-01T00:00:00Z",
+            toTimestamp: "2026-01-02T00:00:00Z",
+            orderBy: null,
+          },
+        },
+        { queryId: "history", useSSE: true },
+      );
+      return createElement("span");
+    }
+    const Page = api.withTRPC(() => (
+      <DashboardQuerySchedulerProvider
+        store={createDashboardQuerySchedulerStore({ maxConcurrent: 1 })}
+        keepsToPlanHistory={keepsToPlanHistory}
+      >
+        <Source />
+      </DashboardQuerySchedulerProvider>
+    ));
+    const view = render(<Page />);
+    try {
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]!.planHistory).toBe(sent);
+    } finally {
+      view.unmount();
+      fetchMock.mockRestore();
+    }
+  },
+);
+
+it("releases cached widgets without exceeding React's nested update limit", async () => {
+  // React aborts after 50 nested updates. A dashboard with many cache-hit
+  // widgets used to markDone → promote → markDone in one effect flush.
+  const widgetCount = 55;
+  const store = createDashboardQuerySchedulerStore({ maxConcurrent: 1 });
+  const query = {
+    view: "traces" as const,
+    dimensions: [],
+    metrics: [{ measure: "count" as const, aggregation: "count" as const }],
+    filters: [],
+    timeDimension: null,
+    fromTimestamp: "2026-01-01T00:00:00.000Z",
+    toTimestamp: "2026-01-02T00:00:00.000Z",
+    orderBy: null,
+  };
+  function Widget({ id }: { id: string }) {
+    useScheduledDashboardExecuteQuery(
+      { projectId: "cache-hit", version: "v1", query },
+      {
+        queryId: id,
+        initialData: [],
+        fetchQuery: { key: id, fetch: async () => [] },
+      },
+    );
+    return null;
+  }
+  const Page = api.withTRPC(() => (
+    <DashboardQuerySchedulerProvider store={store}>
+      {Array.from({ length: widgetCount }, (_, index) => (
+        <Widget key={index} id={`cached-${index}`} />
+      ))}
+    </DashboardQuerySchedulerProvider>
+  ));
+  const view = render(<Page />);
+  try {
+    await waitFor(() => {
+      const items = Object.values(store.getState().items);
+      expect(items).toHaveLength(widgetCount);
+      expect(items.every((item) => item.status === "done")).toBe(true);
+    });
+  } finally {
+    view.unmount();
+  }
+});

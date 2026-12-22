@@ -1,3 +1,4 @@
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { once } from "node:events";
 import type { NextApiRequest, NextApiResponse } from "next";
 import {
@@ -7,10 +8,12 @@ import {
   ClickHouseResourceError,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
+  agentScopeConditions,
   logger,
 } from "@langfuse/shared/src/server";
 
 import { getServerAuthSession } from "@/src/server/auth";
+import { clampQueryToDataAccess } from "@/src/features/dashboard/server/clampQueryToDataAccess";
 import {
   prepareExecuteQuery,
   toClickhouseQueryOpts,
@@ -82,7 +85,7 @@ export default async function handler(
     return;
   }
 
-  const { projectId, query, version, agentScope } = parsed.data;
+  const { projectId, query, version, agentScope, planHistory } = parsed.data;
 
   // Verify user is a member of this project (mirrors enforceUserIsAuthedAndProjectMember)
   const sessionProject = session.user.organizations
@@ -91,7 +94,10 @@ export default async function handler(
     )
     .find((project) => project.id === projectId);
 
-  if (!sessionProject) {
+  if (
+    !sessionProject ||
+    (agentScope?.selection && !canViewAgents(session, projectId))
+  ) {
     res.status(403).json({ message: "Not a member of this project" });
     return;
   }
@@ -133,10 +139,13 @@ export default async function handler(
   res.on("close", onClientClosed);
 
   try {
+    const scopedQuery = planHistory
+      ? clampQueryToDataAccess(query, sessionProject.organization.plan)
+      : query;
     const prepared = await prepareExecuteQuery({
       projectId,
-      agentScope,
-      query,
+      extraEventsConditions: agentScopeConditions(agentScope, scopedQuery),
+      query: scopedQuery,
       version,
       enableSingleLevelOptimization: version === "v2",
     });

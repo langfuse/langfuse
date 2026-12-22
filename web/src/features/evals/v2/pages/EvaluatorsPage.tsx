@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { formatDistanceToNowStrict } from "date-fns";
 import capitalize from "lodash/capitalize";
 import {
@@ -62,13 +61,16 @@ import {
   createEvaluatorsTableStore,
   type EvaluatorsTableStore,
 } from "../store/evaluatorsTableStore";
-import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
-import { usdFormatter } from "@/src/utils/numbers";
-import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import {
-  evaluatorExecutionsUrl,
-  evaluatorScoresUrl,
-} from "../fns/evaluators/evaluatorScoresUrl";
+  api,
+  reportNonTrpcError,
+  reportTrpcErrorWithoutToast,
+  type RouterInputs,
+  type RouterOutputs,
+} from "@/src/utils/api";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
+import { evaluatorExecutionsUrl } from "../fns/evaluators/evaluatorExecutionsUrl";
+import { evaluatorScoresUrl } from "../fns/evaluators/evaluatorScoresUrl";
 import {
   EVALS_V2_TABS,
   getEvalsV2Tabs,
@@ -148,7 +150,7 @@ function EvaluatorsOverviewSelectionBar({
         type="button"
         variant="outline"
         size="sm"
-        className="h-8"
+        className="h-7"
         onClick={() => onDeleteSelection({ selectAll, selectedIds })}
       >
         <Trash2 size="base" color="default" __rawClassName="sm:mr-2" />
@@ -368,7 +370,7 @@ function EvaluatorsPageContent({
   );
   const utils = api.useUtils();
   const deleteMany = api.evalsV2.deleteMany.useMutation({
-    onError: (error) => trpcErrorToast(error, "evaluator.delete"),
+    onError: (error) => reportTrpcErrorWithoutToast(error, "evals"),
     onSuccess: async (_result, variables) => {
       selectionStore.getState().actions.clearSelection();
       const deleteAll = !("evaluatorIds" in variables);
@@ -381,11 +383,6 @@ function EvaluatorsPageContent({
         evaluatorCount: deletedCount,
         isAllMatching: deleteAll,
       });
-      showSuccessToast({
-        operation: "evaluator.bulk_delete",
-        title: "Evaluators deleted",
-        description: `${deletedCount} evaluator${deletedCount === 1 ? "" : "s"} deleted.`,
-      });
       await Promise.all([
         utils.evalsV2.list.invalidate({ projectId }),
         utils.evalsV2.filterOptions.invalidate({ projectId }),
@@ -395,16 +392,21 @@ function EvaluatorsPageContent({
 
   const confirmDelete = useCallback(
     async (selection: EvaluatorDeleteSelection) => {
-      await deleteMany.mutateAsync(
-        selection.scope === "allMatching"
-          ? {
-              projectId,
-              isBatchAction: true,
-              search: searchQuery ?? undefined,
-              filter: filterState,
-            }
-          : { projectId, evaluatorIds: selection.evaluatorIds },
-      );
+      try {
+        await deleteMany.mutateAsync(
+          selection.scope === "allMatching"
+            ? {
+                projectId,
+                isBatchAction: true,
+                search: searchQuery ?? undefined,
+                filter: filterState,
+              }
+            : { projectId, evaluatorIds: selection.evaluatorIds },
+        );
+      } catch (error) {
+        reportNonTrpcError(error, "evals");
+        throw error;
+      }
     },
     [deleteMany, projectId, searchQuery, filterState],
   );
@@ -493,7 +495,11 @@ function EvaluatorsPageContent({
         header: "Cost (7d)",
         size: 110,
         enableHiding: true,
-        formatter: (value) => usdFormatter(value, 2, 4),
+        formatter: (value) =>
+          formatUsd(value, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 4,
+          }),
         getValue: (value) => {
           if (costs.isPending && hasExecutionReadAccess) {
             return { type: "loading" };
@@ -762,7 +768,7 @@ function EvaluatorsPageContent({
                   />
                 )}
                 <Button onClick={openGalleryFromNewEvaluatorButton}>
-                  <Plus size="base" color="default" __rawClassName="mr-2" />
+                  <Plus size="base" color="inherit" __rawClassName="mr-2" />
                   New evaluator
                 </Button>
               </div>

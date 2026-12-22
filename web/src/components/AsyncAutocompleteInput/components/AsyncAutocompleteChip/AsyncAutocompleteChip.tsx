@@ -9,7 +9,6 @@ export type AsyncAutocompleteChipProps<V extends string> = {
   item: AsyncAutocompleteOption<V>;
   /** Highlighted via keyboard navigation from the inline input. */
   isActive: boolean;
-  disabled?: boolean;
   onEdit?: (item: AsyncAutocompleteOption<V>) => void;
   onRemove: (value: V) => void;
 };
@@ -17,11 +16,10 @@ export type AsyncAutocompleteChipProps<V extends string> = {
 export function AsyncAutocompleteChip<V extends string>({
   item,
   isActive,
-  disabled,
   onEdit,
   onRemove,
 }: AsyncAutocompleteChipProps<V>) {
-  const isRemoveDisabled = Boolean(disabled || item.disabled);
+  const isRemoveDisabled = Boolean(item.disabled);
   const secondaryText = item.showSecondaryLabelInTag
     ? item.secondaryLabel
     : undefined;
@@ -40,7 +38,7 @@ export function AsyncAutocompleteChip<V extends string>({
   };
 
   const handleEditClick = () => {
-    if (!disabled) onEdit?.(item);
+    onEdit?.(item);
   };
 
   const needsCustomShell = Boolean(onEdit || item.strikethrough || item.title);
@@ -48,10 +46,10 @@ export function AsyncAutocompleteChip<V extends string>({
   return (
     <span
       data-active={isActive || undefined}
-      className="data-active:ring-ring flex min-w-0 rounded-sm data-active:ring-2"
+      className="data-active:ring-ring flex min-w-0 rounded-xs data-active:ring-2"
     >
       {needsCustomShell ? (
-        <TagShell>
+        <TagShell corners="nested">
           {item.icon
             ? createElement(item.icon, {
                 size: "sm",
@@ -63,7 +61,6 @@ export function AsyncAutocompleteChip<V extends string>({
             <button
               type="button"
               tabIndex={-1}
-              disabled={disabled}
               aria-label={`Edit ${item.value}`}
               title={item.title ?? item.label}
               className={cn(
@@ -101,6 +98,7 @@ export function AsyncAutocompleteChip<V extends string>({
           text={item.label}
           secondaryText={secondaryText}
           icon={item.icon}
+          corners="nested"
           remove={{ onRemove: handleRemove, disabled: isRemoveDisabled }}
         />
       )}

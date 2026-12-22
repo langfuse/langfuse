@@ -1,8 +1,8 @@
 // Rule detectors for the project-structure RFC (see .dependency-cruiser.js
 // header for the RFC link). Pure functions: (graph, census) -> violations.
 //
-// Each violation is { key, paths } where `key` is a stable string used for
-// baseline diffing and `paths` are the repo paths it involves (for --scope).
+// Each violation is { key, paths } where `key` is a stable string identifying
+// it and `paths` are the repo paths it involves (for --scope).
 
 /** @typedef {{ name: string, dependencyTypes: string[] }} CycleStep */
 /** @typedef {{ resolved: string, dependencyTypes: string[], circular?: boolean, cycle?: CycleStep[] }} Dep */
@@ -604,7 +604,7 @@ export function rule9(files, exportsOf) {
 }
 
 // Rule 13 — components/ui is frozen: nothing new goes in. Census of its
-// files; the baseline ratchet flags additions.
+// files.
 /** @param {string[]} files @returns {Violation[]} */
 export function rule13(files) {
   return files

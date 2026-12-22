@@ -118,6 +118,7 @@ export const AssistantTextWithLongFeedbackComment = meta.story({
 // including lines after a single line break.
 export const AssistantTextWithCallToActionLinks = meta.story({
   name: "(Test) Call To Action Links",
+  globals: { theme: "dark" },
   parameters: {
     nextjs: { router: { query: { projectId: "project-1" } } },
   },
@@ -151,12 +152,22 @@ export const AssistantTextWithCallToActionLinks = meta.story({
   play: async ({ canvas }) => {
     const links = canvas.getAllByRole("link");
     await expect(links).toHaveLength(9);
+    const ctaLinks = links.filter((link) =>
+      link.hasAttribute("data-in-app-agent-cta"),
+    );
+    await expect(ctaLinks.map((link) => link.textContent)).toEqual([
+      "Open dashboard",
+      "Open tracing",
+    ]);
+    const bodyParagraph = canvas.getByText("The dashboard is ready.");
+    await expect(bodyParagraph).toBeVisible();
+
+    const bodyColor = getComputedStyle(bodyParagraph).color;
+    await expect(getComputedStyle(ctaLinks[0]).color).toBe(bodyColor);
     await expect(
-      links
-        .filter((link) => link.hasAttribute("data-in-app-agent-cta"))
-        .map((link) => link.textContent),
-    ).toEqual(["Open dashboard", "Open tracing"]);
-    await expect(canvas.getByText("The dashboard is ready.")).toBeVisible();
+      getComputedStyle(canvas.getByRole("link", { name: "members settings" }))
+        .color,
+    ).not.toBe(bodyColor);
   },
 });
 

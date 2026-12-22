@@ -4,10 +4,19 @@ import * as parser from "@typescript-eslint/parser";
 import rule from "./no-internal-barrel-files.js";
 
 const directory = "/repo";
+const allowFrom = ["./{basename}.pure", "./{basename}.pure{extension}"];
 
 const tester = new RuleTester({ languageOptions: { parser } });
 tester.run("no-internal-barrel-files", rule, {
   valid: [
+    ...[
+      'export { Button } from "./Button.pure";',
+      'import Button from "./Button.pure.tsx"; export default Button;',
+    ].map((code) => ({
+      code,
+      filename: path.join(directory, "src/Button.tsx"),
+      options: [{ allowFrom }] as const,
+    })),
     {
       code: "export const value = 1;",
       filename: path.join(directory, "src/value.ts"),
@@ -36,6 +45,16 @@ tester.run("no-internal-barrel-files", rule, {
     },
   ],
   invalid: [
+    ...[
+      'export { Button } from "../internal/Button.pure";',
+      'export { Button } from "./Other.pure";',
+      'export * from "./Button.pure"; export * from "./Other";',
+    ].map((code) => ({
+      code,
+      filename: path.join(directory, "src/Button.tsx"),
+      options: [{ allowFrom }] as const,
+      errors: [{ messageId: "unexpected" as const }],
+    })),
     ...[
       'export * from "./value";',
       'export { value as alias } from "./value";',

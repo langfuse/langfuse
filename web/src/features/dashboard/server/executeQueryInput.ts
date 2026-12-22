@@ -13,6 +13,8 @@ export const executeQueryInput = z
     // Callers choose the read path explicitly, including while sessions load.
     version: viewVersions,
     agentScope: agentScopeSchema.optional(),
+    // Home and dashboards read only the plan's data history; other callers read all of it.
+    planHistory: z.boolean().optional(),
   })
   .refine(
     ({ agentScope, version, query }) =>

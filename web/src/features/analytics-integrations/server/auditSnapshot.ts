@@ -105,6 +105,8 @@ export const MIXPANEL_INTEGRATION_AUDIT_SELECT = {
   exportSource: true,
   backfill: true,
   lastSyncAt: true,
+  lastError: true,
+  lastErrorAt: true,
 } as const;
 
 export function toMixpanelIntegrationAuditSnapshot(
@@ -119,5 +121,7 @@ export function toMixpanelIntegrationAuditSnapshot(
     exportSource: integration.exportSource,
     backfill: integration.backfill,
     lastSyncAt: integration.lastSyncAt,
+    lastError: integration.lastError,
+    lastErrorAt: integration.lastErrorAt,
   };
 }

@@ -100,6 +100,7 @@ export function useDeleteOrganization() {
       });
       capture("organization_settings:delete_organization");
       closeDialog();
+      // oxlint-disable-next-line typescript/no-deprecated -- Destructive exit redirects away from the organization.
       showSuccessToast({
         operation: "organization.delete",
         title: "Organization Deleted",
