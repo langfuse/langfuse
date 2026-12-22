@@ -39,6 +39,17 @@ describe("parseIamConnectionConfig", () => {
   });
 
   it.each([
+    ["lf.abc123.eu-west-1.rds.amazonaws.com", "eu-west-1"],
+    ["lf.cluster-abc123.us-gov-west-1.rds.amazonaws.com", "us-gov-west-1"],
+    ["lf.abc123.rds.cn-north-1.amazonaws.com.cn", "cn-north-1"],
+    ["db.internal", undefined],
+  ])("reads the signing region from host %s", (host, region) => {
+    expect(
+      parseIamConnectionConfig(`postgresql://u@${host}:5432/langfuse`).region,
+    ).toBe(region);
+  });
+
+  it.each([
     ["a password", "postgresql://u:secret@db:5432/langfuse"],
     ["a relative CA path", "postgresql://u@db:5432/langfuse?sslcert=ca.pem"],
     [

@@ -59,10 +59,17 @@ const searchPathOption = (schema: string): string => {
   return `-c search_path=${identifier.replace(/[\\ ]/g, "\\$&")}`;
 };
 
+// A token is only valid for the region of its database, which RDS endpoints
+// name.
+const regionFromRdsHost = (host: string): string | undefined =>
+  /\.([a-z0-9-]+)\.rds\.amazonaws\.com$/.exec(host)?.[1] ??
+  /\.rds\.([a-z0-9-]+)\.amazonaws\.com\.cn$/.exec(host)?.[1];
+
 type IamConnectionConfig = {
   host: string;
   port: number;
   user: string;
+  region?: string;
   connectTimeoutMillis: number;
   poolConfig: Omit<PoolConfig, "password">;
   schema?: string;
@@ -135,6 +142,7 @@ export const parseIamConnectionConfig = (
     host,
     port,
     user,
+    region: regionFromRdsHost(host),
     schema,
     connectTimeoutMillis: connectTimeoutSeconds * 1000,
     poolConfig: {
@@ -182,12 +190,13 @@ const clientWithConnectTimeout = (connectionTimeoutMillis: number) =>
  * Creates a Prisma driver adapter whose pool signs a fresh RDS IAM
  * authentication token for every new connection. Tokens are valid for 15
  * minutes, but RDS checks them only at login, so open connections outlive
- * them. Region and credentials come from the AWS SDK default chain.
+ * them. Credentials come from the AWS SDK default chain, and so does the
+ * region when the host is not an RDS endpoint.
  */
 export const createIamAuthPrismaAdapter = (databaseUrl: string): PrismaPg => {
-  const { host, port, user, poolConfig, schema, connectTimeoutMillis } =
+  const { host, port, user, region, poolConfig, schema, connectTimeoutMillis } =
     parseIamConnectionConfig(databaseUrl);
-  const signer = new Signer({ hostname: host, port, username: user });
+  const signer = new Signer({ hostname: host, port, username: user, region });
 
   return new PrismaPg(
     {
