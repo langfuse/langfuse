@@ -13,10 +13,8 @@ import {
   createEvalSchedulerDeps,
   scheduleEvals,
 } from "../evaluation/scheduleEvals";
-import {
-  isTraceDispatchSampled,
-  resolveTraceDispatchSamplingRate,
-} from "../traceDispatch/traceDispatchSampling";
+import { isDispatchSampled } from "../evaluation/deterministicSampling";
+import { resolveTraceDispatchSamplingRate } from "../traceDispatch/traceDispatchSampling";
 import {
   isSessionDispatchSampled,
   resolveSessionDispatchSamplingRate,
@@ -99,7 +97,7 @@ export async function processOtelEvents({
       ? await resolveTraceDispatchSamplingRate(projectId)
       : 0;
   const includeTraceTranscriptRules = eventInputs.some(({ traceId }) =>
-    isTraceDispatchSampled(traceId, traceDispatchSamplingRate),
+    isDispatchSampled(traceId, traceDispatchSamplingRate),
   );
   // Session recording, like trace recording, requires direct events-table writes.
   const sessionDispatchSamplingRate =
@@ -181,7 +179,7 @@ export async function processOtelEvents({
       }
 
       // Step 2: Keep transcript matches even if observation scheduling fails.
-      const traceActivity = isTraceDispatchSampled(
+      const traceActivity = isDispatchSampled(
         eventInput.traceId,
         traceDispatchSamplingRate,
       )

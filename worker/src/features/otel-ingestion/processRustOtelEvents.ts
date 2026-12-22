@@ -41,10 +41,8 @@ import {
   createEvalSchedulerDeps,
   scheduleEvals,
 } from "../evaluation/scheduleEvals";
-import {
-  isTraceDispatchSampled,
-  resolveTraceDispatchSamplingRate,
-} from "../traceDispatch/traceDispatchSampling";
+import { isDispatchSampled } from "../evaluation/deterministicSampling";
+import { resolveTraceDispatchSamplingRate } from "../traceDispatch/traceDispatchSampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
 import {
   resolveSessionDispatchSamplingRate,
@@ -115,7 +113,7 @@ function fetchSampledEvalRules(
       // Select transcript rules using `process`'s trace IDs. Pass selected IDs to
       // `complete`/`finalize` to measure rows after oversized fields are replaced.
       const sampledTraceIds = traceIds.filter((traceId) =>
-        isTraceDispatchSampled(traceId, traceDispatchSamplingRate),
+        isDispatchSampled(traceId, traceDispatchSamplingRate),
       );
       const sessionDispatchSamplingRate =
         await sessionDispatchSamplingRatePromise;
@@ -363,7 +361,7 @@ async function writeRecordsAndScheduleEvals(
   recordIngestionCounts(records);
   await Promise.all(
     records.map(async (record, index) => {
-      const traceActivity = isTraceDispatchSampled(
+      const traceActivity = isDispatchSampled(
         record.traceId,
         traceDispatchSamplingRate,
       )

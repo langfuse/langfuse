@@ -3,10 +3,7 @@ import {
   logger,
   recordIncrement,
 } from "@langfuse/shared/src/server";
-import {
-  getDeterministicSamplingValue,
-  shouldSampleEvaluation,
-} from "../evaluation/deterministicSampling";
+import { isDispatchSampled } from "../evaluation/deterministicSampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
 import type { SessionSpanActivity } from "./sessionRecording";
 
@@ -38,10 +35,7 @@ export function isSessionDispatchSampled(
     return false;
   }
   if (sessionId.length > MAX_SESSION_ID_LENGTH) return false;
-  return shouldSampleEvaluation({
-    samplingValue: getDeterministicSamplingValue(sessionId),
-    samplingRate,
-  });
+  return isDispatchSampled(sessionId, samplingRate);
 }
 
 /** The span's session activity when its session is admitted, before rule matching. */
