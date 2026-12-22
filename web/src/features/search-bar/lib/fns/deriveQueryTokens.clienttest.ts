@@ -5,12 +5,13 @@ import * as validation from "../validate";
 import { createTokenFacetState } from "./tokenFacet";
 
 describe("deriveQueryTokens", () => {
-  it("keeps complete two-value collections interactive without compacting their source", () => {
+  it("collapses complete two-value sets to the same compact pill as longer lists", () => {
     for (const expression of [
       "name:(alpha OR beta)",
       "-name:(alpha OR beta)",
       "tags:(alpha AND beta)",
       "NOT (name:(alpha OR beta))",
+      "name:alpha,beta",
     ]) {
       const draft = `${expression} level:ERROR`;
       const token = deriveQueryTokens({
@@ -21,15 +22,25 @@ describe("deriveQueryTokens", () => {
         fieldReason: undefined,
         freeTextReason: undefined,
       }).find((candidate) => candidate.raw.includes("alpha"));
-      const raw = expression.includes("AND")
-        ? "(alpha AND beta)"
-        : "(alpha OR beta)";
+      let raw = "alpha,beta";
+      if (expression.includes("(")) {
+        raw = expression.includes("AND")
+          ? "(alpha AND beta)"
+          : "(alpha OR beta)";
+      }
       const from = draft.indexOf(raw);
       expect(token?.collection).toMatchObject({
-        compact: false,
+        compact: true,
         values: ["alpha", "beta"],
         atom: { raw, from, to: from + raw.length },
       });
+      const shown = token?.collection?.groups[1]?.parts
+        .map((part) => part.text)
+        .join("");
+      expect(shown).not.toMatch(/OR|AND/);
+      expect(shown).toContain("alpha");
+      if (expression.includes("AND")) expect(shown).toBe("all alpha");
+      if (expression.startsWith("-")) expect(shown).toBe("none alpha");
       expect(
         createTokenFacetState(draft, token!, EVENTS_FIELD_REGISTRY),
       ).not.toBe(null);
@@ -39,7 +50,6 @@ describe("deriveQueryTokens", () => {
       "name:alpha",
       "name:=alpha",
       "name:(alpha)",
-      "name:alpha,beta",
     ]) {
       expect(
         deriveQueryTokens({

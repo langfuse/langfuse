@@ -5,8 +5,6 @@ import {
   handleGetMemberships,
   handleUpdateMembership,
 } from "@/src/ee/features/admin-api/server/projects/projectById/memberships";
-import { authenticator } from "@/src/features/apiKey/authenticator";
-import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { hasEntitlementBasedOnPlan, BaseError } from "@langfuse/shared";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeOrgError } from "@/src/features/public-api/server/writeError";
@@ -88,22 +86,14 @@ export default async function handler(
 
   // Route to the appropriate handler based on HTTP method
   try {
-    if (req.method === "GET") {
-      return await handleGetMemberships(
-        req,
-        res,
-        projectId,
-        authCheck.scope.orgId,
-      );
-    }
-    const authentication = await authenticateMembershipMutation(
-      req,
-      authCheck.ctx,
-    );
-    if (!authentication.success)
-      return writeOrgError(res, authentication.error);
-    const context = authentication.context;
     switch (req.method) {
+      case "GET":
+        return await handleGetMemberships(
+          req,
+          res,
+          projectId,
+          authCheck.scope.orgId,
+        );
       case "PUT":
         return await handleUpdateMembership(
           req,
@@ -111,7 +101,7 @@ export default async function handler(
           projectId,
           authCheck.scope.orgId,
           authCheck.scope.apiKeyId,
-          context,
+          authCheck.ctx,
         );
       case "DELETE":
         return await handleDeleteMembership(
@@ -120,7 +110,7 @@ export default async function handler(
           projectId,
           authCheck.scope.orgId,
           authCheck.scope.apiKeyId,
-          context,
+          authCheck.ctx,
         );
       default:
         // This should never happen due to the check at the beginning
@@ -140,13 +130,4 @@ export default async function handler(
       error: "Internal server error",
     });
   }
-}
-
-/** authenticateMembershipMutation reuses the route context when available. */
-async function authenticateMembershipMutation(
-  req: NextApiRequest,
-  context: AuthorizationContext | undefined,
-) {
-  if (context) return { success: true as const, context };
-  return authenticator.authenticate({ headers: req.headers });
 }
