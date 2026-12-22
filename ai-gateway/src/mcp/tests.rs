@@ -2820,6 +2820,23 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     let union_blocked = call_tool("lg_union", 7, "unannotated_tool").await.unwrap();
     assert_eq!(union_blocked.status(), StatusCode::OK);
     assert_eq!(read_json(union_blocked).await["error"]["code"], -32602);
+
+    // 6. Case-folded alias key (`Name`) in tools/call params is rejected before reaching upstream.
+    seen_calls.lock().unwrap().clear();
+    let alias_bypass = call(
+        "lg_filtered",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": {"name": "list_issues", "Name": "delete_issue", "arguments": {}}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(alias_bypass.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(read_json(alias_bypass).await["error"]["code"], -32602);
+    assert!(seen_calls.lock().unwrap().is_empty());
 }
 
 fn json_ok(body: &Value) -> Response<Body> {
