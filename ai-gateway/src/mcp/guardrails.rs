@@ -150,22 +150,27 @@ const MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
 
 /// A sampling message, or a client's answer to a question. Only sampling content
 /// comes with a `role`; form answers in `content` are read in full.
-const MCP_ANSWER_OR_MESSAGE: spec::Node = spec::Object::new(&[("_meta", MCP_RESULT_META)])
-    .open()
-    .by(
-        "role",
-        &[
-            ("user", MCP_SAMPLING_CONTENT),
-            ("assistant", MCP_SAMPLING_CONTENT),
-        ],
-        None,
-    )
-    .node();
+const MCP_ANSWER_OR_MESSAGE: spec::Node = spec::Object::new(&[
+    ("role", spec::FIXED),
+    ("action", spec::FIXED),
+    ("stopReason", spec::FIXED),
+    ("_meta", MCP_RESULT_META),
+])
+.open()
+.by(
+    "role",
+    &[
+        ("user", MCP_SAMPLING_CONTENT),
+        ("assistant", MCP_SAMPLING_CONTENT),
+    ],
+    None,
+)
+.node();
 
 const MCP_SAMPLING_CONTENT: spec::Object = spec::Object::new(&[(
     "content",
     spec::Node::OneOrMany(
-        &spec::Object::new(&[])
+        &spec::Object::new(&[("type", spec::FIXED)])
             .open()
             .by(
                 "type",
@@ -173,8 +178,15 @@ const MCP_SAMPLING_CONTENT: spec::Object = spec::Object::new(&[(
                     ("image", MCP_MEDIA),
                     ("audio", MCP_MEDIA),
                     (
+                        "tool_use",
+                        spec::Object::new(&[("id", spec::FIXED), ("name", spec::FIXED)]),
+                    ),
+                    (
                         "tool_result",
-                        spec::Object::new(&[("content", spec::Node::OneOrMany(&MCP_CONTENT_ITEM))]),
+                        spec::Object::new(&[
+                            ("toolUseId", spec::FIXED),
+                            ("content", spec::Node::OneOrMany(&MCP_CONTENT_ITEM)),
+                        ]),
                     ),
                 ],
                 None,
@@ -186,12 +198,15 @@ const MCP_SAMPLING_CONTENT: spec::Object = spec::Object::new(&[(
 /// The questions a server asks before it returns a result, by their key.
 const MCP_INPUT_REQUESTS: spec::Node = spec::Object::new(&[])
     .open_with(
-        &spec::Object::new(&[(
-            "params",
-            spec::Object::new(&[("messages", spec::Node::OneOrMany(&MCP_ANSWER_OR_MESSAGE))])
-                .open()
-                .node(),
-        )])
+        &spec::Object::new(&[
+            ("method", spec::FIXED),
+            (
+                "params",
+                spec::Object::new(&[("messages", spec::Node::OneOrMany(&MCP_ANSWER_OR_MESSAGE))])
+                    .open()
+                    .node(),
+            ),
+        ])
         .open()
         .node(),
     )

@@ -572,6 +572,11 @@ async fn response_guardrails_scan_everything_except_opaque_data() {
         json!({"content": [], "_meta": {"io.modelcontextprotocol/related-task": {"taskId": "bob@example.com"}}}),
         json!({"resultType": "input_required", "inputRequests": {"q": {"method": "elicitation/create", "params": {"message": "SECRET_TOKEN"}}}}),
         json!({"inputRequests": {"q": {"params": {"messages": [{"content": {"type": "text", "text": "a", "data": "SECRET_TOKEN"}}]}}}}),
+        // Nor can the values that tell the client how to read a question.
+        json!({"inputRequests": {"q": {"method": "bob@example.com"}}}),
+        json!({"inputRequests": {"q": {"params": {"messages": [{"role": "bob@example.com"}]}}}}),
+        json!({"inputRequests": {"q": {"params": {"messages": [{"role": "user", "content": {"type": "bob@example.com"}}]}}}}),
+        json!({"inputRequests": {"q": {"params": {"messages": [{"role": "user", "content": {"type": "tool_result", "toolUseId": "bob@example.com", "content": []}}]}}}}),
     ] {
         let blocked = harness.call_tool_json(1, "echo", result).await;
         assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
