@@ -8,7 +8,7 @@ import {
 } from "@langfuse/shared";
 import { type Prisma } from "@langfuse/shared/src/db";
 
-import { GATEWAY_KEY_ROLES } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+import { GATEWAY_KEY_ROLES } from "@/src/features/ai-gateway/constants/gatewayApiKeySeparation";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type Principal } from "@/src/features/auth/policy/types";

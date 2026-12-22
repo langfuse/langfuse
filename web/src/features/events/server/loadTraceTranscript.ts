@@ -5,7 +5,7 @@ import {
   MAX_OBSERVATIONS_PER_TRACE,
   orderObservations,
   normalizeIO,
-  serializeTraceTranscriptInputs,
+  serializeTranscriptInputs,
   type ExecutionIssue,
   type Transcript,
 } from "@langfuse/shared/src/server";
@@ -59,7 +59,7 @@ function isTraceTranscriptTooLarge(params: {
   fallbackTimestamp: Date;
 }): boolean {
   if (!params.transcript) return false;
-  return serializeTraceTranscriptInputs({
+  return serializeTranscriptInputs({
     transcript: params.transcript,
     executionIssues: params.executionIssues,
     traceContext: {
@@ -82,7 +82,7 @@ export async function loadTraceTranscript(
     timestamp: Date;
     /** Use root observation I/O when no generation/tool transcript exists. */
     fallbackToRootIO?: boolean;
-    /** Measure the worker-stored V1 envelope against TRACE_TRANSCRIPT_MAX_CHARACTERS. */
+    /** Measure the worker-stored V1 envelope against TRANSCRIPT_MAX_CHARACTERS. */
     checkSizeLimit?: { trace: TraceSizeLimitContext };
   } & (
     | { context: "session"; filter?: FilterState }

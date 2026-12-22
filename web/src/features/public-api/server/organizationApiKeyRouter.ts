@@ -15,7 +15,7 @@ import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKe
 import { deleteApiKey } from "@/src/features/apiKeys/server/deleteApiKey";
 import { updateApiKey } from "@/src/features/apiKeys/server/updateApiKey";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
-import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
+import { GATEWAY_ROLE } from "@/src/features/ai-gateway/constants/gatewayApiKeySeparation";
 
 // Gateway traffic from keys without a bound user reports the key name as its user ID.
 const GATEWAY_KEY_NAME_REQUIRED = "Gateway keys need a name";

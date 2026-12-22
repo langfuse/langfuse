@@ -77,10 +77,12 @@ export const GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH = 4096;
 export const GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH = 2048;
 
 export const GATEWAY_MCP_SERVER_NAME_ERRORS = {
-  duplicate: "An MCP server with this name already exists.",
+  duplicate:
+    "An MCP server with this name already exists. Names that differ only in upper and lower case count as the same.",
   required: "Enter an MCP server name.",
   tooLong: `MCP server names can be at most ${GATEWAY_MCP_SERVER_NAME_MAX_LENGTH} characters.`,
   invalidCharacters:
     "Use only letters, numbers, hyphens, and underscores, starting with a letter or number.",
   reservedSeparator: "MCP server names cannot contain double underscores (__).",
+  trailingUnderscore: "MCP server names cannot end with an underscore (_).",
 } as const;

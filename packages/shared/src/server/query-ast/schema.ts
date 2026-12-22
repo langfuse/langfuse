@@ -363,7 +363,7 @@ export type EventsCoreTruncation =
 /**
  * Columns whose `events_core` copy differs from `events_full`, and how
  * `events_core_mv` cuts each one to its first 200 code points
- * (`EVENTS_CORE_TRUNCATION_LIMIT`). `schema.test.ts` holds it to the cuts
+ * (`EVENTS_CORE_TRUNCATION_LIMIT`). `schema.unit.test.ts` holds it to the cuts
  * of the latest `events_core_mv` query and the `events_core` materialized
  * lengths in `clickhouse/migrations/canonical`.
  */
