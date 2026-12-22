@@ -381,6 +381,33 @@ mod tests {
     }
 
     #[test]
+    fn gemini_activate_skill_loads_named_skill_without_catalog() {
+        let input = json!({"name": "pdf"});
+        let loaded_names = |output: Option<&crate::otel::value::Value>, is_error: bool| {
+            let (_, loaded) = extract_skills(
+                &JsonObject::new(),
+                &JsonObject::new(),
+                "TOOL",
+                "activate_skill",
+                Some(&input),
+                output,
+                is_error,
+            );
+            loaded
+                .into_iter()
+                .map(|resource| (resource.skill_name, resource.file_path))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            loaded_names(Some(&json!("Skill instructions")), false),
+            [("pdf".to_owned(), "SKILL.md".to_owned())]
+        );
+        assert!(loaded_names(Some(&json!(null)), false).is_empty());
+        assert!(loaded_names(None, false).is_empty());
+        assert!(loaded_names(Some(&json!("error")), true).is_empty());
+    }
+
+    #[test]
     fn command_resource_input_limit_is_preserved() {
         let available = vec![SkillAvailableInput {
             name: "alpha".into(),

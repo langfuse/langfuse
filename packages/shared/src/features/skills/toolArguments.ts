@@ -9,6 +9,7 @@ const SKILL_TOOL_NAMES = new Set([
   "loadSkill",
   "load_skill",
   "langfuse_loadSkill",
+  "activate_skill",
   "skill_read",
   "loadSkillResource",
   "langfuse_loadSkillResource",
@@ -104,6 +105,7 @@ export function getSkillLoadRequestsFromArguments(
     case "loadSkill":
     case "load_skill":
     case "langfuse_loadSkill":
+    case "activate_skill":
       skillName = args.name ?? args.skill;
       filePath = "SKILL.md";
       break;

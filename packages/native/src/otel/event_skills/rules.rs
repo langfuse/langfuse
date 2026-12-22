@@ -14,7 +14,13 @@ pub(super) const TOOL_RULES: &[ToolRule] = &[
         file_path: FileSource::Literal("SKILL.md"),
     },
     ToolRule {
-        names: &["Skill", "loadSkill", "load_skill", "langfuse_loadSkill"],
+        names: &[
+            "Skill",
+            "loadSkill",
+            "load_skill",
+            "langfuse_loadSkill",
+            "activate_skill",
+        ],
         skill_name: SkillNameSource::Argument(&["name", "skill"]),
         file_path: FileSource::Literal("SKILL.md"),
     },
