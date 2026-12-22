@@ -12,13 +12,13 @@ import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 /** Connects the test strip to the setup store and the test availability check. */
 export function EvaluatorTestStrip({
   projectId,
-  sessionWindow,
+  timeRange,
   testResult,
   testPending,
   onRunTest,
 }: {
   projectId: string;
-  sessionWindow: AbsoluteTimeRange;
+  timeRange: AbsoluteTimeRange | null;
   testResult: unknown;
   testPending: boolean;
   onRunTest: () => void;
@@ -30,10 +30,10 @@ export function EvaluatorTestStrip({
   const setSelectedSession = useEvaluatorSetupStore(
     (state) => state.actions.setSelectedSession,
   );
-  const sessionSample = useEvaluatorSessionSample({ projectId, sessionWindow });
+  const sessionSample = useEvaluatorSessionSample({ projectId, timeRange });
   const disabledReason = useEvaluatorTestAvailability({
     projectId,
-    sessionWindow,
+    timeRange,
   });
   const { openPeek } = useSampleTracePeekNavigation(projectId);
   const [open, setOpen] = useState(false);

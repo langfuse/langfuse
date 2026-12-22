@@ -13,6 +13,7 @@ const scopeOrg = {
   projectIds: ["prj_1"],
   isIngestionSuspended: false,
   accessAuditLogEnabled: false,
+  supportAccess: false,
 };
 
 const apiKeyPrincipal = (

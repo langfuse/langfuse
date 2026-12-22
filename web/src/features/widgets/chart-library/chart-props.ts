@@ -130,6 +130,14 @@ export interface ChartProps {
   sync?: {
     activeKey: string | undefined;
     onActiveKeyChange: (key: string | undefined) => void;
+    /** Commits a drag on a time-series plot. Charts without it do not select. */
+    onTimeRangeSelect?: (range: { from: Date; to: Date }) => void;
+    /** In-progress window shared by every chart that receives this object. */
+    timeRangeSync?: {
+      getSelection: () => { from: Date; to: Date } | null;
+      subscribe: (listener: () => void) => () => void;
+      onSelectionChange: (selection: { from: Date; to: Date } | null) => void;
+    };
   };
   showValueLabels?: boolean;
   showDataPointDots?: boolean;

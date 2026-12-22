@@ -49,17 +49,17 @@ const SESSION_UNAVAILABLE_COPY: Record<
 export function EvaluatorSessionSampleDetail({
   projectId,
   title,
-  sessionWindow,
+  timeRange,
   filter,
 }: {
   projectId: string;
   title: string;
-  sessionWindow: AbsoluteTimeRange;
+  timeRange: AbsoluteTimeRange | null;
   filter: FilterState;
 }) {
   const sessionSamples = useEvaluatorSessionSamples({
     projectId,
-    sessionWindow,
+    timeRange,
     filter,
   });
   const pickedSessionId = useEvaluatorSetupStore(

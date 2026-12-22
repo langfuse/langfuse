@@ -208,6 +208,8 @@ export function useLineChartTimeSeries({
     connectNulls,
     thresholds: chartThresholds,
     sync,
+    onTimeRangeSelect: sync?.onTimeRangeSelect,
+    timeRangeSync: sync?.timeRangeSync,
     legend: chartLegend,
     compactYAxis,
     yBounds,

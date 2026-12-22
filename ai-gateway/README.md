@@ -251,8 +251,9 @@ reason (as `error.type`); it has an error status only for 5xx.
 Gateway-specific metrics:
 
 - `gateway.overhead.duration` (`http.route`, `gateway.provider`): time to response
-  headers minus the caller's upload and the provider's wait; recorded only for
-  requests that reached the provider.
+  headers minus the caller's upload, the provider's wait, and, for MCP, Web's wait on
+  the customer's login provider for an OAuth token; recorded only for requests that
+  reached the provider.
 - `http.server.request.body.size` (`http.route`, `gateway.provider`) and
   `http.server.response.body.size` (`gateway.provider`), in bytes: the buffered
   request body, and the bytes relayed from the provider, including truncated or
