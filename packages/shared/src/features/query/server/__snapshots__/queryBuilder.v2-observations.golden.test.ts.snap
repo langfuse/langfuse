@@ -446,7 +446,7 @@ exports[`golden: executeQuery v2 observations > bucketing > build bucket=time ag
     count(1) AS count_count
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((has(e.metadata_names, {param2:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String})) OR (has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param3:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param3:String})))
+    AND ((has(e.metadata_names, {param2:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String})) OR (has(e.metadata_names, {param4:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param3:String})) OR (has(e.metadata_names, {param5:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param3:String})))
     AND ((lower(e.user_id) = lower({param6:String})) AND (e.user_id = {param6:String}))
     AND (e.start_time >= {param7:DateTime64(3, 'UTC')})
     AND (e.start_time <= {param8:DateTime64(3, 'UTC')})
