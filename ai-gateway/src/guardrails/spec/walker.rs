@@ -224,16 +224,29 @@ impl<'a> Walker<'_, 'a> {
         start: usize,
     ) -> Result<(), Unreadable> {
         let names = |object: &Object, key: &str| object.fields.iter().any(|(name, _)| *name == key);
+        self.read_entries(LEAF, start, 0, |key| {
+            names(object, key) || selected.is_some_and(|case| names(case, key))
+        })
+    }
+
+    /// The key and everything in the value of each member from `start`, unless `skip`ped.
+    fn read_entries(
+        &mut self,
+        emit: Emit,
+        start: usize,
+        depth: usize,
+        skip: impl Fn(&str) -> bool,
+    ) -> Result<(), Unreadable> {
         for at in start..self.entries.len() {
             let Some((key, value)) = self.entries.get_mut(at) else {
                 break;
             };
-            if names(object, key) || selected.is_some_and(|case| names(case, key)) {
+            if skip(key) {
                 continue;
             }
             let (key, value) = (std::mem::take(key), *value);
             self.emit_fixed(key)?;
-            self.read_everything(LEAF, value, 0)?;
+            self.read_everything(emit, value, depth)?;
         }
         Ok(())
     }
@@ -356,17 +369,7 @@ impl<'a> Walker<'_, 'a> {
             Some(b'{') => self.read_object(
                 raw,
                 |_| true,
-                |walker, start| {
-                    for at in start..walker.entries.len() {
-                        let Some((key, value)) = walker.entries.get_mut(at) else {
-                            break;
-                        };
-                        let (key, value) = (std::mem::take(key), *value);
-                        walker.emit_fixed(key)?;
-                        walker.read_everything(emit, value, depth + 1)?;
-                    }
-                    Ok(())
-                },
+                |walker, start| walker.read_entries(emit, start, depth + 1, |_| false),
             ),
             // Redacting a number would change its type, so a match blocks. Protocol
             // values such as request ids are not worth blocking a call for.

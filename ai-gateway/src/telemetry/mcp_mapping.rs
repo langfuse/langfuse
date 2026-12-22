@@ -90,7 +90,11 @@ fn mcp_user_id_source<'a>(
 
 pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Value {
     let full = facts.ingestion_mode == IngestionMode::Full;
-    let guardrail_values = serialize_guardrails(&facts.guardrails);
+    let guardrail_values: Vec<_> = facts
+        .guardrails
+        .iter()
+        .filter_map(|finding| serde_json::to_value(finding).ok())
+        .collect();
     let (effective_level, status_message) =
         if facts.level == McpObservationLevel::Default && !guardrail_values.is_empty() {
             (
@@ -288,19 +292,6 @@ fn mcp_metadata(
     }
     append_mcp_guardrail_metadata(&mut metadata, facts, guardrail_values);
     metadata
-}
-
-fn serialize_guardrails(findings: &[Finding]) -> Vec<Value> {
-    if findings.is_empty() {
-        return Vec::new();
-    }
-    serde_json::to_value(findings)
-        .ok()
-        .and_then(|value| match value {
-            Value::Array(items) => Some(items),
-            _ => None,
-        })
-        .unwrap_or_default()
 }
 
 fn append_mcp_guardrail_metadata(

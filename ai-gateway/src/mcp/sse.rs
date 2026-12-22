@@ -136,9 +136,6 @@ pub(super) fn end_after_json_rpc_response(
     budget: Arc<Semaphore>,
     cpu: CpuWork,
 ) -> reqwest::Response {
-    let mut head = Response::new(());
-    *head.status_mut() = upstream.status();
-    *head.headers_mut() = upstream.headers().clone();
     let initial = ResponseEndState {
         upstream: Box::pin(upstream.bytes_stream()),
         decoder: SseDecoder::default(),
@@ -194,7 +191,7 @@ pub(super) fn end_after_json_rpc_response(
             Ok(Some((chunk, state)))
         }
     });
-    head.map(|()| reqwest::Body::wrap_stream(body)).into()
+    Response::new(reqwest::Body::wrap_stream(body)).into()
 }
 
 pub(super) fn relay_sse_response(

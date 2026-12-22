@@ -113,9 +113,13 @@ impl Object {
         }
     }
 
-    /// Also reads the members the tree does not name.
+    /// Also reads the members the tree does not name. Implies [`Self::strict`].
     pub(crate) const fn open(self) -> Self {
-        Self { open: true, ..self }
+        Self {
+            strict: true,
+            open: true,
+            ..self
+        }
     }
 
     /// Reads these integer fields as stream indices for the text below, `0` when absent.

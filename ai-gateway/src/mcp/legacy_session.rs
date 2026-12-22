@@ -33,9 +33,8 @@ use crate::{
 use super::{
     errors::{
         CredentialErrorReason, ForwardedResponseHeaders, UpstreamCredentialContext,
-        UpstreamReadError, buffered_mcp_response, http_error_response, json_mcp_response,
-        mcp_http_error, method_not_allowed_response, resolution_error_response,
-        upstream_credential_error_response,
+        buffered_mcp_response, http_error_response, json_mcp_response, mcp_http_error,
+        method_not_allowed_response, resolution_error_response, upstream_credential_error_response,
     },
     protocol::{
         DeleteHeaderRejection, JSONRPC_INVALID_HEADER_METADATA, JSONRPC_METHOD_NOT_FOUND,
@@ -556,13 +555,6 @@ pub(super) enum NegotiationError {
     Http(StatusCode, &'static str, &'static str),
 }
 
-impl From<UpstreamReadError> for NegotiationError {
-    fn from(error: UpstreamReadError) -> Self {
-        let (status, code, message) = error.details();
-        Self::Http(status, code, message)
-    }
-}
-
 impl From<NegotiationError> for LegacyInitError {
     fn from(error: NegotiationError) -> Self {
         Self::Failed(error)
@@ -893,7 +885,7 @@ impl EphemeralLegacyTarget<'_> {
             &mut reservation,
         )
         .await
-        .map_err(NegotiationError::from);
+        .map_err(|(s, c, m)| NegotiationError::Http(s, c, m));
 
         let handshake = async {
             validate_legacy_init_response(&init_payload?, &init_id)?;
@@ -1017,7 +1009,7 @@ impl EphemeralLegacyTarget<'_> {
             &mut probe_reservation,
         )
         .await
-        .map_err(NegotiationError::from)?;
+        .map_err(|(s, c, m)| NegotiationError::Http(s, c, m))?;
         probe_outcome_for_response(status, &bytes, expected_id, method)
     }
 

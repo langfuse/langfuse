@@ -168,12 +168,16 @@ impl GuardrailTestHarness {
         .await
     }
 
-    async fn post(&self, server: &str, api_key: &str, body: &Value) -> reqwest::Response {
+    fn request(&self, server: &str, api_key: &str, version: &str) -> reqwest::RequestBuilder {
         self.client
             .post(format!("{}/mcp/{server}", self.gateway.url))
             .header(header::CONTENT_TYPE, "application/json")
             .header("x-api-key", api_key)
-            .header("mcp-protocol-version", "2026-07-28")
+            .header("mcp-protocol-version", version)
+    }
+
+    async fn post(&self, server: &str, api_key: &str, body: &Value) -> reqwest::Response {
+        self.request(server, api_key, "2026-07-28")
             .body(body.to_string())
             .send()
             .await
@@ -383,11 +387,7 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
 
     let answer = |note: &str| {
         harness
-            .client
-            .post(format!("{}/mcp/docs", harness.gateway.url))
-            .header(header::CONTENT_TYPE, "application/json")
-            .header("x-api-key", "lg_test")
-            .header("mcp-protocol-version", "2025-11-25")
+            .request("docs", "lg_test", "2025-11-25")
             .body(
                 json!({"jsonrpc": "2.0", "id": 7, "result": {"action": "accept", "content": {"note": note}}})
                     .to_string(),
@@ -480,12 +480,7 @@ async fn guardrails_check_task_results_and_answers() {
     })
     .await;
     let send = async |version: &str, method: &str, params: Value| {
-        let mut request = harness
-            .client
-            .post(format!("{}/mcp/docs", harness.gateway.url))
-            .header(header::CONTENT_TYPE, "application/json")
-            .header("x-api-key", "lg_test")
-            .header("mcp-protocol-version", version);
+        let mut request = harness.request("docs", "lg_test", version);
         if version == "2026-07-28" {
             request = request.header("mcp-name", params["taskId"].as_str().unwrap());
         }
@@ -591,11 +586,7 @@ async fn mirrored_param_headers_follow_guardrail_checked_arguments() {
 
     let request = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"lookup","arguments":{"email":"bob@example.com","nested":{"city":"Zürich bob@example.com"},"amount":20000000000000000000001}}}"#;
     let response = harness
-        .client
-        .post(format!("{}/mcp/docs", harness.gateway.url))
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("x-api-key", "lg_test")
-        .header("mcp-protocol-version", "2026-07-28")
+        .request("docs", "lg_test", "2026-07-28")
         .header("mcp-param-email", "bob@example.com")
         .header(
             "mcp-param-city",
@@ -816,11 +807,7 @@ async fn guarded_sse_relays_server_questions_before_the_client_answers() {
     .await;
     let post = |body: Value| {
         harness
-            .client
-            .post(format!("{}/mcp/docs", harness.gateway.url))
-            .header(header::CONTENT_TYPE, "application/json")
-            .header("x-api-key", "lg_test")
-            .header("mcp-protocol-version", "2025-11-25")
+            .request("docs", "lg_test", "2025-11-25")
             .timeout(Duration::from_secs(5))
             .body(body.to_string())
             .send()

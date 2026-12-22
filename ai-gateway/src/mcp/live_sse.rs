@@ -25,7 +25,7 @@ use crate::{
         GuardedStreamFailure, GuardedStreamOutcome, GuardedStreamParams, buffer_and_check_response,
     },
     resolution::ResolutionError,
-    transport::ProviderError,
+    transport::{ProviderError, identity_encoding},
 };
 
 use super::{
@@ -44,7 +44,7 @@ const MAX_LIVE_MESSAGE_BYTES: usize = 1024 * 1024;
 type SseChunks = Pin<Box<dyn Stream<Item = Result<Bytes, ProviderError>> + Send>>;
 
 /// The upstream body up to the first event that is not a server message.
-pub(super) struct ServerMessages {
+struct ServerMessages {
     upstream: reqwest::Response,
     decoder: SseDecoder,
     cpu: CpuWork,
@@ -57,7 +57,7 @@ pub(super) struct ServerMessages {
 }
 
 impl ServerMessages {
-    pub(super) fn new(upstream: reqwest::Response, cpu: CpuWork, budget: Arc<Semaphore>) -> Self {
+    fn new(upstream: reqwest::Response, cpu: CpuWork, budget: Arc<Semaphore>) -> Self {
         Self {
             upstream,
             decoder: SseDecoder::default(),
@@ -72,7 +72,7 @@ impl ServerMessages {
 
     /// The next chunks that hold only server messages, or `None` once the rest of
     /// the body, from [`Self::into_rest`], must be checked.
-    pub(super) async fn next(&mut self) -> Option<Vec<Bytes>> {
+    async fn next(&mut self) -> Option<Vec<Bytes>> {
         self.read_messages().await.unwrap_or_else(|error| {
             self.failure = Some(error);
             None
@@ -102,13 +102,11 @@ impl ServerMessages {
             let mut read = 0;
             let mut messages_end = 0;
             for line in chunk.split_inclusive(|byte| matches!(byte, b'\r' | b'\n')) {
-                let completed = payloads.len();
                 self.decoder.push(line, MAX_LIVE_MESSAGE_BYTES, |payload| {
                     payloads.push(payload.to_vec());
                 });
-                let ends_crlf = line == b"\n" && messages_end > 0 && messages_end == read;
                 read += line.len();
-                if payloads.len() > completed || ends_crlf {
+                if self.decoder.finish() {
                     messages_end = read;
                 }
             }
@@ -127,29 +125,26 @@ impl ServerMessages {
                     return Ok(None);
                 }
             }
-            if self.decoder.finish() {
-                self.held_bytes = 0;
-                self.reservation = None;
-                return Ok(Some(std::mem::take(&mut self.held)));
-            }
             // The next event may be the result, which can wait for an answer to these messages.
             if messages_end > 0 {
-                let unfinished = chunk.slice(messages_end..);
                 self.held.pop();
-                self.held_bytes = unfinished.len();
-                let mut messages = std::mem::replace(&mut self.held, vec![unfinished]);
+                let mut messages = std::mem::take(&mut self.held);
                 messages.push(chunk.slice(..messages_end));
+                let unfinished = chunk.slice(messages_end..);
+                self.held_bytes = unfinished.len();
+                if unfinished.is_empty() {
+                    self.reservation = None;
+                } else {
+                    self.held.push(unfinished);
+                }
                 return Ok(Some(messages));
             }
         }
         Ok(None)
     }
 
-    /// The response from the first held chunk on.
-    pub(super) fn into_rest(self) -> reqwest::Response {
-        let mut head = Response::new(());
-        *head.status_mut() = self.upstream.status();
-        *head.headers_mut() = self.upstream.headers().clone();
+    /// The body from the first held chunk on.
+    fn into_rest(self) -> reqwest::Response {
         let reservation = self.reservation;
         let body = stream::iter(self.held.into_iter().map(Ok).chain(self.failure.map(Err)))
             .chain(
@@ -160,7 +155,7 @@ impl ServerMessages {
             .inspect(move |_| {
                 let _held = &reservation;
             });
-        head.map(|()| reqwest::Body::wrap_stream(body)).into()
+        Response::new(reqwest::Body::wrap_stream(body)).into()
     }
 }
 
@@ -184,7 +179,7 @@ pub(super) struct ResultCheck {
 impl ResultCheck {
     /// Buffers `upstream` up to the JSON-RPC response of this call or
     /// `MAX_MCP_RESPONSE_BYTES` and checks it. A `format` of `None` is unreadable.
-    pub(super) async fn check(
+    async fn check(
         &self,
         upstream: reqwest::Response,
         format: Option<ResponseFormat>,
@@ -220,20 +215,32 @@ impl ResultCheck {
         .await
     }
 
-    /// `first` and all further server messages as they arrive, then the checked result.
-    pub(super) fn into_live_stream(self, first: Vec<Bytes>, messages: ServerMessages) -> SseChunks {
-        let rest = stream::unfold(Some((messages, self)), |state| async move {
-            let (mut messages, check) = state?;
-            if let Some(chunks) = messages.next().await {
-                return Some((allowed_chunks(chunks), Some((messages, check))));
-            }
-            let outcome = check
-                .check(messages.into_rest(), Some(ResponseFormat::Sse))
-                .await;
-            Some((check.into_result_chunks(outcome), None))
-        })
-        .flatten();
-        Box::pin(allowed_chunks(first).chain(rest))
+    /// The server messages as they arrive, then the checked result.
+    pub(super) fn into_live_stream(self, upstream: reqwest::Response) -> SseChunks {
+        if !identity_encoding(upstream.headers()) {
+            return Box::pin(
+                stream::once(async move {
+                    let outcome = self.check(upstream, None).await;
+                    self.into_result_chunks(outcome)
+                })
+                .flatten(),
+            );
+        }
+        let budget = Arc::clone(self.guardrails.memory_budget());
+        let messages = ServerMessages::new(upstream, self.cpu.clone(), budget);
+        Box::pin(
+            stream::unfold(Some((messages, self)), |state| async move {
+                let (mut messages, check) = state?;
+                if let Some(chunks) = messages.next().await {
+                    return Some((allowed_chunks(chunks), Some((messages, check))));
+                }
+                let outcome = check
+                    .check(messages.into_rest(), Some(ResponseFormat::Sse))
+                    .await;
+                Some((check.into_result_chunks(outcome), None))
+            })
+            .flatten(),
+        )
     }
 
     fn into_result_chunks(self, outcome: GuardedStreamOutcome) -> SseChunks {

@@ -71,9 +71,7 @@ impl ForwardedResponseHeaders {
 pub(super) enum UpstreamReadError {
     Timeout,
     Capacity,
-    TooLarge,
     Transport,
-    InvalidSseResponse,
 }
 
 impl UpstreamReadError {
@@ -89,15 +87,10 @@ impl UpstreamReadError {
                 "capacity",
                 "Gateway is at capacity",
             ),
-            Self::TooLarge | Self::Transport => (
+            Self::Transport => (
                 StatusCode::BAD_GATEWAY,
                 "upstream_read_error",
                 "Upstream MCP response could not be read",
-            ),
-            Self::InvalidSseResponse => (
-                StatusCode::BAD_GATEWAY,
-                "invalid_upstream_response",
-                "Upstream MCP response could not be parsed for policy filtering",
             ),
         }
     }
