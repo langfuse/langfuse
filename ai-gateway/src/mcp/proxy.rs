@@ -33,7 +33,7 @@ use super::{
         tool_rejection_error_response, upstream_credential_error_response,
         upstream_rejected_reason,
     },
-    guardrails::{GuardrailCallContext, has_active_response_guardrails},
+    guardrails::{CheckedRequest, GuardrailCallContext, has_active_response_guardrails},
     legacy_session::{
         EphemeralLegacyTarget, McpSessionBinding, NegotiatedSource, invalid_session_response,
         is_genuine_protocol_mismatch,
@@ -573,17 +573,22 @@ pub(super) async fn forward_mcp_request(
     parsed.trace_headers.clear();
     let execution_limits = inference.mcp_execution_limits();
 
-    let (forward_body, _request_guardrail_reservations) = match (GuardrailCallContext {
+    let guardrail_context = GuardrailCallContext {
         inference,
         incoming_headers,
         resolved,
         parsed: &parsed,
         correlation,
-    })
-    .check_request(forward_body, &mut telemetry_session)
-    .await
+    };
+    let CheckedRequest {
+        body: forward_body,
+        headers: checked_headers,
+        reservations: _request_guardrail_reservations,
+    } = match guardrail_context
+        .check_request(forward_body, &mut telemetry_session)
+        .await
     {
-        Ok(result) => result,
+        Ok(checked) => checked,
         Err(rejected) => {
             let (response, error_message) = *rejected;
             return finish_with_error(telemetry_session, response, error_message);
@@ -593,7 +598,7 @@ pub(super) async fn forward_mcp_request(
     let send_started = Instant::now();
     let send_result = dispatch_upstream_mcp_request(
         inference,
-        incoming_headers,
+        &checked_headers,
         resolved,
         upstream_server,
         upstream_url,

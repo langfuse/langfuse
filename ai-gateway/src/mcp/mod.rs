@@ -4,6 +4,7 @@ mod guardrails;
 #[cfg(test)]
 mod guardrails_tests;
 mod legacy_session;
+mod param_headers;
 pub(crate) mod policy;
 mod protocol;
 pub(crate) mod protocol_cache;

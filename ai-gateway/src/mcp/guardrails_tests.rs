@@ -5,7 +5,7 @@ use std::{
 
 use axum::{
     body::{Body, Bytes},
-    http::{Request, Response, StatusCode, header},
+    http::{HeaderMap, Request, Response, StatusCode, header},
 };
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
@@ -323,6 +323,58 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
     );
     let input = span_string_attr(redacted_span, "langfuse.observation.input").expect("input");
     assert!(input.contains("[EMAIL]") && !input.contains("bob@example.com"));
+}
+
+#[tokio::test]
+async fn mirrored_param_headers_follow_guardrail_checked_arguments() {
+    let upstream_headers = Arc::new(Mutex::new(HeaderMap::new()));
+    let headers_clone = Arc::clone(&upstream_headers);
+    let upstream = FakeServer::start(move |req| {
+        *headers_clone.lock().unwrap() = req.headers().clone();
+        async { json_ok(&json!({"jsonrpc": "2.0", "id": 1, "result": {"content": []}})) }
+    })
+    .await;
+    let harness = GuardrailTestHarness::start(upstream, |upstream_url, _| {
+        let redact_email = json!([email_redact_and_secret_block("gr")[0].clone()]);
+        resolve_payload(upstream_url, &redact_email, &json!([]))
+    })
+    .await;
+
+    let arguments = json!({
+        "email": "bob@example.com",
+        "nested": {"city": "Zürich bob@example.com"},
+        "limit": 5
+    });
+    let request = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "lookup", "arguments": arguments}
+    });
+    let response = harness
+        .client
+        .post(format!("{}/mcp/docs", harness.gateway.url))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-api-key", "lg_test")
+        .header("mcp-protocol-version", "2026-07-28")
+        .header("mcp-param-email", "bob@example.com")
+        .header(
+            "mcp-param-city",
+            "=?base64?WsO8cmljaCBib2JAZXhhbXBsZS5jb20=?=",
+        )
+        .header("mcp-param-limit", "5")
+        .header("mcp-param-smuggled", "eve@example.com")
+        .body(request.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let headers = upstream_headers.lock().unwrap();
+    assert_eq!(headers["mcp-param-email"], "[EMAIL]");
+    assert_eq!(headers["mcp-param-city"], "=?base64?WsO8cmljaCBbRU1BSUxd?=");
+    assert_eq!(headers["mcp-param-limit"], "5");
+    assert!(!headers.contains_key("mcp-param-smuggled"));
 }
 
 #[tokio::test]

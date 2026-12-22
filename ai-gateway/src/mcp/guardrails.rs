@@ -10,6 +10,8 @@
 //!   responses, preserving non-text fields (images/audio) and `notifications/*`
 //!   frames intact.
 
+use std::borrow::Cow;
+
 use axum::{
     body::Bytes,
     http::{HeaderMap, HeaderValue, StatusCode},
@@ -22,6 +24,7 @@ use serde_json::{Value, json, value::RawValue};
 use crate::{
     capture::MAX_INPUT_CAPTURE_BYTES,
     correlation::RequestCorrelation,
+    cpu::{CpuClass, CpuJob},
     guardrails::{
         BlockReason, Guardrail, GuardrailLocation, GuardrailRejection, Outcome, PayloadSpec,
         fail_closed_response_outcome, response::ResponseFormat, spec, text::Speaker,
@@ -40,6 +43,7 @@ use super::{
         JSONRPC_INTERNAL_ERROR, UpstreamReadError, accepted_response, apply_mcp_response_headers,
         json_mcp_response, mcp_http_error, resolution_error_response,
     },
+    param_headers::{has_param_headers, sync_param_headers},
     protocol::{JSONRPC_INVALID_PARAMS, ParsedMcpRequest, jsonrpc_error},
     proxy::{MAX_MCP_RESPONSE_BYTES, finish_with_error},
     sse::{SseRelayConfig, end_after_json_rpc_response, relay_sse_stream, upstream_sse_chunks},
@@ -157,6 +161,12 @@ pub(super) struct GuardrailCallContext<'a> {
 type GuardrailRejected = Box<(Response, String)>;
 type GuardrailEvalResult = Result<(Option<Bytes>, Vec<MemoryReservation>), GuardrailRejected>;
 
+pub(super) struct CheckedRequest<'a> {
+    pub(super) body: Bytes,
+    pub(super) headers: Cow<'a, HeaderMap>,
+    pub(super) reservations: Vec<MemoryReservation>,
+}
+
 #[derive(Deserialize)]
 struct ParamsEnvelope {
     #[serde(default)]
@@ -268,15 +278,19 @@ impl GuardrailCallContext<'_> {
     }
 
     /// Evaluates request guardrails on an MCP `tools/call` payload before forwarding
-    /// upstream. Returns `Ok((possibly_redacted_body, reservations))` on allow or
-    /// `Err(response)` when a guardrail blocks or capacity is exhausted.
+    /// upstream. Returns the possibly redacted body and matching request headers on
+    /// allow or `Err(response)` when a guardrail blocks or capacity is exhausted.
     pub(super) async fn check_request(
         &self,
         forward_body: Bytes,
         telemetry_session: &mut McpTelemetrySession,
-    ) -> Result<(Bytes, Vec<MemoryReservation>), GuardrailRejected> {
+    ) -> Result<CheckedRequest<'_>, GuardrailRejected> {
         if !has_active_request_guardrails(&self.parsed.method, self.resolved) {
-            return Ok((forward_body, Vec::new()));
+            return Ok(CheckedRequest {
+                body: forward_body,
+                headers: Cow::Borrowed(self.incoming_headers),
+                reservations: Vec::new(),
+            });
         }
         let outcome = self
             .evaluate(
@@ -300,7 +314,7 @@ impl GuardrailCallContext<'_> {
         )?;
 
         let was_rewritten = rewritten.is_some();
-        let next_body = rewritten.unwrap_or(forward_body);
+        let next_body = rewritten.unwrap_or_else(|| forward_body.clone());
         if telemetry_session.is_full_ingestion()
             && (was_rewritten
                 || self
@@ -311,7 +325,39 @@ impl GuardrailCallContext<'_> {
         {
             telemetry_session.set_input(extract_params_for_telemetry(&next_body));
         }
-        Ok((next_body, reservations))
+        let headers = self.sync_param_headers(forward_body, &next_body).await?;
+        Ok(CheckedRequest {
+            body: next_body,
+            headers,
+            reservations,
+        })
+    }
+
+    async fn sync_param_headers(
+        &self,
+        original_body: Bytes,
+        checked_body: &Bytes,
+    ) -> Result<Cow<'_, HeaderMap>, GuardrailRejected> {
+        if !has_param_headers(self.incoming_headers) {
+            return Ok(Cow::Borrowed(self.incoming_headers));
+        }
+        let headers = self.incoming_headers.clone();
+        let checked_body = checked_body.clone();
+        self.inference
+            .run_cpu(
+                CpuJob::ParseRequest,
+                CpuClass::Standard,
+                original_body.len().saturating_add(checked_body.len()),
+                move || sync_param_headers(&headers, &original_body, &checked_body),
+            )
+            .await
+            .map(Cow::Owned)
+            .map_err(|error| {
+                Box::new((
+                    resolution_error_response(error, self.correlation),
+                    "Gateway is at capacity".to_owned(),
+                ))
+            })
     }
 
     /// Evaluates response guardrails on a buffered MCP `tools/call` JSON response.
