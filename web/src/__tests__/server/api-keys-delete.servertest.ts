@@ -342,13 +342,17 @@ describe("apiKeys.delete", () => {
     });
   }
 
-  function createUserKey(userId: string) {
-    return createApiKey(prisma, {
+  async function createUserKey(userId: string) {
+    const key = await createApiKey(prisma, {
       tenant: OrganizationId(orgId),
       scope: UserId(userId),
-      role: SystemRoleId("VIEWER"),
+      role: SystemRoleId("AI_GATEWAY_INFERENCE"),
       createdBy: UserId(userId),
     });
+    await prisma.gatewayApiKeyAssociation.create({
+      data: { apiKeyId: key.id, metadata: {} },
+    });
+    return key;
   }
 });
 
