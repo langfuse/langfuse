@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
 use axum::{
     body::Bytes,
@@ -148,6 +148,7 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
     raw_body: Option<Bytes>,
+    initialize_version_span: Option<Range<usize>>,
     params_raw: Option<Box<RawValue>>,
     pub(crate) client_capabilities_json: Option<Box<RawValue>>,
     pub(crate) trace_headers: HeaderMap,
@@ -177,6 +178,19 @@ impl ParsedMcpRequest {
 
     pub(crate) fn take_raw_body(&mut self) -> Bytes {
         self.raw_body.take().unwrap_or_default()
+    }
+
+    /// Splits an `initialize` body so upstream is asked for the version the
+    /// gateway supports. MCP lets a server answer with another version than
+    /// requested, so older clients can continue on it instead of failing to
+    /// connect. Returns `None` when the body can be forwarded unchanged.
+    pub(crate) fn rewrite_initialize_version(&self, raw_body: &Bytes) -> Option<Vec<Bytes>> {
+        let span = self.initialize_version_span.as_ref()?;
+        Some(vec![
+            raw_body.slice(..span.start),
+            Bytes::from_static(MCP_LEGACY_PROTOCOL_VERSION.as_bytes()),
+            raw_body.slice(span.end..),
+        ])
     }
 }
 
@@ -347,17 +361,18 @@ pub(crate) fn parse_mcp_request(
         error_id,
     )?;
 
-    let raw_body = match params_protocol_version {
+    let initialize_version_span = match params_protocol_version {
         Some(requested) if method == "initialize" && requested != MCP_LEGACY_PROTOCOL_VERSION => {
-            rewrite_initialize_version(&raw_body).ok_or_else(|| {
+            let span = find_initialize_version_span(&raw_body).ok_or_else(|| {
                 ProtocolRejection::unsupported_version(
                     error_id,
                     "Unsupported protocol version",
                     Some(requested),
                 )
-            })?
+            })?;
+            Some(span)
         }
-        _ => raw_body,
+        _ => None,
     };
 
     let trace_headers = effective_trace_headers(headers, params_meta);
@@ -378,6 +393,7 @@ pub(crate) fn parse_mcp_request(
         protocol_version,
         session_id,
         raw_body: Some(raw_body),
+        initialize_version_span,
         params_raw: envelope.params,
         client_capabilities_json,
         trace_headers,
@@ -452,6 +468,7 @@ fn try_parse_legacy_client_response(
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
         raw_body: Some(raw_body.clone()),
+        initialize_version_span: None,
         params_raw: None,
         client_capabilities_json: None,
         trace_headers: HeaderMap::new(),
@@ -731,10 +748,8 @@ pub(crate) fn rewrite_virtual_tools_call_body(
     Some(chunks)
 }
 
-/// Asks upstream for the `initialize` version the gateway supports. MCP lets a
-/// server answer with another version than requested, so older clients can
-/// continue on it instead of failing to connect.
-fn rewrite_initialize_version(raw_body: &Bytes) -> Option<Bytes> {
+/// Locates the text between the quotes of `params.protocolVersion`.
+fn find_initialize_version_span(raw_body: &Bytes) -> Option<Range<usize>> {
     #[derive(Deserialize)]
     struct Envelope<'a> {
         #[serde(borrow)]
@@ -748,9 +763,7 @@ fn rewrite_initialize_version(raw_body: &Bytes) -> Option<Bytes> {
 
     let envelope: Envelope<'_> = serde_json::from_slice(raw_body).ok()?;
     let (start, end) = raw_value_byte_span(raw_body, envelope.params.protocol_version)?;
-    let version = serde_json::to_vec(MCP_LEGACY_PROTOCOL_VERSION).ok()?;
-    let body = [raw_body.get(..start)?, &version, raw_body.get(end..)?].concat();
-    Some(body.into())
+    Some(start + 1..end - 1)
 }
 
 fn raw_value_byte_span(raw_body: &Bytes, value: &RawValue) -> Option<(usize, usize)> {
