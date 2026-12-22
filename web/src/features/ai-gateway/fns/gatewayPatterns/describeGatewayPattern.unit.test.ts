@@ -142,10 +142,11 @@ describe("matchesGatewayPatterns", () => {
     ]);
     expect(
       suggest("search", ["github", "elasticsearch"], []).slice(0, 2),
-    ).toEqual(["elasticsearch:*", "*:*search*"]);
+    ).toEqual(["*:*search*", "elasticsearch:*"]);
     expect(
       suggest("-search", ["github", "elasticsearch"], []).slice(0, 2),
-    ).toEqual(["-elasticsearch:*", "-*:*search*"]);
+    ).toEqual(["-*:*search*", "-elasticsearch:*"]);
+    expect(suggest("all", ["github"], [])[0]).toBe("*:*all*");
     expect(suggest("delete", ["github"], [])).toEqual([
       "github:delete_repo",
       "*:*delete*",
