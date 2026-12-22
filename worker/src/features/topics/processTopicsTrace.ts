@@ -285,6 +285,7 @@ async function processEvent(
       traceName: inputs.traceContext.traceName ?? "",
       transcript: inputs.transcript,
       executionIssues: inputs.executionIssues,
+      rootIO: inputs.rootIO ?? null,
       models,
       facets,
       revision: event.revision,

@@ -225,19 +225,40 @@ export function renderTranscript(
     source: "input" | "output",
   ) => {
     const value = observation[source];
-    const parts = normalizeIO({
+    const messages = normalizeIO({
       kind: "io",
       io: {
         input: source === "input" ? value : undefined,
         output: source === "output" ? value : undefined,
         metadata: observation.metadata,
       },
-    })
-      .messages.filter((message) => message.source === source)
+    }).messages.filter((message) => message.source === source);
+    const parts = messages
       .flatMap((message) => message.parts.map(partContent))
       .filter(Boolean);
-    return parts.length ? parts.join("\n") : json(value);
+    if (parts.length) return parts.join("\n");
+    // Messages without content (e.g. an empty user text) render nothing rather than their raw JSON.
+    return messages.length ? null : json(value);
   };
+
+  /** The root's messages of one side, each as its rendered parts; empty when normalizeIO finds none. */
+  const rootMessageContents = (
+    observation: Observation,
+    source: "input" | "output",
+  ) =>
+    normalizeIO({
+      kind: "io",
+      io: {
+        input: source === "input" ? observation.input : undefined,
+        output: source === "output" ? observation.output : undefined,
+        metadata: observation.metadata,
+      },
+    })
+      .messages.filter((message) => message.source === source)
+      .map((message) =>
+        message.parts.map(partContent).filter(Boolean).join("\n"),
+      )
+      .filter(Boolean);
 
   const observationIndices = new Map(
     observations.map((observation, index) => [observation.id, index]),
@@ -577,10 +598,23 @@ export function renderTranscript(
         "run_io",
       )
     : null;
-  const rootOutputLine =
-    rootOutput && !outputMatchesMessage
-      ? labeled("final output", rootOutput, config.runIO.maxChars, "run_io")
-      : null;
+  // One line per root output message, so intermediate messages do not read as the answer; the last is the final output.
+  let rootOutputTexts: string[] = [];
+  if (rootOutput && !outputMatchesMessage) {
+    const messages = root ? rootMessageContents(root, "output") : [];
+    rootOutputTexts = messages.length ? messages : [rootOutput];
+  }
+  const rootOutputLines = rootOutputTexts.map((text, index, all) =>
+    labeled(
+      index === all.length - 1 ? "final output" : "output",
+      text,
+      config.runIO.maxChars,
+      "run_io",
+    ),
+  );
+  const rootOutputLine = rootOutputLines.length
+    ? rootOutputLines.join("\n")
+    : null;
 
   const errorObservations = new Set(
     currentWithErrors
@@ -607,8 +641,13 @@ export function renderTranscript(
   const runToolCalls = config.toolCalls.include
     ? currentEvents.filter((event) => event.part.type === "tool-call").length
     : 0;
+  // Without a transcript, the root's I/O is the run: say so, and count its request as a user entry.
+  const rootOnly =
+    threads.length === 0 && Boolean(rootInputLine || rootOutputLine);
+  const userEntries =
+    userMessages.size + (rootInputLine && !requestMessage ? 1 : 0);
   const facts = (omitted: number) =>
-    `threads: ${threads.length} · rendered user entries: ${userMessages.size} · rendered tool calls: ${runToolCalls} · error signals: ${errorObservations.size} · omitted lines: ${omitted}`;
+    `${rootOnly ? "source: application input/output · " : ""}threads: ${threads.length} · rendered user entries: ${userEntries} · rendered tool calls: ${runToolCalls} · error signals: ${errorObservations.size} · omitted lines: ${omitted}`;
 
   const lines: Line[] = [];
   const header = (text: string) => lines.push({ text, removable: false });
@@ -684,8 +723,8 @@ export function renderTranscript(
     if (rootInputLine)
       lines.push({ text: rootInputLine, removable: false, history: false });
     addEvents(current, false);
-    if (rootOutputLine)
-      lines.push({ text: rootOutputLine, removable: false, history: false });
+    for (const text of rootOutputLines)
+      lines.push({ text, removable: false, history: false });
     header("</this_run>");
   }
 
@@ -772,7 +811,10 @@ export function renderTranscript(
   else response = assistantParts.length ? "unreadable" : "no_assistant_message";
   const responseText = TOPIC_RESPONSE_TEXT[response];
   header("<end_of_run>");
-  header(`last action: ${lastAction}`);
+  // Without a transcript, the root output is the run's only (and last) action.
+  header(
+    `last action: ${rootOnly && rootOutputLine ? "application output" : lastAction}`,
+  );
   if (responseText) header(`response: ${responseText}`);
   if (rootOutputLine) header("final output: application output");
   else if (outputMatchesMessage)

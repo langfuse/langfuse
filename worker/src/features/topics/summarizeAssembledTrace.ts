@@ -20,6 +20,7 @@ import {
   isInternalEvalEnvironment,
   recordIncrement,
   type ExecutionIssue,
+  type RootIO,
   type Transcript,
 } from "@langfuse/shared/src/server";
 import {
@@ -87,6 +88,8 @@ type AssembledTraceInput = {
   traceName: string;
   transcript: Transcript | null;
   executionIssues: ExecutionIssue[];
+  /** The root's I/O, stored only when there is no transcript. */
+  rootIO?: RootIO | null;
   models: TopicsModels;
   facets: TopicFacet[];
   /** Dispatch revision of the stored transcript; stored as `transcript_id`. */
@@ -215,6 +218,7 @@ async function summarizeEnabledTrace(
       metadata: callMetadata(bases),
       transcript: input.transcript,
       executionIssues: input.executionIssues,
+      rootIO: input.rootIO ?? null,
       config,
       metrics,
     });
@@ -333,6 +337,7 @@ async function summarizeTraceFacets(params: {
   facets: TraceFacet[];
   transcript: Transcript | null;
   executionIssues: ExecutionIssue[];
+  rootIO: RootIO | null;
   config: TopicProcessingConfig;
   metadata: Record<string, unknown>;
   metrics: TopicMetrics;
@@ -351,14 +356,18 @@ async function summarizeTraceFacets(params: {
     source: "model" | "rule",
   ) => metrics.result("summary", result, 1, { source, facet: facetTag(facet) });
   // The projection's content check gates the text, whose run-facts header is never empty.
-  const projection = prepareAssembledTopicTranscript(params.transcript);
-  if (!projection.hasContent || !params.transcript) {
+  const projection = prepareAssembledTopicTranscript(
+    params.transcript,
+    params.rootIO,
+  );
+  if (!projection.hasContent) {
     for (const facet of facets) outcome(facet, "empty_input", "rule");
     return undefined;
   }
   const { text, response } = renderStoredTopicText(
     params.transcript,
     params.executionIssues,
+    params.rootIO,
   );
   // What runs respond with, per project via the span and overall via the counter.
   getCurrentSpan()?.setAttribute("langfuse.topics.response", response);

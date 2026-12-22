@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@langfuse/shared/src/db";
 import {
-  assembleTranscriptContext,
+  assembleTranscriptInputs,
   getTopicCostEstimateEventStream,
   getTopicCostEstimateSample,
   getTraceTranscriptMaxCharacters,
@@ -179,23 +179,24 @@ export async function runTopicCostEstimate(
     let read = 0;
     const measure = (rows: EventsDispatchEventRow[]) => {
       read++;
-      const context = assembleTranscriptContext(
+      const inputs = assembleTranscriptInputs(
         orderObservations(rows.map(toTraceEventObservation)),
       );
       if (
-        !context?.transcript ||
-        !prepareAssembledTopicTranscript(context.transcript).hasContent
+        !prepareAssembledTopicTranscript(inputs.transcript, inputs.rootIO)
+          .hasContent
       ) {
         record.skipped.noContent++;
         return;
       }
-      if (JSON.stringify(context).length > getTraceTranscriptMaxCharacters()) {
+      if (JSON.stringify(inputs).length > getTraceTranscriptMaxCharacters()) {
         record.skipped.tooLarge++;
         return;
       }
       const { text } = renderStoredTopicText(
-        context.transcript,
-        context.executionIssues,
+        inputs.transcript,
+        inputs.executionIssues,
+        inputs.rootIO,
       );
       // The summarizer's own limit; such traces are never sent.
       if (text.length > env.LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS) {
