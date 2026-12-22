@@ -78,6 +78,7 @@ import {
   createInAppAgentScreenContext,
   createInAppAgentUserContext,
 } from "@/src/features/in-app-agent/context";
+import { getActiveTableFilterState } from "@/src/features/filters/lib/activeTableFilterState";
 import type { InAppAgentSubmitOptions } from "@/src/features/in-app-agent/quickActions";
 import {
   useInAppAgentLayoutMode,
@@ -1198,6 +1199,7 @@ function InAppAiAgentProviderInner({
     () =>
       createInAppAgentScreenContext({
         currentUrl: window.location.href,
+        tableFilters: getActiveTableFilterState(),
       }).concat(
         createInAppAgentUserContext({
           userName: session.data?.user?.name,
