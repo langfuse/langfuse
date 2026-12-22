@@ -1,19 +1,6 @@
-//! Guardrail evaluation for MCP `tools/call` requests and responses, and for the
-//! `tasks/*` messages that carry the same data later.
-//!
-//! Request and response payloads reuse [`crate::guardrails::Guardrails::check_payload`]
-//! with declarative [`spec::Node`] schemas — matching how LLM formats declare
-//! their request/response fields in [`crate::capture`].
-//!
-//! - Request guardrails run on every string and object key of the request before
-//!   forwarding upstream, and of a client's answers to a server's questions.
-//! - Response guardrails run on every string and object key in `result` and
-//!   `error`, for both JSON and SSE responses. Messages an SSE response carries
-//!   before the result, such as progress and questions, are relayed live, unchecked.
-//! - Object keys, numbers, tool names and other protocol values cannot be
-//!   redacted, so a match there blocks.
-//! - `requestState` and base64 data (`data` of images and audio, `blob`) are
-//!   skipped, since the receiver needs them unchanged.
+//! Guardrail evaluation for MCP messages. [`GUARDED_METHODS`] says per method which
+//! fields of the request and of its response are checked; everything else passes.
+//! The response is held until it is checked only when response guardrails apply.
 
 use std::borrow::Cow;
 
@@ -43,275 +30,116 @@ use super::{
         JSONRPC_INTERNAL_ERROR, accepted_response, apply_mcp_response_headers, json_mcp_response,
         resolution_error_response,
     },
-    live_sse::ResultCheck,
+    guarded_sse::{EventCheck, guarded_sse_chunks},
     param_headers::{has_param_headers, sync_param_headers},
-    protocol::{
-        JSONRPC_INVALID_PARAMS, META_PROTOCOL_VERSION_KEY, ParsedMcpRequest, jsonrpc_error,
-    },
-    sse::{SseRelayConfig, relay_sse_stream},
+    protocol::{JSONRPC_INVALID_PARAMS, JSONRPC_METHOD_NOT_FOUND, ParsedMcpRequest, jsonrpc_error},
+    sse::{SseRelayConfig, relay_sse_response},
     telemetry::McpTelemetrySession,
 };
 
-// The trees name members only to treat them differently or to keep their
-// protocol names out of the scanned text; `open` objects read all others.
+/// A method whose messages carry guarded text.
+pub(super) struct GuardedMethod {
+    pub(super) name: &'static str,
+    request: Option<&'static spec::Node>,
+    response: GuardedResponse,
+}
 
-static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
-    // Both were checked against their only valid values when the request was parsed.
-    ("jsonrpc", spec::OPAQUE),
-    ("method", spec::OPAQUE),
-    ("id", spec::FIXED),
+enum GuardedResponse {
+    Check(&'static spec::Node),
+    /// Returns tool results in a form that is not checked, so the method is refused
+    /// while response guardrails are active.
+    Refuse,
+}
+
+pub(super) static GUARDED_METHODS: [GuardedMethod; 3] = [
+    GuardedMethod {
+        name: "tools/call",
+        request: Some(&TOOL_CALL),
+        response: GuardedResponse::Check(&TOOL_RESULT),
+    },
+    GuardedMethod {
+        name: "tasks/get",
+        request: None,
+        response: GuardedResponse::Refuse,
+    },
+    GuardedMethod {
+        name: "tasks/result",
+        request: None,
+        response: GuardedResponse::Refuse,
+    },
+];
+
+static TOOL_CALL: spec::Node = spec::Object::new(&[(
+    "params",
+    spec::Object::new(&[("arguments", spec::strings(spec::LEAF))]).node(),
+)])
+.node();
+
+static TOOL_RESULT: spec::Node = spec::Object::new(&[
     (
-        "params",
+        "result",
         spec::Object::new(&[
-            ("name", spec::FIXED),
-            ("arguments", spec::EVERYTHING),
-            (
-                "_meta",
-                spec::Object::new(&[
-                    ("progressToken", spec::FIXED),
-                    // Checked against the supported versions when the request is parsed.
-                    (META_PROTOCOL_VERSION_KEY, spec::OPAQUE),
-                ])
-                .open()
-                .node(),
-            ),
-            (
-                "inputResponses",
-                spec::Object::new(&[])
-                    .open_with(&MCP_ANSWER_OR_MESSAGE)
-                    .node(),
-            ),
-            ("taskId", spec::FIXED),
-            ("requestState", spec::OPAQUE),
+            ("content", spec::each(&CONTENT_ITEM)),
+            ("structuredContent", spec::everything(spec::LEAF)),
         ])
-        .open()
+        .strict()
         .node(),
     ),
-    // A client's answer to a question the server asked.
-    ("result", MCP_ANSWER_OR_MESSAGE),
-    ("error", MCP_ERROR),
-])
-.open()
-.node();
-
-const MCP_RESULT_META: spec::Node = spec::Object::new(&[(
-    "io.modelcontextprotocol/related-task",
-    spec::Object::new(&[("taskId", spec::FIXED)]).open().node(),
-)])
-.open()
-.node();
-
-const MCP_ERROR: spec::Node = spec::Object::new(&[
-    ("code", spec::EVERYTHING),
-    ("message", spec::EVERYTHING),
-    ("data", spec::EVERYTHING),
-])
-.open()
-.node();
-
-const MCP_MEDIA: spec::Object = spec::Object::new(&[("data", spec::OPAQUE)]);
-
-const MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
-    ("type", spec::FIXED),
-    ("text", spec::EVERYTHING),
-    ("mimeType", spec::EVERYTHING),
-    ("name", spec::EVERYTHING),
-    ("title", spec::EVERYTHING),
-    ("description", spec::EVERYTHING),
-    ("uri", spec::EVERYTHING),
-    ("annotations", spec::EVERYTHING),
-    ("_meta", spec::EVERYTHING),
-])
-.open()
-.by(
-    "type",
-    &[
-        ("image", MCP_MEDIA),
-        ("audio", MCP_MEDIA),
-        (
-            "resource",
-            spec::Object::new(&[(
-                "resource",
-                spec::Object::new(&[
-                    ("uri", spec::EVERYTHING),
-                    ("mimeType", spec::EVERYTHING),
-                    ("text", spec::EVERYTHING),
-                    ("blob", spec::OPAQUE),
-                    ("_meta", spec::EVERYTHING),
-                ])
-                .open()
-                .node(),
-            )]),
-        ),
-    ],
-    None,
-)
-.node();
-
-/// A sampling message, or a client's answer to a question. Only sampling content
-/// comes with a `role`; form answers in `content` are read in full.
-const MCP_ANSWER_OR_MESSAGE: spec::Node = spec::Object::new(&[
-    ("role", spec::FIXED),
-    ("action", spec::FIXED),
-    ("stopReason", spec::FIXED),
-    ("_meta", MCP_RESULT_META),
-])
-.open()
-.by(
-    "role",
-    &[
-        ("user", MCP_SAMPLING_CONTENT),
-        ("assistant", MCP_SAMPLING_CONTENT),
-    ],
-    None,
-)
-.node();
-
-const MCP_SAMPLING_CONTENT: spec::Object = spec::Object::new(&[(
-    "content",
-    spec::Node::OneOrMany(
-        &spec::Object::new(&[("type", spec::FIXED)])
-            .open()
-            .by(
-                "type",
-                &[
-                    ("image", MCP_MEDIA),
-                    ("audio", MCP_MEDIA),
-                    (
-                        "tool_use",
-                        spec::Object::new(&[("id", spec::FIXED), ("name", spec::FIXED)]),
-                    ),
-                    (
-                        "tool_result",
-                        spec::Object::new(&[
-                            ("toolUseId", spec::FIXED),
-                            ("content", spec::Node::OneOrMany(&MCP_CONTENT_ITEM)),
-                        ]),
-                    ),
-                ],
-                None,
-            )
+    (
+        "error",
+        spec::Object::new(&[("message", spec::text(spec::LEAF))])
+            .strict()
             .node(),
     ),
-)]);
+])
+.strict()
+.node();
 
-/// The questions a server asks before it returns a result, by their key.
-const MCP_INPUT_REQUESTS: spec::Node = spec::Object::new(&[])
-    .open_with(
-        &spec::Object::new(&[
-            ("method", spec::FIXED),
-            (
-                "params",
-                spec::Object::new(&[("messages", spec::Node::OneOrMany(&MCP_ANSWER_OR_MESSAGE))])
-                    .open()
-                    .node(),
-            ),
-        ])
-        .open()
-        .node(),
-    )
-    .node();
-
-const MCP_TOOL_RESULT: spec::Node = spec::Object::new(&[
-    ("content", spec::each(&MCP_CONTENT_ITEM)),
-    ("structuredContent", spec::EVERYTHING),
-    ("isError", spec::EVERYTHING),
-    ("_meta", MCP_RESULT_META),
-    ("resultType", spec::FIXED),
-    ("inputRequests", MCP_INPUT_REQUESTS),
-    ("requestState", spec::OPAQUE),
-    // A call that became a task returns its state in `task` (2025-11-25) or
-    // directly in the result (2026-07-28).
+const CONTENT_ITEM: spec::Node = spec::Object::new(&[
+    ("text", spec::text(spec::LEAF)),
     (
-        "task",
-        spec::Object::new(&[
-            ("taskId", spec::FIXED),
-            ("status", spec::FIXED),
-            ("createdAt", spec::FIXED),
-            ("lastUpdatedAt", spec::FIXED),
-        ])
-        .open()
-        .node(),
+        "resource",
+        spec::Object::new(&[("text", spec::text(spec::LEAF))])
+            .strict()
+            .node(),
     ),
-    ("taskId", spec::FIXED),
-    ("status", spec::FIXED),
-    ("createdAt", spec::FIXED),
-    ("lastUpdatedAt", spec::FIXED),
 ])
-.open()
+.strict()
 .node();
 
-/// A task's state, with the tool result, error or questions it has so far.
-const MCP_TASK: spec::Node = spec::Object::new(&[
-    ("result", MCP_TOOL_RESULT),
-    ("error", MCP_ERROR),
-    ("inputRequests", MCP_INPUT_REQUESTS),
-    ("_meta", MCP_RESULT_META),
-    ("resultType", spec::FIXED),
-    ("taskId", spec::FIXED),
-    ("status", spec::FIXED),
-    ("createdAt", spec::FIXED),
-    ("lastUpdatedAt", spec::FIXED),
-])
-.open()
-.node();
+fn guarded_method(method: &str) -> Option<&'static GuardedMethod> {
+    GUARDED_METHODS
+        .iter()
+        .find(|guarded| guarded.name == method)
+}
 
-static MCP_TOOL_RESPONSE_NODE: spec::Node =
-    spec::Object::new(&[("result", MCP_TOOL_RESULT), ("error", MCP_ERROR)])
-        .strict()
-        .node();
-
-static MCP_TASK_RESPONSE_NODE: spec::Node =
-    spec::Object::new(&[("result", MCP_TASK), ("error", MCP_ERROR)])
-        .strict()
-        .node();
-
-const MCP_REQUEST_SPEC: PayloadSpec = PayloadSpec {
-    node: &MCP_REQUEST_NODE,
-    format: ResponseFormat::Json,
-    location: GuardrailLocation::Request,
-    speaker: Speaker::User,
-};
-
-fn mcp_response_node(method: &str) -> &'static spec::Node {
-    if method == "tasks/get" {
-        &MCP_TASK_RESPONSE_NODE
-    } else {
-        &MCP_TOOL_RESPONSE_NODE
+/// The fields to check in a successful response to `method`, if any guardrail applies.
+pub(super) fn response_fields(
+    method: &str,
+    upstream_status: StatusCode,
+    resolved: &McpResolvedContext,
+) -> Option<&'static spec::Node> {
+    match guarded_method(method)?.response {
+        GuardedResponse::Check(fields)
+            if upstream_status.is_success() && is_any_active(resolved.response_guardrails()) =>
+        {
+            Some(fields)
+        }
+        GuardedResponse::Check(_) | GuardedResponse::Refuse => None,
     }
 }
 
-pub(super) const fn mcp_response_spec(
-    node: &'static spec::Node,
-    format: ResponseFormat,
-) -> PayloadSpec {
+fn is_any_active(guardrails: &[Guardrail]) -> bool {
+    guardrails.iter().any(Guardrail::is_active)
+}
+
+const fn response_spec(node: &'static spec::Node, format: ResponseFormat) -> PayloadSpec {
     PayloadSpec {
         node,
         format,
         location: GuardrailLocation::Response,
         speaker: Speaker::Tool,
     }
-}
-
-pub(super) fn has_active_request_guardrails(
-    parsed: &ParsedMcpRequest,
-    resolved: &McpResolvedContext,
-) -> bool {
-    (matches!(parsed.method.as_str(), "tools/call" | "tasks/update") || parsed.is_client_response)
-        && resolved.guardrails().iter().any(Guardrail::is_active)
-}
-
-pub(super) fn has_active_response_guardrails(
-    method: &str,
-    upstream_status: StatusCode,
-    resolved: &McpResolvedContext,
-) -> bool {
-    matches!(method, "tools/call" | "tasks/result" | "tasks/get")
-        && upstream_status.is_success()
-        && resolved
-            .response_guardrails()
-            .iter()
-            .any(Guardrail::is_active)
 }
 
 pub(super) struct GuardrailCallContext<'a> {
@@ -404,16 +232,7 @@ impl GuardrailCallContext<'_> {
             .observation()
             .record_error(rejection.error_origin(), rejection.error_code());
         let protocol_version = self.parsed.protocol_version;
-        let response = if self.parsed.is_client_response {
-            // The id names the server's question, not a request of this client.
-            let body = jsonrpc_error(
-                &Value::Null,
-                JSONRPC_INVALID_PARAMS,
-                rejection.message(),
-                Some(json!({"type": rejection.error_type(), "code": rejection.error_code()})),
-            );
-            json_mcp_response(StatusCode::BAD_REQUEST, body, protocol_version)
-        } else if self.parsed.is_notification() {
+        let response = if self.parsed.is_notification() {
             accepted_response(protocol_version, None)
         } else {
             let body = rejection_error(
@@ -448,28 +267,38 @@ impl GuardrailCallContext<'_> {
         Ok((rewritten, reservations))
     }
 
-    /// Evaluates request guardrails on an MCP `tools/call` payload, or on a client's
-    /// answers to a server's questions, before forwarding
-    /// upstream. Returns the possibly redacted body and matching request headers on
-    /// allow or `Err(response)` when a guardrail blocks or capacity is exhausted.
+    /// Evaluates request guardrails before forwarding upstream. Returns the possibly
+    /// redacted body and matching request headers, or `Err(response)` when the call is
+    /// refused.
     pub(super) async fn check_request(
         &self,
         forward_body: Bytes,
         telemetry_session: &mut McpTelemetrySession,
     ) -> Result<CheckedRequest<'_>, GuardrailRejected> {
-        if !has_active_request_guardrails(self.parsed, self.resolved) {
+        let method = guarded_method(&self.parsed.method);
+        if method.is_some_and(|method| matches!(method.response, GuardedResponse::Refuse))
+            && is_any_active(self.resolved.response_guardrails())
+        {
+            return Err(Box::new(self.refuse_unchecked_result()));
+        }
+        let fields = method
+            .and_then(|method| method.request)
+            .filter(|_| is_any_active(self.resolved.guardrails()));
+        let Some(node) = fields else {
             return Ok(CheckedRequest {
                 body: forward_body,
                 headers: Cow::Borrowed(self.incoming_headers),
                 reservations: Vec::new(),
             });
-        }
+        };
+        let spec = PayloadSpec {
+            node,
+            format: ResponseFormat::Json,
+            location: GuardrailLocation::Request,
+            speaker: Speaker::User,
+        };
         let outcome = self
-            .evaluate(
-                MCP_REQUEST_SPEC,
-                self.resolved.guardrails(),
-                vec![forward_body.clone()],
-            )
+            .evaluate(spec, self.resolved.guardrails(), vec![forward_body.clone()])
             .await
             .map_err(|error| {
                 Box::new((
@@ -500,6 +329,22 @@ impl GuardrailCallContext<'_> {
             headers,
             reservations,
         })
+    }
+
+    fn refuse_unchecked_result(&self) -> (Response, String) {
+        let message = format!(
+            "Method not found: {} is unavailable while guardrails check tool call results",
+            self.parsed.method
+        );
+        let protocol_version = self.parsed.protocol_version;
+        let response = if self.parsed.is_notification() {
+            accepted_response(protocol_version, None)
+        } else {
+            let id = self.parsed.id.as_ref().unwrap_or(&Value::Null);
+            let body = jsonrpc_error(id, JSONRPC_METHOD_NOT_FOUND, &message, None);
+            json_mcp_response(StatusCode::OK, body, protocol_version)
+        };
+        (response, message)
     }
 
     async fn sync_param_headers(
@@ -533,6 +378,7 @@ impl GuardrailCallContext<'_> {
     /// Fails closed on unreadable JSON, which includes a compressed body.
     pub(super) async fn check_buffered_response(
         &self,
+        fields: &'static spec::Node,
         body_bytes: Vec<u8>,
         session_id: Option<HeaderValue>,
         telemetry_session: &mut McpTelemetrySession,
@@ -540,7 +386,7 @@ impl GuardrailCallContext<'_> {
         let body = Bytes::from(body_bytes);
         let outcome = self
             .evaluate(
-                mcp_response_spec(mcp_response_node(&self.parsed.method), ResponseFormat::Json),
+                response_spec(fields, ResponseFormat::Json),
                 self.resolved.response_guardrails(),
                 vec![body.clone()],
             )
@@ -557,22 +403,20 @@ impl GuardrailCallContext<'_> {
         Ok((Vec::from(rewritten.unwrap_or(body)), reservations))
     }
 
-    /// Relays an SSE response whose tool result is checked before the client gets it.
+    /// Relays an SSE response, holding each event until its `fields` are checked.
     pub(super) fn relay_guarded_sse(
         &self,
+        fields: &'static spec::Node,
         upstream: reqwest::Response,
         reservation: MemoryReservation,
         telemetry_session: McpTelemetrySession,
         config: SseRelayConfig,
     ) -> Response {
         self.correlation.observation().record_guardrails_evaluated();
-        let remaining = config
-            .max_execution_time
-            .saturating_sub(telemetry_session.started().elapsed());
-        let check = ResultCheck {
+        let check = EventCheck {
             guardrails: self.inference.guardrails().clone(),
             response_guardrails: self.resolved.response_guardrails().to_vec(),
-            response_node: mcp_response_node(&self.parsed.method),
+            spec: response_spec(fields, ResponseFormat::Sse),
             organization_id: self
                 .resolved
                 .attribution()
@@ -581,18 +425,15 @@ impl GuardrailCallContext<'_> {
                 .to_owned(),
             incoming_headers: self.incoming_headers.clone(),
             correlation: self.correlation.clone(),
-            cpu: self.inference.cpu(),
             request_id: self.parsed.id.clone(),
             server_name: self.resolved.server().name().to_owned(),
             tool_name: self.parsed.tool_name().map(str::to_owned),
-            deadline: tokio::time::Instant::now() + remaining,
-            stall_timeout: config.stall_timeout,
             record: telemetry_session.guardrails().clone(),
         };
-        relay_sse_stream(
+        relay_sse_response(
             self.inference,
             upstream.status(),
-            check.into_live_stream(upstream),
+            guarded_sse_chunks(check, upstream),
             reservation,
             telemetry_session,
             config,

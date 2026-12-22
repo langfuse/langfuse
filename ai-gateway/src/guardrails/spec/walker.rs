@@ -8,7 +8,7 @@ use std::{borrow::Cow, collections::HashSet, fmt, ops::Range};
 use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
-use super::{Emit, LEAF, Node, Object, Shape};
+use super::{Emit, Node, Object, Shape};
 use crate::guardrails::response::{ParseBudget, ResponseParseError, StreamCollector, StreamKey};
 use crate::guardrails::text::{self, TextLeaf, Unreadable};
 
@@ -80,7 +80,7 @@ struct Walker<'c, 'a> {
     index: Vec<u64>,
     /// Members of the objects being read, innermost last.
     entries: Vec<(Cow<'a, str>, &'a str)>,
-    /// The `Fixed` texts read so far.
+    /// The object keys and numbers read so far.
     fixed: HashSet<Cow<'a, str>>,
     /// Whether the object being read carries a non-empty signature.
     signed: bool,
@@ -114,10 +114,6 @@ impl<'a> Walker<'_, 'a> {
                     read
                 })
             }
-            Node::OneOrMany(item) if raw.starts_with('[') => {
-                self.read_items(raw, |walker, _, value| walker.read_one(item, value))
-            }
-            Node::OneOrMany(item) => self.read_one(item, raw),
             Node::OneOf(nodes) => {
                 for node in nodes {
                     self.read_node(node, raw)?;
@@ -129,14 +125,6 @@ impl<'a> Walker<'_, 'a> {
             }
             Node::Values(_) => Ok(()),
             Node::Text(shape, emit) => self.read_text(shape, emit, raw),
-        }
-    }
-
-    fn read_one(&mut self, item: &Node, raw: &'a str) -> Result<(), Unreadable> {
-        if raw.starts_with('{') {
-            self.read_node(item, raw)
-        } else {
-            self.read_everything(LEAF, raw, 0)
         }
     }
 
@@ -195,7 +183,6 @@ impl<'a> Walker<'_, 'a> {
             );
         }
         let signed = std::mem::replace(&mut self.signed, false);
-        let mut selected = None;
         let mut read = Ok(());
         for (name, child) in object.fields {
             if let Some(value) = self.member(start, name).filter(|value| *value != "null") {
@@ -218,53 +205,10 @@ impl<'a> Walker<'_, 'a> {
             if let Some(case) = case {
                 read = self.read_members(case, start);
             }
-            selected = case;
-        }
-        if read.is_ok()
-            && let Some(node) = object.open
-        {
-            read = self.read_unnamed(object, selected, node, start);
         }
         self.signed = signed;
         self.index.truncate(depth);
         read
-    }
-
-    /// Every member from `start` that neither `object` nor its `selected` case names.
-    fn read_unnamed(
-        &mut self,
-        object: &Object,
-        selected: Option<&Object>,
-        node: &Node,
-        start: usize,
-    ) -> Result<(), Unreadable> {
-        let names = |object: &Object, key: &str| object.fields.iter().any(|(name, _)| *name == key);
-        self.read_entries(
-            start,
-            |key| names(object, key) || selected.is_some_and(|case| names(case, key)),
-            |walker, value| walker.read_node(node, value),
-        )
-    }
-
-    /// The key of each member from `start`, and its value with `read`, unless `skip`ped.
-    fn read_entries(
-        &mut self,
-        start: usize,
-        skip: impl Fn(&str) -> bool,
-        read: impl Fn(&mut Self, &'a str) -> Result<(), Unreadable>,
-    ) -> Result<(), Unreadable> {
-        for at in start..self.entries.len() {
-            let Some((key, value)) = self.entries.get_mut(at) else {
-                break;
-            };
-            if skip(key) {
-                continue;
-            }
-            let (key, value) = (std::mem::take(key), *value);
-            self.emit_fixed(key)?;
-            read(self, value)?;
-        }
-        Ok(())
     }
 
     fn read_text(&mut self, shape: Shape, emit: Emit, raw: &'a str) -> Result<(), Unreadable> {
@@ -273,21 +217,17 @@ impl<'a> Walker<'_, 'a> {
             Shape::Parts { strict } if !raw.starts_with(['"', '[']) => mismatch(strict),
             Shape::Parts { .. } => self.read_parts(emit, raw, 0),
             Shape::Strings => self.read_strings(emit, raw, 0),
-            Shape::Opaque if raw.starts_with('"') => Ok(()),
-            Shape::Opaque | Shape::Everything => self.read_everything(emit, raw, 0),
+            Shape::Everything => self.read_everything(emit, raw, 0),
         }
     }
 
-    fn read_string(&mut self, emit: Emit, raw: &'a str) -> Result<(), Unreadable> {
+    fn read_string(&mut self, emit: Emit, raw: &str) -> Result<(), Unreadable> {
         if !raw.starts_with('"') {
             return Ok(());
         }
         let text = decode(raw).ok_or(Unreadable)?;
         if let Cow::Owned(owned) = &text {
             self.charge(owned.capacity())?;
-        }
-        if matches!(emit, Emit::Fixed) {
-            return self.emit_fixed(text);
         }
         let span = self.span(raw).ok_or(Unreadable)?;
         self.emit(emit, raw, span, &text);
@@ -386,16 +326,18 @@ impl<'a> Walker<'_, 'a> {
                 raw,
                 |_| true,
                 |walker, start| {
-                    walker.read_entries(
-                        start,
-                        |_| false,
-                        |walker, value| walker.read_everything(emit, value, depth + 1),
-                    )
+                    for at in start..walker.entries.len() {
+                        let Some((key, value)) = walker.entries.get_mut(at) else {
+                            break;
+                        };
+                        let (key, value) = (std::mem::take(key), *value);
+                        walker.emit_fixed(key)?;
+                        walker.read_everything(emit, value, depth + 1)?;
+                    }
+                    Ok(())
                 },
             ),
-            // Redacting a number would change its type, so a match blocks. Protocol
-            // values such as request ids are not worth blocking a call for.
-            Some(b'-' | b'0'..=b'9') if !matches!(emit, Emit::Fixed) => {
+            Some(b'-' | b'0'..=b'9') => {
                 let integer = raw.split(['.', 'e', 'E']).next().unwrap_or(raw);
                 self.emit_fixed(Cow::Borrowed(integer))
             }
@@ -416,7 +358,8 @@ impl<'a> Walker<'_, 'a> {
         })
     }
 
-    /// Repeated texts, such as the keys of table rows, are kept once.
+    /// Text that cannot be rewritten. Repeated ones, such as the keys of table rows,
+    /// are kept once.
     fn emit_fixed(&mut self, text: Cow<'a, str>) -> Result<(), Unreadable> {
         // Request members have no blocks to mark as read-only.
         let Out::Blocks(collector) = &mut self.out else {
@@ -457,7 +400,6 @@ impl<'a> Walker<'_, 'a> {
                 let editable = !(signable && self.signed);
                 collector.push_leaf(span, text, json, editable);
             }
-            Emit::Fixed => collector.push_fixed(text),
             Emit::Copy => collector.attach_or_push_leaf(span, text),
             Emit::Signature => {
                 if !text.is_empty() {
@@ -475,8 +417,7 @@ impl<'a> Walker<'_, 'a> {
 
 /// Whether `object` or one of its cases reads member `key`.
 fn wants(object: &Object, key: &str) -> bool {
-    object.open.is_some()
-        || object.fields.iter().any(|(name, _)| *name == key)
+    object.fields.iter().any(|(name, _)| *name == key)
         || object.index.contains(&key)
         || object.by.is_some_and(|by| {
             by.tag == key

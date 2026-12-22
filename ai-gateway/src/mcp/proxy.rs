@@ -32,7 +32,7 @@ use super::{
         tool_rejection_error_response, upstream_credential_error_response,
         upstream_rejected_reason,
     },
-    guardrails::{CheckedRequest, GuardrailCallContext, has_active_response_guardrails},
+    guardrails::{CheckedRequest, GuardrailCallContext, response_fields},
     legacy_session::{
         EphemeralLegacyTarget, McpSessionBinding, NegotiatedSource, invalid_session_response,
         is_genuine_protocol_mismatch,
@@ -46,7 +46,7 @@ use super::{
         jsonrpc_has_error, jsonrpc_has_result, needs_capability_response_filtering,
         parse_mcp_request, validate_http_headers,
     },
-    sse::{SseRelayConfig, relay_sse_response},
+    sse::{SseRelayConfig, relay_sse_response, upstream_sse_chunks},
     telemetry::McpTelemetrySession,
 };
 
@@ -118,7 +118,7 @@ impl TelemetryCapture {
     fn from_session(session: &McpTelemetrySession) -> Self {
         if !session.is_active() {
             Self::Disabled
-        } else if session.captures_content() {
+        } else if session.is_full_ingestion() {
             Self::FullContent
         } else {
             Self::MetadataOnly
@@ -571,45 +571,52 @@ pub(super) async fn forward_mcp_request(
         .await
     {
         Ok(checked) => checked,
-        Err(rejected) => {
-            let (response, error_message) = *rejected;
-            if let Some(answer) = parsed.rejected_answer() {
-                // Without an answer the server's tool call would hang until a timeout. The
-                // client gets the rejection whether or not the server can be reached.
-                let _ = dispatch_upstream_mcp_request(
-                    inference,
-                    incoming_headers,
-                    resolved,
-                    upstream_server,
-                    upstream_url,
-                    &parsed,
-                    answer,
-                    mode,
-                    telemetry_session.started(),
-                    execution_limits,
-                    reservation,
-                )
-                .await;
-            }
-            return finish_with_error(telemetry_session, response, error_message);
-        }
+        Err(rejected) => return finish_with_error(telemetry_session, rejected.0, rejected.1),
     };
 
     let send_started = Instant::now();
-    let send_result = dispatch_upstream_mcp_request(
-        inference,
-        &checked_headers,
-        resolved,
-        upstream_server,
-        upstream_url,
-        &parsed,
-        forward_body,
-        mode,
-        telemetry_session.started(),
-        execution_limits,
-        reservation,
-    )
-    .await;
+    let send_result = match mode {
+        ForwardMode::Remote => {
+            let headers = build_upstream_headers(
+                &checked_headers,
+                &parsed,
+                upstream_server,
+                inference.hop_token(),
+            );
+            let body = parsed
+                .rewrite_initialize_version(&forward_body)
+                .map_or_else(|| forward_body.into(), UpstreamBody::Chunks);
+            send_upstream(
+                inference,
+                reqwest::Method::POST,
+                upstream_url,
+                headers,
+                Some(body),
+                remaining_budget(telemetry_session.started(), execution_limits),
+            )
+            .await
+            .map(|resp| (resp, NegotiatedSource::for_era(parsed.era), reservation))
+        }
+        ForwardMode::VirtualToolCall { upstream_tool_name } => {
+            let target = EphemeralLegacyTarget {
+                inference,
+                incoming_headers: &checked_headers,
+                server: upstream_server,
+                url: &upstream_url,
+                started: telemetry_session.started(),
+                max_execution_time: execution_limits.max_execution_time,
+            };
+            target
+                .send_virtual_tool_call(
+                    parsed.era,
+                    upstream_tool_name,
+                    forward_body,
+                    reservation,
+                    resolved,
+                )
+                .await
+        }
+    };
     correlation
         .observation()
         .record_wait(Wait::ProviderHeaders, send_started.elapsed());
@@ -633,71 +640,6 @@ pub(super) async fn forward_mcp_request(
         source,
     };
     finish_upstream_mcp_response(ctx, upstream_response, reservation, telemetry_session).await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "dispatches either a direct remote POST or virtual tool call with protocol negotiation"
-)]
-async fn dispatch_upstream_mcp_request(
-    inference: &InferenceService,
-    incoming_headers: &HeaderMap,
-    resolved: &McpResolvedContext,
-    upstream_server: &McpRemoteServerTarget,
-    upstream_url: Url,
-    parsed: &ParsedMcpRequest,
-    forward_body: Bytes,
-    mode: ForwardMode<'_>,
-    started: Instant,
-    execution_limits: crate::config::ExecutionLimits,
-    reservation: MemoryReservation,
-) -> Result<
-    (reqwest::Response, NegotiatedSource, MemoryReservation),
-    (StatusCode, &'static str, &'static str),
-> {
-    let upstream_timeout = remaining_budget(started, execution_limits);
-    match mode {
-        ForwardMode::Remote => {
-            let headers = build_upstream_headers(
-                incoming_headers,
-                parsed,
-                upstream_server,
-                inference.hop_token(),
-            );
-            let body = parsed
-                .rewrite_initialize_version(&forward_body)
-                .map_or_else(|| forward_body.into(), UpstreamBody::Chunks);
-            send_upstream(
-                inference,
-                reqwest::Method::POST,
-                upstream_url,
-                headers,
-                Some(body),
-                upstream_timeout,
-            )
-            .await
-            .map(|resp| (resp, NegotiatedSource::for_era(parsed.era), reservation))
-        }
-        ForwardMode::VirtualToolCall { upstream_tool_name } => {
-            let target = EphemeralLegacyTarget {
-                inference,
-                incoming_headers,
-                server: upstream_server,
-                url: &upstream_url,
-                started,
-                max_execution_time: execution_limits.max_execution_time,
-            };
-            target
-                .send_virtual_tool_call(
-                    parsed.era,
-                    upstream_tool_name,
-                    forward_body,
-                    reservation,
-                    resolved,
-                )
-                .await
-        }
-    }
 }
 
 async fn finish_upstream_mcp_response(
@@ -747,12 +689,13 @@ async fn finish_upstream_mcp_response(
             stall_timeout: ctx.execution_limits.stall_timeout,
             source: ctx.source,
         };
-        if has_active_response_guardrails(
+        if let Some(fields) = response_fields(
             &ctx.call.parsed.method,
             upstream_response.status(),
             ctx.call.resolved,
         ) {
             return ctx.call.relay_guarded_sse(
+                fields,
                 upstream_response,
                 reservation,
                 telemetry_session,
@@ -761,7 +704,8 @@ async fn finish_upstream_mcp_response(
         }
         return relay_sse_response(
             ctx.call.inference,
-            upstream_response,
+            upstream_response.status(),
+            upstream_sse_chunks(upstream_response),
             reservation,
             telemetry_session,
             config,
@@ -1025,10 +969,7 @@ async fn handle_buffered_upstream_response(
     .await
     {
         Ok(result) => result,
-        Err(rejected) => {
-            let (response, error_message) = *rejected;
-            return finish_with_error(telemetry_session, response, error_message);
-        }
+        Err(rejected) => return finish_with_error(telemetry_session, rejected.0, rejected.1),
     };
 
     let translate_result = is_success && ctx.source.is_translation_required();
@@ -1095,7 +1036,7 @@ async fn read_and_guard_buffered_body(
     telemetry_session: &mut McpTelemetrySession,
 ) -> Result<(Vec<u8>, Vec<MemoryReservation>), Box<(Response, String)>> {
     let correlation = ctx.call.correlation;
-    let is_guarded = has_active_response_guardrails(
+    let guarded_fields = response_fields(
         &ctx.call.parsed.method,
         upstream_response.status(),
         ctx.call.resolved,
@@ -1124,9 +1065,9 @@ async fn read_and_guard_buffered_body(
             )));
         }
     };
-    if is_guarded {
+    if let Some(fields) = guarded_fields {
         ctx.call
-            .check_buffered_response(body_bytes, session_id, telemetry_session)
+            .check_buffered_response(fields, body_bytes, session_id, telemetry_session)
             .await
     } else {
         Ok((body_bytes, Vec::new()))

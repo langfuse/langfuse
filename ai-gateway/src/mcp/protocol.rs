@@ -25,7 +25,7 @@ pub(crate) const MCP_METHOD_HEADER: &str = "mcp-method";
 pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
-pub(super) const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
@@ -190,7 +190,6 @@ impl JsonRpcEnvelope {
 #[derive(Default)]
 struct McpParamsHead<'a> {
     name: Option<Value>,
-    task_id: Option<Value>,
     uri: Option<Value>,
     completion_ref: Option<&'a RawValue>,
     protocol_version: Option<Value>,
@@ -201,7 +200,6 @@ impl<'a> McpParamsHead<'a> {
     fn parse(raw: &'a RawValue) -> serde_json::Result<Self> {
         let [
             name,
-            task_id,
             uri,
             completion_ref,
             protocol_version,
@@ -211,7 +209,6 @@ impl<'a> McpParamsHead<'a> {
             raw.get().as_bytes(),
             [
                 "name",
-                "taskId",
                 "uri",
                 "ref",
                 "protocolVersion",
@@ -228,7 +225,6 @@ impl<'a> McpParamsHead<'a> {
         }
         Ok(Self {
             name: parse_field(name)?,
-            task_id: parse_field(task_id)?,
             uri: parse_field(uri)?,
             completion_ref: parse_field(completion_ref)?,
             protocol_version: parse_field(protocol_version)?,
@@ -258,36 +254,12 @@ impl ParsedMcpRequest {
         self.id.is_none() || self.is_client_response
     }
 
-    /// What the server gets instead of a client's rejected answer: an error for its
-    /// question, without the answer or the guardrail that rejected it.
-    pub(crate) fn rejected_answer(&self) -> Option<Bytes> {
-        let id = self.id.as_ref().filter(|_| self.is_client_response)?;
-        let error = jsonrpc_error(
-            id,
-            super::errors::JSONRPC_INTERNAL_ERROR,
-            "The client's answer was rejected by the gateway",
-            None,
-        );
-        Some(Bytes::from(error.to_string()))
-    }
-
     pub(crate) fn observation_kind(&self) -> Option<McpObservationKind> {
         match self.method.as_str() {
             "tools/call" => Some(McpObservationKind::Tool),
             "prompts/get" | "resources/read" => Some(McpObservationKind::Span),
-            _ if self.is_traced_only_with_guardrail_results() => Some(McpObservationKind::Span),
             _ => None,
         }
-    }
-
-    /// Follow-ups of a tool call, such as task polls, would flood traces, so only a
-    /// guardrail match or failure makes one worth recording.
-    pub(crate) fn is_traced_only_with_guardrail_results(&self) -> bool {
-        self.is_client_response
-            || matches!(
-                self.method.as_str(),
-                "tasks/result" | "tasks/get" | "tasks/update"
-            )
     }
 
     pub(crate) fn tool_name(&self) -> Option<&str> {
@@ -531,15 +503,12 @@ pub(crate) fn parse_mcp_request(
     })
 }
 
-/// Methods whose messages guardrails check.
-const GUARDED_METHODS: [&str; 4] = ["tools/call", "tasks/result", "tasks/get", "tasks/update"];
-
 /// A server that ignores case or spaces would run these as calls the gateway did not check.
 fn validate_method_name(method: &str, error_id: &Value) -> Result<(), ProtocolRejection> {
     if !method.bytes().all(|byte| byte.is_ascii_graphic())
-        || GUARDED_METHODS
+        || super::guardrails::GUARDED_METHODS
             .iter()
-            .any(|guarded| method != *guarded && method.eq_ignore_ascii_case(guarded))
+            .any(|guarded| method != guarded.name && method.eq_ignore_ascii_case(guarded.name))
     {
         return Err(ProtocolRejection::jsonrpc(
             StatusCode::BAD_REQUEST,
@@ -623,7 +592,7 @@ fn try_parse_legacy_client_response(
         initialize_version_span: None,
         params_raw: None,
         client_capabilities_json: None,
-        trace_headers: effective_trace_headers(headers, None),
+        trace_headers: HeaderMap::new(),
     }))
 }
 
@@ -1092,25 +1061,6 @@ pub(crate) fn is_json_rpc_response_payload(payload: &[u8], expected_id: Option<&
         })
 }
 
-/// Whether an SSE event's `data` payload is a request or notification from the
-/// server, or an empty priming event. A payload a client could read as a
-/// response is not.
-pub(crate) fn is_server_message_payload(payload: &[u8]) -> bool {
-    #[derive(Deserialize)]
-    struct Probe<'a> {
-        #[serde(borrow)]
-        method: Cow<'a, str>,
-        #[serde(borrow)]
-        result: Option<&'a RawValue>,
-        #[serde(borrow)]
-        error: Option<&'a RawValue>,
-    }
-    payload.trim_ascii().is_empty()
-        || serde_json::from_slice::<Probe<'_>>(payload).is_ok_and(|probe| {
-            !probe.method.is_empty() && probe.result.is_none() && probe.error.is_none()
-        })
-}
-
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of
 /// `result`/`error` when `include_content` is true to avoid cloning large payloads.
 pub(crate) fn extract_response_outcome(
@@ -1263,9 +1213,6 @@ fn extract_target_name(method: &str, params: &McpParamsHead<'_>) -> Option<Strin
         "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
             params.uri.as_ref().and_then(Value::as_str)
         }
-        "tasks/get" | "tasks/update" | "tasks/cancel" => {
-            params.task_id.as_ref().and_then(Value::as_str)
-        }
         _ => None,
     }?;
     (!raw.trim().is_empty()).then(|| raw.to_owned())
@@ -1416,7 +1363,6 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{},"Arguments":{"a":"b"}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"Tools/Call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"Tasks/Get","params":{"taskId":"t1"}}"#.as_slice(),
-            br#"{"jsonrpc":"2.0","id":1,"method":"tasks/get","params":{"taskId":"t1","TaskId":"t2"}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"tools/call ","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"tool\u017f/call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","URI":"file:///b"}}"#.as_slice(),

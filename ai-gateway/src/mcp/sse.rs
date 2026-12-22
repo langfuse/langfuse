@@ -1,7 +1,6 @@
-use std::{borrow::Cow, collections::VecDeque, pin::Pin, sync::Arc, time::Duration};
+use std::{borrow::Cow, collections::VecDeque, sync::Arc, time::Duration};
 
 use axum::{
-    BoxError,
     body::Bytes,
     http::{HeaderName, HeaderValue, StatusCode, header},
     response::Response,
@@ -17,7 +16,6 @@ use crate::{
     },
     cpu::{CpuClass, CpuJob, CpuWork},
     inference::{InferenceService, MemoryReservation},
-    resolution::ResolutionError,
     telemetry::McpObservationLevel,
     transport::{self, ProviderError, StreamObserver},
 };
@@ -25,7 +23,7 @@ use crate::{
 use super::{
     errors::apply_mcp_response_headers,
     legacy_session::{NegotiatedSource, is_genuine_protocol_mismatch},
-    protocol::{extract_response_outcome, insert_modern_result_type, is_json_rpc_response_payload},
+    protocol::{extract_response_outcome, insert_modern_result_type},
     proxy::MAX_MCP_RESPONSE_BYTES,
     telemetry::McpTelemetrySession,
 };
@@ -115,115 +113,26 @@ impl StreamObserver for McpSseObserver {
 
 pub(super) fn upstream_sse_chunks(
     upstream: reqwest::Response,
-) -> Pin<Box<dyn Stream<Item = Result<Bytes, ProviderError>> + Send + 'static>> {
-    Box::pin(transport::upstream_chunks(upstream))
-}
-
-struct ResponseEndState {
-    upstream: Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>> + Send>>,
-    decoder: SseDecoder,
-    reservation: Option<MemoryReservation>,
-    event_bytes: usize,
-    ended: bool,
-}
-
-/// Ends an upstream SSE body once the JSON-RPC response matching `expected_id`
-/// arrives, so buffering it does not wait on servers that keep the stream open.
-/// The body fails with [`ResolutionError::Busy`] when the gateway is at capacity.
-pub(super) fn end_after_json_rpc_response(
-    upstream: reqwest::Response,
-    expected_id: Option<Value>,
-    budget: Arc<Semaphore>,
-    cpu: CpuWork,
-) -> reqwest::Response {
-    let initial = ResponseEndState {
-        upstream: Box::pin(upstream.bytes_stream()),
-        decoder: SseDecoder::default(),
-        reservation: None,
-        event_bytes: 0,
-        ended: false,
-    };
-    let body = stream::try_unfold(initial, move |mut state| {
-        let expected_id = expected_id.clone();
-        let budget = Arc::clone(&budget);
-        let cpu = cpu.clone();
-        async move {
-            if state.ended {
-                return Ok::<_, BoxError>(None);
+) -> impl Stream<Item = Result<Bytes, ProviderError>> + Send + Unpin + 'static {
+    upstream.bytes_stream().map(|chunk| {
+        chunk.map_err(|error| {
+            if error.is_timeout() {
+                ProviderError::Timeout
+            } else {
+                ProviderError::Transport
             }
-            let Some(chunk) = state.upstream.next().await.transpose()? else {
-                return Ok(None);
-            };
-            state.event_bytes = state
-                .event_bytes
-                .saturating_add(chunk.len())
-                .min(MAX_MCP_RESPONSE_BYTES);
-            // The decoder holds the current event, and its payload is copied once to parse it.
-            let needed = state.event_bytes.saturating_mul(2);
-            match &mut state.reservation {
-                Some(reservation) => reservation.try_reserve_body(needed, "mcp_response")?,
-                None => {
-                    state.reservation = Some(MemoryReservation::from_budget(
-                        &budget,
-                        needed,
-                        "mcp_response",
-                    )?);
-                }
-            }
-            let mut payloads = Vec::new();
-            state
-                .decoder
-                .push(&chunk, MAX_MCP_RESPONSE_BYTES, |payload| {
-                    payloads.push(payload.to_vec());
-                });
-            if !payloads.is_empty() {
-                state.event_bytes = 0;
-                let len = payloads.iter().map(Vec::len).sum();
-                state.ended = cpu
-                    .run(CpuJob::ParseRequest, CpuClass::Standard, len, move || {
-                        payloads.iter().any(|payload| {
-                            is_json_rpc_response_payload(payload, expected_id.as_ref())
-                        })
-                    })
-                    .await
-                    .ok_or(ResolutionError::Busy)?;
-            }
-            Ok(Some((chunk, state)))
-        }
-    });
-    Response::new(reqwest::Body::wrap_stream(body)).into()
+        })
+    })
 }
 
 pub(super) fn relay_sse_response(
     inference: &InferenceService,
-    upstream: reqwest::Response,
+    status: StatusCode,
+    upstream_chunks: impl Stream<Item = Result<Bytes, ProviderError>> + Send + Unpin + 'static,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
     config: SseRelayConfig,
 ) -> Response {
-    let status = upstream.status();
-    relay_sse_stream(
-        inference,
-        status,
-        upstream_sse_chunks(upstream),
-        reservation,
-        telemetry_session,
-        config,
-    )
-}
-
-pub(super) fn relay_sse_stream<S, O>(
-    inference: &InferenceService,
-    status: StatusCode,
-    upstream_chunks: S,
-    owner: O,
-    telemetry_session: McpTelemetrySession,
-    config: SseRelayConfig,
-) -> Response
-where
-    S: Stream<Item = Result<Bytes, ProviderError>> + Send + Unpin + 'static,
-    O: Send + 'static,
-{
     let remaining = config
         .max_execution_time
         .saturating_sub(telemetry_session.started().elapsed());
@@ -231,7 +140,7 @@ where
     let observer = McpSseObserver {
         decoder: SseDecoder::default(),
         status,
-        include_content: telemetry_session.captures_content(),
+        include_content: telemetry_session.is_full_ingestion(),
         final_outcome: None,
         telemetry_session,
         source: config.source,
@@ -249,7 +158,7 @@ where
             deadline,
             remaining,
             config.stall_timeout,
-            owner,
+            reservation,
             observer,
         )
     } else {
@@ -259,7 +168,7 @@ where
             deadline,
             remaining,
             config.stall_timeout,
-            owner,
+            reservation,
             observer,
         )
     };
@@ -280,7 +189,7 @@ where
     response
 }
 
-struct CompletedSseEvent {
+pub(super) struct CompletedSseEvent {
     raw: Vec<u8>,
     terminated: bool,
     reservation: MemoryReservation,
@@ -294,7 +203,7 @@ impl AsRef<[u8]> for CompletedSseEvent {
 
 struct ModernizeStreamState<S> {
     upstream: S,
-    modernizer: SseLegacyModernizer,
+    modernizer: SseEventFramer,
     cpu: CpuWork,
     pending: VecDeque<CompletedSseEvent>,
     eof: bool,
@@ -341,7 +250,7 @@ where
 {
     let initial = ModernizeStreamState {
         upstream,
-        modernizer: SseLegacyModernizer::new(budget),
+        modernizer: SseEventFramer::new(budget),
         cpu,
         pending: VecDeque::new(),
         eof: false,
@@ -367,7 +276,7 @@ where
 
 /// Single-buffer SSE event framer with immediate `\r` / `\n` dispatch (matching
 /// WHATWG `EventSource` and `capture/sse.rs`) and per-event memory admission.
-struct SseLegacyModernizer {
+pub(super) struct SseEventFramer {
     budget: Arc<Semaphore>,
     event_reservation: Option<MemoryReservation>,
     bom: BomStripper,
@@ -376,8 +285,8 @@ struct SseLegacyModernizer {
     skip_lf: bool,
 }
 
-impl SseLegacyModernizer {
-    fn new(budget: Arc<Semaphore>) -> Self {
+impl SseEventFramer {
+    pub(super) fn new(budget: Arc<Semaphore>) -> Self {
         Self {
             budget,
             event_reservation: None,
@@ -440,7 +349,12 @@ impl SseLegacyModernizer {
         Ok(())
     }
 
-    fn push(
+    /// The bytes of the event that has not ended yet.
+    pub(super) fn unfinished(&self) -> &[u8] {
+        &self.event_raw
+    }
+
+    pub(super) fn push(
         &mut self,
         chunk: &[u8],
         out: &mut VecDeque<CompletedSseEvent>,
@@ -500,7 +414,10 @@ impl SseLegacyModernizer {
         Ok(())
     }
 
-    fn finish(&mut self, out: &mut VecDeque<CompletedSseEvent>) -> Result<(), ProviderError> {
+    pub(super) fn finish(
+        &mut self,
+        out: &mut VecDeque<CompletedSseEvent>,
+    ) -> Result<(), ProviderError> {
         let partial_bom = self.bom.flush_partial();
         if !partial_bom.is_empty() {
             self.push_bytes(partial_bom, out)?;
@@ -571,9 +488,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sse_legacy_modernizer_handles_multiline_bom_bare_cr_and_memory_budget() {
+    fn sse_event_framer_handles_multiline_bom_bare_cr_and_memory_budget() {
         let budget = Arc::new(Semaphore::new(64 * 1024));
-        let mut modernizer = SseLegacyModernizer::new(Arc::clone(&budget));
+        let mut modernizer = SseEventFramer::new(Arc::clone(&budget));
         let mut pending = VecDeque::new();
 
         // Stream-start BOM + notification passes through intact.
@@ -617,7 +534,7 @@ mod tests {
 
         // Tight memory budget rejects events that exceed available permits.
         let tiny_budget = Arc::new(Semaphore::new(16));
-        let mut constrained = SseLegacyModernizer::new(tiny_budget);
+        let mut constrained = SseEventFramer::new(tiny_budget);
         let mut tiny_out = VecDeque::new();
         assert!(matches!(
             constrained.push(

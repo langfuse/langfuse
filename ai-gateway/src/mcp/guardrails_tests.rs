@@ -10,16 +10,10 @@ use axum::{
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use tokio::{sync::Semaphore, time::Instant};
+use tokio::time::Instant;
 
 use super::proxy::MAX_MCP_RESPONSE_BYTES;
-use super::sse::end_after_json_rpc_response;
 use super::tests::{TestGateway, json_ok, mcp_resolve_payload, read_json, span_string_attr};
-use crate::cpu::CpuWork;
-use crate::guardrails::{Outcome, response::ResponseFormat};
-use crate::providers::{
-    GuardedStreamFailure, GuardedStreamOutcome, GuardedStreamParams, buffer_and_check_response,
-};
 use crate::test_support::{FakeServer, upload_json};
 
 const EMAIL_PATTERN: &str =
@@ -344,7 +338,7 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
 }
 
 #[tokio::test]
-async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
+async fn request_guardrails_check_only_the_strings_in_tool_arguments() {
     let upstream_bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
     let bodies_clone = Arc::clone(&upstream_bodies);
     let upstream = FakeServer::start(move |req| {
@@ -357,201 +351,76 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
     })
     .await;
     let harness = GuardrailTestHarness::start(upstream, |upstream_url, _| {
-        resolve_payload(
-            upstream_url,
-            &email_redact_and_secret_block("gr"),
-            &json!([]),
-        )
+        let rules = email_redact_and_secret_block("gr");
+        resolve_payload(upstream_url, &rules, &json!([]))
     })
     .await;
-    let call = |params: Value| json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params});
+    let mut call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "SECRET_TOKEN",
+        "arguments": {"rows": [{"SECRET_TOKEN": 4_111_111_111_111_111_u64, "note": "bob@example.com"}]},
+        "_meta": {"note": "SECRET_TOKEN"},
+        "inputResponses": {"q": {"content": {"note": "SECRET_TOKEN"}}},
+        "requestState": "SECRET_TOKEN"
+    }});
+    let answer =
+        json!({"jsonrpc": "2.0", "id": 7, "result": {"content": {"note": "SECRET_TOKEN"}}});
 
-    for params in [
-        json!({"name": "lookup", "arguments": {"rows": [{"SECRET_TOKEN": 1}]}}),
-        // Neither a key nor the tool name can be redacted, so a match blocks.
-        json!({"name": "lookup", "arguments": {"bob@example.com": 1}}),
-        json!({"name": "bob@example.com", "arguments": {}}),
-        json!({"name": "lookup", "arguments": {"cards": [4_111_111_111_111_111_u64]}}),
-        json!({"name": "lookup", "arguments": {}, "_meta": {"note": "SECRET_TOKEN"}}),
-        json!({"name": "lookup", "arguments": {}, "requestState": {"note": "SECRET_TOKEN"}}),
-        json!({"name": "lookup", "arguments": {}, "SECRET_TOKEN": 1}),
-        // Form answers can have the fields of an image without being one.
-        json!({"name": "lookup", "arguments": {}, "inputResponses": {
-            "q": {"action": "accept", "content": {"type": "image", "data": "SECRET_TOKEN"}}
-        }}),
-    ] {
-        let blocked = read_json(harness.post("docs", "lg_test", &call(params)).await).await;
-        assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
-    }
+    harness.post("docs", "lg_test", &call).await;
+    harness
+        .request("docs", "lg_test", "2025-11-25")
+        .body(answer.to_string())
+        .send()
+        .await
+        .unwrap();
+    call["params"]["arguments"]["rows"][0]["note"] = json!("[EMAIL]");
+    assert_eq!(*upstream_bodies.lock().unwrap(), [call.clone(), answer]);
 
-    let mut extra_member = call(json!({"name": "lookup", "arguments": {}}));
-    extra_member["note"] = json!("SECRET_TOKEN");
-    let blocked = read_json(harness.post("docs", "lg_test", &extra_member).await).await;
+    call["params"]["arguments"]["rows"][0]["note"] = json!("SECRET_TOKEN");
+    let blocked = read_json(harness.post("docs", "lg_test", &call).await).await;
     assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
-
-    let answer_with = |result: Value| {
-        harness
-            .request("docs", "lg_test", "2025-11-25")
-            .body(json!({"jsonrpc": "2.0", "id": 7, "result": result}).to_string())
-            .send()
-    };
-    let answer = |note: &str| answer_with(json!({"action": "accept", "content": {"note": note}}));
-    let blocked = answer("SECRET_TOKEN").await.unwrap();
-    assert_eq!(blocked.status(), StatusCode::BAD_REQUEST);
-    assert_blocked_rpc(&read_json(blocked).await, -32602, "guardrail_blocked");
-    // The server learns that its question failed, so the tool call does not hang.
-    let failed = upstream_bodies.lock().unwrap().remove(0);
-    assert_eq!(failed["id"], 7);
-    assert!(failed["error"].is_object() && !failed.to_string().contains("SECRET_TOKEN"));
-
-    answer("bob@example.com").await.unwrap();
-    let state = "opaque bob@example.com";
-    harness
-        .post(
-            "docs",
-            "lg_test",
-            &call(json!({
-                "name": "lookup",
-                "arguments": {},
-                "inputResponses": {"q": {"action": "accept", "content": {"email": "bob@example.com"}}},
-                "requestState": state
-            })),
-        )
-        .await;
-    {
-        let bodies = upstream_bodies.lock().unwrap();
-        assert_eq!(bodies[0]["result"]["content"]["note"], "[EMAIL]");
-        let params = &bodies[1]["params"];
-        assert_eq!(params["inputResponses"]["q"]["content"]["email"], "[EMAIL]");
-        assert_eq!(params["requestState"], state);
-    }
-
-    // The base64 of images in answers to sampling questions reaches the server unchanged.
-    let image = json!({"role": "assistant", "content": {"type": "image", "data": state, "mimeType": "image/png"}});
-    answer_with(image.clone()).await.unwrap();
-    harness
-        .post(
-            "docs",
-            "lg_test",
-            &call(json!({"name": "lookup", "arguments": {}, "inputResponses": {"q": image}})),
-        )
-        .await;
-    {
-        let bodies = upstream_bodies.lock().unwrap();
-        assert_eq!(bodies[2]["result"], image);
-        assert_eq!(bodies[3]["params"]["inputResponses"]["q"], image);
-    }
-
-    answer("nothing to find").await.unwrap();
-    let spans = harness.collect_spans().await;
-    let answers: Vec<_> = spans
-        .iter()
-        .filter(|span| span["name"] == "client/response")
-        .collect();
-    assert_eq!(answers.len(), 2);
-    assert_span_guardrail(answers[0], "ERROR", Some("block"));
-    assert_span_guardrail(answers[1], "WARNING", Some("redact"));
-    for span in answers {
-        assert!(span_string_attr(span, "langfuse.observation.input").is_none());
-        assert!(span_string_attr(span, "langfuse.observation.output").is_none());
-    }
 }
 
 #[tokio::test]
-async fn guardrails_check_task_results_and_answers() {
-    let upstream_params = Arc::new(Mutex::new(Vec::<Value>::new()));
-    let params_clone = Arc::clone(&upstream_params);
-    let upstream = FakeServer::start(move |req| {
-        let upstream_params = Arc::clone(&params_clone);
-        async move {
-            let task_header = req.headers().get("mcp-name").cloned();
-            let body = read_req_json(req).await;
-            let task_id = body["params"]["taskId"].as_str().unwrap();
-            if body["method"] != "tasks/result" {
-                assert_eq!(task_header.unwrap(), task_id);
-            }
-            let text = match task_id {
-                "secret" => "SECRET_TOKEN",
-                "email" => "Mail bob@example.com",
-                _ => "clean",
-            };
-            let tool_result = json!({"content": [
-                {"type": "text", "text": text},
-                {"type": "image", "data": "opaque bob@example.com", "mimeType": "image/png"}
-            ]});
-            let result = match body["method"].as_str().unwrap() {
-                "tasks/get" => json!({
-                    "resultType": "complete",
-                    "taskId": task_id,
-                    "status": "completed",
-                    "ttlMs": null,
-                    "result": tool_result
-                }),
-                "tasks/result" => tool_result,
-                _ => json!({"resultType": "complete"}),
-            };
-            upstream_params.lock().unwrap().push(body["params"].clone());
-            json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
-        }
+async fn task_results_are_refused_while_response_guardrails_are_active() {
+    let upstream = FakeServer::start(|req| async move {
+        let body = read_req_json(req).await;
+        json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": []}}))
     })
     .await;
-    let harness = GuardrailTestHarness::start(upstream, |upstream_url, _| {
+    let harness = GuardrailTestHarness::start(upstream, |upstream_url, req_json| {
         let rules = email_redact_and_secret_block("gr");
-        resolve_payload(upstream_url, &rules, &rules)
+        if req_json["serverName"] == "checks-results" {
+            resolve_payload(upstream_url, &json!([]), &rules)
+        } else {
+            resolve_payload(upstream_url, &rules, &json!([]))
+        }
     })
     .await;
-    let send = async |version: &str, method: &str, params: Value| {
-        let mut request = harness.request("docs", "lg_test", version);
-        if version == "2026-07-28" {
-            request = request.header("mcp-name", params["taskId"].as_str().unwrap());
-        }
-        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let send = async |server: &str, key: &str, method: &str| {
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": {"taskId": "t1"}});
+        let request = harness.request(server, key, "2025-11-25");
         read_json(request.body(body.to_string()).send().await.unwrap()).await
     };
 
-    for (version, method, tool_result) in [
-        ("2026-07-28", "tasks/get", "/result/result"),
-        ("2025-11-25", "tasks/result", "/result"),
-    ] {
-        send(version, method, json!({"taskId": "clean"})).await;
-        let redacted = send(version, method, json!({"taskId": "email"})).await;
-        let content = &redacted.pointer(tool_result).unwrap()["content"];
-        assert_eq!(content[0]["text"], "Mail [EMAIL]");
-        assert_eq!(content[1]["data"], "opaque bob@example.com");
-        let blocked = send(version, method, json!({"taskId": "secret"})).await;
-        assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
-        assert_eq!(blocked["error"]["data"]["tool"], "");
+    for method in ["tasks/get", "tasks/result"] {
+        let refused = send("checks-results", "lg_results", method).await;
+        assert_eq!(refused["error"]["code"], -32601);
+        let relayed = send("checks-arguments", "lg_arguments", method).await;
+        assert!(relayed["result"].is_object());
     }
-
-    let answer =
-        |note: &str| json!({"taskId": "t1", "inputResponses": {"q": {"content": {"note": note}}}});
-    upstream_params.lock().unwrap().clear();
-    let blocked = send("2026-07-28", "tasks/update", answer("SECRET_TOKEN")).await;
-    assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
-    send("2026-07-28", "tasks/update", answer("bob@example.com")).await;
-    assert_eq!(*upstream_params.lock().unwrap(), [answer("[EMAIL]")]);
-
-    let spans = harness.collect_spans().await;
-    for method in ["tasks/get", "tasks/result", "tasks/update"] {
-        let recorded: Vec<_> = spans.iter().filter(|span| span["name"] == method).collect();
-        assert_eq!(recorded.len(), 2, "{method} is traced only when matched");
-        for span in recorded {
-            assert!(span_string_attr(span, "langfuse.observation.input").is_none());
-            assert!(span_string_attr(span, "langfuse.observation.output").is_none());
-        }
-    }
+    let relayed = send("checks-results", "lg_results", "tasks/cancel").await;
+    assert!(relayed["result"].is_object());
 }
 
 #[tokio::test]
-async fn response_guardrails_scan_everything_except_opaque_data() {
+async fn response_guardrails_check_text_structured_content_and_error_messages() {
     let upstream = FakeServer::start(|req| async move {
         let parsed = read_req_json(req).await;
-        // Echoes the arguments as the tool result.
-        json_ok(&json!({
-            "jsonrpc": "2.0",
-            "id": parsed["id"],
-            "result": parsed["params"]["arguments"]
-        }))
+        // Echoes the arguments as the response.
+        let mut response = parsed["params"]["arguments"].clone();
+        response["jsonrpc"] = json!("2.0");
+        response["id"] = parsed["id"].clone();
+        json_ok(&response)
     })
     .await;
     let harness = GuardrailTestHarness::with_response_guardrails(
@@ -560,53 +429,41 @@ async fn response_guardrails_scan_everything_except_opaque_data() {
     )
     .await;
 
-    for result in [
-        json!({"content": [], "structuredContent": {"rows": [{"SECRET_TOKEN": 1}]}}),
-        json!({"content": [], "_meta": {"note": "SECRET_TOKEN"}}),
-        json!({"content": [], "structuredContent": {"card": 4_111_111_111_111_111_u64}}),
-        json!({"content": [{"type": "resource_link", "name": "a", "uri": "file:///SECRET_TOKEN"}]}),
-        json!({"content": [{"type": "resource", "resource": {"uri": "file:///SECRET_TOKEN", "text": "a"}}]}),
-        json!({"content": [{"type": "image", "data": "aGk=", "mimeType": "image/png", "text": "SECRET_TOKEN"}]}),
-        json!({"content": [{"type": "text", "text": "a", "data": "SECRET_TOKEN"}]}),
-        json!({"content": [{"type": "SECRET_TOKEN"}]}),
-        // Task IDs cannot be redacted: the client needs them to fetch the result.
-        json!({"task": {"taskId": "bob@example.com", "status": "working"}}),
-        json!({"resultType": "task", "taskId": "bob@example.com", "status": "working"}),
-        json!({"content": [], "_meta": {"io.modelcontextprotocol/related-task": {"taskId": "bob@example.com"}}}),
-        json!({"resultType": "input_required", "inputRequests": {"q": {"method": "elicitation/create", "params": {"message": "SECRET_TOKEN"}}}}),
-        json!({"inputRequests": {"q": {"params": {"messages": [{"content": {"type": "text", "text": "a", "data": "SECRET_TOKEN"}}]}}}}),
-        // Nor can the values that tell the client how to read a question.
-        json!({"inputRequests": {"q": {"method": "bob@example.com"}}}),
-        json!({"inputRequests": {"q": {"params": {"messages": [{"role": "bob@example.com"}]}}}}),
-        json!({"inputRequests": {"q": {"params": {"messages": [{"role": "user", "content": {"type": "bob@example.com"}}]}}}}),
-        json!({"inputRequests": {"q": {"params": {"messages": [{"role": "user", "content": {"type": "tool_result", "toolUseId": "bob@example.com", "content": []}}]}}}}),
+    for response in [
+        json!({"result": {"content": [{"type": "text", "text": "SECRET_TOKEN"}]}}),
+        // Neither a key nor a number can be redacted, so a match blocks.
+        json!({"result": {"content": [], "structuredContent": {"rows": [{"bob@example.com": 1}]}}}),
+        json!({"result": {"content": [], "structuredContent": {"card": 4_111_111_111_111_111_u64}}}),
     ] {
-        let blocked = harness.call_tool_json(1, "echo", result).await;
+        let blocked = harness.call_tool_json(1, "echo", response).await;
         assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
     }
 
+    let mail = "Mail bob@example.com";
     let mut result = json!({
-        "resultType": "input_required",
         "content": [
-            {"type": "image", "data": "opaque bob@example.com", "mimeType": "image/png"},
-            {"type": "audio", "data": "opaque bob@example.com", "mimeType": "audio/wav"},
-            {"type": "resource", "resource": {"uri": "file:///a", "blob": "opaque bob@example.com"}}
+            {"type": "image", "data": mail, "mimeType": "image/png"},
+            {"type": "resource", "resource": {"uri": "file:///bob@example.com", "text": mail}}
         ],
-        "inputRequests": {
-            "q": {"method": "elicitation/create", "params": {"message": "Mail bob@example.com?"}},
-            "s": {"method": "sampling/createMessage", "params": {"messages": [
-                {"role": "user", "content": {"type": "audio", "data": "opaque bob@example.com", "mimeType": "audio/wav"}},
-                {"role": "user", "content": [{"type": "tool_result", "toolUseId": "t", "content": [
-                    {"type": "resource", "resource": {"uri": "file:///a", "blob": "opaque bob@example.com"}}
-                ]}]}
-            ]}}
-        },
-        "structuredContent": {"score": 0.411_111_111_111_111_1},
-        "requestState": "opaque bob@example.com"
+        "structuredContent": {"score": 0.411_111_111_111_111_1, "owner": mail},
+        "inputRequests": {"q": {"params": {"message": mail}}},
+        "_meta": {"note": mail}
     });
-    let redacted = harness.call_tool_json(2, "echo", result.clone()).await;
-    result["inputRequests"]["q"]["params"]["message"] = json!("Mail [EMAIL]?");
+    let redacted = harness
+        .call_tool_json(2, "echo", json!({"result": result.clone()}))
+        .await;
+    result["content"][1]["resource"]["text"] = json!("Mail [EMAIL]");
+    result["structuredContent"]["owner"] = json!("Mail [EMAIL]");
     assert_eq!(redacted["result"], result);
+
+    let failed = harness
+        .call_tool_json(
+            3,
+            "echo",
+            json!({"error": {"code": -32000, "message": mail}}),
+        )
+        .await;
+    assert_eq!(failed["error"]["message"], "Mail [EMAIL]");
 }
 
 #[tokio::test]
@@ -711,35 +568,14 @@ async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding()
     assert!(span_string_attr(blocked_span, "langfuse.observation.output").is_none());
 }
 
-#[tokio::test]
-async fn guarded_sse_reports_missing_gateway_memory_as_busy() {
-    let upstream = Response::new("data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\n");
-    let limited = end_after_json_rpc_response(
-        upstream.into(),
-        Some(json!(1)),
-        Arc::new(Semaphore::new(1)),
-        CpuWork::with_permits(1),
-    );
-    let outcome = buffer_and_check_response(
-        limited,
-        GuardedStreamParams {
-            format: Some(ResponseFormat::Sse),
-            max_bytes: MAX_MCP_RESPONSE_BYTES,
-            response_guardrails: &[],
-            memory_budget: &Arc::new(Semaphore::new(MAX_MCP_RESPONSE_BYTES)),
-            deadline: Instant::now() + Duration::from_secs(5),
-            stall_timeout: Duration::from_secs(5),
-        },
-        |_, _| async { Ok(Outcome::default()) },
-    )
-    .await;
-    assert!(matches!(
-        outcome,
-        GuardedStreamOutcome::Failed {
-            cause: GuardedStreamFailure::Busy,
-            ..
-        }
-    ));
+/// Reads a stream that stays open until it contains `end`.
+async fn read_until(mut response: reqwest::Response, end: &str) -> String {
+    let mut text = String::new();
+    while !text.contains(end) {
+        let chunk = response.chunk().await.unwrap().expect("stream ended early");
+        text.push_str(std::str::from_utf8(&chunk).unwrap());
+    }
+    text
 }
 
 #[tokio::test]
@@ -771,7 +607,7 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
 
     let redacted_response = harness.call_tool(20, "sse_redact", json!({})).await;
     assert_eq!(redacted_response.status(), StatusCode::OK);
-    let redacted_text = redacted_response.text().await.unwrap();
+    let redacted_text = read_until(redacted_response, "[EMAIL]").await;
     assert!(
         redacted_text.contains("notifications/progress")
             && redacted_text.contains("working for dave@example.com")

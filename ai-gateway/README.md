@@ -477,6 +477,21 @@ For 2026-07-28 clients, the gateway caches the last confirmed upstream protocol 
 
 On a cache miss or when Redis is unavailable, the gateway negotiates before calling a tool. It never retries a tool call to detect the protocol. A 2025-11-25 upstream still gets a fresh session handshake on each request.
 
+## MCP guardrails
+
+Guardrails check the fields listed in `GUARDED_METHODS` in [`src/mcp/guardrails.rs`](src/mcp/guardrails.rs):
+
+| Message | Checked |
+| --- | --- |
+| `tools/call` request | Every string value in `params.arguments`. `Mcp-Param-*` headers follow the redacted arguments. |
+| `tools/call` response | `content[].text`, `content[].resource.text`, `structuredContent` and `error.message`. A match in an object key or number of `structuredContent` blocks, because it cannot be redacted. |
+
+Everything else passes unchecked: tool names, `_meta`, keys and numbers in arguments, images, resource links, questions from the server, and the user's answers to them. A new MCP field is unchecked until it is added to the list.
+
+Task results are not checked, so `tasks/get` and `tasks/result` return "Method not found" while response guardrails are active. A server can still run a tool call as a task, but the client cannot fetch its result.
+
+A response that cannot be read, for example because it is compressed or larger than 16 MiB, is blocked unless all response guardrails only log.
+
 ## Langfuse uploads
 
 When inference is configured, each finalized execution is mapped to a generation

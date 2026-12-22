@@ -347,15 +347,18 @@ impl Guardrails {
         };
         let outcome =
             eval.finalize_response(&guardrails, location, parsed, Some(&self.memory_budget))?;
-        crate::observability::guardrails_checked(
-            &organization_id,
-            crate::observability::GuardrailTimings {
-                total: check_started.elapsed(),
-                local: local_duration,
-                external: external_duration,
-            },
-            scanned_bytes,
-        );
+        // Streamed MCP messages such as progress hold no text to check.
+        if scanned_bytes > 0 {
+            crate::observability::guardrails_checked(
+                &organization_id,
+                crate::observability::GuardrailTimings {
+                    total: check_started.elapsed(),
+                    local: local_duration,
+                    external: external_duration,
+                },
+                scanned_bytes,
+            );
+        }
         Ok(outcome)
     }
 

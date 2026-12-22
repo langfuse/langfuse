@@ -376,17 +376,9 @@ impl Body {
         &self,
         mut on_frame: impl FnMut(Range<usize>, &[Range<usize>], bool) -> Result<(), ResponseParseError>,
     ) -> Result<(), ResponseParseError> {
-        let bom_len = usize::from(self.slice(0..3).as_deref() == Some(&[0xEF, 0xBB, 0xBF])) * 3;
-        let mut lines = LineState {
-            event_start: bom_len,
-            line_start: bom_len,
-            ..LineState::default()
-        };
+        let mut lines = LineState::default();
         for (chunk, &start) in self.chunks.iter().zip(&self.starts) {
-            let mut offset = bom_len.saturating_sub(start);
-            if offset >= chunk.len() {
-                continue;
-            }
+            let mut offset = 0;
             while let Some(&byte) = chunk.get(offset) {
                 let pos = start + offset;
                 if let Some(end) = lines.cr_end.take() {
