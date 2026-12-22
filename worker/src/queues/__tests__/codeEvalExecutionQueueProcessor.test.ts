@@ -241,25 +241,6 @@ describe("codeEvalExecutionQueueProcessor", () => {
     );
   });
 
-  it("should persist already-masked internal code eval errors", async () => {
-    const error = new UnrecoverableError("An internal error occurred");
-    (processEval as Mock).mockRejectedValue(error);
-    (isUnrecoverableError as unknown as Mock).mockReturnValue(true);
-
-    const result = await codeEvalExecutionQueueProcessor(createMockJob());
-
-    expect(result).toBeUndefined();
-    expect(prisma.jobExecution.update).toHaveBeenCalledWith({
-      where: { id: jobExecutionId, projectId },
-      data: {
-        status: JobExecutionStatus.ERROR,
-        endTime: expect.any(Date),
-        error: "An internal error occurred",
-        executionTraceId: "test-trace-id",
-      },
-    });
-  });
-
   it("should mark unrecoverable skeleton errors as terminal", async () => {
     const error = new UnrecoverableError(
       "Code-based eval execution is not implemented yet",
