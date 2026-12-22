@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import type { FilterState } from "@langfuse/shared";
 import type { TopicsModelSettings } from "@langfuse/shared/topics";
 import { ManagedTopicModels } from "./ManagedTopicModels";
+import { TOPIC_MODEL_ROWS, TopicModelRows } from "./TopicModelRows";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import { TopicSliceFields } from "./TopicSliceFields";
 import type { TopicTraceFilterModel } from "./useTopicTraceFilter";
@@ -10,27 +11,21 @@ import {
   ChevronRight,
   Clock,
   Copy,
-  Info,
   Lock,
   RefreshCw,
 } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { PopoverTrigger } from "@/src/components/ui/popover";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { JudgeModelPicker } from "@/src/features/evals/v2/components/Evaluators/JudgeModelPicker/JudgeModelPicker";
 import { type JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import {
   TOPIC_SETUP_BACKFILL_LIMIT,
   TOPIC_SETUP_WAIT_MINUTES,
   canLeaveTopicQuestions,
-  isRecommendedTopicModel,
   backfillNotice,
   type TopicSetupQuestion,
   type TopicSetupStep,
@@ -48,28 +43,6 @@ const STEP_NUMBERS: Record<TopicSetupStep, string> = {
   traces: "2 / 3",
   review: "3 / 3",
 };
-
-const MODEL_ROWS = [
-  {
-    slot: "summary",
-    label: "Summaries",
-    hint: "Reads each finished trace and writes one summary per facet. It runs once per trace, so choose a fast, cost-efficient model such as GPT-6 Luna or Claude Haiku 5.5.",
-  },
-  {
-    slot: "embedding",
-    label: "Embeddings",
-    hint: "Embeddings turn each summary into a vector, so similar summaries group into topics. The model and dimensions are fixed once the first summaries are embedded, because vectors from different models can't be compared.",
-  },
-  {
-    slot: "clustering",
-    label: "Grouping",
-    hint: "Names and describes each topic. Runs when topics change (usually once a day), so a stronger model such as GPT-6.1 Terra or Claude Sonnet 5.5 gives clear names & descriptions.",
-  },
-] as const satisfies ReadonlyArray<{
-  slot: string;
-  label: string;
-  hint?: string;
-}>;
 
 export type TopicSetupPastCount =
   | { status: "loading" }
@@ -265,7 +238,7 @@ export function TopicSetupFlowDialog({
                       aria-hidden="true"
                       className="pointer-events-none divide-y rounded-lg border text-sm opacity-45"
                     >
-                      {MODEL_ROWS.map((row) => (
+                      {TOPIC_MODEL_ROWS.map((row) => (
                         <div
                           key={row.slot}
                           className="grid gap-1 px-3.5 py-2.75 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center sm:gap-3"
@@ -279,31 +252,16 @@ export function TopicSetupFlowDialog({
                     </div>
                   )}
                   {hasConnection && (
-                    <div className="divide-y rounded-md border">
-                      {MODEL_ROWS.map((row) => {
-                        const model = models[row.slot];
-                        return (
-                          <ModelRow
-                            key={row.slot}
-                            label={row.label}
-                            hint={"hint" in row ? row.hint : undefined}
-                            model={model}
-                            recommended={
-                              model
-                                ? isRecommendedTopicModel(row.slot, model.model)
-                                : false
-                            }
-                            // A check in flight would report on a replaced model.
-                            disabled={!canWrite || busy}
-                            providerGroups={groups[row.slot]}
-                            onConfigureProviders={onConfigureProviders}
-                            onSelect={onModelChange[row.slot]}
-                          />
-                        );
-                      })}
-                    </div>
+                    <TopicModelRows
+                      models={models}
+                      // A check in flight would report on a replaced model.
+                      disabled={!canWrite || busy}
+                      providerGroups={groups}
+                      onConfigureProviders={onConfigureProviders}
+                      onSelect={(slot, model) => onModelChange[slot](model)}
+                    />
                   )}
-                  {MODEL_ROWS.map((row) => (
+                  {TOPIC_MODEL_ROWS.map((row) => (
                     <FormError
                       key={row.slot}
                       announce
@@ -525,87 +483,6 @@ function nextStepDisabled({
   if (step === "questions") return busy || !canLeaveQuestions;
   if (step === "review") return !canStart;
   return busy || !canWrite || !filterValid;
-}
-
-function ModelRow({
-  disabled,
-  hint,
-  label,
-  model,
-  onConfigureProviders,
-  onSelect,
-  providerGroups,
-  recommended,
-}: {
-  disabled: boolean;
-  hint?: string;
-  label: string;
-  model: JudgeModel | null;
-  onConfigureProviders: () => void;
-  onSelect: (model: JudgeModel) => void;
-  providerGroups: Array<[string, string[]]>;
-  recommended: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="grid gap-1 px-3 py-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:items-center sm:gap-2 sm:py-1.5 sm:pr-1.5">
-      <span className="flex items-center gap-1.5 text-sm">
-        {label}
-        {hint ? (
-          <Tooltip label={hint}>
-            {({ getTriggerProps }) => (
-              <button
-                type="button"
-                {...getTriggerProps()}
-                aria-label={`About ${label}`}
-              >
-                <Info aria-hidden size="sm" color="muted" />
-              </button>
-            )}
-          </Tooltip>
-        ) : null}
-      </span>
-      <JudgeModelPicker
-        purpose="decision"
-        open={open && !disabled}
-        onOpenChange={setOpen}
-        providerGroups={providerGroups}
-        selectedModel={model}
-        onSelect={onSelect}
-        onConfigureProviders={onConfigureProviders}
-      >
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label={`${label} model`}
-            title={model ? `${model.provider} / ${model.model}` : undefined}
-            className="hover:bg-muted data-[state=open]:bg-muted flex h-8 min-w-0 items-center justify-between gap-2 rounded-sm px-2.5 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                title={model?.model}
-                className={
-                  model
-                    ? "truncate font-mono text-xs"
-                    : "text-muted-foreground truncate text-sm"
-                }
-              >
-                {model?.model ?? "Select a model"}
-              </span>
-              {recommended ? (
-                <Badge text="Recommended" color="success" size="sm" />
-              ) : null}
-            </span>
-            <ChevronDown
-              size="base"
-              __rawClassName="text-muted-foreground shrink-0"
-            />
-          </button>
-        </PopoverTrigger>
-      </JudgeModelPicker>
-    </div>
-  );
 }
 
 function ReviewRow({

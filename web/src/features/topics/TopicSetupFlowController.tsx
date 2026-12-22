@@ -3,6 +3,7 @@ import type { FilterState } from "@langfuse/shared";
 import {
   DEFAULT_TOPIC_RULE_NAME,
   TOPICS_MODEL_SLOTS,
+  topicRuleFilterError,
   type TopicRule,
   type TopicsModelSlotName,
 } from "@langfuse/shared/topics";
@@ -169,8 +170,10 @@ function TopicSetupSession({
   );
   const mapName = topicSetupMapName(draft);
   const models = managed ? settings.stored : draft;
-  const { samplePercent, maxSamplePercent, requiredFilterMissing } =
-    topicLiveMapLimits(settings.stored, draft.filter, draft.samplePercent);
+  const { samplePercent, maxSamplePercent } = topicLiveMapLimits(
+    settings.stored,
+    draft.samplePercent,
+  );
   const [error, setError] = useState<string | null>(null);
   // Failed model checks per slot, kept until that slot's model changes.
   const [slotErrors, setSlotErrors] = useState<
@@ -183,7 +186,6 @@ function TopicSetupSession({
     projectId,
     active: draft.step === "traces",
     filters: draft.filter,
-    requiredFilterMissing,
     onFiltersChange: changeFilter,
   });
   // The rule a save created; going Back and Next again must update it, not add one.
@@ -192,7 +194,8 @@ function TopicSetupSession({
   const counts = api.topics.setupTraceCounts.useQuery(
     { projectId, filter: draft.filter },
     {
-      enabled: draft.step !== "questions" && !traceFilter.error,
+      enabled:
+        draft.step !== "questions" && !topicRuleFilterError(draft.filter),
       retry: false,
     },
   );

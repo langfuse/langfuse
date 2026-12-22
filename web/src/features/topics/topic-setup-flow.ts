@@ -83,21 +83,19 @@ export function topicSetupMapName(draft: TopicSetupDraft) {
 
 export type TopicLiveMapPolicy = Pick<
   RouterOutputs["topics"]["modelSettings"],
-  "maxSampling" | "requireFilter"
+  "maxSamplingRate"
 >;
 
 /** Apply the same limits to the controls, estimates and submitted values. */
 export function topicLiveMapLimits(
   policy: TopicLiveMapPolicy,
-  filter: FilterState,
   samplePercent: number,
 ) {
   // Organization rates use whole percentage points.
-  const maxSamplePercent = Math.round((policy.maxSampling ?? 1) * 100);
+  const maxSamplePercent = Math.round((policy.maxSamplingRate ?? 1) * 100);
   return {
     maxSamplePercent,
     samplePercent: Math.min(samplePercent, maxSamplePercent),
-    requiredFilterMissing: policy.requireFilter && filter.length === 0,
   };
 }
 
@@ -209,7 +207,6 @@ export function topicProviderGroups(
     .filter(([, models]) => models.length > 0);
 }
 
-/** @internal */
 export function pickRecommendedTopicModel(
   slot: "summary" | "embedding" | "clustering",
   providerGroups: Array<[string, string[]]>,

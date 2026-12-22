@@ -20,8 +20,7 @@ it("denies organization Topics settings to a project admin without organization 
   );
   const settings: OrganizationTopicsSettings = {
     models: null,
-    maxSampling: 0.25,
-    requireFilter: true,
+    maxSamplingRate: 0.25,
   };
 
   await expect(caller.read({ orgId })).rejects.toMatchObject({

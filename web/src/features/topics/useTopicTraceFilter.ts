@@ -269,7 +269,6 @@ export function useTopicTraceFilter({
   projectId,
   active,
   filters,
-  requiredFilterMissing = false,
   onFiltersChange,
   days = 7,
 }: {
@@ -277,7 +276,6 @@ export function useTopicTraceFilter({
   /** Loads suggestions and the preview only while the Traces step shows. */
   active: boolean;
   filters: FilterState;
-  requiredFilterMissing?: boolean;
   onFiltersChange: (filters: FilterState) => void;
   /** Window the preview counts, ending when the hook mounts. */
   days?: number;
@@ -338,9 +336,6 @@ export function useTopicTraceFilter({
       ),
     [filterOptions, traceNames.data],
   );
-  const error = requiredFilterMissing
-    ? "Your organization requires at least one trace filter for live maps."
-    : state.error;
   const preview = api.topics.previewTraces.useQuery(
     {
       projectId,
@@ -350,12 +345,10 @@ export function useTopicTraceFilter({
       sampling: "latest",
       seed: "topics-setup",
     },
-    { enabled: active && error === null, retry: false },
+    { enabled: active && state.error === null, retry: false },
   );
   return {
     ...state,
-    error,
-    ready: state.ready && !requiredFilterMissing,
     mode,
     observed,
     erroredColumns,
@@ -363,7 +356,7 @@ export function useTopicTraceFilter({
     requestColumns: requestFieldColumns,
     retryColumn: retryFieldColumn,
     builderColumns,
-    preview: tracePreview(error, preview),
+    preview: tracePreview(state.error, preview),
   };
 }
 

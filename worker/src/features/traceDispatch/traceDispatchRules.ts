@@ -16,7 +16,7 @@ import {
   recordDistribution,
   recordIncrement,
 } from "@langfuse/shared/src/server";
-import { getTopicsProcessingGate } from "@langfuse/shared/topics/server";
+import { getTopicsProcessingSampling } from "@langfuse/shared/topics/server";
 import {
   getDeterministicSamplingValue,
   shouldSampleEvaluation,
@@ -39,16 +39,16 @@ export async function prepareTraceDispatchRules(
     rule.assignments.every(
       (assignment) => assignment.evaluator.type === EvalTemplateType.FACET,
     );
-  const [topicsGate, traceEvalsActive] = await Promise.all([
+  const [topicsSampling, traceEvalsActive] = await Promise.all([
     rules.some(needsTopics)
-      ? getTopicsProcessingGate(projectId).catch((error) => {
+      ? getTopicsProcessingSampling(projectId).catch((error) => {
           logger.warn("Failed to check Topics availability for trace rules", {
             projectId,
             error,
           });
-          return null;
+          return 0;
         })
-      : null,
+      : 0,
     rules.some((rule) => !needsTopics(rule))
       ? isTraceEvalsProcessingActive(projectId).catch((error) => {
           logger.warn(
@@ -63,7 +63,7 @@ export async function prepareTraceDispatchRules(
   return rules.flatMap((rule) => {
     // Facet-only rules belong to Topics; every other rule runs trace evals.
     const topics = needsTopics(rule);
-    const active = topics ? (topicsGate?.sampling ?? 0) > 0 : traceEvalsActive;
+    const active = topics ? topicsSampling > 0 : traceEvalsActive;
     if (rule.projectId !== projectId || !active) {
       return [];
     }
@@ -80,23 +80,14 @@ export async function prepareTraceDispatchRules(
       return [];
     }
 
-    // Trace evals can admit traces beyond the Topics sample. Apply its gate
-    // again here, before recording rule IDs, not on one-time setup seeds.
-    if (
-      topics &&
-      topicsGate?.requireFilter &&
-      validation.validatedFilters.length === 0
-    )
-      return [];
+    // Trace evals can admit traces beyond the Topics sample, so cap Topics
+    // rules again here, before recording rule IDs.
     const sampling = Number(rule.sampling);
     return [
       {
         id: rule.id,
         projectId,
-        sampling:
-          topics && topicsGate
-            ? Math.min(sampling, topicsGate.sampling)
-            : sampling,
+        sampling: topics ? Math.min(sampling, topicsSampling) : sampling,
         filter: validation.validatedFilters.map((filter) => {
           const column = traceTranscriptFilterDefinition.columns.find(
             (column) =>

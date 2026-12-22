@@ -265,8 +265,7 @@ export const organizationTopicsSettingsSchema = z.object({
       "Choose all three organization models.",
     )
     .nullable(),
-  maxSampling: z.number().min(0.01).max(1).multipleOf(0.01).nullable(),
-  requireFilter: z.boolean(),
+  maxSamplingRate: z.number().min(0.01).max(1).multipleOf(0.01).nullable(),
 });
 export type OrganizationTopicsSettings = z.infer<
   typeof organizationTopicsSettingsSchema

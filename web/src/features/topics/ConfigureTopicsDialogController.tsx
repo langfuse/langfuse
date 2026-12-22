@@ -292,10 +292,8 @@ function ConfigureTopicsSettings({
                 id: rule.id,
                 name: rule.name,
                 enabled: rule.enabled !== false,
-                sampling: Math.min(rule.sampling, stored.maxSampling ?? 1),
+                sampling: Math.min(rule.sampling, stored.maxSamplingRate ?? 1),
                 facetCount: rule.facetIds.length,
-                requiredFilterMissing:
-                  stored.requireFilter && rule.filter.length === 0,
               })),
             }
           : undefined

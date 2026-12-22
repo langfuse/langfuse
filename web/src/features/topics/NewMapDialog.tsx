@@ -1,6 +1,6 @@
 import { useForm } from "react-hook-form";
 import type { FilterState } from "@langfuse/shared";
-import type { TopicFacet } from "@langfuse/shared/topics";
+import { topicRuleFilterError, type TopicFacet } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
 import {
   TOPIC_SETUP_BACKFILL_DAYS,
@@ -50,8 +50,10 @@ export function NewMapDialog({
     },
   });
   const { name, filter, facetIds, samplingPercent: requested } = form.watch();
-  const { samplePercent, maxSamplePercent, requiredFilterMissing } =
-    topicLiveMapLimits(policy, filter, requested);
+  const { samplePercent, maxSamplePercent } = topicLiveMapLimits(
+    policy,
+    requested,
+  );
   const setFilter = (next: FilterState) => form.setValue("filter", next);
   const utils = api.useUtils();
   const capture = useTopicsCapture();
@@ -60,10 +62,9 @@ export function NewMapDialog({
     projectId,
     active: true,
     filters: filter,
-    requiredFilterMissing,
     onFiltersChange: setFilter,
   });
-  const filterError = traceFilter.error;
+  const filterError = topicRuleFilterError(filter);
   const traceCounts = api.topics.setupTraceCounts.useQuery(
     { projectId, filter },
     { enabled: !filterError, retry: false },

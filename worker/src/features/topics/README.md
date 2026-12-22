@@ -15,7 +15,7 @@ Topics turns v4 traces into facet summaries, embeddings and topic assignments. T
 
 Topics is available on every deployment. Automatic processing runs only for projects that enable it and configure all three models. Trace and project deletion clean Topics data regardless of project settings.
 
-Each configured project owns its processing state. When the organization supplies the models, resolve its exact connection IDs: a project connection with the same provider does not override them. Deleting a managed connection stops model resolution until an organization admin repairs the slot. At dispatch, apply the organization's sampling ceiling and exclude unfiltered maps if filters are required, without rewriting saved map settings.
+Each configured project owns its processing state. When the organization supplies the models, resolve its exact connection IDs: a project connection with the same provider does not override them. Deleting a managed connection stops model resolution until an organization admin repairs the slot. At dispatch, apply the organization's sampling ceiling without rewriting saved map settings.
 
 Use the normal migrated Postgres, ClickHouse and Redis stack and build shared and `@langfuse/native` before starting the worker. Summarizing, for automatic intake and for setup backfills and snapshots alike, runs through the [trace dispatcher and the events-dispatch consumer](../traceDispatch/README.md), so it requires events dispatch and its queue consumer (both on by default).
 

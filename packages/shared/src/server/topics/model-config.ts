@@ -731,10 +731,13 @@ export async function saveOrganizationTopicsSettings(
       projectId: true,
       embeddingModel: true,
       embeddingDimensions: true,
+      project: { select: { name: true, deletedAt: true } },
     },
   });
+  const conflicts: string[] = [];
   for (const project of projects) {
     if (!models || !project.projectId || !project.embeddingModel) continue;
+    if (project.project?.deletedAt) continue;
     if (
       (project.embeddingModel !== slots.embeddingModel ||
         project.embeddingDimensions !== slots.embeddingDimensions) &&
@@ -743,10 +746,14 @@ export async function saveOrganizationTopicsSettings(
         embeddingDimensions: project.embeddingDimensions,
       }))
     )
-      throw new InvalidRequestError(
-        "An existing project has embeddings with a different model or dimensions. Choose a compatible embedding model and size.",
+      conflicts.push(
+        `${project.project?.name} (${project.embeddingModel}, ${project.embeddingDimensions} dimensions)`,
       );
   }
+  if (conflicts.length > 0)
+    throw new InvalidRequestError(
+      `These projects already embedded summaries and can't change their embedding model or size: ${conflicts.join(", ")}. Choose the same model and size for the organization, or leave model management off.`,
+    );
   await prisma.$transaction(async (tx) => {
     await tx.topicConfig.upsert({
       where: { organizationId },

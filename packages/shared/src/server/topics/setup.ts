@@ -21,7 +21,7 @@ import {
   ensureDefaultTopicFacets,
   getTopicRule,
   listTopicRules,
-  validateTopicRulePolicy,
+  validateTopicRuleSampling,
   writeTopicRule,
   type TopicRuleInput,
 } from "./postgres";
@@ -59,11 +59,6 @@ export async function saveTopicsSetup(
   if (writesRule && !setup.facets)
     throw new InvalidRequestError("Choose the facets for the Topics rule.");
   const filter = setup.filter ?? existing?.filter ?? [];
-  // Reject an incomplete setup before creating facets or testing connections.
-  if (writesRule && filter.length === 0)
-    validateTopicRulePolicy(await getProjectTopicsPolicy(projectId), {
-      filter,
-    });
 
   const facets = await ensureDefaultTopicFacets(projectId);
   const facetIdByName = new Map(
@@ -185,10 +180,10 @@ export async function setTopicsAutomaticProcessing(
   if (ruleId && !rule)
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
   if (rule && sampling !== undefined)
-    validateTopicRulePolicy(await getProjectTopicsPolicy(projectId), {
-      filter: rule.filter,
+    validateTopicRuleSampling(
+      await getProjectTopicsPolicy(projectId),
       sampling,
-    });
+    );
   if (enabled) await checkStoredTopicsModels(config);
 
   await prisma.$transaction(async (tx) => {

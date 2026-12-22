@@ -16,7 +16,6 @@ import {
   enqueueTopicRuleRefit,
   getEnabledTopicsModels,
   getTopicRule,
-  getTopicRuleForProcessing,
   getTopicRun,
   getTopicSetupSummaryCounts,
   isTopicRuleSetupActive,
@@ -187,7 +186,7 @@ function recordOutcome(
 
 async function setupContext(setup: TopicRuleSetup): Promise<SetupContext> {
   const [rule, models] = await Promise.all([
-    getTopicRuleForProcessing(setup.projectId, setup.ruleId),
+    getTopicRule(setup.projectId, setup.ruleId),
     getEnabledTopicsModels([setup.projectId]),
   ]);
   if (!rule) throw new SetupDeleted();

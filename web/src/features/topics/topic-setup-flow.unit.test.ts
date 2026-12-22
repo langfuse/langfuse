@@ -218,19 +218,10 @@ it("uses the effective organization models instead of resolving the draft agains
   });
 });
 
-it("caps live map sampling and requires an applied filter without changing lower rates", () => {
-  const policy = { maxSampling: 0.29, requireFilter: true };
-  expect(topicLiveMapLimits(policy, [], 100)).toMatchObject({
-    samplePercent: 29,
-    requiredFilterMissing: true,
-  });
-  expect(
-    topicLiveMapLimits(
-      policy,
-      [{ column: "traceName", type: "string", operator: "=", value: "chat" }],
-      10,
-    ),
-  ).toMatchObject({ samplePercent: 10, requiredFilterMissing: false });
+it("caps live map sampling without changing lower rates", () => {
+  const policy = { maxSamplingRate: 0.29 };
+  expect(topicLiveMapLimits(policy, 100).samplePercent).toBe(29);
+  expect(topicLiveMapLimits(policy, 10).samplePercent).toBe(10);
 });
 
 it("requires one question and all three models before the first step can save", () => {

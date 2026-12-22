@@ -1041,11 +1041,7 @@ model LlmApiKeys {
   topicSummaryConfigs    TopicConfig[]     @relation("TopicConfigSummaryLlmApiKey")
   topicEmbeddingConfigs  TopicConfig[]     @relation("TopicConfigEmbeddingLlmApiKey")
   topicClusteringConfigs TopicConfig[]     @relation("TopicConfigClusteringLlmApiKey")
-  orgSummaryConfigs     TopicConfig[]     @relation("OrgTopicConfigSummaryKey")
-  orgEmbeddingConfigs   TopicConfig[]     @relation("OrgTopicConfigEmbeddingKey")
-  orgClusteringConfigs  TopicConfig[]     @relation("OrgTopicConfigClusteringKey")
 
-  @@unique([organizationId, id])
   @@unique([projectId, provider])
   @@unique([organizationId, provider])
   @@map("llm_api_keys")
@@ -2024,14 +2020,7 @@ model TopicConfig {
   organizationId String?       @unique @map("organization_id")
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  maxSampling   Float?  @map("max_sampling")
-  requireFilter Boolean @default(false) @map("require_filter")
-
-  // With an org owner, each slot must belong to that exact org. For project
-  // configs the null organization_id leaves the ordinary slot FKs in charge.
-  orgSummaryKey    LlmApiKeys? @relation("OrgTopicConfigSummaryKey", fields: [organizationId, summaryLlmApiKeyId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "topic_configs_org_summary_fkey")
-  orgEmbeddingKey  LlmApiKeys? @relation("OrgTopicConfigEmbeddingKey", fields: [organizationId, embeddingLlmApiKeyId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "topic_configs_org_embedding_fkey")
-  orgClusteringKey LlmApiKeys? @relation("OrgTopicConfigClusteringKey", fields: [organizationId, clusteringLlmApiKeyId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "topic_configs_org_clustering_fkey")
+  maxSamplingRate Float? @map("max_sampling_rate")
 
   // Kill switch for automatic trace processing; facet rules are kept while off.
   enabled      Boolean               @default(false)

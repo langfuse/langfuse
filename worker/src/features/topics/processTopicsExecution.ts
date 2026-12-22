@@ -23,7 +23,6 @@ import {
   createTopicRun,
   getTopicRun,
   getTopicRule,
-  getTopicRuleForProcessing,
   getTopicRuleMap,
   topicAnalysisCohort,
   readTopicMapAssignments,
@@ -2013,7 +2012,7 @@ export async function processTopicRuleRefit({
         "langfuse.topics.facet_version": run.facetVersion,
       });
       try {
-        const rule = await getTopicRuleForProcessing(projectId, ruleId);
+        const rule = await getTopicRule(projectId, ruleId);
         if (!rule) {
           deleted = true;
           return;

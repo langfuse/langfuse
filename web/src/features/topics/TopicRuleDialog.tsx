@@ -1,6 +1,10 @@
 import { useForm } from "react-hook-form";
 import type { FilterState } from "@langfuse/shared";
-import type { TopicFacet, TopicRule } from "@langfuse/shared/topics";
+import {
+  topicRuleFilterError,
+  type TopicFacet,
+  type TopicRule,
+} from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
 import {
   TOPIC_SETUP_BACKFILL_DAYS,
@@ -54,14 +58,15 @@ export function TopicRuleDialog({
     samplingPercent: requested,
     paused,
   } = form.watch();
-  const { samplePercent, maxSamplePercent, requiredFilterMissing } =
-    topicLiveMapLimits(policy, filter, requested);
+  const { samplePercent, maxSamplePercent } = topicLiveMapLimits(
+    policy,
+    requested,
+  );
   // The same rule filter, suggestions and matching-traces preview as setup.
   const traceFilter = useTopicTraceFilter({
     projectId,
     active: true,
     filters: filter,
-    requiredFilterMissing,
     onFiltersChange: (next) => form.setValue("filter", next),
   });
   const utils = api.useUtils();
@@ -77,7 +82,7 @@ export function TopicRuleDialog({
         utils.topics.traces.invalidate({ projectId }),
       ]),
   });
-  const filterError = traceFilter.error;
+  const filterError = topicRuleFilterError(filter);
   const traceCounts = api.topics.setupTraceCounts.useQuery(
     { projectId, filter },
     { enabled: !paused && !filterError, retry: false },

@@ -157,8 +157,7 @@ describe("saveTopicsSetup", () => {
         ...setup,
         summary: { ...setup.summary, model: "managed-summary" },
       },
-      maxSampling: null,
-      requireFilter: false,
+      maxSamplingRate: null,
     };
     modelsWork();
     await expect(
@@ -174,14 +173,6 @@ describe("saveTopicsSetup", () => {
       },
     });
     await saveOrganizationTopicsSettings(orgId, settings, null);
-    // Even writes outside the service cannot bind an organization to a
-    // project key. The connection IDs exist and both providers are identical.
-    await expect(
-      prisma.topicConfig.update({
-        where: { organizationId: orgId },
-        data: { embeddingLlmApiKeyId: connection.id },
-      }),
-    ).rejects.toMatchObject({ code: "P2003" });
     await expect(saveTopicsSetup(projectId, setup)).rejects.toThrow(
       /managed by your organization/i,
     );

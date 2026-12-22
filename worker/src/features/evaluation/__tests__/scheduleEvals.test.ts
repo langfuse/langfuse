@@ -17,7 +17,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   env: {},
-  topicsGate: vi.fn(),
+  topicsSampling: vi.fn(),
   createObservationDeps: vi.fn(),
   record: vi.fn(),
 }));
@@ -29,7 +29,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   isTraceEvalsProcessingActive: async () => true,
 }));
 vi.mock("@langfuse/shared/topics/server", () => ({
-  getTopicsProcessingGate: mocks.topicsGate,
+  getTopicsProcessingSampling: mocks.topicsSampling,
 }));
 vi.mock("../observationEval/createSchedulerDeps", () => ({
   createObservationEvalSchedulerDeps: mocks.createObservationDeps,
@@ -76,12 +76,12 @@ const facetRule: EvalRules["traceTranscriptRules"][number] = {
 describe("scheduleEvals", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.topicsGate.mockResolvedValue({ sampling: 1, requireFilter: false });
+    mocks.topicsSampling.mockResolvedValue(1);
     mocks.record.mockResolvedValue(undefined);
   });
 
   it("caps each live Topics rule independently of higher-rate transcript evals", async () => {
-    mocks.topicsGate.mockResolvedValue({ sampling: 0.2, requireFilter: true });
+    mocks.topicsSampling.mockResolvedValue(0.2);
     const rules = await prepareTraceDispatchRules(projectId, [
       facetRule,
       { ...facetRule, id: "lower", sampling: new Prisma.Decimal(0.1) },
@@ -102,6 +102,7 @@ describe("scheduleEvals", () => {
     expect(rules.map(({ id, sampling }) => [id, sampling])).toEqual([
       [facetRule.id, 0.2],
       ["lower", 0.1],
+      ["unfiltered", 0.2],
       ["judge", 1],
     ]);
   });
@@ -171,7 +172,7 @@ describe("scheduleEvals", () => {
       } else {
         expect(selected).toBeUndefined();
         expect(unmatched).toBeUndefined();
-        expect(mocks.topicsGate).not.toHaveBeenCalled();
+        expect(mocks.topicsSampling).not.toHaveBeenCalled();
       }
     },
   );

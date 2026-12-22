@@ -44,8 +44,7 @@ export function topicModelSettings(
 
 export function topicPolicyLimits(row: TopicConfig | null) {
   return {
-    maxSampling: row?.maxSampling ?? null,
-    requireFilter: row?.requireFilter ?? false,
+    maxSamplingRate: row?.maxSamplingRate ?? null,
   };
 }
 

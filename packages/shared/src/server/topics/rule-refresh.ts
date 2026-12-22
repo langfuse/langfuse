@@ -10,13 +10,11 @@ import {
 } from "../../topics";
 import { redis } from "../redis/redis";
 import { getTopicsModels } from "./model-config";
-import { getProjectTopicsPolicy } from "./organization-settings";
 import {
   createTopicRun,
   getTopicRule,
   getTopicRuleMapRow,
   listTopicFacets,
-  validateTopicRulePolicy,
 } from "./postgres";
 import { enqueueTopicRuleRefit } from "./queue";
 import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
@@ -110,10 +108,6 @@ export async function startTopicRuleRefresh({
     throw new LangfuseConflictError(
       "Turn on live updates to refresh this map.",
     );
-  if (rule.filter.length === 0)
-    validateTopicRulePolicy(await getProjectTopicsPolicy(projectId), {
-      filter: rule.filter,
-    });
   const models = await getTopicsModels(projectId);
   if (!models)
     throw new LangfuseConflictError(

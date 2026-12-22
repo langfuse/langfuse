@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  getTopicsProcessingGate,
   getTopicsProcessingSampling,
   invalidateTopicsProcessingActive,
   isTopicsProcessingActive,
@@ -31,8 +30,7 @@ describe("isTopicsProcessingActive", () => {
     vi.clearAllMocks();
     mocks.policy.mockResolvedValue({
       managedByOrganization: false,
-      requireFilter: false,
-      maxSampling: null,
+      maxSamplingRate: null,
     });
     mocks.redis.get.mockResolvedValue(null);
     mocks.configFind.mockResolvedValue({
@@ -103,30 +101,18 @@ describe("isTopicsProcessingActive", () => {
     expect(mocks.ruleFind).toHaveBeenCalledTimes(1);
   });
 
-  it("uses available organization models and caps only eligible rules", async () => {
+  it("uses available organization models and caps the sampling rate", async () => {
     const policy = {
       managedByOrganization: true,
       modelsAvailable: true,
-      requireFilter: true,
-      maxSampling: 0.2,
+      maxSamplingRate: 0.2,
     };
     mocks.policy.mockResolvedValue(policy);
     mocks.configFind.mockResolvedValue({ summaryModel: null });
-    mocks.ruleFind.mockResolvedValue([
-      { sampling: 1, filter: [] },
-      { sampling: 0.3, filter: [{ column: "name" }] },
-    ]);
+    mocks.ruleFind.mockResolvedValue([{ sampling: 1 }, { sampling: 0.3 }]);
     await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(0.2);
-    mocks.redis.get.mockResolvedValueOnce(mocks.redis.set.mock.calls[0][1]);
-    await expect(getTopicsProcessingGate("project-a")).resolves.toEqual({
-      sampling: 0.2,
-      requireFilter: true,
-    });
 
-    mocks.ruleFind.mockResolvedValue([{ sampling: 1, filter: [] }]);
-    await expect(isTopicsProcessingActive("project-a")).resolves.toBe(false);
     mocks.policy.mockResolvedValue({ ...policy, modelsAvailable: false });
-    mocks.ruleFind.mockResolvedValue([{ sampling: 1, filter: [{}] }]);
     await expect(isTopicsProcessingActive("project-a")).resolves.toBe(false);
   });
 

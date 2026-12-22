@@ -122,11 +122,6 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     renderStoredTopicText,
     TOPICS_TEXT_VERSION,
   } = await importOriginal<typeof import("@langfuse/shared/topics/server")>();
-  // A refit's rule selects every trace unless the test marks it deleted.
-  const getTopicRule = async () => {
-    if (state.ruleLookupError) throw state.ruleLookupError;
-    return state.ruleDeleted ? null : { filter: [] };
-  };
   return {
     prepareAssembledTopicTranscript,
     renderStoredTopicText,
@@ -137,8 +132,11 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     }),
     getTopicTextResponseMetadata: () => undefined,
     checkUnsetTopicModelParams: async (models: unknown) => models,
-    getTopicRule,
-    getTopicRuleForProcessing: getTopicRule,
+    // A refit's rule selects every trace unless the test marks it deleted.
+    getTopicRule: async () => {
+      if (state.ruleLookupError) throw state.ruleLookupError;
+      return state.ruleDeleted ? null : { filter: [] };
+    },
     getTopicsModels: async (projectId: string) => {
       const slot = (name: string, model: string) => ({
         slot: name,

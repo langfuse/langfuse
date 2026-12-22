@@ -26,7 +26,6 @@ type TopicsProcessingRule = {
   enabled: boolean;
   sampling: number;
   facetCount: number;
-  requiredFilterMissing?: boolean;
 };
 
 /** The stored master switch and maps; the dialog drafts changes until Save. */
@@ -162,8 +161,7 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   const [ruleEnabled, setRuleEnabled] = useState<Record<string, boolean>>({});
   const draftRules = (processingControl?.rules ?? []).map((rule) => ({
     ...rule,
-    enabled:
-      !rule.requiredFilterMissing && (ruleEnabled[rule.id] ?? rule.enabled),
+    enabled: ruleEnabled[rule.id] ?? rule.enabled,
   }));
   const activeRules = draftRules.filter((rule) => rule.enabled);
   // Pausing or resuming live maps asks first.
@@ -695,24 +693,13 @@ function TopicsProcessingSection({
                 {samplingLabel(rule.sampling)} sampled · {rule.facetCount}{" "}
                 {rule.facetCount === 1 ? "facet" : "facets"}
               </span>
-              {rule.requiredFilterMissing && (
-                <span className="text-muted-foreground text-xs">
-                  Your organization requires a trace filter. Add one in Edit map
-                  to resume.
-                </span>
-              )}
             </div>
             <Switch
               size="sm"
               color="green"
               aria-label={`Toggle ${rule.name}`}
               checked={enabled && rule.enabled}
-              disabled={
-                !canWrite ||
-                !enabled ||
-                missingManagedModels ||
-                rule.requiredFilterMissing
-              }
+              disabled={!canWrite || !enabled || missingManagedModels}
               onCheckedChange={(next) => onRuleEnabledChange(rule.id, next)}
             />
           </div>

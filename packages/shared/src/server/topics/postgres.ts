@@ -480,12 +480,12 @@ const topicRule = (row: RuleRow): TopicRule => ({
   enabled: row.status === "ACTIVE",
 });
 
-/** Management reads retain all rules; processing excludes paused or policy-blocked rules. */
+/** `activeOnly` leaves out paused rules, which select no new traces. */
 export async function listTopicRules(
   projectId: string,
   { activeOnly = false }: { activeOnly?: boolean } = {},
 ): Promise<TopicRule[]> {
-  const rules = (
+  return (
     await prisma.evaluationRule.findMany({
       where: {
         ...topicRuleWhere(projectId),
@@ -495,13 +495,6 @@ export async function listTopicRules(
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     })
   ).map(topicRule);
-  if (
-    activeOnly &&
-    rules.some((rule) => rule.filter.length === 0) &&
-    (await getProjectTopicsPolicy(projectId)).requireFilter
-  )
-    return rules.filter((rule) => rule.filter.length > 0);
-  return rules;
 }
 
 export async function setTopicRuleEnabled(
@@ -511,20 +504,6 @@ export async function setTopicRuleEnabled(
 ): Promise<TopicRule> {
   const updated = await prisma.$transaction(async (tx) => {
     await lockProjectTopicRule(tx, projectId);
-    if (enabled) {
-      const rule = await tx.evaluationRule.findFirst({
-        where: { ...topicRuleWhere(projectId), id },
-        select: { filter: true },
-      });
-      if (!rule)
-        throw new LangfuseNotFoundError(
-          "Topic rule not found in this project.",
-        );
-      validateTopicRulePolicy(
-        await getProjectTopicsPolicy(projectId, tx),
-        rule,
-      );
-    }
     return tx.evaluationRule.updateMany({
       where: { ...topicRuleWhere(projectId), id },
       data: { status: enabled ? "ACTIVE" : "INACTIVE" },
@@ -608,36 +587,17 @@ export async function getTopicRule(
   return row ? topicRule(row) : null;
 }
 
-/** Treat a blocked map like a paused one without changing the user's setting. */
-export async function getTopicRuleForProcessing(projectId: string, id: string) {
-  const rule = await getTopicRule(projectId, id);
-  if (
-    rule &&
-    rule.filter.length === 0 &&
-    (await getProjectTopicsPolicy(projectId)).requireFilter
-  )
-    return { ...rule, enabled: false };
-  return rule;
-}
-
-export function validateTopicRulePolicy(
-  policy: Pick<OrganizationTopicsSettings, "requireFilter" | "maxSampling">,
-  rule: { filter: unknown; sampling?: number },
+export function validateTopicRuleSampling(
+  policy: Pick<OrganizationTopicsSettings, "maxSamplingRate">,
+  sampling: number | undefined,
 ) {
   if (
-    policy.requireFilter &&
-    (!Array.isArray(rule.filter) || rule.filter.length === 0)
+    sampling !== undefined &&
+    policy.maxSamplingRate !== null &&
+    sampling > policy.maxSamplingRate
   )
     throw new InvalidRequestError(
-      "Your organization requires a filter on every live map.",
-    );
-  if (
-    rule.sampling !== undefined &&
-    policy.maxSampling !== null &&
-    rule.sampling > policy.maxSampling
-  )
-    throw new InvalidRequestError(
-      `Your organization limits live map sampling to ${Math.round(policy.maxSampling * 100)}%.`,
+      `Your organization limits live map sampling to ${Math.round(policy.maxSamplingRate * 100)}%.`,
     );
 }
 
@@ -727,20 +687,10 @@ export async function writeTopicRule(
       input.sampling ??
       (existing
         ? Number(existing.sampling)
-        : (policy.maxSampling ?? undefined)),
+        : (policy.maxSamplingRate ?? undefined)),
     filter: input.filter ?? existing?.filter ?? [],
   });
-  // An existing map can always be paused, even if it now needs a filter.
-  if (
-    input.ifRevision === undefined ||
-    input.enabled !== false ||
-    input.filter !== undefined ||
-    input.sampling !== undefined
-  )
-    validateTopicRulePolicy(policy, {
-      filter: config.filter,
-      sampling: input.sampling,
-    });
+  validateTopicRuleSampling(policy, input.sampling);
   const data = {
     name,
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,

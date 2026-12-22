@@ -1,26 +1,29 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useRouter } from "next/router";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import {
   organizationTopicsSettingsSchema,
   topicEmbeddingConfigSchema,
   topicsModelSettingsSchema,
-  TOPICS_MAX_EMBEDDING_DIMENSIONS,
-  TOPICS_MIN_EMBEDDING_DIMENSIONS,
-  TOPICS_MODEL_SLOT_DETAILS,
   TOPICS_MODEL_SLOTS,
   type OrganizationTopicsSettings as Settings,
 } from "@langfuse/shared/topics";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Card } from "@/src/components/design-system/Card/Card";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import Header from "@/src/components/layouts/header";
 import { useFormSubmission } from "@/src/features/form-validation/useFormSubmission";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
+  TOPIC_MODEL_ROWS,
+  TopicModelRows,
+} from "@/src/features/topics/TopicModelRows";
+import {
+  pickRecommendedTopicModel,
   topicProviderGroups,
   type TopicSetupConnection,
 } from "@/src/features/topics/topic-setup-flow";
@@ -32,25 +35,33 @@ const formSchema = z
     models: topicsModelSettingsSchema.extend({
       embeddingDimensions: z.string(),
     }),
-    maxSampling: z.string(),
-    requireFilter: z.boolean(),
+    maxSamplingRate: z
+      .string()
+      .refine(
+        (value) =>
+          value === "" ||
+          (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 100),
+        "Use a whole percentage from 1 to 100.",
+      ),
   })
-  .transform(({ manageModels, models, maxSampling, requireFilter }) => ({
+  .superRefine(({ manageModels, models }, ctx) => {
+    if (!manageModels) return;
+    // Checked here too, so it reports alongside other field errors.
+    const dimensions =
+      topicsModelSettingsSchema.shape.embeddingDimensions.safeParse(
+        Number(models.embeddingDimensions),
+      );
+    for (const issue of dimensions.error?.issues ?? [])
+      ctx.addIssue({ ...issue, path: ["models", "embeddingDimensions"] });
+  })
+  .transform(({ manageModels, models, maxSamplingRate }) => ({
     models: manageModels
       ? { ...models, embeddingDimensions: Number(models.embeddingDimensions) }
       : null,
-    maxSampling: maxSampling === "" ? null : Number(maxSampling) / 100,
-    requireFilter,
+    maxSamplingRate:
+      maxSamplingRate === "" ? null : Number(maxSamplingRate) / 100,
   }))
   .pipe(organizationTopicsSettingsSchema);
-
-function modelOption(provider: string, model: string) {
-  return {
-    value: JSON.stringify([provider, model]),
-    label: `${provider} / ${model}`,
-    selection: { provider, model },
-  };
-}
 
 function OrganizationTopicsForm({
   orgId,
@@ -78,14 +89,36 @@ function OrganizationTopicsForm({
             topicEmbeddingConfigSchema.parse({}).embeddingDimensions,
         ),
       },
-      maxSampling:
-        initial.maxSampling === null
+      maxSamplingRate:
+        initial.maxSamplingRate === null
           ? ""
-          : String(Math.round(initial.maxSampling * 100)),
-      requireFilter: initial.requireFilter,
+          : String(Math.round(initial.maxSamplingRate * 100)),
     },
   });
+  const router = useRouter();
   const managed = useWatch({ control: form.control, name: "manageModels" });
+  const models = useWatch({ control: form.control, name: "models" });
+  const modelErrors = form.formState.errors.models;
+  const providerGroups = Object.fromEntries(
+    TOPICS_MODEL_SLOTS.map((slot) => [
+      slot,
+      topicProviderGroups(
+        connections,
+        slot === "embedding" ? "embedding" : "chat",
+        initial.models?.[slot],
+      ),
+    ]),
+  ) as Record<(typeof TOPICS_MODEL_SLOTS)[number], Array<[string, string[]]>>;
+  // Fills empty slots only, so a saved or picked model is never replaced.
+  const preselectRecommendedModels = () => {
+    for (const slot of TOPICS_MODEL_SLOTS)
+      if (!form.getValues(`models.${slot}`))
+        form.setValue(
+          `models.${slot}`,
+          pickRecommendedTopicModel(slot, providerGroups[slot]),
+          { shouldDirty: true },
+        );
+  };
   const utils = api.useUtils();
   const save = api.organizationTopics.save.useMutation({
     onError: (error) =>
@@ -101,7 +134,7 @@ function OrganizationTopicsForm({
     fieldPaths: {
       "settings.models": "models",
       "settings.models.embeddingDimensions": "models.embeddingDimensions",
-      "settings.maxSampling": "maxSampling",
+      "settings.maxSamplingRate": "maxSamplingRate",
     },
     onSubmit: (settings) => save.mutateAsync({ orgId, settings }),
     onAfterSubmitSuccess: () => form.reset(form.getValues()),
@@ -126,143 +159,125 @@ function OrganizationTopicsForm({
     >
       <fieldset
         disabled={!canWrite || submission.isSubmitting}
-        className="ph-no-capture flex min-w-0 flex-col gap-5"
+        className="ph-no-capture flex min-w-0 flex-col gap-8"
       >
-        <Form.Field
-          control={form.control}
-          name="manageModels"
-          label="Manage models for all projects"
-          description="Use organization models instead of project models for Topics. Turn this off to let each project choose its own models."
-        >
-          {(field) => (
-            <Switch
-              id={field.id}
-              aria-describedby={field.inputDescribedById}
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          )}
-        </Form.Field>
-        {!managed && initial.models && (
-          <Banner variant="warning">
-            Saving will turn off automatic Topics processing in projects. Each
-            project must check its models and turn processing back on.
-          </Banner>
-        )}
-        {managed && (
-          <div className="flex flex-col gap-4">
-            <p className="text-muted-foreground text-sm">
-              Choose all three models from your{" "}
-              <a
-                className="text-link hover:text-link-hover underline underline-offset-2"
-                href={`/organization/${orgId}/settings/llm-connections`}
-                target="_blank"
-                rel="noopener noreferrer"
+        <section>
+          <Header title="Models" />
+          <Card>
+            <div className="flex flex-col gap-5 p-4">
+              <p className="text-muted-foreground text-sm">
+                By default, each project chooses its own Topics models. Turn
+                this on to use the same organization models in every project.
+              </p>
+              <Form.Field
+                control={form.control}
+                name="manageModels"
+                label="Manage models for all projects"
               >
-                organization LLM connections
-              </a>
-              .
-            </p>
-            {TOPICS_MODEL_SLOTS.map((slot) => {
-              const options = topicProviderGroups(
-                connections,
-                slot === "embedding" ? "embedding" : "chat",
-                initial.models?.[slot],
-              ).flatMap(([provider, models]) =>
-                models.map((model) => modelOption(provider, model)),
-              );
-              return (
-                <Form.Field
-                  key={slot}
-                  control={form.control}
-                  name={`models.${slot}`}
-                  label={TOPICS_MODEL_SLOT_DETAILS[slot].label}
-                  description={
-                    initial.models?.[slot] === null
-                      ? "The saved connection is missing. Choose a replacement."
-                      : undefined
-                  }
-                  required
-                >
-                  {(field) => (
-                    <SelectInput
-                      id={field.id}
-                      ref={field.ref}
-                      aria-describedby={field.inputDescribedById}
-                      noCapture
-                      options={options}
-                      placeholder={
-                        field.value
-                          ? "Connection missing. Select another model."
-                          : "Select a model"
-                      }
-                      emptyMessage="No matching models in organization connections."
-                      search={{ placeholder: "Search models" }}
-                      value={
-                        field.value
-                          ? modelOption(field.value.provider, field.value.model)
-                              .value
-                          : ""
-                      }
-                      onValueChange={(value) =>
-                        field.onChange(
-                          options.find((option) => option.value === value)
-                            ?.selection,
-                        )
-                      }
-                    />
-                  )}
-                </Form.Field>
-              );
-            })}
-            <Form.InputField
-              control={form.control}
-              name="models.embeddingDimensions"
-              label="Embedding dimensions"
-              type="number"
-              min={TOPICS_MIN_EMBEDDING_DIMENSIONS}
-              max={TOPICS_MAX_EMBEDDING_DIMENSIONS}
-              required
-              description="Choose a size supported by the embedding model. Existing embeddings must use the same model and dimensions."
-            />
-            <Form.Error
-              announce
-              message={form.formState.errors.models?.message}
-            />
-          </div>
-        )}
-        <div className="border-t pt-5">
-          <h3 className="text-sm font-bold">Live map limits</h3>
-          <p className="text-muted-foreground text-sm">
-            Limits apply even when projects choose their own models.
-          </p>
-        </div>
-        <Form.InputField
-          control={form.control}
-          name="maxSampling"
-          label="Maximum live sampling (%)"
-          type="number"
-          min={1}
-          max={100}
-          step={1}
-          placeholder="No organization limit"
-          description="Use a whole percentage from 1 to 100 for each live map. Leave blank for no limit."
-        />
-        <Form.Field
-          control={form.control}
-          name="requireFilter"
-          label="Require a filter on every live map"
-          description="Existing live maps without a filter stop processing new traces until a filter is added or this requirement is turned off."
-        >
-          {(field) => (
-            <Switch
-              id={field.id}
-              aria-describedby={field.inputDescribedById}
-              checked={field.value}
-              onCheckedChange={field.onChange}
-            />
-          )}
-        </Form.Field>
+                {(field) => (
+                  <Switch
+                    id={field.id}
+                    aria-describedby={field.inputDescribedById}
+                    checked={field.value}
+                    onCheckedChange={(checked) => {
+                      field.onChange(checked);
+                      if (checked) preselectRecommendedModels();
+                    }}
+                  />
+                )}
+              </Form.Field>
+              {!managed && initial.models && (
+                <Banner variant="warning">
+                  Saving will turn off automatic Topics processing in projects.
+                  Each project must check its models and turn processing back
+                  on.
+                </Banner>
+              )}
+              {managed && (
+                <div className="flex flex-col gap-4">
+                  <p className="text-muted-foreground text-sm">
+                    Choose all three models from your{" "}
+                    <a
+                      className="text-link hover:text-link-hover underline underline-offset-2"
+                      href={`/organization/${orgId}/settings/llm-connections`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      organization LLM connections
+                    </a>
+                    .
+                  </p>
+                  <TopicModelRows
+                    models={models}
+                    disabled={!canWrite || submission.isSubmitting}
+                    providerGroups={providerGroups}
+                    onConfigureProviders={() =>
+                      router.push(
+                        `/organization/${orgId}/settings/llm-connections`,
+                      )
+                    }
+                    onSelect={(slot, model) =>
+                      form.setValue(`models.${slot}`, model, {
+                        shouldDirty: true,
+                        shouldValidate: form.formState.isSubmitted,
+                      })
+                    }
+                    embeddingDimensions={{
+                      value: models.embeddingDimensions,
+                      onChange: (value) =>
+                        form.setValue("models.embeddingDimensions", value, {
+                          shouldDirty: true,
+                          shouldValidate: form.formState.isSubmitted,
+                        }),
+                    }}
+                  />
+                  {TOPIC_MODEL_ROWS.map(({ slot, label }) => {
+                    const message =
+                      modelErrors?.[slot]?.message ??
+                      (slot === "embedding"
+                        ? modelErrors?.embeddingDimensions?.message
+                        : undefined) ??
+                      (initial.models && !initial.models[slot] && !models[slot]
+                        ? "The saved connection is missing. Choose a replacement."
+                        : undefined);
+                    return (
+                      <Form.Error
+                        key={slot}
+                        announce
+                        message={message ? `${label}: ${message}` : null}
+                      />
+                    );
+                  })}
+                  <Form.Error
+                    announce
+                    message={form.formState.errors.models?.message}
+                  />
+                </div>
+              )}
+            </div>
+          </Card>
+        </section>
+        <section>
+          <Header title="Live map limits" />
+          <Card>
+            <div className="flex flex-col gap-5 p-4">
+              <p className="text-muted-foreground text-sm">
+                Live maps in every project sample at most this share of matching
+                traces. Saved map rates stay unchanged.
+              </p>
+              <Form.InputField
+                control={form.control}
+                name="maxSamplingRate"
+                label="Maximum sampling rate (%)"
+                type="number"
+                inputMode="numeric"
+                step="any"
+                placeholder="No organization limit"
+                description="Use a whole percentage from 1 to 100 for each live map. Leave blank for no limit."
+              />
+            </div>
+          </Card>
+        </section>
       </fieldset>
     </Form>
   );
@@ -292,14 +307,11 @@ export function OrganizationTopicsSettings({ orgId }: { orgId: string }) {
   if (!settings.data || !connections.data) return <Spinner size="md" />;
 
   return (
-    <div className="max-w-xl">
-      <Header title="Topics" />
-      <OrganizationTopicsForm
-        key={orgId}
-        orgId={orgId}
-        initial={settings.data}
-        connections={connections.data.data}
-      />
-    </div>
+    <OrganizationTopicsForm
+      key={orgId}
+      orgId={orgId}
+      initial={settings.data}
+      connections={connections.data.data}
+    />
   );
 }
