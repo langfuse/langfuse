@@ -3,6 +3,7 @@ import { SeriesLegend } from "./SeriesLegend";
 import {
   chartUnitGroup,
   multiQueryFormatter,
+  multiQuerySeriesLegend,
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
 import { useMemo, useRef, useState } from "react";
@@ -72,6 +73,7 @@ export function MultiQueryResultView({
   const result = runtime.result;
   const showTable = asTable || config.display.chartType === "PIVOT_TABLE";
   const canToggle =
+    multiQuerySeriesLegend(config.display.chartType, result.series.length) &&
     !showTable &&
     config.display.chartType !== "NUMBER" &&
     config.display.chartType !== "HISTOGRAM" &&

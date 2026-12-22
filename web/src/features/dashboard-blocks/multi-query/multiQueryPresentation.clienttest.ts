@@ -9,6 +9,7 @@ import {
 } from "./multiQueryModel";
 import {
   multiQueryFormatter,
+  multiQuerySeriesLegend,
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
 import { CATEGORY_COLOR_LIMIT } from "@/src/features/widgets/chart-library/prepareCategoryBars";
@@ -327,6 +328,27 @@ it("uses one colour for bar and top-list charts once there are more bars than pa
       ),
     );
   }
+});
+
+it("drops the series legend on bar and top-list charts once colours would repeat", () => {
+  expect(multiQuerySeriesLegend("HORIZONTAL_BAR", CATEGORY_COLOR_LIMIT)).toBe(
+    true,
+  );
+  expect(multiQuerySeriesLegend("VERTICAL_BAR", CATEGORY_COLOR_LIMIT)).toBe(
+    true,
+  );
+  expect(
+    multiQuerySeriesLegend("HORIZONTAL_BAR", CATEGORY_COLOR_LIMIT + 1),
+  ).toBe(false);
+  expect(multiQuerySeriesLegend("VERTICAL_BAR", CATEGORY_COLOR_LIMIT + 1)).toBe(
+    false,
+  );
+  expect(
+    multiQuerySeriesLegend("BAR_TIME_SERIES", CATEGORY_COLOR_LIMIT + 1),
+  ).toBe(true);
+  expect(
+    multiQuerySeriesLegend("LINE_TIME_SERIES", CATEGORY_COLOR_LIMIT + 1),
+  ).toBe(true);
 });
 
 describe("grouped time-series missing cells", () => {

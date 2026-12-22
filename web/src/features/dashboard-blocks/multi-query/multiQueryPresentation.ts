@@ -1,5 +1,5 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
-import { CATEGORY_COLOR_LIMIT } from "@/src/features/widgets/chart-library/prepareCategoryBars";
+import { categoriesFitPalette } from "@/src/features/widgets/chart-library/prepareCategoryBars";
 import { numberTileStatus } from "@/src/features/widgets/chart-library/prepareBigNumber";
 import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { type MetricFormatterFunction } from "@/src/features/widgets/chart-library/chart-props";
@@ -10,6 +10,19 @@ import {
 } from "@/src/features/widgets/chart-library/utils";
 import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
+
+/**
+ * A bar or top list past the palette shares one colour, so a per-series swatch
+ * would name the wrong bar. Time-series charts keep a swatch per series.
+ */
+export function multiQuerySeriesLegend(
+  chartType: MultiQueryTab["display"]["chartType"],
+  seriesCount: number,
+) {
+  if (chartType === "VERTICAL_BAR" || chartType === "HORIZONTAL_BAR")
+    return categoriesFitPalette(seriesCount);
+  return true;
+}
 
 /** Counts and dimensionless numbers share an axis without changing formula units. */
 export const chartUnitGroup = (unit: string | undefined) =>
@@ -144,7 +157,7 @@ export function prepareMultiQueryUnitVisualization(
   if (content.type === "bar" || content.type === "horizontal-bar") {
     // A repeated palette slot no longer names a bar, so past the limit every
     // bar takes the chart colour and the label carries the identity.
-    const identifyByColor = ordered.length <= CATEGORY_COLOR_LIMIT;
+    const identifyByColor = categoriesFitPalette(ordered.length);
     return {
       ...content,
       data: ordered.map((row) => ({
