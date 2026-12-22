@@ -336,6 +336,8 @@ jobs:
         run: node --test scripts/agents/sync-agent-shims.test.mjs
       - name: cursor PR label tests
         run: node --test scripts/github/label-cursor-prs.test.mjs
+      - name: unit test discovery
+        run: node --test scripts/run-unit-tests.test.mjs
       - name: vitest CI reporter tests
         run: node --test scripts/vitest/ci-reporter.test.mjs
       - name: merge gate tests
@@ -1143,7 +1145,7 @@ jobs:
         # parallel job below.
         env:
           NODE_COMPILE_CACHE: /tmp/node-compile-cache
-        run: npx dotenv -e ../.env.test -e ../.env -- vitest run -c vitest.server.config.mts --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
+        run: pnpm exec dotenv -e ../.env.test -e ../.env -- pnpm run test
       - name: Langfuse server log
         # The server writes to a file rather than the job log, so surface it
         # when something failed — a test that fails for a server-side reason is

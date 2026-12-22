@@ -173,7 +173,7 @@ export { type NormalizedEvalRecord } from "./normalized-io/projections/eval-reco
 export { toEvalRecord } from "./normalized-io/projections/eval-record";
 export { toToolColumns } from "./normalized-io/projections/tool-call-columns";
 export { toEvalVariables } from "./transcript/eval-threads";
-export { type CodeEvalTraceThread } from "./transcript/eval-threads";
+export { type CodeEvalThread } from "./transcript/eval-threads";
 export { orderObservations } from "./transcript/ordering";
 export { assembleTranscript } from "./transcript/transcript";
 export { type TranscriptOptions } from "./transcript/types";
@@ -254,6 +254,7 @@ export { ProjectNotificationWebhookQueueEventSchema } from "./notifications/type
 export { type ProjectNotificationWebhookQueueEvent } from "./notifications/types";
 export { buildProjectNotificationSlackMessage } from "./notifications/buildProjectNotificationSlackMessage";
 export { dispatchProjectNotification } from "./notifications/dispatchProjectNotification";
+export { notifyAuditLogExportFailed } from "./notifications/notifyAuditLogExportFailed";
 export * from "./orderByToPrisma";
 export * from "./filterToPrisma";
 export * from "./prismaFilter";
@@ -683,6 +684,10 @@ export { type AuditLogEntry } from "./repositories/auditLogs";
 export { getAuditLogs } from "./repositories/auditLogs";
 export { getAuditLogsCount } from "./repositories/auditLogs";
 export { getAuditLogsForExport } from "./repositories/auditLogs";
+export {
+  getAuditLogsForBlobStorageExport,
+  getOldestAuditLogInsertedAt,
+} from "./repositories/auditLogs";
 export { toAuditLogExportRow } from "./repositories/auditLogs";
 export { convertPostgresAuditLogToClickhouse } from "./repositories/auditLogs";
 export { getAuditLogResourceRefs } from "./repositories/auditLogs";
@@ -861,7 +866,6 @@ export * from "./utils/headerUtils";
 export * from "./utils/formatAuthProvider";
 export * from "./traceDeletionProcessor";
 export * from "./deletionGuard";
-export * from "./forceV3Experience";
 export * from "./v4/legacyApiUsage";
 export * from "./analytics-integrations/types";
 export {
