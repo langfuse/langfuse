@@ -69,7 +69,7 @@ export function ConnectedReportsOverview() {
   };
 
   const reports = api.reports.list.useQuery(
-    { projectId },
+    { projectId, includePreview: true },
     { enabled: Boolean(projectId), meta: { silentAllErrors: true } },
   );
 

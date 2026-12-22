@@ -27,7 +27,10 @@ import {
   ReportLayoutSchema,
   ReportVersionSchema,
 } from "../../schema";
-import { extractReportPreview } from "../fns/extractReportPreview";
+import {
+  extractReportPreview,
+  type ReportListPreview,
+} from "../fns/extractReportPreview";
 import {
   deleteReport,
   readLatestDraft,
@@ -54,6 +57,18 @@ import {
 } from "../services/reportReadService";
 
 const projectInput = z.object({ projectId: z.string() });
+const listInput = projectInput.extend({
+  includePreview: z.boolean().optional(),
+});
+
+const EMPTY_REPORT_PREVIEW: ReportListPreview = {
+  headings: [],
+  excerpt: null,
+  includesChart: false,
+  includesTable: false,
+  documentCount: 0,
+  layoutKind: "default",
+};
 const ref = projectInput.extend({ reportId: ReportDocumentIdSchema });
 const viewInput = ref.extend({
   documentId: ReportDocumentIdSchema.optional(),
@@ -149,12 +164,13 @@ function maskOwnerEmail<T extends { owner: { email: string | null } | null }>(
 }
 
 export const reportRouter = createTRPCRouter({
-  list: read.query(async ({ ctx, input }) => {
+  list: read.input(listInput).query(async ({ ctx, input }) => {
     const canReadProjectMembers = hasProjectAccess({
       session: ctx.session,
       projectId: input.projectId,
       scope: "projectMembers:read",
     });
+    const includePreview = input.includePreview === true;
     const reports = await ctx.prisma.report.findMany({
       where: buildReadableReportWhere(input.projectId, ctx.session.user.id),
       select: {
@@ -172,17 +188,28 @@ export const reportRouter = createTRPCRouter({
         },
         createdAt: true,
         updatedAt: true,
-        versions: {
-          orderBy: { version: "desc" },
-          take: 1,
-          select: {
-            version: true,
-            layout: true,
-          },
-        },
+        ...(includePreview
+          ? {
+              versions: {
+                orderBy: { version: "desc" as const },
+                take: 1,
+                select: {
+                  version: true,
+                  layout: true,
+                },
+              },
+            }
+          : {}),
       },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     });
+
+    if (!includePreview) {
+      return reports.map((report) => ({
+        ...maskOwnerEmail(report, canReadProjectMembers),
+        preview: EMPTY_REPORT_PREVIEW,
+      }));
+    }
 
     const layoutMetaByReportId = new Map<
       string,
@@ -195,7 +222,10 @@ export const reportRouter = createTRPCRouter({
     const primaryDocumentPairs: Prisma.Sql[] = [];
 
     for (const report of reports) {
-      const latestVersion = report.versions[0];
+      const latestVersion =
+        "versions" in report && Array.isArray(report.versions)
+          ? report.versions[0]
+          : undefined;
       const parsedLayout = latestVersion
         ? ReportLayoutSchema.safeParse(latestVersion.layout)
         : null;
@@ -218,37 +248,101 @@ export const reportRouter = createTRPCRouter({
       }
     }
 
-    const primaryBlocksByReportId = new Map<string, unknown>();
+    const primaryDocPreviewByReportId = new Map<
+      string,
+      {
+        textBlocks: unknown;
+        includesChart: boolean;
+        includesTable: boolean;
+      }
+    >();
     if (primaryDocumentPairs.length > 0) {
       const primaryDocs = await ctx.prisma.$queryRaw<
-        Array<{ reportId: string; blocks: unknown; deleted: boolean }>
+        Array<{
+          reportId: string;
+          deleted: boolean;
+          includesChart: boolean;
+          includesTable: boolean;
+          textBlocks: unknown;
+        }>
       >`
         SELECT DISTINCT ON (report_id)
           report_id AS "reportId",
-          blocks,
-          deleted
+          deleted,
+          CASE
+            WHEN deleted THEN false
+            ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "chart@1")')
+          END AS "includesChart",
+          CASE
+            WHEN deleted THEN false
+            ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "table@1")')
+          END AS "includesTable",
+          CASE
+            WHEN deleted THEN '[]'::jsonb
+            ELSE COALESCE(
+              (
+                SELECT jsonb_agg(
+                  jsonb_build_object(
+                    'schema', 'text@1',
+                    'content',
+                    CASE
+                      WHEN jsonb_typeof(elem->'content') = 'array' THEN COALESCE(
+                        (
+                          SELECT jsonb_agg(node)
+                          FROM (
+                            SELECT node
+                            FROM jsonb_array_elements(elem->'content') AS node
+                            LIMIT 6
+                          ) nodes
+                        ),
+                        '[]'::jsonb
+                      )
+                      ELSE '[]'::jsonb
+                    END
+                  )
+                )
+                FROM (
+                  SELECT elem
+                  FROM jsonb_path_query(blocks, '$** ? (@.schema == "text@1")') AS elem
+                  LIMIT 4
+                ) text_blocks
+              ),
+              '[]'::jsonb
+            )
+          END AS "textBlocks"
         FROM report_version_documents
         WHERE (report_id, document_id) IN (${Prisma.join(primaryDocumentPairs)})
         ORDER BY report_id, report_version DESC
       `;
       for (const doc of primaryDocs) {
         if (!doc.deleted) {
-          primaryBlocksByReportId.set(doc.reportId, doc.blocks);
+          primaryDocPreviewByReportId.set(doc.reportId, {
+            textBlocks: doc.textBlocks,
+            includesChart: doc.includesChart,
+            includesTable: doc.includesTable,
+          });
         }
       }
     }
 
     // Owner email follows projectMembers:read, the same scope as the members list.
-    return reports.map(({ versions: _versions, ...report }) => {
+    return reports.map((rawReport) => {
+      const { versions: _versions, ...report } =
+        rawReport as typeof rawReport & {
+          versions?: unknown;
+        };
       const meta = layoutMetaByReportId.get(report.id) ?? {
         layoutKind: "default" as const,
         documentCount: 0,
         primaryDocumentId: null,
       };
+      const docPreview = primaryDocPreviewByReportId.get(report.id);
       return {
         ...maskOwnerEmail(report, canReadProjectMembers),
         preview: extractReportPreview({
-          blocks: primaryBlocksByReportId.get(report.id) ?? null,
+          blocks: docPreview?.textBlocks ?? null,
+          includesChart: docPreview?.includesChart ?? false,
+          includesTable: docPreview?.includesTable ?? false,
           layoutKind: meta.layoutKind,
           documentCount: meta.documentCount,
         }),

@@ -1,9 +1,4 @@
-import {
-  MAX_REPORT_NESTING,
-  StoredReportBlockSchema,
-  type ReportTextNode,
-} from "../../schema";
-import { assertUnreachable } from "@/src/utils/types";
+import { MAX_REPORT_NESTING } from "../../schema";
 
 const MAX_PREVIEW_HEADINGS = 2;
 const MAX_HEADING_LENGTH = 80;
@@ -18,21 +13,30 @@ export type ReportListPreview = {
   layoutKind: "default" | "inbox";
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function truncateText(text: string, maxLength: number): string {
   if (text.length <= maxLength) return text;
   const sliced = text.slice(0, maxLength - 1).trimEnd();
   return `${sliced}\u2026`;
 }
 
-function extractInlineText(nodes: ReportTextNode[] | undefined): string {
-  if (!nodes) return "";
+function extractInlineText(nodes: unknown): string {
+  if (!Array.isArray(nodes)) return "";
   let result = "";
   for (const node of nodes) {
-    if (node.type === "text") {
+    if (!isRecord(node) || typeof node.type !== "string") continue;
+    if (node.type === "text" && typeof node.text === "string") {
       result += node.text;
     } else if (node.type === "hard_break") {
       result += " ";
-    } else if (node.type === "image" && node.attrs.alt) {
+    } else if (
+      node.type === "image" &&
+      isRecord(node.attrs) &&
+      typeof node.attrs.alt === "string"
+    ) {
       result += node.attrs.alt;
     }
   }
@@ -48,10 +52,14 @@ type PreviewCollector = {
 };
 
 function collectFromTextNodes(
-  nodes: ReportTextNode[],
+  nodes: unknown,
   collector: PreviewCollector,
+  depth = 0,
 ) {
+  if (!Array.isArray(nodes) || depth > MAX_REPORT_NESTING + 2) return;
   for (const node of nodes) {
+    if (!isRecord(node) || typeof node.type !== "string") continue;
+
     if (node.type === "heading") {
       if (collector.headings.length < MAX_PREVIEW_HEADINGS) {
         const text = extractInlineText(node.content);
@@ -79,7 +87,7 @@ function collectFromTextNodes(
       node.type === "ordered_list" ||
       node.type === "list_item"
     ) {
-      collectFromTextNodes(node.content, collector);
+      collectFromTextNodes(node.content, collector, depth + 1);
     }
   }
 }
@@ -89,38 +97,35 @@ function collectFromBlock(
   depth: number,
   collector: PreviewCollector,
 ) {
-  if (depth > MAX_REPORT_NESTING) return;
+  if (depth > MAX_REPORT_NESTING || !isRecord(value)) return;
+  const schema = value.schema;
+  if (typeof schema !== "string") return;
 
-  const parsed = StoredReportBlockSchema.safeParse(value);
-  if (!parsed.success) return;
-
-  const block = parsed.data;
-  if (block.schema === "row@1") {
-    for (const child of block.props.children) {
-      collectFromBlock(child, depth + 1, collector);
+  if (schema === "row@1") {
+    if (isRecord(value.props) && Array.isArray(value.props.children)) {
+      for (const child of value.props.children) {
+        collectFromBlock(child, depth + 1, collector);
+      }
     }
     return;
   }
-  if (block.schema === "text@1") {
-    collectFromTextNodes(block.content, collector);
+  if (schema === "text@1") {
+    collectFromTextNodes(value.content, collector);
     return;
   }
-  if (block.schema === "chart@1") {
+  if (schema === "chart@1") {
     collector.includesChart = true;
     return;
   }
-  if (block.schema === "table@1") {
+  if (schema === "table@1") {
     collector.includesTable = true;
-    return;
   }
-  if (block.schema === "cta@1") {
-    return;
-  }
-  assertUnreachable(block);
 }
 
 export function extractReportPreview(params: {
   blocks: unknown;
+  includesChart?: boolean;
+  includesTable?: boolean;
   layoutKind: "default" | "inbox";
   documentCount: number;
 }): ReportListPreview {
@@ -128,8 +133,8 @@ export function extractReportPreview(params: {
     headings: [],
     excerptParts: [],
     excerptLength: 0,
-    includesChart: false,
-    includesTable: false,
+    includesChart: params.includesChart ?? false,
+    includesTable: params.includesTable ?? false,
   };
 
   if (Array.isArray(params.blocks)) {

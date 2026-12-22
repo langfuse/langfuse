@@ -5,6 +5,7 @@ import { type ReportVisibility } from "@langfuse/shared";
 import { Avatar } from "@/src/components/design-system/Avatar/Avatar";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Card } from "@/src/components/design-system/Card/Card";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
@@ -160,24 +161,31 @@ function ReportDocumentCard({
                 {report.title}
               </span>
             </Link>
-            {actionItems.length > 0 ? (
-              <div className="relative z-10 shrink-0">
-                <DropdownMenu
-                  ariaLabel={`Actions for ${report.title}`}
-                  items={actionItems}
-                >
+            <div className="relative z-10 shrink-0">
+              {deleteDisabled ? (
+                <DisabledActionTooltip label={deleteDisabled.reason}>
+                  <IconButton
+                    icon={MoreVertical}
+                    label="Open actions menu"
+                    size="sm"
+                    variant="ghost"
+                    disabled
+                  />
+                </DisabledActionTooltip>
+              ) : (
+                <DropdownMenu ariaLabel="Open actions menu" items={actionItems}>
                   {({ getTriggerProps }) => (
                     <IconButton
                       {...getTriggerProps()}
                       icon={MoreVertical}
-                      label={`Actions for ${report.title}`}
+                      label="Open actions menu"
                       size="sm"
                       variant="ghost"
                     />
                   )}
                 </DropdownMenu>
-              </div>
-            ) : null}
+              )}
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-2">

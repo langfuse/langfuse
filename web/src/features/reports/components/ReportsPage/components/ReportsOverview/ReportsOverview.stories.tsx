@@ -241,9 +241,9 @@ export const SwitchSearchSortAndDeleteTest = meta.story({
     );
 
     // Open card actions menu and click Delete on an owned report.
-    const actionsButton = canvas.getByRole("button", {
-      name: "Actions for EU production latency regression",
-    });
+    const actionsButton = canvas.getAllByRole("button", {
+      name: "Open actions menu",
+    })[0];
     await userEvent.click(actionsButton);
 
     const body = within(document.body);
