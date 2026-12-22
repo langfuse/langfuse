@@ -40,6 +40,9 @@ const DEFAULT_CONNECT_TIMEOUT_SECONDS = 5;
 const DEFAULT_POOL_TIMEOUT_SECONDS = 10;
 const DEFAULT_MAX_IDLE_CONNECTION_LIFETIME_SECONDS = 300;
 
+// Node fires a timer after 1ms when its delay exceeds 32 bits of milliseconds.
+const MAX_TIMER_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
+
 // Any other parameter is rejected at startup, so that a setting that works in
 // password mode is never dropped silently.
 const SUPPORTED_PARAMS = new Set([
@@ -65,17 +68,21 @@ const intParam = (
   params: URLSearchParams,
   name: string,
   min: number,
+  max = Number.MAX_SAFE_INTEGER,
 ): number | undefined => {
   const raw = params.get(name);
   if (raw === null) return undefined;
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < min) {
+  if (!Number.isInteger(value) || value < min || value > max) {
     throw new Error(
-      `DATABASE_URL parameter ${name} must be an integer of at least ${min}, got "${raw}"`,
+      `DATABASE_URL parameter ${name} must be an integer from ${min} to ${max}, got "${raw}"`,
     );
   }
   return value;
 };
+
+const secondsParam = (params: URLSearchParams, name: string) =>
+  intParam(params, name, 0, MAX_TIMER_SECONDS);
 
 // Sets search_path at login, as Prisma's engine does for `schema`, so raw
 // queries with unqualified table names resolve in that schema. The value is a
@@ -138,6 +145,11 @@ export const parseIamConnectionConfig = (
       "DATABASE_AUTH_MODE=aws-iam requires certificate verification; remove sslaccept=accept_invalid_certs",
     );
   }
+  if (params.get("sslmode") === "disable") {
+    throw new Error(
+      "DATABASE_AUTH_MODE=aws-iam requires TLS; remove sslmode=disable from DATABASE_URL",
+    );
+  }
   const caFile = params.get("sslcert");
   if (caFile !== null && !isAbsolute(caFile)) {
     throw new Error(
@@ -149,12 +161,12 @@ export const parseIamConnectionConfig = (
   const schema = params.get("schema") ?? undefined;
   const port = url.port ? Number(url.port) : 5432;
   const poolTimeoutSeconds =
-    intParam(params, "pool_timeout", 0) ?? DEFAULT_POOL_TIMEOUT_SECONDS;
+    secondsParam(params, "pool_timeout") ?? DEFAULT_POOL_TIMEOUT_SECONDS;
   const maxIdleSeconds =
-    intParam(params, "max_idle_connection_lifetime", 0) ??
+    secondsParam(params, "max_idle_connection_lifetime") ??
     DEFAULT_MAX_IDLE_CONNECTION_LIFETIME_SECONDS;
   const connectTimeoutSeconds =
-    intParam(params, "connect_timeout", 0) ?? DEFAULT_CONNECT_TIMEOUT_SECONDS;
+    secondsParam(params, "connect_timeout") ?? DEFAULT_CONNECT_TIMEOUT_SECONDS;
   // The last value of a setting wins, so `schema` takes precedence over a
   // search_path in `options`, as with Prisma's engine.
   const options = [
@@ -185,8 +197,8 @@ export const parseIamConnectionConfig = (
       // them open, as Prisma's max_idle_connection_lifetime=0 does.
       idleTimeoutMillis: maxIdleSeconds * 1000,
       // 0 disables both limits, as in Prisma, where they are off by default.
-      maxLifetimeSeconds: intParam(params, "max_connection_lifetime", 0) ?? 0,
-      query_timeout: (intParam(params, "socket_timeout", 0) ?? 0) * 1000,
+      maxLifetimeSeconds: secondsParam(params, "max_connection_lifetime") ?? 0,
+      query_timeout: (secondsParam(params, "socket_timeout") ?? 0) * 1000,
       application_name: params.get("application_name") ?? undefined,
       ...(options ? { options } : {}),
       ssl: {

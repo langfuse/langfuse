@@ -59,6 +59,11 @@ describe("parseIamConnectionConfig", () => {
       "disabled certificate checks",
       "postgresql://u@db:5432/langfuse?sslaccept=accept_invalid_certs",
     ],
+    ["TLS turned off", "postgresql://u@db:5432/langfuse?sslmode=disable"],
+    [
+      "a lifetime that overflows Node's timers",
+      "postgresql://u@db:5432/langfuse?max_connection_lifetime=2592000",
+    ],
     ["no database", "postgresql://u@db:5432"],
     [
       "an unsupported parameter",
