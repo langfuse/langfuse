@@ -33,7 +33,6 @@ import {
   saveTopicsSetup,
   setTopicRuleEnabled,
   setTopicsAutomaticProcessing,
-  writeTopicSummaries,
 } from "@langfuse/shared/topics/server";
 
 const pause = {
@@ -211,89 +210,44 @@ describe("saveTopicsSetup", () => {
     });
   });
 
-  it("pauses a project moved to an organization with another embedding model until the models match", async () => {
+  it("keeps Topics on and records the organization's embedding model when a project moves", async () => {
     modelsWork();
     const { projectId, setup, connection } = await topicsProject({
       enabled: true,
     });
-    const now = new Date().toISOString();
-    await writeTopicSummaries([
-      {
-        projectId,
-        facetId: randomUUID(),
-        facetVersion: 1,
-        traceId: randomUUID(),
-        sessionId: null,
-        environment: "production",
-        traceName: "assistant",
-        unitStartTime: now,
-        triggerType: "rule",
-        ruleIds: [],
-        executionId: null,
-        state: "complete",
-        summary: "Account access",
-        embedding: Array(1024).fill(0.1),
-        transcriptId: "test",
-        transcriptVersion: "test",
-        transcriptBytes: 0,
-        summaryModel: "gpt-6-luna",
-        embeddingModel: "text-embedding-3-small",
-        providedUsageDetails: {},
-        usageDetails: {},
-        providedCostDetails: {},
-        costDetails: {},
-        createdAt: now,
-        metadata: {},
-      },
-    ]);
     const { orgId } = await createOrgProjectAndApiKey();
-    await prisma.llmApiKeys.create({
-      data: {
-        organizationId: orgId,
-        provider: connection.provider,
-        adapter: connection.adapter,
-        secretKey: "org-key",
-        displaySecretKey: "...org",
-      },
-    });
-    const embedding = { ...setup.embedding, model: "text-embedding-3-large" };
-    const settings = {
-      models: { ...setup, embedding },
-      maxSamplingRate: null,
+    const orgConnection = (provider: string) =>
+      prisma.llmApiKeys.create({
+        data: {
+          organizationId: orgId,
+          provider,
+          adapter: connection.adapter,
+          secretKey: "org-key",
+          displaySecretKey: "...org",
+        },
+      });
+    await orgConnection(connection.provider);
+    const embeddingKey = await orgConnection("org-embeddings");
+    const embedding = {
+      provider: embeddingKey.provider,
+      model: "text-embedding-3-large",
     };
-    await saveOrganizationTopicsSettings(orgId, settings, null);
+    await saveOrganizationTopicsSettings(
+      orgId,
+      { models: { ...setup, embedding }, maxSamplingRate: null },
+      null,
+    );
+    // The organization still manages models after its connection is deleted.
+    await prisma.llmApiKeys.delete({ where: { id: embeddingKey.id } });
 
     await prisma.project.update({ where: { id: projectId }, data: { orgId } });
     await reconcileTopicsConnectionsForProject(projectId);
 
-    const paused = {
-      enabled: false,
-      blockedAt: expect.any(Date),
-      embeddingModel: "text-embedding-3-small",
-    };
-    expect(await storedConfig(projectId)).toMatchObject(paused);
-    await expect(
-      setTopicsAutomaticProcessing(projectId, { enabled: true }),
-    ).rejects.toThrow(/different embedding model/i);
-
-    // The paused project neither blocks unrelated saves nor loses its embedding model.
-    await saveOrganizationTopicsSettings(
-      orgId,
-      { ...settings, maxSamplingRate: 0.5 },
-      null,
-    );
-    await saveTopicsSetup(projectId, settings.models);
-    expect(await storedConfig(projectId)).toMatchObject(paused);
-
-    await saveOrganizationTopicsSettings(
-      orgId,
-      { ...settings, models: setup },
-      null,
-    );
-    await setTopicsAutomaticProcessing(projectId, { enabled: true });
     expect(await storedConfig(projectId)).toMatchObject({
       enabled: true,
       ...clearedBlock,
+      embeddingModel: embedding.model,
+      embeddingLlmApiKeyId: null,
     });
   });
 

@@ -393,11 +393,45 @@ export async function handleTopicsLlmApiKeyDeletion(params: {
   ];
 }
 
+/**
+ * Managed projects record the organization's vector space, so it stays theirs
+ * when management ends. Older keys must not bind to a different model.
+ */
+async function recordManagedEmbedding(
+  tx: Prisma.TransactionClient,
+  where: Prisma.TopicConfigWhereInput,
+  {
+    embeddingModel,
+    embeddingDimensions,
+  }: { embeddingModel: string | null; embeddingDimensions: number },
+) {
+  await tx.topicConfig.updateMany({
+    where: {
+      ...where,
+      OR: [
+        { embeddingModel: null },
+        { embeddingModel: { not: embeddingModel } },
+        { embeddingDimensions: { not: embeddingDimensions } },
+      ],
+    },
+    data: { embeddingModel, embeddingDimensions, embeddingLlmApiKeyId: null },
+  });
+}
+
 /** Rebinds inherited Topics connections after a project changes organization. */
 export async function reconcileTopicsConnectionsForProject(
   projectId: string,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    const project = await tx.project.findUnique({
+      where: { id: projectId },
+      select: { organization: withOrganizationSettings },
+    });
+    const org = project?.organization.topicConfig;
+    const managed = org && managesTopicModels(org);
+    // Existing topics stay readable; the nightly refit rebuilds maps in the new vector space.
+    if (managed) await recordManagedEmbedding(tx, { projectId }, org);
+
     const config = await tx.topicConfig.findUnique({
       where: { projectId },
       include: {
@@ -459,7 +493,8 @@ export async function reconcileTopicsConnectionsForProject(
         summaryLlmApiKeyId,
         embeddingLlmApiKeyId,
         clusteringLlmApiKeyId,
-        ...(hasMissingConnection
+        // Managed projects run on the organization's connections, not these.
+        ...(hasMissingConnection && !managed
           ? {
               enabled: false,
               blockedAt: new Date(),
@@ -471,20 +506,6 @@ export async function reconcileTopicsConnectionsForProject(
       },
     });
   });
-
-  const change = await findOrganizationEmbeddingChange(projectId);
-  if (change)
-    await prisma.topicConfig.update({
-      where: { projectId },
-      data: change.locked
-        ? {
-            enabled: false,
-            blockedAt: new Date(),
-            blockReason: EvaluatorBlockReason.EVAL_MODEL_UNAVAILABLE,
-            blockMessage: embeddingConflictMessage(change.stored),
-          }
-        : { ...change.organization, embeddingLlmApiKeyId: null },
-    });
 
   // A transfer also changes the inherited policy, even without local keys.
   await invalidateTopicsProcessingActive(projectId);
@@ -576,43 +597,6 @@ async function managedSettingsForProject(projectId: string) {
   return org && managesTopicModels(org) ? topicModelSettings(org) : null;
 }
 
-/**
- * The organization's embedding when it differs from the one stored on the
- * project. `locked` means the project has vectors that can't move to it.
- */
-async function findOrganizationEmbeddingChange(projectId: string) {
-  const [config, managed] = await Promise.all([
-    prisma.topicConfig.findUnique({ where: { projectId } }),
-    managedSettingsForProject(projectId),
-  ]);
-  if (!config?.embeddingModel || !managed?.embedding) return null;
-  const stored = {
-    embeddingModel: config.embeddingModel,
-    embeddingDimensions: config.embeddingDimensions,
-  };
-  const organization = {
-    embeddingModel: managed.embedding.model,
-    embeddingDimensions: managed.embeddingDimensions,
-  };
-  if (
-    stored.embeddingModel === organization.embeddingModel &&
-    stored.embeddingDimensions === organization.embeddingDimensions
-  )
-    return null;
-  return {
-    stored,
-    organization,
-    locked: await hasTopicEmbeddings(projectId, stored),
-  };
-}
-
-function embeddingConflictMessage(stored: {
-  embeddingModel: string;
-  embeddingDimensions: number;
-}) {
-  return `Your organization uses a different embedding model than this project's existing topics. Ask an organization admin to switch to ${stored.embeddingModel} at ${stored.embeddingDimensions} dimensions or to stop managing models, then turn Topics on again.`;
-}
-
 const managedSettingsMessage =
   "Topics models are managed by your organization. Contact an organization admin to change them.";
 
@@ -657,8 +641,6 @@ export async function prepareTopicsModelSettings(
       )
     )
       throw new InvalidRequestError(managedSettingsMessage);
-    const change = await findOrganizationEmbeddingChange(projectId);
-    if (change?.locked) return change.stored;
     // Keep the project's embedding identity when management ends or the project moves.
     return {
       embeddingModel: managed.embedding!.model,
@@ -787,11 +769,7 @@ export async function saveOrganizationTopicsSettings(
       project: { select: { name: true, deletedAt: true } },
     },
   });
-  const keepsEmbedding =
-    managesTopicModels(current) &&
-    current?.embeddingModel === slots.embeddingModel &&
-    current?.embeddingDimensions === slots.embeddingDimensions;
-  const conflicts: { projectId: string; label: string }[] = [];
+  const conflicts: string[] = [];
   for (const project of projects) {
     if (!models || !project.projectId || !project.embeddingModel) continue;
     if (project.project?.deletedAt) continue;
@@ -803,15 +781,13 @@ export async function saveOrganizationTopicsSettings(
         embeddingDimensions: project.embeddingDimensions,
       }))
     )
-      conflicts.push({
-        projectId: project.projectId,
-        label: `${project.project?.name} (${project.embeddingModel}, ${project.embeddingDimensions} dimensions)`,
-      });
+      conflicts.push(
+        `${project.project?.name} (${project.embeddingModel}, ${project.embeddingDimensions} dimensions)`,
+      );
   }
-  // Projects transferred in with other vectors are paused and don't block unrelated changes.
-  if (conflicts.length > 0 && !keepsEmbedding)
+  if (conflicts.length > 0)
     throw new InvalidRequestError(
-      `These projects already embedded summaries and can't change their embedding model or size: ${conflicts.map(({ label }) => label).join(", ")}. Choose the same model and size for the organization, or leave model management off.`,
+      `These projects already embedded summaries and can't change their embedding model or size: ${conflicts.join(", ")}. Choose the same model and size for the organization, or leave model management off.`,
     );
   await prisma.$transaction(async (tx) => {
     await tx.topicConfig.upsert({
@@ -820,24 +796,11 @@ export async function saveOrganizationTopicsSettings(
       update: data,
     });
     if (models) {
-      // Record the vector space on projects that had no embedding choice or
-      // can still change it. Older keys must not bind to a different model.
-      await tx.topicConfig.updateMany({
-        where: {
-          project: { orgId: organizationId },
-          projectId: { notIn: conflicts.map(({ projectId }) => projectId) },
-          OR: [
-            { embeddingModel: null },
-            { embeddingModel: { not: slots.embeddingModel } },
-            { embeddingDimensions: { not: slots.embeddingDimensions } },
-          ],
-        },
-        data: {
-          embeddingModel: slots.embeddingModel,
-          embeddingDimensions: slots.embeddingDimensions,
-          embeddingLlmApiKeyId: null,
-        },
-      });
+      await recordManagedEmbedding(
+        tx,
+        { project: { orgId: organizationId } },
+        slots,
+      );
     } else if (managesTopicModels(current)) {
       await tx.topicConfig.updateMany({
         where: { project: { orgId: organizationId }, enabled: true },
@@ -944,9 +907,6 @@ export async function checkStoredTopicsModels(
     throw new InvalidRequestError(
       "Choose a summary, embedding, and clustering model in Configure Topics before turning on automatic processing.",
     );
-  const change = await findOrganizationEmbeddingChange(config.projectId);
-  if (change?.locked)
-    throw new InvalidRequestError(embeddingConflictMessage(change.stored));
   // Saved models were tested on save; a pause means a connection failed since.
   if (!config.blockedAt) return;
   const resolved = resolveModelSettings(
