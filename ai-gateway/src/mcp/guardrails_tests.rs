@@ -381,7 +381,7 @@ async fn request_guardrails_check_only_the_strings_in_tool_arguments() {
 }
 
 #[tokio::test]
-async fn task_results_are_refused_while_response_guardrails_are_active() {
+async fn task_results_are_refused_unless_response_guardrails_only_log() {
     let upstream = FakeServer::start(|req| async move {
         let body = read_req_json(req).await;
         json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": []}}))
@@ -392,7 +392,9 @@ async fn task_results_are_refused_while_response_guardrails_are_active() {
         if req_json["serverName"] == "checks-results" {
             resolve_payload(upstream_url, &json!([]), &rules)
         } else {
-            resolve_payload(upstream_url, &rules, &json!([]))
+            let mut log_only = rules[2].clone();
+            log_only["action"] = json!("log");
+            resolve_payload(upstream_url, &rules, &json!([log_only]))
         }
     })
     .await;
@@ -405,7 +407,7 @@ async fn task_results_are_refused_while_response_guardrails_are_active() {
     for method in ["tasks/get", "tasks/result"] {
         let refused = send("checks-results", "lg_results", method).await;
         assert_eq!(refused["error"]["code"], -32601);
-        let relayed = send("checks-arguments", "lg_arguments", method).await;
+        let relayed = send("logs-results", "lg_logs", method).await;
         assert!(relayed["result"].is_object());
     }
     let relayed = send("checks-results", "lg_results", "tasks/cancel").await;

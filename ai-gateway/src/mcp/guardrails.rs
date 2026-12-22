@@ -17,8 +17,8 @@ use crate::{
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
     guardrails::{
-        Guardrail, GuardrailLocation, GuardrailRejection, Outcome, PayloadSpec,
-        response::ResponseFormat, spec, text::Speaker,
+        BlockReason, Guardrail, GuardrailLocation, GuardrailRejection, Outcome, PayloadSpec,
+        fail_closed_response_outcome, response::ResponseFormat, spec, text::Speaker,
     },
     inference::{InferenceService, MemoryReservation},
     observability::ErrorOrigin,
@@ -47,7 +47,7 @@ pub(super) struct GuardedMethod {
 enum GuardedResponse {
     Check(&'static spec::Node),
     /// Returns tool results in a form that is not checked, so the method is refused
-    /// while response guardrails are active.
+    /// unless all response guardrails only log.
     Refuse,
 }
 
@@ -277,7 +277,12 @@ impl GuardrailCallContext<'_> {
     ) -> Result<CheckedRequest<'_>, GuardrailRejected> {
         let method = guarded_method(&self.parsed.method);
         if method.is_some_and(|method| matches!(method.response, GuardedResponse::Refuse))
-            && is_any_active(self.resolved.response_guardrails())
+            && fail_closed_response_outcome(
+                self.resolved.response_guardrails(),
+                BlockReason::Unreadable,
+            )
+            .rejection()
+            .is_some()
         {
             return Err(Box::new(self.refuse_unchecked_result()));
         }
@@ -310,7 +315,7 @@ impl GuardrailCallContext<'_> {
         let (rewritten, reservations) = self.consume_outcome(outcome, None, telemetry_session)?;
 
         let next_body = rewritten.unwrap_or_else(|| forward_body.clone());
-        if telemetry_session.needs_checked_input() {
+        if telemetry_session.is_checked_input_needed() {
             let body = next_body.clone();
             let input = self
                 .inference

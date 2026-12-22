@@ -113,7 +113,7 @@ impl GuardedSse {
                 None => {
                     self.mode = Mode::Ended;
                     if self.framer.finish(&mut self.pending).is_err() {
-                        return Some(Ok(self.busy()));
+                        return Some(Ok(self.end_with_capacity_error()));
                     }
                     continue;
                 }
@@ -128,12 +128,12 @@ impl GuardedSse {
                 }
                 // What was held goes out first, then this chunk.
                 if self.framer.finish(&mut self.pending).is_err() {
-                    return Some(Ok(self.busy()));
+                    return Some(Ok(self.end_with_capacity_error()));
                 }
                 let rest = std::mem::replace(&mut self.upstream, Box::pin(stream::empty()));
                 self.upstream = Box::pin(stream::iter([Ok(chunk)]).chain(rest));
             } else if self.framer.push(&chunk, &mut self.pending).is_err() {
-                return Some(Ok(self.busy()));
+                return Some(Ok(self.end_with_capacity_error()));
             }
         }
     }
@@ -153,7 +153,7 @@ impl GuardedSse {
             )
             .await;
         let Ok(outcome) = checked else {
-            return self.busy();
+            return self.end_with_capacity_error();
         };
         let rejection = outcome.rejection();
         let (findings, redacted, reservations) = outcome.into_response_parts();
@@ -195,7 +195,7 @@ impl GuardedSse {
         self.end_with(&error)
     }
 
-    fn busy(&mut self) -> Bytes {
+    fn end_with_capacity_error(&mut self) -> Bytes {
         self.check
             .correlation
             .observation()

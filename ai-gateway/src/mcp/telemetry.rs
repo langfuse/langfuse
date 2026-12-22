@@ -137,7 +137,7 @@ impl McpTelemetrySession {
         self.pending.is_some()
     }
 
-    pub(super) fn needs_checked_input(&self) -> bool {
+    pub(super) fn is_checked_input_needed(&self) -> bool {
         self.pending
             .as_ref()
             .is_some_and(|pending| pending.needs_checked_input)
