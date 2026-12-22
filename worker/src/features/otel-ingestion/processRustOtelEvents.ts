@@ -74,7 +74,9 @@ export async function processRustOtelEvents(params: {
   const samplingRate = isEventsDispatchEnabled()
     ? resolveTraceDispatchSamplingRate(projectId)
     : Promise.resolve(0);
-  const sessionSamplingRate = resolveSessionDispatchSamplingRate(projectId);
+  const sessionSamplingRate = isEventsDispatchEnabled()
+    ? resolveSessionDispatchSamplingRate(projectId)
+    : Promise.resolve(0);
   const prepared = await batch.process(context);
   const processing = prepared.batch;
   try {

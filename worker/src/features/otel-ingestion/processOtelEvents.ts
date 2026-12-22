@@ -93,10 +93,6 @@ export async function processOtelEvents({
     return;
   }
 
-  // Session recording, like trace recording, requires direct events-table writes.
-  const sessionDispatchSamplingRatePromise = shouldWriteToEventsTable
-    ? resolveSessionDispatchSamplingRate(projectId)
-    : Promise.resolve(0);
   // Trace recording requires direct events-table writes.
   const traceDispatchSamplingRate =
     shouldWriteToEventsTable && isEventsDispatchEnabled()
@@ -105,7 +101,11 @@ export async function processOtelEvents({
   const includeTraceTranscriptRules = eventInputs.some(({ traceId }) =>
     isTraceDispatchSampled(traceId, traceDispatchSamplingRate),
   );
-  const sessionDispatchSamplingRate = await sessionDispatchSamplingRatePromise;
+  // Session recording, like trace recording, requires direct events-table writes.
+  const sessionDispatchSamplingRate =
+    shouldWriteToEventsTable && isEventsDispatchEnabled()
+      ? await resolveSessionDispatchSamplingRate(projectId)
+      : 0;
   const includeSessionTranscriptRules = eventInputs.some(({ sessionId }) =>
     isSessionDispatchSampled(projectId, sessionId, sessionDispatchSamplingRate),
   );
