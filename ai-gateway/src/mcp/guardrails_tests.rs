@@ -5,30 +5,31 @@ use std::{
 
 use axum::{
     body::{Body, Bytes},
-    http::{Response, StatusCode, header},
+    http::{Request, Response, StatusCode, header},
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
+use super::proxy::MAX_MCP_RESPONSE_BYTES;
 use super::tests::{TestGateway, json_ok, mcp_resolve_payload, read_json, span_string_attr};
 use crate::test_support::{FakeServer, upload_json};
 
 const EMAIL_PATTERN: &str =
     r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b";
 
-fn post_mcp(
-    client: &reqwest::Client,
-    endpoint: &str,
-    api_key: &str,
-    body: &Value,
-) -> reqwest::RequestBuilder {
-    client
-        .post(endpoint)
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("x-api-key", api_key)
-        .header("mcp-protocol-version", "2026-07-28")
-        .body(body.to_string())
+async fn read_req_json(req: Request<Body>) -> Value {
+    let bytes = req.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+fn sse_response(chunks: Vec<Bytes>) -> Response<Body> {
+    let stream = futures_util::stream::iter(chunks.into_iter().map(Ok::<Bytes, std::io::Error>));
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .body(Body::from_stream(stream))
+        .unwrap()
 }
 
 fn span_metadata(span: &Value) -> Value {
@@ -36,6 +37,18 @@ fn span_metadata(span: &Value) -> Value {
         span_string_attr(span, "langfuse.observation.metadata").expect("span metadata"),
     )
     .unwrap()
+}
+
+fn find_span<'a>(spans: &'a [Value], name: &str) -> &'a Value {
+    spans
+        .iter()
+        .find(|span| span["name"] == name)
+        .unwrap_or_else(|| panic!("expected span named {name}"))
+}
+
+fn assert_blocked_rpc(body: &Value, rpc_code: i64, data_code: &str) {
+    assert_eq!(body["error"]["code"], rpc_code);
+    assert_eq!(body["error"]["data"]["code"], data_code);
 }
 
 fn resolve_payload(upstream_url: &str, guardrails: &Value, response_guardrails: &Value) -> Value {
@@ -66,65 +79,131 @@ fn email_redact_and_secret_block(prefix: &str) -> Value {
     ])
 }
 
-async fn start_control_plane(
+struct GuardrailTestHarness {
+    _upstream: FakeServer,
+    _web: FakeServer,
+    gateway: TestGateway,
+    client: reqwest::Client,
     uploaded_spans: Arc<Mutex<Vec<Value>>>,
-    resolve_fn: impl Fn(&Value) -> Value + Send + Sync + 'static,
-) -> FakeServer {
-    let resolve_fn = Arc::new(resolve_fn);
-    FakeServer::start(move |req| {
+}
+
+impl GuardrailTestHarness {
+    async fn start(
+        upstream: FakeServer,
+        resolve_fn: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
+    ) -> Self {
+        let uploaded_spans = Arc::new(Mutex::new(Vec::new()));
         let spans = Arc::clone(&uploaded_spans);
-        let resolve_fn = Arc::clone(&resolve_fn);
-        async move {
-            match req.uri().path() {
-                "/api/internal/ai-gateway/v1/mcp/resolve" => {
-                    let bytes = req.into_body().collect().await.unwrap().to_bytes();
-                    let req_json: Value = serde_json::from_slice(&bytes).unwrap();
-                    json_ok(&resolve_fn(&req_json))
-                }
-                "/api/public/otel/v1/traces" => {
-                    let bytes = req.into_body().collect().await.unwrap().to_bytes();
-                    spans.lock().unwrap().push(upload_json(&bytes));
-                    Response::builder()
-                        .status(StatusCode::OK)
+        let upstream_url = upstream.url.clone();
+        let resolve_fn = Arc::new(resolve_fn);
+        let web = FakeServer::start(move |req| {
+            let spans = Arc::clone(&spans);
+            let upstream_url = upstream_url.clone();
+            let resolve_fn = Arc::clone(&resolve_fn);
+            async move {
+                match req.uri().path() {
+                    "/api/internal/ai-gateway/v1/mcp/resolve" => {
+                        let req_json = read_req_json(req).await;
+                        json_ok(&resolve_fn(&upstream_url, &req_json))
+                    }
+                    "/api/public/otel/v1/traces" => {
+                        let bytes = req.into_body().collect().await.unwrap().to_bytes();
+                        spans.lock().unwrap().push(upload_json(&bytes));
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .body(Body::empty())
+                            .unwrap()
+                    }
+                    _ => Response::builder()
+                        .status(StatusCode::NOT_FOUND)
                         .body(Body::empty())
-                        .unwrap()
+                        .unwrap(),
                 }
-                _ => Response::builder()
-                    .status(StatusCode::NOT_FOUND)
-                    .body(Body::empty())
-                    .unwrap(),
             }
-        }
-    })
-    .await
-}
-
-async fn collect_spans(
-    gateway: &TestGateway,
-    uploaded_spans: &Arc<Mutex<Vec<Value>>>,
-) -> Vec<Value> {
-    if let Some(telemetry) = &gateway.telemetry {
-        telemetry
-            .shutdown(Instant::now() + Duration::from_secs(2))
-            .await;
-    }
-    uploaded_spans
-        .lock()
-        .unwrap()
-        .iter()
-        .flat_map(|batch| {
-            batch["resourceSpans"][0]["scopeSpans"][0]["spans"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
         })
-        .collect()
+        .await;
+
+        let gateway = TestGateway::start(&web.url).await;
+        Self {
+            _upstream: upstream,
+            _web: web,
+            gateway,
+            client: reqwest::Client::new(),
+            uploaded_spans,
+        }
+    }
+
+    async fn with_response_guardrails(upstream: FakeServer, response_guardrails: Value) -> Self {
+        Self::start(upstream, move |upstream_url, _| {
+            resolve_payload(upstream_url, &json!([]), &response_guardrails)
+        })
+        .await
+    }
+
+    async fn post(&self, server: &str, api_key: &str, body: &Value) -> reqwest::Response {
+        self.client
+            .post(format!("{}/mcp/{server}", self.gateway.url))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-api-key", api_key)
+            .header("mcp-protocol-version", "2026-07-28")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn call_tool(
+        &self,
+        server: &str,
+        api_key: &str,
+        id: u64,
+        name: &str,
+        arguments: Value,
+    ) -> reqwest::Response {
+        self.post(
+            server,
+            api_key,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}
+            }),
+        )
+        .await
+    }
+
+    async fn call_tool_json(
+        &self,
+        server: &str,
+        api_key: &str,
+        id: u64,
+        name: &str,
+        arguments: Value,
+    ) -> Value {
+        read_json(self.call_tool(server, api_key, id, name, arguments).await).await
+    }
+
+    async fn collect_spans(&self) -> Vec<Value> {
+        if let Some(telemetry) = &self.gateway.telemetry {
+            telemetry
+                .shutdown(Instant::now() + Duration::from_secs(2))
+                .await;
+        }
+        self.uploaded_spans
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|batch| {
+                batch["resourceSpans"][0]["scopeSpans"][0]["spans"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "end-to-end MCP request guardrail test covers block, redact, bypass, and OTLP telemetry"
-)]
 #[tokio::test]
 async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
     let upstream_bodies = Arc::new(Mutex::new(Vec::<Value>::new()));
@@ -132,9 +211,7 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
     let upstream = FakeServer::start(move |req| {
         let upstream_bodies = Arc::clone(&bodies_clone);
         async move {
-            let parsed: Value =
-                serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes())
-                    .unwrap();
+            let parsed = read_req_json(req).await;
             upstream_bodies.lock().unwrap().push(parsed.clone());
             let result = if parsed["method"] == "tools/list" {
                 json!({"tools": [{"name": "lookup"}]})
@@ -146,51 +223,37 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
     })
     .await;
 
-    let uploaded_spans = Arc::new(Mutex::new(Vec::new()));
-    let upstream_url = upstream.url.clone();
-    let web = start_control_plane(Arc::clone(&uploaded_spans), move |req_json| {
+    let harness = GuardrailTestHarness::start(upstream, |upstream_url, req_json| {
         let guardrails = if req_json["serverName"] == "docs-block" {
             email_redact_and_secret_block("gr")
         } else {
             json!([email_redact_and_secret_block("gr")[0].clone()])
         };
-        resolve_payload(&upstream_url, &guardrails, &json!([]))
+        resolve_payload(upstream_url, &guardrails, &json!([]))
     })
     .await;
 
-    let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let block_url = format!("{}/mcp/docs-block", gateway.url);
-    let redact_url = format!("{}/mcp/docs-redact", gateway.url);
-
-    let blocked = read_json(
-        post_mcp(
-            &client,
-            &block_url,
+    let blocked = harness
+        .call_tool_json(
+            "docs-block",
             "lg_block",
-            &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "lookup", "arguments": {"note": "alice@example.com SECRET_TOKEN"}}}),
+            1,
+            "lookup",
+            json!({"note": "alice@example.com SECRET_TOKEN"}),
         )
-        .send()
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(blocked["error"]["code"], -32602);
-    assert_eq!(blocked["error"]["data"]["code"], "guardrail_blocked");
+        .await;
+    assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
     assert!(upstream_bodies.lock().unwrap().is_empty());
 
-    let redacted = read_json(
-        post_mcp(
-            &client,
-            &redact_url,
+    let redacted = harness
+        .call_tool_json(
+            "docs-redact",
             "lg_redact",
-            &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "lookup", "arguments": {"email": "bob@example.com"}}}),
+            2,
+            "lookup",
+            json!({"email": "bob@example.com"}),
         )
-        .send()
-        .await
-        .unwrap(),
-    )
-    .await;
+        .await;
     assert_eq!(redacted["result"]["content"][0]["text"], "ok");
     assert_eq!(
         upstream_bodies.lock().unwrap()[0]["params"]["arguments"]["email"],
@@ -198,20 +261,18 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
     );
 
     let listed = read_json(
-        post_mcp(
-            &client,
-            &block_url,
-            "lg_block",
-            &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {"cursor": "SECRET_TOKEN"}}),
-        )
-        .send()
-        .await
-        .unwrap(),
+        harness
+            .post(
+                "docs-block",
+                "lg_block",
+                &json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {"cursor": "SECRET_TOKEN"}}),
+            )
+            .await,
     )
     .await;
     assert!(listed["result"]["tools"].is_array());
 
-    let spans = collect_spans(&gateway, &uploaded_spans).await;
+    let spans = harness.collect_spans().await;
     let blocked_span = spans
         .iter()
         .find(|s| span_string_attr(s, "langfuse.observation.level") == Some("ERROR"))
@@ -253,8 +314,7 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
 #[tokio::test]
 async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding() {
     let upstream = FakeServer::start(|req| async move {
-        let parsed: Value =
-            serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let parsed = read_req_json(req).await;
         match parsed["params"]["name"].as_str().unwrap_or_default() {
             "compressed" => Response::builder()
                 .status(StatusCode::OK)
@@ -279,51 +339,30 @@ async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding()
     })
     .await;
 
-    let uploaded_spans = Arc::new(Mutex::new(Vec::new()));
-    let upstream_url = upstream.url.clone();
-    let web = start_control_plane(Arc::clone(&uploaded_spans), move |_| {
-        resolve_payload(
-            &upstream_url,
-            &json!([]),
-            &email_redact_and_secret_block("gr-resp"),
-        )
-    })
+    let harness = GuardrailTestHarness::with_response_guardrails(
+        upstream,
+        email_redact_and_secret_block("gr-resp"),
+    )
     .await;
 
-    let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/docs", gateway.url);
-
-    let call = |id: u64, name: &str| {
-        post_mcp(
-            &client,
-            &endpoint,
-            "lg_resp",
-            &json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": {}}}),
-        )
-        .send()
-    };
-
-    let redacted = read_json(call(10, "contact").await.unwrap()).await;
+    let redacted = harness
+        .call_tool_json("docs", "lg_resp", 10, "contact", json!({}))
+        .await;
     assert_eq!(redacted["result"]["content"][0]["text"], "Contact [EMAIL]");
     assert_eq!(redacted["result"]["structuredContent"]["owner"], "[EMAIL]");
 
-    let blocked = read_json(call(11, "secret").await.unwrap()).await;
-    assert_eq!(blocked["error"]["code"], -32602);
-    assert_eq!(blocked["error"]["data"]["code"], "guardrail_blocked");
+    let blocked = harness
+        .call_tool_json("docs", "lg_resp", 11, "secret", json!({}))
+        .await;
+    assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
 
-    let encoded_blocked = read_json(call(12, "compressed").await.unwrap()).await;
-    assert_eq!(encoded_blocked["error"]["code"], -32603);
-    assert_eq!(
-        encoded_blocked["error"]["data"]["code"],
-        "guardrail_evaluation_failed"
-    );
+    let encoded_blocked = harness
+        .call_tool_json("docs", "lg_resp", 12, "compressed", json!({}))
+        .await;
+    assert_blocked_rpc(&encoded_blocked, -32603, "guardrail_evaluation_failed");
 
-    let spans = collect_spans(&gateway, &uploaded_spans).await;
-    let redacted_span = spans
-        .iter()
-        .find(|s| s["name"] == "contact")
-        .expect("contact");
+    let spans = harness.collect_spans().await;
+    let redacted_span = find_span(&spans, "contact");
     assert_eq!(
         span_string_attr(redacted_span, "langfuse.observation.level"),
         Some("WARNING")
@@ -335,10 +374,7 @@ async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding()
     let output = span_string_attr(redacted_span, "langfuse.observation.output").expect("output");
     assert!(output.contains("[EMAIL]") && !output.contains("carol@example.com"));
 
-    let blocked_span = spans
-        .iter()
-        .find(|s| s["name"] == "secret")
-        .expect("secret");
+    let blocked_span = find_span(&spans, "secret");
     assert_eq!(
         span_string_attr(blocked_span, "langfuse.observation.level"),
         Some("ERROR")
@@ -352,65 +388,32 @@ async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding()
 
 #[tokio::test]
 async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_result() {
-    let upstream = FakeServer::start(move |req| async move {
-        let parsed: Value =
-            serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes()).unwrap();
-        let id = parsed["id"].clone();
-        let tool = parsed["params"]["name"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let text = if tool == "sse_block" {
+    let upstream = FakeServer::start(|req| async move {
+        let parsed = read_req_json(req).await;
+        let text = if parsed["params"]["name"] == "sse_block" {
             "leak SECRET_TOKEN"
         } else {
             "Result for dave@example.com"
         };
         let progress = json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": 1, "progress": 1, "message": "working for dave@example.com"}});
-        let final_msg =
-            json!({"jsonrpc": "2.0", "id": id, "result": {"content": [{"type": "text", "text": text}]}});
-        let frames = vec![
-            Ok::<Bytes, std::io::Error>(Bytes::from_static(b"\xEF\xBB\xBFid: p-0\ndata:\n\n")),
-            Ok(Bytes::from(format!(
-                "event: message\nid: p-1\ndata: {progress}\n\n"
-            ))),
-            Ok(Bytes::from(format!(
-                "event: message\nid: r-1\ndata: {final_msg}\n\n"
-            ))),
-        ];
-        Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/event-stream")
-            .body(Body::from_stream(futures_util::stream::iter(frames)))
-            .unwrap()
+        let final_msg = json!({"jsonrpc": "2.0", "id": parsed["id"], "result": {"content": [{"type": "text", "text": text}]}});
+        sse_response(vec![
+            Bytes::from_static(b"\xEF\xBB\xBFid: p-0\ndata:\n\n"),
+            Bytes::from(format!("event: message\nid: p-1\ndata: {progress}\n\n")),
+            Bytes::from(format!("event: message\nid: r-1\ndata: {final_msg}\n\n")),
+        ])
     })
     .await;
 
-    let uploaded_spans = Arc::new(Mutex::new(Vec::new()));
-    let upstream_url = upstream.url.clone();
-    let web = start_control_plane(Arc::clone(&uploaded_spans), move |_| {
-        resolve_payload(
-            &upstream_url,
-            &json!([]),
-            &email_redact_and_secret_block("gr-sse"),
-        )
-    })
+    let harness = GuardrailTestHarness::with_response_guardrails(
+        upstream,
+        email_redact_and_secret_block("gr-sse"),
+    )
     .await;
 
-    let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/docs", gateway.url);
-
-    let call = |id: u64, name: &str| {
-        post_mcp(
-            &client,
-            &endpoint,
-            "lg_sse",
-            &json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": {}}}),
-        )
-        .send()
-    };
-
-    let redacted_response = call(20, "sse_redact").await.unwrap();
+    let redacted_response = harness
+        .call_tool("docs", "lg_sse", 20, "sse_redact", json!({}))
+        .await;
     assert_eq!(redacted_response.status(), StatusCode::OK);
     let redacted_text = redacted_response.text().await.unwrap();
     assert!(
@@ -420,18 +423,16 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
     assert!(redacted_text.contains("id: r-1") && redacted_text.contains("Result for [EMAIL]"));
     assert!(!redacted_text.contains("Result for dave@example.com"));
 
-    let blocked_response = call(21, "sse_block").await.unwrap();
+    let blocked_response = harness
+        .call_tool("docs", "lg_sse", 21, "sse_block", json!({}))
+        .await;
     assert_eq!(blocked_response.status(), StatusCode::OK);
     let blocked_body = read_json(blocked_response).await;
-    assert_eq!(blocked_body["error"]["code"], -32602);
-    assert_eq!(blocked_body["error"]["data"]["code"], "guardrail_blocked");
+    assert_blocked_rpc(&blocked_body, -32602, "guardrail_blocked");
     assert!(!blocked_body.to_string().contains("SECRET_TOKEN"));
 
-    let spans = collect_spans(&gateway, &uploaded_spans).await;
-    let sse_redacted = spans
-        .iter()
-        .find(|s| s["name"] == "sse_redact")
-        .expect("sse_redact");
+    let spans = harness.collect_spans().await;
+    let sse_redacted = find_span(&spans, "sse_redact");
     assert_eq!(
         span_string_attr(sse_redacted, "langfuse.observation.level"),
         Some("WARNING")
@@ -439,10 +440,7 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
     let sse_output = span_string_attr(sse_redacted, "langfuse.observation.output").expect("output");
     assert!(sse_output.contains("Result for [EMAIL]") && !sse_output.contains("dave@example.com"));
 
-    let sse_blocked = spans
-        .iter()
-        .find(|s| s["name"] == "sse_block")
-        .expect("sse_block");
+    let sse_blocked = find_span(&spans, "sse_block");
     assert_eq!(
         span_string_attr(sse_blocked, "langfuse.observation.level"),
         Some("ERROR")
@@ -456,8 +454,6 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
 
 #[tokio::test]
 async fn mcp_tool_call_sse_log_only_guardrail_relays_oversized_event_without_abort() {
-    use super::proxy::MAX_MCP_RESPONSE_BYTES;
-
     let large_value = "a".repeat(MAX_MCP_RESPONSE_BYTES + 128);
     let large_frame = format!(
         "data: {{\"jsonrpc\":\"2.0\",\"id\":30,\"result\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{large_value}\"}}]}}}}\n\n"
@@ -468,60 +464,38 @@ async fn mcp_tool_call_sse_log_only_guardrail_relays_oversized_event_without_abo
     let upstream = FakeServer::start(move |_| {
         let frame_bytes = frame_bytes.clone();
         async move {
-            let chunks: Vec<Result<Bytes, std::io::Error>> = frame_bytes
+            let chunks = frame_bytes
                 .chunks(256 * 1024)
-                .map(|slice| Ok(frame_bytes.slice_ref(slice)))
+                .map(|slice| frame_bytes.slice_ref(slice))
                 .collect();
-            Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "text/event-stream")
-                .body(Body::from_stream(futures_util::stream::iter(chunks)))
-                .unwrap()
+            sse_response(chunks)
         }
     })
     .await;
 
-    let uploaded_spans = Arc::new(Mutex::new(Vec::new()));
-    let upstream_url = upstream.url.clone();
-    let web = start_control_plane(Arc::clone(&uploaded_spans), move |_| {
-        resolve_payload(
-            &upstream_url,
-            &json!([]),
-            &json!([{
-                "id": "gr-sse-log",
-                "name": "Log only",
-                "type": "regex",
-                "action": "log",
-                "patterns": ["SECRET_TOKEN"]
-            }]),
-        )
-    })
+    let harness = GuardrailTestHarness::with_response_guardrails(
+        upstream,
+        json!([{
+            "id": "gr-sse-log",
+            "name": "Log only",
+            "type": "regex",
+            "action": "log",
+            "patterns": ["SECRET_TOKEN"]
+        }]),
+    )
     .await;
 
-    let gateway = TestGateway::start(&web.url).await;
-    let client = reqwest::Client::new();
-    let endpoint = format!("{}/mcp/docs", gateway.url);
-
-    let response = post_mcp(
-        &client,
-        &endpoint,
-        "lg_sse_log",
-        &json!({"jsonrpc": "2.0", "id": 30, "method": "tools/call", "params": {"name": "big_stream", "arguments": {}}}),
-    )
-    .send()
-    .await
-    .unwrap();
+    let response = harness
+        .call_tool("docs", "lg_sse_log", 30, "big_stream", json!({}))
+        .await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.bytes().await.unwrap();
     assert_eq!(body.len(), expected_len);
     assert!(body.starts_with(b"data: {\"jsonrpc\":\"2.0\",\"id\":30"));
     assert!(body.ends_with(b"\"}\n\n") || body.ends_with(b"]}}\n\n"));
 
-    let spans = collect_spans(&gateway, &uploaded_spans).await;
-    let span = spans
-        .iter()
-        .find(|s| s["name"] == "big_stream")
-        .expect("big_stream");
+    let spans = harness.collect_spans().await;
+    let span = find_span(&spans, "big_stream");
     assert_eq!(
         span_string_attr(span, "langfuse.observation.level"),
         Some("WARNING")
