@@ -22,7 +22,7 @@ const LEGACY: &str = "2025-11-25";
 
 #[tokio::test]
 async fn tool_arguments_are_redacted_or_blocked_and_nothing_else_is_checked() {
-    let harness = Harness::start(rules(), json!([]), |_| {
+    let harness = Harness::start(rules("request"), |_| {
         json_ok(&json!({"jsonrpc": "2.0", "id": 1, "result": {"content": []}}))
     })
     .await;
@@ -60,7 +60,7 @@ async fn tool_arguments_are_redacted_or_blocked_and_nothing_else_is_checked() {
 
 #[tokio::test]
 async fn mirrored_param_headers_follow_redacted_arguments() {
-    let harness = Harness::start(rules(), json!([]), |_| {
+    let harness = Harness::start(rules("request"), |_| {
         json_ok(&json!({"jsonrpc": "2.0", "id": 1, "result": {"content": []}}))
     })
     .await;
@@ -93,8 +93,10 @@ async fn tasks_are_refused_unless_response_guardrails_only_log() {
     let respond = |body: &Value| {
         json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": []}}))
     };
-    let enforcing = Harness::start(json!([]), rules(), respond).await;
-    let logging = Harness::start(rules(), log_only_rule(), respond).await;
+    let enforcing = Harness::start(rules("response"), respond).await;
+    let mut guardrails = rules("request");
+    guardrails.as_array_mut().unwrap().push(log_only_rule());
+    let logging = Harness::start(guardrails, respond).await;
 
     for (method, params, is_refused) in [
         ("tasks/get", json!({"taskId": "t1"}), true),
@@ -118,7 +120,7 @@ async fn tasks_are_refused_unless_response_guardrails_only_log() {
 #[tokio::test]
 async fn json_responses_are_redacted_or_blocked() {
     // Echoes the arguments as the response.
-    let harness = Harness::start(json!([]), rules(), |body| {
+    let harness = Harness::start(rules("response"), |body| {
         let mut response = body["params"]["arguments"].clone();
         response["jsonrpc"] = json!("2.0");
         response["id"] = body["id"].clone();
@@ -161,6 +163,8 @@ async fn json_responses_are_redacted_or_blocked() {
 
     let spans = harness.collect_spans().await;
     let redacted = assert_span(&spans, "redacted", "WARNING", "redact");
+    // The arguments went upstream unchanged, so the trace keeps them.
+    assert!(span_string_attr(redacted, "langfuse.observation.input").is_some());
     let output = span_string_attr(redacted, "langfuse.observation.output").unwrap();
     assert!(output.contains("Mail [EMAIL]"));
     let blocked = assert_span(&spans, "blocked", "ERROR", "block");
@@ -169,7 +173,7 @@ async fn json_responses_are_redacted_or_blocked() {
 
 #[tokio::test]
 async fn compressed_responses_are_refused_because_they_cannot_be_checked() {
-    let harness = Harness::start(json!([]), rules(), |_| {
+    let harness = Harness::start(rules("response"), |_| {
         Response::builder()
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::CONTENT_ENCODING, "gzip")
@@ -189,7 +193,7 @@ async fn compressed_responses_are_refused_because_they_cannot_be_checked() {
 #[tokio::test]
 async fn streams_relay_server_questions_and_redact_or_block_the_result() {
     let answered = Arc::new(tokio::sync::Notify::new());
-    let harness = Harness::start(json!([]), rules(), move |body| {
+    let harness = Harness::start(rules("response"), move |body| {
         if body["method"] != "tools/call" {
             answered.notify_one();
             return Response::builder()
@@ -254,7 +258,7 @@ async fn log_only_guardrails_relay_stream_events_too_large_to_check() {
         json!({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]}});
     let event = Bytes::from(format!("data: {result}\n\n"));
     let upstream_event = event.clone();
-    let harness = Harness::start(json!([]), log_only_rule(), move |_| {
+    let harness = Harness::start(json!([log_only_rule()]), move |_| {
         sse_response(stream::iter([upstream_event.clone()]))
     })
     .await;
@@ -264,19 +268,19 @@ async fn log_only_guardrails_relay_stream_events_too_large_to_check() {
     assert_span(&harness.collect_spans().await, "large", "WARNING", "log");
 }
 
-fn rules() -> Value {
+fn rules(runs_on: &str) -> Value {
     json!([
-        {"id": "card", "name": "Redact card", "type": "regex", "action": "redact",
+        {"id": "card", "runs_on": [runs_on], "name": "Redact card", "type": "regex", "action": "redact",
          "redaction_label": "[CARD]", "patterns": [r"\b4\d{15}\b"]},
-        {"id": "email", "name": "Redact email", "type": "regex", "action": "redact",
+        {"id": "email", "runs_on": [runs_on], "name": "Redact email", "type": "regex", "action": "redact",
          "redaction_label": "[EMAIL]", "patterns": [r"\b\w+@example\.com\b"]},
-        {"id": "secret", "name": "Block secret", "type": "regex", "action": "block",
+        {"id": "secret", "runs_on": [runs_on], "name": "Block secret", "type": "regex", "action": "block",
          "patterns": ["SECRET_TOKEN"]}
     ])
 }
 
 fn log_only_rule() -> Value {
-    json!([{"id": "log", "name": "Log secret", "type": "regex", "action": "log", "patterns": ["SECRET_TOKEN"]}])
+    json!({"id": "log", "runs_on": ["response"], "name": "Log secret", "type": "regex", "action": "log", "patterns": ["SECRET_TOKEN"]})
 }
 
 /// A gateway with fixed guardrails in front of an MCP server that records its requests.
@@ -292,7 +296,6 @@ struct Harness {
 impl Harness {
     async fn start(
         guardrails: Value,
-        response_guardrails: Value,
         respond: impl Fn(&Value) -> Response<Body> + Send + Sync + 'static,
     ) -> Self {
         let upstream_requests = Arc::new(Mutex::new(Vec::new()));
@@ -315,7 +318,6 @@ impl Harness {
         let mut resolved = mcp_resolve_payload(&upstream.url, &[], "full");
         resolved["attribution"]["user_groups"] = json!([]);
         resolved["guardrails"] = guardrails;
-        resolved["response_guardrails"] = response_guardrails;
         let uploaded_spans = Arc::new(Mutex::new(Vec::new()));
         let spans = Arc::clone(&uploaded_spans);
         let web = FakeServer::start(move |req| {

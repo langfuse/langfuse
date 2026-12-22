@@ -1306,8 +1306,8 @@ async function assertOrgDecisionModelSizeLimit(
     organizationId,
     excludeId,
   });
-  // Model calls and MCP calls get separate resolve payloads. Each can include a
-  // guardrail in both `guardrails` and `response_guardrails`.
+  // Model calls and MCP calls get separate resolve payloads. Only the one for
+  // model calls repeats a guardrail that runs on both input and output.
   let modelBytes = 0;
   let mcpBytes = 0;
   const addGuardrail = (
@@ -1318,8 +1318,11 @@ async function assertOrgDecisionModelSizeLimit(
     if (targets.includes("LAST_TURN") || targets.includes("ENTIRE_INPUT"))
       modelBytes += bytes;
     if (targets.includes("OUTPUT")) modelBytes += bytes;
-    if (targets.includes("TOOL_CALL_ARGUMENTS")) mcpBytes += bytes;
-    if (targets.includes("TOOL_CALL_RESULTS")) mcpBytes += bytes;
+    if (
+      targets.includes("TOOL_CALL_ARGUMENTS") ||
+      targets.includes("TOOL_CALL_RESULTS")
+    )
+      mcpBytes += bytes;
   };
 
   addGuardrail(nextConfig, nextTargets);

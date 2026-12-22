@@ -1016,13 +1016,14 @@ describe("AI Gateway MCP access policies", () => {
       userId: admin.id,
     });
     const modelResolved = await resolveCachedGuardrails(cached, orgId, "model");
-    expect(modelResolved).toMatchObject({
-      guardrails: [
-        { name: "Mixed rule", scope: "entire_input" },
-        { name: "Model only", scope: "last_turn" },
-      ],
-      response_guardrails: [{ name: "Model only" }],
-    });
+    expect(modelResolved).toMatchObject([
+      { name: "Mixed rule", scope: "entire_input", runs_on: ["request"] },
+      {
+        name: "Model only",
+        scope: "last_turn",
+        runs_on: ["request", "response"],
+      },
+    ]);
 
     const mcpResolved = await new GatewayMcpResolveService(prisma).resolve({
       fastHashedSecretKey: key.fastHashedSecretKey,
@@ -1030,8 +1031,10 @@ describe("AI Gateway MCP access policies", () => {
       requestBytes: 64,
     });
     expect(mcpResolved).toMatchObject({
-      guardrails: [{ name: "MCP only" }, { name: "Mixed rule" }],
-      response_guardrails: [{ name: "MCP only" }],
+      guardrails: [
+        { name: "MCP only", runs_on: ["request", "response"] },
+        { name: "Mixed rule", runs_on: ["request"] },
+      ],
     });
 
     // Rows written before `targets` existed still resolve from `scope`.

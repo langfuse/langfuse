@@ -7,27 +7,27 @@ import type {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayGuardrailTarget } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
-/** The first matching input target decides what is sent to the gateway. */
+/** The first matching request target decides what is sent to the gateway. */
 const SURFACE_TARGETS: Record<
   "model" | "mcp",
   {
-    inputs: {
+    requests: {
       target: GatewayGuardrailTarget;
       wireFields: Pick<GatewayResolveGuardrails[number], "scope">;
     }[];
-    output: GatewayGuardrailTarget;
+    response: GatewayGuardrailTarget;
   }
 > = {
   model: {
-    inputs: [
+    requests: [
       { target: "ENTIRE_INPUT", wireFields: { scope: "entire_input" } },
       { target: "LAST_TURN", wireFields: { scope: "last_turn" } },
     ],
-    output: "OUTPUT",
+    response: "OUTPUT",
   },
   mcp: {
-    inputs: [{ target: "TOOL_CALL_ARGUMENTS", wireFields: {} }],
-    output: "TOOL_CALL_RESULTS",
+    requests: [{ target: "TOOL_CALL_ARGUMENTS", wireFields: {} }],
+    response: "TOOL_CALL_RESULTS",
   },
 };
 
@@ -40,27 +40,24 @@ export async function resolveCachedGuardrails(
   organizationId: string,
   surface: keyof typeof SURFACE_TARGETS,
 ) {
-  const { inputs, output } = SURFACE_TARGETS[surface];
+  const { requests, response } = SURFACE_TARGETS[surface];
   const resolved = await Promise.all(
     cached.map(async (guardrail) => {
-      const input = inputs.find(({ target }) =>
+      const request = requests.find(({ target }) =>
         guardrail.targets.includes(target),
       );
-      const checksOutput = guardrail.targets.includes(output);
-      if (!input && !checksOutput) {
-        return { guardrails: [], response_guardrails: [] };
-      }
+      const runsOn = [
+        ...(request ? (["request"] as const) : []),
+        ...(guardrail.targets.includes(response)
+          ? (["response"] as const)
+          : []),
+      ];
+      if (runsOn.length === 0) return [];
       const wire = await resolveGuardrail(guardrail, organizationId);
-      return {
-        guardrails: input ? [{ ...wire, ...input.wireFields }] : [],
-        response_guardrails: checksOutput ? [wire] : [],
-      };
+      return [{ ...wire, ...request?.wireFields, runs_on: runsOn }];
     }),
   );
-  return {
-    guardrails: resolved.flatMap((split) => split.guardrails),
-    response_guardrails: resolved.flatMap((split) => split.response_guardrails),
-  };
+  return resolved.flat();
 }
 
 async function resolveGuardrail(

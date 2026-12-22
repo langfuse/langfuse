@@ -47,6 +47,7 @@ fn guardrail(id: &str, action: GuardrailAction, patterns: &[&str]) -> Guardrail 
         name: format!("{id} name"),
         action,
         scope: GuardrailScope::LastTurn,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::Regex {
             patterns: patterns
@@ -69,6 +70,7 @@ fn bedrock_enforce_guardrail(id: &str) -> Guardrail {
         name: format!("{id} name"),
         action: GuardrailAction::Enforce,
         scope: GuardrailScope::LastTurn,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::External(ExternalGuardrail::Bedrock(BedrockGuardrail {
             guardrail_id: "abc123def".into(),
@@ -533,6 +535,7 @@ fn external_blocks_keep_the_chat_role_of_their_text() {
         name: "lk".into(),
         action: GuardrailAction::Log,
         scope,
+        runs_on: GuardrailLocation::all(),
         redaction_label: None,
         kind: GuardrailKind::External(ExternalGuardrail::Lakera(LakeraGuardrail {
             region: "eu".into(),

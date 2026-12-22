@@ -96,6 +96,11 @@ const GatewayResolveGuardrailScopeSchema = z.enum([
   "entire_input",
 ]);
 
+/** Absent on model calls, which list request and response guardrails separately. */
+const GatewayResolveGuardrailRunsOnSchema = z
+  .array(z.enum(["request", "response"]))
+  .min(1);
+
 // Required on every cached guardrail so entries written by older pods without `targets` are refetched.
 const GatewayCachedGuardrailTargetsSchema = z.array(
   z.enum(GATEWAY_GUARDRAIL_TARGETS),
@@ -108,6 +113,7 @@ const GatewayRegexResolveGuardrailSchema = z
     type: z.literal("regex"),
     action: GatewayResolveGuardrailActionSchema,
     scope: GatewayResolveGuardrailScopeSchema.optional(),
+    runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
     // Regex patterns; the guardrail matches when any of them does.
     patterns: z.array(z.string()),
     redaction_label: z.string().min(1).optional(),
@@ -121,18 +127,19 @@ const GatewayFailClosedResolveGuardrailSchema = z
     type: z.literal("fail_closed"),
     action: GatewayResolveGuardrailActionSchema,
     scope: GatewayResolveGuardrailScopeSchema.optional(),
+    runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
     // Sent empty so gateways predating external guardrails decode and skip it.
     patterns: z.tuple([]),
   })
   .strict();
 
 const GatewayRegexCachedGuardrailSchema =
-  GatewayRegexResolveGuardrailSchema.omit({ scope: true })
+  GatewayRegexResolveGuardrailSchema.omit({ scope: true, runs_on: true })
     .extend({ targets: GatewayCachedGuardrailTargetsSchema })
     .strict();
 
 const GatewayFailClosedCachedGuardrailSchema =
-  GatewayFailClosedResolveGuardrailSchema.omit({ scope: true })
+  GatewayFailClosedResolveGuardrailSchema.omit({ scope: true, runs_on: true })
     .extend({ targets: GatewayCachedGuardrailTargetsSchema })
     .strict();
 
@@ -233,6 +240,7 @@ export const GatewayResolveGuardrailsSchema = z.array(
         type: z.literal("bedrock"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayResolveGuardrailScopeSchema.optional(),
+        runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
         guardrail_id: z.string(),
@@ -249,6 +257,7 @@ export const GatewayResolveGuardrailsSchema = z.array(
         type: z.literal("openai_moderation"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayResolveGuardrailScopeSchema.optional(),
+        runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
         region: z.string(),
@@ -262,6 +271,7 @@ export const GatewayResolveGuardrailsSchema = z.array(
         type: z.literal("lakera"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayResolveGuardrailScopeSchema.optional(),
+        runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
         region: z.string(),
@@ -276,6 +286,7 @@ export const GatewayResolveGuardrailsSchema = z.array(
         type: z.literal("decision_model"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayResolveGuardrailScopeSchema.optional(),
+        runs_on: GatewayResolveGuardrailRunsOnSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
         provider: z.enum(GATEWAY_PROVIDER_IDS),

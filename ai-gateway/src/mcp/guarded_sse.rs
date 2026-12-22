@@ -34,7 +34,7 @@ type SseChunks = Pin<Box<dyn Stream<Item = SseChunk> + Send>>;
 /// Everything needed to check events after the response head was sent.
 pub(super) struct EventCheck {
     pub(super) guardrails: Guardrails,
-    pub(super) response_guardrails: Vec<Guardrail>,
+    pub(super) rules: Vec<Guardrail>,
     pub(super) spec: PayloadSpec,
     pub(super) organization_id: String,
     pub(super) incoming_headers: HeaderMap,
@@ -145,7 +145,7 @@ impl GuardedSse {
             .guardrails
             .check_payload(
                 check.spec,
-                &check.response_guardrails,
+                &check.rules,
                 &check.organization_id,
                 vec![event.clone()],
                 &check.incoming_headers,
@@ -172,7 +172,7 @@ impl GuardedSse {
     /// Ends the stream with the returned error, or relays the rest unchecked when no
     /// guardrail enforces.
     fn stop_checking(&mut self, reason: BlockReason) -> Option<Bytes> {
-        let outcome = fail_closed_response_outcome(&self.check.response_guardrails, reason);
+        let outcome = fail_closed_response_outcome(&self.check.rules, reason);
         let rejection = outcome.rejection();
         self.check.record.record_findings(outcome.into_findings());
         self.mode = Mode::Relay;

@@ -137,7 +137,6 @@ export const GatewayMcpResolveResponseSchema = z
     ]),
     tool_policies: z.array(GatewayMcpToolPolicyWireSchema),
     guardrails: GatewayResolveGuardrailsSchema,
-    response_guardrails: GatewayResolveGuardrailsSchema,
     attribution: GatewayResolveBaseAttributionSchema,
     // Lets the gateway exclude this wait from its overhead metric.
     login_provider_wait_ms: z.number().int().nonnegative().optional(),
@@ -250,7 +249,7 @@ export class GatewayMcpResolveService {
       loginProviderWaitMs = Math.max(loginProviderWaitMs, waitMs);
     };
 
-    const [wireServer, resolvedGuardrails] = await Promise.all([
+    const [wireServer, guardrails] = await Promise.all([
       server.type === "REMOTE"
         ? this.buildRemoteServerWire({
             organizationId: context.organizationId,
@@ -277,8 +276,7 @@ export class GatewayMcpResolveService {
       version: 1,
       server: wireServer,
       tool_policies: matchingToolPolicies,
-      guardrails: resolvedGuardrails.guardrails,
-      response_guardrails: resolvedGuardrails.response_guardrails,
+      guardrails,
       attribution: buildGatewayResolveBaseAttribution(
         context,
         ingestionProjectId,

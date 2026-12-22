@@ -231,7 +231,7 @@ impl Guardrails {
         };
         self.check_parsed_guardrails(
             spec,
-            context.response_guardrails(),
+            context.response_guardrails().into(),
             context.attribution().organization_id().as_str(),
             body,
             incoming_headers,
@@ -244,7 +244,7 @@ impl Guardrails {
     }
 
     /// Evaluates a JSON or SSE payload (such as an MCP `tools/call` request or
-    /// response) against `guardrails` using an explicit [`PayloadSpec`].
+    /// response) against the `guardrails` that run on its location.
     pub(crate) async fn check_payload(
         &self,
         spec: PayloadSpec,
@@ -254,7 +254,12 @@ impl Guardrails {
         incoming_headers: &HeaderMap,
         observation: &RequestObservation,
     ) -> Result<Outcome, ResolutionError> {
-        if !guardrails.iter().any(Guardrail::is_active) {
+        let guardrails: Arc<[Guardrail]> = guardrails
+            .iter()
+            .filter(|guardrail| guardrail.is_active_on(spec.location))
+            .cloned()
+            .collect();
+        if guardrails.is_empty() {
             return Ok(Outcome::default());
         }
         observation.record_guardrails_evaluated();
@@ -269,7 +274,7 @@ impl Guardrails {
     async fn check_parsed_guardrails(
         &self,
         spec: PayloadSpec,
-        guardrails: &[Guardrail],
+        guardrails: Arc<[Guardrail]>,
         organization_id: &str,
         body: Vec<Bytes>,
         incoming_headers: &HeaderMap,
@@ -280,7 +285,6 @@ impl Guardrails {
         let body_bytes = body.iter().map(Bytes::len).sum();
         let location = spec.location;
         let speaker = spec.speaker;
-        let guardrails: Arc<[Guardrail]> = guardrails.into();
         let organization_id = organization_id.to_owned();
         let max_scan_bytes = self.max_scan_bytes;
         let has_external = guardrails.iter().any(Guardrail::is_external);
@@ -530,6 +534,7 @@ pub(crate) struct Guardrail {
     pub name: String,
     pub action: GuardrailAction,
     pub scope: GuardrailScope,
+    pub runs_on: Vec<GuardrailLocation>,
     pub redaction_label: Option<String>,
     pub kind: GuardrailKind,
 }
@@ -544,6 +549,10 @@ impl Guardrail {
             GuardrailKind::External(_) | GuardrailKind::FailClosed => true,
             GuardrailKind::Unknown => false,
         }
+    }
+
+    pub(crate) fn is_active_on(&self, location: GuardrailLocation) -> bool {
+        self.is_active() && self.runs_on.contains(&location)
     }
 
     /// Whether this guardrail rewrites request input before forwarding.
@@ -597,6 +606,9 @@ impl<'de> Deserialize<'de> for Guardrail {
             action: GuardrailAction,
             #[serde(default)]
             scope: GuardrailScope,
+            /// Absent on model calls, which list request and response guardrails separately.
+            #[serde(default = "GuardrailLocation::all")]
+            runs_on: Vec<GuardrailLocation>,
             #[serde(default)]
             redaction_label: Option<String>,
             #[serde(rename = "type", default)]
@@ -667,6 +679,7 @@ impl<'de> Deserialize<'de> for Guardrail {
             name: raw.name,
             action: raw.action,
             scope: raw.scope,
+            runs_on: raw.runs_on,
             redaction_label: raw.redaction_label,
             kind,
         })
@@ -720,12 +733,18 @@ impl ScannedMembers {
     }
 }
 
-/// Which side of the exchange a guardrail matched.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// A side of the exchange that a guardrail runs on or matched.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum GuardrailLocation {
     Request,
     Response,
+}
+
+impl GuardrailLocation {
+    pub(crate) fn all() -> Vec<Self> {
+        vec![Self::Request, Self::Response]
+    }
 }
 
 /// Fail-closed outcome for an unreadable or oversized response (e.g. non-identity
@@ -737,7 +756,10 @@ pub(crate) fn fail_closed_response_outcome(
 ) -> Outcome {
     let mut findings = Vec::new();
     let mut blocked = None;
-    for guardrail in guardrails.iter().filter(|guardrail| guardrail.is_active()) {
+    for guardrail in guardrails
+        .iter()
+        .filter(|guardrail| guardrail.is_active_on(GuardrailLocation::Response))
+    {
         let verdict = RuleVerdict::from_fail_closed(guardrail.action, reason);
         let Some(action) = verdict.to_finding_action(guardrail.action) else {
             continue;

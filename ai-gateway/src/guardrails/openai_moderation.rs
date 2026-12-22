@@ -212,6 +212,7 @@ mod tests {
             name: id.into(),
             action: GuardrailAction::Block,
             scope: GuardrailScope::LastTurn,
+            runs_on: GuardrailLocation::all(),
             redaction_label: None,
             kind: GuardrailKind::External(ExternalGuardrail::OpenAiModeration(sample_config(
                 api_key,

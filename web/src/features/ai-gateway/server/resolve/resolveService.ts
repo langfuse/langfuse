@@ -236,7 +236,7 @@ export class GatewayResolveService {
         }),
         spend_limits: spendLimits,
         rate_limits: rateLimits,
-        ...resolvedGuardrails,
+        ...splitGuardrailsByLocation(resolvedGuardrails),
         request_limits: {
           allow_fast_mode: context.requestOptions.allowFastMode,
           max_reasoning_level: context.requestOptions.maxReasoningLevel,
@@ -678,4 +678,18 @@ export function requireGatewayIngestionConfig(
 // NONE mode records no spend, so it enforces no limits.
 function getEnforcedSpendLimits(context: GatewayApiKeyAuthContext) {
   return getIngestionMode(context) === "NONE" ? [] : context.spendLimits;
+}
+
+/** The gateway reads the guardrails of model calls from one list per location. */
+function splitGuardrailsByLocation(
+  resolved: Awaited<ReturnType<typeof resolveCachedGuardrails>>,
+) {
+  return {
+    guardrails: resolved
+      .filter(({ runs_on }) => runs_on.includes("request"))
+      .map(({ runs_on: _runsOn, ...guardrail }) => guardrail),
+    response_guardrails: resolved
+      .filter(({ runs_on }) => runs_on.includes("response"))
+      .map(({ runs_on: _runsOn, scope: _scope, ...guardrail }) => guardrail),
+  };
 }

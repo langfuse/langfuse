@@ -17,7 +17,7 @@ use crate::{
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob},
     guardrails::{
-        BlockReason, Guardrail, GuardrailLocation, GuardrailRejection, Outcome, PayloadSpec,
+        BlockReason, GuardrailLocation, GuardrailRejection, Outcome, PayloadSpec,
         fail_closed_response_outcome, response::ResponseFormat, spec, text::Speaker,
     },
     inference::{InferenceService, MemoryReservation},
@@ -121,7 +121,8 @@ pub(super) fn response_fields(
 ) -> Option<&'static spec::Node> {
     match guarded_method(method)?.response {
         GuardedResponse::Check(fields)
-            if upstream_status.is_success() && is_any_active(resolved.response_guardrails()) =>
+            if upstream_status.is_success()
+                && is_any_active(resolved, GuardrailLocation::Response) =>
         {
             Some(fields)
         }
@@ -129,8 +130,11 @@ pub(super) fn response_fields(
     }
 }
 
-fn is_any_active(guardrails: &[Guardrail]) -> bool {
-    guardrails.iter().any(Guardrail::is_active)
+fn is_any_active(resolved: &McpResolvedContext, location: GuardrailLocation) -> bool {
+    resolved
+        .guardrails()
+        .iter()
+        .any(|guardrail| guardrail.is_active_on(location))
 }
 
 const fn response_spec(node: &'static spec::Node, format: ResponseFormat) -> PayloadSpec {
@@ -200,19 +204,14 @@ fn extract_params_for_telemetry(body: &[u8]) -> Option<Box<RawValue>> {
 }
 
 impl GuardrailCallContext<'_> {
-    async fn evaluate(
-        &self,
-        spec: PayloadSpec,
-        guardrails: &[Guardrail],
-        chunks: Vec<Bytes>,
-    ) -> Result<Outcome, ResolutionError> {
+    async fn evaluate(&self, spec: PayloadSpec, body: Bytes) -> Result<Outcome, ResolutionError> {
         self.inference
             .guardrails()
             .check_payload(
                 spec,
-                guardrails,
+                self.resolved.guardrails(),
                 self.resolved.attribution().organization_id().as_str(),
-                chunks,
+                vec![body],
                 self.incoming_headers,
                 self.correlation.observation(),
             )
@@ -280,18 +279,15 @@ impl GuardrailCallContext<'_> {
             self.parsed.is_task || matches!(method.response, GuardedResponse::Refuse)
         });
         if is_result_unchecked
-            && fail_closed_response_outcome(
-                self.resolved.response_guardrails(),
-                BlockReason::Unreadable,
-            )
-            .rejection()
-            .is_some()
+            && fail_closed_response_outcome(self.resolved.guardrails(), BlockReason::Unreadable)
+                .rejection()
+                .is_some()
         {
             return Err(Box::new(self.refuse_unchecked_result()));
         }
         let fields = method
             .and_then(|method| method.request)
-            .filter(|_| is_any_active(self.resolved.guardrails()));
+            .filter(|_| is_any_active(self.resolved, GuardrailLocation::Request));
         let Some(node) = fields else {
             return Ok(CheckedRequest {
                 body: forward_body,
@@ -306,7 +302,7 @@ impl GuardrailCallContext<'_> {
             speaker: Speaker::User,
         };
         let outcome = self
-            .evaluate(spec, self.resolved.guardrails(), vec![forward_body.clone()])
+            .evaluate(spec, forward_body.clone())
             .await
             .map_err(|error| {
                 Box::new((
@@ -390,11 +386,7 @@ impl GuardrailCallContext<'_> {
     ) -> Result<(Vec<u8>, Vec<MemoryReservation>), GuardrailRejected> {
         let body = Bytes::from(body_bytes);
         let outcome = self
-            .evaluate(
-                response_spec(fields, ResponseFormat::Json),
-                self.resolved.response_guardrails(),
-                vec![body.clone()],
-            )
+            .evaluate(response_spec(fields, ResponseFormat::Json), body.clone())
             .await
             .map_err(|error| {
                 Box::new((
@@ -420,7 +412,7 @@ impl GuardrailCallContext<'_> {
         self.correlation.observation().record_guardrails_evaluated();
         let check = EventCheck {
             guardrails: self.inference.guardrails().clone(),
-            response_guardrails: self.resolved.response_guardrails().to_vec(),
+            rules: self.resolved.guardrails().to_vec(),
             spec: response_spec(fields, ResponseFormat::Sse),
             organization_id: self
                 .resolved

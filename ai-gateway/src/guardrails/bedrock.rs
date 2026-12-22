@@ -370,6 +370,7 @@ mod tests {
             name: id.into(),
             action: GuardrailAction::Block,
             scope: GuardrailScope::LastTurn,
+            runs_on: GuardrailLocation::all(),
             redaction_label: None,
             kind: GuardrailKind::External(ExternalGuardrail::Bedrock(sample_config(
                 guardrail_id,
@@ -619,6 +620,7 @@ mod tests {
             name: "g-sigv4".into(),
             action: GuardrailAction::Enforce,
             scope: GuardrailScope::LastTurn,
+            runs_on: GuardrailLocation::all(),
             redaction_label: None,
             kind: GuardrailKind::External(ExternalGuardrail::Bedrock(config)),
         };
