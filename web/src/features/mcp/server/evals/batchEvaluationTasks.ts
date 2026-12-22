@@ -1,6 +1,8 @@
 /**
  * Batch evaluations as MCP tasks. A task's reference is the batch action that
- * runBatchEvaluation queued; the worker updates its status and counts.
+ * runBatchEvaluation queued. The worker finishes a batch action once it has
+ * scheduled an evaluator job per observation, and nothing records when those
+ * jobs finish, so the task completes when scheduling does and says so.
  */
 
 import {
@@ -67,17 +69,26 @@ function toTaskState(batchAction: {
     failedCount: batchAction.failedCount,
   };
   switch (batchAction.status) {
-    // Partial: some observations failed, the rest were scored.
+    // Partial: some observations could not be scheduled, the rest were.
     case BatchActionStatus.Completed:
-    case BatchActionStatus.Partial:
+    case BatchActionStatus.Partial: {
+      const failed = batchAction.failedCount ?? 0;
+      const statusMessage = [
+        `Scheduled evaluator jobs for ${batchAction.processedCount ?? 0} observations${failed > 0 ? `; ${failed} could not be scheduled` : ""}.`,
+        `Scores are written as each job finishes and carry batch_action_id ${batchAction.id} in their metadata.`,
+      ].join(" ");
       return {
         ...times,
         status: "completed",
-        statusMessage: `Evaluated ${batchAction.processedCount ?? 0} observations, ${batchAction.failedCount ?? 0} failed.`,
+        statusMessage,
         result: {
-          content: [{ type: "text", text: JSON.stringify(counts, null, 2) }],
+          content: [
+            { type: "text", text: statusMessage },
+            { type: "text", text: JSON.stringify(counts, null, 2) },
+          ],
         },
       };
+    }
     case BatchActionStatus.Failed: {
       const error = batchAction.log ?? "The batch evaluation failed.";
       return { ...times, status: "failed", statusMessage: error, error };
@@ -88,7 +99,7 @@ function toTaskState(batchAction: {
         status: "working",
         statusMessage:
           batchAction.status === BatchActionStatus.Processing
-            ? `Evaluated ${batchAction.processedCount ?? 0} of ${batchAction.totalCount ?? "?"} observations.`
+            ? `Scheduling evaluator jobs: ${batchAction.processedCount ?? 0} of ${batchAction.totalCount ?? "?"} observations.`
             : "The batch evaluation is queued.",
       };
   }

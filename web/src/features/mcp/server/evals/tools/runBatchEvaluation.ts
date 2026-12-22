@@ -55,7 +55,7 @@ export const [runBatchEvaluationTool, handleRunBatchEvaluation] = defineTool({
   description: [
     "Run one or more saved evaluators over the existing observations that match a filter in the current Langfuse project, like Run Evaluation in the observations table.",
     "Preview the selection with listObservations using the same filter and time range before running. Observations older than the plan's data-access window are never evaluated.",
-    "The run is queued and processed asynchronously. Clients with the MCP tasks extension get a task that follows the run to its end; others get the batch action id. Results are written as scores on the evaluated observations, and each score and evaluator trace carries the batch action id as batch_action_id metadata.",
+    "The run is queued and processed asynchronously. Clients with the MCP tasks extension get a task that completes once an evaluator job is scheduled for every observation; others get the batch action id. Each job writes its scores on its observation when it finishes, after the task completes, and each score and evaluator trace carries the batch action id as batch_action_id metadata.",
     "This executes every selected evaluator on every selected observation and may incur model or code execution cost.",
   ].join(" "),
   action: "evaluationRule:CUD",
