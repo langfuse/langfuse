@@ -21,6 +21,11 @@ export type AgentSetupDownload = {
   secretKeyWarning?: string;
   /** Shown when the downloaded file carries the key placeholder. */
   placeholderWarning?: string;
+  /** Optional checkbox (checked by default) that switches the downloaded file to `uncheckedContent` when unticked. */
+  toggle?: {
+    label: string;
+    uncheckedContent: string;
+  };
 };
 
 export type AgentSetupStep = {

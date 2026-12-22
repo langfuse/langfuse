@@ -32,9 +32,7 @@ export function buildClaudeDesktopInstructions(
       {
         title: "Download the configuration profile",
         description:
-          mcpServers.length > 0
-            ? "Download the preconfigured Claude Desktop third-party inference profile for this gateway, including your accessible MCP servers."
-            : "Download the preconfigured Claude Desktop third-party inference profile for this gateway.",
+          "Download the preconfigured Claude Desktop third-party inference profile for this gateway.",
         download: {
           filename: CLAUDE_DESKTOP_PROFILE_FILENAME,
           label: `Download ${CLAUDE_DESKTOP_PROFILE_FILENAME}`,
@@ -47,6 +45,17 @@ export function buildClaudeDesktopInstructions(
             "This file contains your gateway key in plain text. Delete it after importing.",
           placeholderWarning:
             "Delete the file after importing once you paste your gateway key into it.",
+          ...(mcpServers.length > 0
+            ? {
+                toggle: {
+                  label: "Include MCP servers",
+                  uncheckedContent: buildClaudeDesktopProfileJson(
+                    context.gatewayOrigin,
+                    [],
+                  ),
+                },
+              }
+            : {}),
         },
       },
       {

@@ -17,6 +17,7 @@ export const Default = meta.story({
       ...context,
       providers: ["ANTHROPIC", "OPENAI"],
       apiProviders: ["ANTHROPIC", "OPENAI"],
+      mcpServers: ["github", "linear"],
     }),
   },
 });

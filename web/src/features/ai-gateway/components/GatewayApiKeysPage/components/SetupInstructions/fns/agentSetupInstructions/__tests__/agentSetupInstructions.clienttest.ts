@@ -100,6 +100,7 @@ describe("agent setup instructions", () => {
     const download = instructions.steps[0]?.download;
 
     expect(download?.filename).toBe("langfuse-claude-desktop.json");
+    expect(download?.toggle).toBeUndefined();
     expect(JSON.parse(download?.content ?? "{}")).toEqual({
       inferenceProvider: "gateway",
       inferenceGatewayBaseUrl: "https://gateway.example.com/anthropic",
@@ -117,7 +118,8 @@ describe("agent setup instructions", () => {
       ...context,
       mcpServers: ["github", "linear"],
     });
-    expect(JSON.parse(withMcp.steps[0]?.download?.content ?? "{}")).toEqual({
+    const withMcpDownload = withMcp.steps[0]?.download;
+    expect(JSON.parse(withMcpDownload?.content ?? "{}")).toEqual({
       inferenceProvider: "gateway",
       inferenceGatewayBaseUrl: "https://gateway.example.com/anthropic",
       inferenceCredentialKind: "static",
@@ -146,6 +148,10 @@ describe("agent setup instructions", () => {
         },
       ],
     });
+    expect(withMcpDownload?.toggle?.label).toBe("Include MCP servers");
+    expect(
+      JSON.parse(withMcpDownload?.toggle?.uncheckedContent ?? "{}"),
+    ).toEqual(JSON.parse(download?.content ?? "{}"));
   });
 
   it("copies markdown with a heading and docs link", () => {
