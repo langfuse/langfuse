@@ -355,4 +355,63 @@ describe("testEvaluator", () => {
       evaluator_test: "true",
     });
   });
+
+  it("dispatches a code evaluator on the session's assembled threads", async () => {
+    const timestamp = new Date("2026-08-11T12:00:00.000Z");
+    vi.mocked(getObservationsWithIOForSessionFromEvents).mockResolvedValue({
+      observations: [
+        {
+          id: "generation-1",
+          traceId: "trace-1",
+          type: "GENERATION",
+          name: "chat",
+          parentObservationId: null,
+          environment: "default",
+          startTime: timestamp,
+          endTime: timestamp,
+          input: [{ role: "user", content: "Where is my order?" }],
+          output: { role: "assistant", content: "It arrives tomorrow." },
+          metadata: {},
+          level: "DEFAULT",
+          statusMessage: null,
+        },
+      ],
+    } as never);
+    vi.mocked(resolveConfiguredCodeEvalDispatcher).mockReturnValue({
+      name: "test-dispatcher",
+    } as never);
+    vi.mocked(runCodeBasedEvaluationDispatch).mockResolvedValue({
+      success: true,
+      scores: [{ name: "resolved", value: 1 }],
+      executionTraceId: "execution-trace-1",
+      executionTraceFromTimestamp: timestamp,
+    } as never);
+
+    await expect(
+      testEvaluatorOnSession({
+        orgId: "org-1",
+        projectId: "project-1",
+        evaluatorId: "evaluator-1",
+        sessionId: "session-1",
+        timestamp,
+        definition: {
+          type: "CODE",
+          sourceCode: "return { scores: [] };",
+          sourceCodeLanguage: "TYPESCRIPT",
+        },
+      }),
+    ).resolves.toMatchObject({
+      success: true,
+      scores: [{ name: "resolved", value: 1 }],
+    });
+
+    const call = vi.mocked(runCodeBasedEvaluationDispatch).mock.calls[0]![0];
+    expect(call.targetType).toBe("session");
+    expect(call.extractedVariables).toEqual([
+      { var: "threads", value: expect.any(Array) },
+    ]);
+    expect(JSON.stringify(call.extractedVariables)).toContain(
+      "Where is my order?",
+    );
+  });
 });
