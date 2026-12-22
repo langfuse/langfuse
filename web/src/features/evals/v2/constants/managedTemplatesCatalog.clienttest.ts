@@ -369,6 +369,17 @@ describe("managed evaluator templates catalog", () => {
             observation: {
               toolCalls: Array<{ name: string }>;
             };
+          }
+        | {
+            targetType: "session";
+            session: {
+              threads: Array<{
+                messages: Array<{
+                  role: string;
+                  parts: Array<{ type: string; toolName?: string }>;
+                }>;
+              }>;
+            };
           },
     ) => {
       scores: Array<{
@@ -440,12 +451,32 @@ describe("managed evaluator templates catalog", () => {
       "get_account",
     ]);
 
-    // Observation targets are rejected with a clear target-scope error.
+    // Observation and session targets are rejected with a clear target-scope error.
     expect(() =>
       evaluate({
         targetType: "observation",
         observation: {
           toolCalls: [{ name: "get_account" }, { name: "search_docs" }],
+        },
+      }),
+    ).toThrow("Please use trace level targets");
+    expect(() =>
+      evaluate({
+        targetType: "session",
+        session: {
+          threads: [
+            {
+              messages: [
+                {
+                  role: "assistant",
+                  parts: [
+                    { type: "tool-call", toolName: "get_account" },
+                    { type: "tool-call", toolName: "search_docs" },
+                  ],
+                },
+              ],
+            },
+          ],
         },
       }),
     ).toThrow("Please use trace level targets");
@@ -484,6 +515,17 @@ describe("managed evaluator templates catalog", () => {
             targetType: "observation";
             observation: {
               toolCalls: Array<{ name: string }>;
+            };
+          }
+        | {
+            targetType: "session";
+            session: {
+              threads: Array<{
+                messages: Array<{
+                  role: string;
+                  parts: Array<{ type: string; toolName?: string }>;
+                }>;
+              }>;
             };
           },
     ) => {
@@ -550,7 +592,7 @@ describe("managed evaluator templates catalog", () => {
     );
     expect(incomplete.scores[0]?.value).toBe(false);
 
-    // Observation targets are rejected with a clear target-scope error.
+    // Observation and session targets are rejected with a clear target-scope error.
     expect(() =>
       evaluate({
         targetType: "observation",
@@ -561,6 +603,16 @@ describe("managed evaluator templates catalog", () => {
             { name: "issue_refund" },
           ],
         },
+      }),
+    ).toThrow("Please use trace level targets");
+    expect(() =>
+      evaluate({
+        targetType: "session",
+        session: traceWithCalls([
+          "lookup_user",
+          "verify_identity",
+          "issue_refund",
+        ]).trace,
       }),
     ).toThrow("Please use trace level targets");
   });
