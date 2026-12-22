@@ -27,7 +27,7 @@ const EMPTY_DATA: ChartProps["data"] = [];
 
 export function usePreparedWidgetChart({
   chartType,
-  yScale,
+  yScale = "linear",
   data,
   chartConfig,
   active: requestedActive,
@@ -41,7 +41,7 @@ export function usePreparedWidgetChart({
   ...chart
 }: ChartProps & {
   chartType?: DashboardWidgetChartType;
-  yScale?: "symlog";
+  yScale?: "linear" | "symlog";
   chartConfig?: WidgetChartConfig & {
     dimensions?: string[];
     metrics?: string[];
@@ -173,13 +173,12 @@ export function usePreparedWidgetChart({
   const isPreparedEmpty =
     (visualization.type === "table" && visualization.rows.length === 0) ||
     (visualization.type === "histogram" && visualization.data.length === 0);
-  const useLogYAxis =
-    yScale &&
-    (visualization.type === "line" ||
-      visualization.type === "area" ||
-      visualization.type === "stacked-bar" ||
-      visualization.type === "bar");
-  const visualizationWithScale = useLogYAxis
+  const supportsYScale =
+    visualization.type === "line" ||
+    visualization.type === "area" ||
+    visualization.type === "stacked-bar" ||
+    visualization.type === "bar";
+  const visualizationWithScale = supportsYScale
     ? { ...visualization, yScale }
     : visualization;
   return {

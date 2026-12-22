@@ -30,7 +30,7 @@ import { MultiQueryResultView } from "./MultiQueryResultView";
 type ChartProps = MultiQueryWidgetContext & {
   config: MultiQueryConfig;
   actions?: DataCardActions;
-  yScale?: "symlog";
+  yScale?: "linear" | "symlog";
 };
 type MenuItem = NonNullable<DataCardActions["menu"]>[number];
 const isDownload = (item: MenuItem) => item.id.startsWith("download");
@@ -188,7 +188,7 @@ export function MultiQueryChart({
                 >
                   {config.title}
                 </h3>
-                {yScale && (
+                {yScale === "symlog" && (
                   <Badge
                     color="filled"
                     text={LOG_Y_AXIS_BADGE.text}

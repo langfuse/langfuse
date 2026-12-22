@@ -88,7 +88,8 @@ type CommonLineChartProps = {
   compactYAxis?: boolean;
   /** yBounds keeps the value axis inside these limits, so the padding around a flat series stops at them. */
   yBounds?: ValueBounds;
-  yScale?: "symlog";
+  /** `"linear"` is the ordinary axis. `"symlog"` compresses wide ranges. */
+  yScale?: "linear" | "symlog";
   /**
    * Commits a horizontal drag on a time-series plot. Charts without this
    * prop do not select.
@@ -463,7 +464,7 @@ function LineChartContent(
     maxYTicks,
     plotForTicks,
     yBounds,
-    yScale: yScaleMode,
+    yScale: yScaleMode = "linear",
   } = props;
   const [hoveredIndex, setHoveredIndex] = useState<number>();
   const [hoveredSeriesId, setHoveredSeriesId] = useState<string>();

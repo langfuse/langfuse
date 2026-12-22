@@ -24,7 +24,7 @@ export function useDashboardLogYAxis(chartType?: DashboardWidgetChartType) {
 
   return {
     menuItem,
-    yScale: active ? ("symlog" as const) : undefined,
+    yScale: active ? ("symlog" as const) : ("linear" as const),
     badge: active ? LOG_Y_AXIS_BADGE : undefined,
   };
 }

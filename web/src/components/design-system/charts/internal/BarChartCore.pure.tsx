@@ -45,7 +45,8 @@ export type SingleBarChartCoreProps = {
   color?: string;
   hideXAxisLabels?: boolean;
   zeroBaseline?: boolean;
-  yScale?: "symlog";
+  /** `"linear"` is the ordinary axis. `"symlog"` compresses wide ranges. */
+  yScale?: "linear" | "symlog";
   ariaLabel?: string;
   legend?: { items: ChartLegendItem[] };
   tooltipHeading?: (label: string) => string;
@@ -57,7 +58,8 @@ export type MultiSeriesBarChartCoreProps = {
   data: { key: string; values: Record<string, number | null> }[];
   series: { id: string; label: string; color: string }[];
   valueFormatter?: (value: number) => string;
-  yScale?: "symlog";
+  /** `"linear"` is the ordinary axis. `"symlog"` compresses wide ranges. */
+  yScale?: "linear" | "symlog";
   tickFormatter?: (value: string) => string;
   categoryXAxisLabels?: boolean;
   tooltipFormatter?: (value: string) => string;
@@ -127,7 +129,7 @@ function SingleBarChart({
   color = "hsl(var(--chart-fill-1))",
   hideXAxisLabels = false,
   zeroBaseline = true,
-  yScale: yScaleMode,
+  yScale: yScaleMode = "linear",
   ariaLabel = "Bar chart",
   legend,
   tooltipHeading,
@@ -393,7 +395,7 @@ function MultiSeriesBarChart({
   data,
   series,
   valueFormatter = (value) => value.toLocaleString(),
-  yScale: yScaleMode,
+  yScale: yScaleMode = "linear",
   tickFormatter = (value) => value,
   categoryXAxisLabels = false,
   tooltipFormatter = (value) => value,

@@ -61,7 +61,7 @@ export function MultiQueryResultView({
   runtime: MultiQueryRuntime;
   sync?: ChartProps["sync"];
   asTable?: boolean;
-  yScale?: "symlog";
+  yScale?: "linear" | "symlog";
 }) {
   const hidden = runtime.hiddenSeries;
   const [page, setPage] = useState({ pageIndex: 0, pageSize: 50 });
@@ -357,7 +357,7 @@ function MultiQueryUnitChart({
   values: MultiQueryValue[];
   bucketTimes: string[];
   sync?: ChartProps["sync"];
-  yScale?: "symlog";
+  yScale?: "linear" | "symlog";
 }) {
   const ids = new Set(series.map((series) => series.id));
   const rows = values.filter((row) => ids.has(row.seriesId));
