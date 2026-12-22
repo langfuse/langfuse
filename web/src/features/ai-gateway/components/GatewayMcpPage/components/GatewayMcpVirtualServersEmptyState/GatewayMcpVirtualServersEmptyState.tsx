@@ -2,7 +2,7 @@ import { Plus } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
-import { GatewayFanOutSourceChips } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
+import { GatewayFanOutDiagram } from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/GatewayFanOutDiagram";
 import diagramStyles from "@/src/features/ai-gateway/components/GatewayFanOutDiagram/gatewayFanOutDiagram.module.css";
 import { GATEWAY_SETUP_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { GATEWAY_TRAFFIC_SOURCES } from "@/src/features/ai-gateway/constants/gatewayTrafficSources";
@@ -102,7 +102,7 @@ function VirtualServersEmptyDiagram() {
       className="text-foreground block h-auto w-full overflow-visible"
     >
       {/* Client chips curving into the virtual server card */}
-      <GatewayFanOutSourceChips
+      <GatewayFanOutDiagram.SourceChips
         sources={GATEWAY_TRAFFIC_SOURCES}
         fanInX={CARD.x}
       />
