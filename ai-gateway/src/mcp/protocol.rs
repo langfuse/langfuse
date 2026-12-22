@@ -105,94 +105,118 @@ pub(crate) enum DeleteHeaderRejection {
 
 const MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES: usize = 64 * 1024;
 
-/// Rejects protocol fields that are repeated or spelled in another case, because an
-/// upstream that ignores case could act on a value the gateway never checked.
-/// Protocol keys are ASCII, so non-ASCII keys (which can also fold into them) are rejected.
-fn ensure_unambiguous_keys(object: &[u8], fields: &[&str]) -> serde_json::Result<()> {
+/// Reads the values of `fields` from a JSON object in one pass, without copying them.
+///
+/// Rejects fields that are repeated or spelled in another case, because an upstream that
+/// ignores case could act on a value the gateway never checked. Protocol keys are ASCII,
+/// so non-ASCII keys (which can also fold into them) are rejected.
+fn read_protocol_fields<'a, const N: usize>(
+    object: &'a [u8],
+    fields: [&str; N],
+) -> serde_json::Result<[Option<&'a RawValue>; N]> {
     #[derive(Deserialize)]
     struct Key<'a>(#[serde(borrow)] Cow<'a, str>);
 
-    struct KeysVisitor<'a>(&'a [&'a str]);
+    struct FieldsVisitor<'a, const N: usize>([&'a str; N]);
 
-    impl<'de> Visitor<'de> for KeysVisitor<'_> {
-        type Value = ();
+    impl<'de, const N: usize> Visitor<'de> for FieldsVisitor<'_, N> {
+        type Value = [Option<&'de RawValue>; N];
 
         fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
             formatter.write_str("a JSON object")
         }
 
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
-            let mut seen = 0_u32;
-            while let Some((Key(key), _)) = map.next_entry::<Key<'de>, IgnoredAny>()? {
-                let field = self
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut values = [None; N];
+            while let Some(Key(key)) = map.next_key::<Key<'de>>()? {
+                let slot = self
                     .0
                     .iter()
-                    .enumerate()
-                    .find(|(_, field)| field.eq_ignore_ascii_case(&key));
-                let is_ambiguous =
-                    field.is_some_and(|(index, field)| *field != key || seen & (1 << index) != 0);
-                if is_ambiguous || !key.is_ascii() {
-                    return Err(de::Error::custom("ambiguous protocol field"));
+                    .zip(&mut values)
+                    .find(|(field, _)| field.eq_ignore_ascii_case(&key));
+                match slot {
+                    Some((field, value)) if *field == key && value.is_none() => {
+                        *value = Some(map.next_value()?);
+                    }
+                    None if key.is_ascii() => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                    _ => return Err(de::Error::custom("ambiguous protocol field")),
                 }
-                seen |= field.map_or(0, |(index, _)| 1 << index);
             }
-            Ok(())
+            Ok(values)
         }
     }
 
-    serde_json::Deserializer::from_slice(object).deserialize_map(KeysVisitor(fields))
+    let mut deserializer = serde_json::Deserializer::from_slice(object);
+    let values = deserializer.deserialize_map(FieldsVisitor(fields))?;
+    deserializer.end()?;
+    Ok(values)
 }
 
-fn deserialize_meta<'de, D>(deserializer: D) -> Result<Option<Map<String, Value>>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let Some(raw) = Option::<Box<RawValue>>::deserialize(deserializer)? else {
-        return Ok(None);
-    };
-    ensure_unambiguous_keys(
-        raw.get().as_bytes(),
-        &[META_PROTOCOL_VERSION_KEY, META_CLIENT_CAPABILITIES_KEY],
-    )
-    .and_then(|()| serde_json::from_str(raw.get()))
-    .map(Some)
-    .map_err(de::Error::custom)
+/// Parses an optional field, treating JSON `null` as absent.
+fn parse_field<'a, T: Deserialize<'a>>(
+    value: Option<&'a RawValue>,
+) -> serde_json::Result<Option<T>> {
+    value.map_or(Ok(None), |raw| serde_json::from_str(raw.get()))
 }
 
-fn deserialize_present_raw_value<'de, D>(deserializer: D) -> Result<Option<Box<RawValue>>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Box::<RawValue>::deserialize(deserializer).map(Some)
-}
-
-#[derive(Deserialize)]
 struct JsonRpcEnvelope {
     jsonrpc: Option<Value>,
     id: Option<Value>,
     method: Option<Value>,
-    #[serde(default, deserialize_with = "deserialize_present_raw_value")]
     params: Option<Box<RawValue>>,
     result: Option<Box<RawValue>>,
     error: Option<Box<RawValue>>,
 }
 
-#[derive(Default, Deserialize)]
-struct McpParamsHead {
+impl JsonRpcEnvelope {
+    fn parse(raw: &[u8]) -> serde_json::Result<Self> {
+        let [jsonrpc, id, method, params, result, error] = read_protocol_fields(
+            raw,
+            ["jsonrpc", "id", "method", "params", "result", "error"],
+        )?;
+        Ok(Self {
+            jsonrpc: parse_field(jsonrpc)?,
+            id: parse_field(id)?,
+            method: parse_field(method)?,
+            params: params.map(ToOwned::to_owned),
+            result: parse_field(result)?,
+            error: parse_field(error)?,
+        })
+    }
+}
+
+#[derive(Default)]
+struct McpParamsHead<'a> {
     name: Option<Value>,
     uri: Option<Value>,
-    #[serde(rename = "ref")]
-    completion_ref: Option<Box<RawValue>>,
-    #[serde(rename = "protocolVersion")]
+    completion_ref: Option<&'a RawValue>,
     protocol_version: Option<Value>,
-    #[serde(rename = "_meta", default, deserialize_with = "deserialize_meta")]
     meta: Option<Map<String, Value>>,
 }
 
-#[derive(Deserialize)]
-struct CompletionRefHead {
-    #[serde(rename = "type")]
-    ref_type: Option<Value>,
+impl<'a> McpParamsHead<'a> {
+    fn parse(raw: &'a RawValue) -> serde_json::Result<Self> {
+        let [name, uri, completion_ref, protocol_version, meta] = read_protocol_fields(
+            raw.get().as_bytes(),
+            ["name", "uri", "ref", "protocolVersion", "_meta"],
+        )?;
+        let meta = parse_field::<&RawValue>(meta)?;
+        if let Some(meta) = meta {
+            read_protocol_fields(
+                meta.get().as_bytes(),
+                [META_PROTOCOL_VERSION_KEY, META_CLIENT_CAPABILITIES_KEY],
+            )?;
+        }
+        Ok(Self {
+            name: parse_field(name)?,
+            uri: parse_field(uri)?,
+            completion_ref: parse_field(completion_ref)?,
+            protocol_version: parse_field(protocol_version)?,
+            meta: parse_field(meta)?,
+        })
+    }
 }
 
 pub(crate) struct ParsedMcpRequest {
@@ -388,7 +412,7 @@ pub(crate) fn parse_mcp_request(
     let params_head = parse_params_head(envelope.params.as_deref(), error_id)?;
     let target_name = extract_target_name(&method, &params_head);
     let completion_ref_type =
-        extract_completion_ref_type(&method, params_head.completion_ref.as_deref(), error_id)?;
+        extract_completion_ref_type(&method, params_head.completion_ref, error_id)?;
     let params_meta = params_head.meta.as_ref();
     let params_protocol_version = params_head
         .protocol_version
@@ -453,12 +477,7 @@ fn parse_jsonrpc_envelope(raw_body: &[u8]) -> Result<JsonRpcEnvelope, ProtocolRe
             None,
         ));
     }
-    ensure_unambiguous_keys(
-        raw_body,
-        &["jsonrpc", "id", "method", "params", "result", "error"],
-    )
-    .and_then(|()| serde_json::from_slice::<JsonRpcEnvelope>(raw_body))
-    .map_err(|_| {
+    JsonRpcEnvelope::parse(raw_body).map_err(|_| {
         ProtocolRejection::jsonrpc(
             StatusCode::BAD_REQUEST,
             &Value::Null,
@@ -1056,10 +1075,10 @@ fn extract_tool_error_text(result: &Value) -> Option<String> {
         })
 }
 
-fn parse_params_head(
-    raw: Option<&RawValue>,
+fn parse_params_head<'a>(
+    raw: Option<&'a RawValue>,
     error_id: &Value,
-) -> Result<McpParamsHead, ProtocolRejection> {
+) -> Result<McpParamsHead<'a>, ProtocolRejection> {
     let Some(raw) = raw else {
         return Ok(McpParamsHead::default());
     };
@@ -1075,12 +1094,7 @@ fn parse_params_head(
     if !raw.get().trim_start().starts_with('{') {
         return Err(invalid());
     }
-    ensure_unambiguous_keys(
-        raw.get().as_bytes(),
-        &["name", "uri", "ref", "protocolVersion", "_meta"],
-    )
-    .and_then(|()| serde_json::from_str::<McpParamsHead>(raw.get()))
-    .map_err(|_| invalid())
+    McpParamsHead::parse(raw).map_err(|_| invalid())
 }
 
 fn extract_completion_ref_type(
@@ -1104,12 +1118,10 @@ fn extract_completion_ref_type(
     if !raw_ref.get().trim_start().starts_with('{') {
         return Err(invalid_ref());
     }
-    let parsed_ref: CompletionRefHead =
-        ensure_unambiguous_keys(raw_ref.get().as_bytes(), &["type"])
-            .and_then(|()| serde_json::from_str(raw_ref.get()))
-            .map_err(|_| invalid_ref())?;
-    let ref_type = parsed_ref
-        .ref_type
+    let ref_type = read_protocol_fields(raw_ref.get().as_bytes(), ["type"])
+        .and_then(|[ref_type]| parse_field::<Value>(ref_type))
+        .map_err(|_| invalid_ref())?;
+    let ref_type = ref_type
         .as_ref()
         .and_then(Value::as_str)
         .filter(|value| matches!(*value, "ref/prompt" | "ref/resource"))
@@ -1117,7 +1129,7 @@ fn extract_completion_ref_type(
     Ok(Some(ref_type.to_owned()))
 }
 
-fn extract_target_name(method: &str, params: &McpParamsHead) -> Option<String> {
+fn extract_target_name(method: &str, params: &McpParamsHead<'_>) -> Option<String> {
     let raw = match method {
         "tools/call" | "prompts/get" => params.name.as_ref().and_then(Value::as_str),
         "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
