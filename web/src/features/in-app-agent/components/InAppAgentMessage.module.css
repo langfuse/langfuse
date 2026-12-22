@@ -38,7 +38,7 @@
 }
 
 .Streamdown table {
-  @apply m-0! overflow-hidden rounded-lg border;
+  @apply border-1x m-0! overflow-hidden rounded-lg border;
 }
 
 .Streamdown td {

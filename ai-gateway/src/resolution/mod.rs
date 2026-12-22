@@ -20,7 +20,8 @@ pub(crate) use contracts::{
 #[cfg(test)]
 pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
 pub(crate) use mcp_contracts::{
-    McpAuthType, McpCapability, McpCredentialStatus, McpResolvedContext, McpServerTarget,
+    McpAuthType, McpCapability, McpCredentialStatus, McpRemoteServerTarget, McpResolvedContext,
+    McpServerTarget, McpVirtualServerTarget, McpVirtualSourceTarget,
 };
 use reqwest::{
     Client, Method, Url,
@@ -62,7 +63,7 @@ const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
 const RESOLVE_PROTOCOL_VERSION: &str = "2";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
-const MCP_NOT_ENABLED_ERROR_CODE: &str = "mcp_not_enabled";
+const MCP_SERVER_NOT_ALLOWED_ERROR_CODE: &str = "mcp_server_not_allowed";
 const MCP_SERVER_NOT_FOUND_ERROR_CODE: &str = "mcp_server_not_found";
 const MODEL_DISCOVERY_UNAVAILABLE_ERROR_CODE: &str = "model_discovery_unavailable";
 /// Shown when Web's rate-limit body is missing or unreadable.
@@ -88,6 +89,7 @@ pub struct ControlPlaneConfig {
     plain_http: bool,
     service_key: SecretString,
     hop_token: Box<str>,
+    mcp_session_key: [u8; 32],
     resolve_limits: ControlPlaneLimits,
     models_limits: ControlPlaneLimits,
     spend_usage_limits: ControlPlaneLimits,
@@ -146,6 +148,7 @@ impl ControlPlaneConfig {
             web_url: url,
             plain_http,
             hop_token: signing::hop_token(service_key).into_boxed_str(),
+            mcp_session_key: signing::mcp_session_key(service_key),
             service_key: service_key.into(),
             resolve_limits: ControlPlaneLimits {
                 timeout: Duration::from_secs(5),
@@ -191,6 +194,10 @@ impl ControlPlaneConfig {
     pub(crate) fn hop_token(&self) -> &str {
         &self.hop_token
     }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        &self.mcp_session_key
+    }
 }
 
 /// Reuses the HTTP connection pool; credentials belong exclusively to each request.
@@ -225,6 +232,10 @@ impl ControlPlaneClient {
 
     pub(crate) fn hop_token(&self) -> &str {
         self.config.hop_token()
+    }
+
+    pub(crate) fn mcp_session_key(&self) -> &[u8; 32] {
+        self.config.mcp_session_key()
     }
 
     /// Open a pooled connection to Web so the first resolution skips connection setup.
@@ -605,9 +616,9 @@ async fn read_response(
         403 if response
             .headers()
             .get(ERROR_CODE_HEADER)
-            .is_some_and(|value| value == MCP_NOT_ENABLED_ERROR_CODE) =>
+            .is_some_and(|value| value == MCP_SERVER_NOT_ALLOWED_ERROR_CODE) =>
         {
-            return Err(ResolutionError::McpNotEnabled);
+            return Err(ResolutionError::McpServerNotAllowed);
         }
         403 => return Err(ResolutionError::Forbidden),
         404 if response
@@ -871,8 +882,8 @@ pub enum ResolutionError {
     FastModeNotAllowed,
     #[error("no eligible connection")]
     NoRoute,
-    #[error("MCP gateway is not enabled")]
-    McpNotEnabled,
+    #[error("MCP server is not allowed")]
+    McpServerNotAllowed,
     #[error("MCP server not found")]
     McpServerNotFound,
     #[error("organization rate limit exceeded")]

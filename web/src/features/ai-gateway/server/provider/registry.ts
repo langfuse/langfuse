@@ -24,6 +24,10 @@ import {
 } from "@/src/features/ai-gateway/server/provider/vertex";
 import { GatewayResolveRateLimitsSchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
 import {
+  GATEWAY_PROVIDER_IDS,
+  GATEWAY_PROVIDER_NAMES,
+} from "@/src/features/ai-gateway/constants/gatewayProviders";
+import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
@@ -35,21 +39,8 @@ import {
 
 export { gatewayApiFormats };
 
-export const gatewayProviders = [
-  "OPENAI",
-  "ANTHROPIC",
-  "BEDROCK",
-  "OPENROUTER",
-  "XAI",
-  "VERCEL",
-  "AZURE",
-  "GOOGLE_AI_STUDIO",
-  "VERTEX",
-  "ALIBABA_CLOUD",
-] as const;
-
 export type GatewayApiFormat = (typeof gatewayApiFormats)[number];
-export type GatewayProviderName = (typeof gatewayProviders)[number];
+export type GatewayProviderName = (typeof GATEWAY_PROVIDER_NAMES)[number];
 
 export const GatewayApiFormatSchema = z.enum(gatewayApiFormats);
 const metadataValueSchema = z.union([z.string(), z.number(), z.boolean()]);
@@ -65,19 +56,7 @@ export const GatewayProviderConfigSchema = z.union([
 ]);
 export type GatewayProviderConfig = z.infer<typeof GatewayProviderConfigSchema>;
 
-const gatewayProviderIds = [
-  "openai",
-  "anthropic",
-  "bedrock",
-  "openrouter",
-  "xai",
-  "vercel",
-  "azure",
-  "google_ai_studio",
-  "vertex",
-  "alibaba_cloud",
-] as const;
-export type GatewayProviderId = (typeof gatewayProviderIds)[number];
+export type GatewayProviderId = (typeof GATEWAY_PROVIDER_IDS)[number];
 
 /** Also the cached shape, so resolve passes the request's limits through unchanged. */
 export const GatewayResolveSpendLimitsSchema = z.array(
@@ -233,7 +212,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         type: z.literal("decision_model"),
         action: GatewayResolveGuardrailActionSchema,
         scope: GatewayCachedGuardrailScopeSchema.optional(),
-        provider: z.enum(gatewayProviderIds),
+        provider: z.enum(GATEWAY_PROVIDER_IDS),
         base_url: z.url(),
         model: z.string(),
         questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
@@ -304,7 +283,7 @@ const GatewayResolveGuardrailsSchema = z.array(
         scope: GatewayResolveGuardrailScopeSchema.optional(),
         // Sent empty so gateways predating external guardrails decode and skip it.
         patterns: z.tuple([]),
-        provider: z.enum(gatewayProviderIds),
+        provider: z.enum(GATEWAY_PROVIDER_IDS),
         base_url: z.url(),
         model: z.string(),
         questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
@@ -329,7 +308,7 @@ const GatewayResolveConnectionSchema = z
   .object({
     id: z.string(),
     name: z.string(),
-    provider: z.enum(gatewayProviderIds),
+    provider: z.enum(GATEWAY_PROVIDER_IDS),
     provider_model: z.string(),
     api_format: GatewayApiFormatSchema,
     base_url: z.url(),
@@ -541,7 +520,7 @@ export const GatewayModelsResponseSchema = z
       z
         .object({
           id: z.string(),
-          provider: z.enum(gatewayProviders),
+          provider: z.enum(GATEWAY_PROVIDER_NAMES),
           canonicalSlug: z.string(),
           displayName: z.string(),
           createdAt: z.iso.datetime(),

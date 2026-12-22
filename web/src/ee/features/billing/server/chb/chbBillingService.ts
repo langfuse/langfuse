@@ -229,6 +229,9 @@ export class ChbBillingService {
    * step: a `clickhouse` that is not an object fails CloudConfigSchema, and
    * parseDbOrg nulls the whole cloudConfig rather than just that field, so the
    * damage is silent and not local to the CHB state.
+   *
+   * Raw SQL bypasses Prisma's `@updatedAt`, so the statement sets `updated_at`
+   * itself: incremental warehouse syncs find changed orgs by that column.
    */
   private async claimChOrganizationId(
     orgId: string,
@@ -245,7 +248,8 @@ export class ChbBillingService {
             )
               || jsonb_build_object('organizationId', ${chOrganizationId}::text),
             true
-          )
+          ),
+          updated_at = NOW()
       WHERE id = ${orgId}
         AND COALESCE(
               cloud_config -> 'clickhouse' -> 'organizationId',

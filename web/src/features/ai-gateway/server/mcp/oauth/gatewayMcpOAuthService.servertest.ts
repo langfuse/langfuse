@@ -45,14 +45,14 @@ vi.mock("@/src/features/ai-gateway/server/resolve/gatewayResolveCache", () => ({
   invalidateGatewayMcpUserCredentialCache: vi.fn(async () => {}),
 }));
 vi.mock(
-  "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService",
+  "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolsCache",
   () => ({ invalidateGatewayMcpToolsCache: vi.fn(async () => {}) }),
 );
 vi.mock("@/src/utils/base-url", () => ({
   getProductBaseUrl: () => new URL(mockProductBaseUrl.current),
 }));
 vi.mock("@/src/features/ai-gateway/server/gatewayAccess", () => ({
-  requireGatewayMcpInvoke: vi.fn(),
+  requireGatewayInvoke: vi.fn(),
 }));
 
 import { getGatewayMcpOAuthErrorMessage } from "@/src/features/ai-gateway/constants/gatewayMcpOAuthErrors";
@@ -107,6 +107,7 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
   let server: Record<string, unknown> = {
     id: "srv-1",
     organizationId: "org-1",
+    type: "REMOTE",
     name: "linear",
     url: "https://mcp.example.com/mcp",
     authType: "OAUTH_USER",
@@ -115,6 +116,7 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
     oauthConfig: defaultStoredOAuthConfig("automatic"),
     encryptedCredential: null,
     disabledCapabilities: [],
+    instructions: null,
     createdBy: "user-1",
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -145,6 +147,22 @@ function createFakeOAuthPrisma(serverOverrides: Record<string, unknown> = {}) {
         async ({ create }: { create: { encryptedCredential: string } }) => {
           userCred = create.encryptedCredential;
           return { id: "uc-1", server: { updatedAt: server.updatedAt } };
+        },
+      ),
+      updateMany: vi.fn(
+        async (args: {
+          where: { encryptedCredential?: string };
+          data: { encryptedCredential: string };
+        }) => {
+          if (
+            args.where.encryptedCredential !== undefined &&
+            userCred !== args.where.encryptedCredential
+          ) {
+            return { count: 0 };
+          }
+          if (userCred === null) return { count: 0 };
+          userCred = args.data.encryptedCredential;
+          return { count: 1 };
         },
       ),
       deleteMany: vi.fn(async () => {
@@ -828,5 +846,59 @@ describe("GatewayMcpOAuthService", () => {
       ).status,
     ).toBe("error");
     expect(mockFetch).toHaveBeenCalledTimes(callsAfterExpired);
+  });
+
+  it("does not resurrect a user credential disconnected during an in-flight token refresh", async () => {
+    const expiredEncrypted = encrypt(
+      JSON.stringify({
+        v: 1,
+        kind: "oauth_token",
+        accessToken: "at_old",
+        refreshToken: "rt_old",
+        tokenType: "Bearer",
+        expiresAt: Date.now() - 1_000,
+        scope: "read",
+        issuer: "https://auth.example.com",
+        resource: "https://mcp.example.com/mcp",
+      }),
+    );
+    const oauthConfig = {
+      ...defaultStoredOAuthConfig("automatic"),
+      clientId: "cid",
+      issuer: "https://auth.example.com",
+      authorizationEndpoint: "https://auth.example.com/authorize",
+      tokenEndpoint: "https://auth.example.com/token",
+      tokenEndpointAuthMethod: "none" as const,
+      resource: "https://mcp.example.com/mcp",
+    };
+    const fake = createFakeOAuthPrisma({ oauthConfig });
+    fake.setUserCred(expiredEncrypted);
+    mockFetch.mockImplementationOnce(async () => {
+      // Simulate user disconnecting while the refresh HTTP request is in flight.
+      fake.setUserCred(null);
+      return jsonResponse({
+        access_token: "at_new",
+        refresh_token: "rt_new",
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    });
+
+    const service = new GatewayMcpOAuthService(fake.prisma);
+    const resolved = await service.resolveAccessToken({
+      organizationId: "org-1",
+      userId: "user-1",
+      server: {
+        id: "srv-1",
+        url: "https://mcp.example.com/mcp",
+        oauthConfig,
+      },
+      userEncryptedCredential: expiredEncrypted,
+      isResolvePath: true,
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(resolved).toEqual({ status: "missing" });
+    expect(fake.getUserCred()).toBeNull();
   });
 });

@@ -611,7 +611,7 @@ describe("RuleService", () => {
     });
   });
 
-  describe("createTraceTranscriptRule", () => {
+  describe("createTranscriptRule", () => {
     it("stores a threads-mapped trace rule that rule reads do not return", async () => {
       const service = createService();
       const variableMapping = [
@@ -622,7 +622,7 @@ describe("RuleService", () => {
         },
       ];
 
-      const rule = await service.createTraceTranscriptRule(
+      const rule = await service.createTranscriptRule(
         {
           projectId,
           name: "Support conversations",
@@ -676,7 +676,7 @@ describe("RuleService", () => {
 
       // isExperimentItemRootSpan is a valid trace transcript filter column, so the
       // response must report the stored trace target, not reclassify it to EVENT.
-      const rule = await service.createTraceTranscriptRule(
+      const rule = await service.createTranscriptRule(
         {
           projectId,
           name: "Experiment-root trace rule",
@@ -724,7 +724,7 @@ describe("RuleService", () => {
       });
 
       await expect(
-        createService().createTraceTranscriptRule(
+        createService().createTranscriptRule(
           {
             projectId,
             name: "Support conversations",
@@ -764,7 +764,7 @@ describe("RuleService", () => {
           jsonSelector: null,
         },
       ];
-      const rule = await gated.createTraceTranscriptRule(
+      const rule = await gated.createTranscriptRule(
         {
           projectId,
           name: "Support conversations",

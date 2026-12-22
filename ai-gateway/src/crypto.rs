@@ -114,6 +114,12 @@ pub(crate) fn sha256_parts(parts: &[impl AsRef<[u8]>]) -> digest::Digest {
     context.finish()
 }
 
+pub(crate) fn digest_bytes(digest: &digest::Digest) -> [u8; digest::SHA256_OUTPUT_LEN] {
+    let mut bytes = [0u8; digest::SHA256_OUTPUT_LEN];
+    bytes.copy_from_slice(digest.as_ref());
+    bytes
+}
+
 pub(crate) fn hmac_sha256(key: &[u8], data: &[u8]) -> hmac::Tag {
     let key = hmac::Key::new(hmac::HMAC_SHA256, key);
     hmac::sign(&key, data)

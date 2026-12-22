@@ -40,7 +40,7 @@ import type { FilterNode } from "@/src/features/search-bar/lib/ast";
 
 type EventsSearchBarRowProps = Omit<
   React.ComponentProps<typeof EventsSearchBarRowContent>,
-  "aiFeaturesEnabled"
+  "aiFeaturesEnabled" | "organizationId"
 >;
 
 export function EventsSearchBarRow(props: EventsSearchBarRowProps) {
@@ -58,6 +58,7 @@ function ProjectSearchBarRow(props: EventsSearchBarRowProps) {
     <EventsSearchBarRowContent
       {...props}
       aiFeaturesEnabled={Boolean(organization?.aiFeaturesEnabled)}
+      organizationId={organization?.id}
     />
   );
 }
@@ -65,6 +66,7 @@ function ProjectSearchBarRow(props: EventsSearchBarRowProps) {
 function EventsSearchBarRowContent({
   inputId,
   aiFeaturesEnabled,
+  organizationId,
   projectId,
   tableName,
   isV4 = true,
@@ -78,6 +80,7 @@ function EventsSearchBarRowContent({
   fieldReason,
   valueWarnings,
   freeTextReason,
+  locked,
   onApplyFilters,
   onRequestColumns,
   onRetryColumn,
@@ -90,6 +93,8 @@ function EventsSearchBarRowContent({
   spacing = "table",
 }: {
   aiFeaturesEnabled: boolean;
+  /** The project's organization; undefined until the session knows it. */
+  organizationId?: string;
   inputId?: string;
   spacing?: "table" | "page" | "flush";
   projectId?: string;
@@ -120,6 +125,8 @@ function EventsSearchBarRowContent({
   ) => string | null;
   /** Reason free-text tokens are not applied on the current surface, or null. */
   freeTextReason?: string | null;
+  /** Filters the host applies itself, shown before the query. See `lockedQuery`. */
+  locked?: React.ComponentProps<typeof ComposerWithPreview>["locked"];
   /**
    * Applies AI-generated filters (apply-immediately); the bar re-derives them.
    * Preserves filters the grammar can't represent (no-silent-drop contract) —
@@ -165,9 +172,12 @@ function EventsSearchBarRowContent({
     registry.id === "users"
       ? registry.id
       : undefined;
-  const aiAvailable =
-    Boolean(projectId && aiRegistryId && aiFeaturesEnabled) &&
-    registry.aiFilterPrompt;
+  const aiSupported =
+    Boolean(projectId && aiRegistryId) && registry.aiFilterPrompt;
+  const aiAvailable = aiSupported && aiFeaturesEnabled;
+  // Only the organization setting is missing: Ask AI shows disabled, with a hint.
+  const aiFeaturesOffOrganizationId =
+    aiSupported && !aiFeaturesEnabled ? organizationId : undefined;
 
   const activateAi = React.useCallback(() => {
     // Ground the model on real project values: lazily request the AI columns so
@@ -214,7 +224,9 @@ function EventsSearchBarRowContent({
                 fieldReason={fieldReason}
                 valueWarnings={valueWarnings}
                 freeTextReason={freeTextReason}
+                locked={locked}
                 onActivateAi={aiAvailable ? activateAi : undefined}
+                aiFeaturesOffOrganizationId={aiFeaturesOffOrganizationId}
                 onRequestColumns={onRequestColumns}
                 onRetryColumn={onRetryColumn}
                 presetSections={presetSections}
@@ -228,7 +240,7 @@ function EventsSearchBarRowContent({
               <div
                 className={cn(
                   "flex shrink-0 items-center",
-                  size === "large" ? "h-9" : "h-8",
+                  size === "large" ? "h-9" : "h-7",
                 )}
               >
                 <HiddenFiltersHint filters={hiddenFilters} />

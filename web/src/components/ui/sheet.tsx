@@ -69,14 +69,25 @@ const sheetVariants = cva(
 interface SheetContentProps
   extends
     React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
-    VariantProps<typeof sheetVariants> {}
+    VariantProps<typeof sheetVariants> {
+  /** Whether a right-side sheet stays inside the page area (`page`) or anchors to the viewport edge over docked sidebars (`viewport`). */
+  anchor?: "page" | "viewport";
+}
 
 const SheetContent = React.forwardRef<
   React.ComponentRef<typeof SheetPrimitive.Content>,
   SheetContentProps
 >(
   (
-    { side = "right", className, style, children, onEscapeKeyDown, ...props },
+    {
+      side = "right",
+      anchor = "page",
+      className,
+      style,
+      children,
+      onEscapeKeyDown,
+      ...props
+    },
     ref,
   ) => {
     const [modalContainer, setModalContainer] =
@@ -84,9 +95,10 @@ const SheetContent = React.forwardRef<
     const [popoverContainer, setPopoverContainer] =
       React.useState<HTMLDivElement | null>(null);
     const { rightInsetPx } = usePageArea();
+    const effectiveRightInsetPx = anchor === "viewport" ? 0 : rightInsetPx;
     const insetStyle: React.CSSProperties & { "--sheet-right-inset": string } =
       {
-        "--sheet-right-inset": `${rightInsetPx}px`,
+        "--sheet-right-inset": `${effectiveRightInsetPx}px`,
         ...style,
       };
     return (

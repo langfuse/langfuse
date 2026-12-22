@@ -54,7 +54,7 @@ const trpcError = (opts: {
   });
 
 describe("formatTrpcZodValidationDescription", () => {
-  it("turns a Zod 4 JSON issue list into field: message lines", () => {
+  it("turns a Zod 4 JSON issue list into readable Field: message lines", () => {
     const error = trpcError({
       code: "BAD_REQUEST",
       httpStatus: 400,
@@ -62,7 +62,7 @@ describe("formatTrpcZodValidationDescription", () => {
     });
 
     expect(formatTrpcZodValidationDescription(error)).toBe(
-      "name: Too small: expected string to have >=1 characters",
+      "Name: This field is required.",
     );
   });
 
@@ -74,7 +74,7 @@ describe("formatTrpcZodValidationDescription", () => {
     });
 
     expect(formatTrpcZodValidationDescription(error)).toBe(
-      "name: Too small: expected string to have >=1 characters",
+      "Name: This field is required.",
     );
   });
 
@@ -93,11 +93,9 @@ describe("formatTrpcZodValidationDescription", () => {
     });
 
     expect(formatTrpcZodValidationDescription(error)).toBe(
-      [
-        "name: Too small: expected string to have >=1 characters",
-        "slug: Required",
-        "Fix the form",
-      ].join("\n"),
+      ["Name: This field is required.", "Slug: Required", "Fix the form"].join(
+        "\n",
+      ),
     );
   });
 
@@ -183,7 +181,7 @@ describe("trpcErrorToast", () => {
 
     expect(showErrorToastMock).toHaveBeenCalledWith(
       "Invalid input",
-      "name: Too small: expected string to have >=1 characters",
+      "Name: This field is required.",
       {
         errorOrigin: "backend",
         errorCategory: "user_input",
@@ -191,6 +189,28 @@ describe("trpcErrorToast", () => {
         trpcCode: "BAD_REQUEST",
         httpStatus: 400,
       },
+      "WARNING",
+      "prompts.create",
+      undefined,
+      "trpc",
+    );
+  });
+
+  it("never shows serialized data as the description", () => {
+    trpcErrorToast(
+      trpcError({
+        code: "BAD_REQUEST",
+        httpStatus: 400,
+        path: "prompts.create",
+        message: '[{"code":"invalid_union","path":[]}]',
+      }),
+      "prompts.create",
+    );
+
+    expect(showErrorToastMock).toHaveBeenCalledWith(
+      "Bad Request",
+      "The request could not be completed. Please try again.",
+      expect.any(Object),
       "WARNING",
       "prompts.create",
       undefined,

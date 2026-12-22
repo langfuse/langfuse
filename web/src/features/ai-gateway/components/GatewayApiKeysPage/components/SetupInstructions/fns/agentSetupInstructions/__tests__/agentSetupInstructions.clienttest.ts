@@ -1,6 +1,7 @@
 import { GATEWAY_KEY_PLACEHOLDER } from "@/src/features/ai-gateway/constants/agentSetupInstructions";
 import { buildAgentSetupInstructions } from "../buildAgentSetupInstructions";
 import { buildApiInstructions } from "../buildApiInstructions";
+import { buildClaudeDesktopInstructions } from "../buildClaudeDesktopInstructions";
 import { buildOpenCodeInstructions } from "../buildOpenCodeInstructions";
 import { formatAgentSetupMarkdown } from "../formatAgentSetupMarkdown";
 
@@ -94,18 +95,94 @@ describe("agent setup instructions", () => {
     }
   });
 
+  it("builds a downloadable Claude Desktop third-party inference profile", () => {
+    const instructions = buildClaudeDesktopInstructions(context);
+    const download = instructions.steps[0]?.download;
+
+    expect(download?.filename).toBe("langfuse-claude-desktop.json");
+    expect(download?.toggle).toBeUndefined();
+    expect(JSON.parse(download?.content ?? "{}")).toEqual({
+      inferenceProvider: "gateway",
+      inferenceGatewayBaseUrl: "https://gateway.example.com/anthropic",
+      inferenceCredentialKind: "static",
+      inferenceGatewayApiKey: GATEWAY_KEY_PLACEHOLDER,
+      inferenceGatewayAuthScheme: "bearer",
+      modelDiscoveryEnabled: true,
+      defaultModelEffort: "medium",
+      coworkEgressAllowedHosts: ["*"],
+      claudeAiImport: { enabled: true },
+    });
+    expect(instructions.fallback?.steps.length).toBeGreaterThan(0);
+
+    const withMcp = buildClaudeDesktopInstructions({
+      ...context,
+      mcpServers: ["github", "linear"],
+    });
+    const withMcpDownload = withMcp.steps[0]?.download;
+    expect(JSON.parse(withMcpDownload?.content ?? "{}")).toEqual({
+      inferenceProvider: "gateway",
+      inferenceGatewayBaseUrl: "https://gateway.example.com/anthropic",
+      inferenceCredentialKind: "static",
+      inferenceGatewayApiKey: GATEWAY_KEY_PLACEHOLDER,
+      inferenceGatewayAuthScheme: "bearer",
+      modelDiscoveryEnabled: true,
+      defaultModelEffort: "medium",
+      coworkEgressAllowedHosts: ["*"],
+      claudeAiImport: { enabled: true },
+      managedMcpServers: [
+        {
+          name: "github",
+          transport: "http",
+          url: "https://gateway.example.com/mcp/github",
+          headers: {
+            Authorization: `Bearer ${GATEWAY_KEY_PLACEHOLDER}`,
+          },
+        },
+        {
+          name: "linear",
+          transport: "http",
+          url: "https://gateway.example.com/mcp/linear",
+          headers: {
+            Authorization: `Bearer ${GATEWAY_KEY_PLACEHOLDER}`,
+          },
+        },
+      ],
+    });
+    expect(withMcpDownload?.toggle?.label).toBe("Include MCP servers");
+    expect(
+      JSON.parse(withMcpDownload?.toggle?.uncheckedContent ?? "{}"),
+    ).toEqual(JSON.parse(download?.content ?? "{}"));
+  });
+
   it("copies markdown with a heading and docs link", () => {
     for (const instructions of buildAgentSetupInstructions(context)) {
       const markdown = formatAgentSetupMarkdown(instructions);
-      const hasCodePlaceholder = instructions.steps.some((step) =>
-        step.code?.includes(GATEWAY_KEY_PLACEHOLDER),
+      const allSteps = [
+        ...instructions.steps,
+        ...(instructions.fallback?.steps ?? []),
+      ];
+      const hasStepPlaceholder = allSteps.some(
+        (step) =>
+          step.code?.includes(GATEWAY_KEY_PLACEHOLDER) ||
+          step.download?.content.includes(GATEWAY_KEY_PLACEHOLDER),
       );
 
       expect(markdown).toMatch(/^# /);
       expect(markdown).not.toContain("undefined");
       expect(markdown.includes(GATEWAY_KEY_PLACEHOLDER)).toBe(
-        hasCodePlaceholder,
+        hasStepPlaceholder,
       );
+      for (const step of allSteps) {
+        if (step.download?.placeholderWarning) {
+          expect(markdown).toContain(step.download.placeholderWarning);
+        }
+      }
+      if (instructions.fallback) {
+        expect(markdown).toContain(`## ${instructions.fallback.expandLabel}`);
+        for (const fallbackStep of instructions.fallback.steps) {
+          expect(markdown).toContain(fallbackStep.title);
+        }
+      }
       expect(markdown.trimEnd().endsWith(`Docs: ${instructions.docsUrl}`)).toBe(
         true,
       );

@@ -5,11 +5,11 @@ import { type IconComponent } from "@langfuse/icons";
 import { type ComponentPropsWithoutRef, type Ref } from "react";
 
 const inputControlVariants = cva(
-  "placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-md border text-sm file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-sm border text-sm file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       height: {
-        fixed: "h-8",
+        fixed: "h-7",
         auto: "h-auto",
       },
       showFocusWithin: {
@@ -152,7 +152,7 @@ export function InputControl({
           className={clsx(
             "text-muted-foreground flex h-full shrink-0 items-center gap-1.5 font-mono text-xs",
             prefix.appearance === "inline"
-              ? "pl-2.5 after:ml-0.5 after:h-4 after:w-px after:bg-border after:content-['']"
+              ? "pl-2.5 after:ml-0.5 after:h-full after:w-px after:bg-input after:content-['']"
               : "bg-muted border-input border-r px-2.5",
           )}
         >

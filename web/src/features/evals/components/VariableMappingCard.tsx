@@ -208,8 +208,8 @@ export const VariableMappingCard = ({
               />
             ) : (
               <div className="flex flex-row gap-1">
-                <div className="bg-skeleton h-8 w-[54px] rounded-md" />
-                <div className="bg-skeleton h-8 w-[54px] rounded-md" />
+                <div className="bg-skeleton h-7 w-[54px] rounded-md" />
+                <div className="bg-skeleton h-7 w-[54px] rounded-md" />
               </div>
             ))}
         </>

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import type { TopicClusteringSettings } from "@langfuse/native";
+import { env } from "../../env";
 
 // The child writes the status as its index here, then int32 labels and float32 x, y pairs.
 const STATUSES = ["complete", "insufficient_data", "no_topics"] as const;
@@ -44,14 +45,19 @@ function childCpuMs(pid: number | undefined): number | null {
 }
 
 export const TOPICS_NUMERIC_VERSION =
-  "6-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked";
+  "7-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked-minsize";
+
+/** The smallest topic a fit forms: 0.1% of its rows above 15,000 rows, so larger fits do not re-cut more topics. */
+const minimumTopicSize = (rows: number) =>
+  Math.max(15, Math.round(0.001 * rows));
 
 export const topicClusterSettings = (
   exploratory: boolean,
   minimumCount = exploratory ? 10 : 100,
+  rows = 0,
 ): TopicClusteringSettings => ({
   minimumCount,
-  minClusterSize: exploratory ? 3 : 15,
+  minClusterSize: exploratory ? 3 : minimumTopicSize(rows),
   minSamples: exploratory ? 2 : 5,
 });
 
@@ -60,9 +66,12 @@ export const topicClusterSettings = (
 // Embeddings arrive on stdin as float32 rows, so no JSON copy of the matrix exists on either side.
 const numericChildProgram = `
 const { clusterTopicEmbeddings } = require(process.argv[1]);
-const { dimensions, values, ...settings } = JSON.parse(process.argv[2]);
-const embeddings = new Float32Array(values);
-const input = new Uint8Array(embeddings.buffer);
+const { dimensions, values, previousLayoutValues, ...settings } = JSON.parse(process.argv[2]);
+// The previous 2D layout, when given, follows the embeddings on stdin.
+const all = new Float32Array(values + (previousLayoutValues ?? 0));
+const embeddings = all.subarray(0, values);
+if (previousLayoutValues) settings.previousLayout = all.subarray(values);
+const input = new Uint8Array(all.buffer);
 let received = 0;
 process.stdin.on("data", (chunk) => {
   if (received + chunk.length <= input.length) input.set(chunk, received);
@@ -117,9 +126,30 @@ function decodeNumericResult(bytes: Buffer, count: number): NumericResult {
 
 export async function runTopicClustering(
   embeddings: (number[] | Float32Array)[],
-  settings: TopicClusteringSettings,
+  settings: Omit<TopicClusteringSettings, "previousLayout">,
+  /** The previous map's position per row; null for rows new to this fit. */
+  previousLayout?: readonly ([number, number] | null)[],
 ): Promise<NumericResult & { profile: TopicFitProfile }> {
-  const { dimensions, values } = packEmbeddings(embeddings);
+  const packed = packEmbeddings(embeddings);
+  const { dimensions } = packed;
+  let values = packed.values;
+  const previousLayoutValues = previousLayout ? embeddings.length * 2 : 0;
+  if (previousLayout) {
+    if (previousLayout.length !== embeddings.length)
+      throw new Error("Expected one previous position per embedding");
+    values = new Float32Array(packed.values.length + previousLayoutValues);
+    values.set(packed.values);
+    previousLayout.forEach((point, index) =>
+      values.set(point ?? [NaN, NaN], packed.values.length + index * 2),
+    );
+  }
+  // A fit on two threads would take CPU from ingestion where this worker also ingests.
+  const parallelLayouts = [
+    env.QUEUE_CONSUMER_INGESTION_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_INGESTION_SECONDARY_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_OTEL_INGESTION_QUEUE_IS_ENABLED,
+    env.QUEUE_CONSUMER_OTEL_INGESTION_SECONDARY_QUEUE_IS_ENABLED,
+  ].every((enabled) => enabled === "false");
   return await new Promise((resolveResult, reject) => {
     const child = spawn(
       process.execPath,
@@ -127,7 +157,13 @@ export async function runTopicClustering(
         "-e",
         numericChildProgram,
         require.resolve("@langfuse/native"),
-        JSON.stringify({ dimensions, values: values.length, ...settings }),
+        JSON.stringify({
+          dimensions,
+          values: packed.values.length,
+          ...(previousLayoutValues > 0 && { previousLayoutValues }),
+          ...settings,
+          parallelLayouts,
+        }),
       ],
       {
         env: { NODE_ENV: "production" },
@@ -220,7 +256,11 @@ export const partitionClusterSettings = (
   partitionSize: number,
   exploratory: boolean,
 ): TopicClusteringSettings =>
-  topicClusterSettings(isSmallPartition(partitionSize, exploratory));
+  topicClusterSettings(
+    isSmallPartition(partitionSize, exploratory),
+    undefined,
+    partitionSize,
+  );
 
 export type LabelIslandCoordinates = {
   label: string;

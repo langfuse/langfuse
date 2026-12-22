@@ -60,6 +60,7 @@ const CELL_LOCATION: Record<
   EU: { cloudProvider: "aws", region: "eu-west-1" },
   HIPAA: { cloudProvider: "aws", region: "us-west-2" },
   JP: { cloudProvider: "aws", region: "ap-northeast-1" },
+  IN: { cloudProvider: "aws", region: "ap-south-1" },
   STAGING: { cloudProvider: "aws", region: "eu-west-1" },
   DEV: null,
 };

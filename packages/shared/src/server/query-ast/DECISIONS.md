@@ -132,6 +132,25 @@ Decided: 2026-12-04
 
 **Decision:** `dedup` is required in `defineTable`. A ReplacingMergeTree table whose reads collapse versions differently per query is `perRead`; every select reading it states `dedup(tables, "final")`, `dedup(tables, "latest")`, or `withoutDedup(tables, reason)` with a non-empty reason. A caller's LIMIT BY states nothing: over a join, a GROUP BY or a column outside the key it keeps old versions. `"latest"` always lowers to one form, the engine key's latest version through a seek the indexes prune (`(<key>) in (select distinct <key> … where <the item's own conjuncts>)`), wrapped as a subquery so the caller's WHERE and ON stay outside, unchanged. The lowering runs before tenancy, so tenancy scopes both generated selects. The choice is the caller's, and an override names its reason where it is made.
 
-**Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`, and a `latest` key to take `"latest"`. On a right or full join, a FINAL item's tenancy scope sits in WHERE and drops its null-extended rows, while a `"latest"` item keeps them: its scope is inside the subquery. `"latest"` ignores `is_deleted`, which nothing writes; a soft-delete writer would need it added to the lowering.
+**Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`, and a `latest` key to take `"latest"`. A FINAL item a right join null-extends takes its tenancy scope in a later join's ON and keeps its null-extended rows; one a full join null-extends first is rejected (DR-012). A `"latest"` item keeps them in both: its scope is inside the subquery. `"latest"` ignores `is_deleted`, which nothing writes; a soft-delete writer would need it added to the lowering.
 
 **Enforced in:** `dedupChoice.ts:DedupChoicePlugin`, `dedup.ts:DedupLoweringPlugin`, `schema.ts:defineTable`, `extensions.ts:dedup`, `extensions.ts:withoutDedup`; `dedupChoice.test.ts`, `dedup.test.ts`, `dedup.golden.test.ts`.
+
+## DR-012 · A tenanted table's scope goes in the clause that filters only it; a full join's item compiles only behind a subquery
+
+Decided: 2026-12-16
+
+**Context:** Tenancy scoped the FROM table of a right or full join, and the joined table of a full join, in WHERE. A row where a join null-extends that table carries `project_id = ''`, so the WHERE dropped it and the outer join silently returned an inner join's rows. Never a leak, but wrong rows. A right join's table had to be scoped by the caller's WHERE. No production read joins right or full.
+
+**Decision:** An ON condition filters only the side its join can null-extend: a left join's its joined table, an inner join's both sides, a right join's its left input (every item before it), a full join's neither. Each tenanted plain table takes its scope in the clause that filters it (`filteringClause`):
+
+- no join null-extends it: WHERE for the FROM item or a right join's table, its own ON for an inner or left join's table;
+- an inner or left join's table: its own ON, also when a later join null-extends it;
+- the FROM item, or a right join's table, that a later join null-extends: the ON of the first later inner or right join; a left join in between keeps its rows and is skipped;
+- a full join's table, or an item a full join null-extends before any inner or right join: rejected, even when the caller's WHERE scopes it.
+
+A predicate the caller wrote that already scopes the table, in WHERE or in that ON, stands in for the injected one; one in WHERE drops the null-extended rows like any other WHERE condition. A subquery that filters its own `project_id` compiles in any position, and so does a `"latest"` item, which is one. Generating that subquery in the pass was weighed and deferred until a read needs full joins.
+
+**Consequences:** A right join over plain tenanted tables compiles without caller scoping and keeps its null-extended rows. A full join over a plain tenanted table is written with that table as a subquery that lists the columns it reads, e.g. `selectFrom(db.selectFrom("scores as s").$call(dedup(["scores"], "final")).select(["s.trace_id", "s.value"]).as("s"))`: `selectAll` leaves out MATERIALIZED and ALIAS columns and cannot expand the logical `events` relation. `filteringClause` builds on `canNullExtend`, the rule the dedup seek uses, so the two passes agree on which items a join null-extends; the seek does not take the later join's ON conjuncts.
+
+**Enforced in:** `relations.ts:filteringClause`, `relations.ts:canNullExtend`, `tenancy.ts:placeScopes`, `tenancy.ts:rejectUnscopable`; `tenancy.golden.test.ts` ("tenancy pass alone: join shapes", "rejects …" under it, "keep the null-extended rows of …"), `nodes.test.ts` ("scopes a RIGHT join's table in WHERE when the caller scoped it only in ON"), `dedup.golden.test.ts` ("a FROM item under a RIGHT JOIN").

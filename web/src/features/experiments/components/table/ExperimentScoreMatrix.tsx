@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { useMemo } from "react";
 import {
   getCoreRowModel,
@@ -15,10 +14,8 @@ import {
   getScoreDataTypeExplanation,
   splitScoreDataTypeIcon,
 } from "@/src/features/scores/lib/scoreColumns";
-import {
-  formatScoreColumnAggregate,
-  formatScoreValue,
-} from "@/src/features/experiments/fns/formatScoreColumnAggregate";
+import { formatScoreColumnAggregate } from "@/src/features/experiments/fns/formatScoreColumnAggregate";
+import { formatScoreValue } from "@/src/features/experiments/fns/formatScoreValue";
 import {
   summariseScoreColumn,
   type ScoreColumnDataType,
@@ -98,6 +95,42 @@ const MatrixCell = ({
     </span>
   );
 };
+
+/**
+ * What the numbers above cover, and the control that changes it. The scope
+ * sentence and the page controls sit on one line deliberately: the aggregate
+ * is a window over the run, so reading it without seeing which window is
+ * selected invites the wrong conclusion.
+ */
+const MatrixFooter = ({
+  scoreCount,
+  experimentCount,
+  itemCount,
+  paginationTable,
+  paginationOptions,
+  isLoading,
+}: {
+  scoreCount: number;
+  experimentCount: number;
+  itemCount: number;
+  paginationTable: TanStackTable<ExperimentItemsTableRow>;
+  paginationOptions?: number[];
+  isLoading: boolean;
+}) => (
+  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t px-2 py-1.5">
+    <span className="text-muted-foreground text-[10px]">
+      {scoreCount} score{scoreCount === 1 ? "" : "s"} × {experimentCount} run
+      {experimentCount === 1 ? "" : "s"}, aggregated over the {itemCount} item
+      {itemCount === 1 ? "" : "s"} on this page. Deltas are measured against the
+      baseline column.
+    </span>
+    <DataTablePagination
+      table={paginationTable}
+      isLoading={isLoading}
+      paginationOptions={paginationOptions}
+    />
+  </div>
+);
 
 /**
  * The transpose of the grid: **scores as rows, experiments as columns**, every
@@ -346,39 +379,3 @@ export const ExperimentScoreMatrix = ({
     </div>
   );
 };
-
-/**
- * What the numbers above cover, and the control that changes it. The scope
- * sentence and the page controls sit on one line deliberately: the aggregate
- * is a window over the run, so reading it without seeing which window is
- * selected invites the wrong conclusion.
- */
-const MatrixFooter = ({
-  scoreCount,
-  experimentCount,
-  itemCount,
-  paginationTable,
-  paginationOptions,
-  isLoading,
-}: {
-  scoreCount: number;
-  experimentCount: number;
-  itemCount: number;
-  paginationTable: TanStackTable<ExperimentItemsTableRow>;
-  paginationOptions?: number[];
-  isLoading: boolean;
-}) => (
-  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t px-2 py-1.5">
-    <span className="text-muted-foreground text-[10px]">
-      {scoreCount} score{scoreCount === 1 ? "" : "s"} × {experimentCount} run
-      {experimentCount === 1 ? "" : "s"}, aggregated over the {itemCount} item
-      {itemCount === 1 ? "" : "s"} on this page. Deltas are measured against the
-      baseline column.
-    </span>
-    <DataTablePagination
-      table={paginationTable}
-      isLoading={isLoading}
-      paginationOptions={paginationOptions}
-    />
-  </div>
-);

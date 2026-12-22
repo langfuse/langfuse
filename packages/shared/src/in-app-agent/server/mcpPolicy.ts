@@ -47,7 +47,7 @@ export const IN_APP_AGENT_CURSOR_PAGINATED_MCP_TOOL_NAMES =
 
 /** Tools a batch may not call: UI-only results and approval-bound inputs. */
 export const IN_APP_AGENT_BATCH_EXCLUDED_MCP_TOOL_NAMES =
-  new Set<InAppAgentLangfuseMcpToolName>(["renderWidget"]);
+  new Set<InAppAgentLangfuseMcpToolName>(["renderWidget", "patchReportDraft"]);
 
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES =
   new Set<InAppAgentLangfuseMcpToolName>(
@@ -153,16 +153,16 @@ function isInAppAgentLangfuseMcpToolAvailable(params: {
     return false;
   }
 
-  const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[params.toolName];
+  const policy: InAppAgentMcpToolPolicy =
+    IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[params.toolName];
 
   if (!policy) {
     return false;
   }
 
-  return hasProjectAccessByRole({
-    role,
-    scope: policy.scope,
-  });
+  return [policy.scope, ...(policy.additionalScopes ?? [])].every((scope) =>
+    hasProjectAccessByRole({ role, scope }),
+  );
 }
 
 /**
@@ -190,9 +190,14 @@ export function createHaloAutomationToolPolicy(
 ): InAppAgentToolPolicy {
   const allowed = new Set(
     [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
-      const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
-      const { scope } = policy;
-      return policy.approval === "none" && scopes.includes(scope);
+      const policy: InAppAgentMcpToolPolicy =
+        IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
+      return (
+        policy.approval === "none" &&
+        [policy.scope, ...(policy.additionalScopes ?? [])].every((scope) =>
+          scopes.includes(scope),
+        )
+      );
     }),
   );
   return { available: allowed, autoApproved: allowed };

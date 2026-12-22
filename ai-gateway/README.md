@@ -333,19 +333,7 @@ print(completion.choices[0].message.content)
 
 ### Chat Completions streaming usage
 
-OpenAI reports usage for a streamed Chat Completions request only when the request
-sets `stream_options.include_usage`. When a request has `"stream":true` and does not
-set it to `true`, the gateway adds `"include_usage":true` to the upstream copy so the
-generation still gets token usage and cost; other `stream_options` fields and every
-other top-level member keep their original bytes and order. The recorded input and
-model parameters are the caller's own request. The response stream is relayed byte
-for byte, so a client that did not request usage still receives OpenAI's final usage
-chunk: an extra event with an empty `choices` array and a `usage` object, just before
-`data: [DONE]`. The other chunks of such a stream also carry `"usage":null`. Clients
-must tolerate a chunk without choices, as they already must when they request usage
-themselves. Requests that already ask for usage, content-encoded bodies, ambiguous
-bodies (duplicate `stream` or `stream_options` members) and non-streamed requests are
-forwarded unchanged.
+OpenAI reports usage for a streamed Chat Completions request only when the request sets `stream_options.include_usage`. When a request has `"stream":true` and does not set it to `true`, the gateway adds `"include_usage":true` to the upstream copy so the generation still gets token usage and cost; other `stream_options` fields and every other top-level member keep their original bytes and order. The recorded input and model parameters are the caller's own request. The response stream is relayed byte for byte, so a client that did not request usage still receives OpenAI's final usage chunk: an extra event with an empty `choices` array and a `usage` object, just before `data: [DONE]`. The other chunks of such a stream also carry `"usage":null`. Clients must tolerate a chunk without choices, as they already must when they request usage themselves. Requests that already ask for usage and non-streamed requests are forwarded unchanged. Duplicate `stream` keys are rejected with `400` on every route, and streamed Chat Completions requests with duplicate or case-variant `stream_options` / `include_usage` keys or non-object `stream_options` are rejected with `400`.
 
 ### Anthropic Messages and Claude Code
 
@@ -481,6 +469,12 @@ The gateway connects to Redis at startup. Each Redis call times out after 500 ms
 Customer-configured requests-per-minute (RPM) rules are returned by Web `/resolve` (including in `none` ingestion mode) and enforced in the gateway right after policy checks, before spend checks and guardrails. Every rule matching the caller and model must pass: if any counter is exhausted, no counter is decremented and the gateway returns a protocol-native `429` (`rate_limit_exceeded` on OpenAI routes, `rate_limit_error` on Anthropic routes) with `Retry-After` from the latest-resetting breached rule and `x-ratelimit-{limit,remaining,reset}-requests` headers.
 
 Counters live in the same dedicated Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, under Cluster-safe keys prefixed `gateway-rl:{<organizationId>}:...`. Each counter stores a single GCRA theoretical arrival time and expires dynamically via `PX` once its bucket refills (at most 60 seconds) on the `noeviction` Redis. Rejected requests increment `gateway.rate_limit.exceeded`. If `LANGFUSE_AI_GATEWAY_REDIS_URL` is not configured, rate limit rules are not enforced (a warning is logged); transient Redis outages fail open and increment `gateway.rate_limit.unavailable`.
+
+## Virtual MCP servers
+
+For 2026-07-28 clients, the gateway caches the last confirmed upstream protocol version for up to 24 hours in `LANGFUSE_AI_GATEWAY_REDIS_URL`. It uses one `gateway-mcp-protocol:` key per organization, upstream server, configuration revision and, for user credentials, user. The value is just the protocol version, never credentials, sessions or tool results.
+
+On a cache miss or when Redis is unavailable, the gateway negotiates before calling a tool. It never retries a tool call to detect the protocol. A 2025-11-25 upstream still gets a fresh session handshake on each request.
 
 ## Langfuse uploads
 

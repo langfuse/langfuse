@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 import { type DatasetRunItemDomain } from "@langfuse/shared";
 import { calculateRecursiveCost } from "../lib/costCalculations";
 import { type ObservationTuple } from "@langfuse/shared/src/server";
@@ -38,7 +37,7 @@ export const calculateRecursiveMetricsForRunItems = <
 
   for (const runItem of observationLevelRunItems) {
     const observations = observationsByTraceId.get(runItem.traceId);
-    if (observations?.length) {
+    if (observations !== undefined && observations.length > 0) {
       const observationId = runItem.observationId!;
 
       // Find target observation and extract latency

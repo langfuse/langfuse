@@ -6,7 +6,8 @@ import {
   isRangeWithinMaxDuration,
   nextRangeForDayClick,
 } from "@/src/components/date-picker";
-import { setBeginningOfDay, setEndOfDay } from "@/src/utils/dates";
+import { setEndOfDay } from "@/src/fns/dates/setEndOfDay.pure";
+import { setBeginningOfDay } from "@/src/fns/dates/setBeginningOfDay.pure";
 
 /**
  * Regression coverage for LFE-8156. The range calendar used to feel "sticky":

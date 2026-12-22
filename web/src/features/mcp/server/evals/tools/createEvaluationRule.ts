@@ -57,7 +57,7 @@ export const [createEvaluationRuleTool, handleCreateEvaluationRule] =
           const createdByUserId = context.userId ?? null;
           const evaluationRule =
             input.target === "trace"
-              ? await service.createTraceTranscriptRule(
+              ? await service.createTranscriptRule(
                   { ...rule, targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
                   createdByUserId,
                 )

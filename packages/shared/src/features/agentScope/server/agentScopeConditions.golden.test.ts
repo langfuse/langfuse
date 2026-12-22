@@ -6,7 +6,7 @@
 // their AND, and `requireRun: false` the same SQL as no scope. The snapshots
 // pin the dashboard SQL of a run scope and a name plus run scope; the
 // row-selection snapshots live in `events.golden.test.ts`.
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { type AgentScope, agentScopeSchema } from "../agentScope";
 import type { FilterStateCondition } from "../../../query-ast/filterStateCodec";
@@ -14,14 +14,18 @@ import type { QueryType } from "../../query/types";
 import { compileEventsRowConditions } from "../../../server/queries/clickhouse-sql/events-observation-row-selection";
 import {
   capturedQueries,
-  clickhouseFormatAvailable,
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
   normalizeCapturedQueries,
+  queueQueryResult,
   resetCaptures,
   substituteNamedParams,
 } from "../../../server/repositories/__tests__/goldenHarness";
-import { agentScopeConditions } from "./agentScopeConditions";
+import { getObservationsCountFromEventsTable } from "../../../server/repositories/events";
+import {
+  agentEventSelection,
+  agentScopeConditions,
+} from "./agentScopeConditions";
 
 // Record the exec seam instead of hitting ClickHouse.
 vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
@@ -66,14 +70,6 @@ const typedPlaceholders = (sql: string) =>
     (placeholder, type: string) => `CAST(${placeholder} AS ${type})`,
   );
 
-const describeWithClickhouseLocal = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
-const describeWithClickhouseFormat = clickhouseFormatAvailable()
-  ? describe
-  : describe.skip;
-
 describe("agent scope schema", () => {
   // A stripped unknown key would parse as `{}` and return every row.
   it("rejects an unknown key instead of reading it as no scope", () => {
@@ -84,7 +80,7 @@ describe("agent scope schema", () => {
   });
 });
 
-describeWithClickhouseLocal("agent scope row selection", () => {
+describeGolden("agent scope row selection", { needs: "local" }, () => {
   it("keeps exact membership separate from verified runs before paging and aggregation", () => {
     const nameKey = "attributes.agent.name";
     const langchainKey = "lc_agent_name";
@@ -160,12 +156,9 @@ describeWithClickhouseLocal("agent scope row selection", () => {
         metadata: { [genAiKey]: "Researcher", ...invokeAgent },
       },
       {
-        id: "spoofed-scope",
-        metadata: {
-          [nameKey]: "Planner",
-          ...invokeAgent,
-          "scope.name": "pydantic-ai",
-        },
+        id: "vercel",
+        scope: "gen_ai",
+        metadata: { [genAiKey]: "Planner", ...invokeAgent },
       },
       {
         id: "ambiguous",
@@ -286,6 +279,8 @@ describeWithClickhouseLocal("agent scope row selection", () => {
       "overlap-run",
       "run-one",
       "run-two",
+      "unknown",
+      "vercel",
     ]);
     for (const unset of [{}, { requireRun: false }]) {
       expect(conditions(unset)).toEqual(conditions());
@@ -297,7 +292,7 @@ describeWithClickhouseLocal("agent scope row selection", () => {
       true,
     );
     expect(select(undefined, "count()")).toBe("17");
-    expect(select(NAME_AND_RUN, "count()")).toBe("3");
+    expect(select(NAME_AND_RUN, "count()")).toBe("4");
     expect(
       select(NAME_AND_RUN, "span_id", "ORDER BY span_id LIMIT 1 OFFSET 1"),
     ).toBe("run-one");
@@ -307,19 +302,92 @@ describeWithClickhouseLocal("agent scope row selection", () => {
         "toHour(start_time), count()",
         "GROUP BY toHour(start_time) ORDER BY toHour(start_time)",
       ),
-    ).toBe("0\t1\n1\t2");
+    ).toBe("0\t2\n1\t2");
   });
 });
 
-describeWithClickhouseLocal("agent scope dashboard", () => {
+describeGolden("agent scope dashboard", { needs: "local" }, () => {
+  it("counts repeated starts and one named-only trace before bucketing", async () => {
+    const source = `SELECT '${PROJECT_ID}' AS project_id, observation.1 AS trace_id,
+      observation.2 AS span_id, observation.6 AS event_ts, 0 AS is_deleted, materialize(['attributes.agent.name','attributes.gen_ai.operation.name','attributes.openinference.span.kind']) AS metadata_names,
+      [observation.3, observation.4, ''] AS metadata_values, 'gen_ai' AS scope_name,
+      toDateTime64('2025-01-01 01:00:00', 3, 'UTC') + toIntervalHour(observation.5) AS start_time
+      FROM (SELECT arrayJoin([
+        ('mixed', 'a', 'Researcher', 'chat', 0, 2),
+        ('mixed', 'b', 'Researcher', 'invoke_agent', 1, 2),
+        ('mixed', 'c', 'Researcher', 'invoke_agent', 2, 2),
+        ('other', 'd', 'Reviewer', 'invoke_agent', 0, 2),
+        ('other', 'e', 'Researcher', 'chat', 0, 1),
+        ('other', 'e', 'Researcher', 'chat', 0, 2),
+        ('other', 'f', 'Researcher', 'chat', 1, 2),
+        ('', 'g', 'Researcher', 'chat', 1, 2)
+      ]) AS observation)`;
+    const scope = agentScopeSchema.parse({
+      name: "Researcher",
+      selection: "runs",
+    });
+    const { query, parameters } = await new QueryBuilder(undefined, "v2").build(
+      { ...DASHBOARD_QUERY, timeDimension: { granularity: "hour" } },
+      PROJECT_ID,
+      true,
+      agentScopeConditions(scope, DASHBOARD_QUERY),
+    );
+    const result = executeClickhouseLocal(
+      substituteNamedParams(
+        `WITH fixture AS (${source}), events_core AS (SELECT * FROM fixture), events_full AS (SELECT * FROM fixture) SELECT count_count FROM (${typedPlaceholders(query)}) WHERE count_count > 0 ORDER BY time_dimension`,
+        parameters,
+      ),
+    );
+    expect(result).toBe("1\n1\n1");
+
+    // Both traces have an earlier observation that is not a Researcher run.
+    // Rank the selected keys first, including the trace without a recorded start.
+    resetCaptures();
+    queueQueryResult([{ count: "0" }]);
+    await getObservationsCountFromEventsTable({
+      projectId: PROJECT_ID,
+      ...agentEventSelection(scope),
+      filter: [
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: ">=",
+          value: new Date(DASHBOARD_QUERY.fromTimestamp),
+        },
+        {
+          type: "datetime",
+          column: "startTime",
+          operator: "<=",
+          value: new Date(DASHBOARD_QUERY.toTimestamp),
+        },
+        {
+          type: "positionInTrace",
+          column: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ],
+    });
+    const [count] = capturedQueries;
+    expect(
+      executeClickhouseLocal(
+        substituteNamedParams(
+          `WITH fixture AS (${source}), events_core AS (SELECT * FROM fixture), events_full AS (SELECT * FROM fixture) SELECT * FROM (${typedPlaceholders(count.query)})`,
+          count.params ?? {},
+        ),
+      ),
+    ).toBe("2");
+    resetCaptures();
+  });
+
   it("applies the scope before either dashboard aggregation plan", async () => {
     const source = `SELECT '${PROJECT_ID}' AS project_id, 'one-trace' AS trace_id,
       observation.1 AS span_id, observation.2 AS metadata_names, observation.3 AS metadata_values, observation.4 AS scope_name,
       toDateTime64('2025-01-01 01:00:00', 3, 'UTC') AS start_time
       FROM (SELECT arrayJoin([
-        ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name'], ['Researcher', 'invoke_agent'], 'pydantic-ai'),
+        ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name'], ['Researcher', 'invoke_agent'], ''),
         ('run-two', ['attributes.agent.name', 'attributes.openinference.span.kind'], ['Reviewer', 'AGENT'], ''),
-        ('generation', ['lc_agent_name'], ['Researcher'], ''),
+        ('setup', ['lc_agent_name', 'attributes.gen_ai.operation.name'], ['Researcher', 'create_agent'], ''),
         ('unnamed', [], [], '')
       ]) AS observation)`;
     const builder = new QueryBuilder(undefined, "v2");
@@ -348,11 +416,7 @@ describeWithClickhouseLocal("agent scope dashboard", () => {
   });
 });
 
-describeWithClickhouseFormat("agent scope dashboard SQL", () => {
-  beforeEach(() => {
-    resetCaptures();
-  });
-
+describeGolden("agent scope dashboard SQL", () => {
   afterAll(() => {
     resetCaptures();
   });

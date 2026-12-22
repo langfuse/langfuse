@@ -48,6 +48,7 @@ describe("AI Gateway organization rate limits", () => {
     keyMetadata: {},
     keyAllowedModels: null,
     modelAccessPolicies: null,
+    mcpAccessPolicies: [],
     spendLimits: [],
     guardrails: [],
     rateLimitPolicies: [],

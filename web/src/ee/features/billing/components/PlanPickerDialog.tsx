@@ -181,7 +181,7 @@ export function PlanPickerDialog({
               Change plan
             </DialogPrimitive.Title>
             <div className="flex items-center gap-3">
-              <DialogPrimitive.Close className="ring-offset-background focus-visible:ring-ring hover:bg-accent text-muted-foreground hover:text-foreground inline-flex size-7 items-center justify-center rounded-md focus:outline-hidden focus-visible:ring-1">
+              <DialogPrimitive.Close className="ring-offset-background focus-visible:ring-ring hover:bg-accent text-muted-foreground hover:text-foreground inline-flex size-7 items-center justify-center rounded-sm focus:outline-hidden focus-visible:ring-1">
                 <X size="base" aria-hidden />
                 <span className="sr-only">Close</span>
               </DialogPrimitive.Close>

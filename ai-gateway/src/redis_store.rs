@@ -1,6 +1,7 @@
 //! Shared connection and per-caller circuit breaker for the gateway's dedicated
 //! Redis (`LANGFUSE_AI_GATEWAY_REDIS_URL`), used by spend counters
-//! (`gateway-spend:`) and rate limit counters (`gateway-rl:`).
+//! (`gateway-spend:`), rate limits (`gateway-rl:`) and virtual MCP protocol
+//! versions (`gateway-mcp-protocol:`).
 use std::{
     future::Future,
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
@@ -214,6 +215,18 @@ impl GatewayRedis {
     ) -> Result<T, Unavailable> {
         self.run(breaker, operation, move |mut connection| async move {
             connection.query_pipeline(pipeline).await
+        })
+        .await
+    }
+
+    pub(crate) async fn query_cmd<T: redis::FromRedisValue>(
+        &self,
+        breaker: &Breaker,
+        operation: &'static str,
+        cmd: &redis::Cmd,
+    ) -> Result<T, Unavailable> {
+        self.run(breaker, operation, move |mut connection| async move {
+            connection.query_cmd(cmd).await
         })
         .await
     }

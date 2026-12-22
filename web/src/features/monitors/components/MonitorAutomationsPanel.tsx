@@ -227,7 +227,7 @@ function RowCheckbox({ checked }: { checked: boolean }) {
     <span
       aria-hidden
       className={cn(
-        "border-primary flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border",
+        "border-primary flex h-4 w-4 shrink-0 items-center justify-center rounded-xs border",
         checked && "bg-primary text-primary-foreground",
       )}
     >
