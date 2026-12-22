@@ -143,6 +143,46 @@ describe("listApiKeys", () => {
     expect(last.totalCount).toBe(5);
   });
 
+  it("filters within the keys the caller may see and counts only matches", async () => {
+    const org = await createOrgWithKeys();
+    const nameContains = (value: string) => [
+      {
+        column: "name",
+        type: "string" as const,
+        operator: "contains" as const,
+        value,
+      },
+    ];
+
+    const admin = await listApiKeys({
+      ctx: asUser(org.alice.id, org, { orgRole: "OWNER" }),
+      input: {
+        orgId: org.id,
+        scopes: [...allScopes],
+        filter: nameContains("alpha"),
+      },
+    });
+    const projectAdmin = await listApiKeys({
+      ctx: asUser(org.bob.id, org, {
+        orgRole: "NONE",
+        projectRoles: { alpha: "ADMIN" },
+      }),
+      input: {
+        orgId: org.id,
+        scopes: [...allScopes],
+        filter: nameContains("-"),
+      },
+    });
+
+    expect(admin.apiKeys.map((key) => key.id)).toEqual([org.keys.alpha]);
+    expect(admin.totalCount).toBe(1);
+    expect(projectAdmin.apiKeys.map((key) => key.id)).toEqual([
+      org.keys.alpha,
+      org.keys.bob,
+    ]);
+    expect(projectAdmin.totalCount).toBe(2);
+  });
+
   it("sorts by a requested column before the default order", async () => {
     const org = await createOrgWithKeys();
     const ctx = asUser(org.alice.id, org, { orgRole: "OWNER" });
