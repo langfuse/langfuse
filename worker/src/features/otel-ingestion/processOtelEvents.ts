@@ -17,6 +17,8 @@ import {
   isTraceDispatchSampled,
   resolveTraceDispatchSamplingRate,
 } from "../traceDispatch/traceDispatchSampling";
+import { noSessionEvalRules } from "../sessionDispatch/sessionDispatchRules";
+import { resolveSessionEvalRules } from "../sessionDispatch/sessionDispatchSampling";
 import {
   createDirectOtelMediaTargets,
   processOtelEventMedia,
@@ -88,6 +90,10 @@ export async function processOtelEvents({
     return;
   }
 
+  // Session recording, like trace recording, requires direct events-table writes.
+  const sessionEvalRulesPromise = shouldWriteToEventsTable
+    ? resolveSessionEvalRules(projectId)
+    : Promise.resolve(noSessionEvalRules);
   // Trace recording requires direct events-table writes.
   const traceDispatchSamplingRate =
     shouldWriteToEventsTable && isEventsDispatchEnabled()
@@ -103,8 +109,11 @@ export async function processOtelEvents({
     logger.warn(`Failed to fetch eval rules for project ${projectId}`, error);
     return { observationRules: [], traceTranscriptRules: [] };
   });
+  const sessionEvalRules = await sessionEvalRulesPromise;
   const needsScheduler =
-    rules.observationRules.length > 0 || includeTraceTranscriptRules;
+    rules.observationRules.length > 0 ||
+    includeTraceTranscriptRules ||
+    sessionEvalRules.samplingRate > 0;
 
   // Early exit if no processing needed
   if (!needsScheduler && !shouldWriteToEventsTable) {
@@ -138,7 +147,7 @@ export async function processOtelEvents({
   }
 
   const schedulerDeps = needsScheduler
-    ? createEvalSchedulerDeps(projectId, rules)
+    ? createEvalSchedulerDeps(projectId, rules, sessionEvalRules)
     : null;
 
   await Promise.all(
@@ -170,7 +179,7 @@ export async function processOtelEvents({
             spanStartTimeISO: eventInput.startTimeISO,
           }
         : undefined;
-      const matchedRuleIds = schedulerDeps
+      const scheduled = schedulerDeps
         ? await scheduleEvals({
             parseObservation: () => {
               const observation =
@@ -195,13 +204,23 @@ export async function processOtelEvents({
           const persistedRecord =
             await ingestionService.writeEventRecord(eventRecord);
           // Record activity only after the event writer accepts the span.
-          if (traceActivity && schedulerDeps && matchedRuleIds !== undefined) {
+          if (
+            traceActivity &&
+            schedulerDeps &&
+            scheduled?.traceRuleIds !== undefined
+          ) {
             schedulerDeps.collectTraceActivity({
               ...traceActivity,
-              ruleIds: matchedRuleIds,
+              ruleIds: scheduled.traceRuleIds,
               serializedEventBytes:
                 persistedRecord.event_bytes ??
                 Buffer.byteLength(JSON.stringify(persistedRecord), "utf8"),
+            });
+          }
+          if (scheduled?.session) {
+            schedulerDeps?.collectSessionActivity({
+              ...scheduled.session,
+              spanStartTimeISO: eventInput.startTimeISO,
             });
           }
         } catch (error) {
@@ -218,6 +237,7 @@ export async function processOtelEvents({
   if (schedulerDeps) {
     // Flush this batch's activity; Lua merges updates across workers.
     await schedulerDeps.flushTraceActivity();
+    await schedulerDeps.flushSessionActivity();
   }
   return mediaPresence;
 }

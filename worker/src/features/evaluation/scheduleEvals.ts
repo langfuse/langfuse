@@ -19,11 +19,26 @@ import {
   recordTraceActivity,
   type TraceSpanActivity,
 } from "../traceDispatch/traceRuleRecording";
+import {
+  noSessionEvalRules,
+  prepareSessionDispatchRules,
+  selectSessionDispatchRules,
+  type SessionEvalRules,
+} from "../sessionDispatch/sessionDispatchRules";
+import {
+  recordSessionActivity,
+  type SessionSpanActivity,
+} from "../sessionDispatch/sessionRecording";
 
-/** Prepare rules and own the trace-activity buffer for one ingestion batch. */
-export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
-  // The caller flushes this buffer before returning.
+/** Prepare rules and own the trace and session activity buffers for one ingestion batch. */
+export function createEvalSchedulerDeps(
+  projectId: string,
+  rules: EvalRules,
+  sessionEvalRules: SessionEvalRules = noSessionEvalRules,
+) {
+  // The caller flushes these buffers before returning.
   const traceActivity: TraceSpanActivity[] = [];
+  const sessionActivity: SessionSpanActivity[] = [];
   const traceTranscriptRules = prepareTraceDispatchRules(
     projectId,
     rules.traceTranscriptRules,
@@ -39,6 +54,11 @@ export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
   return {
     ...createObservationEvalSchedulerDeps(),
     traceTranscriptRules,
+    sessionSamplingRate: sessionEvalRules.samplingRate,
+    sessionRules: prepareSessionDispatchRules(
+      projectId,
+      sessionEvalRules.rules,
+    ),
     collectTraceActivity: (activity: TraceSpanActivity): void => {
       traceActivity.push(activity);
     },
@@ -66,6 +86,33 @@ export function createEvalSchedulerDeps(projectId: string, rules: EvalRules) {
         );
       }
     },
+    collectSessionActivity: (activity: SessionSpanActivity): void => {
+      sessionActivity.push(activity);
+    },
+    flushSessionActivity: async (): Promise<void> => {
+      if (sessionActivity.length === 0) return;
+      const startedAt = performance.now();
+      let outcome = "success";
+      try {
+        await recordSessionActivity(projectId, sessionActivity);
+        sessionActivity.length = 0;
+      } catch (error) {
+        outcome = "error";
+        logger.warn("Failed to record session rule selections", {
+          projectId,
+          error,
+        });
+      } finally {
+        recordIncrement("langfuse.session_dispatch.recording_batches", 1, {
+          outcome,
+        });
+        recordDistribution(
+          "langfuse.session_dispatch.recording_duration_ms",
+          performance.now() - startedAt,
+          { outcome, unit: "milliseconds" },
+        );
+      }
+    },
   };
 }
 
@@ -77,9 +124,16 @@ type SchedulingFailureContext = {
   fileKey?: string;
 };
 
+type ScheduledEvals = {
+  /** Trace rule IDs to record after the event write; undefined skips recording. */
+  traceRuleIds: readonly string[] | undefined;
+  /** Present when the observation's session is admitted to session recording. */
+  session?: { sessionId: string; ruleIds: readonly string[] };
+};
+
 /**
  * Match transcript rules and schedule observation evals.
- * Return rule IDs for recording after the event write; undefined skips recording.
+ * Return the selections to record after the event write.
  */
 export async function scheduleEvals({
   parseObservation,
@@ -98,15 +152,19 @@ export async function scheduleEvals({
   schedulerDeps: EvalSchedulerDeps;
   /** Read identifiers on failure, without requiring observation conversion. */
   buildFailureContext: () => SchedulingFailureContext;
-}): Promise<readonly string[] | undefined> {
-  if (isInternalEvalEnvironment(environment)) traceActivity = undefined;
+}): Promise<ScheduledEvals> {
+  const internal = isInternalEvalEnvironment(environment);
+  if (internal) traceActivity = undefined;
+  const selectSessions = !internal && schedulerDeps.sessionSamplingRate > 0;
   let matchedRuleIds: readonly string[] | undefined =
     traceActivity && rules.traceTranscriptRules.length === 0 ? [] : undefined;
+  let session: ScheduledEvals["session"];
   if (
     rules.observationRules.length === 0 &&
-    !(traceActivity && rules.traceTranscriptRules.length > 0)
+    !(traceActivity && rules.traceTranscriptRules.length > 0) &&
+    !selectSessions
   ) {
-    return matchedRuleIds;
+    return { traceRuleIds: matchedRuleIds };
   }
 
   try {
@@ -114,6 +172,13 @@ export async function scheduleEvals({
     if (traceActivity && rules.traceTranscriptRules.length > 0) {
       matchedRuleIds = await matchTranscriptRules(
         { observation, traceActivity, schedulerDeps },
+        buildFailureContext,
+      );
+    }
+    if (selectSessions) {
+      session = matchSessionRules(
+        observation,
+        schedulerDeps,
         buildFailureContext,
       );
     }
@@ -126,9 +191,33 @@ export async function scheduleEvals({
       });
     }
   } catch (error) {
-    reportSchedulingFailure(error, rules, buildFailureContext());
+    reportSchedulingFailure(
+      error,
+      rules,
+      buildFailureContext(),
+      Boolean(traceActivity && rules.traceTranscriptRules.length > 0),
+    );
   }
-  return matchedRuleIds;
+  return { traceRuleIds: matchedRuleIds, session };
+}
+
+function matchSessionRules(
+  observation: ObservationForScheduling["observation"],
+  schedulerDeps: EvalSchedulerDeps,
+  buildFailureContext: () => SchedulingFailureContext,
+) {
+  try {
+    return selectSessionDispatchRules(
+      observation,
+      schedulerDeps.sessionSamplingRate,
+      schedulerDeps.sessionRules,
+    );
+  } catch (error) {
+    logger.warn("Failed to match session transcript rules", {
+      error,
+      ...buildFailureContext(),
+    });
+  }
 }
 
 async function matchTranscriptRules(
@@ -149,14 +238,20 @@ function reportSchedulingFailure(
   error: unknown,
   rules: EvalRules,
   context: SchedulingFailureContext,
+  matchesTraceRules: boolean,
 ): void {
   if (rules.observationRules.length > 0) {
     traceException(error);
     logger.error("Failed to schedule observation evals", { error, ...context });
-  } else {
+  } else if (matchesTraceRules) {
     logger.warn("Failed to normalize observation for trace transcript rules", {
       error,
       ...context,
     });
+  } else {
+    logger.warn(
+      "Failed to normalize observation for session transcript rules",
+      { error, ...context },
+    );
   }
 }
