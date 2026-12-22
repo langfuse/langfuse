@@ -50,6 +50,8 @@ use super::{
 };
 
 pub(super) const MAX_MCP_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+const INVALID_ANSWER_MESSAGE: &str =
+    "Upstream MCP server did not return a valid JSON-RPC response to this request";
 const FORWARDED_TRACE_HEADERS: &[&str] = &["traceparent", "tracestate", "baggage"];
 
 pub(super) struct EarlyResponse {
@@ -83,7 +85,10 @@ enum ProcessedUpstreamBody {
         initialize_accepted: bool,
     },
     UnparseableFiltered,
-    Raw(Vec<u8>),
+    Raw {
+        bytes: Vec<u8>,
+        error_message: Option<&'static str>,
+    },
 }
 
 impl ProcessedUpstreamBody {
@@ -664,6 +669,7 @@ async fn finish_upstream_mcp_response(
             ),
             max_execution_time: ctx.execution_limits.max_execution_time,
             stall_timeout: ctx.execution_limits.stall_timeout,
+            expected_id: ctx.parsed.id.clone(),
             source: ctx.source,
         };
         return relay_sse_response(
@@ -1051,8 +1057,11 @@ fn finalize_buffered_response(
                 correlation,
             )
         }
-        ProcessedUpstreamBody::Raw(raw_bytes) => {
-            let level = if http_is_error {
+        ProcessedUpstreamBody::Raw {
+            bytes,
+            error_message,
+        } => {
+            let level = if http_is_error || error_message.is_some() {
                 McpObservationLevel::Error
             } else {
                 McpObservationLevel::Default
@@ -1060,13 +1069,15 @@ fn finalize_buffered_response(
             telemetry_session.finish(
                 Some(upstream_status.as_u16()),
                 level,
-                http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16())),
+                error_message.map(str::to_owned).or_else(|| {
+                    http_is_error.then(|| format!("Upstream MCP HTTP {}", upstream_status.as_u16()))
+                }),
                 None,
             );
             crate::providers::record_provider_status(correlation.observation(), upstream_status);
             buffered_mcp_response(
                 upstream_status,
-                raw_bytes,
+                bytes,
                 forwarded_headers,
                 budget.deadline,
                 budget.stall_timeout,
@@ -1119,8 +1130,16 @@ fn process_buffered_response(
     {
         output_bytes = translated;
     }
+    let requires_answer =
+        needs_telemetry && options.upstream_status.is_success() && expected_id.is_some();
     let Some(mut json_value) = parsed else {
-        return ProcessedUpstreamBody::Raw(output_bytes);
+        // `Value` rejects some answers that clients accept, such as lone surrogates in strings.
+        let is_invalid =
+            requires_answer && !is_json_rpc_response_payload(&output_bytes, expected_id);
+        return ProcessedUpstreamBody::Raw {
+            bytes: output_bytes,
+            error_message: is_invalid.then_some(INVALID_ANSWER_MESSAGE),
+        };
     };
     let initialize_accepted = method == "initialize"
         && jsonrpc_has_result(&json_value)
@@ -1129,7 +1148,12 @@ fn process_buffered_response(
     let (rpc_is_error, rpc_error_message, output) = if needs_telemetry {
         let include_content = matches!(options.telemetry, TelemetryCapture::FullContent);
         let (is_error, error_message, output) =
-            extract_response_outcome(&mut json_value, include_content);
+            extract_response_outcome(&mut json_value, expected_id, include_content).unwrap_or_else(
+                || {
+                    let message = requires_answer.then(|| INVALID_ANSWER_MESSAGE.to_owned());
+                    (requires_answer, message, None)
+                },
+            );
         let bounded_output = (output_bytes.len() <= crate::capture::MAX_OUTPUT_CAPTURE_BYTES)
             .then_some(output)
             .flatten();

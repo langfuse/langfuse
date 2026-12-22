@@ -904,10 +904,13 @@ pub(crate) fn is_json_rpc_response_payload(payload: &[u8], expected_id: Option<&
 
 /// Extracts telemetry outcome from a parsed JSON-RPC response, taking ownership of
 /// `result`/`error` when `include_content` is true to avoid cloning large payloads.
+/// Returns `None` when `value` does not answer the request with `expected_id`. Errors
+/// count regardless of their id, because servers may not know it when they fail.
 pub(crate) fn extract_response_outcome(
     value: &mut Value,
+    expected_id: Option<&Value>,
     include_content: bool,
-) -> (bool, Option<String>, Option<Value>) {
+) -> Option<(bool, Option<String>, Option<Value>)> {
     if jsonrpc_has_error(value)
         && let Some(error) = value.get_mut("error")
     {
@@ -926,10 +929,11 @@ pub(crate) fn extract_response_outcome(
             })
         };
         let output = include_content.then(|| error.take());
-        return (true, message, output);
+        return Some((true, message, output));
     }
 
     if jsonrpc_has_result(value)
+        && expected_id.is_none_or(|id| value.get("id") == Some(id))
         && let Some(result) = value.get_mut("result")
     {
         let is_tool_error = result
@@ -952,10 +956,10 @@ pub(crate) fn extract_response_outcome(
             }
             result.take()
         });
-        return (is_tool_error, error_message, output);
+        return Some((is_tool_error, error_message, output));
     }
 
-    (false, None, None)
+    None
 }
 
 pub(crate) fn jsonrpc_result(id: &Value, result: &Value) -> Value {
