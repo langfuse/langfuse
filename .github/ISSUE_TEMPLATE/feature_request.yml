@@ -17,10 +17,4 @@ body:
   - type: textarea
     attributes:
       label: Additional information
-      description: Add any other information or links to related issues or discussions above the line.
-      value: |-
-
-
-        ---
-
-        To upvote this feature request, react with 👍 to this issue.
+      description: Add any other information or links to related issues or discussions.

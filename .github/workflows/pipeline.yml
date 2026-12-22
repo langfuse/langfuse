@@ -334,8 +334,8 @@ jobs:
         run: pnpm change check
       - name: agent setup tests
         run: node --test scripts/agents/sync-agent-shims.test.mjs
-      - name: cursor PR label tests
-        run: node --test scripts/github/label-cursor-prs.test.mjs
+      - name: GitHub automation tests
+        run: node --test scripts/github/*.test.mjs
       - name: unit test discovery
         run: node --test scripts/run-unit-tests.test.mjs
       - name: vitest CI reporter tests
