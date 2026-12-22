@@ -183,6 +183,7 @@ export async function setTopicsAutomaticProcessing(
     validateTopicRuleSampling(
       await getProjectTopicsPolicy(projectId),
       sampling,
+      rule.sampling,
     );
   if (enabled) await checkStoredTopicsModels(config);
 

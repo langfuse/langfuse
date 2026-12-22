@@ -42,12 +42,13 @@ export function TopicRuleDialog({
   /** Opens the new facet page; absent when the project cannot create facets. */
   onCreateFacet?: () => void;
 }) {
+  const storedPercent = Math.round(rule.sampling * 1000) / 10;
   const form = useForm<TopicRuleForm>({
     defaultValues: {
       name: rule.name,
       filter: rule.filter,
       facetIds: rule.facetIds,
-      samplingPercent: Math.round(rule.sampling * 1000) / 10,
+      samplingPercent: storedPercent,
       paused: rule.enabled === false,
     },
   });
@@ -98,7 +99,11 @@ export function TopicRuleDialog({
       name: values.name.trim(),
       filter: values.filter,
       facetIds: values.facetIds,
-      sampling: samplePercent / 100,
+      // An unchanged rate may exceed the organization's cap; saving must not lower it.
+      sampling:
+        values.samplingPercent === storedPercent
+          ? undefined
+          : samplePercent / 100,
     });
     if (values.paused !== (rule.enabled === false))
       await setEnabled.mutateAsync({

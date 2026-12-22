@@ -587,12 +587,15 @@ export async function getTopicRule(
   return row ? topicRule(row) : null;
 }
 
+/** A stored rate above the cap stays valid, so other edits of the map still save. */
 export function validateTopicRuleSampling(
   policy: Pick<OrganizationTopicsSettings, "maxSamplingRate">,
   sampling: number | undefined,
+  storedSampling?: number,
 ) {
   if (
     sampling !== undefined &&
+    sampling !== storedSampling &&
     policy.maxSamplingRate !== null &&
     sampling > policy.maxSamplingRate
   )
@@ -690,7 +693,11 @@ export async function writeTopicRule(
         : (policy.maxSamplingRate ?? undefined)),
     filter: input.filter ?? existing?.filter ?? [],
   });
-  validateTopicRuleSampling(policy, input.sampling);
+  validateTopicRuleSampling(
+    policy,
+    input.sampling,
+    existing && Number(existing.sampling),
+  );
   const data = {
     name,
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,

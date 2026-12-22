@@ -138,17 +138,19 @@ export function TopicTraceFilterSection({
             spacing="flush"
           />
         ) : (
-          <ObservationFilterBuilder
-            columns={model.builderColumns}
-            filterState={filters}
-            onChange={onFiltersChange}
-            queryOnlyColumnIds={topicsFilterQueryOnlyColumnIds}
-            operators={traceTranscriptFilterDefinition.operators}
-          />
+          <>
+            <ObservationFilterBuilder
+              columns={model.builderColumns}
+              filterState={filters}
+              onChange={onFiltersChange}
+              queryOnlyColumnIds={topicsFilterQueryOnlyColumnIds}
+              operators={traceTranscriptFilterDefinition.operators}
+            />
+            {model.error ? (
+              <p className="text-destructive text-xs">{model.error}</p>
+            ) : null}
+          </>
         )}
-        {model.error && (model.mode === "builder" || filters.length === 0) ? (
-          <p className="text-destructive text-xs">{model.error}</p>
-        ) : null}
       </section>
       <section className="flex min-h-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

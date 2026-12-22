@@ -95,6 +95,23 @@ describe("saveTopicRule", () => {
     expect(mocks.create.mock.calls[0][0].data.sampling).toBe(0.1);
   });
 
+  it("saves other edits of a map whose stored rate is above a later limit", async () => {
+    mocks.policy.mockResolvedValue({ maxSamplingRate: 0.1 });
+    mocks.findRules.mockResolvedValue([savedRow]);
+    const input = {
+      projectId,
+      id: savedRow.id,
+      facetIds: ["intent"],
+      filter: [],
+    } satisfies Parameters<typeof saveTopicRule>[0];
+
+    await saveTopicRule({ ...input, sampling: savedRow.sampling });
+    expect(mocks.update.mock.calls[0][0].data.sampling).toBe(savedRow.sampling);
+    await expect(saveTopicRule({ ...input, sampling: 0.2 })).rejects.toThrow(
+      /sampling/i,
+    );
+  });
+
   it("stores the sampling rate on the rule", async () => {
     const rule = await saveTopicRule({
       projectId,

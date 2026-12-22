@@ -179,7 +179,7 @@ export function TopicSetupFlowDialog({
         busy,
         canWrite,
         canLeaveQuestions,
-        canStart: canStart && canLeaveQuestions && !traceFilter.error,
+        canStart: canStart && canLeaveQuestions,
         filterValid: filterValid && canLeaveQuestions,
       });
   const notice =
@@ -419,9 +419,6 @@ export function TopicSetupFlowDialog({
               {costEstimate}
             </div>
           ) : null}
-          {step === "review" && traceFilter.error && (
-            <p className="text-destructive text-sm">{traceFilter.error}</p>
-          )}
           {error ? <p className="text-destructive text-sm">{error}</p> : null}
         </div>
         {!viewerBlocked && (

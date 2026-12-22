@@ -1,5 +1,4 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/router";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -12,10 +11,12 @@ import {
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { Form } from "@/src/components/design-system/Form/Form";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { InlineErrorState } from "@/src/components/design-system/InlineErrorState/InlineErrorState";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import Header from "@/src/components/layouts/header";
+import { env } from "@/src/env.mjs";
 import { useFormSubmission } from "@/src/features/form-validation/useFormSubmission";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
@@ -95,7 +96,7 @@ function OrganizationTopicsForm({
           : String(Math.round(initial.maxSamplingRate * 100)),
     },
   });
-  const router = useRouter();
+  const connectionSettingsUrl = `${window.location.origin}${env.NEXT_PUBLIC_BASE_PATH ?? ""}/organization/${orgId}/settings/llm-connections`;
   const managed = useWatch({ control: form.control, name: "manageModels" });
   const models = useWatch({ control: form.control, name: "models" });
   const modelErrors = form.formState.errors.models;
@@ -197,14 +198,10 @@ function OrganizationTopicsForm({
                 <div className="flex flex-col gap-4">
                   <p className="text-muted-foreground text-sm">
                     Choose all three models from your{" "}
-                    <a
-                      className="text-link hover:text-link-hover underline underline-offset-2"
-                      href={`/organization/${orgId}/settings/llm-connections`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      organization LLM connections
-                    </a>
+                    <InlineButton
+                      text="organization LLM connections"
+                      href={connectionSettingsUrl}
+                    />
                     .
                   </p>
                   <TopicModelRows
@@ -212,8 +209,10 @@ function OrganizationTopicsForm({
                     disabled={!canWrite || submission.isSubmitting}
                     providerGroups={providerGroups}
                     onConfigureProviders={() =>
-                      router.push(
-                        `/organization/${orgId}/settings/llm-connections`,
+                      window.open(
+                        connectionSettingsUrl,
+                        "_blank",
+                        "noopener,noreferrer",
                       )
                     }
                     onSelect={(slot, model) =>
