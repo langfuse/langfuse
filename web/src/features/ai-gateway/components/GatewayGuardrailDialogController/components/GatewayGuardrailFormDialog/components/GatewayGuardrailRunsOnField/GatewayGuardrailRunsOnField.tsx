@@ -39,9 +39,13 @@ export function GatewayGuardrailRunsOnField({
 }: GatewayGuardrailRunsOnFieldProps) {
   const allowEntireInput = supportsEntireInputScope(action);
   const hasLastTurn = value.includes("LAST_TURN");
-  const hasEntireInput = value.includes("ENTIRE_INPUT");
+  const hasEntireInput = allowEntireInput && value.includes("ENTIRE_INPUT");
 
-  const options = GATEWAY_GUARDRAIL_TARGETS.map((target) => {
+  const availableTargets = allowEntireInput
+    ? GATEWAY_GUARDRAIL_TARGETS
+    : GATEWAY_GUARDRAIL_TARGETS.filter((target) => target !== "ENTIRE_INPUT");
+
+  const options = availableTargets.map((target) => {
     if (target === "LAST_TURN") {
       return {
         value: target,
@@ -53,18 +57,13 @@ export function GatewayGuardrailRunsOnField({
       };
     }
     if (target === "ENTIRE_INPUT") {
-      const targetDisabled = !allowEntireInput || hasLastTurn;
-      let description: string = GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS[target];
-      if (!allowEntireInput) {
-        description = "Only available when action is Redact, Log, or Enforce.";
-      } else if (hasLastTurn) {
-        description = "Remove Last turn to select Entire input.";
-      }
       return {
         value: target,
         label: GATEWAY_GUARDRAIL_TARGET_LABELS[target],
-        disabled: targetDisabled,
-        description,
+        disabled: hasLastTurn,
+        description: hasLastTurn
+          ? "Remove Last turn to select Entire input."
+          : GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS[target],
       };
     }
     return {
