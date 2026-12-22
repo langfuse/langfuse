@@ -77,6 +77,15 @@ export function extractSkillsFromObservation({
     return {};
   }
 
+  // Generic file reads only match names from the skills catalog, so spans
+  // without a catalog can skip parsing the tool arguments.
+  if (
+    ["readFile", "read_file", "Read", "read"].includes(name) &&
+    !(available?.success && available.data.length > 0)
+  ) {
+    return {};
+  }
+
   const candidates = getSkillLoadRequestsFromInput(
     name,
     input,

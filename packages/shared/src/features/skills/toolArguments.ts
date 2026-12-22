@@ -15,6 +15,7 @@ const SKILL_TOOL_NAMES = new Set([
   "readFile",
   "read_file",
   "Read",
+  "read",
 ]);
 
 /** Filters unsupported tools before decoding their arguments or skill catalog. */
@@ -83,7 +84,8 @@ export function getSkillLoadRequestsFromArguments(
   if (
     toolName === "readFile" ||
     toolName === "read_file" ||
-    toolName === "Read"
+    toolName === "Read" ||
+    toolName === "read"
   ) {
     const path = args.path ?? args.file_path;
     if (typeof path !== "string") return [];

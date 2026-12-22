@@ -29,7 +29,7 @@ pub(super) const TOOL_RULES: &[ToolRule] = &[
         file_path: FileSource::Argument(&["path"]),
     },
     ToolRule {
-        names: &["readFile", "read_file", "Read"],
+        names: &["readFile", "read_file", "Read", "read"],
         skill_name: SkillNameSource::FromPath,
         file_path: FileSource::Argument(&["path", "file_path"]),
     },
