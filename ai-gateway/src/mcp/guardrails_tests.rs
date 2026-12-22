@@ -548,6 +548,10 @@ async fn response_guardrails_scan_everything_except_opaque_data() {
         json!({"content": [{"type": "image", "data": "aGk=", "mimeType": "image/png", "text": "SECRET_TOKEN"}]}),
         json!({"content": [{"type": "text", "text": "a", "data": "SECRET_TOKEN"}]}),
         json!({"content": [{"type": "SECRET_TOKEN"}]}),
+        // Task IDs cannot be redacted: the client needs them to fetch the result.
+        json!({"task": {"taskId": "bob@example.com", "status": "working"}}),
+        json!({"resultType": "task", "taskId": "bob@example.com", "status": "working"}),
+        json!({"content": [], "_meta": {"io.modelcontextprotocol/related-task": {"taskId": "bob@example.com"}}}),
         json!({"resultType": "input_required", "inputRequests": {"q": {"method": "elicitation/create", "params": {"message": "SECRET_TOKEN"}}}}),
     ] {
         let blocked = harness.call_tool_json(1, "echo", result).await;

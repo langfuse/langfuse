@@ -83,9 +83,21 @@ static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
         .node(),
     ),
     // A client's answer to a question the server asked.
-    ("result", spec::EVERYTHING),
+    (
+        "result",
+        spec::Object::new(&[("_meta", MCP_RESULT_META)])
+            .open()
+            .node(),
+    ),
     ("error", MCP_ERROR),
 ])
+.open()
+.node();
+
+const MCP_RESULT_META: spec::Node = spec::Object::new(&[(
+    "io.modelcontextprotocol/related-task",
+    spec::Object::new(&[("taskId", spec::FIXED)]).open().node(),
+)])
 .open()
 .node();
 
@@ -138,10 +150,27 @@ const MCP_TOOL_RESULT: spec::Node = spec::Object::new(&[
     ("content", spec::each(&MCP_CONTENT_ITEM)),
     ("structuredContent", spec::EVERYTHING),
     ("isError", spec::EVERYTHING),
-    ("_meta", spec::EVERYTHING),
+    ("_meta", MCP_RESULT_META),
     ("resultType", spec::FIXED),
     ("inputRequests", spec::EVERYTHING),
     ("requestState", spec::OPAQUE),
+    // A call that became a task returns its state in `task` (2025-11-25) or
+    // directly in the result (2026-07-28).
+    (
+        "task",
+        spec::Object::new(&[
+            ("taskId", spec::FIXED),
+            ("status", spec::FIXED),
+            ("createdAt", spec::FIXED),
+            ("lastUpdatedAt", spec::FIXED),
+        ])
+        .open()
+        .node(),
+    ),
+    ("taskId", spec::FIXED),
+    ("status", spec::FIXED),
+    ("createdAt", spec::FIXED),
+    ("lastUpdatedAt", spec::FIXED),
 ])
 .open()
 .node();
@@ -151,6 +180,7 @@ const MCP_TASK: spec::Node = spec::Object::new(&[
     ("result", MCP_TOOL_RESULT),
     ("error", MCP_ERROR),
     ("inputRequests", spec::EVERYTHING),
+    ("_meta", MCP_RESULT_META),
     ("resultType", spec::FIXED),
     ("taskId", spec::FIXED),
     ("status", spec::FIXED),
