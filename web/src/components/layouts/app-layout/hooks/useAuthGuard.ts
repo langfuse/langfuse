@@ -5,8 +5,12 @@
 
 import { useRouter } from "next/router";
 import * as z from "zod";
-import { PATH_CONSTANTS } from "../utils/pathClassification";
-import { getSafeRedirectPath, stripBasePath } from "@/src/utils/redirect";
+import { PATH_CONSTANTS, classifyPath } from "../utils/pathClassification";
+import {
+  buildSignInRedirectUrl,
+  getSafeRedirectPath,
+  stripBasePath,
+} from "@/src/utils/redirect";
 import type { SessionContextValue } from "next-auth/react";
 
 /** Result of auth guard evaluation */
@@ -48,25 +52,9 @@ export function useAuthGuard(
     pathname.startsWith(p),
   );
   const isPublicPath = pathname.startsWith("/public/");
-
-  // Check if path is publishable (can be accessed without authentication)
-  const isPublishable = PATH_CONSTANTS.publishable.some((path) => {
-    // Case 1: Exact match (e.g., pathname === "/auth/reset-password")
-    if (pathname === path) return true;
-
-    // Case 2: Prefix match for dynamic routes
-    // Example: path = "/project/[projectId]/traces/[traceId]"
-    //   -> pathPrefix = "/project/[^/]+/traces" (last segment removed, params converted to regex)
-    //   -> matches pathname like "/project/abc123/traces/xyz789"
-    // This allows shared trace/session links to be accessed without authentication
-    const pathPrefix = path
-      .split("/")
-      .slice(0, -1)
-      .join("/")
-      .replace(/\[([^\]]+)\]/g, "[^/]+");
-    const prefixRegex = new RegExp(`^${pathPrefix}/`);
-    return prefixRegex.test(pathname);
-  });
+  // Shared traces and sessions stay reachable without a session; private ones
+  // redirect from the detail page once access is denied.
+  const { isPublishable } = classifyPath(pathname, asPath);
 
   // Invalid user - has session but no DB user
   // This can happen if user was deleted from DB but still has valid JWT
@@ -94,22 +82,9 @@ export function useAuthGuard(
       return { action: "loading", message: "Loading" };
     }
 
-    // asPath already includes the base path when accessed via browser.
-    // Sanitize first (rejects open redirects and leftover route
-    // patterns), then strip the base path so router.replace does not
-    // double-prepend it.
-    const rawPath = asPath || pathname || "/";
-    const pathToStore = stripBasePath(getSafeRedirectPath(rawPath));
-
-    // Only include targetPath if it's not the root
-    const targetPathQuery =
-      pathToStore !== "/"
-        ? `?targetPath=${encodeURIComponent(pathToStore)}`
-        : "";
-
     return {
       action: "redirect",
-      url: `/auth/sign-in${targetPathQuery}`,
+      url: buildSignInRedirectUrl({ asPath, pathname }),
       message: "Redirecting",
     };
   }

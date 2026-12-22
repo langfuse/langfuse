@@ -28,10 +28,8 @@ removals:
   cache read $0.10 (0.05x, matching the Sonnet 5.5 cache-hit exception). Added
   to `default-model-prices.json` and `anthropicModels` (inserted after
   `claude-sonnet-5-5`, not first/default). Its `matchPattern` covers bare ID
-  plus both `us.` and `global.` CRIS prefixes (AWS's `bedrock-runtime` "API
-  model IDs" table confirms Sonnet 5.6 supports only `global` and `us`, not
-  `eu`/`jp`/`au`, and the model is absent from `bedrock-mantle`); no separate
-  `-bedrock-regional` entry is added.
+  plus the full Bedrock CRIS prefix set (`eu.`, `us.`, `apac.`, `au.`, `jp.`,
+  `in.`, `ca.`, `global.`); no separate `-bedrock-regional` entry is added.
 - `claude-opus-5-6` — GA, $4/$20 Standard, cache write $5 (5m) / $8 (1h),
   cache read $0.20 (0.05x, matching the Opus 5.5 exception), plus a Fast mode
   tier at 2x Standard ($8/$40, cache read $0.40). Opus 5.6 Fast mode is
@@ -41,9 +39,9 @@ removals:
   tier is still priced on this entry because a `speed: "fast"` request
   against this ID can only exist if a supporting platform processed it
   successfully. Added to `default-model-prices.json` and `anthropicModels`
-  (inserted after `claude-opus-5-5-fast`, not first/default). Its
-  `matchPattern` covers bare ID plus both `us.` and `global.` CRIS prefixes
-  (same AWS table scoping as Sonnet 5.6); no separate `-bedrock-regional`
+  (inserted before `claude-opus-5-5`, not first/default). Its `matchPattern`
+  covers bare ID plus the full Bedrock CRIS prefix set (`eu.`, `us.`, `apac.`,
+  `au.`, `jp.`, `in.`, `ca.`, `global.`); no separate `-bedrock-regional`
   entry is added.
 
 No `claude-opus-5-6-fast` top-level entry was added (unlike
@@ -62,8 +60,8 @@ deprecation batch, and no new major model.
 
 | Provider  | Model                      | Change  | Comments                                                                      |
 | --------- | --------------------------- | ------- | ------------------------------------------------------------------------------ |
-| Anthropic | claude-sonnet-5-6            | added   | New GA model. $2/$10 Standard, cache write $2.50(5m)/$4(1h), cache read $0.10 (0.05x). Covers `global.` and `us.` CRIS prefixes in one entry (AWS table confirms only `global`/`us` supported). Added to `default-model-prices.json` and `anthropicModels`. |
-| Anthropic | claude-opus-5-6              | added   | New GA model. $4/$20 Standard, cache write $5(5m)/$8(1h), cache read $0.20 (0.05x); Fast mode 2x ($8/$40, cache read $0.40) — priced despite Fast mode being unavailable on the direct Claude API (Google Cloud only). Covers `global.` and `us.` CRIS prefixes in one entry. Added to `default-model-prices.json` and `anthropicModels`. No `-fast` top-level entry (no official dedicated Foundry ID). |
+| Anthropic | claude-sonnet-5-6            | added   | New GA model. $2/$10 Standard, cache write $2.50(5m)/$4(1h), cache read $0.10 (0.05x). Covers all standard Bedrock CRIS prefixes (`eu.`/`us.`/`apac.`/`au.`/`jp.`/`in.`/`ca.`/`global.`) in one entry. Added to `default-model-prices.json` and `anthropicModels`. |
+| Anthropic | claude-opus-5-6              | added   | New GA model. $4/$20 Standard, cache write $5(5m)/$8(1h), cache read $0.20 (0.05x); Fast mode 2x ($8/$40, cache read $0.40) — priced despite Fast mode being unavailable on the direct Claude API (Google Cloud only). Covers all standard Bedrock CRIS prefixes in one entry. Added to `default-model-prices.json` and `anthropicModels`. No `-fast` top-level entry (no official dedicated Foundry ID). |
 | Anthropic | claude-opus-5-5             | none    | Confirmed unchanged: $4/$20, cache read $0.20 (0.05x); Fast mode $8/$40.      |
 | Anthropic | claude-opus-5               | none    | Confirmed unchanged: $5/$25, cache read $0.50; Fast mode $10/$50 (research preview). |
 | Anthropic | claude-opus-4-8             | none    | Confirmed unchanged: $5/$25, cache read $0.50; no Fast mode tier.             |

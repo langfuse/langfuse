@@ -848,6 +848,111 @@ describe("GatewayMcpOAuthService", () => {
     expect(mockFetch).toHaveBeenCalledTimes(callsAfterExpired);
   });
 
+  it("reports only the login provider's response time as wait, for successful and failed token requests", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const setRedis = mockRedis.set.getMockImplementation()!;
+    try {
+      const respondAfter = (waitMs: number, response: Response) =>
+        mockFetch.mockImplementationOnce(async () => {
+          vi.advanceTimersByTime(waitMs);
+          return response;
+        });
+      // Lock acquisition and other Redis writes are our own work.
+      mockRedis.set.mockImplementation(async (...args) => {
+        vi.advanceTimersByTime(50);
+        return setRedis(...args);
+      });
+      const onLoginProviderWait = vi.fn();
+
+      const oauthConfig = {
+        ...defaultStoredOAuthConfig("automatic"),
+        clientId: "cid-1",
+        issuer: "https://as.example.com",
+        tokenEndpoint: "https://as.example.com/token",
+        tokenEndpointAuthMethod: "none" as const,
+      };
+      const expiredToken = encrypt(
+        JSON.stringify({
+          v: 1,
+          kind: "oauth_token",
+          accessToken: "at_expired",
+          refreshToken: "rt_1",
+          tokenType: "Bearer",
+          expiresAt: Date.now() - 10_000,
+          scope: null,
+          issuer: oauthConfig.issuer,
+          resource: "https://mcp.example.com/mcp",
+        }),
+      );
+      const fake = createFakeOAuthPrisma({ oauthConfig });
+      fake.setUserCred(expiredToken);
+      const service = new GatewayMcpOAuthService(fake.prisma);
+      const refresh = () =>
+        service.resolveAccessToken({
+          organizationId: "org-1",
+          server: {
+            id: "srv-1",
+            url: "https://mcp.example.com/mcp",
+            oauthConfig,
+          },
+          userId: "user-1",
+          userEncryptedCredential: expiredToken,
+          isResolvePath: true,
+          onLoginProviderWait,
+        });
+
+      respondAfter(700, new Response("down", { status: 503 }));
+      expect(await refresh()).toEqual({ status: "missing" });
+      respondAfter(
+        300,
+        jsonResponse({ access_token: "at_new", token_type: "Bearer" }),
+      );
+      expect(await refresh()).toEqual({
+        status: "ready",
+        accessToken: "at_new",
+      });
+      // Another request already stored a fresh token, so no provider is called.
+      await refresh();
+      expect(onLoginProviderWait.mock.calls).toEqual([[700], [300]]);
+
+      onLoginProviderWait.mockClear();
+      const mint = () =>
+        service.resolveClientCredentialsBearerHeader({
+          organizationId: "org-1",
+          server: {
+            id: "srv-m2m",
+            url: "https://mcp.example.com/mcp",
+            oauthConfig: {
+              ...defaultStoredOAuthConfig("static"),
+              clientId: "m2m-client-1",
+              tokenUrlOverride: "https://as.example.com/token",
+            },
+            encryptedCredential: encrypt("m2m-secret"),
+            updatedAt: 1,
+          },
+          isResolvePath: true,
+          onLoginProviderWait,
+        });
+      respondAfter(100, jsonResponse({ error: "invalid_client" }, 401));
+      respondAfter(
+        200,
+        jsonResponse({
+          access_token: "at_m2m",
+          token_type: "Bearer",
+          expires_in: 3600,
+        }),
+      );
+      const minted = await mint();
+      expect(minted.status).toBe("ready");
+      // A cached token must not report the wait of the request that minted it.
+      expect(await mint()).toEqual(minted);
+      expect(onLoginProviderWait.mock.calls).toEqual([[300]]);
+    } finally {
+      mockRedis.set.mockImplementation(setRedis);
+      vi.useRealTimers();
+    }
+  });
+
   it("does not resurrect a user credential disconnected during an in-flight token refresh", async () => {
     const expiredEncrypted = encrypt(
       JSON.stringify({

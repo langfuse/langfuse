@@ -291,6 +291,7 @@ const events = {
   integrations: [
     "posthog_form_submitted",
     "blob_storage_form_submitted",
+    "audit_log_export_form_submitted",
     "mixpanel_form_submitted",
   ],
   sign_in: ["cloud_region_switch", "button_click"],
@@ -570,6 +571,7 @@ const events = {
     "budget_reset",
     "agent_setup_instructions_viewed",
     "agent_setup_instructions_copied",
+    "agent_setup_profile_downloaded",
     "guardrail_created",
     "guardrail_updated",
     "guardrail_targets_updated",

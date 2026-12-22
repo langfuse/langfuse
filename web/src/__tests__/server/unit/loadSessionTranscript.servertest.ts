@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
+import { TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import { loadSessionTranscript } from "@/src/features/events/server/loadSessionTranscript";
 
@@ -164,7 +164,7 @@ it.each([
             level: "DEFAULT",
             statusMessage: null,
           })[0],
-          input: "x".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+          input: "x".repeat(TRANSCRIPT_MAX_CHARACTERS + 1),
         },
       ],
     },

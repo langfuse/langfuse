@@ -5021,9 +5021,9 @@
   {
     "id": "d0a51d1d-7701-42ab-a495-a411a2c3ffa2",
     "modelName": "claude-sonnet-5-6",
-    "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5-6|(us\\.|global\\.)?anthropic\\.claude-sonnet-5-6(-v1(:0)?)?)$",
+    "matchPattern": "(?i)^((anthropic\\/)?claude-sonnet-5-6|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-sonnet-5-6(-v1(:0)?)?)$",
     "createdAt": "2026-12-21T00:00:00.000Z",
-    "updatedAt": "2026-12-21T00:00:00.000Z",
+    "updatedAt": "2026-12-21T21:30:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -5285,9 +5285,9 @@
   {
     "id": "46b0ba52-55e8-40ce-82c9-2c8a055332fe",
     "modelName": "claude-opus-5-6",
-    "matchPattern": "(?i)^((anthropic\\/)?claude-opus-5-6|(us\\.|global\\.)?anthropic\\.claude-opus-5-6(-v1(:0)?)?)$",
+    "matchPattern": "(?i)^((anthropic\\/)?claude-opus-5-6|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|in\\.|ca\\.|global\\.)?anthropic\\.claude-opus-5-6(-v1(:0)?)?)$",
     "createdAt": "2026-12-21T00:00:00.000Z",
-    "updatedAt": "2026-12-21T00:00:00.000Z",
+    "updatedAt": "2026-12-21T21:30:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
