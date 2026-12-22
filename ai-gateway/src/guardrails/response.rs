@@ -20,11 +20,10 @@ use axum::http::{HeaderMap, header};
 use tokio::sync::Semaphore;
 
 use crate::{
-    capture,
     guardrails::spec::{self, walker},
     guardrails::text::Unreadable,
     inference::MemoryReservation,
-    resolution::{ApiFormat, ResolutionError},
+    resolution::ResolutionError,
     transport::identity_encoding,
 };
 
@@ -175,17 +174,20 @@ impl ParsedResponse {
     /// Parses the buffered `chunks` of a response according to `api_format` and
     /// `format`, charging parse and retained memory against `budget`, and keeps
     /// only the raw bytes plus the spans of the text found.
+    #[cfg(test)]
     pub(crate) fn parse(
-        api_format: ApiFormat,
+        api_format: crate::resolution::ApiFormat,
         format: ResponseFormat,
         chunks: Vec<Bytes>,
         budget: Option<&Arc<Semaphore>>,
     ) -> Result<Self, ResponseParseError> {
-        let spec = capture::response_spec(api_format).ok_or(ResponseParseError::Unreadable)?;
-        match format {
-            ResponseFormat::Json => parse_json(&spec.json, Body::new(chunks), budget),
-            ResponseFormat::Sse => parse_sse(&spec.sse, Body::new(chunks), budget),
-        }
+        let spec =
+            crate::capture::response_spec(api_format).ok_or(ResponseParseError::Unreadable)?;
+        let node = match format {
+            ResponseFormat::Json => &spec.json,
+            ResponseFormat::Sse => &spec.sse,
+        };
+        Self::parse_node(node, format, chunks, budget)
     }
 
     /// Parses a buffered JSON or SSE payload according to an explicit [`spec::Node`] tree.

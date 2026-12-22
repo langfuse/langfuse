@@ -213,14 +213,26 @@ impl Guardrails {
         body: Vec<Bytes>,
         incoming_headers: &HeaderMap,
     ) -> Result<Outcome, ResolutionError> {
-        let body_bytes = body.iter().map(Bytes::len).sum();
+        let Some(response_spec) = crate::capture::response_spec(api_format) else {
+            return Ok(fail_closed_response_outcome(
+                context.response_guardrails(),
+                BlockReason::Unreadable,
+            ));
+        };
+        let spec = PayloadSpec {
+            node: match format {
+                ResponseFormat::Json => &response_spec.json,
+                ResponseFormat::Sse => &response_spec.sse,
+            },
+            format,
+            location: GuardrailLocation::Response,
+            speaker: Speaker::Assistant,
+        };
         self.check_parsed_guardrails(
+            spec,
             context.response_guardrails(),
             context.attribution().organization_id().as_str(),
-            GuardrailLocation::Response,
-            Speaker::Assistant,
-            body_bytes,
-            move |budget| ParsedResponse::parse(api_format, format, body, Some(budget)),
+            body,
             incoming_headers,
         )
         .instrument(tracing::info_span!(
@@ -245,43 +257,28 @@ impl Guardrails {
             return Ok(Outcome::default());
         }
         observation.record_guardrails_evaluated();
-        let body_bytes = body.iter().map(Bytes::len).sum();
-        self.check_parsed_guardrails(
-            guardrails,
-            organization_id,
-            spec.location,
-            spec.speaker,
-            body_bytes,
-            move |budget| ParsedResponse::parse_node(spec.node, spec.format, body, Some(budget)),
-            incoming_headers,
-        )
-        .instrument(tracing::info_span!(
-            "mcp.guardrails",
-            otel.kind = "internal"
-        ))
-        .await
+        self.check_parsed_guardrails(spec, guardrails, organization_id, body, incoming_headers)
+            .instrument(tracing::info_span!(
+                "mcp.guardrails",
+                otel.kind = "internal"
+            ))
+            .await
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "shared CPU-pooled local + external guardrail pipeline for ParsedResponse payloads"
-    )]
-    async fn check_parsed_guardrails<F>(
+    async fn check_parsed_guardrails(
         &self,
+        spec: PayloadSpec,
         guardrails: &[Guardrail],
         organization_id: &str,
-        location: GuardrailLocation,
-        speaker: Speaker,
-        body_bytes: usize,
-        parse: F,
+        body: Vec<Bytes>,
         incoming_headers: &HeaderMap,
-    ) -> Result<Outcome, ResolutionError>
-    where
-        F: FnOnce(&Arc<Semaphore>) -> Result<ParsedResponse, ResponseParseError> + Send + 'static,
-    {
+    ) -> Result<Outcome, ResolutionError> {
         if !guardrails.iter().any(Guardrail::is_active) {
             return Ok(Outcome::default());
         }
+        let body_bytes = body.iter().map(Bytes::len).sum();
+        let location = spec.location;
+        let speaker = spec.speaker;
         let guardrails: Arc<[Guardrail]> = guardrails.into();
         let organization_id = organization_id.to_owned();
         let max_scan_bytes = self.max_scan_bytes;
@@ -294,7 +291,12 @@ impl Guardrails {
                 let budget = Arc::clone(&self.memory_budget);
                 move || {
                     let started = std::time::Instant::now();
-                    let parsed = match parse(&budget) {
+                    let parsed = match ParsedResponse::parse_node(
+                        spec.node,
+                        spec.format,
+                        body,
+                        Some(&budget),
+                    ) {
                         Ok(parsed) => Some(parsed),
                         Err(ResponseParseError::Unreadable) => None,
                         Err(ResponseParseError::Busy) => {

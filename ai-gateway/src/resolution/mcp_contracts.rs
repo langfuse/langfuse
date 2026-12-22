@@ -374,10 +374,10 @@ pub(super) fn decode_mcp(bytes: &[u8], now: u64) -> Result<McpResolvedContext, R
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
     if wire.version != 1
         || !valid_server_target(&wire.server)
-        || !wire.guardrails.iter().all(Guardrail::is_valid_from_resolve)
         || !wire
-            .response_guardrails
+            .guardrails
             .iter()
+            .chain(&wire.response_guardrails)
             .all(Guardrail::is_valid_from_resolve)
         || !wire.attribution.has_valid_identifiers()
         || !valid_ingestion_for_tenant(

@@ -167,31 +167,20 @@ impl StreamObserver for ExecutionCapture {
     }
 }
 
-pub(crate) fn relay<T: Send + 'static>(
+pub(crate) fn map_reqwest_error(error: &reqwest::Error) -> ProviderError {
+    if error.is_timeout() {
+        ProviderError::Timeout
+    } else {
+        ProviderError::Transport
+    }
+}
+
+pub(crate) fn upstream_chunks(
     upstream: reqwest::Response,
-    provider: &'static str,
-    deadline: Instant,
-    stall_timeout: Duration,
-    owner: T,
-    capture: ExecutionCapture,
-) -> Body {
-    relay_stream(
-        upstream.bytes_stream().map(|chunk| {
-            chunk.map_err(|error| {
-                if error.is_timeout() {
-                    ProviderError::Timeout
-                } else {
-                    ProviderError::Transport
-                }
-            })
-        }),
-        Some(provider),
-        deadline,
-        stall_timeout,
-        owner,
-        Some(capture),
-        true,
-    )
+) -> impl Stream<Item = Result<Bytes, ProviderError>> + Send + 'static {
+    upstream
+        .bytes_stream()
+        .map(|chunk| chunk.map_err(|error| map_reqwest_error(&error)))
 }
 
 /// Relay any chunk stream under `deadline` with independent upstream and
@@ -234,17 +223,8 @@ pub(crate) fn relay_with_prefix<T: Send + 'static>(
     capture: ExecutionCapture,
 ) -> Body {
     let head = futures_util::stream::iter(prefix.into_iter().map(Ok));
-    let tail = upstream.bytes_stream().map(|chunk| {
-        chunk.map_err(|error| {
-            if error.is_timeout() {
-                ProviderError::Timeout
-            } else {
-                ProviderError::Transport
-            }
-        })
-    });
     relay_stream(
-        head.chain(tail),
+        head.chain(upstream_chunks(upstream)),
         Some(provider),
         deadline,
         stall_timeout,

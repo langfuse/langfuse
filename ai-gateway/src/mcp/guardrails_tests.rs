@@ -51,6 +51,19 @@ fn assert_blocked_rpc(body: &Value, rpc_code: i64, data_code: &str) {
     assert_eq!(body["error"]["data"]["code"], data_code);
 }
 
+fn assert_span_guardrail(span: &Value, level: &str, outcome: Option<&str>) {
+    assert_eq!(
+        span_string_attr(span, "langfuse.observation.level"),
+        Some(level)
+    );
+    if let Some(outcome) = outcome {
+        assert_eq!(
+            span_metadata(span)["langfuse.gateway.guardrails.outcome"],
+            outcome
+        );
+    }
+}
+
 fn resolve_payload(upstream_url: &str, guardrails: &Value, response_guardrails: &Value) -> Value {
     let mut payload = mcp_resolve_payload(upstream_url, &[], "full");
     payload["attribution"]["user_groups"] = json!([]);
@@ -152,7 +165,7 @@ impl GuardrailTestHarness {
             .unwrap()
     }
 
-    async fn call_tool(
+    async fn call_tool_on(
         &self,
         server: &str,
         api_key: &str,
@@ -173,15 +186,13 @@ impl GuardrailTestHarness {
         .await
     }
 
-    async fn call_tool_json(
-        &self,
-        server: &str,
-        api_key: &str,
-        id: u64,
-        name: &str,
-        arguments: Value,
-    ) -> Value {
-        read_json(self.call_tool(server, api_key, id, name, arguments).await).await
+    async fn call_tool(&self, id: u64, name: &str, arguments: Value) -> reqwest::Response {
+        self.call_tool_on("docs", "lg_test", id, name, arguments)
+            .await
+    }
+
+    async fn call_tool_json(&self, id: u64, name: &str, arguments: Value) -> Value {
+        read_json(self.call_tool(id, name, arguments).await).await
     }
 
     async fn collect_spans(&self) -> Vec<Value> {
@@ -233,27 +244,33 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
     })
     .await;
 
-    let blocked = harness
-        .call_tool_json(
-            "docs-block",
-            "lg_block",
-            1,
-            "lookup",
-            json!({"note": "alice@example.com SECRET_TOKEN"}),
-        )
-        .await;
+    let blocked = read_json(
+        harness
+            .call_tool_on(
+                "docs-block",
+                "lg_block",
+                1,
+                "lookup",
+                json!({"note": "alice@example.com SECRET_TOKEN"}),
+            )
+            .await,
+    )
+    .await;
     assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
     assert!(upstream_bodies.lock().unwrap().is_empty());
 
-    let redacted = harness
-        .call_tool_json(
-            "docs-redact",
-            "lg_redact",
-            2,
-            "lookup",
-            json!({"email": "bob@example.com"}),
-        )
-        .await;
+    let redacted = read_json(
+        harness
+            .call_tool_on(
+                "docs-redact",
+                "lg_redact",
+                2,
+                "lookup",
+                json!({"email": "bob@example.com"}),
+            )
+            .await,
+    )
+    .await;
     assert_eq!(redacted["result"]["content"][0]["text"], "ok");
     assert_eq!(
         upstream_bodies.lock().unwrap()[0]["params"]["arguments"]["email"],
@@ -277,12 +294,12 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
         .iter()
         .find(|s| span_string_attr(s, "langfuse.observation.level") == Some("ERROR"))
         .expect("blocked span");
+    assert_span_guardrail(blocked_span, "ERROR", Some("block"));
     let blocked_meta = span_metadata(blocked_span);
     assert_eq!(
         blocked_meta["langfuse.gateway.guardrails.gr-block"],
         "block"
     );
-    assert_eq!(blocked_meta["langfuse.gateway.guardrails.outcome"], "block");
     assert_eq!(blocked_meta["langfuse.gateway.error.origin"], "client");
     assert_eq!(
         blocked_meta["langfuse.gateway.error.type"],
@@ -294,17 +311,13 @@ async fn request_guardrails_block_redact_and_record_mcp_telemetry() {
         .iter()
         .find(|s| span_string_attr(s, "langfuse.observation.level") == Some("WARNING"))
         .expect("redacted span");
+    assert_span_guardrail(redacted_span, "WARNING", Some("redact"));
     assert_eq!(
         span_string_attr(redacted_span, "langfuse.observation.status_message"),
         Some("Request matched a guardrail")
     );
-    let redacted_meta = span_metadata(redacted_span);
     assert_eq!(
-        redacted_meta["langfuse.gateway.guardrails.gr-redact"],
-        "redact"
-    );
-    assert_eq!(
-        redacted_meta["langfuse.gateway.guardrails.outcome"],
+        span_metadata(redacted_span)["langfuse.gateway.guardrails.gr-redact"],
         "redact"
     );
     let input = span_string_attr(redacted_span, "langfuse.observation.input").expect("input");
@@ -345,28 +358,24 @@ async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding()
     )
     .await;
 
-    let redacted = harness
-        .call_tool_json("docs", "lg_resp", 10, "contact", json!({}))
-        .await;
+    let redacted = harness.call_tool_json(10, "contact", json!({})).await;
     assert_eq!(redacted["result"]["content"][0]["text"], "Contact [EMAIL]");
     assert_eq!(redacted["result"]["structuredContent"]["owner"], "[EMAIL]");
 
-    let blocked = harness
-        .call_tool_json("docs", "lg_resp", 11, "secret", json!({}))
-        .await;
-    assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
-
-    let encoded_blocked = harness
-        .call_tool_json("docs", "lg_resp", 12, "compressed", json!({}))
-        .await;
-    assert_blocked_rpc(&encoded_blocked, -32603, "guardrail_evaluation_failed");
+    assert_blocked_rpc(
+        &harness.call_tool_json(11, "secret", json!({})).await,
+        -32602,
+        "guardrail_blocked",
+    );
+    assert_blocked_rpc(
+        &harness.call_tool_json(12, "compressed", json!({})).await,
+        -32603,
+        "guardrail_evaluation_failed",
+    );
 
     let spans = harness.collect_spans().await;
     let redacted_span = find_span(&spans, "contact");
-    assert_eq!(
-        span_string_attr(redacted_span, "langfuse.observation.level"),
-        Some("WARNING")
-    );
+    assert_span_guardrail(redacted_span, "WARNING", Some("redact"));
     assert_eq!(
         span_string_attr(redacted_span, "langfuse.observation.status_message"),
         Some("Response matched a guardrail")
@@ -375,15 +384,8 @@ async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding()
     assert!(output.contains("[EMAIL]") && !output.contains("carol@example.com"));
 
     let blocked_span = find_span(&spans, "secret");
-    assert_eq!(
-        span_string_attr(blocked_span, "langfuse.observation.level"),
-        Some("ERROR")
-    );
+    assert_span_guardrail(blocked_span, "ERROR", Some("block"));
     assert!(span_string_attr(blocked_span, "langfuse.observation.output").is_none());
-    assert_eq!(
-        span_metadata(blocked_span)["langfuse.gateway.guardrails.outcome"],
-        "block"
-    );
 }
 
 #[tokio::test]
@@ -411,9 +413,7 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
     )
     .await;
 
-    let redacted_response = harness
-        .call_tool("docs", "lg_sse", 20, "sse_redact", json!({}))
-        .await;
+    let redacted_response = harness.call_tool(20, "sse_redact", json!({})).await;
     assert_eq!(redacted_response.status(), StatusCode::OK);
     let redacted_text = redacted_response.text().await.unwrap();
     assert!(
@@ -423,9 +423,7 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
     assert!(redacted_text.contains("id: r-1") && redacted_text.contains("Result for [EMAIL]"));
     assert!(!redacted_text.contains("Result for dave@example.com"));
 
-    let blocked_response = harness
-        .call_tool("docs", "lg_sse", 21, "sse_block", json!({}))
-        .await;
+    let blocked_response = harness.call_tool(21, "sse_block", json!({})).await;
     assert_eq!(blocked_response.status(), StatusCode::OK);
     let blocked_body = read_json(blocked_response).await;
     assert_blocked_rpc(&blocked_body, -32602, "guardrail_blocked");
@@ -433,23 +431,13 @@ async fn sse_response_guardrails_preserve_progress_and_redact_or_block_final_res
 
     let spans = harness.collect_spans().await;
     let sse_redacted = find_span(&spans, "sse_redact");
-    assert_eq!(
-        span_string_attr(sse_redacted, "langfuse.observation.level"),
-        Some("WARNING")
-    );
+    assert_span_guardrail(sse_redacted, "WARNING", Some("redact"));
     let sse_output = span_string_attr(sse_redacted, "langfuse.observation.output").expect("output");
     assert!(sse_output.contains("Result for [EMAIL]") && !sse_output.contains("dave@example.com"));
 
     let sse_blocked = find_span(&spans, "sse_block");
-    assert_eq!(
-        span_string_attr(sse_blocked, "langfuse.observation.level"),
-        Some("ERROR")
-    );
+    assert_span_guardrail(sse_blocked, "ERROR", Some("block"));
     assert!(span_string_attr(sse_blocked, "langfuse.observation.output").is_none());
-    assert_eq!(
-        span_metadata(sse_blocked)["langfuse.gateway.guardrails.outcome"],
-        "block"
-    );
 }
 
 #[tokio::test]
@@ -485,23 +473,13 @@ async fn mcp_tool_call_sse_log_only_guardrail_relays_oversized_event_without_abo
     )
     .await;
 
-    let response = harness
-        .call_tool("docs", "lg_sse_log", 30, "big_stream", json!({}))
-        .await;
+    let response = harness.call_tool(30, "big_stream", json!({})).await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = response.bytes().await.unwrap();
     assert_eq!(body.len(), expected_len);
     assert!(body.starts_with(b"data: {\"jsonrpc\":\"2.0\",\"id\":30"));
-    assert!(body.ends_with(b"\"}\n\n") || body.ends_with(b"]}}\n\n"));
+    assert!(body.ends_with(b"\"}]}}\n\n"));
 
     let spans = harness.collect_spans().await;
-    let span = find_span(&spans, "big_stream");
-    assert_eq!(
-        span_string_attr(span, "langfuse.observation.level"),
-        Some("WARNING")
-    );
-    assert_eq!(
-        span_metadata(span)["langfuse.gateway.guardrails.outcome"],
-        "log"
-    );
+    assert_span_guardrail(find_span(&spans, "big_stream"), "WARNING", Some("log"));
 }

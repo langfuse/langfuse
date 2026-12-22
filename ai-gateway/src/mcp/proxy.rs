@@ -108,7 +108,6 @@ struct UpstreamResponseContext<'a> {
     parsed: &'a ParsedMcpRequest,
     session_binding: &'a McpSessionBinding<'a>,
     execution_limits: crate::config::ExecutionLimits,
-    source: NegotiatedSource,
 }
 
 impl UpstreamResponseContext<'_> {
@@ -156,20 +155,31 @@ fn reserve_modernize_headroom(
     reservation.try_reserve_additional(body_len.saturating_add(32), "mcp_response_modernize")
 }
 
+pub(super) fn finish_with_error(
+    telemetry_session: McpTelemetrySession,
+    response: Response,
+    error_message: impl Into<String>,
+) -> Response {
+    telemetry_session.finish(
+        Some(response.status().as_u16()),
+        McpObservationLevel::Error,
+        Some(error_message.into()),
+        None,
+    );
+    response
+}
+
 fn finish_resolution_error(
     error: ResolutionError,
     telemetry_session: McpTelemetrySession,
     message: &str,
     correlation: &RequestCorrelation,
 ) -> Response {
-    let response = resolution_error_response(error, correlation);
-    telemetry_session.finish(
-        Some(response.status().as_u16()),
-        McpObservationLevel::Error,
-        Some(message.to_owned()),
-        None,
-    );
-    response
+    finish_with_error(
+        telemetry_session,
+        resolution_error_response(error, correlation),
+        message,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -576,13 +586,7 @@ pub(super) async fn forward_mcp_request(
         Ok(result) => result,
         Err(rejected) => {
             let (response, error_message) = *rejected;
-            telemetry_session.finish(
-                Some(response.status().as_u16()),
-                McpObservationLevel::Error,
-                Some(error_message),
-                None,
-            );
-            return response;
+            return finish_with_error(telemetry_session, response, error_message);
         }
     };
 
@@ -608,13 +612,11 @@ pub(super) async fn forward_mcp_request(
     let (upstream_response, source, reservation) = match send_result {
         Ok(result) => result,
         Err((status, code, message)) => {
-            telemetry_session.finish(
-                Some(status.as_u16()),
-                McpObservationLevel::Error,
-                Some(message.to_owned()),
-                None,
+            return finish_with_error(
+                telemetry_session,
+                mcp_http_error(status, code, message, correlation),
+                message,
             );
-            return mcp_http_error(status, code, message, correlation);
         }
     };
 
@@ -626,10 +628,10 @@ pub(super) async fn forward_mcp_request(
         parsed: &parsed,
         session_binding: &session_binding,
         execution_limits,
-        source,
     };
     finish_upstream_mcp_response(
-        ctx,
+        &ctx,
+        source,
         upstream_response,
         reservation,
         telemetry_session,
@@ -701,7 +703,8 @@ async fn dispatch_upstream_mcp_request(
 }
 
 async fn finish_upstream_mcp_response(
-    mut ctx: UpstreamResponseContext<'_>,
+    ctx: &UpstreamResponseContext<'_>,
+    mut source: NegotiatedSource,
     upstream_response: reqwest::Response,
     reservation: MemoryReservation,
     telemetry_session: McpTelemetrySession,
@@ -715,7 +718,7 @@ async fn finish_upstream_mcp_response(
         ctx.session_binding,
         correlation,
     ) {
-        close_legacy_session(&mut ctx.source, correlation).await;
+        close_legacy_session(&mut source, correlation).await;
         telemetry_session.finish(Some(early.status), early.level, early.error_message, None);
         return early.response;
     }
@@ -743,28 +746,19 @@ async fn finish_upstream_mcp_response(
             ),
             max_execution_time: ctx.execution_limits.max_execution_time,
             stall_timeout: ctx.execution_limits.stall_timeout,
-            source: ctx.source,
+            source,
         };
         if has_active_response_guardrails(
             &ctx.parsed.method,
             upstream_response.status(),
             ctx.resolved,
         ) {
-            return Box::pin(
-                (GuardrailCallContext {
-                    inference: ctx.inference,
-                    incoming_headers: ctx.incoming_headers,
-                    resolved: ctx.resolved,
-                    parsed: ctx.parsed,
-                    correlation,
-                })
-                .relay_guarded_sse(
-                    upstream_response,
-                    reservation,
-                    telemetry_session,
-                    config,
-                ),
-            )
+            return Box::pin(ctx.guardrail_context(correlation).relay_guarded_sse(
+                upstream_response,
+                reservation,
+                telemetry_session,
+                config,
+            ))
             .await;
         }
         return relay_sse_response(
@@ -776,7 +770,8 @@ async fn finish_upstream_mcp_response(
         );
     }
     let response = handle_buffered_upstream_response(
-        &ctx,
+        ctx,
+        &source,
         upstream_response,
         is_sse,
         reservation,
@@ -784,7 +779,7 @@ async fn finish_upstream_mcp_response(
         correlation,
     )
     .await;
-    close_legacy_session(&mut ctx.source, correlation).await;
+    close_legacy_session(&mut source, correlation).await;
     response
 }
 
@@ -1000,6 +995,7 @@ fn buffered_payload_mode(is_success: bool, expected_id: Option<&Value>) -> Buffe
 
 async fn handle_buffered_upstream_response(
     ctx: &UpstreamResponseContext<'_>,
+    source: &NegotiatedSource,
     upstream_response: reqwest::Response,
     is_sse: bool,
     mut reservation: MemoryReservation,
@@ -1037,17 +1033,11 @@ async fn handle_buffered_upstream_response(
         Ok(result) => result,
         Err(rejected) => {
             let (response, error_message) = *rejected;
-            telemetry_session.finish(
-                Some(response.status().as_u16()),
-                McpObservationLevel::Error,
-                Some(error_message),
-                None,
-            );
-            return response;
+            return finish_with_error(telemetry_session, response, error_message);
         }
     };
 
-    let translate_result = is_success && ctx.source.is_translation_required();
+    let translate_result = is_success && source.is_translation_required();
     if let Err(error) =
         reserve_modernize_headroom(translate_result, body_bytes.len(), &mut reservation)
     {
@@ -1062,7 +1052,7 @@ async fn handle_buffered_upstream_response(
         upstream_status,
         telemetry: TelemetryCapture::from_session(&telemetry_session),
         translate_result,
-        mismatch_check_era: ctx.source.cache.as_ref().map(|_| ctx.source.era),
+        mismatch_check_era: source.cache.as_ref().map(|_| source.era),
     };
     let (processed, protocol_mismatch, reservation) =
         match run_buffered_response_processing(ctx, body_bytes, options, reservation).await {
@@ -1076,7 +1066,7 @@ async fn handle_buffered_upstream_response(
                 );
             }
         };
-    if protocol_mismatch && let Some(cache) = &ctx.source.cache {
+    if protocol_mismatch && let Some(cache) = &source.cache {
         cache.invalidate().await;
     }
 
@@ -1133,24 +1123,19 @@ async fn read_and_guard_buffered_body(
 
     let body_bytes = match read_result {
         Ok(bytes) => bytes,
-        Err(UpstreamReadError::TooLarge) if response_guardrail_identity.is_some() => {
-            if let Some((response, message)) =
-                ctx.guardrail_context(correlation).fail_closed_response(
-                    BlockReason::InputTooLarge,
-                    ctx.parsed.protocol_version,
-                    session_id,
-                    telemetry_session,
-                )
+        Err(error) => {
+            if matches!(error, UpstreamReadError::TooLarge)
+                && response_guardrail_identity.is_some()
+                && let Some((response, message)) =
+                    ctx.guardrail_context(correlation).fail_closed_response(
+                        BlockReason::InputTooLarge,
+                        ctx.parsed.protocol_version,
+                        session_id,
+                        telemetry_session,
+                    )
             {
                 return Err(Box::new((response, message)));
             }
-            let (status, code, message) = UpstreamReadError::TooLarge.details();
-            return Err(Box::new((
-                mcp_http_error(status, code, message, correlation),
-                message.to_owned(),
-            )));
-        }
-        Err(error) => {
             let (status, code, message) = error.details();
             return Err(Box::new((
                 mcp_http_error(status, code, message, correlation),

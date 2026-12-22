@@ -114,15 +114,7 @@ impl StreamObserver for McpSseObserver {
 pub(super) fn upstream_sse_chunks(
     upstream: reqwest::Response,
 ) -> std::pin::Pin<Box<dyn Stream<Item = Result<Bytes, ProviderError>> + Send + 'static>> {
-    Box::pin(upstream.bytes_stream().map(|chunk| {
-        chunk.map_err(|error| {
-            if error.is_timeout() {
-                ProviderError::Timeout
-            } else {
-                ProviderError::Transport
-            }
-        })
-    }))
+    Box::pin(transport::upstream_chunks(upstream))
 }
 
 pub(super) fn relay_sse_response(

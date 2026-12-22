@@ -4,12 +4,12 @@ use serde_json::{Map, Value, json, value::RawValue};
 use super::{
     context::GenerationContext,
     mapping::{
-        USER_ID_ATTRIBUTE, attribute, guardrail_match_message, guardrail_metadata_from_findings,
+        USER_ID_ATTRIBUTE, attribute, guardrail_match_message, guardrail_metadata_from_values,
         reserved_metadata,
     },
 };
 use crate::{
-    guardrails::{Finding, GuardrailAction, GuardrailLocation},
+    guardrails::Finding,
     observability::ErrorOrigin,
     resolution::{GatewayAttribution, IngestionMode, MetadataValue},
 };
@@ -90,26 +90,19 @@ fn mcp_user_id_source<'a>(
 
 pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Value {
     let full = facts.ingestion_mode == IngestionMode::Full;
+    let guardrail_values = serialize_guardrails(&facts.guardrails);
     let (effective_level, status_message) =
-        if facts.level == McpObservationLevel::Default && !facts.guardrails.is_empty() {
+        if facts.level == McpObservationLevel::Default && !guardrail_values.is_empty() {
             (
                 McpObservationLevel::Warning,
-                Some(
-                    guardrail_match_message(
-                        facts
-                            .guardrails
-                            .iter()
-                            .map(|finding| guardrail_location_str(finding.location)),
-                    )
-                    .to_owned(),
-                ),
+                Some(guardrail_match_message(&guardrail_values).to_owned()),
             )
         } else {
             (facts.level, facts.error_message.clone())
         };
     let level = effective_level.as_str();
     let is_error = effective_level == McpObservationLevel::Error;
-    let metadata = mcp_metadata(&facts, context);
+    let metadata = mcp_metadata(&facts, context, &guardrail_values);
 
     let mut attributes = vec![attribute(
         "langfuse.observation.type",
@@ -197,7 +190,11 @@ fn format_mcp_input(method: &str, raw: &RawValue) -> Option<String> {
     Some(parsed.to_string())
 }
 
-fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String, Value> {
+fn mcp_metadata(
+    facts: &McpCallFacts,
+    context: &GenerationContext,
+    guardrail_values: &[Value],
+) -> Map<String, Value> {
     let mut metadata: Map<String, Value> = context
         .metadata
         .iter()
@@ -289,19 +286,31 @@ fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String
     if let Some((source, _)) = mcp_user_id_source(attribution, context) {
         metadata.insert("langfuse.gateway.user_id_source".into(), json!(source));
     }
-    append_mcp_guardrail_metadata(&mut metadata, facts);
+    append_mcp_guardrail_metadata(&mut metadata, facts, guardrail_values);
     metadata
 }
 
-fn append_mcp_guardrail_metadata(metadata: &mut Map<String, Value>, facts: &McpCallFacts) {
-    metadata.extend(guardrail_metadata_from_findings(
-        facts.guardrails.iter().filter_map(|finding| {
-            let action = guardrail_action_str(finding.action)?;
-            Some((finding.id.as_str(), action))
-        }),
-        facts
-            .guardrail_error
-            .is_some_and(|(_, code)| code.starts_with("guardrail_")),
+fn serialize_guardrails(findings: &[Finding]) -> Vec<Value> {
+    if findings.is_empty() {
+        return Vec::new();
+    }
+    serde_json::to_value(findings)
+        .ok()
+        .and_then(|value| match value {
+            Value::Array(items) => Some(items),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn append_mcp_guardrail_metadata(
+    metadata: &mut Map<String, Value>,
+    facts: &McpCallFacts,
+    guardrail_values: &[Value],
+) {
+    metadata.extend(guardrail_metadata_from_values(
+        guardrail_values,
+        facts.guardrail_error.is_some(),
     ));
     if let Some((origin, kind)) = facts.guardrail_error {
         metadata.insert(
@@ -309,22 +318,5 @@ fn append_mcp_guardrail_metadata(metadata: &mut Map<String, Value>, facts: &McpC
             json!(origin.as_str()),
         );
         metadata.insert("langfuse.gateway.error.type".into(), json!(kind));
-    }
-}
-
-fn guardrail_action_str(action: GuardrailAction) -> Option<&'static str> {
-    match action {
-        GuardrailAction::Block => Some("block"),
-        GuardrailAction::Redact => Some("redact"),
-        GuardrailAction::Log => Some("log"),
-        GuardrailAction::Enforce => Some("enforce"),
-        GuardrailAction::Unknown => None,
-    }
-}
-
-fn guardrail_location_str(location: GuardrailLocation) -> &'static str {
-    match location {
-        GuardrailLocation::Request => "request",
-        GuardrailLocation::Response => "response",
     }
 }

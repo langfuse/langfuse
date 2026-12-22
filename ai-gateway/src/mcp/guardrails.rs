@@ -28,20 +28,21 @@ use crate::{
     },
     inference::{InferenceService, MemoryReservation},
     observability::ErrorOrigin,
-    providers::{GuardedStreamOutcome, GuardedStreamParams, buffer_and_check_response},
+    providers::{
+        GuardedStreamFailure, GuardedStreamOutcome, GuardedStreamParams, buffer_and_check_response,
+    },
     resolution::{McpResolvedContext, ResolutionError},
-    telemetry::McpObservationLevel,
     transport::{self, ProviderError},
 };
 
 use super::{
     errors::{
-        JSONRPC_INTERNAL_ERROR, accepted_response, apply_mcp_response_headers, json_mcp_response,
-        mcp_http_error, resolution_error_response,
+        JSONRPC_INTERNAL_ERROR, UpstreamReadError, accepted_response, apply_mcp_response_headers,
+        json_mcp_response, mcp_http_error, resolution_error_response,
     },
     protocol::{JSONRPC_INVALID_PARAMS, ParsedMcpRequest, jsonrpc_error},
-    proxy::MAX_MCP_RESPONSE_BYTES,
-    sse::{SseRelayConfig, relay_sse_response, relay_sse_stream, upstream_sse_chunks},
+    proxy::{MAX_MCP_RESPONSE_BYTES, finish_with_error},
+    sse::{SseRelayConfig, relay_sse_stream, upstream_sse_chunks},
     telemetry::McpTelemetrySession,
 };
 
@@ -119,19 +120,14 @@ const MCP_REQUEST_SPEC: PayloadSpec = PayloadSpec {
     speaker: Speaker::User,
 };
 
-const MCP_JSON_RESPONSE_SPEC: PayloadSpec = PayloadSpec {
-    node: &MCP_TOOLS_CALL_RESPONSE_NODE,
-    format: ResponseFormat::Json,
-    location: GuardrailLocation::Response,
-    speaker: Speaker::Tool,
-};
-
-const MCP_SSE_RESPONSE_SPEC: PayloadSpec = PayloadSpec {
-    node: &MCP_TOOLS_CALL_RESPONSE_NODE,
-    format: ResponseFormat::Sse,
-    location: GuardrailLocation::Response,
-    speaker: Speaker::Tool,
-};
+const fn mcp_response_spec(format: ResponseFormat) -> PayloadSpec {
+    PayloadSpec {
+        node: &MCP_TOOLS_CALL_RESPONSE_NODE,
+        format,
+        location: GuardrailLocation::Response,
+        speaker: Speaker::Tool,
+    }
+}
 
 pub(super) fn has_active_request_guardrails(method: &str, resolved: &McpResolvedContext) -> bool {
     method == "tools/call" && resolved.guardrails().iter().any(Guardrail::is_active)
@@ -177,6 +173,25 @@ fn extract_params_for_telemetry(body: &[u8]) -> Option<Box<RawValue>> {
 }
 
 impl GuardrailCallContext<'_> {
+    async fn evaluate(
+        &self,
+        spec: PayloadSpec,
+        guardrails: &[Guardrail],
+        chunks: Vec<Bytes>,
+    ) -> Result<Outcome, ResolutionError> {
+        self.inference
+            .guardrails()
+            .check_payload(
+                spec,
+                guardrails,
+                self.resolved.attribution().organization_id().as_str(),
+                chunks,
+                self.incoming_headers,
+                self.correlation.observation(),
+            )
+            .await
+    }
+
     fn record_rejection_response(
         &self,
         rejection: &GuardrailRejection,
@@ -188,24 +203,29 @@ impl GuardrailCallContext<'_> {
         self.correlation
             .observation()
             .record_error(rejection.error_origin(), rejection.error_code());
-        let rpc_code = if rejection.error_origin() == ErrorOrigin::Client {
-            JSONRPC_INVALID_PARAMS
+        let response = if self.parsed.is_notification() {
+            accepted_response(protocol_version, None)
         } else {
-            JSONRPC_INTERNAL_ERROR
+            let rpc_code = if rejection.error_origin() == ErrorOrigin::Client {
+                JSONRPC_INVALID_PARAMS
+            } else {
+                JSONRPC_INTERNAL_ERROR
+            };
+            let body = jsonrpc_error(
+                self.parsed.id.as_ref().unwrap_or(&Value::Null),
+                rpc_code,
+                rejection.message(),
+                Some(json!({
+                    "type": rejection.error_type(),
+                    "code": rejection.error_code(),
+                    "server": self.resolved.server().name(),
+                    "tool": self.parsed.target_name.as_deref().unwrap_or(""),
+                })),
+            );
+            let mut response = json_mcp_response(StatusCode::OK, body, protocol_version);
+            apply_mcp_response_headers(response.headers_mut(), None, session_id);
+            response
         };
-        let body = jsonrpc_error(
-            self.parsed.id.as_ref().unwrap_or(&Value::Null),
-            rpc_code,
-            rejection.message(),
-            Some(json!({
-                "type": rejection.error_type(),
-                "code": rejection.error_code(),
-                "server": self.resolved.server().name(),
-                "tool": self.parsed.target_name.as_deref().unwrap_or(""),
-            })),
-        );
-        let mut response = json_mcp_response(StatusCode::OK, body, protocol_version);
-        apply_mcp_response_headers(response.headers_mut(), None, session_id);
         (response, rejection.message().to_owned())
     }
 
@@ -258,42 +278,19 @@ impl GuardrailCallContext<'_> {
         if !has_active_request_guardrails(&self.parsed.method, self.resolved) {
             return Ok((forward_body, Vec::new()));
         }
-        let outcome = match self
-            .inference
-            .guardrails()
-            .check_payload(
+        let outcome = self
+            .evaluate(
                 MCP_REQUEST_SPEC,
                 self.resolved.guardrails(),
-                self.resolved.attribution().organization_id().as_str(),
                 vec![forward_body.clone()],
-                self.incoming_headers,
-                self.correlation.observation(),
             )
             .await
-        {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                return Err(Box::new((
+            .map_err(|error| {
+                Box::new((
                     resolution_error_response(error, self.correlation),
                     "Failed to evaluate MCP request guardrails".to_owned(),
-                )));
-            }
-        };
-
-        if self.parsed.is_notification()
-            && let Some(rejection) = outcome.rejection()
-        {
-            telemetry_session.record_guardrails(outcome.into_findings());
-            telemetry_session
-                .record_guardrail_error(rejection.error_origin(), rejection.error_code());
-            self.correlation
-                .observation()
-                .record_error(rejection.error_origin(), rejection.error_code());
-            return Err(Box::new((
-                accepted_response(self.parsed.protocol_version, None),
-                rejection.message().to_owned(),
-            )));
-        }
+                ))
+            })?;
 
         let (rewritten, reservations) = self.consume_outcome(
             outcome,
@@ -302,24 +299,18 @@ impl GuardrailCallContext<'_> {
             telemetry_session,
         )?;
 
-        let next_body = if let Some(rewritten) = rewritten {
-            if telemetry_session.is_full_ingestion() {
-                telemetry_session.set_input(extract_params_for_telemetry(&rewritten));
-            }
-            rewritten
-        } else {
-            if telemetry_session.is_full_ingestion()
-                && self
+        let was_rewritten = rewritten.is_some();
+        let next_body = rewritten.unwrap_or(forward_body);
+        if telemetry_session.is_full_ingestion()
+            && (was_rewritten
+                || self
                     .resolved
                     .guardrails()
                     .iter()
-                    .any(Guardrail::is_input_rewriting)
-            {
-                telemetry_session.set_input(extract_params_for_telemetry(&forward_body));
-            }
-            forward_body
-        };
-
+                    .any(Guardrail::is_input_rewriting))
+        {
+            telemetry_session.set_input(extract_params_for_telemetry(&next_body));
+        }
         Ok((next_body, reservations))
     }
 
@@ -334,27 +325,18 @@ impl GuardrailCallContext<'_> {
     ) -> Result<(Vec<u8>, Vec<MemoryReservation>), GuardrailRejected> {
         let body = Bytes::from(body_bytes);
         let outcome = if identity_encoding {
-            match self
-                .inference
-                .guardrails()
-                .check_payload(
-                    MCP_JSON_RESPONSE_SPEC,
-                    self.resolved.response_guardrails(),
-                    self.resolved.attribution().organization_id().as_str(),
-                    vec![body.clone()],
-                    self.incoming_headers,
-                    self.correlation.observation(),
-                )
-                .await
-            {
-                Ok(outcome) => outcome,
-                Err(error) => {
-                    return Err(Box::new((
-                        resolution_error_response(error, self.correlation),
-                        "Failed to evaluate MCP response guardrails".to_owned(),
-                    )));
-                }
-            }
+            self.evaluate(
+                mcp_response_spec(ResponseFormat::Json),
+                self.resolved.response_guardrails(),
+                vec![body.clone()],
+            )
+            .await
+            .map_err(|error| {
+                Box::new((
+                    resolution_error_response(error, self.correlation),
+                    "Failed to evaluate MCP response guardrails".to_owned(),
+                ))
+            })?
         } else {
             self.correlation.observation().record_guardrails_evaluated();
             fail_closed_response_outcome(
@@ -369,11 +351,7 @@ impl GuardrailCallContext<'_> {
             session_id,
             telemetry_session,
         )?;
-        let final_bytes = match rewritten {
-            Some(rewritten) => Vec::from(rewritten),
-            None => Vec::from(body),
-        };
-        Ok((final_bytes, reservations))
+        Ok((Vec::from(rewritten.unwrap_or(body)), reservations))
     }
 
     /// Buffers an MCP `tools/call` SSE response up to `MAX_MCP_RESPONSE_BYTES`,
@@ -401,14 +379,11 @@ impl GuardrailCallContext<'_> {
             deadline: tokio::time::Instant::now() + remaining,
             stall_timeout: config.stall_timeout,
         };
-        let outcome = buffer_and_check_response(upstream, params, |_format, chunks| {
-            self.inference.guardrails().check_payload(
-                MCP_SSE_RESPONSE_SPEC,
+        let outcome = buffer_and_check_response(upstream, params, |format, chunks| {
+            self.evaluate(
+                mcp_response_spec(format),
                 self.resolved.response_guardrails(),
-                self.resolved.attribution().organization_id().as_str(),
                 chunks,
-                self.incoming_headers,
-                self.correlation.observation(),
             )
         })
         .await;
@@ -429,7 +404,6 @@ impl GuardrailCallContext<'_> {
                 findings,
                 body_reservation,
                 guardrail_reservations,
-                ..
             } => {
                 telemetry_session.record_guardrails(findings);
                 relay_sse_stream(
@@ -448,15 +422,6 @@ impl GuardrailCallContext<'_> {
                 findings,
             } => {
                 telemetry_session.record_guardrails(findings);
-                if prefix.is_empty() {
-                    return relay_sse_response(
-                        self.inference,
-                        response,
-                        reservation,
-                        telemetry_session,
-                        config,
-                    );
-                }
                 let combined =
                     stream::iter(prefix.into_iter().map(Ok)).chain(upstream_sse_chunks(response));
                 relay_sse_stream(
@@ -468,64 +433,38 @@ impl GuardrailCallContext<'_> {
                     config,
                 )
             }
-            GuardedStreamOutcome::Rejected {
-                rejection,
-                findings,
-                ..
+            GuardedStreamOutcome::Failed {
+                cause, findings, ..
             } => {
                 telemetry_session.record_guardrails(findings);
-                let (response, message) = self.record_rejection_response(
-                    &rejection,
-                    config.protocol_version,
-                    config.session_id.clone(),
-                    &mut telemetry_session,
-                );
-                finish_sse_rejection(response, message, telemetry_session, config)
-            }
-            GuardedStreamOutcome::Busy(_) => {
-                let response = resolution_error_response(ResolutionError::Busy, self.correlation);
-                finish_sse_rejection(
-                    response,
-                    "Gateway capacity exceeded while evaluating MCP SSE guardrails".to_owned(),
-                    telemetry_session,
-                    config,
-                )
-            }
-            GuardedStreamOutcome::UpstreamError {
-                error, findings, ..
-            } => {
-                telemetry_session.record_guardrails(findings);
-                let (err_status, code, message) = match error {
-                    ProviderError::Timeout => (
-                        StatusCode::GATEWAY_TIMEOUT,
-                        "upstream_timeout",
-                        "Upstream MCP SSE stream timed out",
+                let (response, message) = match cause {
+                    GuardedStreamFailure::Rejected(rejection) => self.record_rejection_response(
+                        &rejection,
+                        config.protocol_version,
+                        config.session_id.clone(),
+                        &mut telemetry_session,
                     ),
-                    ProviderError::Transport | ProviderError::Configuration => (
-                        StatusCode::BAD_GATEWAY,
-                        "upstream_error",
-                        "Upstream MCP SSE stream transport error",
+                    GuardedStreamFailure::Busy => (
+                        resolution_error_response(ResolutionError::Busy, self.correlation),
+                        "Gateway capacity exceeded while evaluating MCP SSE guardrails".to_owned(),
                     ),
+                    GuardedStreamFailure::UpstreamError(error) => {
+                        let read_error = match error {
+                            ProviderError::Timeout => UpstreamReadError::Timeout,
+                            ProviderError::Transport | ProviderError::Configuration => {
+                                UpstreamReadError::Transport
+                            }
+                        };
+                        let (err_status, code, message) = read_error.details();
+                        (
+                            mcp_http_error(err_status, code, message, self.correlation),
+                            message.to_owned(),
+                        )
+                    }
                 };
-                let response = mcp_http_error(err_status, code, message, self.correlation);
-                finish_sse_rejection(response, message.to_owned(), telemetry_session, config)
+                drop(config.source);
+                finish_with_error(telemetry_session, response, message)
             }
         }
     }
-}
-
-fn finish_sse_rejection(
-    response: Response,
-    error_message: String,
-    telemetry_session: McpTelemetrySession,
-    config: SseRelayConfig,
-) -> Response {
-    drop(config.source);
-    telemetry_session.finish(
-        Some(response.status().as_u16()),
-        McpObservationLevel::Error,
-        Some(error_message),
-        None,
-    );
-    response
 }
