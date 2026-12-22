@@ -823,3 +823,67 @@ export const TestPlaceholderMetrics = meta.story({
     await expect(onClose).toHaveBeenCalledOnce();
   },
 });
+
+export const TestButtonActionDescription = meta.story({
+  name: "(Test) Button Action Description In Tooltip And Overflow",
+  decorators: [
+    (Story) => (
+      <div data-testid="description-header" style={{ width: 1200 }}>
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    variant: "peek",
+    headerProps: {
+      title: "Large trace",
+      itemType: "TRACE",
+      actions: [
+        {
+          id: "download-json",
+          type: "button",
+          label: "Download JSON",
+          description:
+            "Large trace: inputs, outputs and metadata aren't included",
+          icon: Download,
+          onClick: fn(),
+        },
+        ...createPeekHeaderActions({ onClose }),
+      ],
+    },
+  },
+  play: async ({ args, canvas, canvasElement }) => {
+    const container = canvas.getByTestId("description-header");
+    const body = within(canvasElement.ownerDocument.body);
+    const downloadAction = args.headerProps.actions?.find(
+      (action) => action.id === "download-json",
+    );
+    const downloadButton = canvas.getByRole("button", {
+      name: "Download JSON",
+    });
+    await expect(downloadButton).toBeEnabled();
+    await userEvent.hover(downloadButton);
+    await expect(await body.findByRole("tooltip")).toHaveTextContent(
+      "Large trace: inputs, outputs and metadata aren't included",
+    );
+    await userEvent.unhover(downloadButton);
+
+    container.style.width = "320px";
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: "More actions" }),
+      ).toBeVisible(),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+    const overflowDownload = await body.findByRole("button", {
+      name: /Download JSON/,
+    });
+    await expect(overflowDownload).toHaveTextContent(
+      "Large trace: inputs, outputs and metadata aren't included",
+    );
+    await userEvent.click(overflowDownload);
+    if (downloadAction?.type === "button") {
+      await expect(downloadAction.onClick).toHaveBeenCalledOnce();
+    }
+  },
+});

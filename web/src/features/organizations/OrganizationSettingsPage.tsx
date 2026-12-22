@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import { type ComponentProps } from "react";
 import Header from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -14,6 +15,8 @@ import { SettingsDangerZone } from "@/src/components/SettingsDangerZone";
 import { BillingSettings } from "@/src/ee/features/billing/components/BillingSettings";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
+import { useLock } from "@/src/features/plan-locks/hooks";
+import { LockedPage } from "@/src/features/plan-locks/components/LockedPage/LockedPage";
 import { SSOSettings } from "@/src/ee/features/sso-settings/components/SSOSettings";
 import { GroupsSettings } from "@/src/features/groups/components/GroupsSettings";
 import { type CloudConfigSchema, isCloudPlan } from "@langfuse/shared";
@@ -49,7 +52,7 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     organizationId: organization?.id,
     scope: "organization:CRUD_apiKeys",
   });
-  const showOrgApiKeySettings = hasAdminApiEntitlement && hasOrgApiKeyAccess;
+  const adminApiLock = useLock("admin-api", { hasAccess: true });
   const canReadGroups = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "groups:read",
@@ -78,6 +81,9 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
   });
   const plan = usePlan();
   const isLangfuseCloud = isCloudPlan(plan) ?? false;
+  // On Cloud, plan-gated settings are shown locked rather than hidden.
+  const showOrgApiKeySettings =
+    (hasAdminApiEntitlement || isLangfuseCloud) && hasOrgApiKeyAccess;
   const isCloudBillingAvailable = useIsCloudBillingAvailable();
   const showV4Migration = useV4UpgradeUiFlag();
 
@@ -94,7 +100,9 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     showUsageSettings: canReadUsage && !showBillingPage,
     showOrgApiKeySettings,
     showGroups,
-    showAuditLogs: hasAuditLogsEntitlement && canReadSettings,
+    showAuditLogs:
+      (hasAuditLogsEntitlement || isLangfuseCloud) && canReadSettings,
+    adminApiLock: hasAdminApiEntitlement ? null : adminApiLock,
     showSsoSettings: isLangfuseCloud && canReadSettings,
     showV4Migration: showV4Migration && canReadSettings,
     showGeneralSettings: canReadSettings,
@@ -122,6 +130,7 @@ const getOrganizationSettingsPages = ({
   showOrganizationLlmConnections,
   showOrganizationModels,
   showFeaturePreviews,
+  adminApiLock,
 }: {
   organization: {
     id: string;
@@ -147,6 +156,8 @@ const getOrganizationSettingsPages = ({
   showOrganizationLlmConnections: boolean;
   showOrganizationModels: boolean;
   showFeaturePreviews: boolean;
+  /** Set when the plan lacks the admin API: the API keys page shows its lock instead. */
+  adminApiLock: Omit<ComponentProps<typeof LockedPage>, "id"> | null;
 }): OrganizationSettingsPage[] => [
   {
     title: "General",
@@ -158,24 +169,7 @@ const getOrganizationSettingsPages = ({
         <RenameOrganization />
         <div>
           <Header title="Debug Information" />
-          <Card className="mb-4 p-3">
-            <JSONView
-              title="Metadata"
-              json={{
-                name: organization.name,
-                id: organization.id,
-                ...organization.metadata,
-                ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
-                  cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
-                }),
-                ...(organization.cloudConfig?.clickhouse?.organizationId && {
-                  clickhouseOrganizationId:
-                    organization.cloudConfig.clickhouse.organizationId,
-                }),
-              }}
-              borderless
-            />
-          </Card>
+          <OrganizationDebugMetadata organization={organization} />
         </div>
         <AIFeatureSwitch />
         <PublicSharingSettings orgId={organization.id} />
@@ -227,7 +221,20 @@ const getOrganizationSettingsPages = ({
     section: "Organization",
     content: (
       <div className="flex flex-col gap-6">
-        <ApiKeyList entityId={organization.id} scope="organization" />
+        {adminApiLock ? (
+          <>
+            <Header
+              title="Organization API Keys"
+              help={{
+                description: "Learn more about organization API keys",
+                href: "https://langfuse.com/docs/api#org-scoped-routes",
+              }}
+            />
+            <LockedPage id="admin-api" {...adminApiLock} />
+          </>
+        ) : (
+          <ApiKeyList entityId={organization.id} scope="organization" />
+        )}
       </div>
     ),
     show: showOrgApiKeySettings,
@@ -352,6 +359,61 @@ const getOrganizationSettingsPages = ({
     show: showV4Migration,
   },
 ];
+
+type DebugMetadataOrganization = Parameters<
+  typeof getOrganizationSettingsPages
+>[0]["organization"];
+
+const INSTANCE_ID_FALLBACKS = {
+  "telemetry-disabled": "Telemetry is disabled",
+  "not-assigned": "Assigned after the first telemetry run",
+};
+
+function OrganizationDebugMetadata({
+  organization,
+}: {
+  organization: DebugMetadataOrganization;
+}) {
+  const isSelfHosted = !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+  const instanceIdQuery = api.telemetry.instanceId.useQuery(
+    { orgId: organization.id },
+    {
+      enabled: isSelfHosted,
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      throwOnError: false,
+      meta: { silentAllErrors: true },
+    },
+  );
+  // Omitted while loading or on error; a readable reason replaces the id when telemetry cannot provide one.
+  const instanceIdResult = instanceIdQuery.data;
+  const instanceId =
+    instanceIdResult?.status === "available"
+      ? instanceIdResult.instanceId
+      : instanceIdResult && INSTANCE_ID_FALLBACKS[instanceIdResult.status];
+
+  return (
+    <Card className="mb-4 p-3">
+      <JSONView
+        title="Metadata"
+        json={{
+          name: organization.name,
+          id: organization.id,
+          ...organization.metadata,
+          ...(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION && {
+            cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+          }),
+          ...(organization.cloudConfig?.clickhouse?.organizationId && {
+            clickhouseOrganizationId:
+              organization.cloudConfig.clickhouse.organizationId,
+          }),
+          ...(instanceId && { instanceId }),
+        }}
+        borderless
+      />
+    </Card>
+  );
+}
 
 function OrganizationMembersSettings({ orgId }: { orgId: string }) {
   const [invitesPagination, setInvitesPagination] = useSessionStorage(

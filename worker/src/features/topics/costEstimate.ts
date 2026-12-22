@@ -5,7 +5,7 @@ import {
   assembleTranscriptContext,
   getTopicCostEstimateEventStream,
   getTopicCostEstimateSample,
-  getTraceTranscriptMaxCharacters,
+  getTranscriptMaxCharacters,
   getTracingReadinessSettings,
   logger,
   orderObservations,
@@ -20,6 +20,7 @@ import {
   topicMatchingTraceIdsQuery,
   prepareAssembledTopicTranscript,
   renderStoredTopicText,
+  buildTopicSummaryRequest,
 } from "@langfuse/shared/topics/server";
 import {
   TOPICS_COST_ESTIMATE_SAMPLE_SIZE,
@@ -29,7 +30,7 @@ import {
 import { env } from "../../env";
 import { toTraceEventObservation } from "../eventsDispatch/traceEvents";
 import { recordTopicCostEstimate } from "./metrics";
-import { buildTopicSummaryRequest, charsPerToken } from "./llm/models";
+import { charsPerToken } from "./llm/models";
 import { keyTopicTraceFacets } from "./summarizeAssembledTrace";
 
 const DAY_MS = 86_400_000;
@@ -188,7 +189,7 @@ export async function runTopicCostEstimate(
         record.skipped.noContent++;
         return;
       }
-      if (JSON.stringify(context).length > getTraceTranscriptMaxCharacters()) {
+      if (JSON.stringify(context).length > getTranscriptMaxCharacters()) {
         record.skipped.tooLarge++;
         return;
       }

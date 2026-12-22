@@ -5,6 +5,7 @@ import { Controller, useForm } from "react-hook-form";
 import * as z from "zod";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
@@ -121,7 +122,7 @@ export function CreateGroupDialog({
               />
             )}
           </FormField>
-          {error && <p className="text-destructive">{error}</p>}
+          <FormError message={error} announce />
         </Dialog.Body>
       </form>
     </Dialog>

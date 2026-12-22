@@ -3,6 +3,7 @@ import React, { useCallback, useEffect } from "react";
 
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
 import { Button } from "@/src/components/ui/button";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { ScrollArea } from "@/src/components/ui/ScrollArea";
 import { PlusIcon, PencilIcon, MinusCircle, BoxIcon } from "@langfuse/icons";
 import { type LlmSchema } from "@langfuse/shared";
@@ -41,6 +42,10 @@ export const StructuredOutputSchemaPopover = ({
   const { structuredOutputSchema, setStructuredOutputSchema } =
     usePlaygroundContext();
   const projectId = useProjectIdFromURL();
+  const canCreateSchemas = useHasProjectAccess({
+    projectId,
+    scope: "llmSchemas:CUD",
+  });
 
   const { data: savedSchemas = [] } = api.llmSchemas.getAll.useQuery(
     {
@@ -111,7 +116,7 @@ export const StructuredOutputSchemaPopover = ({
     <Command className="flex flex-col">
       <CommandInput
         placeholder="Search schemas..."
-        className="h-8 border-none py-1 pr-1 pl-6 focus:ring-0 focus:ring-offset-0"
+        className="h-7 border-none py-1 pr-1 pl-6 focus:ring-0 focus:ring-offset-0"
       />
       <CommandList className="max-h-[300px] overflow-y-auto">
         <CommandEmpty>No schemas found.</CommandEmpty>
@@ -160,11 +165,17 @@ export const StructuredOutputSchemaPopover = ({
           variant="outline"
           size="default"
           className="w-full"
+          disabled={!canCreateSchemas}
           onClick={() => onOpenSchemaDialog({ onSave: handleSelectSchema })}
         >
           <PlusIcon size="base" color="default" __rawClassName="mr-2" />
           Create new schema
         </Button>
+        {!canCreateSchemas && (
+          <p className="text-muted-foreground mt-1 text-xs">
+            You don&apos;t have permission to create project schemas.
+          </p>
+        )}
       </div>
     </Command>
   );

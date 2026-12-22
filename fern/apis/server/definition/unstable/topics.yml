@@ -61,17 +61,149 @@ service:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
+        Use its `revision` for edits or deletion. Live maps also report manual refresh availability.
+        Poll snapshot detail for the latest status, including interrupted jobs reported as `failed`.
+        Requires `topics:read` in the selected project.
       method: GET
       path: /topic-maps/{mapId}
       path-parameters:
         mapId: string
-      response: TopicMap
+      request:
+        name: GetTopicMapRequest
+        query-parameters:
+          refreshRequestId:
+            type: optional<TopicRequestId>
+            docs: Report attempts for a manual refresh accepted on this map with the same API key within 24 hours. Unknown requests return 404.
+      response: TopicMapDetail
       errors:
         - errors.BadRequestError
         - errors.UnauthorizedError
         - errors.AccessDeniedError
         - errors.NotFoundError
         - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    previewMap:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Estimate matching and sampled trace counts without saving a map or calling
+        a model. Set `sampleLimit` to return real sampled trace references. Supply
+        saved facet versions to estimate how many sampled traces already have a
+        reusable summary. Totals and coverage are estimates. A preview does not reserve traces
+        or change which traces a map processes. If the query exceeds resource
+        limits, narrow the time window or add filters and retry.
+        Requires `topics:read`, `traces:read` and a configured Topics project.
+      method: POST
+      path: /topic-map-previews
+      request: PreviewTopicMapRequest
+      response: PreviewTopicMapResponse
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.ConflictError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    createMap:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Create a live map for future traces without backfilling, or a one-off
+        snapshot over a fixed window. Live maps follow the latest facet versions;
+        snapshots pin saved versions and reuse summaries by default. Processing
+        traces and naming topics may incur model charges. Requires Topics setup.
+        Do not mix live and snapshot fields. Requires `topics:read` and `topics:CUD`.
+        A project-wide pause allows snapshots without resuming automatic intake.
+        A provider block rejects snapshots with 409 `conflict`.
+      method: POST
+      path: /topic-maps
+      request: CreateTopicMapRequest
+      response:
+        status-code: 201
+        type: TopicMapDetail
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.ConflictError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    updateMap:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Update a live map. Omitted fields stay unchanged; supplied lists replace
+        the entire list. Disabling the map retains its results. A stale
+        `ifRevision` returns 409. Snapshots cannot be edited.
+        Requires `topics:read` and `topics:CUD`.
+      method: PATCH
+      path: /topic-maps/{mapId}
+      path-parameters:
+        mapId: string
+      request: UpdateTopicMapRequest
+      response: TopicMapDetail
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.ConflictError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    refreshMap:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Start a new clustering run for each facet of a live map using existing
+        summaries and embeddings. Naming topics may incur model charges. A 202
+        response means accepted, not published. Poll the map for serving run ids.
+        Returns 409 if busy or 429 during the 15-minute refresh cooldown.
+        Requires `topics:read` and `topics:CUD`. An enabled map may be refreshed
+        while project-wide processing is paused, unless the provider is blocked.
+      method: POST
+      path: /topic-maps/{mapId}/refresh
+      path-parameters:
+        mapId: string
+      request: RefreshTopicMapRequest
+      response:
+        status-code: 202
+        type: RefreshTopicMapResponse
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.ConflictError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    deleteMap:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Delete a live map or snapshot and its runs. Shared summaries, source
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
+        Requires `topics:read` and `topics:CUD`.
+      method: DELETE
+      path: /topic-maps/{mapId}
+      path-parameters:
+        mapId: string
+      request: DeleteTopicMapRequest
+      response: DeleteTopicMapResponse
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.ConflictError
         - errors.TooManyRequestsError
         - errors.InternalServerError
     listFacets:
@@ -119,18 +251,67 @@ service:
       docs: |
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one Topics facet by id, including inactive facets.
+        Get one Topics facet by id, including inactive facets. Check `liveMapIds`
+        before editing and pass `revision` as `ifRevision` to update it.
+        Requires `topics:read` in the selected project.
       method: GET
       path: /topic-facets/{facetId}
       path-parameters:
         facetId: string
-      response: TopicFacet
+      response: TopicFacetDetail
       errors:
         - errors.BadRequestError
         - errors.UnauthorizedError
         - errors.AccessDeniedError
         - errors.NotFoundError
         - errors.MethodNotAllowedError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    createFacet:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Create a custom facet without attaching it to a live map or processing traces.
+        To find unattached facets in the list, pass `active=false`.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+      method: POST
+      path: /topic-facets
+      request: CreateTopicFacetRequest
+      response:
+        status-code: 201
+        type: TopicFacetDetail
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.ConflictError
+        - errors.TooManyRequestsError
+        - errors.InternalServerError
+    updateFacet:
+      docs: |
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Change a facet's prompt, label definition or output configuration.
+        Prompt and label changes create a new version for future traces on
+        every connected live map, without backfill. Snapshots keep their pinned
+        versions. Clustering and display settings do not create a version.
+        Built-in definitions cannot be edited. A stale `ifRevision` returns 409.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+      method: PATCH
+      path: /topic-facets/{facetId}
+      path-parameters:
+        facetId: string
+      request: UpdateTopicFacetRequest
+      response: TopicFacetDetail
+      errors:
+        - errors.BadRequestError
+        - errors.UnauthorizedError
+        - errors.AccessDeniedError
+        - errors.NotFoundError
+        - errors.MethodNotAllowedError
+        - errors.ConflictError
         - errors.TooManyRequestsError
         - errors.InternalServerError
     list:
@@ -492,6 +673,187 @@ types:
     properties:
       data: list<TopicMap>
       meta: pagination.MetaResponse
+
+  # Source: web/src/features/public-api/types/unstable-topics.ts - GetUnstableTopicMapResponse
+  TopicMapDetail:
+    extends: TopicMap
+    properties:
+      url: string
+      revision:
+        type: string
+        docs: Opaque token for the next update or deletion.
+      automaticProcessing:
+        type: boolean
+        docs: Project-wide automatic processing setting, independent of the map's `enabled` flag. False if Topics model setup is incomplete.
+      refresh:
+        type: nullable<TopicMapRefresh>
+        docs: Manual refresh state for a live map. Null for snapshots.
+  # Source: web/src/features/public-api/types/unstable-topics.ts - GetUnstableTopicMapResponse
+  TopicMapRefresh:
+    properties:
+      running: boolean
+      runs:
+        type: optional<list<TopicMapRefreshAttempt>>
+        docs: Returned when polling with `refreshRequestId`. Attempts are independent of the published run serving each facet.
+      availableAt:
+        type: nullable<datetime>
+        docs: When the refresh cooldown ends, or null if there is no cooldown.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  TopicRequestId:
+    type: string
+    docs: Use 1–128 letters (A–Z, a–z), digits, underscores or hyphens. Reuse this id with the same payload, project, API key and operation within 24 hours to replay a request. A different payload returns 409.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  TopicMapFilter:
+    type: list<evals.EvaluationRuleFilter>
+    docs: |
+      Up to 100 trace-compatible conditions, all of which must match the same observation.
+      Use `[]` to match all traces. For example, to select support traces, use
+      `[{"column":"traceName","type":"stringOptions","operator":"any of","value":["support"]}]`.
+  # Source: packages/shared/src/topics/index.ts - topicFacetRefSchema
+  TopicFacetVersion:
+    properties:
+      facetId: string
+      version:
+        type: integer
+        docs: Positive version number of the saved facet.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  PreviewTopicMapRequest:
+    properties:
+      window:
+        type: TopicWindow
+        docs: Increasing trace time range of at most 7 days.
+      filter: TopicMapFilter
+      sampling:
+        type: optional<double>
+        docs: Fraction of matching traces to sample deterministically, greater than 0 and at most 1. Defaults to 1.
+      sampleLimit:
+        type: optional<integer>
+        docs: Maximum number of example trace references (1–10). Requires trace read access. Omit for counts only.
+      facets:
+        type: optional<list<TopicFacetVersion>>
+        docs: Saved versions of 1–50 distinct facets to check for reusable summaries.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  PreviewTopicMapResponse:
+    properties:
+      matchedTraceCount:
+        type: integer
+        docs: Estimated number of distinct matching traces before sampling.
+      sampledTraceCount:
+        type: integer
+        docs: Estimated number of distinct sampled traces before applying `sampleLimit`.
+      traces: list<TopicMapPreviewTrace>
+      coverage: list<TopicMapPreviewCoverage>
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  TopicMapPreviewTrace:
+    properties:
+      traceId: string
+      startTime: datetime
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  TopicMapPreviewCoverage:
+    extends: TopicFacetVersion
+    properties:
+      summarizedCount:
+        type: integer
+        docs: Estimated number of sampled traces with a reusable summary for this facet version, at most sampledTraceCount.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  CreateTopicMapRequest:
+    discriminant: kind
+    union:
+      live: CreateLiveTopicMapRequest
+      snapshot: CreateSnapshotTopicMapRequest
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  CreateLiveTopicMapRequest:
+    properties:
+      requestId: TopicRequestId
+      name: string
+      filter: TopicMapFilter
+      sampling:
+        type: double
+        docs: Fraction of matching traces to process, greater than 0 and at most 1.
+      enabled:
+        type: boolean
+        docs: Enable intake for this map when automatic processing is on for the project.
+      facetIds:
+        type: list<string>
+        docs: 1–50 distinct saved facet ids.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  CreateSnapshotTopicMapRequest:
+    properties:
+      requestId: TopicRequestId
+      name: string
+      filter: TopicMapFilter
+      window:
+        type: TopicWindow
+        docs: Fixed trace window of at most 14 days.
+      facets:
+        type: list<TopicFacetVersion>
+        docs: Saved versions of 1–50 distinct facets to pin.
+      summarize:
+        type: optional<TopicSnapshotSummarize>
+        docs: Allow new summaries for current facet versions. Omit to reuse existing summaries only.
+  # Source: packages/shared/src/topics/index.ts - topicSnapshotSummarizeSchema
+  TopicSnapshotSummarize:
+    properties:
+      limit:
+        type: integer
+        docs: Maximum number of new traces to summarize (1–1000). Does not limit reuse of existing summaries.
+      selection: TopicSnapshotSelection
+  # Source: packages/shared/src/topics/index.ts - topicSnapshotSummarizeSchema
+  TopicSnapshotSelection:
+    enum:
+      - random
+      - latest
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  UpdateTopicMapRequest:
+    docs: Supply at least one change in addition to `ifRevision`.
+    properties:
+      ifRevision: string
+      name: optional<string>
+      filter: optional<TopicMapFilter>
+      sampling:
+        type: optional<double>
+        docs: Fraction of matching traces to process, greater than 0 and at most 1.
+      enabled: optional<boolean>
+      facetIds:
+        type: optional<list<string>>
+        docs: Complete replacement list of 1–50 distinct saved facet ids.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  RefreshTopicMapRequest:
+    properties:
+      requestId: TopicRequestId
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  RefreshTopicMapResponse:
+    properties:
+      mapId: string
+      availableAt: nullable<datetime>
+      runs: list<TopicMapRefreshRun>
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  TopicMapRefreshRun:
+    properties:
+      facetId: string
+      runId: string
+  # Source: web/src/features/public-api/types/unstable-topics.ts
+  TopicMapRefreshAttempt:
+    extends: TopicMapRefreshRun
+    properties:
+      facetVersion: integer
+      status:
+        type: string
+        docs: One of `pending`, `running`, `completed`, `failed` or `skipped`.
+      reason: nullable<string>
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  DeleteTopicMapRequest:
+    properties:
+      ifRevision: string
+      # Literal fields are supplied automatically by some SDK generators.
+      confirm:
+        type: boolean
+        docs: Explicitly pass `true` to delete the map. The server rejects `false` or an omitted value.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  DeleteTopicMapResponse:
+    properties:
+      id: string
+
   TopicResultsOrderBy:
     enum:
       - value: timestamp.desc
@@ -622,6 +984,127 @@ types:
     properties:
       data: list<TopicFacet>
       meta: pagination.MetaResponse
+
+  # Source: web/src/features/public-api/types/unstable-topics.ts - GetUnstableTopicFacetResponse
+  TopicFacetDetail:
+    extends: TopicFacet
+    properties:
+      url: string
+      revision:
+        type: string
+        docs: Opaque token for the next edit. Can change without a new facet version.
+      outputDefinition: nullable<TopicFacetOutputDefinition>
+      outputConfig: TopicFacetOutputConfig
+      automaticProcessing:
+        type: boolean
+        docs: Whether automatic processing is on for the project. False if Topics model setup is incomplete.
+  # Source: packages/shared/src/topics/index.ts - topicFacetOutputDefinitionSchema
+  TopicFacetOutputDefinition:
+    properties:
+      labels: optional<TopicFacetLabels>
+  # Source: packages/shared/src/topics/index.ts - topicFacetLabelsDefinitionSchema
+  TopicFacetLabels:
+    properties:
+      description: optional<string>
+      options:
+        type: list<TopicFacetLabelOption>
+        docs: 2–20 options with case-insensitively unique values.
+      shouldAllowMultipleMatches: literal<false>
+  # Source: packages/shared/src/topics/index.ts - topicFacetLabelsDefinitionSchema
+  TopicFacetLabelOption:
+    properties:
+      value:
+        type: string
+        docs: Label value of 1–64 characters.
+      description: optional<string>
+  # Source: packages/shared/src/topics/index.ts - topicFacetOutputConfigSchema
+  TopicFacetOutputConfig:
+    properties:
+      clustering: TopicFacetClustering
+      display: TopicFacetDisplay
+  # Source: packages/shared/src/topics/index.ts - topicFacetOutputConfigSchema
+  TopicFacetClustering:
+    properties:
+      mode: TopicFacetClusteringMode
+  # Source: packages/shared/src/topics/index.ts - topicFacetClusteringModeSchema
+  TopicFacetClusteringMode:
+    enum:
+      - global
+      - per_label
+  # Source: packages/shared/src/topics/index.ts - TOPIC_LABEL_COLORS
+  TopicFacetLabelColor:
+    enum:
+      - violet
+      - blue
+      - amber
+      - pink
+      - green
+      - teal
+  # Source: packages/shared/src/topics/index.ts - topicFacetOutputConfigSchema
+  TopicFacetDisplay:
+    properties:
+      hiddenLabels: list<string>
+      labelColors: optional<map<string, TopicFacetLabelColor>>
+  # Source: packages/shared/src/topics/index.ts - topicFacetOutputDefinitionSchema
+  TopicFacetOutputDefinitionInput:
+    properties:
+      labels: optional<TopicFacetLabelsInput>
+  # Source: packages/shared/src/topics/index.ts - topicFacetLabelsDefinitionSchema
+  TopicFacetLabelsInput:
+    properties:
+      description: optional<string>
+      options:
+        type: list<TopicFacetLabelOption>
+        docs: 2–20 options with case-insensitively unique values.
+      shouldAllowMultipleMatches:
+        type: optional<literal<false>>
+        docs: Only single-label selection is supported. Defaults to false.
+  # Source: packages/shared/src/topics/index.ts - topicFacetOutputConfigSchema
+  TopicFacetOutputConfigInput:
+    properties:
+      clustering: optional<TopicFacetClusteringInput>
+      display: optional<TopicFacetDisplayInput>
+  # Source: packages/shared/src/topics/index.ts - topicFacetOutputConfigSchema
+  TopicFacetClusteringInput:
+    properties:
+      mode:
+        type: optional<TopicFacetClusteringMode>
+        docs: Defaults to `global` on creation. Omit on update to keep the current mode.
+  # Source: packages/shared/src/topics/index.ts - topicFacetOutputConfigSchema
+  TopicFacetDisplayInput:
+    properties:
+      hiddenLabels:
+        type: optional<list<string>>
+        docs: Defaults to an empty list on creation. Omit on update to keep the current list, or send an empty list to show all labels.
+      labelColors:
+        type: optional<map<string, TopicFacetLabelColor>>
+        docs: Colors keyed by label value. Omit on update to keep current colors, or send a replacement map. An empty object restores automatic colors.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts - prompt
+  TopicFacetPrompt:
+    type: string
+    docs: Instructions for summarizing a trace, 10–10,000 characters.
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  CreateTopicFacetRequest:
+    properties:
+      requestId: TopicRequestId
+      name: string
+      description:
+        type: optional<string>
+        docs: Up to 500 characters. Defaults to an empty string.
+      prompt: TopicFacetPrompt
+      outputDefinition: optional<nullable<TopicFacetOutputDefinitionInput>>
+      outputConfig: optional<TopicFacetOutputConfigInput>
+  # Source: web/src/features/public-api/types/unstable-topic-management.ts
+  UpdateTopicFacetRequest:
+    docs: Supply at least one change in addition to `ifRevision`.
+    properties:
+      ifRevision: string
+      prompt: optional<TopicFacetPrompt>
+      outputDefinition:
+        type: optional<nullable<TopicFacetOutputDefinitionInput>>
+        docs: Set to an empty object ({}) or null to remove labels. Omit to keep the current definition.
+      outputConfig: optional<TopicFacetOutputConfigInput>
+
   TopicFacetRef:
     properties:
       id: string

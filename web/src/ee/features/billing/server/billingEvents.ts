@@ -1,6 +1,8 @@
 import { type BillingProvider, type Plan } from "@langfuse/shared";
 
 import { type CancellationReason } from "@/src/ee/features/billing/utils/cancellationReasons";
+import { type PlanPickerSource } from "@/src/ee/features/billing/utils/planDialogLink";
+import { type LockId } from "@/src/features/plan-locks/types";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import { isProductionCloudRegion } from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
 import {
@@ -11,12 +13,18 @@ import {
 type PlanChangeDirection = "upgrade" | "downgrade" | "same";
 
 /** Per event, the properties beyond the organization, its plan and its billing provider. */
+/** How the plan picker was reached; null on both for a change that didn't come through it. */
+type PickerEntry = {
+  source: PlanPickerSource | null;
+  lockId: LockId | null;
+};
+
 type BillingEventProperties = {
-  "billing:checkout_started": { targetPlan: Plan | null };
+  "billing:checkout_started": { targetPlan: Plan | null } & PickerEntry;
   "billing:plan_change_requested": {
     targetPlan: Plan | null;
     direction: PlanChangeDirection;
-  };
+  } & PickerEntry;
   "billing:plan_change_reverted": Record<string, never>;
   "billing:cancellation_scheduled": {
     reason: CancellationReason | null;

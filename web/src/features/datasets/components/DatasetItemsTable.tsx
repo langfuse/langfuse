@@ -1,14 +1,9 @@
-/* eslint-disable no-nested-ternary */
 import { DataTable } from "@/src/components/table/data-table";
 import { createDropdownTableColumn } from "@/src/components/design-system/table/columns/createDropdownTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { api } from "@/src/utils/api";
 import { safeExtract } from "@/src/utils/map-utils";
 import { type RouterOutput } from "@/src/utils/types";
-import {
-  DropdownMenuItem,
-  DropdownMenuLabel,
-} from "@/src/components/ui/dropdown-menu";
 import { useQueryParams, withDefault, NumberParam } from "use-query-params";
 import { useMediaQuery } from "react-responsive";
 import { Archive, Edit, ListTree, Trash2 } from "@langfuse/icons";
@@ -61,6 +56,19 @@ const datasetStatusToStatus = {
   [DatasetStatus.ACTIVE]: "active",
   [DatasetStatus.ARCHIVED]: "archived",
 } satisfies Record<DatasetStatus, Status>;
+
+function getItemActionsDisabled(
+  isHistoricalVersion: boolean,
+  hasAccess: boolean,
+) {
+  if (isHistoricalVersion) {
+    return { reason: "Historical versions cannot be modified." };
+  }
+  if (!hasAccess) {
+    return { reason: "You do not have permission to modify this item." };
+  }
+  return undefined;
+}
 
 export function DatasetItemsTable({
   projectId,
@@ -126,8 +134,7 @@ export function DatasetItemsTable({
         datasetItems.map((t) => ({ id: t.id })),
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items.isSuccess, items.data]);
+  }, [items.isSuccess, items.data, setDetailPageList]);
 
   const mutUpdate = api.datasets.updateDatasetItem.useMutation({
     onSuccess: () => utils.datasets.invalidate(),
@@ -251,68 +258,71 @@ export function DatasetItemsTable({
       accessorFn: (row) => row.id,
       header: "Actions",
       size: 70,
-      renderMenu: (id, { row }) => {
-        if (!id) return null;
+      menuTitle: "Actions",
+      getMenuItems: (id, { row }) => {
+        if (!id) return [];
         const status = row.original.status;
-        return (
-          <>
-            <DropdownMenuLabel>Actions</DropdownMenuLabel>
-            <DropdownMenuItem
-              disabled={!hasAccess || !!selectedVersion}
-              onClick={() => {
-                setSelectedItemForEdit(id);
-                setEditDialogOpen(true);
-              }}
-            >
-              <Edit size="base" color="default" __rawClassName="mr-2" />
-              Edit
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!hasAccess || !!selectedVersion}
-              onClick={() => {
-                capture("dataset_item:archive_toggle", {
-                  status:
-                    status === DatasetStatus.ARCHIVED
-                      ? "unarchived"
-                      : "archived",
-                });
-                mutUpdate.mutate({
+        const disabled = getItemActionsDisabled(
+          Boolean(selectedVersion),
+          hasAccess,
+        );
+        return [
+          {
+            type: "item",
+            id: "edit",
+            title: "Edit",
+            icon: Edit,
+            disabled,
+            onClick: () => {
+              setSelectedItemForEdit(id);
+              setEditDialogOpen(true);
+            },
+          },
+          {
+            type: "item",
+            id: "archive",
+            title: status === DatasetStatus.ARCHIVED ? "Unarchive" : "Archive",
+            icon: Archive,
+            disabled,
+            onClick: () => {
+              capture("dataset_item:archive_toggle", {
+                status:
+                  status === DatasetStatus.ARCHIVED ? "unarchived" : "archived",
+              });
+              mutUpdate.mutate({
+                projectId: projectId,
+                datasetId: datasetId,
+                datasetItemId: id,
+                status:
+                  status === DatasetStatus.ARCHIVED
+                    ? DatasetStatus.ACTIVE
+                    : DatasetStatus.ARCHIVED,
+              });
+            },
+          },
+          {
+            type: "item",
+            id: "delete",
+            title: "Delete",
+            icon: Trash2,
+            disabled,
+            variant: "destructive",
+            onClick: () => {
+              if (
+                window.confirm(
+                  "Are you sure you want to delete this item? This will also delete all run items that belong to this item.",
+                )
+              ) {
+                capture("dataset_item:delete");
+                mutDelete.mutate({
                   projectId: projectId,
                   datasetId: datasetId,
                   datasetItemId: id,
-                  status:
-                    status === DatasetStatus.ARCHIVED
-                      ? DatasetStatus.ACTIVE
-                      : DatasetStatus.ARCHIVED,
                 });
-              }}
-            >
-              <Archive size="base" color="default" __rawClassName="mr-2" />
-              {status === DatasetStatus.ARCHIVED ? "Unarchive" : "Archive"}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!hasAccess || !!selectedVersion}
-              className="text-destructive"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Are you sure you want to delete this item? This will also delete all run items that belong to this item.",
-                  )
-                ) {
-                  capture("dataset_item:delete");
-                  mutDelete.mutate({
-                    projectId: projectId,
-                    datasetId: datasetId,
-                    datasetItemId: id,
-                  });
-                }
-              }}
-            >
-              <Trash2 size="base" __rawClassName="mr-2" />
-              Delete
-            </DropdownMenuItem>
-          </>
-        );
+              }
+            },
+          },
+        ];
       },
     }),
   ];
@@ -387,9 +397,29 @@ export function DatasetItemsTable({
     />
   );
 
+  const tableData = (() => {
+    if (items.isPending) {
+      return { isLoading: true, isError: false };
+    }
+    if (items.isError) {
+      return {
+        isLoading: false,
+        isError: true,
+        error: items.error.message,
+      };
+    }
+    return {
+      isLoading: false,
+      isError: false,
+      data: safeExtract(items.data, "datasetItems", []).map((t) =>
+        convertToTableRow(t),
+      ),
+    };
+  })();
+
   return (
     <>
-      {isMobile ? null : <div className="hidden md:block">{searchBar}</div>}
+      {!isMobile && <div className="hidden md:block">{searchBar}</div>}
       <DataTableToolbar
         columns={columns}
         tableName="dataset-items"
@@ -410,23 +440,7 @@ export function DatasetItemsTable({
       <DataTable
         tableName="datasetItems"
         columns={columns}
-        data={
-          items.isPending
-            ? { isLoading: true, isError: false }
-            : items.isError
-              ? {
-                  isLoading: false,
-                  isError: true,
-                  error: items.error.message,
-                }
-              : {
-                  isLoading: false,
-                  isError: false,
-                  data: safeExtract(items.data, "datasetItems", []).map((t) =>
-                    convertToTableRow(t),
-                  ),
-                }
-        }
+        data={tableData}
         pagination={{
           totalCount: items.data?.totalDatasetItems ?? null,
           onChange: setPaginationState,

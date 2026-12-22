@@ -1,10 +1,13 @@
 import {
   createEvent,
+  createOrgProjectAndApiKey,
   createEventsCh,
   getEventsDispatchEventStream,
   getObservationsForTraceFromEventsTable,
+  getObservationsWithIOForSessionFromEvents,
   getObservationsWithModelDataFromEventsTable,
   getObservationsCountFromEventsTable,
+  MAX_SESSION_EVENT_BYTES,
   getObservationsCountsFromEventsTable,
   getObservationByIdFromEventsTable,
   getObservationIdentityByIdFromEventsTable,
@@ -38,6 +41,9 @@ import {
   getEventFilterValuePage,
 } from "@/src/features/events/server/eventsService";
 import { prisma } from "@langfuse/shared/src/db";
+import { eventsRouter } from "@/src/features/events/server/eventsRouter";
+import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { randomUUID } from "crypto";
 import { env } from "@/src/env.mjs";
 import {
@@ -72,6 +78,167 @@ const findFilterOption = (
 ) => rows.find((row) => row.column === column && row.value === value);
 
 describe("Clickhouse Events Repository Test", () => {
+  it("applies agent scope before observation pagination and counts", async () => {
+    const { projectId: scopedProjectId, orgId } =
+      await createOrgProjectAndApiKey();
+    const traceId = randomUUID();
+    const boundaryId = randomUUID();
+    const start = Date.now() - 3_600_000;
+    const agentScope = { name: "Researcher" };
+    const event = (
+      minute: number,
+      metadata_names: string[],
+      metadata_values: string[],
+      overrides: Parameters<typeof createEvent>[0] = {},
+    ) =>
+      createEvent({
+        project_id: scopedProjectId,
+        trace_id: traceId,
+        parent_span_id: boundaryId,
+        user_id: "selected-user",
+        start_time: new Date(start + minute * 60_000),
+        metadata_names,
+        metadata_values,
+        ...overrides,
+      });
+    const matching = [
+      event(0, ["attributes.agent.name"], ["Researcher"], {
+        id: boundaryId,
+        span_id: boundaryId,
+        parent_span_id: randomUUID(),
+        type: "SPAN",
+      }),
+      event(1, ["lc_agent_name"], ["Researcher"], { type: "GENERATION" }),
+      event(2, ["attributes.gen_ai.agent.name"], ["Researcher"], {
+        type: "GENERATION",
+      }),
+      event(
+        3,
+        ["attributes.agent.name", "lc_agent_name"],
+        ["Researcher", "Researcher"],
+      ),
+    ];
+    await createEventsCh([
+      ...matching,
+      event(4, [], [], { type: "GENERATION" }),
+      event(5, ["attributes.agent.name"], ["researcher"]),
+      event(6, ["lc_agent_name"], ["Researcher assistant"]),
+      event(7, ["attributes.gen_ai.agent.name"], ["Researcher "]),
+      event(8, ["lc_agent_name"], ["Researcher"], {
+        user_id: "other-user",
+      }),
+      event(9, ["attributes.gen_ai.agent.name"], ["Researcher"], {
+        project_id: randomUUID(),
+      }),
+      event(61, ["attributes.agent.name"], ["Researcher"]),
+    ]);
+    const caller = eventsRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              projects: [
+                { id: scopedProjectId, role: "ADMIN", hasTraces: true },
+              ],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+    const filter: FilterCondition[] = [
+      {
+        type: "string",
+        column: "userId",
+        operator: "=",
+        value: "selected-user",
+      },
+      {
+        type: "datetime",
+        column: "startTime",
+        operator: ">=",
+        value: new Date(start),
+      },
+      {
+        type: "datetime",
+        column: "startTime",
+        operator: "<=",
+        value: new Date(start + 3_600_000),
+      },
+    ];
+    const input = {
+      projectId: scopedProjectId,
+      filter,
+      searchQuery: null,
+      searchType: [],
+      agentScope,
+    };
+    const orderBy = { column: "startTime", order: "DESC" as const };
+    const expectedIds = matching.toReversed().map(({ id }) => id);
+    const first = await caller.all({ ...input, orderBy, page: 1, limit: 2 });
+    const second = await caller.all({ ...input, orderBy, page: 2, limit: 2 });
+    expect(
+      [...first.observations, ...second.observations].map(({ id }) => id),
+    ).toEqual(expectedIds);
+    expect([first.hasMore, second.hasMore]).toEqual([true, false]);
+    await expect(caller.countAll({ ...input, orderBy: null })).resolves.toEqual(
+      {
+        totalCount: 4,
+        uniqueTraceCount: 1,
+      },
+    );
+    const cursorFirst = await caller.listCursor({ ...input, limit: 2 });
+    const cursorSecond = await caller.listCursor({
+      ...input,
+      limit: 2,
+      cursor: cursorFirst.nextCursor,
+    });
+    expect(
+      [...cursorFirst.observations, ...cursorSecond.observations].map(
+        ({ id }) => id,
+      ),
+    ).toEqual(expectedIds);
+    expect([cursorFirst.hasMore, cursorSecond.hasMore]).toEqual([true, false]);
+    const facetInput = {
+      projectId: scopedProjectId,
+      filter,
+      startTimeFilter: filter.filter(
+        (condition) => condition.type === "datetime",
+      ),
+      agentScope,
+      columns: ["name" as const],
+      includeApproxCount: true,
+    };
+    const facets = await caller.filterOptions(facetInput);
+    expect(facets.approxTotalCount).toBe(4);
+    expect(facets.approxTotalCountIsPartial).toBe(false);
+    await expect(
+      caller.countAll({
+        ...input,
+        agentScope: { name: "Researcher " },
+        orderBy: null,
+      }),
+    ).resolves.toEqual({ totalCount: 1, uniqueTraceCount: 1 });
+    await expect(
+      caller.all({
+        ...input,
+        agentScope: { name: "" },
+        orderBy,
+        page: 1,
+        limit: 2,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      caller.countAll({ ...input, agentScope: undefined, orderBy: null }),
+    ).resolves.toEqual({
+      totalCount: 8,
+      uniqueTraceCount: 1,
+    });
+  });
+
   it("streams complete traces with full payloads and exact per-trace time bounds", async () => {
     const batchProjectId = randomUUID();
     const otherProjectId = randomUUID();
@@ -4744,6 +4911,89 @@ describe("Clickhouse Events Repository Test", () => {
           }),
         ]);
       });
+    });
+  });
+
+  maybe("getObservationsWithIOForSessionFromEvents", () => {
+    it("should read every observation of the session with its I/O", async () => {
+      const sessionId = randomUUID();
+      const traceId = randomUUID();
+      const spanId = randomUUID();
+      const generationId = randomUUID();
+      const start = new Date();
+
+      await createEventsCh([
+        createEvent({
+          id: spanId,
+          span_id: spanId,
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: sessionId,
+          type: "SPAN",
+          input: "span input",
+          output: "span output",
+          start_time: start,
+        }),
+        createEvent({
+          id: generationId,
+          span_id: generationId,
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: sessionId,
+          parent_span_id: spanId,
+          type: "GENERATION",
+          input: "generation input",
+          output: "generation output",
+          // The latest start, with microseconds past its last millisecond.
+          start_time: new Date(start.getTime() + 1000)
+            .toISOString()
+            .replace("T", " ")
+            .replace("Z", "456"),
+        }),
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          session_id: randomUUID(),
+          type: "GENERATION",
+          start_time: start,
+        }),
+      ]);
+
+      const result = await getObservationsWithIOForSessionFromEvents({
+        projectId,
+        sessionId,
+        timestamp: start,
+      });
+
+      const observations = "observations" in result ? result.observations : [];
+      expect(
+        Object.fromEntries(
+          observations.map(({ id, input, output }) => [id, [input, output]]),
+        ),
+      ).toEqual({
+        [spanId]: ["span input", "span output"],
+        [generationId]: ["generation input", "generation output"],
+      });
+    });
+
+    it("should report a session past the event byte cap as too large", async () => {
+      const sessionId = randomUUID();
+      await createEventsCh([
+        createEvent({
+          project_id: projectId,
+          trace_id: randomUUID(),
+          session_id: sessionId,
+          event_bytes: MAX_SESSION_EVENT_BYTES + 1,
+        }),
+      ]);
+
+      await expect(
+        getObservationsWithIOForSessionFromEvents({
+          projectId,
+          sessionId,
+          timestamp: new Date(),
+        }),
+      ).resolves.toEqual({ unavailableReason: "too_large" });
     });
   });
 

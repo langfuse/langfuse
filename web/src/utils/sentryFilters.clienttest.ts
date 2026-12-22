@@ -201,7 +201,7 @@ describe("isNoisyHttpClientPollEvent", () => {
 });
 
 describe("isNoisyHttpClientGatewayEvent", () => {
-  describe("drops proxy/LB 502/503/504 from httpClientIntegration on app URLs", () => {
+  describe("drops proxy/LB 502/503/504 and Cloudflare 520-530 from httpClientIntegration on app URLs", () => {
     it("drops a tRPC 502 (annotationQueues.byObjectId shape)", () => {
       expect(
         isNoisyHttpClientGatewayEvent(
@@ -248,6 +248,14 @@ describe("isNoisyHttpClientGatewayEvent", () => {
       expect(
         isNoisyHttpClientGatewayEvent(
           httpClientEvent(`${window.location.origin}/api/public/traces`, 502),
+        ),
+      ).toBe(true);
+    });
+
+    it("drops a same-origin Cloudflare 530 on /api/chatCompletion", () => {
+      expect(
+        isNoisyHttpClientGatewayEvent(
+          httpClientEvent(`${window.location.origin}/api/chatCompletion`, 530),
         ),
       ).toBe(true);
     });
@@ -446,6 +454,23 @@ describe("isDenylistedNoiseEvent", () => {
 
     it("drops Safari/WebKit 'Load failed'", () => {
       expect(isDenylistedNoiseEvent(exceptionEvent("Load failed"))).toBe(true);
+    });
+
+    it("drops Firefox truncated-body Content-Length TypeError", () => {
+      expect(
+        isDenylistedNoiseEvent(
+          exceptionEvent(
+            "Content-Length header of network response exceeds response Body.",
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        isDenylistedNoiseEvent(
+          exceptionEvent(
+            "TRPCClientError: Content-Length header of network response exceeds response Body.",
+          ),
+        ),
+      ).toBe(true);
     });
 
     it("drops the transport failure when wrapped by TRPCClientError", () => {
@@ -1205,6 +1230,14 @@ describe("isDenylistedNoiseEvent", () => {
       expect(
         isDenylistedNoiseEvent(
           exceptionEvent("Failed to fetch traces (batch 3 of 5)"),
+        ),
+      ).toBe(false);
+      // Longer than the bare Firefox truncated-body sentence — must survive.
+      expect(
+        isDenylistedNoiseEvent(
+          exceptionEvent(
+            "Content-Length header of network response exceeds response Body for observation export",
+          ),
         ),
       ).toBe(false);
     });

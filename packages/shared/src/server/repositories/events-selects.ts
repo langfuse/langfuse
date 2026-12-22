@@ -301,8 +301,10 @@ const ofRootSpan = <C extends EventsColumn>(
   );
 
 /** `countIf(e.level = '<level>')`, the level inlined. */
-const countLevel = (eb: EventsExpressionBuilder, level: string) =>
-  countIf(eb("e.level", "=", literal(level)));
+const countLevel = (
+  eb: EventsExpressionBuilder,
+  level: "ERROR" | "WARNING" | "DEFAULT" | "DEBUG",
+) => countIf(eb("e.level", "=", literal(level)));
 
 type TraceAggregationField = (typeof TRACE_AGGREGATION_FIELDS)[number];
 
@@ -363,7 +365,7 @@ function traceAggregationSelectMap(eb: EventsExpressionBuilder) {
     usage_details: sumMap(eb.ref("e.usage_details")).as("usage_details"),
     cost_details: sumMap(eb.ref("e.cost_details")).as("cost_details"),
     aggregated_level: multiIf(
-      ["ERROR", "WARNING", "DEFAULT"].map(
+      (["ERROR", "WARNING", "DEFAULT"] as const).map(
         (level) =>
           [
             arrayExists(

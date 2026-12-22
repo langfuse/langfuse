@@ -13,7 +13,7 @@ import {
   ResizablePanelGroup,
   useDefaultLayout,
 } from "@/src/components/ui/resizable";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 
 export function SessionViewLayout({
   renderSidebar,
@@ -155,7 +155,7 @@ export function SessionViewLayout({
             </ResizablePanel>
           )}
           {showSidebar && (
-            <ResizableHandle withHandle aria-label="Resize session sidebar" />
+            <ResizableHandle aria-label="Resize session sidebar" />
           )}
           <ResizablePanel id="timeline" minSize={showSidebar ? "300px" : "0%"}>
             {children}

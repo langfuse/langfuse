@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
+  EvalTargetObject,
   EvalTemplateType,
   JobConfigState,
-  TopicsTargetObject,
-  TRACE_TRANSCRIPT_EVAL_TYPES,
+  TRANSCRIPT_EVAL_TYPES,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -73,7 +73,7 @@ const CONSUMERS: EventsDispatchConsumer[] = [
   TOPICS_CONSUMER,
   {
     name: TRACE_TRANSCRIPT_EVAL_CONSUMER,
-    evaluatorTypes: TRACE_TRANSCRIPT_EVAL_TYPES,
+    evaluatorTypes: TRANSCRIPT_EVAL_TYPES,
     enqueueWhenTranscriptNull: false,
     enqueue: enqueueTraceTranscriptEvals,
   },
@@ -100,7 +100,7 @@ function ruleEvaluatorTypes(
       where: {
         projectId,
         status: JobConfigState.ACTIVE,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       },
       select: {
         id: true,

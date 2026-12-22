@@ -454,7 +454,7 @@ async function followRuns(setup: TopicRuleSetup) {
 
 /**
  * Done once every fit finished. Failed only when no fit completed and one
- * failed; skipped fits had too few traces, which a retry cannot change.
+ * failed or was skipped with a pause error. Too few traces is not a failure.
  */
 async function followFits(
   setup: TopicRuleSetup,
@@ -463,7 +463,11 @@ async function followFits(
   const runs = await followRuns(setup);
   const fits = setup.facets.filter((facet) => facet.runId);
   if (fits.every((facet) => isFinished(facet.runStatus))) {
-    const failed = fits.find((facet) => facet.runStatus === "failed");
+    const failed = fits.find(
+      (facet) =>
+        facet.runStatus === "failed" ||
+        (facet.runStatus === "skipped" && runs.get(facet.runId!)?.error),
+    );
     if (failed && !fits.some((facet) => facet.runStatus === "completed")) {
       setup.phase = "failed";
       setup.error =

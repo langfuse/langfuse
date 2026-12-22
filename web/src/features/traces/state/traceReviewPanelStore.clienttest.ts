@@ -169,7 +169,7 @@ describe("trace review panel sessions", () => {
     const store = createTraceReviewPanelStore({
       projectId: "project",
       initialComments: target,
-      deepLinkNodeId: "root",
+      pinnedNodeId: "root",
     });
     const actions = store.getState().actions;
     const shown = (selectedNodeId: string | null) =>
@@ -237,6 +237,81 @@ describe("trace review panel sessions", () => {
         selectedNodeId: "detached",
       }),
     ).toEqual(detached);
+  });
+
+  it("keeps a header trace or session comment on that target until another node is selected", () => {
+    const store = createTraceReviewPanelStore({ projectId: "project" });
+    const actions = store.getState().actions;
+    const shown = (selectedNodeId: string | null) =>
+      selectTraceCommentsTarget({
+        session: store.getState().comments,
+        active: store.getState().active === "comments",
+        trace,
+        observations,
+        selectedNodeId,
+      });
+
+    actions.openComments({
+      target,
+      pinnedNodeId: "root",
+      confirmDiscard: () => true,
+    });
+    expect(shown("root")).toBe(target);
+    actions.noteCommentsSelection("span");
+    expect(shown("span")).toMatchObject({
+      objectId: "span",
+      objectType: "OBSERVATION",
+    });
+    actions.noteCommentsSelection("root");
+    expect(shown("root")).toMatchObject({
+      objectId: "root",
+      objectType: "OBSERVATION",
+    });
+
+    const sessionTarget: CommentTarget = {
+      type: "comments",
+      objectId: "session",
+      objectType: "SESSION",
+    };
+    actions.openComments({
+      target: sessionTarget,
+      pinnedNodeId: "span",
+      confirmDiscard: () => true,
+    });
+    expect(shown("span")).toBe(sessionTarget);
+    actions.noteCommentsSelection("root");
+    expect(shown("root")).toMatchObject({
+      objectId: "root",
+      objectType: "OBSERVATION",
+    });
+    actions.noteCommentsSelection("span");
+    expect(shown("span")).toMatchObject({
+      objectId: "span",
+      objectType: "OBSERVATION",
+    });
+
+    actions.setCommentsDraft(sessionTarget, true);
+    actions.close();
+    const confirmDiscard = vi.fn(() => false);
+    actions.openComments({
+      target: sessionTarget,
+      pinnedNodeId: "root",
+      confirmDiscard,
+    });
+    expect(confirmDiscard).not.toHaveBeenCalled();
+    expect(store.getState().comments?.hasDraft).toBe(true);
+    actions.setCommentsDraft(sessionTarget, false);
+    expect(shown("root")).toBe(sessionTarget);
+    actions.noteCommentsSelection("span");
+    expect(shown("span")).toMatchObject({
+      objectId: "span",
+      objectType: "OBSERVATION",
+    });
+    actions.noteCommentsSelection("root");
+    expect(shown("root")).toMatchObject({
+      objectId: "root",
+      objectType: "OBSERVATION",
+    });
   });
 
   it("keeps an unsent inline selection on same-target reopen and accepts new selections once consumed", () => {

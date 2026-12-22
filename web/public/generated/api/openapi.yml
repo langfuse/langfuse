@@ -26,7 +26,7 @@ info:
     keys in the project settings:
 
 
-    - username: Langfuse Public Key
+    - username: Langfuse Project Id
 
     - password: Langfuse Secret Key
 
@@ -3040,9 +3040,13 @@ paths:
 
         - `totalTokens` - Sum of all tokens consumed
 
-        - `outputTokensPerSecond` - Output tokens per second
+        - `inputTokensPerSecond` - Input tokens per second (start to end)
 
-        - `tokensPerSecond` - Total tokens per second
+        - `outputTokensPerSecond` - Output tokens per second (first token to
+        end)
+
+        - `tokensPerSecond` - Total tokens (input + output) per second (start to
+        end)
 
         - `inputCost` - Input cost (USD)
 
@@ -4450,7 +4454,17 @@ paths:
       operationId: organizations_getOrganizationMemberships
       tags:
         - Organizations
-      parameters: []
+      parameters:
+        - name: email
+          in: query
+          description: >-
+            Only return the membership of the user with this email
+            (case-insensitive). Returns an empty list if no member of the
+            organization matches.
+          required: false
+          schema:
+            type: string
+            nullable: true
       responses:
         '200':
           description: ''
@@ -5155,6 +5169,15 @@ paths:
                     Optional expiration timestamp in ISO 8601 format. Must be in
                     the future. Omit or set to null for a key that does not
                     expire.
+                role:
+                  type: string
+                  nullable: true
+                  description: >-
+                    Optional permission set for the API key, one of ADMIN,
+                    MEMBER, VIEWER, APPLICATION, or SCORES_INGEST. Rejected
+                    unless role selection is enabled on the deployment. Omit or
+                    set to null for the default project API key permissions
+                    (LEGACY_PROJECT_API_KEY).
                 publicKey:
                   type: string
                   nullable: true
@@ -8776,6 +8799,87 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
+    post:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Create a live map for future traces without backfilling, or a one-off
+
+        snapshot over a fixed window. Live maps follow the latest facet
+        versions;
+
+        snapshots pin saved versions and reuse summaries by default. Processing
+
+        traces and naming topics may incur model charges. Requires Topics setup.
+
+        Do not mix live and snapshot fields. Requires `topics:read` and
+        `topics:CUD`.
+
+        A project-wide pause allows snapshots without resuming automatic intake.
+
+        A provider block rejects snapshots with 409 `conflict`.
+      operationId: unstable_topics_createMap
+      tags:
+        - UnstableTopics
+      parameters: []
+      responses:
+        '201':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicMapDetail'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableCreateTopicMapRequest'
   /api/public/unstable/topic-maps/{mapId}:
     get:
       description: >-
@@ -8784,6 +8888,14 @@ paths:
 
         Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>`
         for a snapshot).
+
+        Use its `revision` for edits or deletion. Live maps also report manual
+        refresh availability.
+
+        Poll snapshot detail for the latest status, including interrupted jobs
+        reported as `failed`.
+
+        Requires `topics:read` in the selected project.
       operationId: unstable_topics_getMap
       tags:
         - UnstableTopics
@@ -8793,13 +8905,22 @@ paths:
           required: true
           schema:
             type: string
+        - name: refreshRequestId
+          in: query
+          description: >-
+            Report attempts for a manual refresh accepted on this map with the
+            same API key within 24 hours. Unknown requests return 404.
+          required: false
+          schema:
+            $ref: '#/components/schemas/unstableTopicRequestId'
+            nullable: true
       responses:
         '200':
           description: ''
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/unstableTopicMap'
+                $ref: '#/components/schemas/unstableTopicMapDetail'
         '400':
           description: ''
           content:
@@ -8838,6 +8959,321 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
+    patch:
+      description: |-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Update a live map. Omitted fields stay unchanged; supplied lists replace
+        the entire list. Disabling the map retains its results. A stale
+        `ifRevision` returns 409. Snapshots cannot be edited.
+        Requires `topics:read` and `topics:CUD`.
+      operationId: unstable_topics_updateMap
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: mapId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicMapDetail'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableUpdateTopicMapRequest'
+    delete:
+      description: |-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Delete a live map or snapshot and its runs. Shared summaries, source
+        traces and past charges are unaffected. Returns 409 if the map is busy,
+        the snapshot queue state cannot be verified, or `ifRevision` is stale.
+        Requires `topics:read` and `topics:CUD`.
+      operationId: unstable_topics_deleteMap
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: mapId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableDeleteTopicMapResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableDeleteTopicMapRequest'
+  /api/public/unstable/topic-map-previews:
+    post:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Estimate matching and sampled trace counts without saving a map or
+        calling
+
+        a model. Set `sampleLimit` to return real sampled trace references.
+        Supply
+
+        saved facet versions to estimate how many sampled traces already have a
+
+        reusable summary. Totals and coverage are estimates. A preview does not
+        reserve traces
+
+        or change which traces a map processes. If the query exceeds resource
+
+        limits, narrow the time window or add filters and retry.
+
+        Requires `topics:read`, `traces:read` and a configured Topics project.
+      operationId: unstable_topics_previewMap
+      tags:
+        - UnstableTopics
+      parameters: []
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePreviewTopicMapResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstablePreviewTopicMapRequest'
+  /api/public/unstable/topic-maps/{mapId}/refresh:
+    post:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Start a new clustering run for each facet of a live map using existing
+
+        summaries and embeddings. Naming topics may incur model charges. A 202
+
+        response means accepted, not published. Poll the map for serving run
+        ids.
+
+        Returns 409 if busy or 429 during the 15-minute refresh cooldown.
+
+        Requires `topics:read` and `topics:CUD`. An enabled map may be refreshed
+
+        while project-wide processing is paused, unless the provider is blocked.
+      operationId: unstable_topics_refreshMap
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: mapId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableRefreshTopicMapResponse'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableRefreshTopicMapRequest'
   /api/public/unstable/topic-facets:
     get:
       description: >-
@@ -8945,12 +9381,90 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
-  /api/public/unstable/topic-facets/{facetId}:
-    get:
-      description: |-
+    post:
+      description: >-
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one Topics facet by id, including inactive facets.
+
+        Create a custom facet without attaching it to a live map or processing
+        traces.
+
+        To find unattached facets in the list, pass `active=false`.
+
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+      operationId: unstable_topics_createFacet
+      tags:
+        - UnstableTopics
+      parameters: []
+      responses:
+        '201':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicFacetDetail'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableCreateTopicFacetRequest'
+  /api/public/unstable/topic-facets/{facetId}:
+    get:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Get one Topics facet by id, including inactive facets. Check
+        `liveMapIds`
+
+        before editing and pass `revision` as `ifRevision` to update it.
+
+        Requires `topics:read` in the selected project.
       operationId: unstable_topics_getFacet
       tags:
         - UnstableTopics
@@ -8966,7 +9480,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/unstableTopicFacet'
+                $ref: '#/components/schemas/unstableTopicFacetDetail'
         '400':
           description: ''
           content:
@@ -9005,6 +9519,82 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
+    patch:
+      description: |-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+        Change a facet's prompt, label definition or output configuration.
+        Prompt and label changes create a new version for future traces on
+        every connected live map, without backfill. Snapshots keep their pinned
+        versions. Clustering and display settings do not create a version.
+        Built-in definitions cannot be edited. A stale `ifRevision` returns 409.
+        Requires `topics:read` and `topics:CUD` in a configured Topics project.
+      operationId: unstable_topics_updateFacet
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: facetId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicFacetDetail'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '409':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/unstableUpdateTopicFacetRequest'
   /api/public/unstable/topics:
     get:
       description: |-
@@ -15383,6 +15973,13 @@ components:
           type: string
         displaySecretKey:
           type: string
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key, such as ADMIN or
+            LEGACY_ORGANIZATION_API_KEY. Null if the key does not have exactly
+            one permission set.
       required:
         - id
         - createdAt
@@ -15503,6 +16100,13 @@ components:
           type: string
         displaySecretKey:
           type: string
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key, such as APPLICATION or
+            LEGACY_PROJECT_API_KEY. Null if the key does not have exactly one
+            permission set.
       required:
         - id
         - createdAt
@@ -15540,6 +16144,12 @@ components:
           nullable: true
           description: Deprecated alias for name. Contains the same value as name.
           deprecated: true
+        role:
+          type: string
+          nullable: true
+          description: >-
+            Permission set assigned to the API key. LEGACY_PROJECT_API_KEY if no
+            role was requested.
       required:
         - id
         - createdAt
@@ -17401,6 +18011,10 @@ components:
         `row_limit` applies to total-value charts and pivot tables.
         `bins` applies to histograms.
         `defaultSort` applies to pivot tables.
+        `thresholds` applies to number tiles. Each entry is a chart threshold:
+        a raw metric value, an operator, a Tailwind palette colour, and an
+        optional label. A strict operator leaves an equal value in the less
+        severe band. Missing measurements stay neutral.
       properties:
         type:
           $ref: '#/components/schemas/unstableDashboardWidgetChartType'
@@ -17416,8 +18030,45 @@ components:
         defaultSort:
           $ref: '#/components/schemas/unstableDashboardWidgetDefaultSort'
           nullable: true
+        thresholds:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardWidgetChartThreshold'
+          nullable: true
       required:
         - type
+    unstableDashboardWidgetChartThreshold:
+      title: unstableDashboardWidgetChartThreshold
+      type: object
+      description: |-
+        The same threshold line charts draw. Number tiles use it to colour the
+        value: warning is typically amber and critical is red.
+      properties:
+        value:
+          type: number
+          format: double
+        operator:
+          $ref: '#/components/schemas/unstableDashboardWidgetThresholdOperator'
+        color:
+          type: string
+          description: Tailwind palette family, such as amber or red.
+        label:
+          type: string
+          nullable: true
+      required:
+        - value
+        - operator
+        - color
+    unstableDashboardWidgetThresholdOperator:
+      title: unstableDashboardWidgetThresholdOperator
+      type: string
+      enum:
+        - GT
+        - GTE
+        - LT
+        - LTE
+        - EQ
+        - NEQ
     unstableDashboardWidgetDefaultSort:
       title: unstableDashboardWidgetDefaultSort
       type: object
@@ -17456,6 +18107,11 @@ components:
           nullable: true
         defaultSort:
           $ref: '#/components/schemas/unstableDashboardWidgetDefaultSort'
+          nullable: true
+        thresholds:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardWidgetChartThreshold'
           nullable: true
     unstableCreateDashboardWidgetRequest:
       title: unstableCreateDashboardWidgetRequest
@@ -18417,6 +19073,384 @@ components:
       required:
         - data
         - meta
+    unstableTopicMapDetail:
+      title: unstableTopicMapDetail
+      type: object
+      properties:
+        url:
+          type: string
+        revision:
+          type: string
+          description: Opaque token for the next update or deletion.
+        automaticProcessing:
+          type: boolean
+          description: >-
+            Project-wide automatic processing setting, independent of the map's
+            `enabled` flag. False if Topics model setup is incomplete.
+        refresh:
+          $ref: '#/components/schemas/unstableTopicMapRefresh'
+          nullable: true
+          description: Manual refresh state for a live map. Null for snapshots.
+      required:
+        - url
+        - revision
+        - automaticProcessing
+        - refresh
+      allOf:
+        - $ref: '#/components/schemas/unstableTopicMap'
+    unstableTopicMapRefresh:
+      title: unstableTopicMapRefresh
+      type: object
+      properties:
+        running:
+          type: boolean
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapRefreshAttempt'
+          nullable: true
+          description: >-
+            Returned when polling with `refreshRequestId`. Attempts are
+            independent of the published run serving each facet.
+        availableAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the refresh cooldown ends, or null if there is no cooldown.
+      required:
+        - running
+        - availableAt
+    unstableTopicRequestId:
+      title: unstableTopicRequestId
+      type: string
+      description: >-
+        Use 1–128 letters (A–Z, a–z), digits, underscores or hyphens. Reuse this
+        id with the same payload, project, API key and operation within 24 hours
+        to replay a request. A different payload returns 409.
+    unstableTopicMapFilter:
+      title: unstableTopicMapFilter
+      type: array
+      items:
+        $ref: '#/components/schemas/EvaluationRuleFilter'
+      description: >-
+        Up to 100 trace-compatible conditions, all of which must match the same
+        observation.
+
+        Use `[]` to match all traces. For example, to select support traces, use
+
+        `[{"column":"traceName","type":"stringOptions","operator":"any
+        of","value":["support"]}]`.
+    unstableTopicFacetVersion:
+      title: unstableTopicFacetVersion
+      type: object
+      properties:
+        facetId:
+          type: string
+        version:
+          type: integer
+          description: Positive version number of the saved facet.
+      required:
+        - facetId
+        - version
+    unstablePreviewTopicMapRequest:
+      title: unstablePreviewTopicMapRequest
+      type: object
+      properties:
+        window:
+          $ref: '#/components/schemas/unstableTopicWindow'
+          description: Increasing trace time range of at most 7 days.
+        filter:
+          $ref: '#/components/schemas/unstableTopicMapFilter'
+        sampling:
+          type: number
+          format: double
+          nullable: true
+          description: >-
+            Fraction of matching traces to sample deterministically, greater
+            than 0 and at most 1. Defaults to 1.
+        sampleLimit:
+          type: integer
+          nullable: true
+          description: >-
+            Maximum number of example trace references (1–10). Requires trace
+            read access. Omit for counts only.
+        facets:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicFacetVersion'
+          nullable: true
+          description: >-
+            Saved versions of 1–50 distinct facets to check for reusable
+            summaries.
+      required:
+        - window
+        - filter
+    unstablePreviewTopicMapResponse:
+      title: unstablePreviewTopicMapResponse
+      type: object
+      properties:
+        matchedTraceCount:
+          type: integer
+          description: Estimated number of distinct matching traces before sampling.
+        sampledTraceCount:
+          type: integer
+          description: >-
+            Estimated number of distinct sampled traces before applying
+            `sampleLimit`.
+        traces:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapPreviewTrace'
+        coverage:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapPreviewCoverage'
+      required:
+        - matchedTraceCount
+        - sampledTraceCount
+        - traces
+        - coverage
+    unstableTopicMapPreviewTrace:
+      title: unstableTopicMapPreviewTrace
+      type: object
+      properties:
+        traceId:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+      required:
+        - traceId
+        - startTime
+    unstableTopicMapPreviewCoverage:
+      title: unstableTopicMapPreviewCoverage
+      type: object
+      properties:
+        summarizedCount:
+          type: integer
+          description: >-
+            Estimated number of sampled traces with a reusable summary for this
+            facet version, at most sampledTraceCount.
+      required:
+        - summarizedCount
+      allOf:
+        - $ref: '#/components/schemas/unstableTopicFacetVersion'
+    unstableCreateTopicMapRequest:
+      title: unstableCreateTopicMapRequest
+      oneOf:
+        - type: object
+          allOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - live
+            - $ref: '#/components/schemas/unstableCreateLiveTopicMapRequest'
+          required:
+            - kind
+          title: UnstableCreateLiveTopicMapRequest
+        - type: object
+          allOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - snapshot
+            - $ref: '#/components/schemas/unstableCreateSnapshotTopicMapRequest'
+          required:
+            - kind
+          title: UnstableCreateSnapshotTopicMapRequest
+    unstableCreateLiveTopicMapRequest:
+      title: unstableCreateLiveTopicMapRequest
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/unstableTopicRequestId'
+        name:
+          type: string
+        filter:
+          $ref: '#/components/schemas/unstableTopicMapFilter'
+        sampling:
+          type: number
+          format: double
+          description: >-
+            Fraction of matching traces to process, greater than 0 and at most 1.
+        enabled:
+          type: boolean
+          description: >-
+            Enable intake for this map when automatic processing is on for the
+            project.
+        facetIds:
+          type: array
+          items:
+            type: string
+          description: 1–50 distinct saved facet ids.
+      required:
+        - requestId
+        - name
+        - filter
+        - sampling
+        - enabled
+        - facetIds
+    unstableCreateSnapshotTopicMapRequest:
+      title: unstableCreateSnapshotTopicMapRequest
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/unstableTopicRequestId'
+        name:
+          type: string
+        filter:
+          $ref: '#/components/schemas/unstableTopicMapFilter'
+        window:
+          $ref: '#/components/schemas/unstableTopicWindow'
+          description: Fixed trace window of at most 14 days.
+        facets:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicFacetVersion'
+          description: Saved versions of 1–50 distinct facets to pin.
+        summarize:
+          $ref: '#/components/schemas/unstableTopicSnapshotSummarize'
+          nullable: true
+          description: >-
+            Allow new summaries for current facet versions. Omit to reuse
+            existing summaries only.
+      required:
+        - requestId
+        - name
+        - filter
+        - window
+        - facets
+    unstableTopicSnapshotSummarize:
+      title: unstableTopicSnapshotSummarize
+      type: object
+      properties:
+        limit:
+          type: integer
+          description: >-
+            Maximum number of new traces to summarize (1–1000). Does not limit
+            reuse of existing summaries.
+        selection:
+          $ref: '#/components/schemas/unstableTopicSnapshotSelection'
+      required:
+        - limit
+        - selection
+    unstableTopicSnapshotSelection:
+      title: unstableTopicSnapshotSelection
+      type: string
+      enum:
+        - random
+        - latest
+    unstableUpdateTopicMapRequest:
+      title: unstableUpdateTopicMapRequest
+      type: object
+      description: Supply at least one change in addition to `ifRevision`.
+      properties:
+        ifRevision:
+          type: string
+        name:
+          type: string
+          nullable: true
+        filter:
+          $ref: '#/components/schemas/unstableTopicMapFilter'
+          nullable: true
+        sampling:
+          type: number
+          format: double
+          nullable: true
+          description: >-
+            Fraction of matching traces to process, greater than 0 and at most 1.
+        enabled:
+          type: boolean
+          nullable: true
+        facetIds:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: Complete replacement list of 1–50 distinct saved facet ids.
+      required:
+        - ifRevision
+    unstableRefreshTopicMapRequest:
+      title: unstableRefreshTopicMapRequest
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/unstableTopicRequestId'
+      required:
+        - requestId
+    unstableRefreshTopicMapResponse:
+      title: unstableRefreshTopicMapResponse
+      type: object
+      properties:
+        mapId:
+          type: string
+        availableAt:
+          type: string
+          format: date-time
+          nullable: true
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapRefreshRun'
+      required:
+        - mapId
+        - availableAt
+        - runs
+    unstableTopicMapRefreshRun:
+      title: unstableTopicMapRefreshRun
+      type: object
+      properties:
+        facetId:
+          type: string
+        runId:
+          type: string
+      required:
+        - facetId
+        - runId
+    unstableTopicMapRefreshAttempt:
+      title: unstableTopicMapRefreshAttempt
+      type: object
+      properties:
+        facetVersion:
+          type: integer
+        status:
+          type: string
+          description: One of `pending`, `running`, `completed`, `failed` or `skipped`.
+        reason:
+          type: string
+          nullable: true
+      required:
+        - facetVersion
+        - status
+        - reason
+      allOf:
+        - $ref: '#/components/schemas/unstableTopicMapRefreshRun'
+    unstableDeleteTopicMapRequest:
+      title: unstableDeleteTopicMapRequest
+      type: object
+      properties:
+        ifRevision:
+          type: string
+        confirm:
+          type: boolean
+          description: >-
+            Explicitly pass `true` to delete the map. The server rejects `false`
+            or an omitted value.
+      required:
+        - ifRevision
+        - confirm
+    unstableDeleteTopicMapResponse:
+      title: unstableDeleteTopicMapResponse
+      type: object
+      properties:
+        id:
+          type: string
+      required:
+        - id
     unstableTopicResultsOrderBy:
       title: unstableTopicResultsOrderBy
       type: string
@@ -18649,6 +19683,238 @@ components:
       required:
         - data
         - meta
+    unstableTopicFacetDetail:
+      title: unstableTopicFacetDetail
+      type: object
+      properties:
+        url:
+          type: string
+        revision:
+          type: string
+          description: >-
+            Opaque token for the next edit. Can change without a new facet
+            version.
+        outputDefinition:
+          $ref: '#/components/schemas/unstableTopicFacetOutputDefinition'
+          nullable: true
+        outputConfig:
+          $ref: '#/components/schemas/unstableTopicFacetOutputConfig'
+        automaticProcessing:
+          type: boolean
+          description: >-
+            Whether automatic processing is on for the project. False if Topics
+            model setup is incomplete.
+      required:
+        - url
+        - revision
+        - outputDefinition
+        - outputConfig
+        - automaticProcessing
+      allOf:
+        - $ref: '#/components/schemas/unstableTopicFacet'
+    unstableTopicFacetOutputDefinition:
+      title: unstableTopicFacetOutputDefinition
+      type: object
+      properties:
+        labels:
+          $ref: '#/components/schemas/unstableTopicFacetLabels'
+          nullable: true
+    unstableTopicFacetLabels:
+      title: unstableTopicFacetLabels
+      type: object
+      properties:
+        description:
+          type: string
+          nullable: true
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicFacetLabelOption'
+          description: 2–20 options with case-insensitively unique values.
+        shouldAllowMultipleMatches:
+          type: boolean
+          const: false
+      required:
+        - options
+        - shouldAllowMultipleMatches
+    unstableTopicFacetLabelOption:
+      title: unstableTopicFacetLabelOption
+      type: object
+      properties:
+        value:
+          type: string
+          description: Label value of 1–64 characters.
+        description:
+          type: string
+          nullable: true
+      required:
+        - value
+    unstableTopicFacetOutputConfig:
+      title: unstableTopicFacetOutputConfig
+      type: object
+      properties:
+        clustering:
+          $ref: '#/components/schemas/unstableTopicFacetClustering'
+        display:
+          $ref: '#/components/schemas/unstableTopicFacetDisplay'
+      required:
+        - clustering
+        - display
+    unstableTopicFacetClustering:
+      title: unstableTopicFacetClustering
+      type: object
+      properties:
+        mode:
+          $ref: '#/components/schemas/unstableTopicFacetClusteringMode'
+      required:
+        - mode
+    unstableTopicFacetClusteringMode:
+      title: unstableTopicFacetClusteringMode
+      type: string
+      enum:
+        - global
+        - per_label
+    unstableTopicFacetLabelColor:
+      title: unstableTopicFacetLabelColor
+      type: string
+      enum:
+        - violet
+        - blue
+        - amber
+        - pink
+        - green
+        - teal
+    unstableTopicFacetDisplay:
+      title: unstableTopicFacetDisplay
+      type: object
+      properties:
+        hiddenLabels:
+          type: array
+          items:
+            type: string
+        labelColors:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/unstableTopicFacetLabelColor'
+          nullable: true
+      required:
+        - hiddenLabels
+    unstableTopicFacetOutputDefinitionInput:
+      title: unstableTopicFacetOutputDefinitionInput
+      type: object
+      properties:
+        labels:
+          $ref: '#/components/schemas/unstableTopicFacetLabelsInput'
+          nullable: true
+    unstableTopicFacetLabelsInput:
+      title: unstableTopicFacetLabelsInput
+      type: object
+      properties:
+        description:
+          type: string
+          nullable: true
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicFacetLabelOption'
+          description: 2–20 options with case-insensitively unique values.
+        shouldAllowMultipleMatches:
+          type: boolean
+          const: false
+          nullable: true
+          description: Only single-label selection is supported. Defaults to false.
+      required:
+        - options
+    unstableTopicFacetOutputConfigInput:
+      title: unstableTopicFacetOutputConfigInput
+      type: object
+      properties:
+        clustering:
+          $ref: '#/components/schemas/unstableTopicFacetClusteringInput'
+          nullable: true
+        display:
+          $ref: '#/components/schemas/unstableTopicFacetDisplayInput'
+          nullable: true
+    unstableTopicFacetClusteringInput:
+      title: unstableTopicFacetClusteringInput
+      type: object
+      properties:
+        mode:
+          $ref: '#/components/schemas/unstableTopicFacetClusteringMode'
+          nullable: true
+          description: >-
+            Defaults to `global` on creation. Omit on update to keep the current
+            mode.
+    unstableTopicFacetDisplayInput:
+      title: unstableTopicFacetDisplayInput
+      type: object
+      properties:
+        hiddenLabels:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: >-
+            Defaults to an empty list on creation. Omit on update to keep the
+            current list, or send an empty list to show all labels.
+        labelColors:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/unstableTopicFacetLabelColor'
+          nullable: true
+          description: >-
+            Colors keyed by label value. Omit on update to keep current colors,
+            or send a replacement map. An empty object restores automatic
+            colors.
+    unstableTopicFacetPrompt:
+      title: unstableTopicFacetPrompt
+      type: string
+      description: Instructions for summarizing a trace, 10–10,000 characters.
+    unstableCreateTopicFacetRequest:
+      title: unstableCreateTopicFacetRequest
+      type: object
+      properties:
+        requestId:
+          $ref: '#/components/schemas/unstableTopicRequestId'
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+          description: Up to 500 characters. Defaults to an empty string.
+        prompt:
+          $ref: '#/components/schemas/unstableTopicFacetPrompt'
+        outputDefinition:
+          $ref: '#/components/schemas/unstableTopicFacetOutputDefinitionInput'
+          nullable: true
+        outputConfig:
+          $ref: '#/components/schemas/unstableTopicFacetOutputConfigInput'
+          nullable: true
+      required:
+        - requestId
+        - name
+        - prompt
+    unstableUpdateTopicFacetRequest:
+      title: unstableUpdateTopicFacetRequest
+      type: object
+      description: Supply at least one change in addition to `ifRevision`.
+      properties:
+        ifRevision:
+          type: string
+        prompt:
+          $ref: '#/components/schemas/unstableTopicFacetPrompt'
+          nullable: true
+        outputDefinition:
+          $ref: '#/components/schemas/unstableTopicFacetOutputDefinitionInput'
+          nullable: true
+          description: >-
+            Set to an empty object ({}) or null to remove labels. Omit to keep
+            the current definition.
+        outputConfig:
+          $ref: '#/components/schemas/unstableTopicFacetOutputConfigInput'
+          nullable: true
+      required:
+        - ifRevision
     unstableTopicFacetRef:
       title: unstableTopicFacetRef
       type: object

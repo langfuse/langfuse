@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { useVerticalBarChart } from "./useVerticalBarChart";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 
 function CompactBarChart() {
   const { visualization } = useVerticalBarChart({
@@ -42,7 +43,9 @@ it("renders a compact bar chart whose values cross zero", () => {
       disconnect() {}
     },
   );
-  const { container } = render(<CompactBarChart />);
+  const { container } = render(<CompactBarChart />, {
+    wrapper: ClipboardProvider,
+  });
   expect(container.querySelectorAll('[role="graphics-symbol"]')).toHaveLength(
     2,
   );

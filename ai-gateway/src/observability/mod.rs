@@ -8,8 +8,8 @@ pub(crate) use client::instrument_client;
 pub use http::instrument;
 pub(crate) use metrics::{
     Active, GuardrailTimings, delivery, execution_failed, execution_finished, guardrails_checked,
-    memory_released, memory_reserved, record_memory_budget, rejected, response_body_size,
-    spend_charged, spend_uncharged,
+    memory_released, memory_reserved, rate_limit_exceeded, rate_limit_unavailable,
+    record_memory_budget, rejected, response_body_size, spend_charged, spend_uncharged,
 };
 pub(crate) use request::{ErrorOrigin, RequestObservation, Wait, provider_status_reason};
 
@@ -60,6 +60,7 @@ pub fn init(config: &GatewayConfig) -> Result<Observability, ObservabilityError>
     let resource = resource()?;
     let ratio = sampling_ratio(setting("OTEL_TRACES_SAMPLER_ARG")?.as_deref())?;
     let mut traces = SdkTracerProvider::builder()
+        .with_id_generator(crate::crypto::AwsLcIdGenerator)
         .with_resource(resource.clone())
         .with_sampler(Sampler::ParentBased(Box::new(Sampler::TraceIdRatioBased(
             ratio,

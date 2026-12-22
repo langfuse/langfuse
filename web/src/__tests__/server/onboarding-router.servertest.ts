@@ -1,11 +1,9 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
-import type { Session } from "next-auth";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { randomUUID } from "crypto";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { createProjectMembershipsOnSignup } from "@/src/features/auth/lib/createProjectMembershipsOnSignup";
-import { V4_DEFAULT_ENABLED_FROM_AT } from "@/src/features/events/lib/v4Rollout";
 import { createProjectRoute } from "@/src/features/setup/setupRoutes";
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
@@ -14,27 +12,11 @@ const makeSession = ({
   userId,
   email,
   name = "Test User",
-  canCreateOrganizations = true,
-  organizations = [],
 }: {
   userId: string;
   email: string;
   name?: string;
-  canCreateOrganizations?: boolean;
-  organizations?: NonNullable<Session["user"]>["organizations"];
-}) =>
-  ({
-    expires: "1",
-    user: {
-      id: userId,
-      email,
-      name,
-      canCreateOrganizations,
-      organizations,
-      featureFlags: testFeatureFlags(),
-    },
-    environment: {} as Session["environment"],
-  }) as Session;
+}) => createSession({ user: { id: userId, email, name } });
 
 describe("onboarding router", () => {
   const createdUserIds: string[] = [];
@@ -274,7 +256,7 @@ describe("onboarding router", () => {
     const organization = await prisma.organization.create({
       data: {
         name: `Invited Org ${userId}`,
-        createdAt: new Date(V4_DEFAULT_ENABLED_FROM_AT.getTime() + 1_000),
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
       },
     });
     createdOrgIds.push(organization.id);
@@ -389,7 +371,7 @@ describe("onboarding router", () => {
     const organization = await prisma.organization.create({
       data: {
         name: `Restricted Org ${userId}`,
-        createdAt: new Date(V4_DEFAULT_ENABLED_FROM_AT.getTime() + 1_000),
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
       },
     });
     createdOrgIds.push(organization.id);
@@ -776,5 +758,81 @@ describe("onboarding router", () => {
       ).rejects.toThrow();
       expect(await prisma.survey.count({ where: { userId } })).toBe(0);
     });
+  });
+
+  it("persists v4BetaEnabled on signup and first org creation for self-hosted events_only, leaving legacy and dual false", async () => {
+    const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+
+    try {
+      for (const [writeMode, expectedEnabled] of [
+        ["events_only", true],
+        ["dual", false],
+        ["legacy", false],
+      ] as const) {
+        Object.assign(env, {
+          NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+          LANGFUSE_MIGRATION_V4_WRITE_MODE: writeMode,
+        });
+
+        const signupUserId = randomUUID();
+        createdUserIds.push(signupUserId);
+        const signupUser = await prisma.user.create({
+          data: {
+            id: signupUserId,
+            email: `self-hosted-signup-${writeMode}-${signupUserId}@example.com`,
+          },
+        });
+        await createProjectMembershipsOnSignup(signupUser, {
+          userWasJustCreated: true,
+        });
+        expect(
+          (
+            await prisma.user.findUniqueOrThrow({
+              where: { id: signupUserId },
+              select: { v4BetaEnabled: true },
+            })
+          ).v4BetaEnabled,
+        ).toBe(expectedEnabled);
+
+        const orgCreatorId = randomUUID();
+        const orgCreatorEmail = `self-hosted-org-${writeMode}-${orgCreatorId}@example.com`;
+        createdUserIds.push(orgCreatorId);
+        await prisma.user.create({
+          data: {
+            id: orgCreatorId,
+            email: orgCreatorEmail,
+          },
+        });
+        const caller = appRouter.createCaller({
+          ...createInnerTRPCContext({
+            session: makeSession({
+              userId: orgCreatorId,
+              email: orgCreatorEmail,
+            }),
+            headers: {},
+          }),
+          prisma,
+        });
+        const org = await caller.organizations.create({
+          name: `Self-hosted ${writeMode} Org`,
+          aiFeaturesEnabled: false,
+        });
+        createdOrgIds.push(org.id);
+        expect(
+          (
+            await prisma.user.findUniqueOrThrow({
+              where: { id: orgCreatorId },
+              select: { v4BetaEnabled: true },
+            })
+          ).v4BetaEnabled,
+        ).toBe(expectedEnabled);
+      }
+    } finally {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: originalWriteMode,
+      });
+    }
   });
 });

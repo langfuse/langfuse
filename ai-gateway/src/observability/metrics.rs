@@ -28,6 +28,8 @@ struct Metrics {
     executions: Counter<u64>,
     spend_uncharged: Counter<u64>,
     spend: Counter<f64>,
+    rate_limit_exceeded: Counter<u64>,
+    rate_limit_unavailable: Counter<u64>,
     guardrails: Histogram<f64>,
     guardrails_local: Histogram<f64>,
     guardrails_external: Histogram<f64>,
@@ -56,8 +58,8 @@ static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
             .f64_histogram("gateway.overhead.duration")
             .with_unit("s")
             .with_boundaries(vec![
-                0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5,
-                1.0, 2.5, 5.0,
+                0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.25,
+                0.5, 1.0, 2.5, 5.0,
             ])
             .build(),
         request_size: meter
@@ -89,6 +91,8 @@ static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
             .f64_counter("gateway.spend.usd")
             .with_unit("USD")
             .build(),
+        rate_limit_exceeded: meter.u64_counter("gateway.rate_limit.exceeded").build(),
+        rate_limit_unavailable: meter.u64_counter("gateway.rate_limit.unavailable").build(),
         // Overall guardrail wall-clock latency covers both fast local regex checks
         // (microseconds to milliseconds) and external provider calls (up to seconds).
         guardrails: meter
@@ -315,6 +319,28 @@ pub(crate) fn spend_charged(
         attributes.push(KeyValue::new("langfuse.project.id", project_id.to_owned()));
     }
     METRICS.spend.add(usd, &attributes);
+}
+
+/// A request rejected by a customer-configured gateway rate limit rule.
+pub(crate) fn rate_limit_exceeded(organization_id: &str) {
+    METRICS.rate_limit_exceeded.add(
+        1,
+        &[KeyValue::new(
+            "langfuse.organization.id",
+            organization_id.to_owned(),
+        )],
+    );
+}
+
+/// A rate-limit check failed open because gateway Redis was temporarily unavailable.
+pub(crate) fn rate_limit_unavailable(organization_id: &str) {
+    METRICS.rate_limit_unavailable.add(
+        1,
+        &[KeyValue::new(
+            "langfuse.organization.id",
+            organization_id.to_owned(),
+        )],
+    );
 }
 
 #[derive(Clone, Copy)]

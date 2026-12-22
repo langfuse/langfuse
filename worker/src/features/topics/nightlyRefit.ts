@@ -175,7 +175,7 @@ async function refitRuleFacet({
   for (const { config } of interrupted)
     new TopicMetrics().ruleFit(
       "interrupted",
-      (config as { refresh?: unknown }).refresh === true
+      (config as { manualRefresh?: unknown }).manualRefresh === true
         ? "manual"
         : "automatic",
     );

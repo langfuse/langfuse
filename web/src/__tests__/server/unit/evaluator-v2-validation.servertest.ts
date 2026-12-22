@@ -1,8 +1,4 @@
-import {
-  EvalTargetObject,
-  EvalTemplateType,
-  TopicsTargetObject,
-} from "@langfuse/shared";
+import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -521,13 +517,13 @@ describe("evaluator configuration validation", () => {
     expect(() =>
       assertCompleteEvaluatorVariableMapping({
         ...mapping("input"),
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       }),
     ).toThrow('Variable "conversation" maps to unknown column "input"');
     expect(() =>
       assertCompleteEvaluatorVariableMapping({
         ...mapping("threads"),
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       }),
     ).not.toThrow();
   });

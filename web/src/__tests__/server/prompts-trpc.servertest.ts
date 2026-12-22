@@ -382,6 +382,27 @@ describe("prompts trpc", () => {
     });
   });
 
+  describe("prompts.getProtectedLabels", () => {
+    it("lists the labels still enforced after a downgrade, and keeps adding gated", async () => {
+      const { project, caller } = await prepare();
+      const label = `protected-${v4().slice(0, 8)}`;
+      await prisma.promptProtectedLabels.create({
+        data: { projectId: project.id, label },
+      });
+
+      // The session's plan, Hobby, lacks protected labels.
+      await expect(
+        caller.prompts.getProtectedLabels({ projectId: project.id }),
+      ).resolves.toContain(label);
+      await expect(
+        caller.prompts.addProtectedLabel({
+          projectId: project.id,
+          label: `another-${v4().slice(0, 8)}`,
+        }),
+      ).rejects.toThrow();
+    });
+  });
+
   describe("prompts.allVersions", () => {
     it("returns comment counts for the requested prompt version page only", async () => {
       const { project, caller } = await prepare();

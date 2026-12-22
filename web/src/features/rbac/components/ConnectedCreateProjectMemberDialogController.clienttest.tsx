@@ -10,7 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
+import type { MemberInviteSurface } from "@/src/features/rbac/types/memberInviteAnalytics";
 import type * as ApiModule from "@/src/utils/api";
+import type { LockState } from "@/src/features/plan-locks/types";
 
 const { invite, captureExceptionMock, trpcErrorToastMock, successToastMock } =
   vi.hoisted(() => ({
@@ -39,8 +41,9 @@ vi.mock("next-auth/react", () => ({
   }),
 }));
 
+const { capture } = vi.hoisted(() => ({ capture: vi.fn() }));
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
-  usePostHogClientCapture: () => vi.fn(),
+  usePostHogClientCapture: () => capture,
 }));
 
 const { hasOrganizationAccess } = vi.hoisted(() => ({
@@ -54,10 +57,30 @@ vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => true,
 }));
 
+const { lockState, seatLockState, memberLimit, hasEntitlement } = vi.hoisted(
+  () => ({
+    lockState: { current: { kind: "open" } as LockState },
+    seatLockState: { current: { kind: "open" } as LockState },
+    memberLimit: { current: false as number | false },
+    hasEntitlement: { current: true },
+  }),
+);
+
 vi.mock("@/src/features/entitlements/hooks", () => ({
-  useHasEntitlement: () => true,
-  useEntitlementLimit: () => false,
+  useHasEntitlement: () => hasEntitlement.current,
+  useEntitlementLimit: (limit: string) =>
+    limit === "organization-member-count" ? memberLimit.current : false,
   usePlan: () => "cloud:hobby",
+}));
+vi.mock("@/src/features/plan-locks/hooks", () => ({
+  useLock: (id: string) => {
+    const state = id === "members" ? seatLockState.current : lockState.current;
+    return {
+      state,
+      plan: state.kind === "plan" ? "cloud:hobby" : "oss",
+      organizationId: state.kind === "plan" ? "org-1" : undefined,
+    };
+  },
 }));
 
 vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
@@ -115,7 +138,10 @@ const trpcServerError = (opts: {
     },
   });
 
-function renderInviteDialog(defaultOrgRole?: Role) {
+function renderInviteDialog(
+  defaultOrgRole?: Role,
+  surface: MemberInviteSurface = "members_settings",
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -136,7 +162,7 @@ function renderInviteDialog(defaultOrgRole?: Role) {
             orgId: "org-1",
             project: { id: "project-1", name: "Support assistant" },
           }}
-          surface="members_settings"
+          surface={surface}
           defaultOrgRole={defaultOrgRole}
         >
           {({ openInviteDialog }) => (
@@ -260,7 +286,7 @@ describe("a retry after some addresses failed", () => {
     successToastMock.mockClear();
   });
 
-  it("counts the earlier send's invites in the toast", async () => {
+  it("retries only the failed addresses and skips the success toast in members settings", async () => {
     invite
       .mockResolvedValueOnce({
         invited: ["ada@example.com"],
@@ -274,7 +300,7 @@ describe("a retry after some addresses failed", () => {
         addedToProject: [],
         failed: [],
       });
-    renderInviteDialog();
+    renderInviteDialog(undefined, "members_settings");
     addAddresses("ada@example.com", "bob@example.com");
 
     sendInvites();
@@ -284,25 +310,21 @@ describe("a retry after some addresses failed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await vi.waitFor(() =>
-      expect(successToastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "2 invites sent" }),
-      ),
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+    expect(successToastMock).not.toHaveBeenCalled();
     expect(invite).toHaveBeenLastCalledWith(
       expect.objectContaining({ emails: ["bob@example.com"] }),
     );
   });
 
-  it("still counts the earlier send's invites after the list is edited", async () => {
+  it("counts the earlier send's invites in the toast when opened off members settings", async () => {
     invite
       .mockResolvedValueOnce({
         invited: ["ada@example.com"],
         added: [],
         addedToProject: [],
-        failed: [
-          { email: "bob@example.com", reason: "other" },
-          { email: "cyd@example.com", reason: "other" },
-        ],
+        failed: [{ email: "bob@example.com", reason: "other" }],
       })
       .mockResolvedValueOnce({
         invited: ["bob@example.com"],
@@ -310,17 +332,14 @@ describe("a retry after some addresses failed", () => {
         addedToProject: [],
         failed: [],
       });
-    renderInviteDialog();
-    addAddresses("ada@example.com", "bob@example.com", "cyd@example.com");
+    renderInviteDialog(undefined, "comments");
+    addAddresses("ada@example.com", "bob@example.com");
 
     sendInvites();
     expect(
-      await screen.findByText("1 invite sent. 2 weren't sent."),
+      await screen.findByText("1 invite sent. 1 wasn't sent."),
     ).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Remove cyd@example\.com/ }),
-    );
-    sendInvites();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await vi.waitFor(() =>
       expect(successToastMock).toHaveBeenCalledWith(
@@ -358,5 +377,76 @@ describe("the role the dialog opens with", () => {
         expect.objectContaining({ orgRole: "NONE", projectRole: "VIEWER" }),
       ),
     );
+  });
+});
+
+describe("project role lock", () => {
+  afterEach(() => {
+    lockState.current = { kind: "open" };
+    hasEntitlement.current = true;
+    hasOrganizationAccess.mockImplementation(() => true);
+    cleanup();
+  });
+
+  it.each([
+    {
+      who: "people who manage the organization's members",
+      orgAccess: true,
+      shown: true,
+    },
+    {
+      who: "nobody who manages only a project's members",
+      orgAccess: false,
+      shown: false,
+    },
+  ])("shows the locked project role to $who", ({ orgAccess, shown }) => {
+    lockState.current = {
+      kind: "plan",
+      liftingPlan: "cloud:team",
+      via: "upgrade",
+    };
+    hasEntitlement.current = false;
+    hasOrganizationAccess.mockImplementation(() => orgAccess);
+    renderInviteDialog();
+    expect(
+      screen.queryByRole("button", { name: "Set a project role" }) !== null,
+    ).toBe(shown);
+  });
+});
+
+describe("seat limit lock", () => {
+  afterEach(() => {
+    memberLimit.current = false;
+    seatLockState.current = { kind: "open" };
+    capture.mockClear();
+    vi.restoreAllMocks();
+    cleanup();
+  });
+
+  const seatLockEvents = () =>
+    capture.mock.calls
+      .filter(
+        ([event, properties]) =>
+          String(event).startsWith("plan_lock:") &&
+          properties?.lockId === "members",
+      )
+      .map(([event]) => event);
+
+  it("counts a full plan's seats line once, and its upgrade link as the lock's click", () => {
+    memberLimit.current = 1;
+    seatLockState.current = {
+      kind: "plan",
+      liftingPlan: "cloud:core",
+      via: "upgrade",
+      limit: { used: 1, max: 1 },
+    };
+    vi.spyOn(window, "open").mockReturnValue(null);
+    renderInviteDialog();
+    expect(seatLockEvents()).toEqual(["plan_lock:shown"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Upgrade/ }));
+    expect(seatLockEvents()).toEqual([
+      "plan_lock:shown",
+      "plan_lock:action_clicked",
+    ]);
   });
 });

@@ -5,12 +5,12 @@ import {
   EvalTemplateType,
   extractVariables,
   InternalServerError,
+  InvalidRequestError,
   observationVariableMappingList,
   parseDecisionModelQuestions,
   PersistedEvalOutputDefinitionSchema,
   resolvePersistedEvalOutputDefinition,
-  TopicsTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TRANSCRIPT_EVAL_COLUMN,
   variableMappingList,
   type FilterState,
   type ObservationVariableMapping,
@@ -19,6 +19,7 @@ import { logger } from "@langfuse/shared/src/server";
 import { EvaluatorDefinitionInputSchema } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import type { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
+import type { RuleVisibility } from "@/src/features/evals/v2/server/rules/ruleRepository";
 import type { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
 import {
   EvaluationRule,
@@ -54,7 +55,7 @@ const PUBLIC_MAPPING_SOURCE_TO_INTERNAL_COLUMN: Record<
   tool_calls: "toolCalls",
   expected_output: "experimentItemExpectedOutput",
   experiment_item_metadata: "experimentItemMetadata",
-  threads: TRACE_TRANSCRIPT_EVAL_COLUMN,
+  threads: TRANSCRIPT_EVAL_COLUMN,
 };
 
 const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
@@ -72,34 +73,46 @@ const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
   experimentItemExpectedOutput: "expected_output",
   experimentItemMetadata: "experiment_item_metadata",
   experiment_item_metadata: "experiment_item_metadata",
-  [TRACE_TRANSCRIPT_EVAL_COLUMN]: "threads",
+  [TRANSCRIPT_EVAL_COLUMN]: "threads",
 };
 
-type RuleTargetObject = EvalTargetObject | typeof TopicsTargetObject;
-
 const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
-  RuleTargetObject,
-  PublicEvaluationRuleTargetType
+  EvalTargetObject,
+  PublicEvaluationRuleTargetType | undefined
 > = {
   [EvalTargetObject.EVENT]: "observation",
   [EvalTargetObject.EXPERIMENT]: "observation",
-  [TopicsTargetObject]: "trace",
+  [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  // No public name yet: lists skip session rules and reads omit `target`.
+  [EvalTargetObject.SESSION_TRANSCRIPT]: undefined,
   [EvalTargetObject.TRACE]: "legacy_trace",
   [EvalTargetObject.DATASET]: "legacy_dataset",
 };
 
 const RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET = {
   observation: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
-  trace: [TopicsTargetObject],
+  trace: [EvalTargetObject.TRACE_TRANSCRIPT],
   legacy_trace: [EvalTargetObject.TRACE],
   legacy_dataset: [EvalTargetObject.DATASET],
-} satisfies Record<PublicEvaluationRuleTargetType, RuleTargetObject[]>;
+} satisfies Record<PublicEvaluationRuleTargetType, EvalTargetObject[]>;
 
+/** Without a target, every target object that has a public name. */
 export function toRuleTargetObjects(
-  target: PublicEvaluationRuleTargetType,
-): RuleTargetObject[] {
-  return RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET[target];
+  target?: PublicEvaluationRuleTargetType,
+): EvalTargetObject[] {
+  return target
+    ? RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET[target]
+    : Object.values(RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET).flat();
 }
+
+/**
+ * Session rules stay readable and deletable; other rule writes must call
+ * `assertRuleChangeableViaPublicApi` first.
+ */
+export const PUBLIC_API_RULE_VISIBILITY = {
+  includeTraceTranscriptRules: true,
+  includeSessionTranscriptRules: true,
+} satisfies RuleVisibility;
 
 export const PUBLIC_API_EVALUATOR_TYPES: EvalTemplateType[] = [
   EvalTemplateType.LLM_AS_JUDGE,
@@ -511,6 +524,16 @@ export function toPublicRuleTarget(
     targetObject: rule.targetObject,
   });
   return undefined;
+}
+
+export function assertRuleChangeableViaPublicApi(
+  rule: Pick<ServiceRule, "targetObject">,
+) {
+  if (rule.targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    throw new InvalidRequestError(
+      "Session rules can't be changed through the public API or MCP yet. Use the Langfuse UI.",
+    );
+  }
 }
 
 export function toPublicRule(rule: ServiceRule) {

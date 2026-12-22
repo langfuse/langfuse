@@ -22,7 +22,7 @@ import { fetchEvalRules } from "../../features/evaluation/fetchEvalRules";
 import { scheduleObservationEvals } from "../../features/evaluation/observationEval/scheduleObservationEvals";
 import { createObservationEvalSchedulerDeps } from "../../features/evaluation/observationEval/createSchedulerDeps";
 import { Prisma } from "@langfuse/shared/src/db";
-import { observationForEvalSchema, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, observationForEvalSchema } from "@langfuse/shared";
 import {
   getTraceEvalsProcessingSampling,
   isTraceEvalsProcessingActive,
@@ -39,9 +39,6 @@ import {
 } from "../../features/evaluation/observationEval/__tests__/fixtures";
 import { prepareOtelBatch } from "../../features/otel-ingestion/prepareOtelBatch";
 import { processRustOtelEvents } from "../../features/otel-ingestion/processRustOtelEvents";
-import { admitOtelShadowBatch } from "../../features/otel-ingestion/shadow/run";
-import { productionRustOtelWrites } from "../../features/otel-ingestion/otelWrites";
-import { productionEvalWrites } from "../../features/evaluation/scheduleEvals";
 import { encodeOtelLookups } from "../../features/otel-ingestion/encodeOtelLookups";
 import {
   batchContainsLangfuseScope,
@@ -168,6 +165,8 @@ describe("Rust OTEL events-only queue path", () => {
         } as unknown as ReturnType<typeof getS3EventStorageClient>);
         vi.mocked(prepareOtelBatch).mockResolvedValue({
           batch: batch as never,
+          sourceUnchanged: false,
+          postMaskingBytes: 2,
         });
         vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
           {} as ClickhouseWriter,
@@ -288,7 +287,6 @@ describe("native Rust trace activity", () => {
 
     try {
       await processNative({
-        writes: productionRustOtelWrites(),
         batch: {
           process: vi.fn().mockResolvedValue({
             batch: processing,
@@ -385,11 +383,11 @@ describe("native Rust trace activity", () => {
     );
     const overflowRequests = Array.from({ length: 6 }, (_, index) => ({
       index,
-      eventIndex: index,
-      traceId: `trace-${index}`,
-      observationId: `span-${index}`,
-      field: "output",
-      metadataIndex: undefined,
+      eventIndex: index < 5 ? 0 : 1,
+      traceId: "trace",
+      observationId: index < 5 ? "span-a" : "span-b",
+      field: "metadata",
+      metadataIndex: index,
       byteLength: 2048,
       sha256Hash: `hash-${index}`,
     }));
@@ -406,6 +404,8 @@ describe("native Rust trace activity", () => {
       dispose: vi.fn().mockResolvedValue(undefined),
     };
 
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
       const processBatch = vi.fn().mockResolvedValue({
         batch: processing,
@@ -414,7 +414,6 @@ describe("native Rust trace activity", () => {
         traceIds: [],
       });
       const replay = processNative({
-        writes: productionRustOtelWrites(),
         batch: {
           process: processBatch,
         } as never,
@@ -431,8 +430,10 @@ describe("native Rust trace activity", () => {
 
       await vi.waitFor(() => expect(started).toHaveLength(5));
       expect(peak).toBe(5);
+      now = 4;
       uploads[1]!.resolve({ mediaId: "media-1", outcome: "uploaded" });
       await vi.waitFor(() => expect(started).toHaveLength(6));
+      now = 7;
       for (const index of [4, 0, 5, 3, 2]) {
         uploads[index]!.resolve({
           mediaId: `media-${index}`,
@@ -441,6 +442,19 @@ describe("native Rust trace activity", () => {
       }
 
       await replay;
+      expect(
+        vi
+          .mocked(recordDistribution)
+          .mock.calls.filter(
+            ([name]) =>
+              name ===
+              "langfuse.ingestion.observation_field_overflow.processing_duration_ms",
+          )
+          .map(([, duration, tags]) => [duration, tags]),
+      ).toEqual([
+        [7, { implementation: "rust" }],
+        [3, { implementation: "rust" }],
+      ]);
       expect(peak).toBe(5);
       expect(finalize).toHaveBeenCalledWith(
         overflowRequests.map(({ index }) => ({
@@ -454,109 +468,9 @@ describe("native Rust trace activity", () => {
       for (const upload of uploads) {
         upload.resolve({ mediaId: "cleanup", outcome: "uploaded" });
       }
+      clock.mockRestore();
       Object.assign(env, original);
       vi.mocked(uploadMediaForTrace).mockReset();
-      vi.clearAllMocks();
-    }
-  });
-
-  it("reaches media storage and the events writer only through its writes", async () => {
-    const { processRustOtelEvents: processNative } = await vi.importActual<
-      typeof import("../../features/otel-ingestion/processRustOtelEvents")
-    >("../../features/otel-ingestion/processRustOtelEvents");
-    const original = {
-      LANGFUSE_EVENTS_DISPATCH_ENABLED: env.LANGFUSE_EVENTS_DISPATCH_ENABLED,
-      LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED:
-        env.LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED,
-      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
-    };
-    Object.assign(env, {
-      LANGFUSE_EVENTS_DISPATCH_ENABLED: "false",
-      LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED: "true",
-      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: "media-bucket",
-    });
-    vi.mocked(fetchEvalRules).mockResolvedValue({
-      observationRules: [],
-      traceTranscriptRules: [],
-    });
-    const productionWriter = vi.spyOn(ClickhouseWriter, "getNativeInstance");
-    const writes = {
-      uploadMedia: vi
-        .fn()
-        .mockResolvedValue({ mediaId: "media", outcome: "uploaded" }),
-      linkMedia: vi.fn(),
-      evalWrites: vi.fn(),
-      writeEvent: vi.fn(),
-    };
-    const record = {
-      event: { ids: { id: "span" } },
-      traceId: "trace",
-      startTimeIso: "2026-10-29T10:00:00.000Z",
-      environment: "default",
-    };
-    const target = { traceId: "trace", observationId: "span" };
-    const processing = {
-      mediaBody: vi.fn().mockResolvedValue(Buffer.from("image")),
-      overflowBody: vi.fn().mockResolvedValue(Buffer.from("text")),
-      complete: vi.fn().mockResolvedValue({
-        overflowRequests: [
-          {
-            ...target,
-            index: 0,
-            field: "output",
-            byteLength: 2048,
-            sha256Hash: "overflow-hash",
-          },
-        ],
-      }),
-      finalize: vi.fn().mockResolvedValue({ events: [record] }),
-      dispose: vi.fn().mockResolvedValue(undefined),
-    };
-
-    try {
-      await processNative({
-        writes,
-        batch: {
-          process: vi.fn().mockResolvedValue({
-            batch: processing,
-            mediaRequests: [
-              {
-                ...target,
-                index: 0,
-                mediaIndex: 0,
-                kind: "base64_data_uri",
-                contentType: "image/png",
-                field: "input",
-                sha256Hash: "media-hash",
-                originalByteLength: 5,
-                reference:
-                  "@@@langfuseMedia:type=image/png|id=pending|source=base64_data_uri@@@",
-              },
-            ],
-            lookupRequests: [],
-            traceIds: [],
-          }),
-        } as never,
-        context: {
-          projectId: "project",
-          fileKey: "writes.json",
-          now: "2026-10-29T10:00:00.000Z",
-          isLangfuseInternal: false,
-          ingestionApiKey: "",
-          ingestionSdkName: "test",
-          ingestionSdkVersion: "test",
-        },
-      });
-
-      expect(
-        writes.uploadMedia.mock.calls.map(([upload]) => upload.sha256Hash),
-      ).toEqual(["media-hash", "overflow-hash"]);
-      expect(writes.writeEvent).toHaveBeenCalledExactlyOnceWith(record);
-      expect(uploadMediaForTrace).not.toHaveBeenCalled();
-      expect(productionWriter).not.toHaveBeenCalled();
-    } finally {
-      Object.assign(env, original);
-      productionWriter.mockRestore();
       vi.clearAllMocks();
     }
   });
@@ -689,7 +603,7 @@ describe("trace-rule recording at the evaluation stage", () => {
               id: "trace-rule",
               ruleId: "trace-rule",
               projectId,
-              targetObject: TopicsTargetObject,
+              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               status: "ACTIVE",
               sampling: new Prisma.Decimal(1),
               filter: [
@@ -726,7 +640,6 @@ describe("trace-rule recording at the evaluation stage", () => {
         );
         await expect(
           processOtelEvents({
-            evalWrites: productionEvalWrites,
             processor: {
               processToEvent: () => inputs,
             } as unknown as OtelIngestionProcessor,
@@ -856,7 +769,6 @@ describe("trace-rule recording at the evaluation stage", () => {
         );
 
         await processOtelEvents({
-          evalWrites: productionEvalWrites,
           processor: {
             processToEvent: () => inputs,
           } as unknown as OtelIngestionProcessor,
@@ -903,30 +815,6 @@ describe("trace-rule recording at the evaluation stage", () => {
       }
     },
   );
-});
-
-describe("Rust writer project selection", () => {
-  it("never shadows a project that Rust writes", () => {
-    const original = {
-      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
-        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
-      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS:
-        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS,
-      LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE:
-        env.LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE,
-    };
-    Object.assign(env, {
-      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: "ts",
-      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: ["demo"],
-      LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE: 1,
-    });
-    try {
-      expect(admitOtelShadowBatch("demo", "batch.json")).toBe(false);
-      expect(admitOtelShadowBatch("other", "batch.json")).toBe(true);
-    } finally {
-      Object.assign(env, original);
-    }
-  });
 });
 
 describe("early media extraction rollout", () => {
@@ -987,7 +875,11 @@ describe("early media extraction rollout", () => {
             }
             return parse(text, reviver);
           });
-          return { batch: nativeBatch, sourceUnchanged: true };
+          return {
+            batch: nativeBatch,
+            sourceUnchanged: true,
+            postMaskingBytes: bytes.byteLength,
+          };
         },
       );
       vi.spyOn(

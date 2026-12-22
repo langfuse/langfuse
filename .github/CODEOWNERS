@@ -16,6 +16,7 @@
 
 # Code review policy
 /REVIEW.md @bezbac
+/context/ @bezbac
 
 # Normalized I/O and transcripts
 /packages/shared/src/utils/normalized-io/ @marliessophie
@@ -24,6 +25,9 @@
 # Trace dispatch
 /worker/src/features/traceDispatch/ @LysanderKie
 /packages/shared/src/server/eventsDispatch/ @LysanderKie
+
+# Database migrations
+/packages/shared/clickhouse/migrations/ @langfuse/maintainers
 
 # ---------------------------------------------------------------------------
 # Security-sensitive paths

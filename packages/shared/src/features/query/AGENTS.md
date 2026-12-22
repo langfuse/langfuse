@@ -20,6 +20,7 @@ The view registry, query DSL and builder behind dashboards, the Metrics API, the
 - `server/eventsObservationsRegistry.ts`: the AST view to copy. Each dimension and measure of `eventsObservationsView` as a typed expression over `e`, keyed by the declaration's names, plus how a filter compares each dimension and the `scores` join.
 - `server/eventsTracesRegistry.ts`: the same for `eventsTracesView`, plus each dimension's per-trace value (the declaration's `aggregationFunction`), the `name` filter's pruning columns and the measures' aggregation overrides.
 - `server/queryExecutor.ts`: runs a built query. It picks the `EventsReadOnly` pool when the compiled SQL names `events_core` or `events_full`, and sets tags and ClickHouse settings.
+  - Optional `extraEventsConditions` are row conditions over the events rows `e`, separate from the saved query DSL: `executeQuery` options / `prepareExecuteQuery` forward them to `QueryBuilder.build`'s fourth parameter. Callers build them at the server edge, in a feature module that exports its builder from the server barrel; this feature knows nothing about what they mean. Only an `AstView` with `takesEventsConditions` (v2 observations) reads them, in its source before either aggregation plan; the builder throws `QueryCompileError` for any other view or version.
 
 ## Adding a view
 
@@ -39,7 +40,7 @@ The compiler's rules live in `../../server/query-ast/README.md` ("Using it") and
 - Read events through the logical relations: `events_truncated` for dashboard dimensions (the truncated copy `events_core` holds), `events` for full values. Routing picks `events_core` or `events_full`; naming either physical table is a compile error.
 - Qualify every column in a select that reads more than one relation (a view with a join). ClickHouse binds a bare column to the left-most relation that has it, so the compiler rejects bare columns there.
 - Bind caller values. Use `literal(...)` only for code constants, never for user input. Bind dates as JS `Date` values.
-- Leave dedup to the registry; don't add FINAL or LIMIT BY in a view. The observations view opts the `scores` join into FINAL with `$call(useFinal(["scores"]))`.
+- Leave dedup to the registry; don't add FINAL or LIMIT BY in a view. The observations view opts the `scores` join into FINAL with `$call(dedup(["scores"], "final"))`.
 - A helper that takes a column takes an `Expression<T>` (`eb.ref("e.col")`), never a column-name string. Group and order by a SELECT alias with `aliasRef(...)`.
 - Don't cast or `@ts-expect-error` a query past the types. Add the missing column to the registry or the missing helper instead.
 - Registry types are logical, not wire types: rows arrive as JSON (dates as strings). Run a fixed select list with `queryClickhouseAst(builder, { projectId, … })`, which types its rows `WireRow<typeof builder>`, never the builder's bare `InferResult`.

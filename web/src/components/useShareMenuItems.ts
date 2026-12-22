@@ -1,4 +1,4 @@
-import { Globe, Link, Share2 } from "@langfuse/icons";
+import { Check, Globe, Link, Share2 } from "@langfuse/icons";
 
 import { type DropdownMenuItemDefinition } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import {
@@ -6,18 +6,17 @@ import {
   usePublishObject,
 } from "@/src/components/usePublishObject";
 import { type OpenPublicShareDialog } from "@/src/features/sharing/components/PublicShareDialogController";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 /**
  * Publish menu items for a trace or session detail header: Make Public while
  * private, Copy share link + Unshare while public. Make Public asks first,
  * through the `PublicShareDialogController` around the caller; publishing
- * copies the link and toasts. While sharing is disabled for the org or instance, a stored
- * public flag grants no access: Make Public is disabled, and a public object
- * offers only Unshare, so members can clear the flag before sharing is
- * turned back on.
+ * copies the link and confirms in place on the share menu item. While sharing
+ * is disabled for the org or instance, a stored public flag grants no access:
+ * Make Public is disabled, and a public object offers only Unshare, so members
+ * can clear the flag before sharing is turned back on.
  */
 export function useShareMenuItems({
   kind,
@@ -38,7 +37,11 @@ export function useShareMenuItems({
 }): DropdownMenuItemDefinition[] {
   const publish = usePublishObject({ kind, projectId, objectId, timestamp });
   const capture = usePostHogClientCapture();
-  const label = kind === "trace" ? "Trace" : "Session";
+  const {
+    copy: copyLink,
+    copyStatus,
+    isCopied,
+  } = useCopyToClipboard({ successDuration: 2_000 });
 
   let disabled: { reason: string } | undefined;
   if (!publish.hasAccess) {
@@ -47,21 +50,20 @@ export function useShareMenuItems({
     disabled = { reason: "Updating sharing status." };
   }
 
+  const copyShareLink = async () => {
+    try {
+      await copyLink(getShareUrl(shareUrl));
+    } catch {
+      // Clipboard failure is reflected inline on the menu item.
+    }
+  };
+
   const toggle = (nextPublic: boolean) => {
     // Clipboard writes must happen inside the click; copy before the request.
-    if (nextPublic) copyTextToClipboard(getShareUrl(shareUrl));
-    publish
-      .toggle(nextPublic)
-      .then(() => {
-        if (!nextPublic) return;
-        showSuccessToast({
-          operation: "sharing.enable",
-          title: `${label} shared publicly`,
-          description:
-            "Anyone with the link can view it. Link copied to clipboard.",
-        });
-      })
-      .catch(() => undefined);
+    if (nextPublic) {
+      copyShareLink();
+    }
+    publish.toggle(nextPublic).catch(() => undefined);
   };
 
   if (isPublic) {
@@ -74,15 +76,24 @@ export function useShareMenuItems({
       onClick: () => toggle(false),
     };
     if (publish.sharingDisabledReason) return [unshare];
+    const isCopyFailed = copyStatus?.kind === "failed";
+    let copyLinkTitle = "Copy share link";
+    if (isCopied) {
+      copyLinkTitle = "Link copied";
+    } else if (isCopyFailed) {
+      copyLinkTitle = "Couldn't copy link";
+    }
     return [
       {
         type: "item",
         id: "copy-share-link",
-        title: "Copy share link",
-        icon: Link,
+        title: copyLinkTitle,
+        description: isCopyFailed ? "Clipboard unavailable" : undefined,
+        icon: isCopied ? Check : Link,
         onClick: () => {
           capture("public_share:link_copied", { kind });
-          copyTextToClipboard(getShareUrl(shareUrl));
+          copyShareLink();
+          return false;
         },
       },
       unshare,

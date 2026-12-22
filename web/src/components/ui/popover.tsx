@@ -97,6 +97,7 @@ type PopoverControllerProps = {
   modal: boolean;
   /** Keep nested overlays inside a modal's accessible subtree when needed. */
   portalContainer?: HTMLElement | null;
+  onBeforeClose?: () => boolean;
   onOpenChange?: (isOpen: boolean) => void;
   renderContent: (control: { closePopover: () => void }) => React.ReactNode;
 };
@@ -113,12 +114,14 @@ const PopoverController = ({
   disabled,
   modal,
   portalContainer,
+  onBeforeClose,
   onOpenChange,
   renderContent,
 }: PopoverControllerProps) => {
   const [isOpen, setIsOpen] = React.useState(false);
   const handleOpenChange = (nextIsOpen: boolean) => {
     if (nextIsOpen && disabled) return;
+    if (!nextIsOpen && onBeforeClose?.() === false) return;
 
     setIsOpen(nextIsOpen);
     onOpenChange?.(nextIsOpen);
@@ -138,7 +141,18 @@ const PopoverController = ({
         aria-label={ariaLabel}
         onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
-        onEscapeKeyDown={onEscapeKeyDown}
+        onEscapeKeyDown={(event) => {
+          if (onBeforeClose?.() === false) {
+            event.preventDefault();
+            return;
+          }
+          onEscapeKeyDown?.(event);
+        }}
+        onInteractOutside={(event) => {
+          if (onBeforeClose?.() === false) {
+            event.preventDefault();
+          }
+        }}
         align={align}
         className={contentClassName}
         portalContainer={portalContainer}

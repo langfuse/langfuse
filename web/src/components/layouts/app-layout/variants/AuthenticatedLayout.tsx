@@ -14,7 +14,7 @@ import Head from "next/head";
 import { useInternalViewMode } from "@/src/features/feature-flags/hooks/useInternalViewMode";
 import { InternalViewModeDialog } from "@/src/features/feature-flags/components/InternalViewModeDialog";
 import { useRouter, type NextRouter } from "next/router";
-import { type UserNavigationItem } from "@/src/components/nav/UserMenuItems";
+import { type UserNavigationItem } from "@/src/features/app-shell/components/SidebarUserMenu";
 import { Toaster } from "@/src/components/ui/Toaster";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { VersionUpdateBanner } from "@/src/features/version-update/VersionUpdateBanner";
@@ -32,8 +32,8 @@ import type { RouteGroup } from "@/src/components/layouts/routes";
 import dynamic from "next/dynamic";
 import { canOpenPersonalFeaturePreviews } from "@/src/features/feature-previews/canOpenPersonalFeaturePreviews";
 import { ControlledFeaturePreviewModal } from "@/src/features/feature-previews/components/ControlledFeaturePreviewModal";
-import { InAppAgentWindowHost } from "@/src/features/in-app-agent/components/InAppAgentWindowHost";
-import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { InAppAgentDockLayout } from "@/src/features/in-app-agent/components/InAppAgentDockLayout";
+import { ConnectedHaloSectionShell } from "@/src/features/in-app-agent/components/HaloWorkspace/ConnectedHaloSectionShell";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
 import { findCurrentInstance } from "@/src/ee/features/ui-customization/instanceLinks";
@@ -124,11 +124,8 @@ export function AuthenticatedLayout({
   const { data: session } = useSession();
   useProjectCookie(router);
   const uiCustomization = useUiCustomization();
-  // Account-level entry: use the raw flag (same as account settings tabs), not
-  // project-scoped force-v3 suppression.
   const showV4Migration = useV4UpgradeUiFlag();
   const { organization: currentOrganization } = useQueryProjectOrOrganization();
-  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
 
   const regionMenuItems = getAvailableCloudRegionOptions(currentRegion).map(
     (region) => ({
@@ -254,7 +251,11 @@ export function AuthenticatedLayout({
 
   const content = (
     <>
-      <AppContentWithRightDrawer>{children}</AppContentWithRightDrawer>
+      <InAppAgentDockLayout>
+        <AppContentWithRightDrawer>
+          <ConnectedHaloSectionShell>{children}</ConnectedHaloSectionShell>
+        </AppContentWithRightDrawer>
+      </InAppAgentDockLayout>
       {/* Toasts render in the `toast` overlay layer — the last layer
             in LAYER_ORDER — so they paint above every overlay (incl. a
             non-modal peek) by DOM order alone, no z-index. Sonner's
@@ -264,10 +265,6 @@ export function AuthenticatedLayout({
         <Toaster visibleToasts={1} />
       </Layer>
       <CommandMenu mainNavigation={navigation.navigation} />
-      {/* Assistant window host lives here (not in PageHeader with
-            its launcher button) so the open window and its geometry
-            survive route changes. Mount only when launcher entry points show. */}
-      {isInAppAgentLauncherVisible ? <InAppAgentWindowHost /> : null}
     </>
   );
 
@@ -346,7 +343,7 @@ function AppFrame({
     typeof router.query.projectId === "string"
       ? router.query.projectId
       : undefined;
-  const showLegacyUiBanner = useLegacyUiBannerVisible(routerProjectId);
+  const showLegacyUiBanner = useLegacyUiBannerVisible();
   const customerDataWarning = getCustomerDataWarning({
     email: user.email,
     isLangfuseCloud,

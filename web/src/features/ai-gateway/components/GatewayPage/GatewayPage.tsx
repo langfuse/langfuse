@@ -1,6 +1,8 @@
+import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 import { useEffect } from "react";
 
+import { ErrorPage } from "@/src/components/ErrorPage";
 import Page from "@/src/components/layouts/Page";
 import {
   GATEWAY_PAGE_SLUGS,
@@ -13,16 +15,23 @@ import { cn } from "@/src/utils/tailwind";
 
 const GATEWAY_TITLE = "AI Gateway";
 
+export type GatewayPageProps = {
+  /** Overrides `router.query.page` for static sub-page routes such as `/ai-gateway/mcp`. */
+  slug?: GatewayPageSlug;
+};
+
 /** An AI Gateway sub-page; the sidebar lists the sub-pages. */
-export function GatewayPage() {
+export function GatewayPage({ slug }: GatewayPageProps = {}) {
   const router = useRouter();
+  const session = useSession();
   const organization = useQueryOrganization();
   const pages = useGatewayPages();
 
   const requestedSlug =
-    typeof router.query.page === "string"
+    slug ??
+    (typeof router.query.page === "string"
       ? router.query.page
-      : GATEWAY_PAGE_SLUGS.overview;
+      : GATEWAY_PAGE_SLUGS.overview);
 
   const visiblePages = pages.filter((page) => page.show);
   const page =
@@ -35,6 +44,20 @@ export function GatewayPage() {
   useEffect(() => {
     if (redirectPath) router.replace(redirectPath);
   }, [redirectPath, router]);
+
+  if (session.status === "authenticated" && router.isReady && !organization) {
+    return (
+      <ErrorPage
+        title="Organization not found"
+        message="This organization does not exist or you do not have access to it."
+        showSwitchAccount
+        additionalButton={{
+          label: "Go to home",
+          href: "/",
+        }}
+      />
+    );
+  }
 
   if (!organization || !page || redirectPath) {
     return (

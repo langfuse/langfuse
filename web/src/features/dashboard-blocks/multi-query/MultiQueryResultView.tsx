@@ -1,10 +1,11 @@
 import { prepareMultiQueryTimeSeriesData } from "./multiQueryTimeSeries";
 import { SeriesLegend } from "./SeriesLegend";
 import {
+  chartUnitGroup,
   multiQueryFormatter,
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { cn } from "@/src/utils/tailwind";
 import { groupedMetricTable } from "./multiQueryTable";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
@@ -19,6 +20,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { type useMultiQueryWidget } from "./useMultiQueryWidget";
 import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
+import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 
 const unitLabel = (unit: string | undefined) =>
   ({
@@ -51,14 +53,21 @@ type MultiQueryRuntime = Pick<
 export function MultiQueryResultView({
   config,
   runtime,
+  sync,
   asTable = false,
 }: {
   config: MultiQueryTab;
   runtime: MultiQueryRuntime;
+  sync?: ChartProps["sync"];
   asTable?: boolean;
 }) {
   const hidden = runtime.hiddenSeries;
   const [page, setPage] = useState({ pageIndex: 0, pageSize: 50 });
+  const settledChartRef = useRef<{
+    series: MultiQuerySeries[];
+    values: MultiQueryValue[];
+    bucketTimes: string[];
+  } | null>(null);
   const capture = usePostHogClientCapture();
   const result = runtime.result;
   const showTable = asTable || config.display.chartType === "PIVOT_TABLE";
@@ -73,12 +82,19 @@ export function MultiQueryResultView({
   const visibleValues = canToggle
     ? result.values.filter((row) => !hidden.has(row.seriesId))
     : result.values;
-  const groups = new Set(visibleSeries.map((item) => item.unit));
+  const groups = new Set(
+    visibleSeries.map((item) => chartUnitGroup(item.unit)),
+  );
+  const heldChart =
+    result.pending && result.values.length === 0
+      ? settledChartRef.current
+      : null;
+  const tableValues = heldChart?.values ?? result.values;
   const groupedTable = useMemo(
     () =>
       showTable
         ? groupedMetricTable(
-            result.values,
+            tableValues,
             config.display.hideUnattributedRows,
             result.status === "complete"
               ? {
@@ -90,7 +106,7 @@ export function MultiQueryResultView({
         : undefined,
     [
       showTable,
-      result.values,
+      tableValues,
       result.status,
       config.display.hideUnattributedRows,
       config.display.rowLimit,
@@ -99,10 +115,10 @@ export function MultiQueryResultView({
   );
   const detailedValues =
     showTable && !groupedTable && config.display.hideUnattributedRows
-      ? result.values.filter(
+      ? tableValues.filter(
           (row) => !Object.values(row.dimensions).includes(null),
         )
-      : result.values;
+      : tableValues;
   const tableCount = groupedTable?.rows.length ?? detailedValues.length;
   const pageIndex = Math.min(
     page.pageIndex,
@@ -161,11 +177,23 @@ export function MultiQueryResultView({
           .map((failure) => `${failure.label}: ${failure.message}`)
           .join(". ")
       : null);
+  if (!result.pending && !failure && result.values.length > 0) {
+    settledChartRef.current = {
+      series: visibleSeries,
+      values: visibleValues,
+      bucketTimes: result.bucketTimes,
+    };
+  } else if (!result.pending && !failure) {
+    settledChartRef.current = null;
+  }
   const content: Visualization | undefined = (() => {
     if (failure)
       return { type: "error", message: failure, onRetry: runtime.refresh };
-    if (result.pending && result.values.length === 0)
-      return { type: "loading", progress: { type: "spinner" } };
+    if (result.pending && result.values.length === 0) {
+      if (!heldChart) return { type: "loading", progress: { type: "spinner" } };
+      // A table keeps its rows. Only a chart falls through to the unit chart.
+      if (!showTable) return undefined;
+    }
     if (!runtime.hasVisibleMetrics)
       return {
         type: "empty",
@@ -230,7 +258,15 @@ export function MultiQueryResultView({
   })();
   return (
     <div
-      className="ph-no-capture flex min-h-0 flex-1 flex-col pb-4"
+      className={cn(
+        "ph-no-capture flex min-h-0 flex-1 flex-col pb-4",
+        result.pending &&
+          (heldChart !== null || result.values.length > 0) &&
+          "opacity-60",
+      )}
+      aria-busy={
+        result.pending && (heldChart !== null || result.values.length > 0)
+      }
       aria-label={config.label}
     >
       {result.failures.length > 0 && result.status !== "error" ? (
@@ -268,10 +304,11 @@ export function MultiQueryResultView({
         ) : (
           <MultiQueryUnitChart
             config={config}
-            unit={visibleSeries[0]?.unit}
-            series={visibleSeries}
-            values={visibleValues}
-            bucketTimes={result.bucketTimes}
+            unit={(heldChart?.series ?? visibleSeries)[0]?.unit}
+            series={heldChart?.series ?? visibleSeries}
+            values={heldChart?.values ?? visibleValues}
+            bucketTimes={heldChart?.bucketTimes ?? result.bucketTimes}
+            sync={sync}
           />
         )}
       </div>
@@ -308,12 +345,14 @@ function MultiQueryUnitChart({
   series,
   values,
   bucketTimes,
+  sync,
 }: {
   config: MultiQueryTab;
   unit: string | undefined;
   series: MultiQuerySeries[];
   values: MultiQueryValue[];
   bucketTimes: string[];
+  sync?: ChartProps["sync"];
 }) {
   const ids = new Set(series.map((series) => series.id));
   const rows = values.filter((row) => ids.has(row.seriesId));
@@ -331,6 +370,7 @@ function MultiQueryUnitChart({
     ]),
   );
   const prepared = usePreparedWidgetChart({
+    sync,
     chartType: config.display.chartType,
     active:
       config.display.chartType !== "HISTOGRAM" &&

@@ -189,7 +189,7 @@ export function ControlledFilterBuilderEditor({
   return (
     <fieldset
       disabled={disabled}
-      className="ph-no-capture @container/filter-editor grid min-w-0 grid-cols-[min(25%,9rem)_fit-content(20%)_6rem_minmax(0,1fr)_2rem] gap-y-2"
+      className="ph-no-capture @container/filter-editor grid min-w-0 grid-cols-[min(25%,9rem)_fit-content(20%)_6rem_minmax(0,1fr)_1.75rem] gap-y-2"
     >
       {draft.map((filter, index) => (
         <FilterRow
@@ -436,8 +436,8 @@ function FilterRow({
       <div
         className={
           layout === "indented"
-            ? "col-span-full grid min-w-0 grid-cols-[3rem_minmax(7rem,1fr)_minmax(0,2fr)_2rem] items-center gap-2"
-            : "col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2 @min-[32rem]/filter-editor:grid-cols-subgrid @min-[32rem]/filter-editor:gap-0"
+            ? "col-span-full grid min-w-0 grid-cols-[3rem_minmax(7rem,1fr)_minmax(0,2fr)_1.75rem] items-center gap-2"
+            : "col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.75rem] items-center gap-2 @min-[32rem]/filter-editor:grid-cols-subgrid @min-[32rem]/filter-editor:gap-0"
         }
       >
         {layout === "indented" && (
@@ -595,7 +595,7 @@ function FilterRow({
         <button
           type="button"
           aria-label={`Remove filter ${index + 1}`}
-          className={`hover:bg-accent focus-visible:ring-ring row-start-1 grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 ${layout === "indented" ? "col-start-4" : "col-start-3 @min-[32rem]/filter-editor:col-start-5"}`}
+          className={`hover:bg-accent focus-visible:ring-ring row-start-1 grid size-7 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 ${layout === "indented" ? "col-start-4" : "col-start-3 @min-[32rem]/filter-editor:col-start-5"}`}
           onClick={onRemove}
         >
           <X size="base" color="default" />

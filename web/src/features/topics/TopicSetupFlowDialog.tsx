@@ -570,7 +570,7 @@ function ModelRow({
             disabled={disabled}
             aria-label={`${label} model`}
             title={model ? `${model.provider} / ${model.model}` : undefined}
-            className="hover:bg-muted data-[state=open]:bg-muted flex h-8 min-w-0 items-center justify-between gap-2 rounded-md px-2.5 disabled:cursor-not-allowed disabled:opacity-50"
+            className="hover:bg-muted data-[state=open]:bg-muted flex h-8 min-w-0 items-center justify-between gap-2 rounded-sm px-2.5 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span className="flex min-w-0 items-center gap-2">
               <span
