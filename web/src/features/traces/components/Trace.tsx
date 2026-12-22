@@ -66,6 +66,7 @@ import { useEventsSessionDetailData } from "@/src/features/sessions/hooks/useSes
 import { useSessionTraceData } from "../hooks/useSessionTraceData";
 import { type TraceDataTrace, type TraceScope } from "../types/traceScope";
 import { ErrorPage } from "@/src/components/ErrorPage";
+import { PublishableResourceAccessDenied } from "@/src/components/PublishableResourceAccessDenied";
 import { SessionTracePeek } from "./SessionTracePeek/SessionTracePeek";
 import { type TraceDetailPageListEntry } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useIsSessionTracePeek } from "./SessionTracePeek/SessionTracePeekNavigationProvider";
@@ -178,10 +179,14 @@ function ConnectedSessionTrace({
     session.refetch();
     result.refetch();
   };
-  if (session.isUnauthorized) {
+  if (session.isUnauthorized || result.isUnauthorized) {
     return (
       <div className="h-full w-full flex-1">
-        <ErrorPage message="You do not have access to this session." />
+        {context === "fullscreen" ? (
+          <PublishableResourceAccessDenied message="You do not have access to this session." />
+        ) : (
+          <ErrorPage message="You do not have access to this session." />
+        )}
       </div>
     );
   }
