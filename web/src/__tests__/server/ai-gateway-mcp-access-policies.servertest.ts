@@ -3,10 +3,19 @@ import { prisma, Role } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
+import { GatewayMcpOAuthService } from "@/src/features/ai-gateway/server/mcp/oauth/gatewayMcpOAuthService";
 import { GatewayMcpResolveService } from "@/src/features/ai-gateway/server/mcp/resolve/gatewayMcpResolveService";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
@@ -535,6 +544,62 @@ describe("AI Gateway MCP access policies", () => {
       id: created.id,
     });
     expect(afterUpstreamDelete.server.virtualSources).toHaveLength(0);
+  });
+
+  it("returns the longest login provider wait of a virtual server's sources, and only for the lookup that waited", async () => {
+    const { orgId, admin, adminCaller } = await setupOrgWithServers([]);
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+    });
+    const sources = [];
+    for (const name of ["linear", "sentry"]) {
+      sources.push(
+        await adminCaller.aiGateway.mcp.create({
+          orgId,
+          name,
+          url: `https://1.1.1.1/${name}`,
+          auth: {
+            type: "OAUTH_CLIENT_CREDENTIALS",
+            clientId: "client-1",
+            clientSecret: "secret-1",
+            tokenUrl: "https://1.1.1.1/token",
+          },
+        }),
+      );
+    }
+    await adminCaller.aiGateway.mcp.createVirtual({
+      orgId,
+      name: "support-tools",
+      sources: sources.map(({ id }) => ({ serverId: id, tools: ["read"] })),
+    });
+    const key = await createGatewayKey(orgId, admin.id);
+    const resolve = () =>
+      new GatewayMcpResolveService(prisma).resolve({
+        fastHashedSecretKey: key.fastHashedSecretKey,
+        serverName: "support-tools",
+        requestBytes: 64,
+      });
+
+    const header = { name: "Authorization", value: "Bearer token" };
+    const waits = [300, 200];
+    const resolveHeader = vi
+      .spyOn(
+        GatewayMcpOAuthService.prototype,
+        "resolveClientCredentialsBearerHeader",
+      )
+      .mockImplementation(async ({ onLoginProviderWait }) => {
+        const waitMs = waits.shift();
+        if (waitMs !== undefined) onLoginProviderWait?.(waitMs);
+        return { status: "ready", header };
+      });
+    try {
+      expect((await resolve()).login_provider_wait_ms).toBe(300);
+      expect((await resolve()).login_provider_wait_ms).toBeUndefined();
+    } finally {
+      resolveHeader.mockRestore();
+    }
   });
 
   it("rejects cross-organization access, missing gateway scopes, and foreign policy or assignment IDs", async () => {
