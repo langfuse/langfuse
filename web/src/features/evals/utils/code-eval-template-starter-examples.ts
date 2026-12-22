@@ -231,13 +231,12 @@ type EvaluationContext = {
 ${TYPESCRIPT_RESULT_CONTRACT}`;
 
 /**
- * The contract when trace evals are available: EvaluationContext also covers
- * trace targets. `TraceThread` stays an alias of `Thread` so evaluators that
- * annotate it keep validating; completions and hover docs only name `Thread`.
+ * Transcript types shared by the trace and session contracts. `TraceThread`
+ * and `TraceMessage` stay aliases of `Thread` and `Message` so evaluators that
+ * annotate them keep validating; starters and completions only name `Thread`
+ * and `Message`.
  */
-export const TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT = `${TYPESCRIPT_TOOL_CALL_CONTRACT}
-
-type JsonValue =
+const TYPESCRIPT_THREAD_CONTRACT = `type JsonValue =
   | string
   | number
   | boolean
@@ -304,14 +303,21 @@ type MessagePart =
   | DataPart
   | CustomPart;
 
-type TraceMessage = {
+type Message = {
   role: "system" | "user" | "assistant" | "tool";
   parts: MessagePart[];
 };
 
-type Thread = { messages: TraceMessage[] };
+type Thread = { messages: Message[] };
 
-type TraceThread = Thread;
+type TraceMessage = Message;
+
+type TraceThread = Thread;`;
+
+/** The contract when trace evals are available: EvaluationContext also covers trace targets. */
+export const TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT = `${TYPESCRIPT_TOOL_CALL_CONTRACT}
+
+${TYPESCRIPT_THREAD_CONTRACT}
 
 type ObservationEvaluationContext = {
   targetType: "observation";
@@ -345,14 +351,34 @@ type EvaluationContext<T extends "observation" | "trace" = "observation"> =
 ${TYPESCRIPT_RESULT_CONTRACT}`;
 
 /** The contract when session evals are available: EvaluationContext also covers session targets. */
-export const SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT =
-  TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT.replace(
-    `type EvaluationContext<T extends "observation" | "trace" = "observation"> =
-  Extract<
-    ObservationEvaluationContext | TraceEvaluationContext,
-    { targetType: T }
-  >;`,
-    `type SessionEvaluationContext = {
+export const SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT = `${TYPESCRIPT_TOOL_CALL_CONTRACT}
+
+${TYPESCRIPT_THREAD_CONTRACT}
+
+type ObservationEvaluationContext = {
+  targetType: "observation";
+  observation: {
+    input: any;
+    output: any;
+    metadata: any;
+    toolCalls: ToolCall[];
+  };
+  experiment:
+    | {
+        itemExpectedOutput: any;
+        itemMetadata: any;
+      }
+    | undefined;
+};
+
+type TraceEvaluationContext = {
+  targetType: "trace";
+  trace: {
+    threads: Thread[];
+  };
+};
+
+type SessionEvaluationContext = {
   targetType: "session";
   session: {
     threads: Thread[];
@@ -366,8 +392,9 @@ type EvaluationContext<
   | TraceEvaluationContext
   | SessionEvaluationContext,
   { targetType: T }
->;`,
-  );
+>;
+
+${TYPESCRIPT_RESULT_CONTRACT}`;
 
 // Keep in sync with the Prettier output so the Format button is a no-op on
 // the untouched starter code.
@@ -459,14 +486,34 @@ export const DEFAULT_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationCont
     ]
   )`;
 
-export const TRACE_PYTHON_CODE_EVAL_CONTRACT =
-  PYTHON_CODE_EVAL_CONTRACT.replace(
-    `@dataclass
-class EvaluationContext:
-    observation: ObservationContext
-    experiment: ExperimentContext | None = None
-`,
-    `@dataclass
+export const TRACE_PYTHON_CODE_EVAL_CONTRACT = `from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class ToolCall:
+    id: str = ""
+    name: str = ""
+    arguments: Any = None
+    type: str = ""
+    index: int = 0
+
+
+@dataclass
+class ObservationContext:
+    input: Any = None
+    output: Any = None
+    metadata: Any = None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+@dataclass
+class ExperimentContext:
+    item_expected_output: Any = None
+    item_metadata: Any = None
+
+
+@dataclass
 class TraceContext:
     threads: list[dict[str, Any]] = field(default_factory=list)
 
@@ -477,19 +524,56 @@ class EvaluationContext:
     experiment: ExperimentContext | None = None
     trace: TraceContext | None = None
     target_type: str = "observation"
-`,
-  );
 
-export const SESSION_PYTHON_CODE_EVAL_CONTRACT =
-  TRACE_PYTHON_CODE_EVAL_CONTRACT.replace(
-    `@dataclass
-class EvaluationContext:
-    observation: ObservationContext | None = None
-    experiment: ExperimentContext | None = None
-    trace: TraceContext | None = None
-    target_type: str = "observation"
-`,
-    `@dataclass
+
+@dataclass
+class Score:
+    value: int | float | str | bool
+    name: str
+    data_type: str | None = None
+    comment: str | None = None
+    config_id: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+@dataclass
+class EvaluationResult:
+    scores: list[Score]
+`;
+
+export const SESSION_PYTHON_CODE_EVAL_CONTRACT = `from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class ToolCall:
+    id: str = ""
+    name: str = ""
+    arguments: Any = None
+    type: str = ""
+    index: int = 0
+
+
+@dataclass
+class ObservationContext:
+    input: Any = None
+    output: Any = None
+    metadata: Any = None
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+@dataclass
+class ExperimentContext:
+    item_expected_output: Any = None
+    item_metadata: Any = None
+
+
+@dataclass
+class TraceContext:
+    threads: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
 class SessionContext:
     threads: list[dict[str, Any]] = field(default_factory=list)
 
@@ -501,8 +585,22 @@ class EvaluationContext:
     trace: TraceContext | None = None
     target_type: str = "observation"
     session: SessionContext | None = None
-`,
-  );
+
+
+@dataclass
+class Score:
+    value: int | float | str | bool
+    name: str
+    data_type: str | None = None
+    comment: str | None = None
+    config_id: str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+@dataclass
+class EvaluationResult:
+    scores: list[Score]
+`;
 
 const TRACE_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
   const messageCount = ctx.trace.threads.reduce(
@@ -538,16 +636,15 @@ const TRACE_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) -> E
   )`;
 
 const SESSION_TYPESCRIPT_CODE_EVAL_SOURCE = `function evaluate(ctx: EvaluationContext<"session">): EvaluationResult {
-  const messageCount = ctx.session.threads.reduce(
-    (count, thread) => count + thread.messages.length,
-    0,
+  const messages: Message[] = ctx.session.threads.flatMap(
+    (thread: Thread) => thread.messages,
   );
 
   return {
     scores: [
       {
         name: "Message count",
-        value: messageCount,
+        value: messages.length,
         dataType: "NUMERIC",
         comment: "Messages across all threads of the session transcript.",
       },
@@ -577,7 +674,7 @@ const SESSION_PYTHON_CODE_EVAL_SOURCE = `def evaluate(ctx: EvaluationContext) ->
 // cleanly in the editor.
 /** @internal */
 export const PREVIOUS_TYPESCRIPT_CODE_EVAL_CONTRACTS: string[] = [
-  // trace contract that named the thread type TraceThread
+  // trace contract that named the thread types TraceThread and TraceMessage
   `type ToolCall = {
   id: string;
   name: string;
@@ -951,13 +1048,11 @@ function stripCodeEvalContract({
   const contracts =
     sourceCodeLanguage === "PYTHON"
       ? [
-          SESSION_PYTHON_CODE_EVAL_CONTRACT,
           TRACE_PYTHON_CODE_EVAL_CONTRACT,
           PYTHON_CODE_EVAL_CONTRACT,
           ...PREVIOUS_PYTHON_CODE_EVAL_CONTRACTS,
         ]
       : [
-          SESSION_TYPESCRIPT_CODE_EVAL_CONTRACT,
           TRACE_TYPESCRIPT_CODE_EVAL_CONTRACT,
           TYPESCRIPT_CODE_EVAL_CONTRACT,
           ...PREVIOUS_TYPESCRIPT_CODE_EVAL_CONTRACTS,

@@ -139,12 +139,13 @@ describe("code eval template validation", () => {
     expect(result.hasErrors).toBe(false);
   });
 
-  it("keeps TraceThread annotations valid in trace evaluators", async () => {
+  it("keeps TraceThread and TraceMessage annotations valid in trace evaluators", async () => {
     const result = await validateCodeEvalSourceWithLanguage({
       source: `function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
   const threads: TraceThread[] = ctx.trace.threads;
+  const messages: TraceMessage[] = threads.flatMap((thread) => thread.messages);
   return {
-    scores: [{ name: "Threads", value: threads.length, dataType: "NUMERIC" }],
+    scores: [{ name: "Messages", value: messages.length, dataType: "NUMERIC" }],
   };
 }`,
       sourceCodeLanguage: "TYPESCRIPT",

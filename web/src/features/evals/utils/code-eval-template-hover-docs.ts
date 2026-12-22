@@ -302,15 +302,21 @@ The data Langfuse passes for an observation target.`,
 }
 
 The data Langfuse passes for a trace target.`,
-  Thread: `type Thread = { messages: TraceMessage[] }
+  Thread: `type Thread = { messages: Message[] }
 
 ${THREAD_SHAPE_DOC}`,
-  TraceMessage: `type TraceMessage = {
+  Message: `type Message = {
   role: "system" | "user" | "assistant" | "tool";
   parts: MessagePart[];
 }
 
-One message of a trace thread: its role and its parts.`,
+One message of a thread: its role and its parts.`,
+  TraceThread: `type TraceThread = Thread
+
+Alias for Thread.`,
+  TraceMessage: `type TraceMessage = Message
+
+Alias for Message.`,
   targetType: `property EvaluationContext.targetType: "observation" | "trace"
 
 Whether the evaluator runs on an observation or on a trace transcript.`,
