@@ -17,6 +17,7 @@ use crate::{
     },
     cpu::{CpuClass, CpuJob, CpuWork},
     inference::{InferenceService, MemoryReservation},
+    resolution::ResolutionError,
     telemetry::McpObservationLevel,
     transport::{self, ProviderError, StreamObserver},
 };
@@ -121,17 +122,18 @@ pub(super) fn upstream_sse_chunks(
 struct ResponseEndState {
     upstream: Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>> + Send>>,
     decoder: SseDecoder,
-    reservation: MemoryReservation,
+    reservation: Option<MemoryReservation>,
     event_bytes: usize,
     ended: bool,
 }
 
 /// Ends an upstream SSE body once the JSON-RPC response matching `expected_id`
 /// arrives, so buffering it does not wait on servers that keep the stream open.
+/// The body fails with [`ResolutionError::Busy`] when the gateway is at capacity.
 pub(super) fn end_after_json_rpc_response(
     upstream: reqwest::Response,
     expected_id: Option<Value>,
-    reservation: MemoryReservation,
+    budget: Arc<Semaphore>,
     cpu: CpuWork,
 ) -> reqwest::Response {
     let mut head = Response::new(());
@@ -140,12 +142,13 @@ pub(super) fn end_after_json_rpc_response(
     let initial = ResponseEndState {
         upstream: Box::pin(upstream.bytes_stream()),
         decoder: SseDecoder::default(),
-        reservation,
+        reservation: None,
         event_bytes: 0,
         ended: false,
     };
     let body = stream::try_unfold(initial, move |mut state| {
         let expected_id = expected_id.clone();
+        let budget = Arc::clone(&budget);
         let cpu = cpu.clone();
         async move {
             if state.ended {
@@ -159,10 +162,17 @@ pub(super) fn end_after_json_rpc_response(
                 .saturating_add(chunk.len())
                 .min(MAX_MCP_RESPONSE_BYTES);
             // The decoder holds the current event, and its payload is copied once to parse it.
-            state
-                .reservation
-                .try_reserve_body(state.event_bytes.saturating_mul(2), "mcp_response")
-                .map_err(|_| ProviderError::Transport)?;
+            let needed = state.event_bytes.saturating_mul(2);
+            match &mut state.reservation {
+                Some(reservation) => reservation.try_reserve_body(needed, "mcp_response")?,
+                None => {
+                    state.reservation = Some(MemoryReservation::from_budget(
+                        &budget,
+                        needed,
+                        "mcp_response",
+                    )?);
+                }
+            }
             let mut payloads = Vec::new();
             state
                 .decoder
@@ -179,7 +189,7 @@ pub(super) fn end_after_json_rpc_response(
                         })
                     })
                     .await
-                    .ok_or(ProviderError::Transport)?;
+                    .ok_or(ResolutionError::Busy)?;
             }
             Ok(Some((chunk, state)))
         }

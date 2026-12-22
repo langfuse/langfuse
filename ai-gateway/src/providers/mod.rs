@@ -980,6 +980,16 @@ enum BufferedResponse {
     UpstreamError(ProviderError, Vec<Bytes>),
 }
 
+/// Whether the gateway itself, not the provider, ended the body for lack of capacity.
+fn is_gateway_busy(error: &reqwest::Error) -> bool {
+    std::iter::successors(std::error::Error::source(error), |error| error.source()).any(|error| {
+        matches!(
+            error.downcast_ref(),
+            Some(crate::resolution::ResolutionError::Busy)
+        )
+    })
+}
+
 /// Largest buffer one buffered response body is copied into; a body grows by
 /// whole segments, so it is never copied again or over-allocated by more than one.
 const RESPONSE_SEGMENT_BYTES: usize = 64 * 1024;
@@ -1021,6 +1031,9 @@ async fn read_bounded_response(
         let chunk_deadline = deadline.min(Instant::now() + stall_timeout);
         let next = match tokio::time::timeout_at(chunk_deadline, response.chunk()).await {
             Ok(Ok(next)) => next,
+            Ok(Err(error)) if is_gateway_busy(&error) => {
+                return BufferedResponse::Busy(take(segments, segment));
+            }
             Ok(Err(error)) => {
                 return BufferedResponse::UpstreamError(
                     transport::map_reqwest_error(&error),

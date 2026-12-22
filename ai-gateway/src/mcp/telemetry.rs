@@ -28,6 +28,8 @@ struct PendingTelemetry {
     ingestion_mode: IngestionMode,
     start_time_unix_ms: u64,
     input: Option<Box<RawValue>>,
+    /// The raw input was withheld because a guardrail may rewrite it.
+    needs_checked_input: bool,
     guardrails: Vec<Finding>,
     guardrail_error: Option<(ErrorOrigin, &'static str)>,
 }
@@ -52,15 +54,14 @@ impl McpTelemetrySession {
             correlation.record_generation(delivery.generation_ids());
         }
         let ingestion_mode = resolved.ingestion_mode();
-        let suppress_raw_input = parsed.method == "tools/call"
+        let records_input = observation_kind.is_some() && ingestion_mode == IngestionMode::Full;
+        let needs_checked_input = records_input
+            && parsed.method == "tools/call"
             && resolved
                 .guardrails()
                 .iter()
                 .any(Guardrail::is_input_rewriting);
-        let input = if observation_kind.is_some()
-            && ingestion_mode == IngestionMode::Full
-            && !suppress_raw_input
-        {
+        let input = if records_input && !needs_checked_input {
             parsed.take_params_for_telemetry()
         } else {
             parsed.drop_params_raw();
@@ -81,6 +82,7 @@ impl McpTelemetrySession {
                 ingestion_mode,
                 start_time_unix_ms: now_unix_ms(),
                 input,
+                needs_checked_input,
                 guardrails: Vec::new(),
                 guardrail_error: None,
             }),
@@ -103,6 +105,12 @@ impl McpTelemetrySession {
 
     pub(super) fn is_active(&self) -> bool {
         self.pending.is_some()
+    }
+
+    pub(super) fn needs_checked_input(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.needs_checked_input)
     }
 
     pub(super) fn set_input(&mut self, input: Option<Box<RawValue>>) {

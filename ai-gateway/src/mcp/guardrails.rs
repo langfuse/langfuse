@@ -4,8 +4,8 @@
 //! with declarative [`spec::Node`] schemas — matching how LLM formats declare
 //! their request/response fields in [`crate::capture`].
 //!
-//! - Request guardrails run on every string and object key in `params` before
-//!   forwarding upstream, and in a client's answer to a server's question.
+//! - Request guardrails run on every string and object key of the request before
+//!   forwarding upstream, and of a client's answer to a server's question.
 //! - Response guardrails run on every string and object key in `result` and
 //!   `error`, for both buffered JSON and buffered SSE responses. `notifications/*`
 //!   frames stay intact.
@@ -14,7 +14,7 @@
 //! - `requestState` and base64 data (`data` of images and audio, `blob`) are
 //!   skipped, since the receiver needs them unchanged. JSON numbers are not text.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
 use axum::{
     body::Bytes,
@@ -60,6 +60,10 @@ use super::{
 // protocol names out of the scanned text; `open` objects read all others.
 
 static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
+    // Both were checked against their only valid values when the request was parsed.
+    ("jsonrpc", spec::OPAQUE),
+    ("method", spec::OPAQUE),
+    ("id", spec::FIXED),
     (
         "params",
         spec::Object::new(&[
@@ -72,6 +76,7 @@ static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
                     // Checked against the supported versions when the request is parsed.
                     (META_PROTOCOL_VERSION_KEY, spec::OPAQUE),
                 ])
+                .strict()
                 .open()
                 .node(),
             ),
@@ -87,6 +92,7 @@ static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
     ("error", MCP_ERROR),
 ])
 .strict()
+.open()
 .node();
 
 const MCP_ERROR: spec::Node = spec::Object::new(&[
@@ -368,16 +374,8 @@ impl GuardrailCallContext<'_> {
             telemetry_session,
         )?;
 
-        let was_rewritten = rewritten.is_some();
         let next_body = rewritten.unwrap_or_else(|| forward_body.clone());
-        if telemetry_session.is_full_ingestion()
-            && (was_rewritten
-                || self
-                    .resolved
-                    .guardrails()
-                    .iter()
-                    .any(Guardrail::is_input_rewriting))
-        {
+        if telemetry_session.needs_checked_input() {
             telemetry_session.set_input(extract_params_for_telemetry(&next_body));
         }
         let headers = self.sync_param_headers(forward_body, &next_body).await?;
@@ -470,16 +468,11 @@ impl GuardrailCallContext<'_> {
         let status = upstream.status();
         let format =
             transport::identity_encoding(upstream.headers()).then_some(ResponseFormat::Sse);
-        let upstream = if format.is_some()
-            && let Ok(decoder_reservation) = MemoryReservation::from_budget(
-                self.inference.guardrails().memory_budget(),
-                0,
-                "mcp_response",
-            ) {
+        let upstream = if format.is_some() {
             end_after_json_rpc_response(
                 upstream,
                 self.parsed.id.clone(),
-                decoder_reservation,
+                Arc::clone(self.inference.guardrails().memory_budget()),
                 self.inference.cpu(),
             )
         } else {

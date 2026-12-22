@@ -10,10 +10,16 @@ use axum::{
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use tokio::time::Instant;
+use tokio::{sync::Semaphore, time::Instant};
 
 use super::proxy::MAX_MCP_RESPONSE_BYTES;
+use super::sse::end_after_json_rpc_response;
 use super::tests::{TestGateway, json_ok, mcp_resolve_payload, read_json, span_string_attr};
+use crate::cpu::CpuWork;
+use crate::guardrails::{Outcome, response::ResponseFormat};
+use crate::providers::{
+    GuardedStreamFailure, GuardedStreamOutcome, GuardedStreamParams, buffer_and_check_response,
+};
 use crate::test_support::{FakeServer, upload_json};
 
 const EMAIL_PATTERN: &str =
@@ -361,6 +367,11 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
         assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
     }
 
+    let mut extra_member = call(json!({"name": "lookup", "arguments": {}}));
+    extra_member["note"] = json!("SECRET_TOKEN");
+    let blocked = read_json(harness.post("docs", "lg_test", &extra_member).await).await;
+    assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
+
     let answer = |note: &str| {
         harness
             .client
@@ -551,6 +562,37 @@ async fn buffered_response_guardrails_redact_block_and_fail_closed_on_encoding()
     let blocked_span = find_span(&spans, "secret");
     assert_span_guardrail(blocked_span, "ERROR", Some("block"));
     assert!(span_string_attr(blocked_span, "langfuse.observation.output").is_none());
+}
+
+#[tokio::test]
+async fn guarded_sse_reports_missing_gateway_memory_as_busy() {
+    let upstream = Response::new("data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\n");
+    let limited = end_after_json_rpc_response(
+        upstream.into(),
+        Some(json!(1)),
+        Arc::new(Semaphore::new(1)),
+        CpuWork::with_permits(1),
+    );
+    let outcome = buffer_and_check_response(
+        limited,
+        GuardedStreamParams {
+            format: Some(ResponseFormat::Sse),
+            max_bytes: MAX_MCP_RESPONSE_BYTES,
+            response_guardrails: &[],
+            memory_budget: &Arc::new(Semaphore::new(MAX_MCP_RESPONSE_BYTES)),
+            deadline: Instant::now() + Duration::from_secs(5),
+            stall_timeout: Duration::from_secs(5),
+        },
+        |_, _| async { Ok(Outcome::default()) },
+    )
+    .await;
+    assert!(matches!(
+        outcome,
+        GuardedStreamOutcome::Failed {
+            cause: GuardedStreamFailure::Busy,
+            ..
+        }
+    ));
 }
 
 #[tokio::test]
