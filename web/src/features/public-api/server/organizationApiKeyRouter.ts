@@ -12,12 +12,13 @@ import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKe
 import { createApiKey } from "@/src/features/apiKeys/server/createApiKey";
 import { deleteApiKeys } from "@/src/features/apiKeys/server/fns/deleteApiKeys";
 import { withPrisma } from "@/src/features/context/withPrisma";
-import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
   GATEWAY_KEY_ROLES,
   GATEWAY_ROLE,
 } from "@/src/features/ai-gateway/constants/gatewayApiKeySeparation";
+import { listApiKeys } from "@/src/features/apiKeys/server/listApiKeys";
+import { toLegacyApiKeyRow } from "@/src/features/public-api/server/toLegacyApiKeyRow";
 
 // Gateway traffic from keys without a bound user reports the key name as its user ID.
 const GATEWAY_KEY_NAME_REQUIRED = "Gateway keys need a name";
@@ -37,50 +38,17 @@ export const organizationApiKeysRouter = createTRPCRouter({
         scope: "organization:CRUD_apiKeys",
       });
 
-      const apiKeys = await ctx.prisma.apiKey.findMany({
-        where: {
+      const { apiKeys } = await listApiKeys({
+        ctx,
+        input: {
           orgId: input.orgId,
-          scope: { in: orgBoundApiKeyScopes },
-          isInAppAgentKey: false,
-          ...(input.includeGatewayKeys ? {} : excludeGatewayApiKeys),
-        },
-        select: {
-          id: true,
-          createdAt: true,
-          expiresAt: true,
-          lastUsedAt: true,
-          note: true,
-          publicKey: true,
-          displaySecretKey: true,
-          createdByUser: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              image: true,
-            },
-          },
-          createdByApiKey: {
-            select: {
-              id: true,
-              publicKey: true,
-            },
-          },
-          roleAssignments: {
-            select: { systemRole: true },
-            orderBy: { createdAt: "asc" },
-            take: 1,
-          },
-        },
-        orderBy: {
-          createdAt: "asc",
+          scopes: orgBoundApiKeyScopes,
+          includeGatewayKeys: input.includeGatewayKeys,
+          orderBy: { column: "createdAt", order: "ASC" },
         },
       });
 
-      return apiKeys.map(({ roleAssignments, ...apiKey }) => ({
-        ...apiKey,
-        role: roleAssignments.at(0)?.systemRole ?? null,
-      }));
+      return apiKeys.map(toLegacyApiKeyRow);
     }),
   create: protectedOrganizationProcedure
     .input(
