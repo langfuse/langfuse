@@ -6,12 +6,10 @@ ALTER TABLE "topic_configs"
   ADD COLUMN "organization_id" TEXT REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   ADD COLUMN "max_sampling" DOUBLE PRECISION,
   ADD COLUMN "require_filter" BOOLEAN NOT NULL DEFAULT false,
-  ADD COLUMN "max_snapshot_traces" INTEGER,
   ADD CONSTRAINT "topic_configs_owner_check"
     CHECK (num_nonnulls("project_id", "organization_id") = 1),
   ADD CONSTRAINT "topic_configs_policy_check"
-    CHECK ("organization_id" IS NOT NULL OR
-      ("max_sampling" IS NULL AND NOT "require_filter" AND "max_snapshot_traces" IS NULL)),
+    CHECK ("organization_id" IS NOT NULL OR ("max_sampling" IS NULL AND NOT "require_filter")),
   -- The existing single-column FKs clear deleted keys. Check the owner after
   -- those actions, and never clear organization_id on a connection deletion.
   ADD CONSTRAINT "topic_configs_org_summary_fkey"

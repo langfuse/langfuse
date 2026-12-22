@@ -9,7 +9,6 @@ import {
   TOPICS_MIN_EMBEDDING_DIMENSIONS,
   TOPICS_MODEL_SLOT_DETAILS,
   TOPICS_MODEL_SLOTS,
-  TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES,
   type OrganizationTopicsSettings as Settings,
 } from "@langfuse/shared/topics";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
@@ -35,25 +34,14 @@ const formSchema = z
     }),
     maxSampling: z.string(),
     requireFilter: z.boolean(),
-    maxSnapshotTraces: z.string(),
   })
-  .transform(
-    ({
-      manageModels,
-      models,
-      maxSampling,
-      requireFilter,
-      maxSnapshotTraces,
-    }) => ({
-      models: manageModels
-        ? { ...models, embeddingDimensions: Number(models.embeddingDimensions) }
-        : null,
-      maxSampling: maxSampling === "" ? null : Number(maxSampling) / 100,
-      requireFilter,
-      maxSnapshotTraces:
-        maxSnapshotTraces === "" ? null : Number(maxSnapshotTraces),
-    }),
-  )
+  .transform(({ manageModels, models, maxSampling, requireFilter }) => ({
+    models: manageModels
+      ? { ...models, embeddingDimensions: Number(models.embeddingDimensions) }
+      : null,
+    maxSampling: maxSampling === "" ? null : Number(maxSampling) / 100,
+    requireFilter,
+  }))
   .pipe(organizationTopicsSettingsSchema);
 
 function modelOption(provider: string, model: string) {
@@ -95,7 +83,6 @@ function OrganizationTopicsForm({
           ? ""
           : String(Math.round(initial.maxSampling * 100)),
       requireFilter: initial.requireFilter,
-      maxSnapshotTraces: String(initial.maxSnapshotTraces ?? ""),
     },
   });
   const managed = useWatch({ control: form.control, name: "manageModels" });
@@ -115,7 +102,6 @@ function OrganizationTopicsForm({
       "settings.models": "models",
       "settings.models.embeddingDimensions": "models.embeddingDimensions",
       "settings.maxSampling": "maxSampling",
-      "settings.maxSnapshotTraces": "maxSnapshotTraces",
     },
     onSubmit: (settings) => save.mutateAsync({ orgId, settings }),
     onAfterSubmitSuccess: () => form.reset(form.getValues()),
@@ -246,10 +232,9 @@ function OrganizationTopicsForm({
           </div>
         )}
         <div className="border-t pt-5">
-          <h3 className="text-sm font-bold">Project limits</h3>
+          <h3 className="text-sm font-bold">Live map limits</h3>
           <p className="text-muted-foreground text-sm">
-            Limits apply even when projects choose their own models. Clear a
-            number to remove that limit.
+            Limits apply even when projects choose their own models.
           </p>
         </div>
         <Form.InputField
@@ -261,32 +246,23 @@ function OrganizationTopicsForm({
           max={100}
           step={1}
           placeholder="No organization limit"
-          description="Use a whole percentage from 1 to 100 for each live map."
+          description="Use a whole percentage from 1 to 100 for each live map. Leave blank for no limit."
         />
         <Form.Field
           control={form.control}
           name="requireFilter"
           label="Require a filter on every live map"
+          description="Existing live maps without a filter stop processing new traces until a filter is added or this requirement is turned off."
         >
           {(field) => (
             <Switch
               id={field.id}
+              aria-describedby={field.inputDescribedById}
               checked={field.value}
               onCheckedChange={field.onChange}
             />
           )}
         </Form.Field>
-        <Form.InputField
-          control={form.control}
-          name="maxSnapshotTraces"
-          label="Maximum new summaries per snapshot"
-          type="number"
-          min={1}
-          max={TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES}
-          step={1}
-          placeholder="No organization limit"
-          description={`Enter 1 to ${TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES.toLocaleString("en-US")}. Reused summaries don't count toward this limit.`}
-        />
       </fieldset>
     </Form>
   );

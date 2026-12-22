@@ -297,7 +297,7 @@ const getOrganizationSettingsPages = ({
     title: "Topics",
     slug: "topics",
     section: "Organization",
-    cmdKKeywords: ["models", "embeddings", "sampling", "filters", "snapshots"],
+    cmdKKeywords: ["models", "embeddings", "sampling", "filters"],
     content: <OrganizationTopicsSettings orgId={organization.id} />,
     show: showOrganizationLlmConnections,
   },

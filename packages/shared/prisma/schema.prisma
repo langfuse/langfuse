@@ -2024,9 +2024,8 @@ model TopicConfig {
   organizationId String?       @unique @map("organization_id")
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  maxSampling       Float?  @map("max_sampling")
-  requireFilter     Boolean @default(false) @map("require_filter")
-  maxSnapshotTraces Int?    @map("max_snapshot_traces")
+  maxSampling   Float?  @map("max_sampling")
+  requireFilter Boolean @default(false) @map("require_filter")
 
   // With an org owner, each slot must belong to that exact org. For project
   // configs the null organization_id leaves the ordinary slot FKs in charge.

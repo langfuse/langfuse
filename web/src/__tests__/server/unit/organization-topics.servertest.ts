@@ -22,7 +22,6 @@ it("denies organization Topics settings to a project admin without organization 
     models: null,
     maxSampling: 0.25,
     requireFilter: true,
-    maxSnapshotTraces: 100,
   };
 
   await expect(caller.read({ orgId })).rejects.toMatchObject({

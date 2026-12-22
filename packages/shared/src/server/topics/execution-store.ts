@@ -12,7 +12,6 @@ import {
   type TopicExecutionInput,
   type TopicFacetProgress,
 } from "../../topics";
-import { getProjectTopicsPolicy } from "./organization-settings";
 
 export const TOPICS_ACTION = "topics";
 type BatchMetadata = {
@@ -33,8 +32,6 @@ export type TopicSnapshotSummarizing = {
   from: string;
   /** Null until seeding succeeds; emptied once the fit is enqueued. */
   traceIds: string[] | null;
-  /** Frozen before dispatch so partial queue failures cannot spend the cap again. */
-  pendingTraceIds?: string[];
   seededCount: number;
   /** When the settled count last grew; null before the first summary. */
   grewAt: string | null;
@@ -176,16 +173,6 @@ export async function createTopicExecution(
     if (current) {
       checkRequest(batchMetadata(current), input, requestHash);
       return current;
-    }
-    if (input.analysis.summarize) {
-      const { maxSnapshotTraces } = await getProjectTopicsPolicy(projectId, tx);
-      if (
-        maxSnapshotTraces !== null &&
-        input.analysis.summarize.limit > maxSnapshotTraces
-      )
-        throw new InvalidRequestError(
-          `Your organization allows up to ${maxSnapshotTraces} new trace summaries per snapshot.`,
-        );
     }
     const versionCount = await tx.evaluatorVersion.count({
       where: {
@@ -394,32 +381,22 @@ export async function readTopicSnapshotSummarizing(
 export async function writeTopicSnapshotSummarizing(
   projectId: string,
   executionId: string,
-  next: TopicSnapshotSummarizing,
-): Promise<TopicSnapshotSummarizing> {
-  return prisma.$transaction(async (tx) => {
+  summarizing: TopicSnapshotSummarizing,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
     await lockExecution(tx, projectId, executionId);
     const current = await storedExecution(projectId, executionId, tx);
     if (!current)
       throw new LangfuseNotFoundError("Topics execution does not exist.");
-    const metadata = batchMetadata(current);
-    const previous = metadata.summarizing;
-    // A concurrent tick or failed dispatch can retry with a different set
-    // of unsummarized traces. Keep the first reservation under the row lock.
-    if (next.pendingTraceIds && previous?.traceIds) return previous;
-    const summarizing =
-      next.traceIds === null && previous?.pendingTraceIds
-        ? { ...next, pendingTraceIds: previous.pendingTraceIds }
-        : next;
     await tx.batchAction.update({
       where: { projectId, id: executionId },
       data: {
         config: json({
-          ...metadata,
+          ...batchMetadata(current),
           summarizing,
         } satisfies BatchMetadata),
       },
     });
-    return summarizing;
   });
 }
 

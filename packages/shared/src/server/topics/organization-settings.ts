@@ -46,7 +46,6 @@ export function topicPolicyLimits(row: TopicConfig | null) {
   return {
     maxSampling: row?.maxSampling ?? null,
     requireFilter: row?.requireFilter ?? false,
-    maxSnapshotTraces: row?.maxSnapshotTraces ?? null,
   };
 }
 

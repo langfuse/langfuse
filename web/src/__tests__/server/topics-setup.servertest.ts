@@ -159,7 +159,6 @@ describe("saveTopicsSetup", () => {
       },
       maxSampling: null,
       requireFilter: false,
-      maxSnapshotTraces: null,
     };
     modelsWork();
     await expect(

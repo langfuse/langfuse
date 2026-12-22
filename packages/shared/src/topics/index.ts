@@ -258,8 +258,6 @@ export function topicRuleFilterError(
   return issues[0]?.message ?? null;
 }
 
-/** Most traces a snapshot summarizes before it groups. */
-export const TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES = 1_000;
 export const organizationTopicsSettingsSchema = z.object({
   models: topicsModelSettingsSchema
     .refine(
@@ -269,17 +267,13 @@ export const organizationTopicsSettingsSchema = z.object({
     .nullable(),
   maxSampling: z.number().min(0.01).max(1).multipleOf(0.01).nullable(),
   requireFilter: z.boolean(),
-  maxSnapshotTraces: z
-    .number()
-    .int()
-    .min(1)
-    .max(TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES)
-    .nullable(),
 });
 export type OrganizationTopicsSettings = z.infer<
   typeof organizationTopicsSettingsSchema
 >;
 
+/** Most traces a snapshot summarizes before it groups. */
+export const TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES = 1_000;
 export const topicSnapshotSummarizeSchema = z.object({
   limit: z.number().int().min(1).max(TOPICS_SNAPSHOT_SUMMARIZE_MAX_TRACES),
   selection: z.enum(["random", "latest"]),

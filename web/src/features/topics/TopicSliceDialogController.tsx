@@ -65,6 +65,16 @@ export function TopicSliceDialogController({
               closeDialog={closeDialog}
             />
           );
+        if (state.kind === "snapshot")
+          return (
+            <SnapshotDialog
+              projectId={projectId}
+              facets={facets}
+              onStarted={onAnalysisStarted}
+              onCreateFacet={onCreateFacet}
+              closeDialog={closeDialog}
+            />
+          );
         if (!settings)
           return (
             <Dialog title="Topics" size="md">
@@ -81,17 +91,6 @@ export function TopicSliceDialogController({
               facets={facets}
               disabledReason={mapDisabledReason}
               onCreated={onRuleCreated}
-              onCreateFacet={onCreateFacet}
-              closeDialog={closeDialog}
-            />
-          );
-        if (state.kind === "snapshot")
-          return (
-            <SnapshotDialog
-              projectId={projectId}
-              maxSnapshotTraces={settings.maxSnapshotTraces}
-              facets={facets}
-              onStarted={onAnalysisStarted}
               onCreateFacet={onCreateFacet}
               closeDialog={closeDialog}
             />

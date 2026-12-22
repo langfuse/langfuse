@@ -28,14 +28,12 @@ type SnapshotForm = {
 /** Creates a snapshot: a fixed topic map over a past window, optionally summarizing more traces first. */
 export function SnapshotDialog({
   projectId,
-  maxSnapshotTraces,
   facets,
   onStarted,
   closeDialog,
   onCreateFacet,
 }: {
   projectId: string;
-  maxSnapshotTraces: number | null;
   facets: TopicFacet[];
   onStarted: (executionId: string) => void;
   closeDialog: () => void;
@@ -103,7 +101,7 @@ export function SnapshotDialog({
   });
 
   const preview = counts.data ?? null;
-  const extra = snapshotSummarizeCount(summarize, preview, maxSnapshotTraces);
+  const extra = snapshotSummarizeCount(summarize, preview);
 
   async function submit(values: SnapshotForm) {
     const result = await start.mutateAsync({
@@ -174,7 +172,6 @@ export function SnapshotDialog({
       }}
       onCreateFacet={onCreateFacet}
       preview={preview}
-      maxSnapshotTraces={maxSnapshotTraces}
       summarize={summarize}
       onSummarizeChange={(next) => form.setValue("summarize", next)}
       costEstimate={forecastReady ? forecast : null}
