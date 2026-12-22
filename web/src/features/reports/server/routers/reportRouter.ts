@@ -251,7 +251,7 @@ export const reportRouter = createTRPCRouter({
     const primaryDocPreviewByReportId = new Map<
       string,
       {
-        firstTextBlock: unknown;
+        textBlocks: unknown;
         includesChart: boolean;
         includesTable: boolean;
       }
@@ -263,7 +263,7 @@ export const reportRouter = createTRPCRouter({
           deleted: boolean;
           includesChart: boolean;
           includesTable: boolean;
-          firstTextBlock: unknown;
+          textBlocks: unknown;
         }>
       >`
         SELECT DISTINCT ON (report_id)
@@ -271,7 +271,7 @@ export const reportRouter = createTRPCRouter({
           deleted,
           CASE WHEN deleted THEN false ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "chart@1")') END AS "includesChart",
           CASE WHEN deleted THEN false ELSE jsonb_path_exists(blocks, '$**.schema ? (@ == "table@1")') END AS "includesTable",
-          CASE WHEN deleted THEN NULL::jsonb ELSE jsonb_path_query_first(blocks, '$** ? (@.schema == "text@1")') END AS "firstTextBlock"
+          CASE WHEN deleted THEN '[]'::jsonb ELSE jsonb_path_query_array(blocks, '$** ? (@.schema == "text@1")') END AS "textBlocks"
         FROM report_version_documents
         WHERE (report_id, document_id) IN (${Prisma.join(primaryDocumentPairs)})
         ORDER BY report_id, report_version DESC
@@ -279,7 +279,7 @@ export const reportRouter = createTRPCRouter({
       for (const doc of primaryDocs) {
         if (!doc.deleted) {
           primaryDocPreviewByReportId.set(doc.reportId, {
-            firstTextBlock: doc.firstTextBlock,
+            textBlocks: doc.textBlocks,
             includesChart: doc.includesChart,
             includesTable: doc.includesTable,
           });
@@ -302,9 +302,7 @@ export const reportRouter = createTRPCRouter({
       return {
         ...maskOwnerEmail(report, canReadProjectMembers),
         preview: extractReportPreview({
-          blocks: docPreview?.firstTextBlock
-            ? [docPreview.firstTextBlock]
-            : null,
+          blocks: docPreview?.textBlocks ?? null,
           includesChart: docPreview?.includesChart ?? false,
           includesTable: docPreview?.includesTable ?? false,
           layoutKind: meta.layoutKind,
