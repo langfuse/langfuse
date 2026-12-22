@@ -78,6 +78,8 @@ const displaySchema = z.object({
     .optional(),
   hideUnattributedRows: z.boolean().optional(),
   timeBuckets: z.enum(["auto", "dashboard"]).optional(),
+  /** Absent means a linear axis. Log is offered only for charts that can draw it. */
+  yScale: z.enum(["linear", "log"]).optional(),
   /** Number tiles compare the raw metric against these chart thresholds. */
   thresholds: chartThresholdListSchema.optional(),
 });

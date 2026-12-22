@@ -18015,6 +18015,8 @@ components:
         a raw metric value, an operator, a Tailwind palette colour, and an
         optional label. A strict operator leaves an equal value in the less
         severe band. Missing measurements stay neutral.
+        `yScale` applies to line, area, and vertical bar charts. Absent means
+        linear. Log draws a symmetric log axis so wide ranges stay readable.
       properties:
         type:
           $ref: '#/components/schemas/unstableDashboardWidgetChartType'
@@ -18035,8 +18037,17 @@ components:
           items:
             $ref: '#/components/schemas/unstableDashboardWidgetChartThreshold'
           nullable: true
+        yScale:
+          $ref: '#/components/schemas/unstableDashboardWidgetYScale'
+          nullable: true
       required:
         - type
+    unstableDashboardWidgetYScale:
+      title: unstableDashboardWidgetYScale
+      type: string
+      enum:
+        - linear
+        - log
     unstableDashboardWidgetChartThreshold:
       title: unstableDashboardWidgetChartThreshold
       type: object
@@ -18112,6 +18123,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/unstableDashboardWidgetChartThreshold'
+          nullable: true
+        yScale:
+          $ref: '#/components/schemas/unstableDashboardWidgetYScale'
           nullable: true
     unstableCreateDashboardWidgetRequest:
       title: unstableCreateDashboardWidgetRequest

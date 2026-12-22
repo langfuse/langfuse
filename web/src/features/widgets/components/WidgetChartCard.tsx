@@ -81,7 +81,10 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
     allowLogYAxis = false,
     ...chart
   } = props;
-  const logYAxis = useDashboardLogYAxis(allowLogYAxis ? chartType : undefined);
+  const logYAxis = useDashboardLogYAxis(
+    allowLogYAxis ? chartType : undefined,
+    chartConfig?.yScale === "log" ? "log" : "linear",
+  );
   const displayContent =
     content ??
     (isChartDataEmpty(data) ? { type: "empty" as const } : undefined);
@@ -107,7 +110,18 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
     controls,
     tabs,
     actions: logYAxis.menuItem
-      ? { ...actions, menu: [logYAxis.menuItem, ...(actions?.menu ?? [])] }
+      ? {
+          ...actions,
+          menu: [
+            logYAxis.menuItem,
+            ...(actions?.menu && actions.menu.length > 0
+              ? [
+                  { id: "log-scale-separator", type: "separator" as const },
+                  ...actions.menu,
+                ]
+              : []),
+          ],
+        }
       : actions,
     metric,
   };

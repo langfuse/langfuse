@@ -62,6 +62,9 @@ export function SavedWidgetCard({
     props.allowLogYAxis && definition.kind !== "markdown"
       ? singleChart(definition.config).display.chartType
       : undefined,
+    definition.kind === "multiQuery"
+      ? definition.config.display.yScale
+      : undefined,
   );
   const markdownContainer = useRef<HTMLDivElement>(null);
   const contentSized =
@@ -188,7 +191,12 @@ export function SavedWidgetCard({
         ]
       : [],
     menu: [
-      ...(logYAxis.menuItem ? [logYAxis.menuItem] : []),
+      ...(logYAxis.menuItem
+        ? [
+            logYAxis.menuItem,
+            { id: "log-scale-separator", type: "separator" as const },
+          ]
+        : []),
       {
         id: "copy",
         type: "item",
