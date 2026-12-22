@@ -1,5 +1,6 @@
 import { type ReactNode } from "react";
 import type { TopicFacet, TopicRule } from "@langfuse/shared/topics";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { NewMapDialog } from "./NewMapDialog";
 import { TopicFacetUpdateDialog } from "./TopicFacetUpdateDialog";
@@ -7,6 +8,8 @@ import { SnapshotDialog } from "./SnapshotDialog";
 import { TopicRefreshMapDialog } from "./TopicRefreshMapDialog";
 import { TopicRuleDialog } from "./TopicRuleDialog";
 import { type TopicRuleMap } from "./topic-maps";
+import { topicModelsReady } from "./topic-setup-flow";
+import type { ConfigureTopicsSettingsInput } from "./useTopicSettings";
 
 export type TopicSliceDialog =
   | { kind: "map" }
@@ -21,6 +24,8 @@ export type TopicSliceDialog =
  */
 export function TopicSliceDialogController({
   projectId,
+  settings,
+  settingsError,
   facets,
   mapDisabledReason,
   onAnalysisStarted,
@@ -29,6 +34,8 @@ export function TopicSliceDialogController({
   children,
 }: {
   projectId: string;
+  settings: ConfigureTopicsSettingsInput["stored"] | undefined;
+  settingsError: string | null;
   facets: TopicFacet[];
   /** Why no further map can be created; absent when it can. */
   mapDisabledReason?: string;
@@ -50,10 +57,27 @@ export function TopicSliceDialogController({
               closeDialog={closeDialog}
             />
           );
+        if (state.kind === "refresh")
+          return (
+            <TopicRefreshMapDialog
+              projectId={projectId}
+              rule={state.rule}
+              closeDialog={closeDialog}
+            />
+          );
+        if (!settings)
+          return (
+            <Dialog title="Topics" size="md">
+              <Dialog.Body>
+                {settingsError ?? "Loading Topics settings…"}
+              </Dialog.Body>
+            </Dialog>
+          );
         if (state.kind === "map")
           return (
             <NewMapDialog
               projectId={projectId}
+              policy={settings}
               facets={facets}
               disabledReason={mapDisabledReason}
               onCreated={onRuleCreated}
@@ -65,23 +89,21 @@ export function TopicSliceDialogController({
           return (
             <SnapshotDialog
               projectId={projectId}
+              maxSnapshotTraces={settings.maxSnapshotTraces}
               facets={facets}
               onStarted={onAnalysisStarted}
               onCreateFacet={onCreateFacet}
               closeDialog={closeDialog}
             />
           );
-        if (state.kind === "refresh")
-          return (
-            <TopicRefreshMapDialog
-              projectId={projectId}
-              rule={state.rule}
-              closeDialog={closeDialog}
-            />
-          );
         return (
           <TopicRuleDialog
             projectId={projectId}
+            policy={settings}
+            topicsOff={
+              settings.enabled === false ||
+              (settings.managedByOrganization && !topicModelsReady(settings))
+            }
             facets={facets}
             rule={state.rule}
             onCreateFacet={onCreateFacet}

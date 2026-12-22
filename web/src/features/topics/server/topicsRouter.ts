@@ -45,6 +45,7 @@ import {
   createTopicFacetVersion,
   updateTopicFacetOutputConfig,
   getTopicRule,
+  getTopicRuleForProcessing,
   saveTopicRule,
   backfillTopicFacet,
   deleteTopicRule,
@@ -935,7 +936,10 @@ export const topicsRouter = createTRPCRouter({
   startRuleSetup: topicsWriteProcedure
     .input(projectInput.extend({ ruleId: topicIdSchema }))
     .mutation(async ({ input }) => {
-      const rule = await getTopicRule(input.projectId, input.ruleId);
+      const rule = await getTopicRuleForProcessing(
+        input.projectId,
+        input.ruleId,
+      );
       if (!rule) throw new LangfuseNotFoundError("Topic rule not found.");
       const processing = await getEnabledTopicsModels([input.projectId]);
       if (rule.enabled === false || !processing.has(input.projectId))

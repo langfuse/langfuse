@@ -7,8 +7,10 @@ import {
   initialTopicSetupDraft,
   isRecommendedTopicModel,
   pickRecommendedTopicModel,
+  resolveTopicModels,
   setupWaitMinutes,
   topicConnectionCaption,
+  topicLiveMapLimits,
   topicProviderGroups,
 } from "./topic-setup-flow";
 
@@ -198,6 +200,37 @@ it("keeps a stored 10 minute idle time and a stored model", () => {
   expect(
     draft.questions.find((question) => question.name === "Sentiment")?.enabled,
   ).toBe(false);
+});
+
+it("uses the effective organization models instead of resolving the draft against project connections", () => {
+  const stored = {
+    managedByOrganization: true,
+    summary: { provider: "org", model: "summary" },
+    embedding: { provider: "org", model: "embedding" },
+    embeddingDimensions: 1024,
+    clustering: { provider: "org", model: "clustering" },
+  };
+  const draft = { summary: null, embedding: null, clustering: null };
+  expect(resolveTopicModels(stored, draft, [])).toEqual({
+    summary: stored.summary,
+    embedding: stored.embedding,
+    clustering: stored.clustering,
+  });
+});
+
+it("caps live map sampling and requires an applied filter without changing lower rates", () => {
+  const policy = { maxSampling: 0.29, requireFilter: true };
+  expect(topicLiveMapLimits(policy, [], 100)).toMatchObject({
+    samplePercent: 29,
+    requiredFilterMissing: true,
+  });
+  expect(
+    topicLiveMapLimits(
+      policy,
+      [{ column: "traceName", type: "string", operator: "=", value: "chat" }],
+      10,
+    ),
+  ).toMatchObject({ samplePercent: 10, requiredFilterMissing: false });
 });
 
 it("requires one question and all three models before the first step can save", () => {

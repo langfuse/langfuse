@@ -43,10 +43,14 @@ const COUNT_PRESETS = [100, 250, 500, 1_000];
 const count = (value: number) => value.toLocaleString("en-US");
 const traces = (value: number) =>
   `${count(value)} ${value === 1 ? "trace" : "traces"}`;
-// Without a count, every preset is offered; the selection takes what exists.
-const summarizeMax = (preview: SnapshotPreview) =>
+// The organization limit applies only to newly summarized traces.
+const summarizeMax = (
+  preview: SnapshotPreview,
+  maxSnapshotTraces: number | null,
+) =>
   Math.min(
     TOPICS_BACKFILL_TRACE_LIMIT,
+    maxSnapshotTraces ?? TOPICS_BACKFILL_TRACE_LIMIT,
     preview.unsummarizedCount ?? TOPICS_BACKFILL_TRACE_LIMIT,
   );
 
@@ -65,24 +69,21 @@ function chosenCount(configured: number, options: number[]) {
   );
 }
 
-/** Whether summarizing is on: the user's choice, else on when summaries are short. */
-function summarizeOn(
-  summarize: SnapshotSummarize,
-  preview: SnapshotPreview | null,
-) {
-  if (!preview || preview.unsummarizedCount === 0) return false;
-  return (
-    summarize.enabled ?? preview.summarizedCount < preview.minimumTraceCount
-  );
-}
-
-/** Traces the snapshot summarizes before grouping; 0 when summarizing is off. */
+/** New traces to summarize, automatically enabled when summaries are short. */
 export function snapshotSummarizeCount(
   summarize: SnapshotSummarize,
   preview: SnapshotPreview | null,
+  maxSnapshotTraces: number | null = null,
 ) {
-  if (!preview || !summarizeOn(summarize, preview)) return 0;
-  return chosenCount(summarize.count, countOptions(summarizeMax(preview)));
+  if (!preview) return 0;
+  const enabled =
+    summarize.enabled ?? preview.summarizedCount < preview.minimumTraceCount;
+  return enabled
+    ? chosenCount(
+        summarize.count,
+        countOptions(summarizeMax(preview, maxSnapshotTraces)),
+      )
+    : 0;
 }
 
 /** The New snapshot dialog without data fetching; stories render it directly. */
@@ -95,6 +96,7 @@ export function SnapshotDialogView({
   onFacetIdsChange,
   onCreateFacet,
   preview,
+  maxSnapshotTraces = null,
   summarize,
   onSummarizeChange,
   costEstimate,
@@ -103,7 +105,8 @@ export function SnapshotDialogView({
   errors,
   onStart,
 }: SnapshotDialogViewProps) {
-  const extra = snapshotSummarizeCount(summarize, preview);
+  const extra = snapshotSummarizeCount(summarize, preview, maxSnapshotTraces);
+  const max = preview ? summarizeMax(preview, maxSnapshotTraces) : 0;
   return (
     <Dialog
       title="New snapshot"
@@ -137,16 +140,25 @@ export function SnapshotDialogView({
           {filterField}
           <div className="-mt-3 flex flex-col gap-4">
             <CoverageBar preview={preview} extra={extra} />
-            <SummarizeSentence
-              preview={preview}
-              on={summarizeOn(summarize, preview)}
-              value={extra}
-              summarize={summarize}
-              onChange={onSummarizeChange}
-            />
+            {preview && (
+              <SummarizeSentence
+                preview={preview}
+                max={max}
+                value={extra}
+                summarize={summarize}
+                onChange={onSummarizeChange}
+              />
+            )}
+            {maxSnapshotTraces !== null && (
+              <p className="text-muted-foreground text-sm">
+                Your organization limits new summaries to{" "}
+                {traces(maxSnapshotTraces)} per snapshot.
+              </p>
+            )}
             <SnapshotSummary
               preview={preview}
               extra={extra}
+              canSummarizeMore={extra < max}
               facetCount={facetIds.length}
             />
             {costEstimate &&
@@ -236,20 +248,19 @@ const selectionOptions: { value: SnapshotSelection; label: string }[] = [
 /** "[✓] Summarize [500 ▾] more traces, picked [at random ▾]" */
 function SummarizeSentence({
   preview,
-  on,
+  max,
   value,
   summarize,
   onChange,
 }: {
-  preview: SnapshotPreview | null;
-  on: boolean;
+  preview: SnapshotPreview;
+  max: number;
   /** The count in effect, from the options that fit. */
   value: number;
   summarize: SnapshotSummarize;
   onChange: (next: SnapshotSummarize) => void;
 }) {
   const id = useId();
-  const max = preview ? summarizeMax(preview) : 0;
   const options = countOptions(max);
   return (
     <div
@@ -260,7 +271,7 @@ function SummarizeSentence({
     >
       <Checkbox
         id={id}
-        checked={on}
+        checked={value > 0}
         disabled={max === 0}
         onCheckedChange={(next) =>
           onChange({ ...summarize, enabled: next === true })
@@ -280,7 +291,8 @@ function SummarizeSentence({
             options={options.map((option) => ({
               value: String(option),
               label:
-                option === max && !COUNT_PRESETS.includes(option)
+                option === preview.unsummarizedCount &&
+                !COUNT_PRESETS.includes(option)
                   ? `all ${count(option)}`
                   : count(option),
             }))}
@@ -307,10 +319,12 @@ function SummarizeSentence({
 function SnapshotSummary({
   preview,
   extra,
+  canSummarizeMore,
   facetCount,
 }: {
   preview: SnapshotPreview | null;
   extra: number;
+  canSummarizeMore: boolean;
   facetCount: number;
 }) {
   if (!preview)
@@ -328,7 +342,7 @@ function SnapshotSummary({
           ? "No summarized traces yet."
           : `Only ${traces(preview.summarizedCount)} summarized.`}{" "}
         A snapshot needs at least {count(preview.smallSampleMinimumTraceCount)}.{" "}
-        {preview.unsummarizedCount !== 0
+        {canSummarizeMore
           ? "Summarize more traces or widen the filter."
           : "Widen the filter or time range."}
       </div>
@@ -373,6 +387,7 @@ type SnapshotDialogViewProps = {
   onCreateFacet?: () => void;
   /** Counts for the current filter and window; null while they load. */
   preview: SnapshotPreview | null;
+  maxSnapshotTraces?: number | null;
   summarize: SnapshotSummarize;
   onSummarizeChange: (summarize: SnapshotSummarize) => void;
   /** Present once the counts match the selection. Reuse-only snapshots need no estimate lookup. */

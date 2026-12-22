@@ -36,6 +36,7 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { ConnectedLLMApiKeySettingsTable } from "@/src/features/public-api/components/LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";
 import { OrganizationModelsSettings } from "@/src/features/models/components/OrganizationModelsSettings";
+import { OrganizationTopicsSettings } from "@/src/features/organizations/components/OrganizationTopicsSettings";
 
 type OrganizationSettingsPage = {
   title: string;
@@ -291,6 +292,14 @@ const getOrganizationSettingsPages = ({
     cmdKKeywords: ["models", "pricing", "prices", "tokenizer"],
     content: <OrganizationModelsSettings organizationId={organization.id} />,
     show: showOrganizationModels,
+  },
+  {
+    title: "Topics",
+    slug: "topics",
+    section: "Organization",
+    cmdKKeywords: ["models", "embeddings", "sampling", "filters", "snapshots"],
+    content: <OrganizationTopicsSettings orgId={organization.id} />,
+    show: showOrganizationLlmConnections,
   },
   {
     title: "Members",

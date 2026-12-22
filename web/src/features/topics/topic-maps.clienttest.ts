@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  SNAPSHOT_DEFAULT_SUMMARIZE,
+  snapshotSummarizeCount,
+} from "./SnapshotDialogView";
+import {
   nextQueryAfterTopicMapDelete,
   resolveTopicMapSelection,
   topicMapQuery,
@@ -11,6 +15,32 @@ const overview = {
   rules: [{ id: "support" }, { id: "checkout" }],
   analyses: [{ id: "refunds" }],
 } as unknown as TopicMapsOverview;
+
+it("limits only new snapshot summaries, even when the remaining count is unknown", () => {
+  const preview = {
+    summarizedCount: 80,
+    unsummarizedCount: null,
+    minimumTraceCount: 100,
+    smallSampleMinimumTraceCount: 10,
+  };
+  expect(snapshotSummarizeCount(SNAPSHOT_DEFAULT_SUMMARIZE, preview, 35)).toBe(
+    35,
+  );
+  expect(
+    snapshotSummarizeCount(
+      { ...SNAPSHOT_DEFAULT_SUMMARIZE, enabled: false },
+      preview,
+      35,
+    ),
+  ).toBe(0);
+  expect(
+    snapshotSummarizeCount(
+      SNAPSHOT_DEFAULT_SUMMARIZE,
+      { ...preview, unsummarizedCount: 15 },
+      35,
+    ),
+  ).toBe(15);
+});
 
 describe("topicMapQuery", () => {
   it("encodes live maps and snapshots with public API map IDs", () => {
