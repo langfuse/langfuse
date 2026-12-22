@@ -38,7 +38,7 @@ describe("parseIamConnectionConfig", () => {
         maxLifetimeSeconds: 600,
         query_timeout: 30_000,
         application_name: `langfuse/${VERSION.replace("v", "")}`,
-        options: '-c statement_timeout=60000 -c search_path="lf"',
+        options: "-c statement_timeout=60000",
         ssl: { rejectUnauthorized: true, ca: "test-ca" },
       },
     });
@@ -103,12 +103,15 @@ describe("createPoolClientClass", () => {
   const connect = async () => {
     const server = new HangingPostgres();
     const pool = new Pool({
-      Client: createPoolClientClass(1000),
+      Client: createPoolClientClass({
+        connectionTimeoutMillis: 1000,
+        schema: 'lf "app"',
+      }),
       stream: () => server,
       user: "u",
       query_timeout: 20,
     });
-    return { pool, client: await pool.connect() };
+    return { server, pool, client: await pool.connect() };
   };
 
   it("drops a connection whose query timed out inside a transaction", async () => {
@@ -122,6 +125,21 @@ describe("createPoolClientClass", () => {
     client.release();
 
     expect(pool.totalCount).toBe(0);
+  });
+
+  it("opens sessions in UTC", async () => {
+    const { server, client } = await connect();
+    client.release(true);
+
+    expect(server.startupPacket).toContain("\0TimeZone\0UTC\0");
+  });
+
+  it("sets search_path without startup options, which RDS Proxy refuses", async () => {
+    const { server, client } = await connect();
+    client.release(true);
+
+    expect(server.startupPacket).toContain('\0search_path\0"lf ""app"""\0');
+    expect(server.startupPacket).not.toContain("\0options\0");
   });
 });
 

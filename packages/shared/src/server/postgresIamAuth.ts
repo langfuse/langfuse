@@ -84,14 +84,6 @@ const intParam = (
 const secondsParam = (params: URLSearchParams, name: string) =>
   intParam(params, name, 0, MAX_TIMER_SECONDS);
 
-// Sets search_path at login, as Prisma's engine does for `schema`, so raw
-// queries with unqualified table names resolve in that schema. The value is a
-// quoted identifier; libpq option syntax escapes backslashes and spaces.
-const searchPathOption = (schema: string): string => {
-  const identifier = `"${schema.replace(/"/g, '""')}"`;
-  return `-c search_path=${identifier.replace(/[\\ ]/g, "\\$&")}`;
-};
-
 // A token is only valid for the region of its database, which RDS endpoints
 // name.
 const regionFromRdsHost = (host: string): string | undefined =>
@@ -167,15 +159,6 @@ export const parseIamConnectionConfig = (
     DEFAULT_MAX_IDLE_CONNECTION_LIFETIME_SECONDS;
   const connectTimeoutSeconds =
     secondsParam(params, "connect_timeout") ?? DEFAULT_CONNECT_TIMEOUT_SECONDS;
-  // The last value of a setting wins, so `schema` takes precedence over a
-  // search_path in `options`, as with Prisma's engine.
-  const options = [
-    params.get("options"),
-    schema !== undefined ? searchPathOption(schema) : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
   return {
     host,
     port,
@@ -200,7 +183,7 @@ export const parseIamConnectionConfig = (
       maxLifetimeSeconds: secondsParam(params, "max_connection_lifetime") ?? 0,
       query_timeout: (secondsParam(params, "socket_timeout") ?? 0) * 1000,
       application_name: params.get("application_name") ?? undefined,
-      ...(options ? { options } : {}),
+      options: params.get("options") ?? undefined,
       ssl: {
         rejectUnauthorized: true,
         ...(caFile !== null ? { ca: readFileSync(caFile, "utf8") } : {}),
@@ -209,16 +192,18 @@ export const parseIamConnectionConfig = (
   };
 };
 
-// pg's Client with a loose type for query, whose overloads cannot be overridden.
+// The parts of pg's Client that the pool client overrides. @types/pg leaves out
+// getStartupConf, which returns the parameters of the startup packet.
 type OverridableClient = Omit<Client, "query"> & {
   query(...args: unknown[]): unknown;
+  getStartupConf(): Record<string, string>;
 };
 const OverridableClient = Client as unknown as new (
   config?: ClientConfig,
 ) => OverridableClient;
 
 /**
- * Creates the client class of the IAM pool, which differs from pg's in two
+ * Creates the client class of the IAM pool, which differs from pg's in four
  * ways:
  *
  * - Logins have their own timeout. pg hands its pool timeout to the client as
@@ -227,8 +212,21 @@ const OverridableClient = Client as unknown as new (
  * - A query timeout closes the connection. pg only stops waiting, so a
  *   transaction would return to the pool still open, and later writes on that
  *   connection would report success without ever being committed.
+ * - Sessions run in UTC. The adapter reads and writes timestamptz values
+ *   without their offset.
+ * - `schema` sets search_path, as Prisma's engine does, so raw queries with
+ *   unqualified table names resolve in that schema.
+ *
+ * The last two are startup parameters of their own, because RDS Proxy refuses
+ * connections that carry `options`. They take precedence over `options`.
  */
-export const createPoolClientClass = (connectionTimeoutMillis: number) => {
+export const createPoolClientClass = ({
+  connectionTimeoutMillis,
+  schema,
+}: {
+  connectionTimeoutMillis: number;
+  schema?: string;
+}) => {
   class PoolClient extends OverridableClient {
     constructor(config?: ClientConfig) {
       super({
@@ -237,6 +235,16 @@ export const createPoolClientClass = (connectionTimeoutMillis: number) => {
         password: config?.password,
         connectionTimeoutMillis,
       });
+    }
+
+    getStartupConf() {
+      return {
+        ...super.getStartupConf(),
+        TimeZone: "UTC",
+        ...(schema !== undefined
+          ? { search_path: `"${schema.replace(/"/g, '""')}"` }
+          : {}),
+      };
     }
 
     // Only transactions use the promise form. For the callback form, pg's pool
@@ -270,7 +278,10 @@ export const createIamAuthPrismaAdapter = (databaseUrl: string): PrismaPg => {
   return new PrismaPg(
     {
       ...poolConfig,
-      Client: createPoolClientClass(connectTimeoutMillis),
+      Client: createPoolClientClass({
+        connectionTimeoutMillis: connectTimeoutMillis,
+        schema,
+      }),
       password: () => signer.getAuthToken(),
     },
     {
