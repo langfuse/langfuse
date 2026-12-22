@@ -1,10 +1,13 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt};
 
 use axum::{
     body::Bytes,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
 };
-use serde::Deserialize;
+use serde::{
+    Deserialize,
+    de::{self, Deserializer, IgnoredAny, MapAccess, Visitor},
+};
 use serde_json::{Map, Value, json, value::RawValue};
 
 use crate::{
@@ -23,7 +26,9 @@ pub(crate) const MCP_NAME_HEADER: &str = "mcp-name";
 pub(crate) const MCP_PARAM_HEADER_PREFIX: &str = "mcp-param-";
 
 const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const META_PROTOCOL_VERSION_LOWER: &str = "io.modelcontextprotocol/protocolversion";
 const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
+const META_CLIENT_CAPABILITIES_LOWER: &str = "io.modelcontextprotocol/clientcapabilities";
 
 const JSONRPC_INVALID_REQUEST: i64 = -32600;
 pub(crate) const JSONRPC_METHOD_NOT_FOUND: i64 = -32601;
@@ -100,42 +105,344 @@ pub(crate) enum DeleteHeaderRejection {
     Protocol(ProtocolRejection),
 }
 
-fn deserialize_present_raw_value<'de, D>(deserializer: D) -> Result<Option<Box<RawValue>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Box::<RawValue>::deserialize(deserializer).map(Some)
-}
-
 const MAX_FORWARDED_CLIENT_CAPABILITIES_BYTES: usize = 64 * 1024;
 
-#[derive(Deserialize)]
+/// Case-insensitive comparison against an ASCII lowercase canonical key,
+/// including Unicode simple case folds into ASCII (`\u{017F}` -> `s`,
+/// `\u{212A}` -> `k`) used by Go's `encoding/json`.
+fn eq_folded_ascii(key: &str, canonical_ascii_lower: &str) -> bool {
+    if key.is_ascii() {
+        return key.eq_ignore_ascii_case(canonical_ascii_lower);
+    }
+    let mut target = canonical_ascii_lower.bytes();
+    for ch in key.chars() {
+        let folded = match ch {
+            '\u{017F}' => b's',
+            '\u{212A}' => b'k',
+            c => match u8::try_from(c) {
+                Ok(byte) if byte.is_ascii() => byte.to_ascii_lowercase(),
+                _ => return false,
+            },
+        };
+        if target.next() != Some(folded) {
+            return false;
+        }
+    }
+    target.next().is_none()
+}
+
+fn reject_folded_collision(
+    key: &str,
+    canonical_ascii_lower_keys: &[&str],
+) -> Result<(), &'static str> {
+    if canonical_ascii_lower_keys
+        .iter()
+        .any(|canonical| eq_folded_ascii(key, canonical))
+    {
+        return Err("non-canonical case variant of protocol field");
+    }
+    Ok(())
+}
+
+struct KeySeed<T>(fn(&str) -> Result<T, &'static str>);
+
+impl<'de, T> de::DeserializeSeed<'de> for KeySeed<T> {
+    type Value = T;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct KeyVisitor<T>(fn(&str) -> Result<T, &'static str>);
+
+        impl<T> Visitor<'_> for KeyVisitor<T> {
+            type Value = T;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object key")
+            }
+
+            fn visit_str<E: de::Error>(self, key: &str) -> Result<Self::Value, E> {
+                (self.0)(key).map_err(E::custom)
+            }
+        }
+
+        deserializer.deserialize_identifier(KeyVisitor(self.0))
+    }
+}
+
+fn set_unique_field<'de, A, T>(
+    slot: &mut Option<T>,
+    field_name: &'static str,
+    map: &mut A,
+) -> Result<(), A::Error>
+where
+    A: MapAccess<'de>,
+    T: Deserialize<'de>,
+{
+    if slot.is_some() {
+        return Err(de::Error::duplicate_field(field_name));
+    }
+    *slot = Some(map.next_value()?);
+    Ok(())
+}
+
 struct JsonRpcEnvelope {
     jsonrpc: Option<Value>,
     id: Option<Value>,
     method: Option<Value>,
-    #[serde(default, deserialize_with = "deserialize_present_raw_value")]
     params: Option<Box<RawValue>>,
     result: Option<Box<RawValue>>,
     error: Option<Box<RawValue>>,
 }
 
-#[derive(Default, Deserialize)]
+impl<'de> Deserialize<'de> for JsonRpcEnvelope {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        enum Field {
+            Jsonrpc,
+            Id,
+            Method,
+            Params,
+            Result,
+            Error,
+            Ignore,
+        }
+
+        struct EnvelopeVisitor;
+
+        impl<'de> Visitor<'de> for EnvelopeVisitor {
+            type Value = JsonRpcEnvelope;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON-RPC envelope object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut jsonrpc: Option<Option<Value>> = None;
+                let mut id: Option<Option<Value>> = None;
+                let mut method: Option<Option<Value>> = None;
+                let mut params: Option<Box<RawValue>> = None;
+                let mut result: Option<Option<Box<RawValue>>> = None;
+                let mut error: Option<Option<Box<RawValue>>> = None;
+
+                while let Some(field) = map.next_key_seed(KeySeed(|key| match key {
+                    "jsonrpc" => Ok(Field::Jsonrpc),
+                    "id" => Ok(Field::Id),
+                    "method" => Ok(Field::Method),
+                    "params" => Ok(Field::Params),
+                    "result" => Ok(Field::Result),
+                    "error" => Ok(Field::Error),
+                    _ => reject_folded_collision(
+                        key,
+                        &["jsonrpc", "id", "method", "params", "result", "error"],
+                    )
+                    .map(|()| Field::Ignore),
+                }))? {
+                    match field {
+                        Field::Jsonrpc => set_unique_field(&mut jsonrpc, "jsonrpc", &mut map)?,
+                        Field::Id => set_unique_field(&mut id, "id", &mut map)?,
+                        Field::Method => set_unique_field(&mut method, "method", &mut map)?,
+                        Field::Params => set_unique_field(&mut params, "params", &mut map)?,
+                        Field::Result => set_unique_field(&mut result, "result", &mut map)?,
+                        Field::Error => set_unique_field(&mut error, "error", &mut map)?,
+                        Field::Ignore => {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                Ok(JsonRpcEnvelope {
+                    jsonrpc: jsonrpc.flatten(),
+                    id: id.flatten(),
+                    method: method.flatten(),
+                    params,
+                    result: result.flatten(),
+                    error: error.flatten(),
+                })
+            }
+        }
+
+        deserializer.deserialize_map(EnvelopeVisitor)
+    }
+}
+
+struct StrictMetaMap(Map<String, Value>);
+
+impl<'de> Deserialize<'de> for StrictMetaMap {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct StrictMetaMapVisitor;
+
+        impl<'de> Visitor<'de> for StrictMetaMapVisitor {
+            type Value = StrictMetaMap;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut out = Map::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if key != META_PROTOCOL_VERSION_KEY && key != META_CLIENT_CAPABILITIES_KEY {
+                        reject_folded_collision(
+                            &key,
+                            &[META_PROTOCOL_VERSION_LOWER, META_CLIENT_CAPABILITIES_LOWER],
+                        )
+                        .map_err(de::Error::custom)?;
+                    }
+                    if out.contains_key(&key) {
+                        return Err(de::Error::custom("duplicate field in _meta"));
+                    }
+                    let value = map.next_value::<Value>()?;
+                    out.insert(key, value);
+                }
+                Ok(StrictMetaMap(out))
+            }
+        }
+
+        deserializer.deserialize_map(StrictMetaMapVisitor)
+    }
+}
+
+#[derive(Default)]
 struct McpParamsHead {
     name: Option<Value>,
     uri: Option<Value>,
-    #[serde(rename = "ref")]
     completion_ref: Option<Box<RawValue>>,
-    #[serde(rename = "protocolVersion")]
     protocol_version: Option<Value>,
-    #[serde(rename = "_meta")]
     meta: Option<Map<String, Value>>,
 }
 
-#[derive(Deserialize)]
+impl<'de> Deserialize<'de> for McpParamsHead {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        enum Field {
+            Name,
+            Uri,
+            Ref,
+            ProtocolVersion,
+            Meta,
+            Ignore,
+        }
+
+        struct ParamsVisitor;
+
+        impl<'de> Visitor<'de> for ParamsVisitor {
+            type Value = McpParamsHead;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("an MCP params object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut name: Option<Option<Value>> = None;
+                let mut uri: Option<Option<Value>> = None;
+                let mut completion_ref: Option<Option<Box<RawValue>>> = None;
+                let mut protocol_version: Option<Option<Value>> = None;
+                let mut meta: Option<Option<StrictMetaMap>> = None;
+
+                while let Some(field) = map.next_key_seed(KeySeed(|key| match key {
+                    "name" => Ok(Field::Name),
+                    "uri" => Ok(Field::Uri),
+                    "ref" => Ok(Field::Ref),
+                    "protocolVersion" => Ok(Field::ProtocolVersion),
+                    "_meta" => Ok(Field::Meta),
+                    _ => reject_folded_collision(
+                        key,
+                        &["name", "uri", "ref", "protocolversion", "_meta"],
+                    )
+                    .map(|()| Field::Ignore),
+                }))? {
+                    match field {
+                        Field::Name => set_unique_field(&mut name, "name", &mut map)?,
+                        Field::Uri => set_unique_field(&mut uri, "uri", &mut map)?,
+                        Field::Ref => set_unique_field(&mut completion_ref, "ref", &mut map)?,
+                        Field::ProtocolVersion => {
+                            set_unique_field(&mut protocol_version, "protocolVersion", &mut map)?;
+                        }
+                        Field::Meta => set_unique_field(&mut meta, "_meta", &mut map)?,
+                        Field::Ignore => {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                Ok(McpParamsHead {
+                    name: name.flatten(),
+                    uri: uri.flatten(),
+                    completion_ref: completion_ref.flatten(),
+                    protocol_version: protocol_version.flatten(),
+                    meta: meta.flatten().map(|StrictMetaMap(map)| map),
+                })
+            }
+        }
+
+        deserializer.deserialize_map(ParamsVisitor)
+    }
+}
+
 struct CompletionRefHead {
-    #[serde(rename = "type")]
     ref_type: Option<Value>,
+}
+
+impl<'de> Deserialize<'de> for CompletionRefHead {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct CompletionRefVisitor;
+
+        impl<'de> Visitor<'de> for CompletionRefVisitor {
+            type Value = CompletionRefHead;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a completion ref object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut ref_type: Option<Option<Value>> = None;
+
+                while let Some(is_type) = map.next_key_seed(KeySeed(|key| {
+                    if key == "type" {
+                        Ok(true)
+                    } else {
+                        reject_folded_collision(key, &["type"]).map(|()| false)
+                    }
+                }))? {
+                    if is_type {
+                        set_unique_field(&mut ref_type, "type", &mut map)?;
+                    } else {
+                        let _ = map.next_value::<IgnoredAny>()?;
+                    }
+                }
+
+                Ok(CompletionRefHead {
+                    ref_type: ref_type.flatten(),
+                })
+            }
+        }
+
+        deserializer.deserialize_map(CompletionRefVisitor)
+    }
 }
 
 pub(crate) struct ParsedMcpRequest {
@@ -737,9 +1044,9 @@ fn raw_value_byte_span(raw_body: &Bytes, value: &RawValue) -> Option<(usize, usi
 
 fn deserialize_present<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
-    D: serde::Deserializer<'de>,
+    D: Deserializer<'de>,
 {
-    let _ = serde::de::IgnoredAny::deserialize(deserializer)?;
+    let _ = IgnoredAny::deserialize(deserializer)?;
     Ok(true)
 }
 
@@ -1174,6 +1481,70 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#,
         );
         assert!(parse_mcp_request(&headers, valid).is_ok());
+    }
+
+    #[test]
+    fn parse_mcp_request_rejects_case_folded_and_duplicate_protocol_keys() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        headers.insert(
+            MCP_PROTOCOL_VERSION_HEADER,
+            HeaderValue::from_static(MCP_PROTOCOL_VERSION),
+        );
+
+        for invalid in [
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","Name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"delete_issue","name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"Name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","\u004eame":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":null,"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"ping","Method":"tools/call","params":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{}},"Params":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{}},"param\u017f":{"name":"delete_issue","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","Type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","name":"p"},"Ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","URI":"file:///b"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"_Meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/ProtocolVersion":"2025-11-25"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#.as_slice(),
+        ] {
+            let result = parse_mcp_request(&headers, Bytes::copy_from_slice(invalid));
+            assert!(
+                result.is_err(),
+                "expected rejection for {}",
+                std::str::from_utf8(invalid).unwrap()
+            );
+        }
+
+        // Legacy initialize also rejects non-canonical protocolVersion keys.
+        let mut legacy_headers = HeaderMap::new();
+        legacy_headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        legacy_headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+        let bad_init = Bytes::from_static(
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","ProtocolVersion":"2026-07-28"}}"#,
+        );
+        assert!(parse_mcp_request(&legacy_headers, bad_init).is_err());
+
+        // Case-variant keys inside `params.arguments` belong to the tool schema and remain valid.
+        for valid in [
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{"Name":"Alice","Method":"GET","Params":{},"Type":"x"}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","_meta":null,"arguments":{}}}"#.as_slice(),
+        ] {
+            let parsed = parse_mcp_request(&headers, Bytes::copy_from_slice(valid));
+            assert!(
+                parsed.is_ok(),
+                "expected acceptance for {}",
+                std::str::from_utf8(valid).unwrap()
+            );
+        }
     }
 
     #[test]
