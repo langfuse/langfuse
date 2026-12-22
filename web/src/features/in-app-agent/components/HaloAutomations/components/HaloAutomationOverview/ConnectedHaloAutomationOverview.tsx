@@ -48,10 +48,8 @@ export function ConnectedHaloAutomationOverview({
       )}
     >
       {({ openDialog: openGalleryDialog }) => (
-        <div className="flex flex-1 flex-col gap-6">
-          <div className="ph-no-capture">
-            <FormError announce message={lifecycle.error?.message} />
-          </div>
+        <div className="flex flex-1 flex-col gap-3">
+          <FormError announce message={lifecycle.error?.message} />
           {isEmpty ? (
             <HaloAutomationsEmptyState
               canManage={canManage}
