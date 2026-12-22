@@ -21,7 +21,6 @@ import {
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
   GATEWAY_GUARDRAIL_MAX_REDACTION_LABEL_LENGTH,
   GATEWAY_GUARDRAIL_MAX_SECRET_PREFIXES,
-  GATEWAY_GUARDRAIL_SCOPES,
   GATEWAY_GUARDRAIL_SECRET_BODY_MIN_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
@@ -816,8 +815,6 @@ export function resolveSupportedGuardrailAction<T extends GatewayGuardrailType>(
     : capability.defaultAction;
 }
 
-export const GatewayGuardrailScopeSchema = z.enum(GATEWAY_GUARDRAIL_SCOPES);
-
 const GatewayGuardrailTargetSchema = z.enum(GATEWAY_GUARDRAIL_TARGETS);
 
 export type GatewayGuardrailTarget = z.infer<
@@ -841,23 +838,10 @@ export const GatewayGuardrailTargetsSchema = z
   )
   .transform(normalizeGuardrailTargets);
 
-/** Evaluation scopes permitted per guardrail action. Blocking only evaluates the last turn on input. */
-export const GATEWAY_GUARDRAIL_ACTION_SCOPES = {
-  BLOCK: ["LAST_TURN", "OUTPUT", "LAST_TURN_AND_OUTPUT"],
-  LOG: GATEWAY_GUARDRAIL_SCOPES,
-  REDACT: GATEWAY_GUARDRAIL_SCOPES,
-  ENFORCE: GATEWAY_GUARDRAIL_SCOPES,
-} as const satisfies Record<
-  GatewayGuardrailAction,
-  readonly [GatewayGuardrailScope, ...GatewayGuardrailScope[]]
->;
-
 export function supportsEntireInputScope(
   action: GatewayGuardrailAction,
 ): boolean {
-  return (
-    GATEWAY_GUARDRAIL_ACTION_SCOPES[action] as readonly GatewayGuardrailScope[]
-  ).includes("ENTIRE_INPUT");
+  return action !== "BLOCK";
 }
 
 const GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS = {
@@ -870,16 +854,6 @@ const GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS = {
   GatewayGuardrailScope,
   readonly GatewayGuardrailTarget[]
 >;
-
-export function isMcpGuardrailTarget(target: GatewayGuardrailTarget): boolean {
-  return target === "TOOL_CALL_ARGUMENTS" || target === "TOOL_CALL_RESULTS";
-}
-
-export function guardrailScopeToTargets(
-  scope: GatewayGuardrailScope,
-): GatewayGuardrailTarget[] {
-  return [...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[scope]];
-}
 
 export function guardrailTargetsToLegacyScope(
   targets: readonly GatewayGuardrailTarget[],
@@ -902,7 +876,7 @@ export function resolveGuardrailTargets(record: {
     return normalizeGuardrailTargets(record.targets);
   }
   if (record.scope != null) {
-    return guardrailScopeToTargets(record.scope);
+    return [...GATEWAY_GUARDRAIL_SCOPE_TO_TARGETS[record.scope]];
   }
   return ["LAST_TURN"];
 }
@@ -924,12 +898,6 @@ export function resolveSupportedGuardrailTargets(
   return normalizeGuardrailTargets(
     targets.map((target) => (target === "ENTIRE_INPUT" ? "LAST_TURN" : target)),
   );
-}
-
-export function guardrailTargetsCheckOutput(
-  targets: readonly GatewayGuardrailTarget[],
-): boolean {
-  return targets.includes("OUTPUT");
 }
 
 export const GatewayGuardrailRedactionLabelSchema = z

@@ -2,7 +2,6 @@ import { logger } from "@langfuse/shared/src/server";
 
 import { resolveCachedExternalGuardrail } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
 import type {
-  GatewayCachedGuardrailTarget,
   GatewayCachedGuardrails,
   GatewayResolveGuardrails,
 } from "@/src/features/ai-gateway/server/provider/registry";
@@ -12,71 +11,70 @@ type ResolvedGuardrailSplit = {
   response_guardrails: GatewayResolveGuardrails;
 };
 
-type TargetPartition = {
-  includeInput: boolean;
-  inputScope?: "last_turn" | "entire_input";
-  includeOutput: boolean;
-};
-
-async function resolveGuardrailsForTargets(
+async function resolveGuardrailsForSurface(
   cached: GatewayCachedGuardrails,
   organizationId: string,
-  classify: (
-    targets: readonly GatewayCachedGuardrailTarget[],
-  ) => TargetPartition,
+  surface: "model" | "mcp",
 ): Promise<ResolvedGuardrailSplit> {
-  const relevant = cached
-    .map((guardrail) => ({
-      guardrail,
-      partition: classify(getEffectiveTargets(guardrail)),
-    }))
-    .filter(
-      ({ partition }) => partition.includeInput || partition.includeOutput,
-    );
+  const relevant = cached.flatMap((guardrail) => {
+    const { targets } = guardrail;
+    if (surface === "model") {
+      let inputScope: "entire_input" | "last_turn" | undefined;
+      if (targets.includes("ENTIRE_INPUT")) {
+        inputScope = "entire_input";
+      } else if (targets.includes("LAST_TURN")) {
+        inputScope = "last_turn";
+      }
+      const includeOutput = targets.includes("OUTPUT");
+      return inputScope || includeOutput
+        ? [
+            {
+              guardrail,
+              includeInput: Boolean(inputScope),
+              inputScope,
+              includeOutput,
+            },
+          ]
+        : [];
+    }
+    const includeInput = targets.includes("TOOL_CALL_ARGUMENTS");
+    const includeOutput = targets.includes("TOOL_CALL_RESULTS");
+    return includeInput || includeOutput
+      ? [{ guardrail, includeInput, inputScope: undefined, includeOutput }]
+      : [];
+  });
   if (relevant.length === 0) {
     return { guardrails: [], response_guardrails: [] };
   }
-  const resolvedList = await Promise.all(
-    relevant.map(({ guardrail }) =>
-      resolveGuardrail(guardrail, organizationId),
-    ),
+  const resolved = await Promise.all(
+    relevant.map(async (entry) => ({
+      ...entry,
+      wire: await resolveGuardrail(entry.guardrail, organizationId),
+    })),
   );
   const guardrails: GatewayResolveGuardrails = [];
   const response_guardrails: GatewayResolveGuardrails = [];
-  for (let index = 0; index < relevant.length; index++) {
-    const { partition } = relevant[index]!;
-    const resolved = resolvedList[index]!;
-    if (partition.includeInput) {
-      guardrails.push(
-        partition.inputScope
-          ? { ...resolved, scope: partition.inputScope }
-          : resolved,
-      );
+  for (const { includeInput, inputScope, includeOutput, wire } of resolved) {
+    if (includeInput) {
+      guardrails.push(inputScope ? { ...wire, scope: inputScope } : wire);
     }
-    if (partition.includeOutput) {
-      response_guardrails.push(resolved);
+    if (includeOutput) {
+      response_guardrails.push(wire);
     }
   }
   return { guardrails, response_guardrails };
 }
 
 /**
- * Resolves cached guardrails that target model requests (`last_turn`,
- * `entire_input`) or model responses (`output`), skipping MCP-only guardrails
+ * Resolves cached guardrails that target model requests (`LAST_TURN`,
+ * `ENTIRE_INPUT`) or model responses (`OUTPUT`), skipping MCP-only guardrails
  * before decrypting credentials or assuming AWS roles.
  */
 export function resolveModelGuardrails(
   cached: GatewayCachedGuardrails,
   organizationId: string,
 ): Promise<ResolvedGuardrailSplit> {
-  return resolveGuardrailsForTargets(cached, organizationId, (targets) => {
-    const inputScope = toModelInputWireScope(targets);
-    return {
-      includeInput: inputScope !== null,
-      inputScope: inputScope ?? undefined,
-      includeOutput: targets.includes("output"),
-    };
-  });
+  return resolveGuardrailsForSurface(cached, organizationId, "model");
 }
 
 /**
@@ -87,38 +85,7 @@ export function resolveMcpGuardrails(
   cached: GatewayCachedGuardrails,
   organizationId: string,
 ): Promise<ResolvedGuardrailSplit> {
-  return resolveGuardrailsForTargets(cached, organizationId, (targets) => ({
-    includeInput: targets.includes("tool_call_arguments"),
-    includeOutput: targets.includes("tool_call_results"),
-  }));
-}
-
-function getEffectiveTargets(
-  guardrail: GatewayCachedGuardrails[number],
-): readonly GatewayCachedGuardrailTarget[] {
-  if (guardrail.targets && guardrail.targets.length > 0) {
-    return guardrail.targets;
-  }
-  switch (guardrail.scope ?? "last_turn") {
-    case "last_turn":
-      return ["last_turn"];
-    case "entire_input":
-      return ["entire_input"];
-    case "output":
-      return ["output"];
-    case "last_turn_and_output":
-      return ["last_turn", "output"];
-    case "entire_input_and_output":
-      return ["entire_input", "output"];
-  }
-}
-
-function toModelInputWireScope(
-  targets: readonly GatewayCachedGuardrailTarget[],
-): "last_turn" | "entire_input" | null {
-  if (targets.includes("entire_input")) return "entire_input";
-  if (targets.includes("last_turn")) return "last_turn";
-  return null;
+  return resolveGuardrailsForSurface(cached, organizationId, "mcp");
 }
 
 async function resolveGuardrail(
@@ -126,7 +93,7 @@ async function resolveGuardrail(
   organizationId: string,
 ): Promise<GatewayResolveGuardrails[number]> {
   if (guardrail.type === "regex" || guardrail.type === "fail_closed") {
-    const { scope: _, targets: _targets, ...wire } = guardrail;
+    const { targets: _targets, ...wire } = guardrail;
     return wire;
   }
   try {

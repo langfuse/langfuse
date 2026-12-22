@@ -42,7 +42,6 @@ import {
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   isExternalGuardrailType,
   resolveSupportedGuardrailAction,
-  resolveSupportedGuardrailTargets,
   type GatewayGuardrailTemplateKind,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
@@ -505,17 +504,10 @@ function toRegexActionInput(
   >,
 ) {
   const action = resolveSupportedGuardrailAction("REGEX", values.action);
-  const targets = resolveSupportedGuardrailTargets(action, values.runsOn);
-  if (action === "REDACT") {
-    return {
-      action,
-      targets,
-      redactionLabel: values.redactionLabel,
-    };
-  }
   return {
     action,
-    targets,
+    targets: values.runsOn,
+    ...(action === "REDACT" ? { redactionLabel: values.redactionLabel } : {}),
   };
 }
 

@@ -29,14 +29,14 @@ const meta = preview.meta({
   component: StatefulRunsOnField,
 });
 
-export const DefaultBlockLastTurn = meta.story({
+export const BlockMode = meta.story({
   args: {
     action: "BLOCK",
-    value: ["LAST_TURN"],
+    value: ["LAST_TURN", "TOOL_CALL_ARGUMENTS"],
   },
 });
 
-export const RedactEntireInputAndMcp = meta.story({
+export const RedactAllSurfaces = meta.story({
   args: {
     action: "REDACT",
     value: [
@@ -45,28 +45,5 @@ export const RedactEntireInputAndMcp = meta.story({
       "TOOL_CALL_ARGUMENTS",
       "TOOL_CALL_RESULTS",
     ],
-  },
-});
-
-export const McpToolCallsOnly = meta.story({
-  args: {
-    action: "BLOCK",
-    value: ["TOOL_CALL_ARGUMENTS", "TOOL_CALL_RESULTS"],
-  },
-});
-
-export const EmptyValidationError = meta.story({
-  args: {
-    action: "LOG",
-    value: [],
-    ariaInvalid: true,
-  },
-});
-
-export const Disabled = meta.story({
-  args: {
-    action: "ENFORCE",
-    value: ["LAST_TURN", "OUTPUT", "TOOL_CALL_ARGUMENTS"],
-    disabled: true,
   },
 });

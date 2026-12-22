@@ -23,6 +23,7 @@ import {
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
 import { GatewayResolveRateLimitsSchema } from "@/src/features/ai-gateway/types/gatewayRateLimit";
+import { GATEWAY_GUARDRAIL_TARGETS } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import {
   GATEWAY_PROVIDER_IDS,
   GATEWAY_PROVIDER_NAMES,
@@ -95,30 +96,9 @@ const GatewayResolveGuardrailScopeSchema = z.enum([
   "entire_input",
 ]);
 
-const GatewayCachedGuardrailScopeSchema = z.enum([
-  "last_turn",
-  "entire_input",
-  "output",
-  "last_turn_and_output",
-  "entire_input_and_output",
-]);
-export type GatewayCachedGuardrailScope = z.infer<
-  typeof GatewayCachedGuardrailScopeSchema
->;
-
-const GatewayCachedGuardrailTargetSchema = z.enum([
-  "last_turn",
-  "entire_input",
-  "output",
-  "tool_call_arguments",
-  "tool_call_results",
-]);
-export type GatewayCachedGuardrailTarget = z.infer<
-  typeof GatewayCachedGuardrailTargetSchema
->;
-
+// Required on every cached guardrail so entries written by older pods without `targets` are refetched.
 const GatewayCachedGuardrailTargetsSchema = z.array(
-  GatewayCachedGuardrailTargetSchema,
+  z.enum(GATEWAY_GUARDRAIL_TARGETS),
 );
 
 const GatewayRegexResolveGuardrailSchema = z
@@ -147,16 +127,14 @@ const GatewayFailClosedResolveGuardrailSchema = z
   .strict();
 
 const GatewayRegexCachedGuardrailSchema =
-  GatewayRegexResolveGuardrailSchema.extend({
-    scope: GatewayCachedGuardrailScopeSchema.optional(),
-    targets: GatewayCachedGuardrailTargetsSchema.optional(),
-  }).strict();
+  GatewayRegexResolveGuardrailSchema.omit({ scope: true })
+    .extend({ targets: GatewayCachedGuardrailTargetsSchema })
+    .strict();
 
 const GatewayFailClosedCachedGuardrailSchema =
-  GatewayFailClosedResolveGuardrailSchema.extend({
-    scope: GatewayCachedGuardrailScopeSchema.optional(),
-    targets: GatewayCachedGuardrailTargetsSchema.optional(),
-  }).strict();
+  GatewayFailClosedResolveGuardrailSchema.omit({ scope: true })
+    .extend({ targets: GatewayCachedGuardrailTargetsSchema })
+    .strict();
 
 const GatewayResolveAwsSigV4AuthSchema = z
   .object({
@@ -191,8 +169,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         name: z.string(),
         type: z.literal("bedrock"),
         action: GatewayResolveGuardrailActionSchema,
-        scope: GatewayCachedGuardrailScopeSchema.optional(),
-        targets: GatewayCachedGuardrailTargetsSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         guardrail_id: z.string(),
         guardrail_version: z.string(),
         region: z.string(),
@@ -206,8 +183,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         name: z.string(),
         type: z.literal("openai_moderation"),
         action: GatewayResolveGuardrailActionSchema,
-        scope: GatewayCachedGuardrailScopeSchema.optional(),
-        targets: GatewayCachedGuardrailTargetsSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         region: z.string(),
         encrypted_credential: z.string(),
       })
@@ -218,8 +194,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         name: z.string(),
         type: z.literal("lakera"),
         action: GatewayResolveGuardrailActionSchema,
-        scope: GatewayCachedGuardrailScopeSchema.optional(),
-        targets: GatewayCachedGuardrailTargetsSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         region: z.string(),
         project_id: z.string().optional(),
         encrypted_credential: z.string(),
@@ -231,8 +206,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         name: z.string(),
         type: z.literal("decision_model"),
         action: GatewayResolveGuardrailActionSchema,
-        scope: GatewayCachedGuardrailScopeSchema.optional(),
-        targets: GatewayCachedGuardrailTargetsSchema.optional(),
+        targets: GatewayCachedGuardrailTargetsSchema,
         provider: z.enum(GATEWAY_PROVIDER_IDS),
         base_url: z.url(),
         model: z.string(),

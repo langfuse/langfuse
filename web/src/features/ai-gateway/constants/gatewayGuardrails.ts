@@ -1,6 +1,5 @@
 import type {
   GatewayGuardrailAction,
-  GatewayGuardrailScope,
   GatewayGuardrailTarget,
 } from "@langfuse/shared/src/db";
 
@@ -75,14 +74,6 @@ export const GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS: Record<
     "Follow the provider's verdict: block when it blocks, or anonymize matched text.",
   LOG: "Pass through unchanged and record the match on the generation.",
 };
-
-export const GATEWAY_GUARDRAIL_SCOPES = [
-  "LAST_TURN",
-  "ENTIRE_INPUT",
-  "OUTPUT",
-  "LAST_TURN_AND_OUTPUT",
-  "ENTIRE_INPUT_AND_OUTPUT",
-] as const satisfies readonly GatewayGuardrailScope[];
 
 export const GATEWAY_GUARDRAIL_TARGETS = [
   "LAST_TURN",

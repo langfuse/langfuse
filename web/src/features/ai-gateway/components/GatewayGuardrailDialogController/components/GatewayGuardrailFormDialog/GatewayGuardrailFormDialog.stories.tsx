@@ -644,25 +644,3 @@ export const LimitReachedError = meta.story({
     onContactSupport: fn(),
   },
 });
-
-export const EditMcpToolCallGuardrail = meta.story({
-  args: {
-    title: "Edit guardrail",
-    submitLabel: "Save changes",
-    templateKind: "secrets",
-    availablePresets: secretsTemplate.presets,
-    initialValues: {
-      name: "Redact MCP tool secrets",
-      presets: [...secretsTemplate.defaultPresets],
-      secretPrefixes: [],
-      containsWords: [],
-      action: "REDACT",
-      runsOn: ["TOOL_CALL_ARGUMENTS", "TOOL_CALL_RESULTS"],
-      redactionLabel: "[SECRET]",
-      targets: [EVERYONE_TARGET_OPTION],
-    },
-    initialTestText: secretsTemplate.sampleTestText,
-    isSubmitting: false,
-    errorMessage: null,
-  },
-});

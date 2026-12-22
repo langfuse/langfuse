@@ -46,30 +46,18 @@ export function GatewayGuardrailRunsOnField({
     : GATEWAY_GUARDRAIL_TARGETS.filter((target) => target !== "ENTIRE_INPUT");
 
   const options = availableTargets.map((target) => {
-    if (target === "LAST_TURN") {
-      return {
-        value: target,
-        label: GATEWAY_GUARDRAIL_TARGET_LABELS[target],
-        disabled: hasEntireInput,
-        description: hasEntireInput
-          ? "Remove Entire input to select Last turn."
-          : GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS[target],
-      };
-    }
-    if (target === "ENTIRE_INPUT") {
-      return {
-        value: target,
-        label: GATEWAY_GUARDRAIL_TARGET_LABELS[target],
-        disabled: hasLastTurn,
-        description: hasLastTurn
-          ? "Remove Last turn to select Entire input."
-          : GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS[target],
-      };
+    let blockedDescription: string | null = null;
+    if (target === "LAST_TURN" && hasEntireInput) {
+      blockedDescription = "Remove Entire input to select Last turn.";
+    } else if (target === "ENTIRE_INPUT" && hasLastTurn) {
+      blockedDescription = "Remove Last turn to select Entire input.";
     }
     return {
       value: target,
       label: GATEWAY_GUARDRAIL_TARGET_LABELS[target],
-      description: GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS[target],
+      disabled: blockedDescription !== null,
+      description:
+        blockedDescription ?? GATEWAY_GUARDRAIL_TARGET_DESCRIPTIONS[target],
     };
   });
 

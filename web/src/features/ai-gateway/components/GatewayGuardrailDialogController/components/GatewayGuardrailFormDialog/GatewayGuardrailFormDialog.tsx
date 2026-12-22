@@ -89,7 +89,6 @@ import {
   GatewayGuardrailRedactionLabelSchema,
   GatewayGuardrailTargetsSchema,
   GatewayExternalGuardrailApiKeySchema,
-  guardrailTargetsCheckOutput,
   isExternalGuardrailType,
   parseContainsWordsText,
   resolveSupportedGuardrailTargets,
@@ -466,7 +465,7 @@ export function GatewayGuardrailFormDialog({
   const bedrockRoleArn = form.watch("bedrockRoleArn");
   const selectedAction = form.watch("action");
   const selectedRunsOn = form.watch("runsOn");
-  const checksOutput = guardrailTargetsCheckOutput(selectedRunsOn);
+  const checksOutput = selectedRunsOn.includes("OUTPUT");
   const parsedContains = useMemo(
     () =>
       templateKind === "contains" ? parseContainsWordsText(containsText) : [],
@@ -856,21 +855,14 @@ export function GatewayGuardrailFormDialog({
                       value={value}
                       onValueChange={(nextValue) => {
                         onChange(nextValue);
-                        const currentRunsOn = form.getValues("runsOn");
-                        const nextRunsOn = resolveSupportedGuardrailTargets(
-                          nextValue,
-                          currentRunsOn,
+                        form.setValue(
+                          "runsOn",
+                          resolveSupportedGuardrailTargets(
+                            nextValue,
+                            form.getValues("runsOn"),
+                          ),
+                          { shouldValidate: true },
                         );
-                        if (
-                          nextRunsOn.length !== currentRunsOn.length ||
-                          nextRunsOn.some(
-                            (target, index) => target !== currentRunsOn[index],
-                          )
-                        ) {
-                          form.setValue("runsOn", nextRunsOn, {
-                            shouldValidate: true,
-                          });
-                        }
                         if (capabilities.supportsRedactionLabel) {
                           form.trigger("redactionLabel").catch(() => undefined);
                         }
