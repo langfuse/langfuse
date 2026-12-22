@@ -303,6 +303,7 @@ pub struct PreparedOtelBatch {
     pub media_requests: Vec<OtelMediaRequest>,
     pub lookup_requests: Vec<OtelLookupRequest>,
     pub trace_ids: Vec<String>,
+    pub session_ids: Vec<String>,
 }
 
 #[napi(object, object_from_js = false)]
@@ -344,6 +345,7 @@ impl EarlyOtelBatch {
             let mut events = parse_events(&source, &build_config)?;
             media::restore_lookup_fields(&mut events, &source.media)?;
             let trace_ids = unique_trace_ids(&events);
+            let session_ids = unique_session_ids(&events);
             let mut pipeline = Pipeline::new(source, events, storage_context, pipeline_memory);
             let media_requests = media::collect_media_requests(&mut pipeline)?;
             let (lookup_requests, lookups) = rows::collect_lookup_requests(&pipeline);
@@ -358,6 +360,7 @@ impl EarlyOtelBatch {
                 media_requests,
                 lookup_requests,
                 trace_ids,
+                session_ids,
             })
         }))
     }
@@ -576,6 +579,16 @@ fn unique_trace_ids(events: &[OwnedEvent]) -> Vec<String> {
         .map(|event| event.trace_id.clone())
         .collect::<HashSet<_>>()
         .into_iter()
+        .collect()
+}
+
+fn unique_session_ids(events: &[OwnedEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| event.session_id.as_deref())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .map(str::to_owned)
         .collect()
 }
 

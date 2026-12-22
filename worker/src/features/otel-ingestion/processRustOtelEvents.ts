@@ -45,6 +45,7 @@ import { isDispatchSampled } from "../evaluation/deterministicSampling";
 import { resolveTraceDispatchSamplingRate } from "../traceDispatch/traceDispatchSampling";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
 import {
+  isSessionDispatchSampled,
   resolveSessionDispatchSamplingRate,
   sessionDispatchActivity,
 } from "../sessionDispatch/sessionDispatchSampling";
@@ -84,6 +85,7 @@ export async function processRustOtelEvents(params: {
       fetchSampledEvalRules(
         projectId,
         prepared.traceIds,
+        prepared.sessionIds,
         samplingRate,
         sessionSamplingRate,
       ),
@@ -105,22 +107,25 @@ export async function processRustOtelEvents(params: {
 function fetchSampledEvalRules(
   projectId: string,
   traceIds: string[],
+  sessionIds: string[],
   traceDispatchSamplingRatePromise: Promise<number>,
   sessionDispatchSamplingRatePromise: Promise<number>,
 ): Promise<EvalRuleResolution> {
   return traceDispatchSamplingRatePromise.then(
     async (traceDispatchSamplingRate) => {
-      // Select transcript rules using `process`'s trace IDs. Pass selected IDs to
-      // `complete`/`finalize` to measure rows after oversized fields are replaced.
+      // Select transcript rules using `process`'s trace and session IDs. Pass selected
+      // trace IDs to `complete`/`finalize` to measure rows after oversized fields are replaced.
       const sampledTraceIds = traceIds.filter((traceId) =>
         isDispatchSampled(traceId, traceDispatchSamplingRate),
       );
       const sessionDispatchSamplingRate =
         await sessionDispatchSamplingRatePromise;
+      const sampledSessionIds = sessionIds.filter((sessionId) =>
+        isSessionDispatchSampled(sessionId, sessionDispatchSamplingRate),
+      );
       const evalConfigs = await fetchEvalRules(projectId, {
         includeTraceTranscriptRules: sampledTraceIds.length > 0,
-        // `process` returns no session IDs; spans' sessions are sampled from their filter rows.
-        includeSessionTranscriptRules: sessionDispatchSamplingRate > 0,
+        includeSessionTranscriptRules: sampledSessionIds.length > 0,
       }).catch((error) => {
         traceException(error);
         logger.warn(

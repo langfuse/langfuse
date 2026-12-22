@@ -264,6 +264,7 @@ export interface PreparedOtelBatch {
   mediaRequests: Array<OtelMediaRequest>
   lookupRequests: Array<OtelLookupRequest>
   traceIds: Array<string>
+  sessionIds: Array<string>
 }
 
 /** Validate an unmasked document and optionally compact recognized media before native normalization. */

@@ -7,6 +7,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { prepareOtelJson } from "@langfuse/native";
 import {
   EvalTargetObject,
   EvalTemplateType,
@@ -22,6 +23,7 @@ import {
   setNoEvalConfigsCache,
   type OtelIngestionProcessor,
 } from "@langfuse/shared/src/server";
+import { fetchEvalRules } from "../features/evaluation/fetchEvalRules";
 import { processOtelEvents } from "../features/otel-ingestion/processOtelEvents";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
 import {
@@ -54,6 +56,13 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
 vi.mock("../features/sessionDispatch/sessionRecording", () => ({
   recordSessionActivity: vi.fn(),
 }));
+vi.mock("../features/evaluation/fetchEvalRules", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../features/evaluation/fetchEvalRules")
+    >();
+  return { ...actual, fetchEvalRules: vi.fn(actual.fetchEvalRules) };
+});
 
 const spans = [
   { sessionId: "session-a", name: "match" },
@@ -150,6 +159,9 @@ const ingestRust: Ingest = async (projectId) => {
         mediaRequests: [],
         lookupRequests: [],
         traceIds: spans.map(({ traceId }) => traceId),
+        sessionIds: [
+          ...new Set(spans.flatMap(({ sessionId }) => sessionId ?? [])),
+        ],
       }),
     } as never,
     context: {
@@ -285,6 +297,55 @@ describe("session recording at ingestion", () => {
       [projectId, admitted],
       [projectId, admitted],
     ]);
+  });
+
+  it("queries session rules on the Rust path only when native returns a sampled session", async () => {
+    vi.spyOn(ClickhouseWriter, "getNativeInstance").mockReturnValue({
+      addToQueue: () => {},
+    } as unknown as ClickhouseWriter);
+    // An over-length session ID is never sampled, even at a sampling rate of 1.
+    for (const [sessionId, sampled] of [
+      ["s".repeat(201), false],
+      ["session-native", true],
+    ] as const) {
+      const spansOfOneSession = ["1", "2"].map((index) => ({
+        traceId: "b".repeat(32),
+        spanId: index.padStart(16, "0"),
+        name: "match",
+        attributes: [{ key: "session.id", value: { stringValue: sessionId } }],
+      }));
+      const batch = await prepareOtelJson(
+        Buffer.from(
+          JSON.stringify([{ scopeSpans: [{ spans: spansOfOneSession }] }]),
+        ),
+        false,
+      );
+      const process = vi.spyOn(batch, "process");
+      try {
+        await processRustOtelEvents({
+          batch,
+          context: {
+            projectId: allowlisted.projectId,
+            fileKey: "session-dispatch-native.json",
+            ingestionApiKey: "",
+            ingestionSdkName: "test",
+            ingestionSdkVersion: "test",
+            now: spans[0].startTimeISO,
+            isLangfuseInternal: false,
+          },
+        });
+      } finally {
+        await batch.dispose();
+      }
+
+      expect((await process.mock.results[0].value).sessionIds).toEqual([
+        sessionId,
+      ]);
+      expect(fetchEvalRules).toHaveBeenLastCalledWith(
+        allowlisted.projectId,
+        expect.objectContaining({ includeSessionTranscriptRules: sampled }),
+      );
+    }
   });
 
   it("drops the cached gate answer when a rule change invalidates eval configs", async () => {

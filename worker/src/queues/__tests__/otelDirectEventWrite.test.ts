@@ -295,6 +295,7 @@ describe("native Rust trace activity", () => {
             mediaRequests: [],
             lookupRequests: [],
             traceIds,
+            sessionIds: [],
           }),
         } as never,
         context: {
@@ -415,6 +416,7 @@ describe("native Rust trace activity", () => {
         mediaRequests: [],
         lookupRequests: [],
         traceIds: [],
+        sessionIds: [],
       });
       const replay = processNative({
         batch: {
