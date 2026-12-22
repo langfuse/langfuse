@@ -181,35 +181,32 @@ impl GuardedSse {
 
     fn reject(&mut self, rejection: &GuardrailRejection) -> Bytes {
         let (origin, code) = (rejection.error_origin(), rejection.error_code());
+        // Marks the trace as blocked, so capacity errors must not be recorded here.
         self.check.record.record_error(origin, code);
-        self.check
-            .correlation
-            .observation()
-            .record_error(origin, code);
         let error = rejection_error(
             self.check.request_id.as_ref(),
             rejection,
             &self.check.server_name,
             self.check.tool_name.as_deref(),
         );
-        self.end_with(&error)
+        self.end_with(origin, code, &error)
     }
 
     fn end_with_capacity_error(&mut self) -> Bytes {
-        self.check
-            .correlation
-            .observation()
-            .record_error(ErrorOrigin::Gateway, "capacity");
         let error = jsonrpc_error(
             self.check.request_id.as_ref().unwrap_or(&Value::Null),
             JSONRPC_INTERNAL_ERROR,
             "Gateway is at capacity",
             None,
         );
-        self.end_with(&error)
+        self.end_with(ErrorOrigin::Gateway, "capacity", &error)
     }
 
-    fn end_with(&mut self, error: &Value) -> Bytes {
+    fn end_with(&mut self, origin: ErrorOrigin, code: &'static str, error: &Value) -> Bytes {
+        self.check
+            .correlation
+            .observation()
+            .record_error(origin, code);
         self.pending.clear();
         self.mode = Mode::Ended;
         Bytes::from(format!("data: {error}\n\n"))
