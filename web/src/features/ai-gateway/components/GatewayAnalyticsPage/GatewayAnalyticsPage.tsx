@@ -44,15 +44,31 @@ export function GatewayAnalyticsPage({
 }: {
   organizationId: string;
 }) {
-  // Above the view switch, so the new key's dialog stays open when the view changes.
+  const { canManageGateway } = useGatewaySettingsAccess(organizationId);
+  // Both dialogs sit above the view switch, so they stay open when the view changes.
   return (
     <CreateGatewayApiKeyDialogController organizationId={organizationId}>
-      {({ openDialog }) => (
-        <GatewayAnalyticsContent
-          organizationId={organizationId}
-          onCreateKey={openDialog}
-        />
-      )}
+      {({ openDialog }) =>
+        canManageGateway ? (
+          <ProviderDialogController
+            organizationId={organizationId}
+            surface="overview"
+          >
+            {({ openAddDialog }) => (
+              <GatewayAnalyticsContent
+                organizationId={organizationId}
+                onCreateKey={openDialog}
+                onAddConnection={openAddDialog}
+              />
+            )}
+          </ProviderDialogController>
+        ) : (
+          <GatewayAnalyticsContent
+            organizationId={organizationId}
+            onCreateKey={openDialog}
+          />
+        )
+      }
     </CreateGatewayApiKeyDialogController>
   );
 }
@@ -60,9 +76,12 @@ export function GatewayAnalyticsPage({
 function GatewayAnalyticsContent({
   organizationId,
   onCreateKey,
+  onAddConnection,
 }: {
   organizationId: string;
   onCreateKey: () => void;
+  /** Only managers can add connections. */
+  onAddConnection?: () => void;
 }) {
   const { canManageGateway, showMcp } =
     useGatewaySettingsAccess(organizationId);
@@ -90,10 +109,7 @@ function GatewayAnalyticsContent({
     return (
       <div className="flex flex-col gap-4">
         {exceededBanner}
-        <NoConnectionsPlaceholder
-          canManageGateway={canManageGateway}
-          organizationId={organizationId}
-        />
+        <NoConnectionsPlaceholder onAddConnection={onAddConnection} />
       </div>
     );
   }
@@ -158,13 +174,11 @@ function GatewayAnalyticsContent({
 }
 
 function NoConnectionsPlaceholder({
-  canManageGateway,
-  organizationId,
+  onAddConnection,
 }: {
-  canManageGateway: boolean;
-  organizationId: string;
+  onAddConnection?: () => void;
 }) {
-  if (!canManageGateway) {
+  if (!onAddConnection) {
     return (
       <GatewayAnalyticsLlmEmptyState
         variant="noConnectionsReadOnly"
@@ -174,18 +188,11 @@ function NoConnectionsPlaceholder({
   }
 
   return (
-    <ProviderDialogController
-      organizationId={organizationId}
-      surface="overview"
-    >
-      {({ openAddDialog }) => (
-        <GatewayAnalyticsLlmEmptyState
-          variant="noConnections"
-          onAddConnection={openAddDialog}
-          docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
-        />
-      )}
-    </ProviderDialogController>
+    <GatewayAnalyticsLlmEmptyState
+      variant="noConnections"
+      onAddConnection={onAddConnection}
+      docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
+    />
   );
 }
 
