@@ -63,8 +63,13 @@ jobs:
                 }
                 const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
                 if (match) {
-                  if (!fence) fence = match[1];
-                  else if (match[1].startsWith(fence) && !match[2].trim()) fence = null;
+                  const [, delimiter, rest] = match;
+                  // A backtick fence's info string cannot contain backticks.
+                  if (!fence && (delimiter.startsWith("~") || !rest.includes("`"))) {
+                    fence = delimiter;
+                  } else if (fence && delimiter.startsWith(fence) && !rest.trim()) {
+                    fence = null;
+                  }
                 }
                 text += lines[i];
               }

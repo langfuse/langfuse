@@ -15,7 +15,7 @@ const issue = {
   number: 1,
   state: "open",
   labels: [{ name: "feature" }],
-  body: "Keep my formatting.  \r\n\r\n```js\r\n1 + 2\r\n```",
+  body: "Keep my formatting.  \r\n\r\n```js\r\n1 + 2\r\n```\r\n\r\n```inline code```",
 };
 
 async function preview(candidates, current = [candidates].flat()) {
