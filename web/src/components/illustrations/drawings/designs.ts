@@ -536,58 +536,6 @@ export const DESIGNS = {
     },
   ],
 
-  /** A report document with an inline chart and prose, connected to supporting evidence sections still to come */
-  reports: [
-    {
-      kind: "path",
-      points: [
-        [118, 36],
-        [142, 36],
-      ],
-    },
-    {
-      kind: "path",
-      points: [
-        [118, 104],
-        [142, 104],
-      ],
-    },
-    { kind: "card", rect: r(142, 8, 86, 56), dashed: true },
-    { kind: "bar", rect: r(152, 20, 32, 6) },
-    { kind: "bar", rect: r(192, 20, 24, 6) },
-    { kind: "bar", rect: r(152, 34, 38, 6) },
-    { kind: "bar", rect: r(196, 34, 20, 6) },
-    { kind: "bar", rect: r(152, 48, 28, 6) },
-    { kind: "bar", rect: r(188, 48, 28, 6) },
-    { kind: "card", rect: r(142, 78, 86, 52), dashed: true },
-    { kind: "dot", at: [158, 96], r: 4, hollow: true },
-    { kind: "bar", rect: r(170, 93, 44, 6) },
-    { kind: "bar", rect: r(152, 110, 62, 6) },
-    {
-      kind: "block",
-      rect: r(0, 0, 118, 136),
-      on: [
-        { kind: "bar", rect: r(14, 14, 68, 9) },
-        { kind: "bar", rect: r(14, 29, 44, 6) },
-        { kind: "bar", rect: r(14, 60, 14, 22) },
-        { kind: "bar", rect: r(34, 46, 14, 36), tone: "warm" },
-        { kind: "bar", rect: r(54, 54, 14, 28) },
-        { kind: "bar", rect: r(74, 42, 14, 40) },
-        {
-          kind: "path",
-          points: [
-            [14, 86],
-            [98, 86],
-          ],
-          guide: true,
-        },
-        { kind: "bar", rect: r(14, 96, 86, 6) },
-        { kind: "bar", rect: r(14, 108, 62, 6) },
-        { kind: "bar", rect: r(14, 120, 74, 6) },
-      ],
-    },
-  ],
-
   /** A chart with no data in its time range */
   widgets: [
     {

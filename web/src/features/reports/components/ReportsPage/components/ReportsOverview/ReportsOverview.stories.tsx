@@ -12,6 +12,13 @@ import { type ReportSortOrder } from "./fns/sortReports";
 const meta = preview.meta({
   component: ReportsOverview,
   parameters: { layout: "fullscreen" },
+  decorators: [
+    (Story) => (
+      <div className="flex h-screen flex-col">
+        <Story />
+      </div>
+    ),
+  ],
 });
 
 const SAMPLE_REPORTS: ReportOverviewItem[] = [
@@ -291,7 +298,7 @@ export const SwitchSearchSortAndDeleteTest = meta.story({
     await userEvent.clear(searchInput);
     await userEvent.type(searchInput, "nonexistent-report-xyz");
     await expect(
-      await canvas.findByRole("heading", { name: "No matching reports" }),
+      await canvas.findByText("No reports match your search."),
     ).toBeVisible();
 
     await userEvent.click(canvas.getByText("Clear search"));

@@ -4,7 +4,6 @@ import { SearchInput } from "@/src/components/design-system/fields/SearchInput/S
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
-import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { assertUnreachable } from "@/src/utils/types";
 import {
   ReportCardGrid,
@@ -145,26 +144,16 @@ export function ReportsOverview({
       </div>
 
       {isSearchEmpty ? (
-        <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
-          <EmptyState size="md">
-            <EmptyState.Illustration
-              drawing="noResults"
-              motion="subtle"
-              backdrop="grid"
-              accent="highlight"
-            />
-            <EmptyState.Title level="h3">No matching reports</EmptyState.Title>
-            <EmptyState.Description>
-              Try a different search term.
-            </EmptyState.Description>
-            <EmptyState.Actions>
-              <Button
-                variant="secondary"
-                text="Clear search"
-                onClick={() => onSearchQueryChange("")}
-              />
-            </EmptyState.Actions>
-          </EmptyState>
+        <div className="flex min-h-0 flex-1 flex-col items-center-safe justify-center-safe gap-3 overflow-y-auto px-4 py-12 text-center">
+          <p className="text-muted-foreground text-sm">
+            No reports match your search.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            text="Clear search"
+            onClick={() => onSearchQueryChange("")}
+          />
         </div>
       ) : (
         renderOverviewBody({
