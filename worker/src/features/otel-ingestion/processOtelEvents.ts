@@ -107,7 +107,7 @@ export async function processOtelEvents({
       ? await resolveSessionDispatchSamplingRate(projectId)
       : 0;
   const includeSessionTranscriptRules = eventInputs.some(({ sessionId }) =>
-    isSessionDispatchSampled(projectId, sessionId, sessionDispatchSamplingRate),
+    isSessionDispatchSampled(sessionId, sessionDispatchSamplingRate),
   );
   const rules = await fetchEvalRules(projectId, {
     includeTraceTranscriptRules,
@@ -124,7 +124,7 @@ export async function processOtelEvents({
   const needsScheduler =
     rules.observationRules.length > 0 ||
     includeTraceTranscriptRules ||
-    rules.sessionTranscriptRules.length > 0;
+    includeSessionTranscriptRules;
 
   // Early exit if no processing needed
   if (!needsScheduler && !shouldWriteToEventsTable) {
@@ -191,7 +191,6 @@ export async function processOtelEvents({
           }
         : undefined;
       const sessionActivity = sessionDispatchActivity({
-        projectId,
         sessionId: eventRecord.session_id,
         spanStartTimeISO: eventInput.startTimeISO,
         samplingRate: sessionDispatchSamplingRate,
@@ -222,28 +221,26 @@ export async function processOtelEvents({
           const persistedRecord =
             await ingestionService.writeEventRecord(eventRecord);
           // Record activity only after the event writer accepts the span.
-          if (
-            traceActivity &&
-            schedulerDeps &&
-            scheduled?.traceRuleIds !== undefined
-          ) {
-            schedulerDeps.collectTraceActivity({
-              ...traceActivity,
-              ruleIds: scheduled.traceRuleIds,
-              serializedEventBytes:
-                persistedRecord.event_bytes ??
-                Buffer.byteLength(JSON.stringify(persistedRecord), "utf8"),
-            });
-          }
-          if (
-            sessionActivity &&
-            schedulerDeps &&
-            scheduled?.sessionRuleIds !== undefined
-          ) {
-            schedulerDeps.collectSessionActivity({
-              ...sessionActivity,
-              ruleIds: scheduled.sessionRuleIds,
-            });
+          const traceRuleIds = traceActivity && scheduled?.traceRuleIds;
+          const sessionRuleIds = sessionActivity && scheduled?.sessionRuleIds;
+          if (schedulerDeps && (traceRuleIds || sessionRuleIds)) {
+            const serializedEventBytes =
+              persistedRecord.event_bytes ??
+              Buffer.byteLength(JSON.stringify(persistedRecord), "utf8");
+            if (traceActivity && traceRuleIds) {
+              schedulerDeps.collectTraceActivity({
+                ...traceActivity,
+                ruleIds: traceRuleIds,
+                serializedEventBytes,
+              });
+            }
+            if (sessionActivity && sessionRuleIds) {
+              schedulerDeps.collectSessionActivity({
+                ...sessionActivity,
+                ruleIds: sessionRuleIds,
+                serializedEventBytes,
+              });
+            }
           }
         } catch (error) {
           traceException(error);

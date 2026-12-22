@@ -9,9 +9,11 @@ import {
   type ObservationEvalFilterFields,
 } from "@langfuse/shared";
 import { InMemoryFilterService, logger } from "@langfuse/shared/src/server";
-import { shouldSampleEvaluation } from "../evaluation/deterministicSampling";
+import {
+  getDeterministicSamplingValue,
+  shouldSampleEvaluation,
+} from "../evaluation/deterministicSampling";
 import type { SessionTranscriptEvalRule } from "../evaluation/observationEval/types";
-import { getSessionSamplingValue } from "./sessionDispatchSampling";
 
 type SessionDispatchRule = {
   id: string;
@@ -64,18 +66,16 @@ export function prepareSessionDispatchRules(
 }
 
 /**
- * The IDs of the session rules this observation selects for its admitted
- * session. All predicates must match one observation.
+ * All predicates must match one observation; selection applies to its session.
+ * Rules sample on the value that admitted the session, so a rule's sample stays
+ * within admitted sessions.
  */
-export function matchSessionDispatchRules(
+export function getMatchingSessionDispatchRuleIds(
   observation: ObservationEvalFilterFields,
   sessionId: string,
   rules: SessionDispatchRule[],
 ): string[] {
-  const samplingValue = getSessionSamplingValue(
-    observation.project_id,
-    sessionId,
-  );
+  const samplingValue = getDeterministicSamplingValue(sessionId);
   return rules
     .filter(
       (rule) =>

@@ -30,16 +30,7 @@ export async function resolveSessionDispatchSamplingRate(
   }
 }
 
-/** Admission and every session rule sample on this value, so rule samples stay within admitted sessions. */
-export function getSessionSamplingValue(
-  projectId: string,
-  sessionId: string,
-): number {
-  return getDeterministicSamplingValue(JSON.stringify([projectId, sessionId]));
-}
-
 export function isSessionDispatchSampled(
-  projectId: string,
   sessionId: string | null | undefined,
   samplingRate: number,
 ): boolean {
@@ -48,23 +39,21 @@ export function isSessionDispatchSampled(
   }
   if (sessionId.length > MAX_SESSION_ID_LENGTH) return false;
   return shouldSampleEvaluation({
-    samplingValue: getSessionSamplingValue(projectId, sessionId),
+    samplingValue: getDeterministicSamplingValue(sessionId),
     samplingRate,
   });
 }
 
 /** The span's session activity when its session is admitted, before rule matching. */
 export function sessionDispatchActivity({
-  projectId,
   sessionId,
   spanStartTimeISO,
   samplingRate,
 }: {
-  projectId: string;
   sessionId: string | null | undefined;
   spanStartTimeISO: string;
   samplingRate: number;
-}): Omit<SessionSpanActivity, "ruleIds"> | undefined {
+}): Omit<SessionSpanActivity, "ruleIds" | "serializedEventBytes"> | undefined {
   if (samplingRate <= 0 || typeof sessionId !== "string" || !sessionId) {
     return undefined;
   }
@@ -74,7 +63,7 @@ export function sessionDispatchActivity({
     });
     return undefined;
   }
-  return isSessionDispatchSampled(projectId, sessionId, samplingRate)
+  return isSessionDispatchSampled(sessionId, samplingRate)
     ? { sessionId, spanStartTimeISO }
     : undefined;
 }

@@ -161,18 +161,23 @@ async function completeOrFinalizeBatch(
   processing: RustOtelBatch,
   mediaResults: OtelMediaResolution[],
   lookups: OtelLookupResult[],
-  { evalConfigs, sampledTraceIds }: EvalRuleResolution,
+  {
+    evalConfigs,
+    sampledTraceIds,
+    sessionDispatchSamplingRate,
+  }: EvalRuleResolution,
   projectId: string,
 ): Promise<FinalizedOtelBatch> {
   const overflowLimitBytes =
     env.LANGFUSE_OBSERVATION_FIELD_OVERFLOW_ENABLED === "true"
       ? env.LANGFUSE_OBSERVATION_FIELD_SIZE_LIMIT_BYTES
       : undefined;
-  // With rules, Rust returns these columns of every row for matching.
+  // With rules, Rust returns these columns of every row for matching. Session
+  // admission reads each row's session ID from them, also without session rules.
   const evaluationFilterColumns =
     evalConfigs.observationRules.length > 0 ||
     evalConfigs.traceTranscriptRules.length > 0 ||
-    evalConfigs.sessionTranscriptRules.length > 0
+    sessionDispatchSamplingRate > 0
       ? observationEvalFilterRecordColumns
       : undefined;
   const traceActivityIds =
@@ -348,7 +353,7 @@ async function writeRecordsAndScheduleEvals(
   const needsScheduler =
     evalConfigs.observationRules.length > 0 ||
     sampledTraceIds.length > 0 ||
-    evalConfigs.sessionTranscriptRules.length > 0;
+    sessionDispatchSamplingRate > 0;
   const schedulerDeps = needsScheduler
     ? createEvalSchedulerDeps(projectId, evalConfigs)
     : null;
@@ -368,7 +373,6 @@ async function writeRecordsAndScheduleEvals(
           }
         : undefined;
       const sessionActivity = sessionDispatchActivity({
-        projectId,
         sessionId: filterRows[index]?.session_id,
         spanStartTimeISO: record.startTimeIso,
         samplingRate: sessionDispatchSamplingRate,
@@ -415,6 +419,8 @@ async function writeRecordsAndScheduleEvals(
           schedulerDeps.collectSessionActivity({
             ...sessionActivity,
             ruleIds: scheduled.sessionRuleIds,
+            // Native measures only rows of sampled traces.
+            serializedEventBytes: record.serializedEventBytes ?? 0,
           });
         }
       } catch (error) {

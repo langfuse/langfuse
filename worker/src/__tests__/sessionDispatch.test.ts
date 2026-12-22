@@ -19,6 +19,7 @@ import {
   getSessionEvalsProcessingSampling,
   invalidateProjectEvalConfigCaches,
   recordIncrement,
+  setNoEvalConfigsCache,
   type OtelIngestionProcessor,
 } from "@langfuse/shared/src/server";
 import { processOtelEvents } from "../features/otel-ingestion/processOtelEvents";
@@ -34,14 +35,15 @@ import type { IngestionService } from "../services/IngestionService";
 const allowlist = vi.hoisted(() => {
   const ingestion = crypto.randomUUID();
   const invalidation = crypto.randomUUID();
+  const withoutRules = crypto.randomUUID();
   vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "DEV");
   vi.stubEnv(
     "LANGFUSE_SESSION_EVALS_ENABLED_PROJECT_IDS",
-    `${ingestion},${invalidation}`,
+    `${ingestion},${invalidation},${withoutRules}`,
   );
   vi.stubEnv("LANGFUSE_EVENTS_DISPATCH_ENABLED", "true");
   vi.stubEnv("LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED", "false");
-  return { ingestion, invalidation };
+  return { ingestion, invalidation, withoutRules };
 });
 afterAll(() => vi.unstubAllEnvs());
 
@@ -189,6 +191,21 @@ async function createProjectWithSessionRule(id?: string) {
   return { projectId, ruleId: rule.id };
 }
 
+function captureRecordedActivity() {
+  const recorded: [string, SessionSpanActivity[]][] = [];
+  vi.mocked(recordSessionActivity).mockImplementation(
+    async (projectId, activity) => {
+      recorded.push([
+        projectId,
+        structuredClone([...activity]).sort((a, b) =>
+          a.spanStartTimeISO.localeCompare(b.spanStartTimeISO),
+        ),
+      ]);
+    },
+  );
+  return recorded;
+}
+
 describe("session recording at ingestion", () => {
   let allowlisted: Awaited<ReturnType<typeof createProjectWithSessionRule>>;
   beforeAll(async () => {
@@ -206,35 +223,30 @@ describe("session recording at ingestion", () => {
     "buffers accepted spans of allowlisted sessions with their matching rules ($processor)",
     async ({ ingest }) => {
       const unlisted = await createProjectWithSessionRule();
-      const recorded: [string, SessionSpanActivity[]][] = [];
-      vi.mocked(recordSessionActivity).mockImplementation(
-        async (projectId, activity) => {
-          recorded.push([projectId, structuredClone([...activity])]);
-        },
-      );
+      const recorded = captureRecordedActivity();
 
       await ingest(unlisted.projectId);
       expect(recordSessionActivity).not.toHaveBeenCalled();
 
       await ingest(allowlisted.projectId);
-      expect(recorded).toHaveLength(1);
-      const [projectId, activity] = recorded[0];
-      expect(projectId).toBe(allowlisted.projectId);
-      expect(
-        activity.sort((a, b) =>
-          a.spanStartTimeISO.localeCompare(b.spanStartTimeISO),
-        ),
-      ).toEqual([
-        {
-          sessionId: "session-a",
-          spanStartTimeISO: spans[0].startTimeISO,
-          ruleIds: [allowlisted.ruleId],
-        },
-        {
-          sessionId: "session-a",
-          spanStartTimeISO: spans[1].startTimeISO,
-          ruleIds: [],
-        },
+      expect(recorded).toEqual([
+        [
+          allowlisted.projectId,
+          [
+            {
+              sessionId: "session-a",
+              spanStartTimeISO: spans[0].startTimeISO,
+              ruleIds: [allowlisted.ruleId],
+              serializedEventBytes: expect.any(Number),
+            },
+            {
+              sessionId: "session-a",
+              spanStartTimeISO: spans[1].startTimeISO,
+              ruleIds: [],
+              serializedEventBytes: expect.any(Number),
+            },
+          ],
+        ],
       ]);
       expect(
         vi
@@ -251,6 +263,29 @@ describe("session recording at ingestion", () => {
       ]);
     },
   );
+
+  it("records admitted sessions with no rule IDs when no session rule is fetched", async () => {
+    const { projectId } = await createProjectWithSessionRule(
+      allowlist.withoutRules,
+    );
+    // The gate admits the session while the cached absence hides its rule.
+    await setNoEvalConfigsCache(projectId, "sessionTranscriptBased");
+    const recorded = captureRecordedActivity();
+
+    await ingestTypeScript(projectId);
+    await ingestRust(projectId);
+
+    const admitted = spans.slice(0, 2).map(({ sessionId, startTimeISO }) => ({
+      sessionId,
+      spanStartTimeISO: startTimeISO,
+      ruleIds: [],
+      serializedEventBytes: expect.any(Number),
+    }));
+    expect(recorded).toEqual([
+      [projectId, admitted],
+      [projectId, admitted],
+    ]);
+  });
 
   it("drops the cached gate answer when a rule change invalidates eval configs", async () => {
     const { projectId, ruleId } = await createProjectWithSessionRule(
