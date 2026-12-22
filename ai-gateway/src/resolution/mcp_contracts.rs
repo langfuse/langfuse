@@ -197,28 +197,6 @@ impl McpVirtualSourceTarget {
     pub(crate) fn allows_tool(&self, tool_name: &str) -> bool {
         self.tools.iter().any(|allowed| allowed == tool_name)
     }
-
-    /// Whether this source has a tool whose `<source>__<tool>` name equals
-    /// `prefixed_name` under the case folding used by tool policies.
-    fn collides_with(&self, prefixed_name: &str) -> bool {
-        // Server names are ASCII, so only the tool part needs Unicode folding.
-        let name = self.server.name.as_str();
-        prefixed_name
-            .split_at_checked(name.len())
-            .filter(|(prefix, _)| prefix.eq_ignore_ascii_case(name))
-            .and_then(|(_, rest)| rest.strip_prefix("__"))
-            .is_some_and(|tool_name| {
-                self.tools
-                    .iter()
-                    .any(|tool| eq_ignore_policy_case(tool, tool_name))
-            })
-    }
-}
-
-/// Equivalent to comparing `str::to_lowercase()` results, without allocating for ASCII names.
-fn eq_ignore_policy_case(left: &str, right: &str) -> bool {
-    left.eq_ignore_ascii_case(right)
-        || (!(left.is_ascii() && right.is_ascii()) && left.to_lowercase() == right.to_lowercase())
 }
 
 #[derive(Clone, Deserialize)]
@@ -251,29 +229,28 @@ impl McpVirtualServerTarget {
         &self.sources
     }
 
-    /// Returns the source owning `prefixed_name` for both `tools/list` and `tools/call`.
-    ///
-    /// Tool policies ignore case, so a name that another source also claims in
-    /// any casing is ambiguous and resolves to nothing. Sources with disabled
-    /// tools keep their claim; otherwise disabling one would reroute its calls.
     pub(crate) fn find_source_for_tool<'a>(
         &self,
         prefixed_name: &'a str,
     ) -> Option<(&McpVirtualSourceTarget, &'a str)> {
-        let (owner, tool_name) = self.sources.iter().find_map(|source| {
-            let tool_name = prefixed_name
-                .strip_prefix(source.server.name.as_str())?
-                .strip_prefix("__")?;
-            source.allows_tool(tool_name).then_some((source, tool_name))
-        })?;
-        if owner.server.is_disabled(McpCapability::Tools) {
-            return None;
+        let mut matched: Option<(&McpVirtualSourceTarget, &'a str)> = None;
+        for source in &self.sources {
+            let Some(tool_name) = prefixed_name
+                .strip_prefix(source.server.name.as_str())
+                .and_then(|rest| rest.strip_prefix("__"))
+            else {
+                continue;
+            };
+            if !source.server.is_disabled(McpCapability::Tools) && source.allows_tool(tool_name) {
+                if matched.is_some() {
+                    // Exclude ambiguous duplicate `<source>__<tool>` mappings
+                    // consistently across tools/list and tools/call.
+                    return None;
+                }
+                matched = Some((source, tool_name));
+            }
         }
-        let is_ambiguous = self
-            .sources
-            .iter()
-            .any(|source| !std::ptr::eq(source, owner) && source.collides_with(prefixed_name));
-        (!is_ambiguous).then_some((owner, tool_name))
+        matched
     }
 }
 
