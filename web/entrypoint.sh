@@ -132,17 +132,29 @@ if [ -z "$DIRECT_URL" ]; then
             exit 1
         fi
         export DIRECT_URL
+        rds_ca_file="$(node -p 'new URL(process.argv[1]).searchParams.get("sslcert") ?? ""' "$DATABASE_URL")"
     else
         export DIRECT_URL="${DATABASE_URL}"
     fi
 fi
 
+# Prisma reads only the first certificate of sslcert, and the RDS CA bundle has
+# one per region and key type. OpenSSL reads the whole file from SSL_CERT_FILE.
+# Set for the Prisma CLI only, since it replaces the system's trusted CAs.
+run_prisma() {
+    if [ -n "$rds_ca_file" ]; then
+        SSL_CERT_FILE="$rds_ca_file" prisma "$@"
+    else
+        prisma "$@"
+    fi
+}
+
 # Always execute the postgres migration, except when disabled.
 if [ "$LANGFUSE_AUTO_POSTGRES_MIGRATION_DISABLED" != "true" ]; then
-    prisma db execute --schema=./packages/shared/prisma/schema.prisma --file "./packages/shared/scripts/cleanup.sql"
+    run_prisma db execute --schema=./packages/shared/prisma/schema.prisma --file "./packages/shared/scripts/cleanup.sql"
 
     # Apply migrations
-    prisma migrate deploy --schema=./packages/shared/prisma/schema.prisma
+    run_prisma migrate deploy --schema=./packages/shared/prisma/schema.prisma
 fi
 status=$?
 

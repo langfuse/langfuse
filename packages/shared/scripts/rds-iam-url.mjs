@@ -18,9 +18,10 @@ if (sslmode !== null && sslmode !== "require") {
     `DATABASE_AUTH_MODE=aws-iam requires sslmode=require, got sslmode=${sslmode}`,
   );
 }
-if (url.searchParams.get("sslaccept") === "accept_invalid_certs") {
+const sslaccept = url.searchParams.get("sslaccept");
+if (sslaccept !== null && sslaccept !== "strict") {
   throw new Error(
-    "DATABASE_AUTH_MODE=aws-iam requires certificate verification; remove sslaccept=accept_invalid_certs",
+    `DATABASE_AUTH_MODE=aws-iam requires certificate verification; remove sslaccept=${sslaccept}`,
   );
 }
 
@@ -42,9 +43,12 @@ const token = await new Signer({
 // The token is itself a URL with a percent-encoded query string. Encoding it
 // once more keeps Prisma's decoding of the password from altering it.
 url.password = encodeURIComponent(token);
-const withToken = url.toString();
-process.stdout.write(
-  sslmode === null
-    ? `${withToken}${url.search ? "&" : "?"}sslmode=require`
-    : withToken,
-);
+let withToken = url.toString();
+const append = (param) => {
+  withToken += `${withToken.includes("?") ? "&" : "?"}${param}`;
+};
+if (sslmode === null) append("sslmode=require");
+// Prisma accepts any server certificate unless told otherwise, which would
+// hand the token to whoever answers.
+if (sslaccept === null) append("sslaccept=strict");
+process.stdout.write(withToken);
