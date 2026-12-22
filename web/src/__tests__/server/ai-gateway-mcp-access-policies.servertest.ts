@@ -413,33 +413,65 @@ describe("AI Gateway MCP access policies", () => {
         }),
       ),
     );
-    const createWithSources = (
-      name: string,
-      sources: { serverId: string; tools: string[] }[],
-    ) => adminCaller.aiGateway.mcp.createVirtual({ orgId, name, sources });
+    const source = (
+      server: { id: string } | undefined,
+      ...tools: string[]
+    ) => ({
+      serverId: server!.id,
+      tools,
+    });
+    const overlapError = /cannot be added to the same virtual server/;
+
+    // Rejects names that differ only by case or a trailing `_`, since `docs__*` would match both.
+    for (const other of [docsUpper, docsTrailing]) {
+      await expect(
+        adminCaller.aiGateway.mcp.createVirtual({
+          orgId,
+          name: "overlapping-virtual",
+          sources: [source(docs, "read"), source(other, "search")],
+        }),
+      ).rejects.toThrow(overlapError);
+    }
+
+    // A virtual server that already has such a pair stays editable, but cannot gain another one.
+    const legacyVirtual = await prisma.gatewayMcpServer.create({
+      data: {
+        organizationId: orgId,
+        type: "VIRTUAL",
+        name: "legacy-virtual",
+        virtualSources: [source(docs, "read"), source(docsTrailing, "search")],
+      },
+    });
+    const updateLegacy = (sources: ReturnType<typeof source>[]) =>
+      adminCaller.aiGateway.mcp.updateVirtual({
+        orgId,
+        id: legacyVirtual.id,
+        sources,
+      });
+    // Case variants within one server are not ambiguous about which server runs.
+    await updateLegacy([
+      source(docs, "read", "Read"),
+      source(docsTrailing, "search"),
+      source(sentry, "search_issues"),
+    ]);
+    await expect(
+      updateLegacy([
+        source(docs, "read"),
+        source(docsTrailing, "search"),
+        source(docsUpper, "list"),
+      ]),
+    ).rejects.toThrow(overlapError);
 
     // Rejects tools of different servers whose `<source>__<tool>` names differ only by case.
     await expect(
-      createWithSources("colliding-virtual", [
-        { serverId: docs!.id, tools: ["read"] },
-        { serverId: docsUpper!.id, tools: ["Read"] },
-      ]),
-    ).rejects.toThrow(/duplicate virtual tool name/i);
-    // Rejects `<name>` plus `<name>_` even without colliding tools, since `docs__*` would match both.
-    await expect(
-      createWithSources("overlapping-virtual", [
-        { serverId: docsUpper!.id, tools: ["read"] },
-        { serverId: docsTrailing!.id, tools: ["search"] },
-      ]),
-    ).rejects.toThrow(/"Docs" and "docs_" cannot be in the same/);
-    // Case variants within one server are not ambiguous about which server runs.
-    await createWithSources("case-variants-virtual", [
-      { serverId: docs!.id, tools: ["read", "Read"] },
-    ]);
+      updateLegacy([source(docs, "_Read"), source(docsTrailing, "read")]),
+    ).rejects.toThrow(
+      'Tool "_Read" from "docs" and tool "read" from "docs_" produce the same virtual tool name',
+    );
     await prisma.gatewayMcpServer.deleteMany({
       where: {
         organizationId: orgId,
-        name: { in: ["docs", "docs_", "Docs", "case-variants-virtual"] },
+        name: { in: ["docs", "docs_", "Docs", "legacy-virtual"] },
       },
     });
 

@@ -424,12 +424,12 @@ export class GatewayMcpServerService {
       name: normalizedName,
       session: params.session,
       insert: async (tx) => {
-        const remoteServers = await this.assertValidRemoteSources(
-          params.organizationId,
-          normalizedSources,
+        await this.assertValidRemoteSources({
+          organizationId: params.organizationId,
+          sources: normalizedSources,
+          currentSourceIds: [],
           tx,
-        );
-        assertNoTrailingUnderscorePair(remoteServers.map(({ name }) => name));
+        });
         return this.repo.createVirtual(
           {
             organizationId: params.organizationId,
@@ -546,11 +546,14 @@ export class GatewayMcpServerService {
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (normalizedSources !== undefined) {
-        await this.assertValidRemoteSources(
-          params.organizationId,
-          normalizedSources,
+        await this.assertValidRemoteSources({
+          organizationId: params.organizationId,
+          sources: normalizedSources,
+          currentSourceIds: existing.virtualSources.map(
+            ({ serverId }) => serverId,
+          ),
           tx,
-        );
+        });
       }
       return this.repo.updateVirtual(
         {
@@ -629,44 +632,53 @@ export class GatewayMcpServerService {
     return { id: existing.id };
   }
 
-  private async assertValidRemoteSources(
-    organizationId: string,
-    sources: ReadonlyArray<{ serverId: string; tools: string[] }>,
-    db?: Prisma.TransactionClient,
-  ) {
-    const requestedIds = sources.map(({ serverId }) => serverId);
+  private async assertValidRemoteSources(params: {
+    organizationId: string;
+    sources: ReadonlyArray<{ serverId: string; tools: string[] }>;
+    currentSourceIds: readonly string[];
+    tx: Prisma.TransactionClient;
+  }) {
+    const requestedIds = params.sources.map(({ serverId }) => serverId);
     const remoteServers = await this.repo.findRemoteServerNamesByIds(
-      organizationId,
+      params.organizationId,
       requestedIds,
-      db,
+      params.tx,
     );
     if (remoteServers.length !== requestedIds.length) {
       throw new InvalidRequestError(
         "Every included server must be an existing remote MCP server in this organization.",
       );
     }
+    assertNoNewOverlappingServerNames(remoteServers, params.currentSourceIds);
 
     const nameById = new Map(
       remoteServers.map((server) => [server.id, server.name]),
     );
     // Access policies ignore case, so names differing only by case are ambiguous across servers.
-    const serverIdByLowerQualifiedName = new Map<string, string>();
-    for (const source of sources) {
+    const ownerByLowerQualifiedName = new Map<
+      string,
+      { serverName: string; toolName: string }
+    >();
+    for (const source of params.sources) {
       const serverName = nameById.get(source.serverId);
       if (!serverName) continue;
       for (const toolName of source.tools) {
-        const qualifiedName = formatVirtualMcpToolName(serverName, toolName);
-        const lowerQualifiedName = qualifiedName.toLowerCase();
-        const ownerId = serverIdByLowerQualifiedName.get(lowerQualifiedName);
-        if (ownerId !== undefined && ownerId !== source.serverId) {
+        const lowerQualifiedName = formatVirtualMcpToolName(
+          serverName,
+          toolName,
+        ).toLowerCase();
+        const owner = ownerByLowerQualifiedName.get(lowerQualifiedName);
+        if (owner && owner.serverName !== serverName) {
           throw new InvalidRequestError(
-            `Selected tools produce duplicate virtual tool name "${qualifiedName}".`,
+            `Tool "${owner.toolName}" from "${owner.serverName}" and tool "${toolName}" from "${serverName}" produce the same virtual tool name "${lowerQualifiedName}" when case is ignored. Remove one of them.`,
           );
         }
-        serverIdByLowerQualifiedName.set(lowerQualifiedName, source.serverId);
+        ownerByLowerQualifiedName.set(lowerQualifiedName, {
+          serverName,
+          toolName,
+        });
       }
     }
-    return remoteServers;
   }
 
   private resolveAuthWriteConfig(params: {
@@ -854,17 +866,29 @@ function validateServerName(rawName: string): string {
   return trimmed;
 }
 
-/** `docs__*` also matches every `docs___<tool>` of a server named `docs_`. */
-function assertNoTrailingUnderscorePair(serverNames: readonly string[]) {
-  const nameByLowerName = new Map(
-    serverNames.map((name) => [name.toLowerCase(), name]),
-  );
-  for (const [lowerName, name] of nameByLowerName) {
-    if (!lowerName.endsWith("_")) continue;
-    const baseName = nameByLowerName.get(lowerName.slice(0, -1));
-    if (baseName !== undefined) {
+/**
+ * A policy for `docs__*` also matches the tools of `Docs` and `docs_`. Pairs that
+ * are already in the virtual server stay allowed so it remains editable.
+ */
+function assertNoNewOverlappingServerNames(
+  servers: ReadonlyArray<{ id: string; name: string }>,
+  currentSourceIds: readonly string[],
+) {
+  const toOverlapKey = (name: string) => name.toLowerCase().replace(/_$/, "");
+  for (const [index, server] of servers.entries()) {
+    const overlapping = servers
+      .slice(index + 1)
+      .find(
+        (other) =>
+          toOverlapKey(other.name) === toOverlapKey(server.name) &&
+          !(
+            currentSourceIds.includes(server.id) &&
+            currentSourceIds.includes(other.id)
+          ),
+      );
+    if (overlapping) {
       throw new InvalidRequestError(
-        `"${baseName}" and "${name}" cannot be in the same virtual server because their tool names overlap. Remove one of them.`,
+        `"${server.name}" and "${overlapping.name}" cannot be added to the same virtual server because access policies cannot tell their tools apart. Remove one of them.`,
       );
     }
   }
