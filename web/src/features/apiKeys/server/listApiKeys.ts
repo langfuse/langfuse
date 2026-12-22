@@ -1,12 +1,18 @@
 import * as z from "zod";
 
-import { InternalServerError, paginationLimitZod } from "@langfuse/shared";
+import {
+  type FilterState,
+  InternalServerError,
+  paginationLimitZod,
+  singleFilterList,
+} from "@langfuse/shared";
 import {
   ApiKeyScope,
   type Prisma,
   type SystemRole,
 } from "@langfuse/shared/src/db";
 
+import { apiKeyFilterToSql } from "@/src/features/apiKeys/server/apiKeyFilterToSql";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { type ServerContext } from "@/src/features/context/server";
 import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
@@ -69,6 +75,7 @@ const prismaSortOrder = {
 export const ListApiKeysSchema = z.object({
   orgId: z.string(),
   scopes: z.array(z.enum(ApiKeyScope)).min(1),
+  filter: singleFilterList.nullish(),
   page: z.coerce.number().int().nonnegative().default(0),
   limit: paginationLimitZod,
   orderBy: z
@@ -93,6 +100,7 @@ export async function listApiKeys({
     OR: accessWhere,
     isInAppAgentKey: false,
     ...gatewayKeysWhere(input.includeGatewayKeys),
+    AND: [await filteredApiKeysWhere(ctx, input)],
   };
   const [apiKeys, totalCount] = await Promise.all([
     ctx.prisma.apiKey.findMany({
@@ -190,6 +198,20 @@ function gatewayKeysWhere(
   return excludeGatewayApiKeys;
 }
 
+/** filteredApiKeysWhere narrows to the org's keys that match the filter */
+async function filteredApiKeysWhere(
+  ctx: ServerContext,
+  { orgId, filter }: ListApiKeysInput,
+): Promise<Prisma.ApiKeyWhereInput> {
+  if (!filter || filter.length === 0) return {};
+  const rows = await ctx.prisma.$queryRaw<{ id: string }[]>`
+    SELECT ak.id FROM api_keys ak
+    LEFT JOIN projects p ON p.id = ak.project_id
+    WHERE COALESCE(ak.organization_id, p.org_id) = ${orgId}
+    AND ${apiKeyFilterToSql(filter)}`;
+  return { id: { in: rows.map((row) => row.id) } };
+}
+
 /** apiKeyListOrder sorts by the requested column first, then the default order */
 function apiKeyListOrder(
   orderBy: ApiKeyListOrderBy | null | undefined,
@@ -236,6 +258,7 @@ export type ListApiKeysInput = {
   scopes: ApiKeyScope[];
   projectId?: string;
   includeGatewayKeys?: boolean;
+  filter?: FilterState | null;
   page?: number;
   limit?: number;
   orderBy?: ApiKeyListOrderBy | null;
