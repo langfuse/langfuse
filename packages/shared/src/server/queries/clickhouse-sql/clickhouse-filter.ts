@@ -13,6 +13,7 @@ import {
   assertValidFtsMatchFilter,
   bareFtsField,
   FTS_OPERATOR_DESCRIPTORS,
+  hasFtsSearchToken,
   isFtsEventsTable,
   isFtsMetadataField,
   isFtsTextField,
@@ -124,7 +125,7 @@ export class StringFilter implements Filter {
             fieldWithPrefix,
             `{${varName}: String}`,
             query,
-            shouldUseFtsTokenPrefilter(this.value),
+            hasFtsSearchToken(this.value),
           );
         } else if (ngramTarget) {
           query = `(lower(${fieldWithPrefix}) = lower({${varName}: String}) AND ${query})`;
@@ -469,7 +470,7 @@ export class StringObjectFilter implements Filter {
             valuesColumn,
             valueAccessor,
             valueParam,
-            hasToken: shouldUseFtsTokenPrefilter(this.value),
+            hasToken: hasFtsSearchToken(this.value),
           });
           break;
         case "contains":

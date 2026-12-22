@@ -42,4 +42,25 @@ describe("FTS token prefilter fallback", () => {
     expect(query).toContain("position(e.metadata_values[");
     expect(query).not.toContain("hasAllTokens(");
   });
+
+  it("keeps the token prefilters for Thai `=` filters", () => {
+    const text = new StringFilter({
+      clickhouseTable: "events_proto",
+      field: "input",
+      operator: "=",
+      value: "โอนเงิน",
+      tablePrefix: "e",
+    }).apply();
+    const metadata = new StringObjectFilter({
+      clickhouseTable: "events_proto",
+      field: "metadata",
+      key: "message",
+      operator: "=",
+      value: "โอนเงิน",
+      tablePrefix: "e",
+    }).apply();
+
+    expect(text.query).toContain("hasAllTokens(lower(e.input)");
+    expect(metadata.query).toContain("hasAllTokens(e.metadata_values");
+  });
 });

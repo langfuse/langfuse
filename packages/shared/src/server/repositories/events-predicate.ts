@@ -524,7 +524,7 @@ function lowerString<B>(
       const exact = ops(value, "=", bound);
       if (indexed?.textIndexed) {
         return [
-          shouldUseFtsTokenPrefilter(search)
+          hasFtsSearchToken(search)
             ? ops.and([exact, textTokenPrefilter(indexed.value(eb), bound)])
             : exact,
         ];
@@ -812,7 +812,7 @@ function lowerStringMetadata(
   switch (op) {
     case "=": {
       const equal = eb(entry, "=", bound);
-      return shouldUseFtsTokenPrefilter(search)
+      return hasFtsSearchToken(search)
         ? [hasKey, metadataTokenPrefilter(values, search, op), equal]
         : [hasKey, equal];
     }

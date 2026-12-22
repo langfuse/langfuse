@@ -1,5 +1,8 @@
 import { filterOperators, FTS_MATCH_OPERATOR } from "../../interfaces/filters";
-import { shouldUseFtsTokenPrefilter } from "../utils/searchText";
+import {
+  hasFtsSearchToken,
+  shouldUseFtsTokenPrefilter,
+} from "../utils/searchText";
 
 export const NGRAM_ACCELERATED_METADATA_OPERATORS = new Set<
   (typeof filterOperators)["stringObject"][number]
@@ -8,8 +11,8 @@ export const NGRAM_ACCELERATED_METADATA_OPERATORS = new Set<
 /**
  * Whether a metadata string filter on events_full emits a conjunct that an
  * events_full skip index can prune on: the ngram conjunct for substring
- * operators, or the text-index token conjunct for `=` / `matches`. Negations
- * and token-less values cannot skip granules.
+ * operators, or the text-index token conjunct for `=` / `matches`. Negations,
+ * token-less values and Thai/CJK `matches` values cannot skip granules.
  */
 export const metadataFilterCanPruneEventsFull = (
   operator: string,
@@ -22,7 +25,10 @@ export const metadataFilterCanPruneEventsFull = (
   ) {
     return value.length > 0;
   }
-  if (operator === "=" || operator === FTS_MATCH_OPERATOR) {
+  if (operator === "=") {
+    return hasFtsSearchToken(value);
+  }
+  if (operator === FTS_MATCH_OPERATOR) {
     return shouldUseFtsTokenPrefilter(value);
   }
   return false;

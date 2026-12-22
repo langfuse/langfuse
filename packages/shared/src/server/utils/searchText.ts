@@ -18,9 +18,10 @@ const FTS_SUBSTRING_FALLBACK_SCRIPTS =
   /[\p{Script=Thai}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 /**
- * Whether a `hasAllTokens` index prefilter applies to `value`: it needs a
- * token and a script the tokenizer can split into words. Other values match
- * on the exact or substring predicate alone.
+ * Whether a `hasAllTokens` index prefilter can narrow a substring match on
+ * `value`: it needs a token and a script the tokenizer can split into words.
+ * Exact matches only need `hasFtsSearchToken`, since equal strings have equal
+ * tokens.
  */
 export const shouldUseFtsTokenPrefilter = (value: string): boolean =>
   hasFtsSearchToken(value) && !FTS_SUBSTRING_FALLBACK_SCRIPTS.test(value);
