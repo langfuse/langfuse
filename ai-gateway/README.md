@@ -488,9 +488,9 @@ Guardrails check the fields listed in `GUARDED_METHODS` in [`src/mcp/guardrails.
 
 Everything else passes unchecked: tool names, `_meta`, keys and numbers in arguments, images, resource links, questions from the server, and the user's answers to them. A new MCP field is unchecked until it is added to the list.
 
-Task results are not checked, so `tasks/get` and `tasks/result` return "Method not found" unless all response guardrails only log. A server can still run a tool call as a task, but the client cannot fetch its result.
+Task results are not checked. Unless all response guardrails only log, the gateway refuses `tasks/get`, `tasks/result` and `tools/call` requests that ask for a task (`params.task`). A server can still start a task on its own, but the client cannot fetch its result.
 
-A response that cannot be read, for example because it is compressed or larger than 16 MiB, is blocked unless all response guardrails only log.
+A response that cannot be read, for example because it is compressed, larger than 16 MiB or nested more than 32 levels deep, is blocked unless all response guardrails only log.
 
 ## Langfuse uploads
 

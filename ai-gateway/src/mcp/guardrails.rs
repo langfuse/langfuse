@@ -276,7 +276,10 @@ impl GuardrailCallContext<'_> {
         telemetry_session: &mut McpTelemetrySession,
     ) -> Result<CheckedRequest<'_>, GuardrailRejected> {
         let method = guarded_method(&self.parsed.method);
-        if method.is_some_and(|method| matches!(method.response, GuardedResponse::Refuse))
+        let is_result_unchecked = method.is_some_and(|method| {
+            self.parsed.is_task || matches!(method.response, GuardedResponse::Refuse)
+        });
+        if is_result_unchecked
             && fail_closed_response_outcome(
                 self.resolved.response_guardrails(),
                 BlockReason::Unreadable,
@@ -337,19 +340,16 @@ impl GuardrailCallContext<'_> {
     }
 
     fn refuse_unchecked_result(&self) -> (Response, String) {
-        let message = format!(
-            "Method not found: {} is unavailable while guardrails check tool call results",
-            self.parsed.method
-        );
+        let message = "Tasks are unavailable while guardrails check tool call results";
         let protocol_version = self.parsed.protocol_version;
         let response = if self.parsed.is_notification() {
             accepted_response(protocol_version, None)
         } else {
             let id = self.parsed.id.as_ref().unwrap_or(&Value::Null);
-            let body = jsonrpc_error(id, JSONRPC_METHOD_NOT_FOUND, &message, None);
+            let body = jsonrpc_error(id, JSONRPC_METHOD_NOT_FOUND, message, None);
             json_mcp_response(StatusCode::OK, body, protocol_version)
         };
-        (response, message)
+        (response, message.to_owned())
     }
 
     async fn sync_param_headers(

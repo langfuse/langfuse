@@ -381,7 +381,7 @@ async fn request_guardrails_check_only_the_strings_in_tool_arguments() {
 }
 
 #[tokio::test]
-async fn task_results_are_refused_unless_response_guardrails_only_log() {
+async fn tasks_are_refused_unless_response_guardrails_only_log() {
     let upstream = FakeServer::start(|req| async move {
         let body = read_req_json(req).await;
         json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": []}}))
@@ -398,19 +398,28 @@ async fn task_results_are_refused_unless_response_guardrails_only_log() {
         }
     })
     .await;
-    let send = async |server: &str, key: &str, method: &str| {
-        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": {"taskId": "t1"}});
+    let send = async |server: &str, key: &str, method: &str, params: Value| {
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let request = harness.request(server, key, "2025-11-25");
         read_json(request.body(body.to_string()).send().await.unwrap()).await
     };
 
-    for method in ["tasks/get", "tasks/result"] {
-        let refused = send("checks-results", "lg_results", method).await;
+    let task_id = json!({"taskId": "t1"});
+    for (method, params) in [
+        ("tasks/get", task_id.clone()),
+        ("tasks/result", task_id.clone()),
+        // Refused before the tool runs, since its result could never be fetched.
+        (
+            "tools/call",
+            json!({"name": "lookup", "arguments": {}, "task": {}}),
+        ),
+    ] {
+        let refused = send("checks-results", "lg_results", method, params.clone()).await;
         assert_eq!(refused["error"]["code"], -32601);
-        let relayed = send("logs-results", "lg_logs", method).await;
+        let relayed = send("logs-results", "lg_logs", method, params).await;
         assert!(relayed["result"].is_object());
     }
-    let relayed = send("checks-results", "lg_results", "tasks/cancel").await;
+    let relayed = send("checks-results", "lg_results", "tasks/cancel", task_id).await;
     assert!(relayed["result"].is_object());
 }
 

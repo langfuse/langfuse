@@ -194,6 +194,7 @@ struct McpParamsHead<'a> {
     completion_ref: Option<&'a RawValue>,
     protocol_version: Option<Value>,
     meta: Option<Map<String, Value>>,
+    is_task: bool,
 }
 
 impl<'a> McpParamsHead<'a> {
@@ -205,6 +206,7 @@ impl<'a> McpParamsHead<'a> {
             protocol_version,
             meta,
             _arguments,
+            task,
         ] = read_protocol_fields(
             raw.get().as_bytes(),
             [
@@ -214,6 +216,7 @@ impl<'a> McpParamsHead<'a> {
                 "protocolVersion",
                 "_meta",
                 "arguments",
+                "task",
             ],
         )?;
         let meta = parse_field::<&RawValue>(meta)?;
@@ -229,6 +232,7 @@ impl<'a> McpParamsHead<'a> {
             completion_ref: parse_field(completion_ref)?,
             protocol_version: parse_field(protocol_version)?,
             meta: parse_field(meta)?,
+            is_task: parse_field::<IgnoredAny>(task)?.is_some(),
         })
     }
 }
@@ -239,6 +243,8 @@ pub(crate) struct ParsedMcpRequest {
     pub(crate) is_client_response: bool,
     pub(crate) target_name: Option<String>,
     completion_ref_type: Option<String>,
+    /// The client asked for the result as a task to fetch later.
+    pub(crate) is_task: bool,
     pub(crate) era: McpProtocolEra,
     pub(crate) protocol_version: Option<&'static str>,
     pub(crate) session_id: Option<String>,
@@ -492,6 +498,7 @@ pub(crate) fn parse_mcp_request(
         is_client_response: false,
         target_name,
         completion_ref_type,
+        is_task: params_head.is_task,
         era,
         protocol_version,
         session_id,
@@ -585,6 +592,7 @@ fn try_parse_legacy_client_response(
         is_client_response: true,
         target_name: None,
         completion_ref_type: None,
+        is_task: false,
         era: McpProtocolEra::Legacy,
         protocol_version: Some(MCP_LEGACY_PROTOCOL_VERSION),
         session_id,
