@@ -392,6 +392,49 @@ function homeSections(v4: boolean): Section[] {
 publishSections(LANGFUSE_HOME_DASHBOARD_ID, "home-v3", homeSections(false));
 publishSections(LANGFUSE_HOME_DASHBOARD_ID, "home-v4", homeSections(true));
 
+// Charts the Home page shows beside its dashboard's own; no layout places them.
+for (const key of ["home-v3", "home-v4"]) {
+  widgetsById.set(
+    `langfuse-chart-${key}-model-cost-share`,
+    chart(
+      "Cost by model",
+      "",
+      {
+        ...query("totalCost", "sum", ["providedModelName"], generationFilters),
+        orderBy: [{ field: "sum_totalCost", direction: "desc" }],
+      },
+      "PIE",
+    ),
+  );
+  widgetsById.set(
+    `langfuse-chart-${key}-observation-types`,
+    chart(
+      "Observations by type",
+      "",
+      {
+        ...query("count", "count", ["type"]),
+        orderBy: [{ field: "count_count", direction: "desc" }],
+      },
+      "PIE",
+    ),
+  );
+  const isV4 = key === "home-v4";
+  widgetsById.set(
+    `langfuse-chart-${key}-trace-cost`,
+    chart(
+      "Top trace names by cost",
+      "The top 20 trace names by generation cost.",
+      {
+        ...(isV4
+          ? query("totalCost", "sum", ["traceName"], generationFilters)
+          : query("totalCost", "sum", ["name"], [], "traces")),
+        orderBy: [{ field: "sum_totalCost", direction: "desc" }],
+      },
+      "VERTICAL_BAR",
+    ),
+  );
+}
+
 const usageBillableUnitsSection: Section = {
   key: "billable-units",
   title: "Billable units",

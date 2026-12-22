@@ -50,7 +50,7 @@ function BannerLink({
       target={opensInNewTab ? "_blank" : undefined}
       rel={opensInNewTab ? "noopener" : undefined}
       onClick={onClick}
-      className="bg-surface-section text-foreground focus-visible:ring-foreground/20 flex h-20 w-full max-w-140 gap-4 overflow-hidden rounded-[14px] pl-5 focus-visible:ring-3 focus-visible:outline-hidden"
+      className="bg-surface-section text-foreground focus-visible:ring-foreground/20 flex h-20 w-full gap-4 overflow-hidden rounded-[14px] pl-5 focus-visible:ring-3 focus-visible:outline-hidden"
     >
       {children}
     </Link>
@@ -335,7 +335,7 @@ export function HomeBannerCarouselView({
 
   return (
     <div className="group/banner @container flex flex-col items-center gap-4">
-      <div className="relative w-full max-w-140">
+      <div className="relative w-full">
         <SlideTrack
           ref={track.attachTrack}
           slides={slides}

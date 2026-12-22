@@ -6,6 +6,7 @@ import Page from "@/src/components/layouts/Page";
 import { HomeBannerCarouselView } from "@/src/features/dashboard/components/HomeBannerCarouselView";
 import { HomeGlance } from "@/src/features/dashboard/components/HomeGlance";
 import { HomeJumpBack } from "@/src/features/dashboard/components/HomeJumpBack";
+import { HomeWidgets } from "@/src/features/dashboard/components/HomeWidgets";
 import { useTracingCheck } from "@/src/features/dashboard/hooks/useTracingCheck";
 import { InAppAgentHomeComposer } from "@/src/features/in-app-agent/components/InAppAgentHomeComposer";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -27,7 +28,8 @@ const greetingNow = () => {
 
 /**
  * Home for people who have Halo: a greeting, the box that searches and asks,
- * the project's numbers, a way back to the last dashboard, and a banner.
+ * a banner, the project's numbers with a few dashboard widgets, and a way
+ * back to the last dashboard.
  */
 export function HaloHome() {
   const router = useRouter();
@@ -86,7 +88,7 @@ export function HaloHome() {
             className={`pointer-events-none absolute inset-0 ${styles.dots}`}
           />
           <div className="relative flex flex-1 flex-col items-center px-4 pt-32 pb-32 sm:px-6">
-            <div className="flex w-full max-w-190 flex-col gap-10">
+            <div className="flex w-full max-w-220 flex-col gap-10">
               <div className="flex flex-col gap-5">
                 <h1 className="min-h-7 text-xl font-bold">
                   {greeting &&
@@ -94,10 +96,6 @@ export function HaloHome() {
                 </h1>
                 <InAppAgentHomeComposer />
               </div>
-              <HomeGlance projectId={projectId} />
-              {canReadDashboards && lastDashboard && (
-                <HomeJumpBack dashboard={lastDashboard} />
-              )}
               <HomeBannerCarouselView
                 topicsHref={
                   canViewTopics ? `/project/${projectId}/topics` : undefined
@@ -106,6 +104,13 @@ export function HaloHome() {
                   capture("in_app_agent:home_banner_click", { slide });
                 }}
               />
+              <div className="flex flex-col gap-3">
+                <HomeGlance projectId={projectId} />
+                {canReadDashboards && <HomeWidgets projectId={projectId} />}
+              </div>
+              {canReadDashboards && lastDashboard && (
+                <HomeJumpBack dashboard={lastDashboard} />
+              )}
             </div>
           </div>
         </div>

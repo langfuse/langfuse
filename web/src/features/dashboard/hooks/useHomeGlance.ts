@@ -2,10 +2,7 @@ import {
   type AbsoluteTimeRange,
   getGenerationLikeTypes,
 } from "@langfuse/shared";
-import {
-  dashboardQuery,
-  SCORES_LISTABLE_COUNT_VIEW,
-} from "@langfuse/shared/query";
+import { dashboardQuery } from "@langfuse/shared/query";
 
 import {
   AGENT_TRACE_ID_FILTER,
@@ -67,43 +64,44 @@ function glanceGranularity(range: AbsoluteTimeRange) {
   return agentActivityInterval(range).granularity;
 }
 
+type ObservationsKind = "activity" | "cost" | "tools";
+
+function observationsMetrics(kind: ObservationsKind) {
+  if (kind === "cost") {
+    return [{ measure: "totalCost", aggregation: "sum" } as const];
+  }
+  if (kind === "tools") {
+    return [{ measure: "toolCalls", aggregation: "sum" } as const];
+  }
+  return [
+    { measure: "traceId", aggregation: "uniq" } as const,
+    { measure: "uniqueUserIds", aggregation: "uniq" } as const,
+  ];
+}
+
+function observationsFilters(kind: ObservationsKind) {
+  if (kind === "cost") {
+    return [
+      {
+        column: "type",
+        operator: "any of",
+        value: getGenerationLikeTypes(),
+        type: "stringOptions",
+      } as const,
+    ];
+  }
+  return kind === "tools" ? [] : toChartFilters(AGENT_TRACE_ID_FILTER);
+}
+
 function observationsQuery(
   range: AbsoluteTimeRange,
-  kind: "activity" | "cost",
+  kind: ObservationsKind,
   series: boolean,
 ) {
   return dashboardQuery("v2", "observations", {
     dimensions: [],
-    metrics:
-      kind === "cost"
-        ? [{ measure: "totalCost", aggregation: "sum" }]
-        : [
-            { measure: "traceId", aggregation: "uniq" },
-            { measure: "uniqueUserIds", aggregation: "uniq" },
-          ],
-    filters:
-      kind === "cost"
-        ? [
-            {
-              column: "type",
-              operator: "any of",
-              value: getGenerationLikeTypes(),
-              type: "stringOptions",
-            },
-          ]
-        : toChartFilters(AGENT_TRACE_ID_FILTER),
-    timeDimension: series ? { granularity: glanceGranularity(range) } : null,
-    fromTimestamp: range.from.toISOString(),
-    toTimestamp: range.to.toISOString(),
-    orderBy: null,
-  });
-}
-
-function scoresQuery(range: AbsoluteTimeRange, series: boolean) {
-  return dashboardQuery("v2", SCORES_LISTABLE_COUNT_VIEW, {
-    dimensions: [],
-    metrics: [{ measure: "count", aggregation: "count" }],
-    filters: [],
+    metrics: observationsMetrics(kind),
+    filters: observationsFilters(kind),
     timeDimension: series ? { granularity: glanceGranularity(range) } : null,
     fromTimestamp: range.from.toISOString(),
     toTimestamp: range.to.toISOString(),
@@ -181,23 +179,23 @@ export function useHomeGlance(
     observationsQuery(before, "cost", false),
     comparable,
   );
-  const scores = useGlanceQuery(
+  const tools = useGlanceQuery(
     projectId,
-    "scores:series",
-    scoresQuery(range, true),
+    "tools:series",
+    observationsQuery(range, "tools", true),
     enabled,
   );
-  const scoresBefore = useGlanceQuery(
+  const toolsBefore = useGlanceQuery(
     projectId,
-    "scores:before",
-    scoresQuery(before, false),
+    "tools:before",
+    observationsQuery(before, "tools", false),
     comparable,
   );
 
   const traces = first(activityNow.data, "uniq_traceId");
   const users = first(activityNow.data, "uniq_uniqueUserIds");
   const costTotal = sum(cost.data, "sum_totalCost");
-  const scoresTotal = sum(scores.data, "count_count");
+  const toolsTotal = sum(tools.data, "sum_toolCalls");
 
   return [
     {
@@ -231,16 +229,16 @@ export function useHomeGlance(
       },
     },
     {
-      label: "Scores",
-      value: count(scoresTotal),
-      busy: scores.isPending,
+      label: "Tools called",
+      value: count(toolsTotal),
+      busy: tools.isPending,
       change: changeText(
-        scoresTotal,
-        first(scoresBefore.data, "count_count"),
+        toolsTotal,
+        first(toolsBefore.data, "sum_toolCalls"),
         "percent",
       ),
       riseIsGood: true,
-      chart: { data: bars(scores.data, "count_count", "Scores") },
+      chart: { data: bars(tools.data, "sum_toolCalls", "Tools called") },
     },
     {
       label: "Users",

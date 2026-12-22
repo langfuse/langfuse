@@ -158,7 +158,7 @@ function HomeGlancePanel({
                     data={metric.chart.data}
                     config={{
                       [metric.label]: {
-                        color: "hsl(var(--chart-fill-1) / 0.5)",
+                        color: "hsl(var(--chart-1))",
                       },
                     }}
                     label={metric.label}
