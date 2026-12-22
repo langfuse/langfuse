@@ -1,11 +1,9 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { BaseError } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 import { z } from "zod";
 
 import { deleteApiKey } from "@/src/features/apiKeys/server/apiKeyService";
 import { type ServerContext } from "@/src/features/context/server";
-import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
 export const validateQueryParams = (
   query: unknown,
@@ -29,15 +27,10 @@ export async function handleDeleteApiKey(
   apiKeyId: string,
   ctx: ServerContext,
 ) {
-  try {
-    await deleteApiKey({
-      ctx,
-      input: { scope: "PROJECT", id: apiKeyId, projectId },
-    });
-  } catch (error) {
-    if (!(error instanceof BaseError)) throw error;
-    return writeProjectError(res, error);
-  }
+  await deleteApiKey({
+    ctx,
+    input: { scope: "PROJECT", id: apiKeyId, projectId },
+  });
 
   logger.info(
     `Deleted API key ${apiKeyId} for project ${projectId} via public API`,

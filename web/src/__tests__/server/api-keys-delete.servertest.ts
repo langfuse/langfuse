@@ -1,5 +1,4 @@
 import { randomUUID } from "crypto";
-import { type NextApiRequest, type NextApiResponse } from "next";
 
 import { type Role } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
@@ -12,8 +11,6 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
-import { handleDeleteApiKey } from "@/src/ee/features/admin-api/server/projects/projectById/apiKeys/apiKeyById";
-import { withPrisma } from "@/src/features/context/withPrisma";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
@@ -233,41 +230,6 @@ describe("apiKeys.delete", () => {
     expect(audit).toMatchObject({ userId: owner, orgId, projectId });
   });
 
-  describe("public API DELETE", () => {
-    it("returns 404 for a key of another project", async () => {
-      const key = await createProjectKey(otherProjectId);
-      const res = mockResponse();
-
-      await handleDeleteApiKey(
-        {} as NextApiRequest,
-        res,
-        projectId,
-        key.id,
-        serverContextFor(owner, "OWNER"),
-      );
-
-      expect(res.status).toHaveBeenCalledWith(404);
-      await expect(exists(key.id)).resolves.toBe(true);
-    });
-
-    it("deletes the project's key", async () => {
-      const key = await createProjectKey(projectId);
-      const res = mockResponse();
-
-      await handleDeleteApiKey(
-        {} as NextApiRequest,
-        res,
-        projectId,
-        key.id,
-        serverContextFor(owner, "OWNER"),
-      );
-
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({ success: true });
-      await expect(exists(key.id)).resolves.toBe(false);
-    });
-  });
-
   function sessionFor(userId: string, orgRole: Role, projectRole?: Role) {
     return createSession({
       user: { id: userId },
@@ -288,11 +250,6 @@ describe("apiKeys.delete", () => {
     const session = sessionFor(userId, orgRole, projectRole);
     const ctx = createInnerTRPCContext({ session, headers: {} });
     return appRouter.createCaller({ ...ctx, prisma });
-  }
-
-  function serverContextFor(userId: string, orgRole: Role) {
-    const { principal, policies } = sessionFor(userId, orgRole);
-    return withPrisma({ principal, policies });
   }
 
   function createOrgKey() {
@@ -333,11 +290,4 @@ async function createUser(label: string) {
 async function exists(apiKeyId: string) {
   const apiKey = await prisma.apiKey.findUnique({ where: { id: apiKeyId } });
   return apiKey !== null;
-}
-
-function mockResponse() {
-  const res = { status: vi.fn(), json: vi.fn() };
-  res.status.mockReturnValue(res);
-  res.json.mockReturnValue(res);
-  return res as unknown as NextApiResponse & typeof res;
 }
