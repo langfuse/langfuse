@@ -26,6 +26,7 @@ import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/gate
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
 import { summarizeGuardrailAssignments } from "@/src/features/ai-gateway/fns/summarizeGuardrailAssignments";
+import { suggestGatewayGuardrailName } from "@/src/features/ai-gateway/fns/suggestGatewayGuardrailName";
 import { toGuardrailConfigAnalytics } from "@/src/features/ai-gateway/fns/toGuardrailConfigAnalytics";
 import { useGatewayDecisionModelConnections } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import { useGatewayGuardrailRegexPreview } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailRegexPreview";
@@ -354,6 +355,13 @@ function GuardrailDialogContent({
 
   const needsTargets = state.mode !== "create" || selectedTemplate !== null;
   const targetPicker = useGatewayTargetPicker(organizationId, needsTargets);
+  const existingNamesQuery = api.aiGateway.guardrails.listMatching.useQuery(
+    { orgId: organizationId },
+    { enabled: state.mode === "create" },
+  );
+  const existingNames = existingNamesQuery.data?.map(
+    (guardrail) => guardrail.name,
+  );
 
   if (state.mode === "bulkTargets") {
     const initialTargets = state.initialAssignments
@@ -402,14 +410,17 @@ function GuardrailDialogContent({
           />
         ) : (
           <ConnectedGuardrailFormContent
-            key={selectedTemplate.id}
+            key={`${selectedTemplate.id}:${existingNamesQuery.isFetched ? "ready" : "pending"}`}
             organizationId={organizationId}
             submitLabel={isExternal ? "Test and save" : "Add guardrail"}
             templateKind={selectedTemplate.id}
             availablePresets={selectedTemplate.presets}
             externalTest={isExternal ? externalTest : undefined}
             initialValues={{
-              name: selectedTemplate.name,
+              name: suggestGatewayGuardrailName(
+                selectedTemplate.name,
+                existingNames ?? [],
+              ),
               presets: [...selectedTemplate.defaultPresets],
               secretPrefixes: [],
               containsWords: [],

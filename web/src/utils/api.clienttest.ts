@@ -692,6 +692,31 @@ describe("isExpectedTrpcClientError", () => {
     expect(isExpectedTrpcClientError(error)).toBe(true);
   });
 
+  it("treats a duplicate guardrail name as expected", () => {
+    // create/update throw CONFLICT only for the unique name constraint.
+    // The create dialog already shows that sentence inline.
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "CONFLICT",
+          httpStatus: 409,
+          path: "aiGateway.guardrails.create",
+          message: "A guardrail with this name already exists",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "CONFLICT",
+          httpStatus: 409,
+          path: "aiGateway.guardrails.update",
+          message: "A guardrail with this name already exists",
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it("does not treat CONFLICT on other procedures as expected", () => {
     // Negative fixture: duplicate-name / unique-constraint CONFLICTs must
     // still reach Sentry. Widening the allowlist would hide those.
