@@ -563,6 +563,24 @@ describe("organization API keys trpc", () => {
       expect(deletedKey).toBeUndefined();
     });
 
+    it("owner can delete a member's user API key", async () => {
+      const userKey = await createApiKey(prisma, {
+        tenant: OrganizationId(organizationId),
+        scope: UserId("user-1"),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+      });
+
+      await ownerCaller.organizationApiKeys.delete({
+        orgId: organizationId,
+        id: userKey.id,
+      });
+
+      expect(
+        await prisma.apiKey.findUnique({ where: { id: userKey.id } }),
+      ).toBeNull();
+    });
+
     it("stops a deleted gateway key from resolving through the gateway cache", async () => {
       Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "true" });
       const gatewayKey = await createApiKey(prisma, {
