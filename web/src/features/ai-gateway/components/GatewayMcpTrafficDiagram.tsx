@@ -6,13 +6,7 @@ import {
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
 import { GATEWAY_MCP_ICON_COLOR_CLASSES } from "@/src/features/ai-gateway/constants/gatewayMcpServerLogos";
 import { GATEWAY_MCP_SERVER_TEMPLATES } from "@/src/features/ai-gateway/constants/gatewayMcpServerTemplates";
-
-const MCP_TRAFFIC_SOURCES = [
-  "Claude Code",
-  "Cursor",
-  "Codex",
-  "Your agents",
-] as const;
+import { GATEWAY_TRAFFIC_SOURCES } from "@/src/features/ai-gateway/constants/gatewayTrafficSources";
 
 const MCP_DIAGRAM_SERVER_IDS = [
   "github",
@@ -30,7 +24,7 @@ export function GatewayMcpTrafficDiagram() {
   return (
     <GatewayPlaceholder.Diagram>
       <GatewayFanOutDiagram
-        sources={MCP_TRAFFIC_SOURCES}
+        sources={GATEWAY_TRAFFIC_SOURCES}
         targets={MCP_DIAGRAM_TARGETS}
       />
     </GatewayPlaceholder.Diagram>
