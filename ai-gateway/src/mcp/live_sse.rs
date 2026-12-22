@@ -99,10 +99,19 @@ impl ServerMessages {
                 }
             }
             let mut payloads = Vec::new();
-            self.decoder
-                .push(&chunk, MAX_LIVE_MESSAGE_BYTES, |payload| {
+            let mut read = 0;
+            let mut messages_end = 0;
+            for line in chunk.split_inclusive(|byte| matches!(byte, b'\r' | b'\n')) {
+                let completed = payloads.len();
+                self.decoder.push(line, MAX_LIVE_MESSAGE_BYTES, |payload| {
                     payloads.push(payload.to_vec());
                 });
+                let ends_crlf = line == b"\n" && messages_end > 0 && messages_end == read;
+                read += line.len();
+                if payloads.len() > completed || ends_crlf {
+                    messages_end = read;
+                }
+            }
             if !payloads.is_empty() {
                 let len = payloads.iter().map(Vec::len).sum();
                 let only_server_messages = self
@@ -122,6 +131,15 @@ impl ServerMessages {
                 self.held_bytes = 0;
                 self.reservation = None;
                 return Ok(Some(std::mem::take(&mut self.held)));
+            }
+            // The next event may be the result, which can wait for an answer to these messages.
+            if messages_end > 0 {
+                let unfinished = chunk.slice(messages_end..);
+                self.held.pop();
+                self.held_bytes = unfinished.len();
+                let mut messages = std::mem::replace(&mut self.held, vec![unfinished]);
+                messages.push(chunk.slice(..messages_end));
+                return Ok(Some(messages));
             }
         }
         Ok(None)

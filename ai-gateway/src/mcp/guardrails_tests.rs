@@ -789,13 +789,19 @@ async fn guarded_sse_relays_server_questions_before_the_client_answers() {
                     .unwrap();
             }
             let question = json!({"jsonrpc": "2.0", "id": 7, "method": "elicitation/create", "params": {"message": "Which city?"}});
+            // The start of the result can arrive in the same chunk as the question.
+            let (question, result_start) = if parsed["params"]["name"] == "shared-chunk" {
+                (format!("data: {question}\r\n\r\ndata: "), "")
+            } else {
+                (format!("data: {question}\n\n"), "data: ")
+            };
             let result = json!({"jsonrpc": "2.0", "id": parsed["id"], "result": {"content": [{"type": "text", "text": "Mail dave@example.com"}]}});
             sse_response(vec![]).map(|_| {
                 Body::from_stream(
-                    stream::iter([format!("data: {question}\n\n")])
+                    stream::iter([question])
                         .chain(stream::once(async move {
                             answered.notified().await;
-                            format!("data: {result}\n\n")
+                            format!("{result_start}{result}\n\n")
                         }))
                         .map(Ok::<_, std::io::Error>),
                 )
@@ -820,20 +826,22 @@ async fn guarded_sse_relays_server_questions_before_the_client_answers() {
             .send()
     };
 
-    let mut call = post(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "weather", "arguments": {}}}))
+    for tool in ["weather", "shared-chunk"] {
+        let mut call = post(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {}}}))
         .await
         .unwrap();
-    let question = call.chunk().await.unwrap().unwrap();
-    assert!(String::from_utf8_lossy(&question).contains("Which city?"));
+        let question = call.chunk().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&question).contains("Which city?"));
 
-    let answer = post(
+        let answer = post(
         json!({"jsonrpc": "2.0", "id": 7, "result": {"action": "accept", "content": {"city": "Berlin"}}}),
     )
     .await
     .unwrap();
-    assert_eq!(answer.status(), StatusCode::ACCEPTED);
-    let result = call.text().await.unwrap();
-    assert!(result.contains("Mail [EMAIL]") && !result.contains("dave@example.com"));
+        assert_eq!(answer.status(), StatusCode::ACCEPTED);
+        let result = call.text().await.unwrap();
+        assert!(result.contains("Mail [EMAIL]") && !result.contains("dave@example.com"));
+    }
 
     let spans = harness.collect_spans().await;
     assert_span_guardrail(find_span(&spans, "weather"), "WARNING", Some("redact"));
