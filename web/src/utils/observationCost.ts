@@ -1,6 +1,6 @@
 import { isGenerationLike, type ObservationType } from "@langfuse/shared";
 
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 /**
  * Matches EMPTY_VALUE_PLACEHOLDER in the design-system table constants. Held
@@ -41,5 +41,5 @@ export function formatObservationCost(
   if (!isObservationCostDisplayable(cost, observationType)) {
     return MISSING_OBSERVATION_COST_PLACEHOLDER;
   }
-  return usdFormatter(cost);
+  return formatUsd(cost);
 }

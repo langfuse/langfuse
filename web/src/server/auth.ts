@@ -92,7 +92,7 @@ import {
   logger,
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
-  isForceV3ExperienceProject,
+  isSessionEvalsProjectEnabled,
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
 } from "@langfuse/shared/src/server";
@@ -1041,7 +1041,7 @@ export async function getAuthOptions(
                           retentionDays: project.retentionDays,
                           hasTraces: project.hasTraces,
                           scoreEditsDisabled: shouldSkipScoresDedup(project.id),
-                          forceV3Experience: isForceV3ExperienceProject(
+                          sessionEvalsEnabled: isSessionEvalsProjectEnabled(
                             project.id,
                           ),
                           deletedAt: project.deletedAt,
@@ -1094,6 +1094,8 @@ export async function getAuthOptions(
               apiKeyOrgRoleSelectionEnabled:
                 env.API_KEY_ORG_ROLES_ENABLE === "true",
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
+              batchExportsDisabledByInstance:
+                env.LANGFUSE_S3_BATCH_EXPORT_ENABLED === "false",
               publicSharingDisabledByInstance:
                 isPublicSharingDisabledByInstance(),
             },

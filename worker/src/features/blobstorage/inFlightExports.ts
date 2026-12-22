@@ -3,6 +3,11 @@
 
 import { logger, recordIncrement } from "@langfuse/shared/src/server";
 import { WORKER_HOST_ID } from "../../utils/hostId";
+import {
+  getBlobExportOwnerFields,
+  getBlobExportPathRoot,
+  type BlobExportOwner,
+} from "./manifest";
 
 // Per-table attempt counter. Residual `started - success - failure - aborted`
 // counts silent hard kills (OOM) that emit nothing. Lives here to avoid an
@@ -18,7 +23,7 @@ export type BlobTableExportOutcome =
 
 export type InFlightBlobExport = {
   jobId: string | undefined;
-  projectId: string;
+  owner: BlobExportOwner;
   table: string;
   minTimestamp: string;
   maxTimestamp: string;
@@ -33,7 +38,7 @@ const inFlightExports = new Map<symbol, InFlightBlobExport>();
 export const registerInFlightBlobExport = (
   entry: InFlightBlobExport,
 ): symbol => {
-  const handle = Symbol(`${entry.projectId}:${entry.table}`);
+  const handle = Symbol(`${getBlobExportPathRoot(entry.owner)}:${entry.table}`);
   inFlightExports.set(handle, entry);
   return handle;
 };
@@ -64,7 +69,11 @@ export const logInFlightBlobExportsOnShutdown = (): void => {
   for (const entry of inFlightExports.values()) {
     logger.warn(
       `[BLOB INTEGRATION] Blob storage export in-flight at shutdown signal on host ${WORKER_HOST_ID}: ` +
-        `jobId=${entry.jobId} projectId=${entry.projectId} table=${entry.table} ` +
+        `jobId=${entry.jobId} ${Object.entries(
+          getBlobExportOwnerFields(entry.owner),
+        )
+          .map(([field, id]) => `${field}=${id}`)
+          .join(" ")} table=${entry.table} ` +
         `window=[${entry.minTimestamp}, ${entry.maxTimestamp}] ` +
         `elapsedMs=${now - entry.startedAt}`,
     );

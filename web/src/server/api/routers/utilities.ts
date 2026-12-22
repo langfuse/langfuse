@@ -61,9 +61,30 @@ const s3UrlSchema = z.object({
 
 type PresignedS3UrlValidationResult = "not-s3-url" | "valid" | "invalid";
 
-const isImageContent = (response: Response): boolean => {
-  const contentType = response.headers.get("content-type");
-  return !!contentType && contentType.startsWith("image/");
+const PREVIEWABLE_MEDIA_TYPES = ["image", "audio", "video"] as const;
+const HEAD_REJECTED_STATUSES = new Set([403, 405]);
+type PreviewableMediaType = (typeof PREVIEWABLE_MEDIA_TYPES)[number];
+
+// Object stores serve files uploaded without a Content-Type as generic binary;
+// browsers sniff those, so they still preview.
+const GENERIC_BINARY_CONTENT_TYPES = [
+  "application/octet-stream",
+  "binary/octet-stream",
+];
+
+const hasMediaContentType = (
+  response: Response,
+  mediaType: PreviewableMediaType,
+): boolean => {
+  const contentType = response.headers.get("content-type")?.toLowerCase();
+  if (!contentType) return false;
+  if (GENERIC_BINARY_CONTENT_TYPES.some((t) => contentType.startsWith(t))) {
+    return true;
+  }
+  if (mediaType === "image") return contentType.startsWith("image/");
+  // The media type comes from the URL extension, and containers such as webm,
+  // ogg and mp4 hold either audio or video; both players handle either.
+  return contentType.startsWith("audio/") || contentType.startsWith("video/");
 };
 
 const fetchImageUrlWithSecureRedirects = async (
@@ -101,6 +122,7 @@ const fetchImageUrlWithSecureRedirects = async (
  */
 const validatePresignedS3Url = async (
   url: string,
+  mediaType: PreviewableMediaType,
 ): Promise<PresignedS3UrlValidationResult> => {
   try {
     const parsedUrl = new URL(url);
@@ -124,7 +146,7 @@ const validatePresignedS3Url = async (
     });
 
     // Status 200 indicates the URL is valid
-    if (response.ok && isImageContent(response)) {
+    if (response.ok && hasMediaContentType(response, mediaType)) {
       return "valid";
     }
 
@@ -140,7 +162,7 @@ const validatePresignedS3Url = async (
         headers: { Range: "bytes=0-1" }, // Fetch only the first byte, expected server response for valid pre-signed URLs is 206 Partial Content
       });
 
-      return getResponse.ok && isImageContent(getResponse)
+      return getResponse.ok && hasMediaContentType(getResponse, mediaType)
         ? "valid"
         : "invalid"; // 200 or 206 Partial Content indicates success
     }
@@ -159,10 +181,16 @@ const validatePresignedS3Url = async (
 };
 
 /** @internal */
-export const isValidImageUrl = async (url: string): Promise<boolean> => {
+export const isValidMediaUrl = async (
+  url: string,
+  mediaType: PreviewableMediaType,
+): Promise<boolean> => {
   try {
     // Pre-signed URLs (AWS S3) often have restricted access methods. Some only allow GET requests, others only HEAD. We need to try both.
-    const presignedS3UrlValidationResult = await validatePresignedS3Url(url);
+    const presignedS3UrlValidationResult = await validatePresignedS3Url(
+      url,
+      mediaType,
+    );
     if (presignedS3UrlValidationResult === "valid") {
       return true;
     }
@@ -173,18 +201,27 @@ export const isValidImageUrl = async (url: string): Promise<boolean> => {
       return false;
     }
 
-    const response = await fetchImageUrlWithSecureRedirects(url, {
+    const headResponse = await fetchImageUrlWithSecureRedirects(url, {
       method: "HEAD",
       signal: AbortSignal.timeout(5000),
     });
+    // Signed URLs from GCS, R2 and other object stores are often GET-only and
+    // reject HEAD, so retry those with a two-byte ranged GET.
+    const response = HEAD_REJECTED_STATUSES.has(headResponse.status)
+      ? await fetchImageUrlWithSecureRedirects(url, {
+          method: "GET",
+          signal: AbortSignal.timeout(5000),
+          headers: { Range: "bytes=0-1" },
+        })
+      : headResponse;
 
     if (!response.ok) {
       return false;
     }
 
-    return isImageContent(response);
+    return hasMediaContentType(response, mediaType);
   } catch (error) {
-    logger.info("Invalid image error:", error);
+    logger.info("Invalid media error:", error);
     return false;
   }
 };
@@ -193,7 +230,22 @@ export const utilsRouter = createTRPCRouter({
   validateImgUrl: authenticatedProcedure
     .input(z.string().max(2048))
     .query(async ({ input: url }) => {
-      const isValidImg = await isValidImageUrl(url);
+      const isValidImg = await isValidMediaUrl(url, "image");
       return { isValid: isValidImg };
+    }),
+  validateMediaUrl: authenticatedProcedure
+    .input(
+      z.object({
+        url: z.string().max(2048),
+        contentType: z
+          .string()
+          .max(255)
+          .transform((contentType) => contentType.split("/")[0])
+          .pipe(z.enum(PREVIEWABLE_MEDIA_TYPES)),
+      }),
+    )
+    .query(async ({ input: { url, contentType: mediaType } }) => {
+      const isValid = await isValidMediaUrl(url, mediaType);
+      return { isValid };
     }),
 });

@@ -282,7 +282,7 @@ function KeyValueEntryRow({
             value={entry.key}
             onChange={(e) => onKeyChange(e.target.value)}
             placeholder="field_name"
-            className="mt-1 h-8"
+            className="mt-1 h-7"
             readOnly={isSchemaField}
             disabled={isSchemaField}
           />
@@ -294,7 +294,7 @@ function KeyValueEntryRow({
             size="sm"
             onClick={onRemove}
             disabled={!canRemove}
-            className="h-8 w-8 p-0"
+            className="h-7 w-7 p-0"
             title={
               isSchemaField && isRequired
                 ? "Required schema field cannot be removed"

@@ -5,22 +5,26 @@ import {
   GATEWAY_MCP_USER_CREDENTIAL_REVOKE_BATCH_SIZE,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import {
-  requireGatewayMcpAdmin,
-  requireGatewayMcpInvoke,
-  requireGatewayMcpRead,
+  requireGatewayAdmin,
+  requireGatewayInvoke,
+  requireGatewayRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayMcpCredentialService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpCredentialService";
 import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpServerService";
 import { GatewayMcpToolCatalogService } from "@/src/features/ai-gateway/server/mcp/servers/gatewayMcpToolCatalogService";
+import { throwIfGatewayMcpOAuthRateLimited } from "@/src/features/ai-gateway/server/resolve/gatewayRateLimit";
 import {
-  GatewayMcpAuthHeaderNameSchema,
-  GatewayMcpAuthHeaderPrefixSchema,
   GatewayMcpAuthHeaderValueSchema,
-  GatewayMcpAuthTypeSchema,
   GatewayMcpCapabilitySchema,
+  GatewayMcpServerAuthInputSchema,
   GatewayMcpServerNameSchema,
+  GatewayMcpServerTypeSchema,
   GatewayMcpServerUrlSchema,
+  GatewayMcpVirtualInstructionsSchema,
+  GatewayMcpVirtualServerCreateSourcesInputSchema,
+  GatewayMcpVirtualServerSourcesInputSchema,
 } from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
@@ -44,13 +48,15 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   list: protectedOrganizationProcedure
     .input(
       offsetPaginatedOrganizationInput.extend({
+        type: GatewayMcpServerTypeSchema.optional(),
         searchQuery: z.string().trim().optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).list({
         organizationId: input.orgId,
+        type: input.type,
         userId: ctx.session.user.id,
         searchQuery: input.searchQuery || undefined,
         page: input.page,
@@ -61,7 +67,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   getById: protectedOrganizationProcedure
     .input(mcpServerIdInput)
     .query(async ({ input, ctx }) => {
-      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).getById({
         organizationId: input.orgId,
         id: input.id,
@@ -74,24 +80,17 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       organizationInput.extend({
         name: GatewayMcpServerNameSchema,
         url: GatewayMcpServerUrlSchema,
-        authType: GatewayMcpAuthTypeSchema.default("NONE"),
-        authHeaderName: GatewayMcpAuthHeaderNameSchema.nullable().optional(),
-        authHeaderPrefix:
-          GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
-        authHeaderValue: GatewayMcpAuthHeaderValueSchema.optional(),
+        auth: GatewayMcpServerAuthInputSchema.default({ type: "NONE" }),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).create({
         organizationId: input.orgId,
         name: input.name,
         url: input.url,
-        authType: input.authType,
-        authHeaderName: input.authHeaderName,
-        authHeaderPrefix: input.authHeaderPrefix,
-        authHeaderValue: input.authHeaderValue,
+        auth: input.auth,
         disabledCapabilities: input.disabledCapabilities,
         session: ctx.session,
       });
@@ -100,28 +99,54 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   update: protectedOrganizationProcedure
     .input(
       mcpServerIdInput.extend({
-        name: GatewayMcpServerNameSchema.optional(),
-        url: GatewayMcpServerUrlSchema.optional(),
-        authType: GatewayMcpAuthTypeSchema.optional(),
-        authHeaderName: GatewayMcpAuthHeaderNameSchema.nullable().optional(),
-        authHeaderPrefix:
-          GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
-        authHeaderValue: GatewayMcpAuthHeaderValueSchema.optional(),
+        auth: GatewayMcpServerAuthInputSchema.optional(),
         disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).update({
         organizationId: input.orgId,
         id: input.id,
-        name: input.name,
-        url: input.url,
-        authType: input.authType,
-        authHeaderName: input.authHeaderName,
-        authHeaderPrefix: input.authHeaderPrefix,
-        authHeaderValue: input.authHeaderValue,
+        auth: input.auth,
         disabledCapabilities: input.disabledCapabilities,
+        session: ctx.session,
+      });
+    }),
+
+  createVirtual: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        name: GatewayMcpServerNameSchema,
+        instructions: GatewayMcpVirtualInstructionsSchema.nullish(),
+        sources: GatewayMcpVirtualServerCreateSourcesInputSchema,
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).createVirtual({
+        organizationId: input.orgId,
+        name: input.name,
+        instructions: input.instructions,
+        sources: input.sources,
+        session: ctx.session,
+      });
+    }),
+
+  updateVirtual: protectedOrganizationProcedure
+    .input(
+      mcpServerIdInput.extend({
+        instructions: GatewayMcpVirtualInstructionsSchema.nullish(),
+        sources: GatewayMcpVirtualServerSourcesInputSchema.optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).updateVirtual({
+        organizationId: input.orgId,
+        id: input.id,
+        instructions: input.instructions,
+        sources: input.sources,
         session: ctx.session,
       });
     }),
@@ -129,7 +154,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   delete: protectedOrganizationProcedure
     .input(mcpServerIdInput)
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).delete({
         organizationId: input.orgId,
         id: input.id,
@@ -144,7 +169,11 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpInvoke({ session: ctx.session, orgId: input.orgId });
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      await throwIfGatewayMcpOAuthRateLimited({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
       return new GatewayMcpCredentialService(ctx.prisma).setUserCredential({
         organizationId: input.orgId,
         serverId: input.id,
@@ -156,7 +185,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   deleteUserCredential: protectedOrganizationProcedure
     .input(mcpServerIdInput)
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpInvoke({ session: ctx.session, orgId: input.orgId });
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpCredentialService(ctx.prisma).deleteUserCredential({
         organizationId: input.orgId,
         serverId: input.id,
@@ -178,7 +207,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpCredentialService(ctx.prisma).listUserCredentials({
         organizationId: input.orgId,
         serverId: input.id,
@@ -198,7 +227,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpCredentialService(ctx.prisma).revokeUserCredentials({
         organizationId: input.orgId,
         serverId: input.id,
@@ -210,26 +239,49 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   listTools: protectedOrganizationProcedure
     .input(mcpServerIdInput)
     .query(async ({ input, ctx }) => {
-      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpToolCatalogService(ctx.prisma).listTools({
         organizationId: input.orgId,
         serverId: input.id,
         userId: ctx.session.user.id,
+        canManage: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: input.orgId,
+          scope: "gateway:manage",
+        }),
+        canInvoke: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: input.orgId,
+          scope: "gateway:invoke",
+        }),
       });
     }),
 
   refreshTools: protectedOrganizationProcedure
     .input(mcpServerIdInput)
     .mutation(async ({ input, ctx }) => {
-      requireGatewayMcpInvoke({ session: ctx.session, orgId: input.orgId });
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      await throwIfGatewayMcpOAuthRateLimited({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
       return new GatewayMcpToolCatalogService(ctx.prisma).listTools({
         organizationId: input.orgId,
         serverId: input.id,
         userId: ctx.session.user.id,
         forceRefresh: true,
+        canManage: hasOrganizationAccess({
+          session: ctx.session,
+          organizationId: input.orgId,
+          scope: "gateway:manage",
+        }),
+        canInvoke: true,
         authorize: (server) => {
-          if (server.authType !== "API_KEY_USER") {
-            requireGatewayMcpAdmin({
+          if (
+            server.authType !== "API_KEY_USER" &&
+            server.authType !== "OAUTH_USER"
+          ) {
+            requireGatewayAdmin({
               session: ctx.session,
               orgId: input.orgId,
             });
@@ -241,13 +293,15 @@ export const gatewayMcpServerRouter = createTRPCRouter({
   listMatching: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
+        type: GatewayMcpServerTypeSchema.optional(),
         searchQuery: z.string().trim().optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).listMatching({
         organizationId: input.orgId,
+        type: input.type,
         searchQuery: input.searchQuery || undefined,
       });
     }),
@@ -265,6 +319,7 @@ export const gatewayMcpServerRouter = createTRPCRouter({
             .min(MIN_TIME_SERIES_TIMESTAMP)
             .max(MAX_TIME_SERIES_TIMESTAMP),
           granularity: z.enum(["day", "week", "month"]),
+          type: GatewayMcpServerTypeSchema.optional(),
           selection: z
             .discriminatedUnion("type", [
               z.object({
@@ -286,12 +341,13 @@ export const gatewayMcpServerRouter = createTRPCRouter({
         ),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayMcpServerService(ctx.prisma).getCallsTimeSeries({
         organizationId: input.orgId,
         fromTimestamp: input.fromTimestamp,
         toTimestamp: input.toTimestamp,
         granularity: input.granularity,
+        type: input.type,
         selection: input.selection,
       });
     }),

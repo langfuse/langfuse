@@ -39,6 +39,8 @@ import {
   InAppAgentSandboxEditArgsSchema,
   InAppAgentSandboxReadArgsSchema,
   InAppAgentSandboxWriteArgsSchema,
+  IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME,
+  IN_APP_AGENT_SANDBOX_MAX_BASH_TIMEOUT_MS,
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_SILENT_MCP_OUTPUT_TYPE,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_OPTIONS,
@@ -80,7 +82,7 @@ export function createSandboxTools(sandbox: InAppAgentSandbox) {
     }),
     bash: createTool({
       id: "bash",
-      description: "Run a shell command.",
+      description: `Run a command with bash -lc in /workspace, without network access. Returns stdout, stderr, and exitCode. timeoutMs defaults to the ${IN_APP_AGENT_SANDBOX_MAX_BASH_TIMEOUT_MS} maximum; a timed-out command exits with 124.`,
       inputSchema: InAppAgentSandboxBashArgsSchema,
       execute: async ({ command, timeoutMs }) =>
         sandbox.bash({ command, timeoutMs }),
@@ -137,11 +139,12 @@ export function withOptionalSilentMcpOutput(params: {
 }): Record<string, Tool> {
   return Object.fromEntries(
     Object.entries(params.tools ?? {}).map(([toolName, tool]) => {
-      // A silenced renderWidget result would reach the drawer as a file
-      // pointer, without the chart its `_meta.widget` carries.
+      // Silenced drawer-rendered tool results reach the UI as a file pointer,
+      // dropping the payload needed to render charts or report link cards.
       if (
         !params.sandbox ||
-        toolName === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME
+        toolName === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME ||
+        toolName === IN_APP_AGENT_PATCH_REPORT_DRAFT_TOOL_NAME
       ) {
         return [toolName, tool];
       }
@@ -257,6 +260,12 @@ const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
   typeof value === "object" &&
   value !== null &&
   typeof (value as { then?: unknown }).then === "function";
+
+/** Prefix of the Langfuse MCP tools, the ones whose result `_meta` the model never sees. */
+export const LANGFUSE_MCP_TOOLSET_NAME = "langfuse";
+
+export const isLangfuseMcpToolName = (toolName: string) =>
+  toolName.startsWith(`${LANGFUSE_MCP_TOOLSET_NAME}_`);
 
 /**
  * Keeps MCP result `_meta` (UI-only data such as `renderWidget`'s chart rows)

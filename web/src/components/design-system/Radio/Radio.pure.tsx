@@ -27,7 +27,7 @@ function Radio({ ref, ...props }: RadioProps) {
       />
       <span
         aria-hidden="true"
-        className="border-control-border peer-checked:border-control-fill peer-focus-visible:ring-ring flex h-4 w-4 items-center justify-center rounded-full border shadow-sm peer-focus-visible:ring-1 peer-focus-visible:outline-hidden peer-disabled:opacity-50 peer-checked:[&>span]:opacity-100"
+        className="border-control-border peer-checked:border-control-fill peer-focus-visible:ring-ring flex h-4 w-4 items-center justify-center rounded-full border peer-focus-visible:ring-1 peer-focus-visible:outline-hidden peer-disabled:opacity-50 peer-checked:[&>span]:opacity-100"
       >
         <span className="bg-control-fill h-2 w-2 rounded-full opacity-0" />
       </span>

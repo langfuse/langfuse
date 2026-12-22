@@ -1,14 +1,28 @@
 import {
+  SESSION_IDLE_MS_MAX,
+  SESSION_IDLE_MS_MIN,
   TRACE_IDLE_MS_MAX,
   TRACE_IDLE_MS_MIN,
+  getSessionIdsFromEvents,
   getTracingReadinessSettings,
   saveTracingReadinessSettings as persistTracingReadinessSettings,
+  type TracingReadinessSettings,
 } from "@langfuse/shared/src/server";
-import { EvalTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  validateEvaluatorFiltersForTarget,
+} from "@langfuse/shared";
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import {
+  auditedQuery,
+  ref,
+} from "@/src/features/audit-logs/server/auditedQuery";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { throwIfSessionEvalsUnavailable } from "@/src/features/evals/server/sessionEvalsAccess";
+import { canViewSessionEvals } from "@/src/features/evals/sessionEvalsAccess";
 import { throwIfTraceTranscriptEvalsUnavailable } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
 import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
@@ -20,9 +34,11 @@ import { RuleService } from "./ruleService";
 import {
   CreateOrAttachFromEvaluatorFiltersSchema,
   CreateRuleSchema,
+  CreateSessionTranscriptRuleSchema,
   CreateTraceTranscriptRuleSchema,
   EvaluatorRulesSchema,
   ExperimentDatasetRulesSchema,
+  ListMatchingSessionsSchema,
   ListRulesSchema,
   RuleAssignmentIdSchema,
   RuleAssignmentSchema,
@@ -33,9 +49,10 @@ import {
   SetRulesEnabledSchema,
   SuggestRuleNameSchema,
   UpdateRuleSchema,
+  type RuleFilterTarget,
 } from "./ruleTypes";
 
-/** Opts into trace transcript rules only when the session passes the evals gate. */
+/** Opts into each transcript target only when the session passes its evals gate. */
 function serviceForContext(ctx: ProjectAuthedContext) {
   return new RuleService(
     ctx.prisma,
@@ -51,8 +68,44 @@ function serviceForContext(ctx: ProjectAuthedContext) {
         ctx.session,
         ctx.session.projectId,
       ),
+      includeSessionTranscriptRules: canViewSessionEvals(
+        ctx.session,
+        ctx.session.projectId,
+      ),
     },
   );
+}
+
+function throwIfRuleTargetUnavailable(
+  ctx: ProjectAuthedContext,
+  targetObject: RuleFilterTarget | undefined,
+) {
+  if (targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
+    throwIfTraceTranscriptEvalsUnavailable(ctx.session, ctx.session.projectId);
+  } else if (targetObject === EvalTargetObject.SESSION_TRANSCRIPT) {
+    throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+  }
+}
+
+async function saveReadinessSettings(
+  ctx: ProjectAuthedContext,
+  settings: Partial<TracingReadinessSettings>,
+) {
+  const before = await getTracingReadinessSettings(ctx.session.projectId);
+  const saved = await persistTracingReadinessSettings(
+    ctx.session.projectId,
+    settings,
+    { userId: ctx.session.user.id },
+  );
+  await auditLog({
+    session: ctx.session,
+    resourceType: "project",
+    resourceId: ctx.session.projectId,
+    action: "update",
+    before,
+    after: saved,
+  });
+  return saved;
 }
 
 export const ruleRouter = createTRPCRouter({
@@ -143,6 +196,51 @@ export const ruleRouter = createTRPCRouter({
       );
     }),
 
+  /**
+   * Sessions with an observation in the window that meets every condition of
+   * a session rule's filter on its own, as when the rule runs, for testing an
+   * evaluator on one. Ordered by each session's latest matching observation.
+   */
+  listMatchingSessions: auditedQuery(
+    protectedProjectProcedure.input(ListMatchingSessionsSchema),
+    { resourceType: "session", action: "list" },
+    async ({ input, ctx, audit }) => {
+      // The filter probes observation fields and the result lists sessions.
+      for (const scope of [
+        "evaluationRule:read",
+        "traces:read",
+        "sessions:read",
+      ] as const) {
+        throwIfNoProjectAccess({
+          session: ctx.session,
+          projectId: ctx.session.projectId,
+          scope,
+        });
+      }
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      const { isValid, issues } = validateEvaluatorFiltersForTarget({
+        targetObject: EvalTargetObject.SESSION_TRANSCRIPT,
+        filter: input.filter,
+      });
+      if (!isValid) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: issues.map(({ message }) => message).join(" "),
+        });
+      }
+      const sessions = await getSessionIdsFromEvents({
+        projectId: ctx.session.projectId,
+        filter: input.filter,
+        from: input.fromTimestamp,
+        to: input.toTimestamp,
+        limit: input.limit,
+      });
+      audit.refs(sessions.map(({ sessionId }) => ref("session", sessionId)));
+      audit.count(sessions.length);
+      return sessions;
+    },
+  ),
+
   suggestName: protectedProjectProcedure
     .input(SuggestRuleNameSchema)
     .mutation(({ input, ctx }) => {
@@ -151,12 +249,7 @@ export const ruleRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "evaluationRule:CUD",
       });
-      if (input.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
-        throwIfTraceTranscriptEvalsUnavailable(
-          ctx.session,
-          ctx.session.projectId,
-        );
-      }
+      throwIfRuleTargetUnavailable(ctx, input.targetObject);
       return serviceForContext(ctx).suggestName({
         ...input,
         projectId: ctx.session.projectId,
@@ -189,7 +282,22 @@ export const ruleRouter = createTRPCRouter({
         ctx.session,
         ctx.session.projectId,
       );
-      return serviceForContext(ctx).createTraceTranscriptRule(
+      return serviceForContext(ctx).createTranscriptRule(
+        { ...input, projectId: ctx.session.projectId },
+        ctx.session.user.id,
+      );
+    }),
+
+  createSessionTranscriptRule: protectedProjectProcedure
+    .input(CreateSessionTranscriptRuleSchema)
+    .mutation(({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: ctx.session.projectId,
+        scope: "evaluationRule:CUD",
+      });
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      return serviceForContext(ctx).createTranscriptRule(
         { ...input, projectId: ctx.session.projectId },
         ctx.session.user.id,
       );
@@ -203,12 +311,7 @@ export const ruleRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "evaluationRule:CUD",
       });
-      if (input.targetObject === EvalTargetObject.TRACE_TRANSCRIPT) {
-        throwIfTraceTranscriptEvalsUnavailable(
-          ctx.session,
-          ctx.session.projectId,
-        );
-      }
+      throwIfRuleTargetUnavailable(ctx, input.targetObject);
       return serviceForContext(ctx).createOrAttachFromEvaluatorFilters(
         { ...input, projectId: ctx.session.projectId },
         ctx.session.user.id,
@@ -223,7 +326,7 @@ export const ruleRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "evaluationRule:CUD",
       });
-      // Trace transcript access is enforced on the stored rule via requireRule's visibility.
+      // Transcript access is enforced on the stored rule via requireRule's visibility.
       return serviceForContext(ctx).update({
         ...input,
         projectId: ctx.session.projectId,
@@ -345,7 +448,7 @@ export const ruleRouter = createTRPCRouter({
           .max(TRACE_IDLE_MS_MAX),
       }),
     )
-    .mutation(async ({ input, ctx }) => {
+    .mutation(({ input, ctx }) => {
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: ctx.session.projectId,
@@ -355,20 +458,29 @@ export const ruleRouter = createTRPCRouter({
         ctx.session,
         ctx.session.projectId,
       );
-      const before = await getTracingReadinessSettings(ctx.session.projectId);
-      const saved = await persistTracingReadinessSettings(
-        ctx.session.projectId,
-        { traceIdleMs: input.traceIdleMs },
-        { userId: ctx.session.user.id },
-      );
-      await auditLog({
+      return saveReadinessSettings(ctx, { traceIdleMs: input.traceIdleMs });
+    }),
+
+  saveSessionIdleTime: protectedProjectProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        sessionIdleMs: z
+          .number()
+          .int()
+          .min(SESSION_IDLE_MS_MIN)
+          .max(SESSION_IDLE_MS_MAX),
+      }),
+    )
+    .mutation(({ input, ctx }) => {
+      throwIfNoProjectAccess({
         session: ctx.session,
-        resourceType: "project",
-        resourceId: ctx.session.projectId,
-        action: "update",
-        before,
-        after: saved,
+        projectId: ctx.session.projectId,
+        scope: "evaluationRule:CUD",
       });
-      return saved;
+      throwIfSessionEvalsUnavailable(ctx.session, ctx.session.projectId);
+      return saveReadinessSettings(ctx, {
+        sessionIdleMs: input.sessionIdleMs,
+      });
     }),
 });

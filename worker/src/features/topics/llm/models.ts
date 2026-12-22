@@ -1,3 +1,4 @@
+/* oxlint-disable no-multi-assign -- baseline before rule enablement */
 import { get_encoding } from "tiktoken";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -35,6 +36,7 @@ import {
   recordTopicModelCall,
   recordTopicRequestBytes,
   recordTopicTokenUsage,
+  type TopicModelCallKind,
 } from "../metrics";
 import {
   llmRequestEgressBytes,
@@ -136,6 +138,7 @@ async function topicModelCall<T>(
   requestBytes: number,
   metadata: TopicCallMetadata | undefined,
   call: (maxRetries: number) => Promise<T>,
+  kind: TopicModelCallKind = stage,
 ): Promise<T> {
   // A summary 429 waits for the trace queue's backoff; other stages keep the SDK's retries.
   const ownRetries = stage === "summary";
@@ -144,6 +147,7 @@ async function topicModelCall<T>(
     async (span) => {
       const fields: Record<string, string | number | string[]> = {
         "langfuse.topics.stage": stage,
+        "langfuse.topics.call": kind,
         "langfuse.topics.model": model.model,
         "langfuse.topics.adapter": model.adapter,
         "langfuse.topics.request_bytes": requestBytes,
@@ -158,11 +162,11 @@ async function topicModelCall<T>(
       for (const [key, value] of Object.entries(identifiers))
         if (value != null) fields[`langfuse.topics.${key}`] = value;
       span.setAttributes(fields);
-      recordTopicRequestBytes(stage, model.adapter, requestBytes);
+      recordTopicRequestBytes(stage, model.adapter, requestBytes, kind);
       for (let attempt = 0; ; attempt++) {
         try {
           const result = await call(ownRetries ? 0 : 2);
-          recordTopicModelCall(stage, model.adapter, {});
+          recordTopicModelCall(stage, model.adapter, {}, kind);
           // Shared egress metric; like llmaj, counted after a successful send.
           recordExportVolume({
             integration: "topics",
@@ -173,10 +177,12 @@ async function topicModelCall<T>(
         } catch (error) {
           const failure = topicProviderError(error, model);
           const { httpStatus } = failure.details;
-          recordTopicModelCall(stage, model.adapter, {
-            httpStatus,
-            reason: failure.reason,
-          });
+          recordTopicModelCall(
+            stage,
+            model.adapter,
+            { httpStatus, reason: failure.reason },
+            kind,
+          );
           const responseMetadata = getTopicTextResponseMetadata(error);
           const failed = {
             ...fields,
@@ -244,6 +250,9 @@ async function structuredCall<T>(
     return priced;
   }
   const trace = await topicTraceSink(traceName, projectId, metadata);
+  let kind: TopicModelCallKind = stage;
+  if (traceName === "topics-merge-judge") kind = "merge_judge";
+  if (traceName === "topics-hierarchy") kind = "hierarchy";
   const result = await topicModelCall(
     stage,
     model,
@@ -265,11 +274,13 @@ async function structuredCall<T>(
             }
           : undefined,
       }),
+    kind,
   );
-  recordTopicTokenUsage(stage, {
-    input: result.usage.inputTokens,
-    output: result.usage.outputTokens,
-  });
+  recordTopicTokenUsage(
+    stage,
+    { input: result.usage.inputTokens, output: result.usage.outputTokens },
+    kind,
+  );
   // A paid response can fail local validation during a naming retry.
   const priced = await priceResponse(result);
   return { output: schema.parse(result.output), ...priced };
@@ -488,13 +499,29 @@ function namingRandom(seed: string) {
   };
 }
 
+// A topic whose previous naming failed is named on less: a filter or timeout often repeats on the same evidence.
+const NAMING_RETRY_MAX_MEMBERS = 10;
+const NAMING_RETRY_SUMMARY_CHARS = 200;
+
+/** The summary's first characters, never ending inside a surrogate pair. */
+function truncateNamingSummary(summary: string, maxChars: number): string {
+  if (summary.length <= maxChars) return summary;
+  const last = summary.charCodeAt(maxChars - 1);
+  return summary.slice(
+    0,
+    last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars,
+  );
+}
+
 /**
  * Packs complete summaries in seeded random order within the request budget.
  * Shuffles the group's owned array in place; selected members retain their source.
+ * Shorter evidence is at most 10 members, truncated summaries and no contrasts.
  */
 export async function prepareTopicNamingGroup<T extends { summary: string }>(
   group: { members: T[]; contrasts: NamingSummary[] },
   seed: string,
+  shorterEvidence = false,
 ): Promise<PreparedTopicNamingGroup<T>> {
   if (group.members.length === 0)
     throw new Error("Naming requires one non-empty effective group.");
@@ -509,7 +536,7 @@ export async function prepareTopicNamingGroup<T extends { summary: string }>(
     const contrasts: EncodedNamingSummary[] = [];
     let contrastTokens = 0;
     let contrastBytes = 0;
-    for (const value of group.contrasts.slice(0, 3)) {
+    for (const value of group.contrasts.slice(0, shorterEvidence ? 0 : 3)) {
       const encoded = await encodeNamingSummary(
         value,
         counter,
@@ -539,7 +566,12 @@ export async function prepareTopicNamingGroup<T extends { summary: string }>(
     let memberTokens = 0;
     let memberBytes = 0;
     const random = namingRandom(seed);
-    for (let index = 0; index < group.members.length; index++) {
+    for (
+      let index = 0;
+      index < group.members.length &&
+      (!shorterEvidence || members.length < NAMING_RETRY_MAX_MEMBERS);
+      index++
+    ) {
       const selected =
         index + Math.floor(random() * (group.members.length - index));
       [group.members[index], group.members[selected]] = [
@@ -548,7 +580,12 @@ export async function prepareTopicNamingGroup<T extends { summary: string }>(
       ];
       const source = group.members[index];
       const encoded = await encodeNamingSummary(
-        { id: `m${index + 1}`, summary: source.summary },
+        {
+          id: `m${index + 1}`,
+          summary: shorterEvidence
+            ? truncateNamingSummary(source.summary, NAMING_RETRY_SUMMARY_CHARS)
+            : source.summary,
+        },
         counter,
         tokenBudget - memberTokens - 1,
         byteBudget - memberBytes - 1,
@@ -633,6 +670,52 @@ async function prepareNamingConflict(conflict: NamingConflict) {
   } finally {
     counter.free();
   }
+}
+
+/** A structured call on the project's clustering model for the merge judge. */
+export async function mergeJudgeCall<T>(
+  models: TopicsModels,
+  system: string,
+  input: string,
+  schema: z.ZodType<T>,
+  outputLimit: number,
+  onCost?: (costDetails: Record<string, number>) => void,
+) {
+  return structuredCall(
+    [{ text: system }],
+    input,
+    schema,
+    outputLimit,
+    "naming",
+    models.clustering,
+    models.projectId,
+    undefined,
+    "topics-merge-judge",
+    onCost,
+  );
+}
+
+/** A structured call on the project's clustering model for parent topics (names and placement). */
+export async function hierarchyCall<T>(
+  models: TopicsModels,
+  system: string,
+  input: string,
+  schema: z.ZodType<T>,
+  outputLimit: number,
+  onCost?: (costDetails: Record<string, number>) => void,
+) {
+  return structuredCall(
+    [{ text: system }],
+    input,
+    schema,
+    outputLimit,
+    "naming",
+    models.clustering,
+    models.projectId,
+    undefined,
+    "topics-hierarchy",
+    onCost,
+  );
 }
 
 export async function nameTopicGroup(

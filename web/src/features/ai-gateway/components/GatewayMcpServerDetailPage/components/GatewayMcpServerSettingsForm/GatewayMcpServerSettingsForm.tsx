@@ -13,6 +13,7 @@ import {
 
 export type GatewayMcpServerSettingsFormProps = {
   gatewayBaseUrl: string;
+  oauthCallbackUrl?: string;
   initialValues: GatewayMcpServerFormValues;
   existingServer?: ExistingGatewayMcpServerAuth;
   readOnly: boolean;
@@ -25,6 +26,7 @@ export type GatewayMcpServerSettingsFormProps = {
 
 export function GatewayMcpServerSettingsForm({
   gatewayBaseUrl,
+  oauthCallbackUrl,
   initialValues,
   existingServer,
   readOnly,
@@ -40,6 +42,8 @@ export function GatewayMcpServerSettingsForm({
     endpointUrl,
     submitDisabledReason,
     requiresSharedApiKey,
+    requiresOAuthClientSecret,
+    canKeepExistingOAuthClientSecret,
     willClearUserCredentials,
     isDirty,
   } = useGatewayMcpServerForm({
@@ -71,9 +75,13 @@ export function GatewayMcpServerSettingsForm({
             <GatewayMcpServerFormFields
               form={form}
               endpointUrl={endpointUrl}
+              oauthCallbackUrl={oauthCallbackUrl}
               readOnly={readOnly}
+              isEditMode={Boolean(existingServer)}
               requiresSharedApiKey={requiresSharedApiKey}
+              requiresOAuthClientSecret={requiresOAuthClientSecret}
               hasExistingSharedApiKey={existingServer?.hasSharedCredential}
+              hasExistingOAuthClientSecret={canKeepExistingOAuthClientSecret}
               willClearUserCredentials={willClearUserCredentials}
               errorMessage={errorMessage}
             />

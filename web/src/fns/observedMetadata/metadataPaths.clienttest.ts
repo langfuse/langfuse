@@ -4,12 +4,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   collectMetadataPathTypes,
+  type StoredKeyInfo,
+} from "./collectMetadataPathTypes";
+import {
   MAX_PATHS_PER_PROJECT,
   MAX_VALUES_PER_KEY,
-  mergePathType,
-  observedMetadataOptions,
-  type StoredKeyInfo,
-} from "./metadataPaths";
+} from "@/src/constants/observedMetadata";
+import { mergePathType } from "./mergePathType";
+import { getObservedMetadataOptions } from "./getObservedMetadataOptions";
 
 describe("collectMetadataPathTypes", () => {
   it("records top-level keys with observed value types", () => {
@@ -164,10 +166,10 @@ describe("mergePathType", () => {
   });
 });
 
-describe("observedMetadataOptions", () => {
+describe("getObservedMetadataOptions", () => {
   it("is empty without observed paths, so callers can skip the merge", () => {
-    expect(observedMetadataOptions(undefined)).toEqual({});
-    expect(observedMetadataOptions({})).toEqual({});
+    expect(getObservedMetadataOptions(undefined)).toEqual({});
+    expect(getObservedMetadataOptions({})).toEqual({});
   });
 
   it("offers sorted keys under `metadata`, omitting mixed/unknown types", () => {
@@ -178,7 +180,7 @@ describe("observedMetadataOptions", () => {
       both: { type: "mixed" },
       nullish: { type: "" },
     };
-    expect(observedMetadataOptions(paths).metadata).toEqual([
+    expect(getObservedMetadataOptions(paths).metadata).toEqual([
       { value: "both" },
       { value: "hej", type: "number" },
       { value: "nullish" },
@@ -188,7 +190,7 @@ describe("observedMetadataOptions", () => {
   });
 
   it("exposes per-key values under `metadata.<key>` for the value stage", () => {
-    const out = observedMetadataOptions({
+    const out = getObservedMetadataOptions({
       region: { type: "string", values: ["eu", "us"] },
       scope: { type: "object" },
     });

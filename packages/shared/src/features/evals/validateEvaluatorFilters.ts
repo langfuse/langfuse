@@ -8,7 +8,10 @@ import type { FilterCondition, FilterState } from "../../types";
 import type { EvalFilterDefinition } from "./filterFields";
 import { eventFilterDefinition } from "./spanFilters";
 import { experimentEvalFilterColumns } from "./experimentFilters";
-import { traceTranscriptFilterDefinition } from "./traceTranscriptFilters";
+import {
+  sessionTranscriptFilterDefinition,
+  traceTranscriptFilterDefinition,
+} from "./traceTranscriptFilters";
 import { COMPATIBLE_FILTER_TYPES } from "../../server/clickhouse/filterTypeCompatibility";
 import {
   EvalTargetObject,
@@ -41,11 +44,12 @@ const TARGET_LABELS: Record<EvalTargetObjectType, string> = {
   [EvalTargetObject.EVENT]: "observation",
   [EvalTargetObject.EXPERIMENT]: "experiment",
   [EvalTargetObject.TRACE_TRANSCRIPT]: "trace",
+  [EvalTargetObject.SESSION_TRANSCRIPT]: "session",
   [EvalTargetObject.TRACE]: "legacy trace",
   [EvalTargetObject.DATASET]: "legacy dataset",
 };
 
-const getFilterDefinitionForTarget = (
+export const getFilterDefinitionForTarget = (
   targetObject: EvalTargetObjectType,
 ): EvalFilterDefinition => {
   switch (targetObject) {
@@ -55,6 +59,8 @@ const getFilterDefinitionForTarget = (
       return { columns: evalDatasetFormFilterCols };
     case EvalTargetObject.TRACE_TRANSCRIPT:
       return traceTranscriptFilterDefinition;
+    case EvalTargetObject.SESSION_TRANSCRIPT:
+      return sessionTranscriptFilterDefinition;
     case EvalTargetObject.EVENT:
       return eventFilterDefinition;
     case EvalTargetObject.EXPERIMENT:

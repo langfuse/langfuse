@@ -20,14 +20,16 @@
 - tRPC router registry: `src/server/api/root.ts`
 - tRPC routers: `src/server/api/routers/*`, `src/features/*/server/*`
 - Public REST API routes: `src/pages/api/public/*`
+- Ingestion uploads use the decoded OTLP body length or the route's enforced `config.api.bodyParser.sizeLimit` in bytes. Pass the configured value directly so the serializer's bound tracks parser changes. Omit the bound if unknown.
 - Public eval APIs: `src/pages/api/public/v2/{evaluators,evaluation-rules}/*`
 - Feature modules: `src/features/*`
 - Topics: read [`src/features/topics/README.md`](src/features/topics/README.md) before changing access, result queries, run controls, or map interactions.
+- Topics management: `src/features/topics/server/management.ts` serves the unstable `topic-facets` and `topic-maps` routes and MCP. Derive the actor from the authorized project, not the body. Trace previews and single-trace MCP tests also require `traces:read`.
 - Reusable UI components: `src/components/*`
 - Tests:
-  - Server integration tests: `src/__tests__/server/*.servertest.ts`
-  - Server unit tests: `src/__tests__/server/unit/*.servertest.ts`
-  - Client tests: `src/**/*.clienttest.ts(x)`
+  - Default to `*.unit.test.ts` with `vitest` imports for pure helpers. Put server units in `src/__tests__/server/unit/` and client units beside their source in `src/` or `.storybook/docs/`.
+  - Use `*.clienttest.ts(x)` for the DOM, Vite transforms or Vitest module mocks. Test components in Storybook.
+  - Use `*.servertest.ts` for server integration tests and units that need Vitest.
   - E2E: `src/__e2e__/*`
 
 ## Shared Package Imports
@@ -103,6 +105,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   cross-view extension playbook — the bar is intended to become the primary
   filter interface for every filterable view, so new filtering work extends it
   through that contract rather than forking it.
+- A draggable panel edge has one look, defined once by `ResizeEdgeBar`: nothing at rest, a soft bar on hover or keyboard focus, darker while dragged; touch screens show the soft bar at rest. Split panels use `ResizableHandle`, which renders it. Any other edge renders `ResizeEdgeBar` inside a `group/resize` handle that sets `aria-orientation`, and passes `isResizing` when it tracks the drag itself. Do not add grips, colours, or a hand-written hover style to a resize edge.
 - When fixing an isolated styling issue in an individual component, create or
   update a component story first, following
   `../.agents/skills/storybook/SKILL.md`.
@@ -118,6 +121,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   `src/features/rbac/utils/checkOrganizationAccess.ts`.
 - Entitlements guidance lives in `src/features/entitlements/README.md`.
 - Follow the [error and success feedback guidelines](docs/error-feedback.md): render feedback inline in context and treat toasts as a fallback only.
+- Build forms with the [form validation defaults](docs/form-validation.md): a shared Zod schema in the resolver, `useFormSubmission` to map server validation errors onto fields, and inline form errors and success instead of toasts.
 - Prefer Shadcn/ui primitives from `src/components/ui`; if a missing component
   must be installed, ask the user before doing so.
 - When you surface a score in the UI, always show its level
@@ -207,7 +211,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Observations v2 pages can be short or empty while `meta.cursor` exists because
   the endpoint bounds scan work. End pagination only when the cursor is absent;
   never derive completion from the number of returned rows.
-- Internal `events.all`, `listCursor`, `countAll`, `sessionAll`, and bulk `filterOptions` accept optional `agentScope: { name?, requireRun? }` alongside ordinary filters: `name` keeps rows carrying that exact agent name, `requireRun: true` keeps verified agent runs, both set means their AND; `requireRun: false` adds nothing. Dashboard tRPC and streaming requests share `executeQueryInput` and accept the same scope only for v2 `observations`; other versions/views reject it before execution. Import the scope schema/type from `@langfuse/shared`; the server owns the fixed metadata aliases and run markers. Routers and services turn the scope into row conditions with `agentScopeConditions` (`@langfuse/shared/src/server`) and pass them as `extraEventsConditions`; the query layer below knows no agent scope.
+- Internal `events.all`, `listCursor`, `countAll`, `sessionAll` and bulk `filterOptions` accept `agentScope` alongside ordinary filters. An exact `name` and positive `requireRun` independently restrict rows. Only `all`, `countAll` and v2 observation dashboards (tRPC and SSE) accept `selection: "runs"` for a named agent. Gate this with `canViewAgents` and supply the effective bounded period. Use `agentEventSelection` for events lists and counts and `agentScopeConditions` for direct predicates and dashboard conditions. Keep derived selections out of native Tracing URLs, persisted filters and public requests.
 - Public eval endpoints should keep the split between reusable `evaluators`
   and ingestion-scoped `evaluation-rules`; do not leak `EvalTemplate` or
   `JobConfiguration` naming into the public contract.
@@ -237,13 +241,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   transforms/imports and made Vitest about 27–30% slower. The integration and
   unit source projects stay separate because only integration tests run the
   database `globalSetup`.
-- Keep CI web server tests at eight workers on an eight-vCPU runner unless a
-  new benchmark supports changing both together. With the current 4,237-test
-  suite, median Vitest duration was 82s at 8 workers/8 vCPUs, 115s at
-  4 workers/8 vCPUs, and 145s at 8 workers/4 vCPUs (measured 2026-08-06).
-- For small utility functions, prefer Vitest in-source tests when colocated
-  coverage is the simplest option, especially when the test needs access to
-  private implementation details without widening the module API.
+- Benchmark the full `tests-web` step before changing worker counts or runner size.
 - Do not extract private utility functions into separate files only to make
   them testable. Keep them local unless the user explicitly asks for extraction
   or the utility is meaningfully reused.
@@ -253,9 +251,9 @@ Sentry instrumentation skill first and decide whether it should capture at all
 - Dev: `pnpm --filter web run dev`
 - Lint: `pnpm --filter web run lint`
 - Lint fix: `pnpm --filter web run lint:fix`
-- Typecheck: `pnpm --filter web run typecheck`
+- `pnpm --filter web run typecheck` uses the workspace-pinned Bun checker.
+- Bun unit tests: `pnpm --filter web run test:unit` after building shared. Unfiltered `test` and `test-client` split their files between Bun and Vitest. Filters use Vitest only.
 - Server tests: `pnpm --filter web run test <args>`
-- In-source tests: `pnpm --filter web run test:in-source <args>`
 - Client tests: `pnpm --filter web run test-client <args>`
 - E2E tests: `pnpm --filter web run test:e2e`
 - AI Gateway E2E tests against the local configured stack (also run in CI for AI Gateway changes): `pnpm --filter web run test:e2e:ai-gateway`. Vitest starts the built `ai-gateway` binary (`pnpm --filter ai-gateway build`, or `LANGFUSE_AI_GATEWAY_BIN`) and sends the client traffic through it. Each provider suite in `src/__e2e__/ai-gateway/` is skipped locally without its credentials; run one with `pnpm --filter web run test:e2e:ai-gateway src/__e2e__/ai-gateway/<provider>.gatewaye2e.ts`.
@@ -313,22 +311,17 @@ Sentry instrumentation skill first and decide whether it should capture at all
 
 ## Package-Specific Rules
 
-- Internal-only UI features use `useInternalFeaturesEnabled()` and the shared orange `InternalFeatureBadge`; do not add per-feature internal flags. Eligibility and opt-out rules are documented in `src/features/feature-flags/README.md`; internal access does not grant admin permissions.
+- Internal-only UI features use `useInternalFeaturesEnabled()` and the shared `<FeatureReleaseStatus status="internal" />` badge; do not add per-feature internal flags. Eligibility and opt-out rules are documented in `src/features/feature-flags/README.md`; internal access does not grant admin permissions.
 
 - Router style is Pages Router-centric; follow existing routing patterns.
 - In `src/pages`, do not keep both `foo.ts(x)` and a `foo/` folder. If the
   folder exists, put the route implementation in `foo/index.ts(x)` instead.
 - Keep tests independent; no reliance on test execution order.
-- Confirm the target `*.clienttest.*` or `*.servertest.*` file exists before passing a pattern to `vitest run`; source files do not always have a matching colocated test file.
+- Confirm the target `*.unit.test.ts`, `*.clienttest.*` or `*.servertest.*` file exists before passing a pattern to `vitest run`; source files do not always have a matching colocated test file.
 - When passing a Vitest file or pattern through `pnpm --filter web ...`, make it
   relative to `web/` because the script runs with `web` as the working
-  directory. Example: use `src/features/widgets/chart-library/utils.clienttest.ts`,
-  not `web/src/features/widgets/chart-library/utils.clienttest.ts`.
-- Prefer separate test files for components, integration coverage, and broader
-  behaviors; use Vitest in-source tests mainly for small-scoped utilities.
-- Run Vitest in-source utility coverage with `pnpm --filter web run test:in-source`;
-  do not try to target these through `test-client` or by assuming a separate
-  `*.clienttest.*`/`*.servertest.*` file exists.
+  directory. Example: use `src/features/widgets/chart-library/utils.unit.test.ts`,
+  not `web/src/features/widgets/chart-library/utils.unit.test.ts`.
 - Do not hand-edit build artifacts: `.next/*`, `dist/*`.
 
 <!-- BEGIN:nextjs-agent-rules -->

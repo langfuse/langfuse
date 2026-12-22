@@ -11,7 +11,7 @@ import { getExternalLinkAttributes } from "../internal/fns/getExternalLinkAttrib
 
 // Offset the focus padding so the focus ring clears the text without shifting layout.
 const inlineButtonClasses = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50 text-muted-foreground hover:text-foreground underline focus-visible:ring-foreground/20 h-auto px-0 py-0 focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-sm transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50 text-muted-foreground hover:text-foreground underline focus-visible:ring-foreground/20 h-auto px-0 py-0 focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5",
 );
 
 type InlineButtonProps = {

@@ -43,8 +43,8 @@ import { useTableViewFilterChange } from "@/src/components/table/table-view-pres
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { api } from "@/src/utils/api";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { type RouterOutput } from "@/src/utils/types";
 import {
   DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
@@ -238,6 +238,8 @@ export function UsersTable({
     filterOptions: v4FacetOptions,
     isFilterOptionsPending: isV4FacetOptionsPending,
     erroredColumns,
+    retryingColumns,
+    retryColumn,
     loadingColumns,
     requestColumns,
   } = useEventsFilterOptions({
@@ -246,6 +248,7 @@ export function UsersTable({
     refiningFilter: filterCore.filterState,
     lazy: true,
     enabled: isV4,
+    silence422: true,
   });
 
   const isSidebarFilterLoading = isV4
@@ -260,6 +263,9 @@ export function UsersTable({
     {
       loading: isSidebarFilterLoading,
       loadingColumns,
+      erroredColumns,
+      retryingColumns,
+      onRetryColumn: retryColumn,
       isV4,
     },
   );
@@ -554,16 +560,22 @@ export function UsersTable({
       data: userRowData.rows?.map((t) => ({
         userId: t.id,
         environment: t.environment ?? undefined,
-        totalTraces: compactNumberFormatter(Number(t.traceCount)),
+        totalTraces: formatNumber(Number(t.traceCount), {
+          notation: "compact",
+        }),
         firstEvent: t.firstTrace?.toLocaleString() ?? "No event yet",
         lastEvent: t.lastTrace?.toLocaleString() ?? "No event yet",
-        totalEvents: compactNumberFormatter(
+        totalEvents: formatNumber(
           isV4
             ? Number(t.totalObservations ?? 0)
             : Number(t.totalTraces ?? 0) + Number(t.totalObservations ?? 0),
+          { notation: "compact" },
         ),
-        totalTokens: compactNumberFormatter(t.totalTokens ?? 0),
-        totalCost: usdFormatter(t.sumCalculatedTotalCost ?? 0, 2, 2),
+        totalTokens: formatNumber(t.totalTokens ?? 0, { notation: "compact" }),
+        totalCost: formatUsd(t.sumCalculatedTotalCost ?? 0, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }),
       })),
     } as const;
   })();
@@ -594,7 +606,9 @@ export function UsersTable({
               tableName={usersFilterConfig.tableName}
               observed={observedOptions}
               erroredColumns={erroredColumns}
+              retryingColumns={retryingColumns}
               onRequestColumns={requestColumns}
+              onRetryColumn={retryColumn}
               registry={
                 isV4 ? USERS_FIELD_REGISTRY : LEGACY_USERS_FIELD_REGISTRY
               }

@@ -21,6 +21,10 @@ const AUDIT_LOG_RELAY_LOCK_KEY = "langfuse:audit-log-relay";
 
 const DEFAULT_BATCH_SIZE = 5_000;
 
+// Rows written in a burst of large payloads can make a claim too large to
+// read, so the batch is halved at most this many times (5,000 down to 625).
+const MAX_BATCH_SIZE_REDUCTIONS = 3;
+
 // A row whose payload could not be mapped is claimed again after this delay,
 // so a payload written by a newer web version relays once the worker that
 // knows its schema is deployed.
@@ -49,6 +53,10 @@ const LOGGED_FAILURES_MAX = 10;
  * back, so the rows stay and the next batch retries them. A retry can insert
  * a row a second time; `audit_logs` collapses rows by id.
  *
+ * A claim whose rows are too large for Prisma to return halves the batch
+ * size for the next batch, and every relayed batch that comes back non-full
+ * doubles it back towards `batchSize`.
+ *
  * One worker task keeps the Redis lease and relays every interval. The other
  * tasks check for a free lease every half lease TTL, so a lease left by a
  * crashed task is taken over within 1.5 lease TTLs, and a task whose batches
@@ -67,10 +75,18 @@ export class AuditLogRelay extends PeriodicExclusiveRunner {
   private holdsLease = false;
   private stopped = false;
   private consecutiveFailures = 0;
+  private batchSizeReductions = 0;
   private lastStagingMetricsAt = 0;
 
   protected get defaultIntervalMs(): number {
     return this.intervalMs;
+  }
+
+  private get currentBatchSize(): number {
+    return Math.max(
+      Math.floor(this.batchSize / 2 ** this.batchSizeReductions),
+      1,
+    );
   }
 
   constructor(
@@ -138,15 +154,28 @@ export class AuditLogRelay extends PeriodicExclusiveRunner {
       return this.leaseCheckIntervalMs;
     }
 
+    const batchSize = this.currentBatchSize;
     try {
-      const result = await this.relayBatch();
+      const result = await this.relayBatch(batchSize);
       this.consecutiveFailures = 0;
       // A full batch means more rows are waiting, so run again right away.
-      if (result.claimed === this.batchSize) return 0;
+      // Those rows may still be the ones that were too large to read at the
+      // doubled size, so the batch only grows once the backlog has drained.
+      if (result.claimed === batchSize) return 0;
+      this.doubleBatchSize();
       return lease === "acquired" ? undefined : this.leaseCheckIntervalMs;
     } catch (error) {
-      logger.error(`${this.instanceName}: Failed to relay a batch`, { error });
+      logger.error(`${this.instanceName}: Failed to relay a batch`, {
+        error,
+        batchSize,
+      });
       this.markRunFailed(error);
+      recordIncrement(`${METRIC_PREFIX}.relay_errors`, 1);
+      // The claim failed on the size of the rows rather than on this task, so
+      // the smaller batch runs right away and does not count towards the
+      // lease handover. Once the batch cannot shrink further, the failure
+      // backs off like any other.
+      if (isResultTooLargeError(error) && this.halveBatchSize()) return 0;
       return this.backOffAfterFailure();
     } finally {
       await this.recordStagingMetrics();
@@ -195,9 +224,11 @@ export class AuditLogRelay extends PeriodicExclusiveRunner {
    * Relays one batch without taking the lease. Rejects, with every claimed
    * row left in place, when the ClickHouse insert or the transaction fails.
    */
-  public async relayBatch(): Promise<AuditLogRelayBatchResult> {
+  public async relayBatch(
+    batchSize = this.currentBatchSize,
+  ): Promise<AuditLogRelayBatchResult> {
     const outcome = await prisma.$transaction(
-      (tx) => this.relayClaimedRows(tx),
+      (tx) => this.relayClaimedRows(tx, batchSize),
       { timeout: this.transactionTimeoutMs },
     );
     this.reportBatch(outcome);
@@ -210,8 +241,9 @@ export class AuditLogRelay extends PeriodicExclusiveRunner {
 
   private async relayClaimedRows(
     tx: Prisma.TransactionClient,
+    batchSize: number,
   ): Promise<BatchOutcome> {
-    const rows = await claimStagingRows(tx, this.batchSize);
+    const rows = await claimStagingRows(tx, batchSize);
     const { records, failures } = mapStagingRows(rows);
     await this.relayRecords(tx, records);
     await markFailedRows(tx, failures);
@@ -252,8 +284,29 @@ export class AuditLogRelay extends PeriodicExclusiveRunner {
     );
   }
 
+  /** Returns false when the batch has already been halved as often as allowed. */
+  private halveBatchSize(): boolean {
+    if (this.batchSizeReductions >= MAX_BATCH_SIZE_REDUCTIONS) return false;
+    const previousBatchSize = this.currentBatchSize;
+    this.batchSizeReductions += 1;
+    logger.warn(
+      `${this.instanceName}: Claimed rows are too large to read, halving the batch size`,
+      { previousBatchSize, batchSize: this.currentBatchSize },
+    );
+    return true;
+  }
+
+  private doubleBatchSize(): void {
+    if (this.batchSizeReductions === 0) return;
+    const previousBatchSize = this.currentBatchSize;
+    this.batchSizeReductions -= 1;
+    logger.info(`${this.instanceName}: Doubling the batch size`, {
+      previousBatchSize,
+      batchSize: this.currentBatchSize,
+    });
+  }
+
   private backOffAfterFailure(): number {
-    recordIncrement(`${METRIC_PREFIX}.relay_errors`, 1);
     this.consecutiveFailures += 1;
     if (this.consecutiveFailures >= LEASE_HANDOVER_AFTER_FAILURES) {
       this.consecutiveFailures = 0;
@@ -272,6 +325,7 @@ export class AuditLogRelay extends PeriodicExclusiveRunner {
       return;
     }
     this.lastStagingMetricsAt = now;
+    recordGauge(`${METRIC_PREFIX}.batch_size`, this.currentBatchSize);
 
     // Metrics must not stop the relay, so a failed query is only logged.
     try {
@@ -380,6 +434,17 @@ async function readStagingMetrics(): Promise<StagingMetricsRow> {
     `,
   ]);
   return metrics;
+}
+
+/**
+ * Prisma cannot hand a query result to Node once it exceeds Node's maximum
+ * string length, which a batch of large payloads can reach.
+ */
+function isResultTooLargeError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /Failed to convert rust `?String`? into napi `?string`?/.test(error.message)
+  );
 }
 
 function describeError(error: unknown): string {

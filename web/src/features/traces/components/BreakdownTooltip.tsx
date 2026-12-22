@@ -7,8 +7,8 @@ import { ControlledCustomTooltip } from "@/src/components/design-system/Controll
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { type Details } from "@/src/features/traces/fns/calculateAggregatedUsage";
 import { SquareArrowOutUpRight, InfoIcon } from "@langfuse/icons";
-import { centCostFormatter } from "@/src/fns/formatting/centCostFormatter.pure";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/src/utils/tailwind";
 
@@ -73,12 +73,17 @@ export const BreakdownTooltip = ({
     const numericValue = value instanceof Decimal ? value.toNumber() : value;
     if (!isCost) return numericValue ? numericValue.toLocaleString() : "0";
 
-    return numericValue === 0 ? "—" : centCostFormatter(numericValue);
+    return numericValue === 0
+      ? "—"
+      : formatUsd(numericValue, { style: "cents" });
   };
   /** Full-precision cost for the value's `title`. */
   const formatExactValue = (value: number | Decimal) =>
     isCost && !new Decimal(value).isZero()
-      ? usdFormatter(value, costFractionDigits, costFractionDigits)
+      ? formatUsd(value, {
+          minimumFractionDigits: costFractionDigits,
+          maximumFractionDigits: costFractionDigits,
+        })
       : undefined;
   /** Usage rows show bars and percentages only on the cost breakdown. */
   const showShares = isCost;

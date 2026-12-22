@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
-  EvalTargetObject,
   EvalTemplateType,
+  isTranscriptTargetObject,
   observationVariableMappingList,
   singleFilterList,
 } from "@langfuse/shared";
@@ -20,7 +19,7 @@ import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTarge
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
-import { traceTranscriptAssignments } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
+import { transcriptAssignments } from "@/src/features/evals/v2/fns/rules/transcriptAssignments";
 
 type Rule = RouterOutputs["evalsV2"]["rules"]["get"];
 
@@ -101,13 +100,12 @@ export function EditRuleDialogContent({
       name: draft.name.trim(),
       filter: draft.filter,
       sampling: draft.sampling,
-      evaluatorMappings:
-        rule.targetObject === EvalTargetObject.TRACE_TRANSCRIPT
-          ? traceTranscriptAssignments(draft.assignments)
-          : draft.assignments.map((assignment) => ({
-              evaluatorId: assignment.evaluatorId,
-              variableMapping: assignment.variableMapping,
-            })),
+      evaluatorMappings: isTranscriptTargetObject(rule.targetObject)
+        ? transcriptAssignments(draft.assignments)
+        : draft.assignments.map((assignment) => ({
+            evaluatorId: assignment.evaluatorId,
+            variableMapping: assignment.variableMapping,
+          })),
     });
     capture("evaluation_rules:update", {
       assignmentCount: draft.assignments.length,
@@ -135,11 +133,6 @@ export function EditRuleDialogContent({
         evaluatorTypes: [...new Set(detachedTypes)],
       });
     }
-    showSuccessToast({
-      operation: "evaluation_rule.update",
-      title: "Rule saved",
-      description: "Your changes have been saved.",
-    });
     await Promise.all([
       utils.evalsV2.rules.list.invalidate({ projectId }),
       utils.evalsV2.rules.filterOptions.invalidate({ projectId }),

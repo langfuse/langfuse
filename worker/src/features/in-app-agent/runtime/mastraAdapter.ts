@@ -38,6 +38,7 @@ export function toMastraRunInput(input: AgUiRunAgentInput) {
 export function normalizeMastraEvent(
   adapterEvent: unknown,
   input: Pick<AgUiRunAgentInput, "parentRunId">,
+  getModelObservationId?: (toolCallId: string) => string | undefined,
 ): AgUiEvent[] {
   const event = AgentEventSchema.parse(adapterEvent);
   if (event.type === EventType.RUN_FINISHED) {
@@ -52,15 +53,19 @@ export function normalizeMastraEvent(
       // Halo resumes approved tools from its durable transcript, independently
       // of the adapter's in-memory interrupt state.
       return [
-        ...interrupts.map(({ toolCallId, metadata }): AgUiEvent => ({
-          type: EventType.CUSTOM,
-          name: "on_interrupt",
-          value: {
-            ...metadata.mastra,
-            type: "mastra_suspend",
-            toolCallId,
-          },
-        })),
+        ...interrupts.map(({ toolCallId, metadata }): AgUiEvent => {
+          const modelObservationId = getModelObservationId?.(toolCallId);
+          return {
+            type: EventType.CUSTOM,
+            name: "on_interrupt",
+            value: {
+              ...metadata.mastra,
+              type: "mastra_suspend",
+              toolCallId,
+              ...(modelObservationId ? { modelObservationId } : {}),
+            },
+          };
+        }),
         {
           type: EventType.RUN_FINISHED,
           threadId: event.threadId,

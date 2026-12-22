@@ -77,6 +77,7 @@ export function useLineChartTimeSeries({
   connectNulls = false,
   hideXAxisLabels = false,
   compactYAxis = false,
+  yBounds,
 }: ChartProps) {
   const allDimensions = useMemo(() => getUniqueDimensions(data), [data]);
   const groupedData = useMemo(
@@ -138,7 +139,7 @@ export function useLineChartTimeSeries({
         label:
           getPlainTextFromReactNode(config?.[dimension]?.label ?? dimension) ??
           dimension,
-        color: seriesColor(index),
+        color: config?.[dimension]?.color || seriesColor(index),
       })),
     [dimensions, config],
   );
@@ -207,8 +208,11 @@ export function useLineChartTimeSeries({
     connectNulls,
     thresholds: chartThresholds,
     sync,
+    onTimeRangeSelect: sync?.onTimeRangeSelect,
+    timeRangeSync: sync?.timeRangeSync,
     legend: chartLegend,
     compactYAxis,
+    yBounds,
   };
   return {
     visualization: {

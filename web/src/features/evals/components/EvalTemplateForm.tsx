@@ -1,3 +1,4 @@
+/* oxlint-disable no-lonely-if -- baseline before rule enablement */
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { useState } from "react";
@@ -688,7 +689,7 @@ const InnerEvalTemplateForm = (props: {
                               </a>
                             </>
                           }
-                          className="text-sm font-normal"
+                          labelEmphasis="normal"
                         />
                       </FormDescription>
                     </div>

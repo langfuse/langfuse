@@ -2993,6 +2993,53 @@ describe("queryBuilder", () => {
         );
       });
 
+      it("splits tokens per second into input, output and total, NULL for durations <= 0, on the v2 events view", async () => {
+        const projectId = randomUUID();
+        const base = Math.floor(Date.now() / 1000) * 1_000_000;
+        const generation = (startMs: number, endMs: number) =>
+          createEvent({
+            project_id: projectId,
+            type: "GENERATION",
+            name: "tps-split",
+            start_time: base + startMs * 1000,
+            completion_start_time: base + startMs * 1000,
+            end_time: base + endMs * 1000,
+            usage_details: { input: 10_000, output: 200, total: 10_200 },
+          });
+        await createEventsCh([
+          generation(0, 2000),
+          // Zero duration and end before start (clock skew) have no rate.
+          generation(3000, 3000),
+          generation(5000, 4000),
+        ]);
+
+        const result = await executeQuery(
+          projectId,
+          {
+            view: "observations",
+            dimensions: [],
+            metrics: [
+              { measure: "inputTokensPerSecond", aggregation: "avg" },
+              { measure: "outputTokensPerSecond", aggregation: "avg" },
+              { measure: "tokensPerSecond", aggregation: "avg" },
+              { measure: "count", aggregation: "count" },
+            ],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: new Date(Date.now() - 86400000).toISOString(),
+            toTimestamp: new Date(Date.now() + 86400000).toISOString(),
+            orderBy: null,
+          },
+          "v2",
+          true,
+        );
+        expect(result).toHaveLength(1);
+        expect(Number(result[0].count_count)).toBe(3);
+        expect(Number(result[0].avg_inputTokensPerSecond)).toBeCloseTo(5000, 6);
+        expect(Number(result[0].avg_outputTokensPerSecond)).toBeCloseTo(100, 6);
+        expect(Number(result[0].avg_tokensPerSecond)).toBeCloseTo(5100, 6);
+      });
+
       it("should calculate p95 timeToFirstToken for each trace name using observations view", async () => {
         // Setup
         const projectId = randomUUID();

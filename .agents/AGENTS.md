@@ -110,7 +110,9 @@ langfuse/
 - Dev worker only: `pnpm run dev:worker`
 - Lint all: `pnpm run lint`
 - Typecheck all: `pnpm run typecheck` / `pnpm tc`
-- Run a single test file (vitest filters on the filename argument):
+- Run unit tests with Bun using `pnpm run test:unit`. For pure helpers in web, worker and shared,
+  default to `*.unit.test.ts` with `vitest` imports. See package guides for exceptions.
+- Run a single file with Vitest by passing its filename to the package script.
   - web server tests: `pnpm --filter web run test <file>`
     (client tests: `pnpm --filter web run test-client <file>`)
   - worker: `pnpm --filter worker run test <file>`

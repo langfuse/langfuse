@@ -10,8 +10,8 @@ import {
 } from "react";
 
 import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
-import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
-import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+
+import { formatNumber } from "@/src/fns/formatting/formatNumber.pure";
 import { Checkbox } from "../../Checkbox/Checkbox.pure";
 import { Badge } from "../../Badge/Badge.pure";
 import { DropdownIndicator } from "../../DropdownIndicator/DropdownIndicator.pure";
@@ -61,7 +61,7 @@ function Search({ ...props }: SlottedProps) {
     <div className="flex items-center border-b px-2">
       <SearchIcon size="base" __rawClassName="opacity-50" />
       <Slot
-        className="placeholder:text-muted-foreground flex h-8 w-full rounded border-transparent bg-transparent px-2 py-3 text-sm outline-hidden focus:border-0 focus:border-none focus:border-transparent focus:ring-0 disabled:cursor-not-allowed disabled:opacity-50"
+        className="placeholder:text-muted-foreground flex h-7 w-full rounded border-transparent bg-transparent px-2 py-3 text-sm outline-hidden focus:border-0 focus:border-none focus:border-transparent focus:ring-0 disabled:cursor-not-allowed disabled:opacity-50"
         {...props}
       />
     </div>
@@ -293,9 +293,15 @@ function OptionLabel({
       {count !== undefined && (
         <span
           className="bg-muted text-muted-foreground shrink-0 self-start rounded-full px-1.5 text-xs whitespace-nowrap tabular-nums"
-          title={numberFormatter(count, 0)}
+          title={formatNumber(count, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+          })}
         >
-          {compactNumberFormatter(count, 1).toLowerCase()}
+          {formatNumber(count, {
+            notation: "compact",
+            maximumFractionDigits: 1,
+          }).toLowerCase()}
         </span>
       )}
     </>

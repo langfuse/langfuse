@@ -36,6 +36,11 @@ import {
   TRACES_DEPRECATION,
 } from "@/src/features/public-api/server/deprecations";
 import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEntitlementLimit";
+
+export const config = {
+  api: { bodyParser: { sizeLimit: 1_048_576 } }, // 1 MiB
+};
+
 export default withMiddlewares(
   {
     POST: createAuthedProjectAPIRoute({
@@ -60,6 +65,7 @@ export default withMiddlewares(
           event.body.id = v4();
         }
         const result = await processEventBatch([event], auth, {
+          maxInputBytes: config.api.bodyParser.sizeLimit,
           attribution: createIngestionAttribution({
             headers: req.headers,
             authCheck: auth,

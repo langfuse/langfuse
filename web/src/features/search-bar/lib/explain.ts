@@ -55,7 +55,7 @@ function commaList(values: string[]): string {
 
 /**
  * Number spelled out — "2 seconds", "$0.5". Only units the field's label does
- * not already carry are spelled out ("Tokens per second is 50", not "50 tok/s").
+ * not already carry are spelled out ("Output tokens per second is 50", not "50 tok/s").
  */
 function amount(raw: string, field: FieldDef | undefined): string {
   const value = raw.trim();

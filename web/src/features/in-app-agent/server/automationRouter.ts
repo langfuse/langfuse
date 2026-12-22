@@ -20,17 +20,11 @@ import {
   protectedProjectProcedureWithForbiddenNonMember,
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { hasInternalAccess } from "@langfuse/shared";
+import { isHaloAutomationsEnabled } from "@/src/features/feature-flags/utils";
 
 const haloAutomationProcedure =
   protectedProjectProcedureWithForbiddenNonMember.use(({ ctx, next }) => {
-    if (
-      !hasInternalAccess({
-        email: ctx.session.user.email,
-        isExperimentalFeaturesEnabled:
-          ctx.session.environment?.enableExperimentalFeatures === true,
-      })
-    ) {
+    if (!isHaloAutomationsEnabled(ctx.session)) {
       throw new TRPCError({ code: "FORBIDDEN" });
     }
     if (!isInAppAgentInstanceEnabled()) {

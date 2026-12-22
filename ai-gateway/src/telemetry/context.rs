@@ -4,13 +4,11 @@ use std::collections::HashSet;
 use axum::http::HeaderMap;
 use opentelemetry::{Context, propagation::TextMapPropagator, trace::TraceContextExt};
 use opentelemetry_http::HeaderExtractor;
-use opentelemetry_sdk::{
-    propagation::TraceContextPropagator,
-    trace::{IdGenerator, RandomIdGenerator},
-};
+use opentelemetry_sdk::{propagation::TraceContextPropagator, trace::IdGenerator};
 use serde::Serialize;
 use serde_json::{Map, Value, value::RawValue};
-use sha2::{Digest, Sha256};
+
+use crate::crypto::{AwsLcIdGenerator, sha256_parts};
 
 const MAX_HEADER_BYTES: usize = 8 * 1024;
 const MAX_FIELD_BYTES: usize = 1024;
@@ -135,9 +133,8 @@ pub(super) struct GenerationContext {
 
 impl GenerationContext {
     pub(super) fn with_new_observation_id(&self) -> Self {
-        let ids = RandomIdGenerator::default();
         let mut next = self.clone();
-        next.observation_id = ids.new_span_id().to_string();
+        next.observation_id = AwsLcIdGenerator.new_span_id().to_string();
         next
     }
     #[cfg(test)]
@@ -151,10 +148,9 @@ impl GenerationContext {
         headers: &HeaderMap,
         client_metadata: Option<&Map<String, Value>>,
     ) -> Self {
-        let ids = RandomIdGenerator::default();
         let mut result = Self {
-            trace_id: ids.new_trace_id().to_string(),
-            observation_id: ids.new_span_id().to_string(),
+            trace_id: AwsLcIdGenerator.new_trace_id().to_string(),
+            observation_id: AwsLcIdGenerator.new_span_id().to_string(),
             parent_span_id: None,
             trace_state: String::new(),
             attributes: Map::new(),
@@ -510,18 +506,16 @@ fn client_user_agent(headers: &HeaderMap) -> Option<String> {
 }
 
 fn agent_trace_id(name: &str, session_id: Option<&str>, turn_id: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"langfuse-agent-turn-v1\0");
-    hasher.update(name.as_bytes());
-    hasher.update(b"\0");
-    if let Some(session_id) = session_id {
-        hasher.update(session_id.as_bytes());
-    }
-    hasher.update(b"\0");
-    hasher.update(turn_id.as_bytes());
-    let digest = hasher.finalize();
+    let digest = sha256_parts(&[
+        b"langfuse-agent-turn-v1\0",
+        name.as_bytes(),
+        b"\0",
+        session_id.unwrap_or_default().as_bytes(),
+        b"\0",
+        turn_id.as_bytes(),
+    ]);
     let mut trace_id = [0; 16];
-    for (dst, &src) in trace_id.iter_mut().zip(digest.iter()) {
+    for (dst, &src) in trace_id.iter_mut().zip(digest.as_ref().iter()) {
         *dst = src;
     }
     if trace_id.iter().all(|byte| *byte == 0) {

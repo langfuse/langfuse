@@ -12,6 +12,33 @@ Stripe Billing powers subscriptions and usage-based pricing for organizations. W
 
 ## Implementation Details
 
+### Replay projects for ClickHouse Billing
+
+Use `POST /api/admin/chb-project-backfill` in the Langfuse Cloud region that owns the organization when a manual link bypassed checkout or a project event was lost.
+
+First verify that `cloudConfig.clickhouse.organizationId` contains the intended ClickHouse organization UUID and that it belongs to this Langfuse organization alone. Setting this field immediately changes billing routing. Use the billing migration workflow for Stripe subscriptions. The endpoint only reads the link and cannot verify ownership in ClickHouse or change either organization.
+
+```sh
+curl --fail-with-body "$LANGFUSE_BASE_URL/api/admin/chb-project-backfill" \
+  -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"organizationId":"<Langfuse organization ID>"}'
+```
+
+The request waits for the checkout backfill to publish `LANGFUSE_PROJECT_CREATED` for every non-deleted project. Events use the replay time for `createdAt`. This registers projects for metering without backdating usage.
+
+| HTTP status | Meaning |
+| --- | --- |
+| 200 | EventBridge accepted all events, e.g. `{"sent":3,"failed":0}`. An empty organization returns two zeros. |
+| 400 / 405 | Supply only a non-empty Langfuse `organizationId` in a JSON POST. |
+| 401 / 403 | Check the admin key and Cloud deployment. |
+| 404 | No matching organization in this region. |
+| 409 | Missing or invalid link, active Stripe subscription, or scheduled migration. |
+| 500 | Backfill setup failed. Check the server logs and `CLICKHOUSE_BILLING_EVENT_BUS_ARN`. |
+| 502 | Delivery was incomplete. The response includes `sent` and `failed` counts. A transport failure can leave a whole batch unconfirmed. |
+
+After a timeout or partial failure, repeat the same request once the cause is resolved. It resends all active projects. ClickHouse Billing keys projects by ID. Verify metering separately in ClickHouse Billing because EventBridge acceptance alone does not confirm processing.
+
 ### API Surface (TRPC)
 
 See `web/src/ee/features/billing/server/cloudBillingRouter.ts`.

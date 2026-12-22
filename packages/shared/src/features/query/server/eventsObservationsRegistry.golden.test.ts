@@ -9,10 +9,14 @@ import {
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
-  clickhouseLocalAvailable,
+  describeGolden,
   executeClickhouseLocal,
 } from "../../../server/repositories/__tests__/goldenHarness";
-import { arrayJoin, literal } from "../../../server/query-ast/extensions";
+import {
+  arrayJoin,
+  literal,
+  withoutDedup,
+} from "../../../server/query-ast/extensions";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
 import { eventsObservationsView } from "../dataModel";
 import type { ViewDeclarationType } from "../types";
@@ -30,6 +34,7 @@ import {
 } from "./eventsObservationsRegistry";
 import { isNgramSubstringTarget } from "../../../server/queries/clickhouse-sql/fts";
 import { NULL_IF_EMPTY_RE } from "./nullIfEmptyFilter";
+import { TEST_FIXTURE_REASON } from "../../../server/query-ast/__tests__/testFixtureReason";
 
 // The string builder reads each dimension and measure of
 // `eventsObservationsView` as a SQL string (`dataModel.ts`); the AST builder
@@ -44,6 +49,7 @@ import { NULL_IF_EMPTY_RE } from "./nullIfEmptyFilter";
 const baseQuery = () =>
   getClickhouseKysely()
     .selectFrom("events_truncated as e")
+    .$call(withoutDedup(["scores"], TEST_FIXTURE_REASON))
     .leftJoin("scores", (join) => join.on(eventsObservationsScoresJoin));
 
 /** Builder of {@link baseQuery}'s select list. */
@@ -200,7 +206,7 @@ describe("v2 observations registry", () => {
       const legacyMatch = NULL_IF_EMPTY_RE.exec(view.dimensions[name].sql);
       const match = NULL_IF_EMPTY_RE.exec(rendered[`dimension_${name}`]);
       expect(match?.[1], name).toEqual(
-        legacyMatch?.[1].replace(`${LEGACY_ALIAS}.`, "e."),
+        legacyMatch?.[1].replaceAll(`${LEGACY_ALIAS}.`, "e."),
       );
     }
   });
@@ -368,10 +374,6 @@ describe("v2 observations registry", () => {
   });
 });
 
-const describeWithClickhouse = clickhouseLocalAvailable()
-  ? describe
-  : describe.skip;
-
 /**
  * In one `clickhouse local` run: the names of the functions ClickHouse
  * resolves case-insensitively, and the parse tree of each
@@ -418,7 +420,7 @@ function normalizeTree(tree: string, caseInsensitive: Set<string>) {
     );
 }
 
-describeWithClickhouse("v2 observations registry SQL", () => {
+describeGolden("v2 observations registry SQL", { needs: "local" }, () => {
   // Legacy string and registry SQL differ in spelling, so the check compares
   // ClickHouse's parse trees after `normalizeTree` instead of the text.
   // One `clickhouse local` run for all cases: each start takes seconds on the CI binary.

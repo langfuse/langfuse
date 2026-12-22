@@ -12,7 +12,6 @@ import { fetchEvalRules } from "../evaluation/fetchEvalRules";
 import {
   createEvalSchedulerDeps,
   scheduleEvals,
-  type EvalWrites,
 } from "../evaluation/scheduleEvals";
 import {
   isTraceDispatchSampled,
@@ -33,16 +32,12 @@ type ProcessOtelEventsParams = {
     IngestionService,
     "createEventRecord" | "writeEventRecord"
   >;
-  /** Called once per batch, and only when a rule needs scheduling. */
-  evalWrites: () => EvalWrites;
   projectId: string;
   fileKey: string;
   shouldWriteToEventsTable: boolean;
   earlyBatch?: EarlyOtelBatch;
   mediaPath?: "early" | "reference";
   inputByteLength?: number;
-  /** Shadow replay times assembly before passing these inputs to the direct writer. */
-  eventInputs?: ReturnType<OtelIngestionProcessor["processToEvent"]>;
 };
 
 /** The nullable timestamp columns of events_full, from the native row schema. */
@@ -81,16 +76,14 @@ export async function processOtelEvents({
   processor,
   resourceSpans,
   ingestionService,
-  evalWrites,
   projectId,
   fileKey,
   shouldWriteToEventsTable,
   earlyBatch,
   mediaPath,
   inputByteLength,
-  // Evals and direct event writes share the enriched trace attributes.
-  eventInputs = processor.processToEvent(resourceSpans),
 }: ProcessOtelEventsParams): Promise<OtelMediaPresence | undefined> {
+  const eventInputs = processor.processToEvent(resourceSpans);
   if (eventInputs.length === 0) {
     return;
   }
@@ -145,7 +138,7 @@ export async function processOtelEvents({
   }
 
   const schedulerDeps = needsScheduler
-    ? createEvalSchedulerDeps(projectId, rules, evalWrites())
+    ? createEvalSchedulerDeps(projectId, rules)
     : null;
 
   await Promise.all(

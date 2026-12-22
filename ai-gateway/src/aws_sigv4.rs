@@ -1,18 +1,28 @@
 //! AWS Signature Version 4 credentials and HTTP POST request signing for Amazon Bedrock.
-use std::{fmt, time::SystemTime};
-
-use aws_credential_types::Credentials;
-use aws_sigv4::{
-    http_request::{SignableBody, SignableRequest, SigningSettings, sign},
-    sign::v4,
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    fmt::{self, Write as _},
+    time::SystemTime,
 };
+
 use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
+use chrono::{DateTime, Utc};
 use reqwest::Url;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
-use crate::resolution::{bedrock::is_aws_region, string_enum, valid_token};
+use crate::{
+    crypto::{hmac_sha256, lowercase_hex, sha256, sha256_parts},
+    resolution::{bedrock::is_aws_region, string_enum, valid_token},
+};
+
+const EXCLUDED_HEADERS: [&str; 4] = [
+    "authorization",
+    "user-agent",
+    "x-amzn-trace-id",
+    "transfer-encoding",
+];
 
 #[derive(Clone, Copy, Deserialize)]
 enum AwsSigV4Type {
@@ -141,13 +151,8 @@ pub(crate) fn sign_post(
     body: &[u8],
     credentials: AwsSigV4Credentials<'_>,
 ) -> Result<(), SigV4Error> {
-    sign_post_at(
-        url,
-        headers,
-        SignableBody::Bytes(body),
-        credentials,
-        SystemTime::now(),
-    )
+    let payload_hash = lowercase_hex(sha256(body).as_ref());
+    sign_post_at(url, headers, &payload_hash, credentials, SystemTime::now())
 }
 
 /// Signs an outbound HTTP `POST` request whose body is streamed from multiple
@@ -155,41 +160,28 @@ pub(crate) fn sign_post(
 pub(crate) fn sign_post_parts(
     url: &Url,
     headers: &mut HeaderMap,
-    parts: &[&[u8]],
+    parts: &[impl AsRef<[u8]>],
     credentials: AwsSigV4Credentials<'_>,
 ) -> Result<(), SigV4Error> {
     let payload_hash = sha256_hex_parts(parts);
-    sign_post_at(
-        url,
-        headers,
-        SignableBody::Precomputed(payload_hash),
-        credentials,
-        SystemTime::now(),
-    )
+    sign_post_at(url, headers, &payload_hash, credentials, SystemTime::now())
 }
 
-fn sha256_hex_parts(parts: &[&[u8]]) -> String {
-    let mut hasher = Sha256::new();
-    for part in parts {
-        hasher.update(part);
-    }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write;
-        let _ = write!(&mut hex, "{byte:02x}");
-    }
-    hex
+fn sha256_hex_parts(parts: &[impl AsRef<[u8]>]) -> String {
+    lowercase_hex(sha256_parts(parts).as_ref())
 }
 
 fn sign_post_at(
     url: &Url,
     headers: &mut HeaderMap,
-    body: SignableBody<'_>,
+    payload_hash: &str,
     credentials: AwsSigV4Credentials<'_>,
     time: SystemTime,
 ) -> Result<(), SigV4Error> {
-    if url.host_str().is_none() || !credentials.is_valid() {
+    let Some(host) = url.host_str() else {
+        return Err(SigV4Error);
+    };
+    if !credentials.is_valid() {
         return Err(SigV4Error);
     }
 
@@ -200,50 +192,191 @@ fn sign_post_at(
     headers.remove("x-amz-security-token");
     headers.remove("x-amz-content-sha256");
 
-    let header_pairs: Vec<(&str, &str)> = headers
-        .iter()
-        .map(|(name, value)| value.to_str().map(|value| (name.as_str(), value)))
-        .collect::<Result<_, _>>()
-        .map_err(|_| SigV4Error)?;
+    let utc: DateTime<Utc> = time.into();
+    let date_stamp = utc.format("%Y%m%d").to_string();
+    let amz_date = utc.format("%Y%m%dT%H%M%SZ").to_string();
 
-    let identity = Credentials::new(
-        credentials.access_key_id,
-        credentials.secret_access_key,
-        credentials.session_token.map(str::to_owned),
-        None,
-        "langfuse-ai-gateway",
-    )
-    .into();
-    let params = v4::SigningParams::builder()
-        .identity(&identity)
-        .region(credentials.region)
-        .name(credentials.service.as_str())
-        .time(time)
-        .settings(SigningSettings::default())
-        .build()
-        .map_err(|_| SigV4Error)?
-        .into();
-
-    let signable = SignableRequest::new("POST", url.as_str(), header_pairs.into_iter(), body)
-        .map_err(|_| SigV4Error)?;
-
-    let (instructions, _signature) = sign(signable, &params)
-        .map_err(|_| SigV4Error)?
-        .into_parts();
-    let (signed_headers, _params) = instructions.into_parts();
-
-    for signed in signed_headers {
-        let name = HeaderName::from_bytes(signed.name().as_bytes()).map_err(|_| SigV4Error)?;
-        let mut value = HeaderValue::from_str(signed.value()).map_err(|_| SigV4Error)?;
-        if signed.sensitive()
-            || name == header::AUTHORIZATION
-            || name.as_str() == "x-amz-security-token"
-        {
-            value.set_sensitive(true);
+    let mut canonical_headers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (name, value) in headers.iter() {
+        let name = name.as_str();
+        if EXCLUDED_HEADERS.contains(&name) {
+            continue;
         }
-        headers.insert(name, value);
+        let value = value.to_str().map_err(|_| SigV4Error)?;
+        canonical_headers
+            .entry(name.to_owned())
+            .or_default()
+            .push(trim_all(value));
+    }
+
+    canonical_headers
+        .entry("host".to_owned())
+        .or_insert_with(|| {
+            let host_header = match url.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host.to_owned(),
+            };
+            vec![host_header]
+        });
+    canonical_headers.insert("x-amz-date".to_owned(), vec![amz_date.clone()]);
+    if let Some(session_token) = credentials.session_token {
+        canonical_headers.insert(
+            "x-amz-security-token".to_owned(),
+            vec![trim_all(session_token)],
+        );
+    }
+
+    let mut canonical_headers_block = String::new();
+    let mut signed_headers = String::new();
+    for (index, (name, values)) in canonical_headers.iter().enumerate() {
+        if index > 0 {
+            signed_headers.push(';');
+        }
+        signed_headers.push_str(name);
+        canonical_headers_block.push_str(name);
+        canonical_headers_block.push(':');
+        for (value_index, value) in values.iter().enumerate() {
+            if value_index > 0 {
+                canonical_headers_block.push(',');
+            }
+            canonical_headers_block.push_str(value);
+        }
+        canonical_headers_block.push('\n');
+    }
+
+    let canonical_uri = percent_encode_sigv4(&normalize_uri_path(url.path()), false);
+    let canonical_query = canonical_query(url);
+    let canonical_request = format!(
+        "POST\n{canonical_uri}\n{canonical_query}\n{canonical_headers_block}\n{signed_headers}\n{payload_hash}"
+    );
+
+    let service = credentials.service.as_str();
+    let scope = format!("{date_stamp}/{}/{service}/aws4_request", credentials.region);
+    let hashed_canonical_request = lowercase_hex(sha256(canonical_request.as_bytes()).as_ref());
+    let string_to_sign =
+        format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{hashed_canonical_request}");
+
+    let k_secret = format!("AWS4{}", credentials.secret_access_key);
+    let k_date = hmac_sha256(k_secret.as_bytes(), date_stamp.as_bytes());
+    let k_region = hmac_sha256(k_date.as_ref(), credentials.region.as_bytes());
+    let k_service = hmac_sha256(k_region.as_ref(), service.as_bytes());
+    let k_signing = hmac_sha256(k_service.as_ref(), b"aws4_request");
+    let signature =
+        lowercase_hex(hmac_sha256(k_signing.as_ref(), string_to_sign.as_bytes()).as_ref());
+
+    let date_value = HeaderValue::from_str(&amz_date).map_err(|_| SigV4Error)?;
+    let mut authorization_value = HeaderValue::from_str(&format!(
+        "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
+        credentials.access_key_id
+    ))
+    .map_err(|_| SigV4Error)?;
+    authorization_value.set_sensitive(true);
+
+    headers.insert(HeaderName::from_static("x-amz-date"), date_value);
+    headers.insert(header::AUTHORIZATION, authorization_value);
+    if let Some(session_token) = credentials.session_token {
+        let mut token_value = HeaderValue::from_str(session_token).map_err(|_| SigV4Error)?;
+        token_value.set_sensitive(true);
+        headers.insert(HeaderName::from_static("x-amz-security-token"), token_value);
     }
     Ok(())
+}
+
+/// Normalizes a URI path per RFC 3986 section 5.2.4, matching AWS `SigV4` canonicalization.
+fn normalize_uri_path(path: &str) -> Cow<'_, str> {
+    if path.is_empty() {
+        return Cow::Borrowed("/");
+    }
+    let rooted = if path.starts_with('/') {
+        Cow::Borrowed(path)
+    } else {
+        Cow::Owned(format!("/{path}"))
+    };
+    if !(rooted.contains('.') || rooted.contains("//")) {
+        return rooted;
+    }
+    let mut segments = Vec::new();
+    for segment in rooted.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            other => segments.push(other),
+        }
+    }
+    let mut result = format!("/{}", segments.join("/"));
+    let ends_with_slash = ["/", "/.", "/./", "/..", "/../"]
+        .iter()
+        .any(|suffix| rooted.ends_with(suffix));
+    if ends_with_slash && !result.ends_with('/') {
+        result.push('/');
+    }
+    Cow::Owned(result)
+}
+
+fn percent_encode_sigv4(input: &str, encode_slash: bool) -> String {
+    let mut encoded = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(byte, b'-' | b'_' | b'.' | b'~')
+            || (!encode_slash && byte == b'/')
+        {
+            encoded.push(char::from(byte));
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
+fn canonical_query(url: &Url) -> String {
+    let Some(query) = url.query() else {
+        return String::new();
+    };
+    if query.is_empty() {
+        return String::new();
+    }
+    let mut pairs: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(key, value)| {
+            (
+                percent_encode_sigv4(&key, true),
+                percent_encode_sigv4(&value, true),
+            )
+        })
+        .collect();
+    pairs.sort();
+    let mut out = String::new();
+    for (index, (key, value)) in pairs.iter().enumerate() {
+        if index > 0 {
+            out.push('&');
+        }
+        out.push_str(key);
+        out.push('=');
+        out.push_str(value);
+    }
+    out
+}
+
+/// Trims leading/trailing ASCII spaces and collapses runs of ASCII spaces into one,
+/// matching AWS `SigV4` canonical header value normalization.
+fn trim_all(text: &str) -> String {
+    let trimmed = text.trim_matches(' ');
+    let mut out = String::with_capacity(trimmed.len());
+    let mut prev_space = false;
+    for ch in trimmed.chars() {
+        if ch == ' ' {
+            if !prev_space {
+                out.push(' ');
+            }
+            prev_space = true;
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -277,11 +410,12 @@ mod tests {
             HeaderValue::from_static("identity"),
         );
         let body = br#"{"model":"global.openai.gpt-5.4","input":"hello"}"#;
+        let payload_hash = lowercase_hex(sha256(body).as_ref());
 
         sign_post_at(
             &url,
             &mut headers,
-            SignableBody::Bytes(body),
+            &payload_hash,
             auth.credentials(),
             fixed_time(),
         )
@@ -299,11 +433,11 @@ mod tests {
         sign_post_at(
             &url,
             &mut parted_headers,
-            SignableBody::Precomputed(sha256_hex_parts(&[
-                br#"{"model":"#,
+            &sha256_hex_parts(&[
+                &br#"{"model":"#[..],
                 br#""global.openai.gpt-5.4""#,
                 br#","input":"hello"}"#,
-            ])),
+            ]),
             auth.credentials(),
             fixed_time(),
         )
@@ -319,11 +453,9 @@ mod tests {
         let authorization = headers.get(header::AUTHORIZATION).unwrap();
         assert!(authorization.is_sensitive());
         let authorization = authorization.to_str().unwrap();
-        assert!(
-            authorization.starts_with(
-                "AWS4-HMAC-SHA256 Credential=ASIAIOSFODNN7EXAMPLE/20261130/us-east-1/bedrock/aws4_request, SignedHeaders=accept-encoding;content-type;host;x-amz-date;x-amz-security-token, Signature="
-            ),
-            "unexpected authorization header: {authorization}"
+        assert_eq!(
+            authorization,
+            "AWS4-HMAC-SHA256 Credential=ASIAIOSFODNN7EXAMPLE/20261130/us-east-1/bedrock/aws4_request, SignedHeaders=accept-encoding;content-type;host;x-amz-date;x-amz-security-token, Signature=9dba1a4fd3138ca2ca18a464ca50f59b9c5b680c8b2507f410be3bbdd2be06cc"
         );
         assert_eq!(headers.get("x-amz-date").unwrap(), "20261130T120000Z");
         let session_token = headers.get("x-amz-security-token").unwrap();
@@ -339,10 +471,13 @@ mod tests {
             header::ACCEPT_ENCODING,
             HeaderValue::from_static("identity"),
         );
+        let modified_hash = lowercase_hex(
+            sha256(br#"{"model":"global.openai.gpt-5.4","input":"goodbye"}"#).as_ref(),
+        );
         sign_post_at(
             &url,
             &mut modified,
-            SignableBody::Bytes(br#"{"model":"global.openai.gpt-5.4","input":"goodbye"}"#),
+            &modified_hash,
             auth.credentials(),
             fixed_time(),
         )
@@ -371,11 +506,12 @@ mod tests {
             HeaderValue::from_static("application/json"),
         );
         let body = br#"{"source":"INPUT","content":[{"text":{"text":"hello"}}]}"#;
+        let payload_hash = lowercase_hex(sha256(body).as_ref());
 
         sign_post_at(
             &url,
             &mut headers,
-            SignableBody::Bytes(body),
+            &payload_hash,
             auth.credentials(),
             fixed_time(),
         )
@@ -386,11 +522,9 @@ mod tests {
             .unwrap()
             .to_str()
             .unwrap();
-        assert!(
-            authorization.starts_with(
-                "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261130/eu-central-1/bedrock/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature="
-            ),
-            "unexpected authorization header: {authorization}"
+        assert_eq!(
+            authorization,
+            "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261130/eu-central-1/bedrock/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=6c459fd0b827bb6b640aa55b34adb052c207411b8089b8b0d8f0b780f56d1037"
         );
         assert!(!headers.contains_key("x-amz-security-token"));
     }

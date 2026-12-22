@@ -1,4 +1,5 @@
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { prisma, type Role } from "@langfuse/shared/src/db";
@@ -71,6 +72,32 @@ const exportInput = (projectId: string) => ({
     orderBy: null,
   },
   format: BatchExportFileFormat.CSV,
+});
+
+it("rejects disabled batch exports before creating a job", async () => {
+  const projectId = randomUUID();
+  const caller = appRouter.createCaller({
+    ...createInnerTRPCContext({
+      session: makeSession(randomUUID(), "org", projectId, "project", {
+        plan: "cloud:enterprise",
+        projectRole: "OWNER",
+      }),
+      headers: {},
+    }),
+    prisma,
+  });
+  const original = env.LANGFUSE_S3_BATCH_EXPORT_ENABLED;
+  try {
+    Object.assign(env, { LANGFUSE_S3_BATCH_EXPORT_ENABLED: "false" });
+    await expect(
+      caller.batchExport.create(exportInput(projectId)),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: /disabled/,
+    });
+  } finally {
+    Object.assign(env, { LANGFUSE_S3_BATCH_EXPORT_ENABLED: original });
+  }
 });
 
 describe("batchExport tRPC – audit_logs table authorization", () => {

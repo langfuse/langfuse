@@ -10,7 +10,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
+import { formatUsd } from "@/src/fns/formatting/formatUsd.pure";
 
 type Estimate = TopicCostEstimate & { prices: TopicCostEstimatePrices };
 
@@ -37,7 +37,7 @@ export type TopicEstimateVolume =
 const approxUsd = (usd: number) =>
   `~${
     usd >= 0.01
-      ? usdFormatter(usd, 2, 2)
+      ? formatUsd(usd, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       : new Intl.NumberFormat("en-US", {
           style: "currency",
           currency: "USD",

@@ -6,7 +6,19 @@ import {
   GATEWAY_MCP_AUTH_HEADER_VALUE_MAX_LENGTH,
   GATEWAY_MCP_AUTH_TYPES,
   GATEWAY_MCP_CAPABILITIES,
+  GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH,
+  GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH,
+  GATEWAY_MCP_OAUTH_REGISTRATION_MODES,
+  GATEWAY_MCP_OAUTH_RESOLVED_REGISTRATION_TYPES,
+  GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH,
+  GATEWAY_MCP_OAUTH_TOKEN_AUTH_METHODS,
   GATEWAY_MCP_SERVER_NAME_MAX_LENGTH,
+  GATEWAY_MCP_SERVER_TYPES,
+  GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH,
+  GATEWAY_MCP_VIRTUAL_MAX_SERIALIZED_SOURCES_BYTES,
+  GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
+  GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE,
+  GATEWAY_MCP_VIRTUAL_TOOL_NAME_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { getGatewayMcpServerNameError } from "@/src/features/ai-gateway/fns/getGatewayMcpServerNameError";
 
@@ -40,6 +52,9 @@ const RESERVED_MCP_AUTH_HEADERS = new Set([
 
 const RESERVED_MCP_AUTH_HEADER_PREFIXES = ["proxy-", "mcp-param-", "langfuse-"];
 
+export const GatewayMcpServerTypeSchema = z.enum(GATEWAY_MCP_SERVER_TYPES);
+export type GatewayMcpServerType = z.infer<typeof GatewayMcpServerTypeSchema>;
+
 export const GatewayMcpCapabilitySchema = z.enum(GATEWAY_MCP_CAPABILITIES);
 export type GatewayMcpCapability = z.infer<typeof GatewayMcpCapabilitySchema>;
 
@@ -61,40 +76,45 @@ export const GatewayMcpServerNameSchema = z
     }
   });
 
-export const GatewayMcpServerUrlSchema = z
-  .string()
-  .trim()
-  .max(2048)
-  .superRefine((rawUrl, ctx) => {
-    let parsed: URL;
-    try {
-      parsed = new URL(rawUrl);
-    } catch {
-      ctx.addIssue({
-        code: "custom",
-        message: "Enter a valid http:// or https:// server URL.",
-      });
-      return;
-    }
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      ctx.addIssue({
-        code: "custom",
-        message: "Server URL must start with https:// or http://.",
-      });
-    }
-    if (parsed.username || parsed.password) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Server URL cannot include embedded credentials.",
-      });
-    }
-    if (parsed.hash || rawUrl.includes("#")) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Server URL cannot include a # fragment.",
-      });
-    }
-  });
+function createHttpUrlSchema(label: string, allowEmpty = false) {
+  return z
+    .string()
+    .trim()
+    .max(2048)
+    .superRefine((rawUrl, ctx) => {
+      if (allowEmpty && rawUrl.length === 0) return;
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        ctx.addIssue({
+          code: "custom",
+          message: `Enter a valid http:// or https:// ${label.toLowerCase()}.`,
+        });
+        return;
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        ctx.addIssue({
+          code: "custom",
+          message: `${label} must start with https:// or http://.`,
+        });
+      }
+      if (parsed.username || parsed.password) {
+        ctx.addIssue({
+          code: "custom",
+          message: `${label} cannot include embedded credentials.`,
+        });
+      }
+      if (parsed.hash || rawUrl.includes("#")) {
+        ctx.addIssue({
+          code: "custom",
+          message: `${label} cannot include a # fragment.`,
+        });
+      }
+    });
+}
+
+export const GatewayMcpServerUrlSchema = createHttpUrlSchema("Server URL");
 
 export const GatewayMcpAuthHeaderNameSchema = z
   .string()
@@ -148,17 +168,225 @@ export const GatewayMcpAuthHeaderValueSchema = z
     "API key must contain only printable ASCII characters with no line breaks.",
   );
 
+export const GatewayMcpOAuthRegistrationModeSchema = z.enum(
+  GATEWAY_MCP_OAUTH_REGISTRATION_MODES,
+);
+export type GatewayMcpOAuthRegistrationMode = z.infer<
+  typeof GatewayMcpOAuthRegistrationModeSchema
+>;
+
+const GatewayMcpOAuthResolvedRegistrationTypeSchema = z.enum(
+  GATEWAY_MCP_OAUTH_RESOLVED_REGISTRATION_TYPES,
+);
+
+const GatewayMcpOAuthTokenAuthMethodSchema = z.enum(
+  GATEWAY_MCP_OAUTH_TOKEN_AUTH_METHODS,
+);
+
+export const GatewayMcpOAuthClientIdSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter an OAuth client ID.")
+  .max(
+    GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH,
+    `Client ID can be at most ${GATEWAY_MCP_OAUTH_CLIENT_ID_MAX_LENGTH} characters.`,
+  )
+  .regex(
+    PRINTABLE_ASCII_PATTERN,
+    "Client ID must contain only printable ASCII characters with no line breaks.",
+  );
+
+export const GatewayMcpOAuthClientSecretSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter an OAuth client secret.")
+  .max(
+    GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH,
+    `Client secret can be at most ${GATEWAY_MCP_OAUTH_CLIENT_SECRET_MAX_LENGTH} characters.`,
+  )
+  .regex(
+    PRINTABLE_ASCII_PATTERN,
+    "Client secret must contain only printable ASCII characters with no line breaks.",
+  );
+
+export const GatewayMcpOAuthScopesSchema = z
+  .string()
+  .trim()
+  .max(
+    GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH,
+    `Scopes can be at most ${GATEWAY_MCP_OAUTH_SCOPES_MAX_LENGTH} characters.`,
+  )
+  .regex(
+    /^(?:[\x21\x23-\x5B\x5D-\x7E]+(?: [\x21\x23-\x5B\x5D-\x7E]+)*)?$/,
+    "Scopes must be space-separated RFC 6749 scope tokens (printable ASCII without quotes or backslashes).",
+  );
+
+export const GatewayMcpOAuthTokenUrlSchema = createHttpUrlSchema(
+  "Token URL",
+  true,
+);
+
+export const GatewayMcpServerAuthInputSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("NONE") }),
+  z.object({
+    type: z.literal("API_KEY_SHARED"),
+    headerName: GatewayMcpAuthHeaderNameSchema.optional(),
+    headerPrefix: GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
+    value: GatewayMcpAuthHeaderValueSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("API_KEY_USER"),
+    headerName: GatewayMcpAuthHeaderNameSchema.optional(),
+    headerPrefix: GatewayMcpAuthHeaderPrefixSchema.nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("OAUTH_USER"),
+    registrationMode: GatewayMcpOAuthRegistrationModeSchema.optional(),
+    clientId: GatewayMcpOAuthClientIdSchema.nullable().optional(),
+    clientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
+    scopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("OAUTH_CLIENT_CREDENTIALS"),
+    clientId: GatewayMcpOAuthClientIdSchema.optional(),
+    clientSecret: GatewayMcpOAuthClientSecretSchema.optional(),
+    tokenUrl: GatewayMcpOAuthTokenUrlSchema.nullable().optional(),
+    scopes: GatewayMcpOAuthScopesSchema.nullable().optional(),
+  }),
+]);
+export type GatewayMcpServerAuthInput = z.infer<
+  typeof GatewayMcpServerAuthInputSchema
+>;
+
+/** Non-secret OAuth configuration and discovered metadata stored in `GatewayMcpServer.oauthConfig`. */
+export const GatewayMcpStoredOAuthConfigSchema = z.object({
+  registrationMode: GatewayMcpOAuthRegistrationModeSchema,
+  clientId: z.string().min(1).nullable().default(null),
+  hasClientSecret: z.boolean().default(false),
+  scopes: z.string().min(1).nullable().default(null),
+  tokenUrlOverride: z.string().min(1).nullable().default(null),
+  tokenEndpointAuthMethod:
+    GatewayMcpOAuthTokenAuthMethodSchema.nullable().default(null),
+  revocationEndpointAuthMethod:
+    GatewayMcpOAuthTokenAuthMethodSchema.nullable().default(null),
+  resolvedRegistrationType:
+    GatewayMcpOAuthResolvedRegistrationTypeSchema.nullable().default(null),
+  issuer: z.string().min(1).nullable().default(null),
+  authorizationEndpoint: z.string().min(1).nullable().default(null),
+  tokenEndpoint: z.string().min(1).nullable().default(null),
+  revocationEndpoint: z.string().min(1).nullable().default(null),
+  resource: z.string().min(1).nullable().default(null),
+  authorizationResponseIssParameterSupported: z.boolean().default(false),
+});
+export type GatewayMcpStoredOAuthConfig = z.infer<
+  typeof GatewayMcpStoredOAuthConfigSchema
+>;
+
+export type GatewayMcpPublicOAuthConfig = {
+  registrationMode: GatewayMcpOAuthRegistrationMode;
+  clientId: string | null;
+  hasClientSecret: boolean;
+  scopes: string | null;
+  tokenUrlOverride: string | null;
+};
+
+export const GatewayMcpVirtualInstructionsSchema = z
+  .string()
+  .trim()
+  .max(
+    GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH,
+    `Instructions can be at most ${GATEWAY_MCP_VIRTUAL_INSTRUCTIONS_MAX_LENGTH} characters.`,
+  );
+
+const GatewayMcpVirtualToolNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Tool name cannot be empty.")
+  .max(
+    GATEWAY_MCP_VIRTUAL_TOOL_NAME_MAX_LENGTH,
+    `Tool name can be at most ${GATEWAY_MCP_VIRTUAL_TOOL_NAME_MAX_LENGTH} characters.`,
+  );
+
+const GatewayMcpVirtualServerSourceInputSchema = z.object({
+  serverId: z.string().trim().min(1),
+  tools: z
+    .array(GatewayMcpVirtualToolNameSchema)
+    .min(1, "Select at least one tool for each included server.")
+    .max(
+      GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE,
+      `You can select at most ${GATEWAY_MCP_VIRTUAL_MAX_TOOLS_PER_SOURCE} tools per server.`,
+    ),
+});
+export type GatewayMcpVirtualServerSourceInput = z.infer<
+  typeof GatewayMcpVirtualServerSourceInputSchema
+>;
+
+function isWithinVirtualSourcesSizeLimit(
+  sources: ReadonlyArray<{ serverId: string; tools: readonly string[] }>,
+): boolean {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify(sources.map(({ serverId, tools }) => ({ serverId, tools }))),
+  ).byteLength;
+  return bytes <= GATEWAY_MCP_VIRTUAL_MAX_SERIALIZED_SOURCES_BYTES;
+}
+
+export const GatewayMcpVirtualServerSourcesInputSchema = z
+  .array(GatewayMcpVirtualServerSourceInputSchema)
+  .max(
+    GATEWAY_MCP_VIRTUAL_MAX_SOURCES,
+    `Virtual servers can include at most ${GATEWAY_MCP_VIRTUAL_MAX_SOURCES} MCP servers.`,
+  )
+  .refine(
+    isWithinVirtualSourcesSizeLimit,
+    "Selected tools exceed the maximum virtual server configuration size. Remove some tools and try again.",
+  );
+
+export const GatewayMcpVirtualServerCreateSourcesInputSchema =
+  GatewayMcpVirtualServerSourcesInputSchema.refine(
+    (sources) => sources.length >= 1,
+    "Add at least one MCP server.",
+  );
+
+export type GatewayMcpVirtualServerSourceRow = Pick<
+  GatewayMcpServerRow,
+  | "authType"
+  | "hasSharedCredential"
+  | "hasUserCredential"
+  | "userCredentialDisplayKey"
+  | "userCredentialExpiresAt"
+> & {
+  serverId: string;
+  serverName: string;
+  tools: string[];
+};
+
+export type GatewayMcpSelectableSourceRow = Pick<
+  GatewayMcpServerRow,
+  | "id"
+  | "name"
+  | "authType"
+  | "hasSharedCredential"
+  | "hasUserCredential"
+  | "userCredentialDisplayKey"
+  | "userCredentialExpiresAt"
+>;
+
 export type GatewayMcpServerRow = {
   id: string;
+  type: GatewayMcpServerType;
   name: string;
-  url: string;
+  url: string | null;
   authType: GatewayMcpAuthType;
   authHeaderName: string | null;
   authHeaderPrefix: string | null;
+  oauthConfig: GatewayMcpPublicOAuthConfig | null;
   hasSharedCredential: boolean;
   hasUserCredential: boolean;
   userCredentialDisplayKey: string | null;
+  userCredentialExpiresAt: Date | null;
   disabledCapabilities: GatewayMcpCapability[];
+  instructions: string | null;
+  virtualSources: GatewayMcpVirtualServerSourceRow[];
   createdBy: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -174,6 +402,7 @@ export type GatewayMcpUserCredentialRow = {
     image: string | null;
   };
   displaySecretKey: string | null;
+  expiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
