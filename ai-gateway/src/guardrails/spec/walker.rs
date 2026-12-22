@@ -37,6 +37,7 @@ pub(in crate::guardrails) fn read(
         entries: Vec::new(),
         fixed: HashSet::new(),
         signed: false,
+        skip_media: false,
     }
     .read_node(node, json)
 }
@@ -60,6 +61,7 @@ pub(in crate::guardrails) fn read_leaves(
         entries: Vec::new(),
         fixed: HashSet::new(),
         signed: false,
+        skip_media: false,
     }
     .read_node(node, raw)
 }
@@ -84,6 +86,8 @@ struct Walker<'c, 'a> {
     fixed: HashSet<Cow<'a, str>>,
     /// Whether the object being read carries a non-empty signature.
     signed: bool,
+    /// Whether the value being read is [`Shape::EverythingButMedia`].
+    skip_media: bool,
 }
 
 impl<'a> Walker<'_, 'a> {
@@ -259,6 +263,12 @@ impl<'a> Walker<'_, 'a> {
             Shape::Strings => self.read_strings(emit, raw, 0),
             Shape::Opaque if raw.starts_with('"') => Ok(()),
             Shape::Opaque | Shape::Everything => self.read_everything(emit, raw, 0),
+            Shape::EverythingButMedia => {
+                self.skip_media = true;
+                let read = self.read_everything(emit, raw, 0);
+                self.skip_media = false;
+                read
+            }
         }
     }
 
@@ -369,7 +379,10 @@ impl<'a> Walker<'_, 'a> {
             Some(b'{') => self.read_object(
                 raw,
                 |_| true,
-                |walker, start| walker.read_entries(emit, start, depth + 1, |_| false),
+                |walker, start| {
+                    let media = walker.media_member(start);
+                    walker.read_entries(emit, start, depth + 1, |key| media == Some(key))
+                },
             ),
             // Redacting a number would change its type, so a match blocks. Protocol
             // values such as request ids are not worth blocking a call for.
@@ -378,6 +391,23 @@ impl<'a> Walker<'_, 'a> {
             }
             _ => Ok(()),
         }
+    }
+
+    /// The member holding base64 to skip in the object at `start`.
+    fn media_member(&self, start: usize) -> Option<&'static str> {
+        if !self.skip_media {
+            return None;
+        }
+        let tag = self.member(start, "type").and_then(decode);
+        let name = match tag.as_deref() {
+            Some("image" | "audio") => "data",
+            // Resource contents have no `type`, but always a `uri`.
+            None if self.member(start, "uri").is_some() => "blob",
+            _ => return None,
+        };
+        self.member(start, name)
+            .is_some_and(|value| value.starts_with('"'))
+            .then_some(name)
     }
 
     fn read_items(

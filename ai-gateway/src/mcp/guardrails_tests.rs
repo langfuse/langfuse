@@ -385,15 +385,13 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
     let blocked = read_json(harness.post("docs", "lg_test", &extra_member).await).await;
     assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
 
-    let answer = |note: &str| {
+    let answer_with = |result: Value| {
         harness
             .request("docs", "lg_test", "2025-11-25")
-            .body(
-                json!({"jsonrpc": "2.0", "id": 7, "result": {"action": "accept", "content": {"note": note}}})
-                    .to_string(),
-            )
+            .body(json!({"jsonrpc": "2.0", "id": 7, "result": result}).to_string())
             .send()
     };
+    let answer = |note: &str| answer_with(json!({"action": "accept", "content": {"note": note}}));
     let blocked = answer("SECRET_TOKEN").await.unwrap();
     assert_eq!(blocked.status(), StatusCode::BAD_REQUEST);
     assert_blocked_rpc(&read_json(blocked).await, -32602, "guardrail_blocked");
@@ -419,6 +417,22 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
         let params = &bodies[1]["params"];
         assert_eq!(params["inputResponses"]["q"]["content"]["email"], "[EMAIL]");
         assert_eq!(params["requestState"], state);
+    }
+
+    // The base64 of images in answers to sampling questions reaches the server unchanged.
+    let image = json!({"role": "assistant", "content": {"type": "image", "data": state, "mimeType": "image/png"}});
+    answer_with(image.clone()).await.unwrap();
+    harness
+        .post(
+            "docs",
+            "lg_test",
+            &call(json!({"name": "lookup", "arguments": {}, "inputResponses": {"q": image}})),
+        )
+        .await;
+    {
+        let bodies = upstream_bodies.lock().unwrap();
+        assert_eq!(bodies[2]["result"], image);
+        assert_eq!(bodies[3]["params"]["inputResponses"]["q"], image);
     }
 
     answer("nothing to find").await.unwrap();
@@ -553,6 +567,7 @@ async fn response_guardrails_scan_everything_except_opaque_data() {
         json!({"resultType": "task", "taskId": "bob@example.com", "status": "working"}),
         json!({"content": [], "_meta": {"io.modelcontextprotocol/related-task": {"taskId": "bob@example.com"}}}),
         json!({"resultType": "input_required", "inputRequests": {"q": {"method": "elicitation/create", "params": {"message": "SECRET_TOKEN"}}}}),
+        json!({"inputRequests": {"q": {"params": {"messages": [{"content": {"type": "text", "text": "a", "data": "SECRET_TOKEN"}}]}}}}),
     ] {
         let blocked = harness.call_tool_json(1, "echo", result).await;
         assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
@@ -565,7 +580,15 @@ async fn response_guardrails_scan_everything_except_opaque_data() {
             {"type": "audio", "data": "opaque bob@example.com", "mimeType": "audio/wav"},
             {"type": "resource", "resource": {"uri": "file:///a", "blob": "opaque bob@example.com"}}
         ],
-        "inputRequests": {"q": {"method": "elicitation/create", "params": {"message": "Mail bob@example.com?"}}},
+        "inputRequests": {
+            "q": {"method": "elicitation/create", "params": {"message": "Mail bob@example.com?"}},
+            "s": {"method": "sampling/createMessage", "params": {"messages": [
+                {"role": "user", "content": {"type": "audio", "data": "opaque bob@example.com", "mimeType": "audio/wav"}},
+                {"role": "user", "content": [{"type": "tool_result", "toolUseId": "t", "content": [
+                    {"type": "resource", "resource": {"uri": "file:///a", "blob": "opaque bob@example.com"}}
+                ]}]}
+            ]}}
+        },
         "requestState": "opaque bob@example.com"
     });
     let redacted = harness.call_tool_json(2, "echo", result.clone()).await;

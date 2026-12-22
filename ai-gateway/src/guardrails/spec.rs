@@ -61,6 +61,9 @@ pub(crate) enum Shape {
     /// Like `Strings`, plus every object key and number as `Fixed` text. Numbers
     /// in a value that is itself `Fixed` are skipped.
     Everything,
+    /// Like `Everything`, but skips the base64 strings of MCP content blocks:
+    /// `data` of an image or audio, and `blob` of a resource.
+    EverythingButMedia,
     /// A string the sender must get back unchanged, or that holds encoded bytes,
     /// is skipped; any other value is read like `Everything`.
     Opaque,
@@ -198,6 +201,7 @@ pub(crate) const fn strings(emit: Emit) -> Node {
 }
 
 pub(crate) const EVERYTHING: Node = Node::Text(Shape::Everything, LEAF);
+pub(crate) const EVERYTHING_BUT_MEDIA: Node = Node::Text(Shape::EverythingButMedia, LEAF);
 pub(crate) const FIXED: Node = Node::Text(Shape::Everything, Emit::Fixed);
 pub(crate) const OPAQUE: Node = Node::Text(Shape::Opaque, LEAF);
 

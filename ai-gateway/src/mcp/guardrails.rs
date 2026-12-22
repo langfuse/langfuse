@@ -75,7 +75,7 @@ static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
                 .open()
                 .node(),
             ),
-            ("inputResponses", spec::EVERYTHING),
+            ("inputResponses", spec::EVERYTHING_BUT_MEDIA),
             ("taskId", spec::FIXED),
             ("requestState", spec::OPAQUE),
         ])
@@ -85,9 +85,12 @@ static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
     // A client's answer to a question the server asked.
     (
         "result",
-        spec::Object::new(&[("_meta", MCP_RESULT_META)])
-            .open()
-            .node(),
+        spec::Object::new(&[
+            ("content", spec::EVERYTHING_BUT_MEDIA),
+            ("_meta", MCP_RESULT_META),
+        ])
+        .open()
+        .node(),
     ),
     ("error", MCP_ERROR),
 ])
@@ -152,7 +155,7 @@ const MCP_TOOL_RESULT: spec::Node = spec::Object::new(&[
     ("isError", spec::EVERYTHING),
     ("_meta", MCP_RESULT_META),
     ("resultType", spec::FIXED),
-    ("inputRequests", spec::EVERYTHING),
+    ("inputRequests", spec::EVERYTHING_BUT_MEDIA),
     ("requestState", spec::OPAQUE),
     // A call that became a task returns its state in `task` (2025-11-25) or
     // directly in the result (2026-07-28).
@@ -179,7 +182,7 @@ const MCP_TOOL_RESULT: spec::Node = spec::Object::new(&[
 const MCP_TASK: spec::Node = spec::Object::new(&[
     ("result", MCP_TOOL_RESULT),
     ("error", MCP_ERROR),
-    ("inputRequests", spec::EVERYTHING),
+    ("inputRequests", spec::EVERYTHING_BUT_MEDIA),
     ("_meta", MCP_RESULT_META),
     ("resultType", spec::FIXED),
     ("taskId", spec::FIXED),
