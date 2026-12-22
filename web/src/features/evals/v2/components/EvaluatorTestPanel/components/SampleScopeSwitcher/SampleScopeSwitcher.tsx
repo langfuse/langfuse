@@ -57,7 +57,7 @@ function MessageBars({
   return (
     <div
       className={cn(
-        "flex h-4 items-center gap-1 rounded-sm px-2",
+        "flex h-6 items-center gap-1 rounded-md px-2.5",
         user ? "bg-light-blue self-end" : "bg-foreground/5 self-start",
         !inScope && OUT_OF_SCOPE,
       )}
@@ -100,7 +100,7 @@ function ScopeConversationPreview({
             <div
               key={index}
               className={cn(
-                "flex flex-col gap-1 rounded-md px-2 pt-1.5 pb-2",
+                "flex flex-col gap-1.5 rounded-md px-2 pt-2 pb-2.5",
                 trace && scoped && SCOPE_HIGHLIGHT,
               )}
             >
@@ -123,13 +123,15 @@ function ScopeConversationPreview({
               {turn.tool ? (
                 <div
                   className={cn(
-                    "-ml-0.5 flex h-4 items-center gap-1.5 self-start rounded-sm px-1.5",
+                    "-ml-0.5 flex items-center gap-1.5 self-start rounded-sm px-1.5 py-px",
                     step && scoped && SCOPE_HIGHLIGHT,
                     !stepInScope && OUT_OF_SCOPE,
                   )}
                 >
                   {renderFilterIcon("TOOL")}
-                  <span className={cn(BAR, turn.tool, "bg-foreground/20")} />
+                  <span className="flex h-4 items-center">
+                    <span className={cn(BAR, turn.tool, "bg-foreground/20")} />
+                  </span>
                   <span className="text-muted-foreground flex">
                     <ChevronRight size="sm" />
                   </span>
