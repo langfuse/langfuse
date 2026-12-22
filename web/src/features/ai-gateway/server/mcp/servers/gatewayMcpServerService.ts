@@ -641,18 +641,21 @@ export class GatewayMcpServerService {
     const nameById = new Map(
       remoteServers.map((server) => [server.id, server.name]),
     );
-    const seenQualifiedNames = new Set<string>();
+    // Access policies ignore case, so names differing only by case are ambiguous across servers.
+    const serverIdByLowerQualifiedName = new Map<string, string>();
     for (const source of sources) {
       const serverName = nameById.get(source.serverId);
       if (!serverName) continue;
       for (const toolName of source.tools) {
         const qualifiedName = formatVirtualMcpToolName(serverName, toolName);
-        if (seenQualifiedNames.has(qualifiedName)) {
+        const lowerQualifiedName = qualifiedName.toLowerCase();
+        const ownerId = serverIdByLowerQualifiedName.get(lowerQualifiedName);
+        if (ownerId !== undefined && ownerId !== source.serverId) {
           throw new InvalidRequestError(
             `Selected tools produce duplicate virtual tool name "${qualifiedName}".`,
           );
         }
-        seenQualifiedNames.add(qualifiedName);
+        serverIdByLowerQualifiedName.set(lowerQualifiedName, source.serverId);
       }
     }
   }

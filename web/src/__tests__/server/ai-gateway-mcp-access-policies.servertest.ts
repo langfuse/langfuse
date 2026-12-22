@@ -405,7 +405,7 @@ describe("AI Gateway MCP access policies", () => {
       }),
     ).rejects.toThrow(/remote MCP server in this organization/i);
 
-    // Rejects source/tool combinations that collide on `<source>__<tool>` (e.g. `docs` + `_read` vs `docs_` + `read`).
+    // Rejects source/tool combinations that collide on `<source>__<tool>` in any casing (e.g. `docs` + `_Read` vs `docs_` + `read`).
     const [docs, docsTrailing] = await Promise.all([
       adminCaller.aiGateway.mcp.create({
         orgId,
@@ -420,16 +420,25 @@ describe("AI Gateway MCP access policies", () => {
         auth: { type: "NONE" },
       }),
     ]);
-    await expect(
-      adminCaller.aiGateway.mcp.createVirtual({
-        orgId,
-        name: "colliding-virtual",
-        sources: [
-          { serverId: docs.id, tools: ["_read"] },
-          { serverId: docsTrailing.id, tools: ["read"] },
-        ],
-      }),
-    ).rejects.toThrow(/duplicate virtual tool name/i);
+    for (const docsTool of ["_read", "_Read"]) {
+      await expect(
+        adminCaller.aiGateway.mcp.createVirtual({
+          orgId,
+          name: "colliding-virtual",
+          sources: [
+            { serverId: docs.id, tools: [docsTool] },
+            { serverId: docsTrailing.id, tools: ["read"] },
+          ],
+        }),
+      ).rejects.toThrow(/duplicate virtual tool name/i);
+    }
+    // Case variants within one server are not ambiguous about which server runs.
+    const caseVariants = await adminCaller.aiGateway.mcp.createVirtual({
+      orgId,
+      name: "case-variants-virtual",
+      sources: [{ serverId: docs.id, tools: ["read", "Read"] }],
+    });
+    await adminCaller.aiGateway.mcp.delete({ orgId, id: caseVariants.id });
     await Promise.all([
       adminCaller.aiGateway.mcp.delete({ orgId, id: docs.id }),
       adminCaller.aiGateway.mcp.delete({ orgId, id: docsTrailing.id }),

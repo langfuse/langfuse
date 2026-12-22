@@ -3090,6 +3090,98 @@ async fn virtual_mcp_server_discovers_lists_routes_and_enforces_allowlist_and_au
     assert_eq!(get_prompt["error"]["code"], -32601);
 }
 
+#[tokio::test]
+async fn mcp_virtual_fails_closed_on_tools_colliding_across_sources() {
+    let called = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let called_clone = Arc::clone(&called);
+    let upstream = FakeServer::start(move |req| {
+        let called = Arc::clone(&called_clone);
+        async move {
+            let body: Value =
+                serde_json::from_slice(&req.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            let result = match body["method"].as_str().unwrap() {
+                "server/discover" => return modern_discovery(&body["id"]),
+                "tools/list" => json!({"tools": [
+                    {"name": "_Read"}, {"name": "read"}, {"name": "Read"},
+                    {"name": "search"}, {"name": "Search"},
+                ]}),
+                _ => {
+                    called.lock().unwrap().push(body["params"]["name"].clone());
+                    json!({"content": []})
+                }
+            };
+            json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
+        }
+    })
+    .await;
+
+    let upstream_url = format!("{}/mcp", upstream.url);
+    let web = FakeServer::start(move |req| {
+        let disabled = if req.headers()[header::AUTHORIZATION] == "Bearer lg_docs_disabled" {
+            json!(["tools"])
+        } else {
+            json!([])
+        };
+        let source = |name: &str, disabled: &Value, tools: Value| {
+            json!({
+                "id": format!("mcp-{name}"), "name": name, "url": upstream_url, "auth_type": "none",
+                "disabled_capabilities": disabled, "tools": tools,
+            })
+        };
+        let sources = json!([
+            source("docs", &disabled, json!(["_Read"])),
+            source("docs_", &json!([]), json!(["read", "search", "Search"])),
+            source("Wiki", &disabled, json!(["read"])),
+            source("wiki", &json!([]), json!(["Read", "search"])),
+        ]);
+        async move {
+            json_ok(&virtual_resolve_payload(
+                "bundle",
+                &Value::Null,
+                &sources,
+                &json!([]),
+            ))
+        }
+    })
+    .await;
+    let gateway = TestGateway::start(&web.url).await;
+    let client = reqwest::Client::new();
+    let endpoint = format!("{}/mcp/bundle", gateway.url);
+    let call = |key: &'static str, name: &str| {
+        let body = json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": name, "arguments": {}},
+        });
+        post_virtual_raw(&client, &endpoint, key, MODERN, body.to_string())
+    };
+
+    // Disabling tools on one side of a collision must not hand its name to the other side.
+    for key in ["lg_ready", "lg_docs_disabled"] {
+        let list = post_virtual_raw(
+            &client,
+            &endpoint,
+            key,
+            MODERN,
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+        )
+        .await;
+        assert_virtual_tool_list(&list, &["docs___search", "docs___Search", "wiki__search"]);
+
+        for name in ["docs___Read", "docs___read", "Wiki__read", "wiki__Read"] {
+            let denied = call(key, name).await;
+            assert_eq!(
+                denied["error"]["data"]["code"], "mcp_tool_not_found",
+                "{key} {name}"
+            );
+        }
+    }
+    assert!(called.lock().unwrap().is_empty());
+
+    call("lg_ready", "docs___Search").await;
+    assert_eq!(*called.lock().unwrap(), [json!("Search")]);
+}
+
 // A single selected tool behind a virtual endpoint. Each test supplies the
 // upstream behavior and can inspect exactly what was dispatched, including DELETE.
 struct VirtualSource {
