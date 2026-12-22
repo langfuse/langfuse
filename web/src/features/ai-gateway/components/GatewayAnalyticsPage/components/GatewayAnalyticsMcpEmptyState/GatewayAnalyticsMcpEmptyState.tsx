@@ -20,11 +20,8 @@ export type GatewayAnalyticsMcpEmptyStateProps = {
       mcpGatewayHref: string;
     }
   | {
-      variant: "noKeys";
-      gatewayKeysHref: string;
-    }
-  | {
-      variant: "createFirstKey";
+      /** Managers add a gateway key; members create their own first key. */
+      variant: "noKeys" | "createFirstKey";
       onCreateKey: () => void;
     }
 );
@@ -87,8 +84,8 @@ function PrimaryAction({
       return (
         <Button
           text="Add gateway key"
-          icon={ArrowUpRight}
-          href={props.gatewayKeysHref}
+          icon={Plus}
+          onClick={props.onCreateKey}
         />
       );
     case "createFirstKey":
