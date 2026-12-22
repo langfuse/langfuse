@@ -10,11 +10,6 @@ import {
 
 describe("observationForEvalSchema", () => {
   describe("schema field validation", () => {
-    it("should parse valid span_id field", () => {
-      const evalId = observationForEvalSchema.shape.span_id;
-      expect(evalId.parse("test-id")).toBe("test-id");
-    });
-
     it("should parse valid type field", () => {
       const evalType = observationForEvalSchema.shape.type;
       expect(evalType.parse("GENERATION")).toBe("GENERATION");

@@ -1,3 +1,4 @@
+import { SESSION_DETAIL_QUERY_META } from "@/src/features/sessions/hooks/useSessionDetailData";
 import { api } from "@/src/utils/api";
 import { useSessionViewSelection } from "@/src/features/sessions/hooks/useSessionViewSelection";
 
@@ -22,7 +23,7 @@ export function useSessionScopeHeaderData({
       projectId,
       sessionId,
     },
-    { meta: { silentHttpCodes: [404] } },
+    { meta: SESSION_DETAIL_QUERY_META },
   );
   const traces = api.sessions.tracesFromEvents.useQuery({
     projectId,

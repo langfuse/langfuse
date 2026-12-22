@@ -7,11 +7,11 @@ import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 
 export function VariableMappingStepContainer({
   projectId,
-  sessionWindow,
+  timeRange,
   onStepOpenChange,
 }: {
   projectId: string;
-  sessionWindow: AbsoluteTimeRange;
+  timeRange: AbsoluteTimeRange | null;
   onStepOpenChange: (step: number, open: boolean) => void;
 }) {
   const { open, type } = useEvaluatorSetupStore(
@@ -29,7 +29,7 @@ export function VariableMappingStepContainer({
       mappingEditor={
         <VariableMappingEditorContainer
           projectId={projectId}
-          sessionWindow={sessionWindow}
+          timeRange={timeRange}
         />
       }
     />

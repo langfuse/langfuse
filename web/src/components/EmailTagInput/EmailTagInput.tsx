@@ -50,7 +50,9 @@ export function EmailTagInput({
   draft,
   onDraftChange,
   onEnterWithoutAddress,
-  renderTag = (email, { remove }) => <Tag text={email} remove={remove} />,
+  renderTag = (email, { remove }) => (
+    <Tag text={email} remove={remove} corners="nested" />
+  ),
   "aria-describedby": ariaDescribedBy,
   readOnly = false,
   children,
