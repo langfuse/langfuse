@@ -363,11 +363,11 @@ describe("AI Gateway MCP access policies", () => {
       auth: { type: "NONE" },
     });
 
-    // Rejects duplicate name with an existing remote server, cross-org source, and member writes.
+    // Rejects duplicate name (ignoring case) with an existing remote server, cross-org source, and member writes.
     await expect(
       adminCaller.aiGateway.mcp.createVirtual({
         orgId,
-        name: "linear",
+        name: "Linear",
         sources: [{ serverId: sentry.id, tools: ["search_issues"] }],
       }),
     ).rejects.toThrow(/already exists/i);
@@ -414,35 +414,75 @@ describe("AI Gateway MCP access policies", () => {
       }),
     ).rejects.toThrow(/remote MCP server in this organization/i);
 
-    // Rejects source/tool combinations that collide on `<source>__<tool>` (e.g. `docs` + `_read` vs `docs_` + `read`).
-    const [docs, docsTrailing] = await Promise.all([
-      adminCaller.aiGateway.mcp.create({
+    // Servers created before the name rules may still end in `_` or differ only by case.
+    const [docs, docsTrailing, docsUpper] = await Promise.all(
+      ["docs", "docs_", "Docs"].map((name) =>
+        prisma.gatewayMcpServer.create({
+          data: { organizationId: orgId, name, url: "https://1.1.1.1/docs" },
+        }),
+      ),
+    );
+    const source = (
+      server: { id: string } | undefined,
+      ...tools: string[]
+    ) => ({
+      serverId: server!.id,
+      tools,
+    });
+    const overlapError = /cannot be added to the same virtual server/;
+
+    // Rejects names that differ only by case or a trailing `_`, since `docs__*` would match both.
+    for (const other of [docsUpper, docsTrailing]) {
+      await expect(
+        adminCaller.aiGateway.mcp.createVirtual({
+          orgId,
+          name: "overlapping-virtual",
+          sources: [source(docs, "read"), source(other, "search")],
+        }),
+      ).rejects.toThrow(overlapError);
+    }
+
+    // A virtual server that already has such a pair stays editable, but cannot gain another one.
+    const legacyVirtual = await prisma.gatewayMcpServer.create({
+      data: {
+        organizationId: orgId,
+        type: "VIRTUAL",
+        name: "legacy-virtual",
+        virtualSources: [source(docs, "read"), source(docsTrailing, "search")],
+      },
+    });
+    const updateLegacy = (sources: ReturnType<typeof source>[]) =>
+      adminCaller.aiGateway.mcp.updateVirtual({
         orgId,
-        name: "docs",
-        url: "https://1.1.1.1/docs",
-        auth: { type: "NONE" },
-      }),
-      adminCaller.aiGateway.mcp.create({
-        orgId,
-        name: "docs_",
-        url: "https://1.1.1.1/docs-trailing",
-        auth: { type: "NONE" },
-      }),
+        id: legacyVirtual.id,
+        sources,
+      });
+    // Case variants within one server are not ambiguous about which server runs.
+    await updateLegacy([
+      source(docs, "read", "Read"),
+      source(docsTrailing, "search"),
+      source(sentry, "search_issues"),
     ]);
     await expect(
-      adminCaller.aiGateway.mcp.createVirtual({
-        orgId,
-        name: "colliding-virtual",
-        sources: [
-          { serverId: docs.id, tools: ["_read"] },
-          { serverId: docsTrailing.id, tools: ["read"] },
-        ],
-      }),
-    ).rejects.toThrow(/duplicate virtual tool name/i);
-    await Promise.all([
-      adminCaller.aiGateway.mcp.delete({ orgId, id: docs.id }),
-      adminCaller.aiGateway.mcp.delete({ orgId, id: docsTrailing.id }),
-    ]);
+      updateLegacy([
+        source(docs, "read"),
+        source(docsTrailing, "search"),
+        source(docsUpper, "list"),
+      ]),
+    ).rejects.toThrow(overlapError);
+
+    // Rejects tools of different servers whose `<source>__<tool>` names differ only by case.
+    await expect(
+      updateLegacy([source(docs, "_Read"), source(docsTrailing, "read")]),
+    ).rejects.toThrow(
+      'Tool "_Read" from "docs" and tool "read" from "docs_" produce the same virtual tool name',
+    );
+    await prisma.gatewayMcpServer.deleteMany({
+      where: {
+        organizationId: orgId,
+        name: { in: ["docs", "docs_", "Docs", "legacy-virtual"] },
+      },
+    });
 
     // List filters cleanly by REMOTE vs VIRTUAL while organizationCount covers both.
     const [remoteList, virtualList] = await Promise.all([
