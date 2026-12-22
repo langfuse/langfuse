@@ -166,12 +166,7 @@ async function completeOrFinalizeBatch(
   processing: RustOtelBatch,
   mediaResults: OtelMediaResolution[],
   lookups: OtelLookupResult[],
-  {
-    evalConfigs,
-    sampledTraceIds,
-    sessionDispatchSamplingRate,
-    sampledSessionIds,
-  }: EvalRuleResolution,
+  { evalConfigs, sampledTraceIds, sampledSessionIds }: EvalRuleResolution,
   projectId: string,
 ): Promise<FinalizedOtelBatch> {
   const overflowLimitBytes =
@@ -180,10 +175,12 @@ async function completeOrFinalizeBatch(
       : undefined;
   // With rules, Rust returns these columns of every row for matching. Session
   // admission reads each row's session ID from them, also without session rules.
+  // Batches without a sampled session skip them, so their over-length session IDs
+  // are not counted as skipped spans.
   const evaluationFilterColumns =
     evalConfigs.observationRules.length > 0 ||
     evalConfigs.traceTranscriptRules.length > 0 ||
-    sessionDispatchSamplingRate > 0
+    sampledSessionIds.length > 0
       ? observationEvalFilterRecordColumns
       : undefined;
   const traceActivityIds =
@@ -356,6 +353,7 @@ async function writeRecordsAndScheduleEvals(
     traceDispatchSamplingRate,
     sampledTraceIds,
     sessionDispatchSamplingRate,
+    sampledSessionIds,
     evalConfigs,
   }: EvalRuleResolution,
   { projectId, fileKey }: OtelProcessingContext,
@@ -363,7 +361,7 @@ async function writeRecordsAndScheduleEvals(
   const needsScheduler =
     evalConfigs.observationRules.length > 0 ||
     sampledTraceIds.length > 0 ||
-    sessionDispatchSamplingRate > 0;
+    sampledSessionIds.length > 0;
   const schedulerDeps = needsScheduler
     ? createEvalSchedulerDeps(projectId, evalConfigs)
     : null;

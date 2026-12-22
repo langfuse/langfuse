@@ -7,7 +7,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { prepareOtelJson } from "@langfuse/native";
+import { prepareOtelJson, RustOtelBatch } from "@langfuse/native";
 import {
   EvalTargetObject,
   EvalTemplateType,
@@ -299,10 +299,11 @@ describe("session recording at ingestion", () => {
     ]);
   });
 
-  it("queries session rules and weighs spans on the Rust path only for a sampled session", async () => {
+  it("fetches session rules and filter rows and weighs spans on the Rust path only for a sampled session", async () => {
     vi.spyOn(ClickhouseWriter, "getNativeInstance").mockReturnValue({
       addToQueue: () => {},
     } as unknown as ClickhouseWriter);
+    const complete = vi.spyOn(RustOtelBatch.prototype, "complete");
     const recorded = captureRecordedActivity();
     // An over-length session ID is never sampled, even at a sampling rate of 1.
     for (const [sessionId, sampled] of [
@@ -346,6 +347,8 @@ describe("session recording at ingestion", () => {
         allowlisted.projectId,
         expect.objectContaining({ includeSessionTranscriptRules: sampled }),
       );
+      const [, , , evaluationFilterColumns] = complete.mock.lastCall!;
+      expect(evaluationFilterColumns !== undefined).toBe(sampled);
     }
     // The project samples no traces, so only the sampled session gets its spans measured.
     expect(
