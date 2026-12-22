@@ -17,7 +17,7 @@ import {
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Badge } from "@/src/components/design-system/Badge/Badge.pure";
 import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
-import { LOG_Y_AXIS_BADGE } from "@/src/features/widgets/components/useDashboardLogYAxis";
+import { LOG_Y_AXIS_BADGE } from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { cn } from "@/src/utils/tailwind";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";

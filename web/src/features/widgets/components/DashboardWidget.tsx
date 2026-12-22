@@ -206,7 +206,6 @@ function ClassicDashboardWidget({
   schedulerId,
   onLockedEditAttempt,
   readOnly,
-  allowLogYAxis,
   showDuplicateButton = false,
   onDuplicateWidget,
 }: {
@@ -229,7 +228,6 @@ function ClassicDashboardWidget({
   onLockedEditAttempt?: () => void;
   /** Pure viewing surface (e.g. Home): render no edit affordances. */
   readOnly?: boolean;
-  allowLogYAxis?: boolean;
   /**
    * Clones this widget (new widget row seeded from `widget`) next to this
    * tile. Passed only on editable (non-locked) dashboards.
@@ -673,7 +671,6 @@ function ClassicDashboardWidget({
         }
       >
         <WidgetChartCard
-          allowLogYAxis={allowLogYAxis}
           chartType={widgetData.chartType}
           title={widgetData.name}
           description={widgetData.description}

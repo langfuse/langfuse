@@ -340,7 +340,6 @@ export function DashboardGrid({
       />
     ) : (
       <DashboardWidget
-        allowLogYAxis
         onContentHeightChange={handleContentHeightChange}
         onTextCardChange={handleTextCardChange}
         dashboardId={dashboardId}

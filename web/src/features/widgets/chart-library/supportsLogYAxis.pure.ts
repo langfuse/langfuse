@@ -1,5 +1,7 @@
 import { type DashboardWidgetChartType } from "@langfuse/shared";
 
+export const LOG_Y_AXIS_BADGE = { text: "Log", description: "Log scale" };
+
 export function supportsLogYAxis(
   chartType?: DashboardWidgetChartType,
   normalized = false,

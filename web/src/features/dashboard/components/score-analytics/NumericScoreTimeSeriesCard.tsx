@@ -18,7 +18,6 @@ import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { useLineChartTimeSeries } from "@/src/features/widgets/chart-library/useLineChartTimeSeries";
-import { useDashboardLogYAxis } from "@/src/features/widgets/components/useDashboardLogYAxis";
 import {
   useLargeDatasetGuard,
   LARGE_DATASET_CONFIRMATION,
@@ -125,22 +124,18 @@ export function NumericScoreTimeSeriesCard(props: {
   );
   const { shouldWarn, proceed } = useLargeDatasetGuard(points.length, false);
   const hasFatalError = scores.isError && !scores.data;
-  const { yScale, menuItem, badge } = useDashboardLogYAxis("LINE_TIME_SERIES");
   const prepared = useLineChartTimeSeries({
     data: !scores.isPending && !hasFatalError && !shouldWarn ? points : [],
     syncId: props.syncId,
     sync: props.sync,
     missingValue: "gap",
     showDataPointDots: false,
-    yScale,
   });
   const card = {
     title:
       props.dataType === "NUMERIC"
         ? "Moving average over time"
         : "Scores over time",
-    badge,
-    actions: menuItem ? { menu: [menuItem] } : undefined,
   };
   if (scores.isPending)
     return (

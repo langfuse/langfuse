@@ -1,7 +1,10 @@
 import { type ComponentProps } from "react";
 import { usePreparedWidgetChart } from "./usePreparedWidgetChart";
-import { useDashboardLogYAxis } from "./useDashboardLogYAxis";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
+import {
+  LOG_Y_AXIS_BADGE,
+  supportsLogYAxis,
+} from "@/src/features/widgets/chart-library/supportsLogYAxis.pure";
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
 import { type ChartProps } from "../chart-library/chart-props";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
@@ -36,7 +39,6 @@ type WidgetChartCardProps = Pick<
     onSortChange?: (sortState: OrderByState | null) => void;
     rowLimit?: number;
     overrideWarning?: boolean;
-    allowLogYAxis?: boolean;
     label?: string;
     unit?: Parameters<typeof usePreparedWidgetChart>[0]["unit"];
     metric?: { value: string | number; description?: string };
@@ -78,20 +80,17 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
     chartConfig,
     rowLimit = 100,
     overrideWarning = false,
-    allowLogYAxis = false,
     ...chart
   } = props;
-  const logYAxis = useDashboardLogYAxis(
-    allowLogYAxis ? chartType : undefined,
-    chartConfig?.yScale === "log" ? "log" : "linear",
-  );
+  const showLogBadge =
+    supportsLogYAxis(chartType) && chartConfig?.yScale === "log";
   const displayContent =
     content ??
     (isChartDataEmpty(data) ? { type: "empty" as const } : undefined);
   const prepared = usePreparedWidgetChart({
     ...chart,
     chartType,
-    yScale: logYAxis.yScale,
+    yScale: showLogBadge ? "symlog" : "linear",
     data,
     config,
     chartConfig,
@@ -105,24 +104,11 @@ export function WidgetChartCard(props: WidgetChartCardProps) {
   const card = {
     title,
     description,
-    badge: logYAxis.badge ?? badge,
+    badge: showLogBadge ? LOG_Y_AXIS_BADGE : badge,
     filter,
     controls,
     tabs,
-    actions: logYAxis.menuItem
-      ? {
-          ...actions,
-          menu: [
-            logYAxis.menuItem,
-            ...(actions?.menu && actions.menu.length > 0
-              ? [
-                  { id: "log-scale-separator", type: "separator" as const },
-                  ...actions.menu,
-                ]
-              : []),
-          ],
-        }
-      : actions,
+    actions,
     metric,
   };
   if (props.chartType === undefined)

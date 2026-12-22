@@ -198,7 +198,6 @@ export const TracesAndObservationsTimeSeriesCard = ({
   return (
     <div className={className}>
       <WidgetChartCard
-        allowLogYAxis
         chartType="LINE_TIME_SERIES"
         actions={actionsForSelection?.({ activeTab: tabs.value }) ?? actions}
         title={isV2 ? "Observations by time" : "Traces by time"}
