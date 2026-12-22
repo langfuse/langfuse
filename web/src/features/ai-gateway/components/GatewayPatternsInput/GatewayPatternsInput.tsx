@@ -69,7 +69,8 @@ export function GatewayPatternsInput({
   const [query, setQuery] = useState("");
   const [editedPattern, setEditedPattern] = useState<string | null>(null);
   const typedPatternOptions = { matchItemNameOnly, editedPattern };
-  const isUnchangedEdit = editedPattern !== null && query === editedPattern;
+  const isUnchangedEdit =
+    editedPattern !== null && query.trim() === editedPattern;
 
   const resetQuery = () => {
     setQuery("");
