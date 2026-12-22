@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  policy: vi.fn(),
   lock: vi.fn(),
   facetCount: vi.fn(),
   findFirst: vi.fn(),
@@ -12,6 +13,10 @@ const mocks = vi.hoisted(() => ({
   invalidate: vi.fn(),
   clearSetup: vi.fn(),
   clearRefresh: vi.fn(),
+}));
+
+vi.mock("./organization-settings", () => ({
+  getProjectTopicsPolicy: mocks.policy,
 }));
 
 vi.mock("../evalJobConfigCache", () => ({
@@ -32,7 +37,9 @@ vi.mock("./clickhouse", () => ({
 }));
 vi.mock("../../db", () => ({
   Prisma: {},
+  JobConfigState: { ACTIVE: "ACTIVE" },
   prisma: {
+    evaluationRule: { findFirst: mocks.findFirst, findMany: mocks.findRules },
     $transaction: (callback: (tx: unknown) => Promise<unknown>) =>
       callback({
         $executeRaw: mocks.lock,
@@ -51,7 +58,13 @@ vi.mock("../../db", () => ({
   },
 }));
 
-import { deleteTopicRule, saveTopicRule } from "./postgres";
+import {
+  deleteTopicRule,
+  getTopicRuleForProcessing,
+  listTopicRules,
+  saveTopicRule,
+  setTopicRuleEnabled,
+} from "./postgres";
 
 const projectId = "project-a";
 const savedRow = {
@@ -69,10 +82,57 @@ const savedRow = {
 describe("saveTopicRule", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.policy.mockResolvedValue({ requireFilter: false, maxSampling: null });
     mocks.facetCount.mockResolvedValue(1);
     mocks.findRules.mockResolvedValue([]);
     mocks.create.mockResolvedValue(savedRow);
     mocks.update.mockResolvedValue(savedRow);
+  });
+
+  it("applies organization constraints to default, explicit and inherited rule settings", async () => {
+    mocks.policy.mockResolvedValue({ requireFilter: true, maxSampling: 0.1 });
+    const input = {
+      projectId,
+      facetIds: ["intent"],
+      filter: [
+        { column: "name", type: "string", operator: "=", value: "billing" },
+      ],
+    } satisfies Parameters<typeof saveTopicRule>[0];
+    await expect(saveTopicRule({ ...input, sampling: 0.2 })).rejects.toThrow(
+      /sampling/i,
+    );
+    await saveTopicRule(input);
+    expect(mocks.create.mock.calls[0][0].data.sampling).toBe(0.1);
+
+    mocks.findRules.mockResolvedValue([savedRow]);
+    await expect(
+      saveTopicRule({
+        projectId,
+        id: savedRow.id,
+        facetIds: ["intent"],
+        sampling: 0.1,
+      }),
+    ).rejects.toThrow(/filter/i);
+  });
+
+  it("keeps an unfiltered map editable but excludes it from processing when policy changes", async () => {
+    mocks.findFirst.mockResolvedValue(savedRow);
+    mocks.findRules.mockResolvedValue([savedRow]);
+    await expect(
+      listTopicRules(projectId, { activeOnly: true }),
+    ).resolves.toHaveLength(1);
+
+    mocks.policy.mockResolvedValue({ requireFilter: true, maxSampling: null });
+    await expect(listTopicRules(projectId)).resolves.toHaveLength(1);
+    await expect(
+      listTopicRules(projectId, { activeOnly: true }),
+    ).resolves.toHaveLength(0);
+    await expect(
+      getTopicRuleForProcessing(projectId, savedRow.id),
+    ).resolves.toMatchObject({ enabled: false });
+    await expect(
+      setTopicRuleEnabled(projectId, savedRow.id, true),
+    ).rejects.toThrow(/filter/i);
   });
 
   it("stores the sampling rate on the rule", async () => {

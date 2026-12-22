@@ -3,6 +3,7 @@ import { EvalTargetObject } from "../../features/evals/types";
 import { withTimeout } from "../../utils/withTimeout";
 import { logger } from "../logger";
 import { redis } from "../redis/redis";
+import { getProjectTopicsPolicy } from "./organization-settings";
 
 // Saves and pauses delete the key; the TTL bounds a missed delete or a fill
 // that read Postgres before a concurrent save committed.
@@ -36,6 +37,9 @@ export function topicRuleWhere(
   };
 }
 
+type TopicsProcessingGate = { sampling: number; requireFilter: boolean };
+const inactive = { sampling: 0, requireFilter: false };
+
 /**
  * The share of the project's new traces that enter trace dispatch for
  * Topics. A project with automatic processing on and all three models configured
@@ -44,21 +48,25 @@ export function topicRuleWhere(
  * lookup returns the last known rate; without one it briefly caches 0 and
  * propagates.
  */
-export async function getTopicsProcessingSampling(
+export async function getTopicsProcessingGate(
   projectId: string,
-): Promise<number> {
+): Promise<TopicsProcessingGate> {
   const cached = await readCache(cacheKey(projectId));
   if (cached !== null) return cached;
-  let sampling: number;
+  let gate: TopicsProcessingGate;
   try {
-    sampling = await withTimeout(
-      lookupProcessingSampling(projectId),
+    gate = await withTimeout(
+      lookupProcessingGate(projectId),
       LOOKUP_TIMEOUT_MS,
       "Topics processing state lookup timed out",
     );
   } catch (error) {
     const lastKnown = await readCache(lastKnownKey(projectId));
-    await writeCache(cacheKey(projectId), lastKnown ?? 0, FAILURE_TTL_SECONDS);
+    await writeCache(
+      cacheKey(projectId),
+      lastKnown ?? inactive,
+      FAILURE_TTL_SECONDS,
+    );
     if (lastKnown === null) throw error;
     logger.warn(
       "Topics processing state lookup failed, keeping the last known sampling",
@@ -66,9 +74,15 @@ export async function getTopicsProcessingSampling(
     );
     return lastKnown;
   }
-  await writeCache(cacheKey(projectId), sampling, CACHE_TTL_SECONDS);
-  await writeCache(lastKnownKey(projectId), sampling, LAST_KNOWN_TTL_SECONDS);
-  return sampling;
+  await writeCache(cacheKey(projectId), gate, CACHE_TTL_SECONDS);
+  await writeCache(lastKnownKey(projectId), gate, LAST_KNOWN_TTL_SECONDS);
+  return gate;
+}
+
+export async function getTopicsProcessingSampling(
+  projectId: string,
+): Promise<number> {
+  return (await getTopicsProcessingGate(projectId)).sampling;
 }
 
 /** Whether any new traces of the project enter trace dispatch for Topics. */
@@ -97,12 +111,19 @@ export async function invalidateTopicsProcessingActive(
   );
 }
 
-async function readCache(key: string): Promise<number | null> {
+// Keep the numeric wire format for unrestricted projects. Both gate reads
+// share one cache entry, including when trace evals admit a larger sample.
+const FILTER_REQUIRED = "filtered:";
+
+async function readCache(key: string): Promise<TopicsProcessingGate | null> {
   try {
     const cached = await redis?.get(key);
-    const sampling =
-      cached === null || cached === undefined ? NaN : Number(cached);
-    return sampling >= 0 && sampling <= 1 ? sampling : null;
+    if (!cached) return null;
+    const requireFilter = cached.startsWith(FILTER_REQUIRED);
+    const sampling = Number(
+      requireFilter ? cached.slice(FILTER_REQUIRED.length) : cached,
+    );
+    return sampling >= 0 && sampling <= 1 ? { sampling, requireFilter } : null;
   } catch (error) {
     logger.warn("Failed to read cached Topics processing state", {
       key,
@@ -112,30 +133,50 @@ async function readCache(key: string): Promise<number | null> {
   }
 }
 
-async function lookupProcessingSampling(projectId: string): Promise<number> {
+async function lookupProcessingGate(
+  projectId: string,
+): Promise<TopicsProcessingGate> {
   const [config, rules] = await Promise.all([
     findActiveTopicsConfig(projectId),
     findActiveTopicRules(projectId),
   ]);
-  if (!config || rules.length === 0) return 0;
+  if (!config || rules.length === 0) return inactive;
+  const policy = await getProjectTopicsPolicy(projectId);
+  const modelsAvailable = policy.managedByOrganization
+    ? policy.modelsAvailable
+    : config.summaryLlmApiKeyId &&
+      config.summaryModel &&
+      config.embeddingLlmApiKeyId &&
+      config.embeddingModel &&
+      config.clusteringLlmApiKeyId &&
+      config.clusteringModel;
+  if (!modelsAvailable) return inactive;
+  const { requireFilter, maxSampling } = policy;
   // Rules sample on the same deterministic trace-ID value, so the largest rate admits every rule's sample.
-  const sampling = Math.max(...rules.map((rule) => Number(rule.sampling)));
-  return Math.min(1, Math.max(0, sampling));
+  const sampling = Math.max(
+    0,
+    ...rules
+      .filter(
+        (rule) =>
+          !requireFilter ||
+          (Array.isArray(rule.filter) && rule.filter.length > 0),
+      )
+      .map((rule) => Number(rule.sampling)),
+  );
+  return { sampling: Math.min(maxSampling ?? 1, sampling), requireFilter };
 }
 
 function findActiveTopicsConfig(projectId: string) {
   return prisma.topicConfig.findFirst({
-    where: {
-      projectId,
-      enabled: true,
-      summaryLlmApiKeyId: { not: null },
-      summaryModel: { not: null },
-      embeddingLlmApiKeyId: { not: null },
-      embeddingModel: { not: null },
-      clusteringLlmApiKeyId: { not: null },
-      clusteringModel: { not: null },
+    where: { projectId, enabled: true, blockedAt: null },
+    select: {
+      summaryLlmApiKeyId: true,
+      summaryModel: true,
+      embeddingLlmApiKeyId: true,
+      embeddingModel: true,
+      clusteringLlmApiKeyId: true,
+      clusteringModel: true,
     },
-    select: { id: true },
   });
 }
 
@@ -152,17 +193,22 @@ function findActiveTopicRules(projectId: string) {
         },
       ],
     },
-    select: { id: true, sampling: true },
+    select: { filter: true, sampling: true },
   });
 }
 
 async function writeCache(
   key: string,
-  sampling: number,
+  { sampling, requireFilter }: TopicsProcessingGate,
   ttlSeconds: number,
 ): Promise<void> {
   try {
-    await redis?.set(key, String(sampling), "EX", ttlSeconds);
+    await redis?.set(
+      key,
+      `${requireFilter ? FILTER_REQUIRED : ""}${sampling}`,
+      "EX",
+      ttlSeconds,
+    );
   } catch (error) {
     logger.warn("Failed to cache Topics processing state", {
       key,

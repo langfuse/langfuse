@@ -1,14 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  getTopicsProcessingGate,
   getTopicsProcessingSampling,
   invalidateTopicsProcessingActive,
   isTopicsProcessingActive,
 } from "./processing-gate";
 
 const mocks = vi.hoisted(() => ({
+  policy: vi.fn(),
   configFind: vi.fn(),
   ruleFind: vi.fn(),
   redis: { get: vi.fn(), set: vi.fn(), del: vi.fn() },
+}));
+vi.mock("./organization-settings", () => ({
+  getProjectTopicsPolicy: mocks.policy,
 }));
 vi.mock("../redis/redis", () => ({ redis: mocks.redis }));
 vi.mock("../../db", () => ({
@@ -24,8 +29,20 @@ const key = "langfuse:topics:processing-active:project-a";
 describe("isTopicsProcessingActive", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.policy.mockResolvedValue({
+      managedByOrganization: false,
+      requireFilter: false,
+      maxSampling: null,
+    });
     mocks.redis.get.mockResolvedValue(null);
-    mocks.configFind.mockResolvedValue({ id: "config-a" });
+    mocks.configFind.mockResolvedValue({
+      summaryLlmApiKeyId: "key",
+      summaryModel: "model",
+      embeddingLlmApiKeyId: "key",
+      embeddingModel: "model",
+      clusteringLlmApiKeyId: "key",
+      clusteringModel: "model",
+    });
     mocks.ruleFind.mockResolvedValue([{ id: "rule-a", sampling: 1 }]);
   });
 
@@ -46,9 +63,7 @@ describe("isTopicsProcessingActive", () => {
     expect(mocks.configFind.mock.calls[0][0].where).toMatchObject({
       projectId: "project-a",
       enabled: true,
-      summaryModel: { not: null },
-      embeddingLlmApiKeyId: { not: null },
-      clusteringModel: { not: null },
+      blockedAt: null,
     });
     expect(mocks.ruleFind.mock.calls[0][0].where.AND[1]).toEqual({
       status: "ACTIVE",
@@ -57,6 +72,8 @@ describe("isTopicsProcessingActive", () => {
       },
     });
     expect(mocks.redis.set).toHaveBeenCalledWith(key, "1", "EX", 300);
+    mocks.configFind.mockResolvedValue({ summaryModel: null });
+    await expect(isTopicsProcessingActive("project-a")).resolves.toBe(false);
   });
 
   it.each([
@@ -84,6 +101,33 @@ describe("isTopicsProcessingActive", () => {
     mocks.redis.get.mockResolvedValue("0.25");
     await expect(isTopicsProcessingActive("project-a")).resolves.toBe(true);
     expect(mocks.ruleFind).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses available organization models and caps only eligible rules", async () => {
+    const policy = {
+      managedByOrganization: true,
+      modelsAvailable: true,
+      requireFilter: true,
+      maxSampling: 0.2,
+    };
+    mocks.policy.mockResolvedValue(policy);
+    mocks.configFind.mockResolvedValue({ summaryModel: null });
+    mocks.ruleFind.mockResolvedValue([
+      { sampling: 1, filter: [] },
+      { sampling: 0.3, filter: [{ column: "name" }] },
+    ]);
+    await expect(getTopicsProcessingSampling("project-a")).resolves.toBe(0.2);
+    mocks.redis.get.mockResolvedValueOnce(mocks.redis.set.mock.calls[0][1]);
+    await expect(getTopicsProcessingGate("project-a")).resolves.toEqual({
+      sampling: 0.2,
+      requireFilter: true,
+    });
+
+    mocks.ruleFind.mockResolvedValue([{ sampling: 1, filter: [] }]);
+    await expect(isTopicsProcessingActive("project-a")).resolves.toBe(false);
+    mocks.policy.mockResolvedValue({ ...policy, modelsAvailable: false });
+    mocks.ruleFind.mockResolvedValue([{ sampling: 1, filter: [{}] }]);
+    await expect(isTopicsProcessingActive("project-a")).resolves.toBe(false);
   });
 
   it("propagates a Postgres error and briefly caches that nothing is admitted", async () => {

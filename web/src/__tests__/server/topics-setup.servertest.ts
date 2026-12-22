@@ -24,7 +24,10 @@ vi.mock(
 import {
   createTopicFacet,
   deleteTopicRule,
+  getTopicsModels,
   listTopicRules,
+  readTopicsModelSettings,
+  saveOrganizationTopicsSettings,
   saveTopicRule,
   saveTopicsSetup,
   setTopicRuleEnabled,
@@ -144,6 +147,78 @@ it("creates a paused map and accepts only one concurrent edit of its revision", 
 });
 
 describe("saveTopicsSetup", () => {
+  it("pins managed models to the organization's keys even when a project shadows the provider", async () => {
+    const { projectId, setup, connection } = await topicsProject();
+    const { orgId } = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const settings = {
+      models: {
+        ...setup,
+        summary: { ...setup.summary, model: "managed-summary" },
+      },
+      maxSampling: null,
+      requireFilter: false,
+      maxSnapshotTraces: null,
+    };
+    modelsWork();
+    await expect(
+      saveOrganizationTopicsSettings(orgId, settings, null),
+    ).rejects.toThrow(/organization connection/i);
+    const key = await prisma.llmApiKeys.create({
+      data: {
+        organizationId: orgId,
+        provider: connection.provider,
+        adapter: connection.adapter,
+        secretKey: "org-key",
+        displaySecretKey: "...org",
+      },
+    });
+    await saveOrganizationTopicsSettings(orgId, settings, null);
+    // Even writes outside the service cannot bind an organization to a
+    // project key. The connection IDs exist and both providers are identical.
+    await expect(
+      prisma.topicConfig.update({
+        where: { organizationId: orgId },
+        data: { embeddingLlmApiKeyId: connection.id },
+      }),
+    ).rejects.toMatchObject({ code: "P2003" });
+    await expect(saveTopicsSetup(projectId, setup)).rejects.toThrow(
+      /managed by your organization/i,
+    );
+    await prisma.topicConfig.delete({ where: { projectId } });
+    expect(await readTopicsModelSettings(projectId)).toMatchObject({
+      managedByOrganization: true,
+      enabled: null,
+      summary: settings.models.summary,
+    });
+    await saveTopicsSetup(projectId, settings.models);
+    await setTopicsAutomaticProcessing(projectId, { enabled: true });
+    const resolved = await getTopicsModels(projectId);
+    expect(resolved?.summary.connection.secretKey).toBe("org-key");
+    expect(resolved?.enabled).toBe(true);
+    await saveOrganizationTopicsSettings(
+      orgId,
+      {
+        ...settings,
+        models: {
+          ...settings.models,
+          summary: { ...setup.summary, model: "another-summary" },
+        },
+      },
+      null,
+    );
+    expect((await getTopicsModels(projectId))?.summary.model).toBe(
+      "another-summary",
+    );
+    await prisma.llmApiKeys.delete({ where: { id: key.id } });
+    expect(await getTopicsModels(projectId)).toBeNull();
+    expect(await readTopicsModelSettings(projectId)).toMatchObject({
+      managedByOrganization: true,
+      summary: null,
+    });
+  });
+
   it("starts with automatic processing off on the first save", async () => {
     const { projectId, setup } = await topicsProject();
     await prisma.topicConfig.delete({ where: { projectId } });

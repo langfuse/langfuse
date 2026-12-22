@@ -12,6 +12,7 @@ import {
 import {
   countTopicTraceSummaries,
   enqueueTopicExecution,
+  getProjectTopicsPolicy,
   readTopicExecution,
   readTopicSnapshotSummarizing,
   topicMatchingTraceIdsQuery,
@@ -72,7 +73,8 @@ export async function tickTopicSnapshotSetup(
   // The latest saved state, so a failure after seeding never re-seeds and pays twice.
   let state = await readTopicSnapshotSummarizing(projectId, executionId);
   try {
-    if (!state?.traceIds) state = await seed(execution, now);
+    if (!state?.traceIds)
+      state = await seed(execution, now, state?.pendingTraceIds);
     return await settle(execution, state, now);
   } catch (error) {
     if (error instanceof LangfuseNotFoundError) return false;
@@ -121,10 +123,14 @@ function unseeded(
 async function seed(
   execution: SnapshotExecution,
   now: Date,
+  pendingTraceIds?: string[],
 ): Promise<TopicSnapshotSummarizing> {
   const { projectId, id: executionId } = execution;
   const { analysis, timeRange, facets, embeddingConfig } = execution.input;
   const summarize = analysis!.summarize!;
+  // Settings may have tightened while a snapshot was queued or interrupted.
+  const { maxSnapshotTraces } = await getProjectTopicsPolicy(projectId);
+  const limit = Math.min(summarize.limit, maxSnapshotTraces ?? summarize.limit);
   const days =
     TOPIC_SETUP_WINDOW_DAYS.find(
       (option) =>
@@ -134,30 +140,43 @@ async function seed(
         ),
     ) ?? TOPIC_SETUP_WINDOW_DAYS[0];
   const matching =
-    analysis!.filter.length > 0
+    !pendingTraceIds && analysis!.filter.length > 0
       ? await topicMatchingTraceIdsQuery(
           { projectId, filter: analysis!.filter, ...timeRange },
           prisma,
         )
       : undefined;
   // Twice the idle wait, so a trace's live processing has most likely finished too.
-  const traceIds =
-    matching === null
+  let traceIds =
+    pendingTraceIds ??
+    (matching === null
       ? []
       : await getTopicSetupTraceIds({
           projectId,
           idleMs: 2 * (await resolveTraceIdleMs(projectId)),
           now: timeRange.to,
           days,
-          limit: summarize.limit,
+          limit,
           seed: executionId,
           order: summarize.selection,
           matching,
           summarized: { facets, embeddingConfig },
-        });
+        }));
+  if (maxSnapshotTraces !== null && !pendingTraceIds) {
+    const reservation = await writeTopicSnapshotSummarizing(
+      projectId,
+      executionId,
+      {
+        ...unseeded(execution, now),
+        pendingTraceIds: traceIds,
+      },
+    );
+    if (reservation.traceIds) return reservation;
+    traceIds = reservation.pendingTraceIds!;
+  }
   const bounds = await getTopicSetupTraceBounds({
     projectId,
-    traceIds,
+    traceIds: traceIds.slice(0, limit),
     from: timeRange.from,
   });
   const dispatched = await dispatch(projectId, executionId, bounds, now);

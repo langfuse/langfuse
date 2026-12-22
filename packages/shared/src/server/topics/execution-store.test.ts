@@ -5,14 +5,19 @@ import {
   readTopicExecution,
   listTopicExecutions,
   writeTopicExecution,
+  writeTopicSnapshotSummarizing,
 } from "./execution-store";
 import { type TopicExecutionInput } from "../../topics";
 
 const state = vi.hoisted(() => ({
+  policy: vi.fn(),
   rows: new Map<string, Record<string, unknown>>(),
   batches: new Map<string, Record<string, unknown>>(),
   findBatch: vi.fn(),
   writes: vi.fn(),
+}));
+vi.mock("./organization-settings", () => ({
+  getProjectTopicsPolicy: state.policy,
 }));
 vi.mock("../../db", () => {
   const matches = (
@@ -116,6 +121,7 @@ const input: TopicExecutionInput = {
   analysis: { label: "Weekly review", filter: [], seed: "seed" },
 };
 beforeEach(() => {
+  state.policy.mockResolvedValue({ maxSnapshotTraces: null });
   state.rows.clear();
   state.batches.clear();
   state.findBatch.mockClear();
@@ -123,6 +129,58 @@ beforeEach(() => {
 });
 
 describe("Topics execution store application contract", () => {
+  it("keeps the first reserved trace IDs across partial snapshot dispatch retries", async () => {
+    const execution = await createTopicExecution(
+      {
+        ...input,
+        analysis: {
+          ...input.analysis,
+          summarize: { selection: "latest", limit: 2 },
+        },
+      },
+      undefined,
+      "user-a",
+    );
+    const reserve = (pendingTraceIds: string[]) =>
+      writeTopicSnapshotSummarizing(input.projectId, execution.id, {
+        startedAt: execution.createdAt,
+        from: input.timeRange.from.toISOString(),
+        traceIds: null,
+        pendingTraceIds,
+        seededCount: 0,
+        grewAt: null,
+        settled: 0,
+        failedTicks: 0,
+      });
+    await reserve(["a", "b"]);
+    // A completed during the first dispatch and no longer appears in selection.
+    await expect(reserve(["b", "c"])).resolves.toMatchObject({
+      pendingTraceIds: ["a", "b"],
+    });
+  });
+
+  it("limits new snapshot summaries without restricting fits over stored summaries", async () => {
+    state.policy.mockResolvedValue({ maxSnapshotTraces: 10 });
+    await expect(
+      createTopicExecution(
+        {
+          ...input,
+          analysis: {
+            ...input.analysis,
+            summarize: { selection: "latest", limit: 11 },
+          },
+        },
+        undefined,
+        "user-a",
+      ),
+    ).rejects.toThrow(/snapshot/i);
+    await expect(
+      createTopicExecution(input, undefined, "user-a"),
+    ).resolves.toMatchObject({
+      phase: "queued",
+    });
+  });
+
   it("rechecks an existing request after an optimistic read misses it and preserves project scope", async () => {
     const request = input;
     {

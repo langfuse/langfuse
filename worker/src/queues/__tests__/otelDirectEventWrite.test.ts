@@ -29,7 +29,7 @@ import {
 } from "@langfuse/shared/src/server";
 import {
   getTopicsProcessingSampling,
-  isTopicsProcessingActive,
+  getTopicsProcessingGate,
 } from "@langfuse/shared/topics/server";
 import { processOtelEvents } from "../../features/otel-ingestion/processOtelEvents";
 import { recordTraceActivity } from "../../features/traceDispatch/traceRuleRecording";
@@ -482,7 +482,9 @@ vi.mock("../../features/traceDispatch/traceRuleRecording", () => ({
 
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/topics/server")>()),
-  isTopicsProcessingActive: vi.fn().mockResolvedValue(false),
+  getTopicsProcessingGate: vi
+    .fn()
+    .mockResolvedValue({ sampling: 0, requireFilter: false }),
   getTopicsProcessingSampling: vi.fn().mockResolvedValue(0),
 }));
 
@@ -548,7 +550,10 @@ describe("trace-rule recording at the evaluation stage", () => {
     }) => {
       const original = { ...env };
       env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
-      vi.mocked(isTopicsProcessingActive).mockResolvedValue(topicsEnabled);
+      vi.mocked(getTopicsProcessingGate).mockResolvedValue({
+        sampling: topicsEnabled ? 1 : 0,
+        requireFilter: false,
+      });
       vi.mocked(getTopicsProcessingSampling).mockResolvedValue(
         topicsEnabled ? 1 : 0,
       );
@@ -714,7 +719,10 @@ describe("trace-rule recording at the evaluation stage", () => {
         });
       } finally {
         Object.assign(env, original);
-        vi.mocked(isTopicsProcessingActive).mockResolvedValue(false);
+        vi.mocked(getTopicsProcessingGate).mockResolvedValue({
+          sampling: 0,
+          requireFilter: false,
+        });
         vi.mocked(getTopicsProcessingSampling).mockResolvedValue(0);
         vi.mocked(isTraceEvalsProcessingActive).mockResolvedValue(false);
         vi.mocked(getTraceEvalsProcessingSampling).mockResolvedValue(0);

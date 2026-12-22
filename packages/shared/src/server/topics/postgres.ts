@@ -14,6 +14,7 @@ import {
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
+  type OrganizationTopicsSettings,
   type TopicFacet,
   type TopicFacetOutputDefinition,
   type TopicFacetOutputConfig,
@@ -35,6 +36,7 @@ import { liveOpenRunWhere } from "./open-runs";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { EvalTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
+import { getProjectTopicsPolicy } from "./organization-settings";
 import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
@@ -478,12 +480,12 @@ const topicRule = (row: RuleRow): TopicRule => ({
   enabled: row.status === "ACTIVE",
 });
 
-/** `activeOnly` leaves out paused rules, which select no new traces. */
+/** Management reads retain all rules; processing excludes paused or policy-blocked rules. */
 export async function listTopicRules(
   projectId: string,
   { activeOnly = false }: { activeOnly?: boolean } = {},
 ): Promise<TopicRule[]> {
-  return (
+  const rules = (
     await prisma.evaluationRule.findMany({
       where: {
         ...topicRuleWhere(projectId),
@@ -493,6 +495,13 @@ export async function listTopicRules(
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     })
   ).map(topicRule);
+  if (
+    activeOnly &&
+    rules.some((rule) => rule.filter.length === 0) &&
+    (await getProjectTopicsPolicy(projectId)).requireFilter
+  )
+    return rules.filter((rule) => rule.filter.length > 0);
+  return rules;
 }
 
 export async function setTopicRuleEnabled(
@@ -502,6 +511,20 @@ export async function setTopicRuleEnabled(
 ): Promise<TopicRule> {
   const updated = await prisma.$transaction(async (tx) => {
     await lockProjectTopicRule(tx, projectId);
+    if (enabled) {
+      const rule = await tx.evaluationRule.findFirst({
+        where: { ...topicRuleWhere(projectId), id },
+        select: { filter: true },
+      });
+      if (!rule)
+        throw new LangfuseNotFoundError(
+          "Topic rule not found in this project.",
+        );
+      validateTopicRulePolicy(
+        await getProjectTopicsPolicy(projectId, tx),
+        rule,
+      );
+    }
     return tx.evaluationRule.updateMany({
       where: { ...topicRuleWhere(projectId), id },
       data: { status: enabled ? "ACTIVE" : "INACTIVE" },
@@ -585,6 +608,39 @@ export async function getTopicRule(
   return row ? topicRule(row) : null;
 }
 
+/** Treat a blocked map like a paused one without changing the user's setting. */
+export async function getTopicRuleForProcessing(projectId: string, id: string) {
+  const rule = await getTopicRule(projectId, id);
+  if (
+    rule &&
+    rule.filter.length === 0 &&
+    (await getProjectTopicsPolicy(projectId)).requireFilter
+  )
+    return { ...rule, enabled: false };
+  return rule;
+}
+
+export function validateTopicRulePolicy(
+  policy: Pick<OrganizationTopicsSettings, "requireFilter" | "maxSampling">,
+  rule: { filter: unknown; sampling?: number },
+) {
+  if (
+    policy.requireFilter &&
+    (!Array.isArray(rule.filter) || rule.filter.length === 0)
+  )
+    throw new InvalidRequestError(
+      "Your organization requires a filter on every live map.",
+    );
+  if (
+    rule.sampling !== undefined &&
+    policy.maxSampling !== null &&
+    rule.sampling > policy.maxSampling
+  )
+    throw new InvalidRequestError(
+      `Your organization limits live map sampling to ${Math.round(policy.maxSampling * 100)}%.`,
+    );
+}
+
 /**
  * A project has at most TOPICS_MAX_RULES Topics rules. Postgres has no
  * constraint for this, so writers hold this per-project lock while they count
@@ -662,13 +718,29 @@ export async function writeTopicRule(
     );
   const ruleId = existing?.id;
   const name = input.name?.trim() || existing?.name || DEFAULT_TOPIC_RULE_NAME;
-  // A write without sampling or a filter keeps the rule's stored rate and filter.
+  // Setup does not send sampling. New rules default to the organization's
+  // maximum; existing rates remain stored and are capped at dispatch.
+  const policy = await getProjectTopicsPolicy(input.projectId, tx);
   const config = topicRuleSettingsSchema.parse({
     ...input,
     sampling:
-      input.sampling ?? (existing ? Number(existing.sampling) : undefined),
+      input.sampling ??
+      (existing
+        ? Number(existing.sampling)
+        : (policy.maxSampling ?? undefined)),
     filter: input.filter ?? existing?.filter ?? [],
   });
+  // An existing map can always be paused, even if it now needs a filter.
+  if (
+    input.ifRevision === undefined ||
+    input.enabled !== false ||
+    input.filter !== undefined ||
+    input.sampling !== undefined
+  )
+    validateTopicRulePolicy(policy, {
+      filter: config.filter,
+      sampling: input.sampling,
+    });
   const data = {
     name,
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,

@@ -16,7 +16,7 @@ import {
   recordDistribution,
   recordIncrement,
 } from "@langfuse/shared/src/server";
-import { isTopicsProcessingActive } from "@langfuse/shared/topics/server";
+import { getTopicsProcessingGate } from "@langfuse/shared/topics/server";
 import {
   getDeterministicSamplingValue,
   shouldSampleEvaluation,
@@ -39,16 +39,16 @@ export async function prepareTraceDispatchRules(
     rule.assignments.every(
       (assignment) => assignment.evaluator.type === EvalTemplateType.FACET,
     );
-  const [topicsActive, traceEvalsActive] = await Promise.all([
+  const [topicsGate, traceEvalsActive] = await Promise.all([
     rules.some(needsTopics)
-      ? isTopicsProcessingActive(projectId).catch((error) => {
+      ? getTopicsProcessingGate(projectId).catch((error) => {
           logger.warn("Failed to check Topics availability for trace rules", {
             projectId,
             error,
           });
-          return false;
+          return null;
         })
-      : false,
+      : null,
     rules.some((rule) => !needsTopics(rule))
       ? isTraceEvalsProcessingActive(projectId).catch((error) => {
           logger.warn(
@@ -62,7 +62,8 @@ export async function prepareTraceDispatchRules(
 
   return rules.flatMap((rule) => {
     // Facet-only rules belong to Topics; every other rule runs trace evals.
-    const active = needsTopics(rule) ? topicsActive : traceEvalsActive;
+    const topics = needsTopics(rule);
+    const active = topics ? (topicsGate?.sampling ?? 0) > 0 : traceEvalsActive;
     if (rule.projectId !== projectId || !active) {
       return [];
     }
@@ -79,11 +80,23 @@ export async function prepareTraceDispatchRules(
       return [];
     }
 
+    // Trace evals can admit traces beyond the Topics sample. Apply its gate
+    // again here, before recording rule IDs, not on one-time setup seeds.
+    if (
+      topics &&
+      topicsGate?.requireFilter &&
+      validation.validatedFilters.length === 0
+    )
+      return [];
+    const sampling = Number(rule.sampling);
     return [
       {
         id: rule.id,
         projectId,
-        sampling: Number(rule.sampling),
+        sampling:
+          topics && topicsGate
+            ? Math.min(sampling, topicsGate.sampling)
+            : sampling,
         filter: validation.validatedFilters.map((filter) => {
           const column = traceTranscriptFilterDefinition.columns.find(
             (column) =>
