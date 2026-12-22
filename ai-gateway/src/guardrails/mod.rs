@@ -1560,13 +1560,17 @@ fn apply_local_response_guardrails(
     let mut state = LocalEvalState::new(guardrails, rules, max_scan_bytes, budget);
     let unreadable = match parsed {
         Some(parsed) => {
-            for (index, block) in parsed.blocks().iter().enumerate() {
+            let blocks = parsed.blocks().iter().enumerate().map(|(index, block)| {
                 let target = if block.editable {
                     EditTarget::ResponseBlock(index)
                 } else {
                     EditTarget::Uneditable
                 };
-                if !state.evaluate_text_block(&block.text, target, true, speaker) {
+                (block.text.as_str(), target)
+            });
+            let fixed = parsed.fixed().map(|text| (text, EditTarget::Uneditable));
+            for (text, target) in blocks.chain(fixed) {
+                if !state.evaluate_text_block(text, target, true, speaker) {
                     break;
                 }
             }

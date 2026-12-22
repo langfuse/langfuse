@@ -426,8 +426,9 @@ impl<'a> Walker<'_, 'a> {
             return Ok(());
         }
         collector.push_fixed(&text);
+        let before = self.fixed.capacity();
         self.fixed.insert(text);
-        self.charge(size_of::<Cow<'_, str>>())
+        self.charge((self.fixed.capacity() - before) * size_of::<Cow<'_, str>>())
     }
 
     fn emit(&mut self, emit: Emit, raw: &str, span: Range<usize>, text: &str) {

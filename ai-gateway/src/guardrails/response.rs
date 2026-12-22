@@ -165,6 +165,7 @@ pub(crate) enum RedactionApply {
 pub(crate) struct ParsedResponse {
     body: Body,
     blocks: Vec<ResponseBlock>,
+    fixed: FixedTexts,
     /// Memory budget held for the retained blocks across external guardrail
     /// I/O until `finalize_response` consumes `self`.
     _reservation: Option<MemoryReservation>,
@@ -207,8 +208,17 @@ impl ParsedResponse {
         &self.blocks
     }
 
+    /// Texts that cannot be rewritten, so a match blocks.
+    pub(crate) fn fixed(&self) -> impl Iterator<Item = &str> {
+        self.fixed.iter()
+    }
+
     pub(crate) fn text_bytes(&self) -> usize {
-        self.blocks.iter().map(|block| block.text.len()).sum()
+        self.blocks
+            .iter()
+            .map(|block| block.text.len())
+            .sum::<usize>()
+            + self.fixed.text.len()
     }
 
     /// Replaces the strings of every modified `(block_index, redacted_text)`:
@@ -574,9 +584,11 @@ fn finish(
     if !retained.charge(collector.take_growth_bytes()) || !retained.flush() {
         return Err(ResponseParseError::Busy);
     }
+    let fixed = std::mem::take(&mut collector.fixed);
     Ok(ParsedResponse {
         body,
         blocks: collector.finish(),
+        fixed,
         _reservation: retained.reservation,
     })
 }
@@ -589,10 +601,32 @@ pub(crate) struct StreamKey {
     pub(in crate::guardrails) index: [u64; 2],
 }
 
+/// Texts kept back to back, since a result can hold a million distinct numbers
+/// and a [`ResponseBlock`] each would take many times the body's memory.
+#[derive(Default)]
+struct FixedTexts {
+    text: String,
+    ends: Vec<usize>,
+}
+
+impl FixedTexts {
+    fn iter(&self) -> impl Iterator<Item = &str> {
+        let mut start = 0;
+        self.ends
+            .iter()
+            .filter_map(move |&end| self.text.get(std::mem::replace(&mut start, end)..end))
+    }
+
+    fn capacity_bytes(&self) -> usize {
+        self.text.capacity() + self.ends.capacity() * size_of::<usize>()
+    }
+}
+
 /// Collects the [`ResponseBlock`]s of one response as [`spec::read`] finds text.
 #[derive(Default)]
 pub(crate) struct StreamCollector {
     blocks: Vec<ResponseBlock>,
+    fixed: FixedTexts,
     by_key: HashMap<StreamKey, usize>,
     signed_thinking: HashSet<u64>,
     /// The last delta's stream and block, which most deltas repeat.
@@ -686,13 +720,12 @@ impl StreamCollector {
         if text.is_empty() {
             return;
         }
-        self.push_block(ResponseBlock {
-            text: text.to_owned(),
-            editable: false,
-            json_encoded: false,
-            deltas: Vec::new(),
-            leaves: Vec::new(),
-        });
+        let before = self.fixed.capacity_bytes();
+        self.fixed.text.push_str(text);
+        self.fixed.ends.push(self.fixed.text.len());
+        self.growth_bytes = self
+            .growth_bytes
+            .saturating_add(self.fixed.capacity_bytes() - before);
     }
 
     /// Attaches a duplicate summary field (e.g. `output_text`) to an already
