@@ -6,7 +6,7 @@ import { prepareTraceAnnotation } from "@/src/features/scores/lib/prepareTraceAn
  * Contains:
  * - Title row with EntityTitle, trace name, options menu
  * - Action buttons (Add to, Annotate, Comment)
- * - Metadata badges (timestamp, environment, release, version, target trace)
+ * - Metadata badges (timestamp, environment, release, version, target trace or session)
  * - Trace-level score chips
  *
  * Memoized to prevent unnecessary re-renders when tab state changes.
@@ -35,6 +35,7 @@ import {
   ReleaseBadge,
   VersionBadge,
   TargetTraceBadge,
+  TargetSessionBadge,
 } from "../../TraceMetadataBadges";
 import { resolveEvalExecutionMetadata } from "@/src/features/traces/fns/resolveMetadata";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
@@ -138,10 +139,10 @@ function LoadedTraceDetailViewHeader({
     commentCount && !commentDrawerControl.disabled
       ? `${commentActionLabel} (${commentCount})`
       : commentActionLabel;
-  const targetTraceId =
+  const { targetTraceId, targetSessionId } =
     trace.environment === LangfuseInternalTraceEnvironment.LLMJudge
       ? resolveEvalExecutionMetadata(parsedMetadata)
-      : null;
+      : { targetTraceId: null, targetSessionId: null };
 
   const preparedDate = buildLocalIsoDatePresentation({
     date: trace.timestamp,
@@ -431,6 +432,12 @@ function LoadedTraceDetailViewHeader({
               {targetTraceId && (
                 <TargetTraceBadge
                   targetTraceId={targetTraceId}
+                  projectId={projectId}
+                />
+              )}
+              {targetSessionId && (
+                <TargetSessionBadge
+                  targetSessionId={targetSessionId}
                   projectId={projectId}
                 />
               )}

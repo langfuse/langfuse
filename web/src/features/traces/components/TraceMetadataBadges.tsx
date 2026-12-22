@@ -66,6 +66,23 @@ export function TargetTraceBadge({
   );
 }
 
+export function TargetSessionBadge({
+  targetSessionId,
+  projectId,
+}: {
+  targetSessionId: string;
+  projectId: string;
+}) {
+  return (
+    <Metric
+      href={`/project/${projectId}/sessions/${encodeURIComponent(targetSessionId)}`}
+      noCapture
+      label="session"
+      value={targetSessionId}
+    />
+  );
+}
+
 export function EnvironmentBadge({ environment }: { environment: string }) {
   return <Metric label="env" value={environment} />;
 }
