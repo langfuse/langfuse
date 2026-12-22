@@ -29,6 +29,7 @@ export const GATEWAY_MCP_CONNECT_CLIENTS = [
   { id: "claude-desktop", label: "Claude Desktop" },
   { id: "cursor", label: "Cursor" },
   { id: "codex", label: "Codex" },
+  { id: "opencode", label: "OpenCode" },
   { id: "vscode", label: "VS Code" },
   { id: "other", label: "Other / HTTP" },
 ] as const;
