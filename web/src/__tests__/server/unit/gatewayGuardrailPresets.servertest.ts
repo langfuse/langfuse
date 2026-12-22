@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-concat -- baseline before rule enablement */
 import { preview, validate } from "@langfuse/ai-gateway-guardrail-rules";
 import { describe, expect, it } from "vitest";
 

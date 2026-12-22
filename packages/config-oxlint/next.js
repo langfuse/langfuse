@@ -200,6 +200,7 @@ export default {
         "prefer-exponentiation-operator": "warn",
         "no-param-reassign": "warn",
         "no-multi-assign": "warn",
+        "no-useless-concat": "warn",
         "unicorn/no-useless-length-check": "warn",
         "no-throw-literal": "warn",
         "no-use-before-define": [

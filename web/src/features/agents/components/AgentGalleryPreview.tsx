@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-concat -- baseline before rule enablement */
 import { useId } from "react";
 import Link from "next/link";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
