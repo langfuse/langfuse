@@ -136,7 +136,7 @@ impl TelemetryCapture {
     fn from_session(session: &McpTelemetrySession) -> Self {
         if !session.is_active() {
             Self::Disabled
-        } else if session.is_full_ingestion() {
+        } else if session.captures_content() {
             Self::FullContent
         } else {
             Self::MetadataOnly

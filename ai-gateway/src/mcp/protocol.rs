@@ -190,6 +190,7 @@ impl JsonRpcEnvelope {
 #[derive(Default)]
 struct McpParamsHead<'a> {
     name: Option<Value>,
+    task_id: Option<Value>,
     uri: Option<Value>,
     completion_ref: Option<&'a RawValue>,
     protocol_version: Option<Value>,
@@ -200,6 +201,7 @@ impl<'a> McpParamsHead<'a> {
     fn parse(raw: &'a RawValue) -> serde_json::Result<Self> {
         let [
             name,
+            task_id,
             uri,
             completion_ref,
             protocol_version,
@@ -209,6 +211,7 @@ impl<'a> McpParamsHead<'a> {
             raw.get().as_bytes(),
             [
                 "name",
+                "taskId",
                 "uri",
                 "ref",
                 "protocolVersion",
@@ -225,6 +228,7 @@ impl<'a> McpParamsHead<'a> {
         }
         Ok(Self {
             name: parse_field(name)?,
+            task_id: parse_field(task_id)?,
             uri: parse_field(uri)?,
             completion_ref: parse_field(completion_ref)?,
             protocol_version: parse_field(protocol_version)?,
@@ -258,8 +262,25 @@ impl ParsedMcpRequest {
         match self.method.as_str() {
             "tools/call" => Some(McpObservationKind::Tool),
             "prompts/get" | "resources/read" => Some(McpObservationKind::Span),
+            _ if self.is_traced_only_with_guardrail_results() => Some(McpObservationKind::Span),
             _ => None,
         }
+    }
+
+    /// Follow-ups of a tool call, such as task polls, would flood traces, so only a
+    /// guardrail match or failure makes one worth recording.
+    pub(crate) fn is_traced_only_with_guardrail_results(&self) -> bool {
+        self.is_client_response
+            || matches!(
+                self.method.as_str(),
+                "tasks/result" | "tasks/get" | "tasks/update"
+            )
+    }
+
+    pub(crate) fn tool_name(&self) -> Option<&str> {
+        self.target_name
+            .as_deref()
+            .filter(|_| self.method == "tools/call")
     }
 
     pub(crate) fn take_params_for_telemetry(&mut self) -> Option<Box<RawValue>> {
@@ -497,10 +518,15 @@ pub(crate) fn parse_mcp_request(
     })
 }
 
-/// A server that ignores case or spaces would run these as tool calls the gateway did not check.
+/// Methods whose messages guardrails check.
+const GUARDED_METHODS: [&str; 4] = ["tools/call", "tasks/result", "tasks/get", "tasks/update"];
+
+/// A server that ignores case or spaces would run these as calls the gateway did not check.
 fn validate_method_name(method: &str, error_id: &Value) -> Result<(), ProtocolRejection> {
     if !method.bytes().all(|byte| byte.is_ascii_graphic())
-        || (method != "tools/call" && method.eq_ignore_ascii_case("tools/call"))
+        || GUARDED_METHODS
+            .iter()
+            .any(|guarded| method != *guarded && method.eq_ignore_ascii_case(guarded))
     {
         return Err(ProtocolRejection::jsonrpc(
             StatusCode::BAD_REQUEST,
@@ -584,7 +610,7 @@ fn try_parse_legacy_client_response(
         initialize_version_span: None,
         params_raw: None,
         client_capabilities_json: None,
-        trace_headers: HeaderMap::new(),
+        trace_headers: effective_trace_headers(headers, None),
     }))
 }
 
@@ -1224,6 +1250,9 @@ fn extract_target_name(method: &str, params: &McpParamsHead<'_>) -> Option<Strin
         "resources/read" | "resources/subscribe" | "resources/unsubscribe" => {
             params.uri.as_ref().and_then(Value::as_str)
         }
+        "tasks/get" | "tasks/update" | "tasks/cancel" => {
+            params.task_id.as_ref().and_then(Value::as_str)
+        }
         _ => None,
     }?;
     (!raw.trim().is_empty()).then(|| raw.to_owned())
@@ -1373,6 +1402,8 @@ mod tests {
             br#"{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/resource","name":"p"},"Ref":{"type":"ref/prompt","name":"p"},"argument":{"name":"a","value":"v"}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_issues","arguments":{},"Arguments":{"a":"b"}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"Tools/Call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"Tasks/Get","params":{"taskId":"t1"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":1,"method":"tasks/get","params":{"taskId":"t1","TaskId":"t2"}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"tools/call ","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"tool\u017f/call","params":{"name":"list_issues","arguments":{}}}"#.as_slice(),
             br#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///a","URI":"file:///b"}}"#.as_slice(),

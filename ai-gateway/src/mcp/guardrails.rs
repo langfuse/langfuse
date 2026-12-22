@@ -1,11 +1,12 @@
-//! Guardrail evaluation for MCP `tools/call` requests and responses.
+//! Guardrail evaluation for MCP `tools/call` requests and responses, and for the
+//! `tasks/*` messages that carry the same data later.
 //!
 //! Request and response payloads reuse [`crate::guardrails::Guardrails::check_payload`]
 //! with declarative [`spec::Node`] schemas — matching how LLM formats declare
 //! their request/response fields in [`crate::capture`].
 //!
 //! - Request guardrails run on every string and object key of the request before
-//!   forwarding upstream, and of a client's answer to a server's question.
+//!   forwarding upstream, and of a client's answers to a server's questions.
 //! - Response guardrails run on every string and object key in `result` and
 //!   `error`, for both JSON and SSE responses. Messages an SSE response carries
 //!   before the result, such as progress and questions, are relayed live, unchecked.
@@ -80,6 +81,7 @@ static MCP_REQUEST_NODE: spec::Node = spec::Object::new(&[
                 .node(),
             ),
             ("inputResponses", spec::EVERYTHING),
+            ("taskId", spec::FIXED),
             ("requestState", spec::OPAQUE),
         ])
         .strict()
@@ -103,7 +105,7 @@ const MCP_ERROR: spec::Node = spec::Object::new(&[
 .open()
 .node();
 
-static MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
+const MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
     ("type", spec::FIXED),
     ("text", spec::EVERYTHING),
     ("mimeType", spec::EVERYTHING),
@@ -142,26 +144,43 @@ static MCP_CONTENT_ITEM: spec::Node = spec::Object::new(&[
 )
 .node();
 
-static MCP_RESPONSE_NODE: spec::Node = spec::Object::new(&[
-    (
-        "result",
-        spec::Object::new(&[
-            ("content", spec::each(&MCP_CONTENT_ITEM)),
-            ("structuredContent", spec::EVERYTHING),
-            ("isError", spec::EVERYTHING),
-            ("_meta", spec::EVERYTHING),
-            ("resultType", spec::FIXED),
-            ("inputRequests", spec::EVERYTHING),
-            ("requestState", spec::OPAQUE),
-        ])
-        .strict()
-        .open()
-        .node(),
-    ),
-    ("error", MCP_ERROR),
+const MCP_TOOL_RESULT: spec::Node = spec::Object::new(&[
+    ("content", spec::each(&MCP_CONTENT_ITEM)),
+    ("structuredContent", spec::EVERYTHING),
+    ("isError", spec::EVERYTHING),
+    ("_meta", spec::EVERYTHING),
+    ("resultType", spec::FIXED),
+    ("inputRequests", spec::EVERYTHING),
+    ("requestState", spec::OPAQUE),
 ])
 .strict()
+.open()
 .node();
+
+/// A task's state, with the tool result, error or questions it has so far.
+const MCP_TASK: spec::Node = spec::Object::new(&[
+    ("result", MCP_TOOL_RESULT),
+    ("error", MCP_ERROR),
+    ("inputRequests", spec::EVERYTHING),
+    ("resultType", spec::FIXED),
+    ("taskId", spec::FIXED),
+    ("status", spec::FIXED),
+    ("createdAt", spec::FIXED),
+    ("lastUpdatedAt", spec::FIXED),
+])
+.strict()
+.open()
+.node();
+
+static MCP_TOOL_RESPONSE_NODE: spec::Node =
+    spec::Object::new(&[("result", MCP_TOOL_RESULT), ("error", MCP_ERROR)])
+        .strict()
+        .node();
+
+static MCP_TASK_RESPONSE_NODE: spec::Node =
+    spec::Object::new(&[("result", MCP_TASK), ("error", MCP_ERROR)])
+        .strict()
+        .node();
 
 const MCP_REQUEST_SPEC: PayloadSpec = PayloadSpec {
     node: &MCP_REQUEST_NODE,
@@ -170,9 +189,20 @@ const MCP_REQUEST_SPEC: PayloadSpec = PayloadSpec {
     speaker: Speaker::User,
 };
 
-pub(super) const fn mcp_response_spec(format: ResponseFormat) -> PayloadSpec {
+fn mcp_response_node(method: &str) -> &'static spec::Node {
+    if method == "tasks/get" {
+        &MCP_TASK_RESPONSE_NODE
+    } else {
+        &MCP_TOOL_RESPONSE_NODE
+    }
+}
+
+pub(super) const fn mcp_response_spec(
+    node: &'static spec::Node,
+    format: ResponseFormat,
+) -> PayloadSpec {
     PayloadSpec {
-        node: &MCP_RESPONSE_NODE,
+        node,
         format,
         location: GuardrailLocation::Response,
         speaker: Speaker::Tool,
@@ -183,7 +213,7 @@ pub(super) fn has_active_request_guardrails(
     parsed: &ParsedMcpRequest,
     resolved: &McpResolvedContext,
 ) -> bool {
-    (parsed.method == "tools/call" || parsed.is_client_response)
+    (matches!(parsed.method.as_str(), "tools/call" | "tasks/update") || parsed.is_client_response)
         && resolved.guardrails().iter().any(Guardrail::is_active)
 }
 
@@ -192,7 +222,7 @@ pub(super) fn has_active_response_guardrails(
     upstream_status: StatusCode,
     resolved: &McpResolvedContext,
 ) -> bool {
-    method == "tools/call"
+    matches!(method, "tools/call" | "tasks/result" | "tasks/get")
         && upstream_status.is_success()
         && resolved
             .response_guardrails()
@@ -306,7 +336,7 @@ impl GuardrailCallContext<'_> {
                 self.parsed.id.as_ref(),
                 rejection,
                 self.resolved.server().name(),
-                self.parsed.target_name.as_deref(),
+                self.parsed.tool_name(),
             );
             let mut response = json_mcp_response(StatusCode::OK, body, protocol_version);
             apply_mcp_response_headers(response.headers_mut(), None, session_id);
@@ -354,7 +384,7 @@ impl GuardrailCallContext<'_> {
     }
 
     /// Evaluates request guardrails on an MCP `tools/call` payload, or on a client's
-    /// answer to a server's question, before forwarding
+    /// answers to a server's questions, before forwarding
     /// upstream. Returns the possibly redacted body and matching request headers on
     /// allow or `Err(response)` when a guardrail blocks or capacity is exhausted.
     pub(super) async fn check_request(
@@ -429,7 +459,7 @@ impl GuardrailCallContext<'_> {
             })
     }
 
-    /// Evaluates response guardrails on a buffered MCP `tools/call` JSON response.
+    /// Evaluates response guardrails on a buffered JSON response with a tool result.
     /// Fails closed on non-identity `Content-Encoding` or unreadable/unparsable JSON.
     pub(super) async fn check_buffered_response(
         &self,
@@ -441,7 +471,7 @@ impl GuardrailCallContext<'_> {
         let body = Bytes::from(body_bytes);
         let outcome = if identity_encoding {
             self.evaluate(
-                mcp_response_spec(ResponseFormat::Json),
+                mcp_response_spec(mcp_response_node(&self.parsed.method), ResponseFormat::Json),
                 self.resolved.response_guardrails(),
                 vec![body.clone()],
             )
@@ -469,7 +499,7 @@ impl GuardrailCallContext<'_> {
         Ok((Vec::from(rewritten.unwrap_or(body)), reservations))
     }
 
-    /// Checks the result of an MCP `tools/call` SSE response. When the server first
+    /// Checks the tool result in an SSE response. When the server first
     /// sends other messages, those are relayed live and the checked result follows on
     /// the same stream; otherwise the response waits for the check.
     pub(super) async fn relay_guarded_sse(
@@ -487,6 +517,7 @@ impl GuardrailCallContext<'_> {
         let check = ResultCheck {
             guardrails: self.inference.guardrails().clone(),
             response_guardrails: self.resolved.response_guardrails().to_vec(),
+            response_node: mcp_response_node(&self.parsed.method),
             organization_id: self
                 .resolved
                 .attribution()
@@ -498,7 +529,7 @@ impl GuardrailCallContext<'_> {
             cpu: self.inference.cpu(),
             request_id: self.parsed.id.clone(),
             server_name: self.resolved.server().name().to_owned(),
-            tool_name: self.parsed.target_name.clone(),
+            tool_name: self.parsed.tool_name().map(str::to_owned),
             deadline: tokio::time::Instant::now() + remaining,
             stall_timeout: config.stall_timeout,
             record: telemetry_session.guardrails().clone(),

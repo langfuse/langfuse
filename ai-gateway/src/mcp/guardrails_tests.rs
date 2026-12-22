@@ -413,11 +413,117 @@ async fn request_guardrails_scan_everything_sent_to_the_tool_server() {
             })),
         )
         .await;
-    let bodies = upstream_bodies.lock().unwrap();
-    assert_eq!(bodies[0]["result"]["content"]["note"], "[EMAIL]");
-    let params = &bodies[1]["params"];
-    assert_eq!(params["inputResponses"]["q"]["content"]["email"], "[EMAIL]");
-    assert_eq!(params["requestState"], state);
+    {
+        let bodies = upstream_bodies.lock().unwrap();
+        assert_eq!(bodies[0]["result"]["content"]["note"], "[EMAIL]");
+        let params = &bodies[1]["params"];
+        assert_eq!(params["inputResponses"]["q"]["content"]["email"], "[EMAIL]");
+        assert_eq!(params["requestState"], state);
+    }
+
+    answer("nothing to find").await.unwrap();
+    let spans = harness.collect_spans().await;
+    let answers: Vec<_> = spans
+        .iter()
+        .filter(|span| span["name"] == "client/response")
+        .collect();
+    assert_eq!(answers.len(), 2);
+    assert_span_guardrail(answers[0], "ERROR", Some("block"));
+    assert_span_guardrail(answers[1], "WARNING", Some("redact"));
+    for span in answers {
+        assert!(span_string_attr(span, "langfuse.observation.input").is_none());
+        assert!(span_string_attr(span, "langfuse.observation.output").is_none());
+    }
+}
+
+#[tokio::test]
+async fn guardrails_check_task_results_and_answers() {
+    let upstream_params = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let params_clone = Arc::clone(&upstream_params);
+    let upstream = FakeServer::start(move |req| {
+        let upstream_params = Arc::clone(&params_clone);
+        async move {
+            let task_header = req.headers().get("mcp-name").cloned();
+            let body = read_req_json(req).await;
+            let task_id = body["params"]["taskId"].as_str().unwrap();
+            if body["method"] != "tasks/result" {
+                assert_eq!(task_header.unwrap(), task_id);
+            }
+            let text = match task_id {
+                "secret" => "SECRET_TOKEN",
+                "email" => "Mail bob@example.com",
+                _ => "clean",
+            };
+            let tool_result = json!({"content": [
+                {"type": "text", "text": text},
+                {"type": "image", "data": "opaque bob@example.com", "mimeType": "image/png"}
+            ]});
+            let result = match body["method"].as_str().unwrap() {
+                "tasks/get" => json!({
+                    "resultType": "complete",
+                    "taskId": task_id,
+                    "status": "completed",
+                    "ttlMs": null,
+                    "result": tool_result
+                }),
+                "tasks/result" => tool_result,
+                _ => json!({"resultType": "complete"}),
+            };
+            upstream_params.lock().unwrap().push(body["params"].clone());
+            json_ok(&json!({"jsonrpc": "2.0", "id": body["id"], "result": result}))
+        }
+    })
+    .await;
+    let harness = GuardrailTestHarness::start(upstream, |upstream_url, _| {
+        let rules = email_redact_and_secret_block("gr");
+        resolve_payload(upstream_url, &rules, &rules)
+    })
+    .await;
+    let send = async |version: &str, method: &str, params: Value| {
+        let mut request = harness
+            .client
+            .post(format!("{}/mcp/docs", harness.gateway.url))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-api-key", "lg_test")
+            .header("mcp-protocol-version", version);
+        if version == "2026-07-28" {
+            request = request.header("mcp-name", params["taskId"].as_str().unwrap());
+        }
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        read_json(request.body(body.to_string()).send().await.unwrap()).await
+    };
+
+    for (version, method, tool_result) in [
+        ("2026-07-28", "tasks/get", "/result/result"),
+        ("2025-11-25", "tasks/result", "/result"),
+    ] {
+        send(version, method, json!({"taskId": "clean"})).await;
+        let redacted = send(version, method, json!({"taskId": "email"})).await;
+        let content = &redacted.pointer(tool_result).unwrap()["content"];
+        assert_eq!(content[0]["text"], "Mail [EMAIL]");
+        assert_eq!(content[1]["data"], "opaque bob@example.com");
+        let blocked = send(version, method, json!({"taskId": "secret"})).await;
+        assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
+        assert_eq!(blocked["error"]["data"]["tool"], "");
+    }
+
+    let answer =
+        |note: &str| json!({"taskId": "t1", "inputResponses": {"q": {"content": {"note": note}}}});
+    upstream_params.lock().unwrap().clear();
+    let blocked = send("2026-07-28", "tasks/update", answer("SECRET_TOKEN")).await;
+    assert_blocked_rpc(&blocked, -32602, "guardrail_blocked");
+    send("2026-07-28", "tasks/update", answer("bob@example.com")).await;
+    assert_eq!(*upstream_params.lock().unwrap(), [answer("[EMAIL]")]);
+
+    let spans = harness.collect_spans().await;
+    for method in ["tasks/get", "tasks/result", "tasks/update"] {
+        let recorded: Vec<_> = spans.iter().filter(|span| span["name"] == method).collect();
+        assert_eq!(recorded.len(), 2, "{method} is traced only when matched");
+        for span in recorded {
+            assert!(span_string_attr(span, "langfuse.observation.input").is_none());
+            assert!(span_string_attr(span, "langfuse.observation.output").is_none());
+        }
+    }
 }
 
 #[tokio::test]

@@ -17,6 +17,9 @@ use crate::{
 
 use super::protocol::ParsedMcpRequest;
 
+/// Names a client's answer to a server request, which carries no method, on its span.
+const CLIENT_RESPONSE_METHOD: &str = "client/response";
+
 struct PendingTelemetry {
     telemetry: Telemetry,
     delivery: DeliveryContext,
@@ -33,6 +36,8 @@ struct PendingTelemetry {
     input: Option<Box<RawValue>>,
     /// The raw input was withheld because a guardrail may rewrite it.
     needs_checked_input: bool,
+    /// Dropped unless a guardrail matched or failed.
+    only_with_guardrail_results: bool,
 }
 
 #[derive(Default)]
@@ -67,7 +72,7 @@ impl GuardrailRecord {
 pub(super) struct McpTelemetrySession {
     pending: Option<PendingTelemetry>,
     guardrails: GuardrailRecord,
-    ingestion_mode: IngestionMode,
+    captures_content: bool,
     started: Instant,
 }
 
@@ -78,21 +83,33 @@ impl McpTelemetrySession {
         parsed: &mut ParsedMcpRequest,
         correlation: &mut RequestCorrelation,
     ) -> Self {
-        let observation_kind = parsed.observation_kind();
+        let only_with_guardrail_results = parsed.is_traced_only_with_guardrail_results();
+        let observation_kind = parsed.observation_kind().filter(|_| {
+            !only_with_guardrail_results
+                || resolved
+                    .guardrails()
+                    .iter()
+                    .chain(resolved.response_guardrails())
+                    .any(Guardrail::is_active)
+        });
         let delivery = observation_kind
             .and_then(|_| DeliveryContext::from_mcp(resolved, &parsed.trace_headers));
-        if let Some(delivery) = &delivery {
+        if let Some(delivery) = &delivery
+            && !only_with_guardrail_results
+        {
             correlation.record_generation(delivery.generation_ids());
         }
         let ingestion_mode = resolved.ingestion_mode();
-        let records_input = observation_kind.is_some() && ingestion_mode == IngestionMode::Full;
-        let needs_checked_input = records_input
+        let captures_content = observation_kind.is_some()
+            && !only_with_guardrail_results
+            && ingestion_mode == IngestionMode::Full;
+        let needs_checked_input = captures_content
             && parsed.method == "tools/call"
             && resolved
                 .guardrails()
                 .iter()
                 .any(Guardrail::is_input_rewriting);
-        let input = if records_input && !needs_checked_input {
+        let input = if captures_content && !needs_checked_input {
             parsed.take_params_for_telemetry()
         } else {
             parsed.drop_params_raw();
@@ -106,7 +123,11 @@ impl McpTelemetrySession {
                 server_id: resolved.server().id().to_owned(),
                 server_name: resolved.server().name().to_owned(),
                 is_virtual: matches!(resolved.server(), McpServerTarget::Virtual(_)),
-                method: parsed.method.clone(),
+                method: if parsed.is_client_response {
+                    CLIENT_RESPONSE_METHOD.to_owned()
+                } else {
+                    parsed.method.clone()
+                },
                 target_name: parsed.target_name.clone(),
                 attribution: resolved.attribution().clone(),
                 request_id: correlation.id().to_owned(),
@@ -114,13 +135,14 @@ impl McpTelemetrySession {
                 start_time_unix_ms: now_unix_ms(),
                 input,
                 needs_checked_input,
+                only_with_guardrail_results,
             }),
             _ => None,
         };
         Self {
             pending,
             guardrails: GuardrailRecord::default(),
-            ingestion_mode,
+            captures_content,
             started: Instant::now(),
         }
     }
@@ -129,8 +151,8 @@ impl McpTelemetrySession {
         self.started
     }
 
-    pub(super) fn is_full_ingestion(&self) -> bool {
-        self.ingestion_mode == IngestionMode::Full
+    pub(super) fn captures_content(&self) -> bool {
+        self.captures_content
     }
 
     pub(super) fn is_active(&self) -> bool {
@@ -174,6 +196,12 @@ impl McpTelemetrySession {
             return;
         };
         let guardrails = self.guardrails.take();
+        if pending.only_with_guardrail_results
+            && guardrails.findings.is_empty()
+            && guardrails.error.is_none()
+        {
+            return;
+        }
         let duration_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let facts = McpCallFacts {
             server_id: pending.server_id,

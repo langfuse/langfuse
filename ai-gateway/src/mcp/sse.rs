@@ -234,7 +234,7 @@ where
     let observer = McpSseObserver {
         decoder: SseDecoder::default(),
         status,
-        include_content: telemetry_session.is_full_ingestion(),
+        include_content: telemetry_session.captures_content(),
         final_outcome: None,
         telemetry_session,
         source: config.source,

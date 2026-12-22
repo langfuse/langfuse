@@ -1,4 +1,4 @@
-//! Relays the SSE response of a guarded `tools/call`. What the server sends before
+//! Relays an SSE response whose tool result is guarded. What the server sends before
 //! the result, such as progress and questions to the client, passes through live and
 //! unchecked; only the result is held for the response guardrails. A server that waits
 //! for an answer never sends its result, so holding the question would stall the call.
@@ -18,7 +18,7 @@ use crate::{
     capture::sse::SseDecoder,
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob, CpuWork},
-    guardrails::{Guardrail, Guardrails, response::ResponseFormat},
+    guardrails::{Guardrail, Guardrails, response::ResponseFormat, spec},
     inference::MemoryReservation,
     observability::ErrorOrigin,
     providers::{
@@ -150,6 +150,7 @@ impl ServerMessages {
 pub(super) struct ResultCheck {
     pub(super) guardrails: Guardrails,
     pub(super) response_guardrails: Vec<Guardrail>,
+    pub(super) response_node: &'static spec::Node,
     pub(super) organization_id: String,
     pub(super) incoming_headers: HeaderMap,
     pub(super) correlation: RequestCorrelation,
@@ -190,7 +191,7 @@ impl ResultCheck {
         };
         buffer_and_check_response(upstream, params, |format, chunks| {
             self.guardrails.check_payload(
-                mcp_response_spec(format),
+                mcp_response_spec(self.response_node, format),
                 &self.response_guardrails,
                 &self.organization_id,
                 chunks,
