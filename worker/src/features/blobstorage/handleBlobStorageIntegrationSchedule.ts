@@ -176,61 +176,48 @@ const disableUnentitledIntegrations = async (
   return entitled;
 };
 
-const SCHEDULE_SELECT = {
-  id: true,
-  lastSyncAt: true,
-  backfill: true,
-  nextSyncAt: true,
-  exportFrequency: true,
-} as const;
-
 const findEnabledIntegrations = async (): Promise<ScheduledExport[]> => {
-  const [projectRows, orgRows] = await Promise.all([
-    prisma.blobStorageIntegration.findMany({
-      select: {
-        ...SCHEDULE_SELECT,
-        projectId: true,
-        project: {
-          select: { organization: { select: { cloudConfig: true } } },
-        },
+  const rows = await prisma.blobStorageIntegration.findMany({
+    select: {
+      id: true,
+      lastSyncAt: true,
+      backfill: true,
+      nextSyncAt: true,
+      exportFrequency: true,
+      projectId: true,
+      project: {
+        select: { organization: { select: { cloudConfig: true } } },
       },
-      where: { enabled: true, scope: "PROJECT" },
-    }),
-    prisma.blobStorageIntegration.findMany({
-      select: {
-        ...SCHEDULE_SELECT,
-        orgId: true,
-        org: { select: { cloudConfig: true } },
-      },
-      where: { enabled: true, scope: "ORGANIZATION" },
-    }),
-  ]);
-  // The CHECK constraint gives every project row a project and every
-  // organization row an organization; the checks narrow the optional relations.
-  return [
-    ...projectRows.flatMap(({ id, projectId, project, ...schedule }) =>
-      projectId && project
-        ? [
-            {
-              ...schedule,
-              target: { integrationId: id, projectId },
-              cloudConfig: project.organization.cloudConfig,
-            },
-          ]
-        : [],
-    ),
-    ...orgRows.flatMap(({ id, orgId, org, ...schedule }) =>
-      orgId && org
-        ? [
-            {
-              ...schedule,
-              target: { integrationId: id, orgId },
-              cloudConfig: org.cloudConfig,
-            },
-          ]
-        : [],
-    ),
-  ];
+      orgId: true,
+      org: { select: { cloudConfig: true } },
+    },
+    where: { enabled: true },
+  });
+  // The scope CHECK constraint gives each row exactly one owner; the ifs narrow
+  // the optional relations.
+  return rows.flatMap<ScheduledExport>(
+    ({ id, projectId, project, orgId, org, ...schedule }) => {
+      if (projectId && project) {
+        return [
+          {
+            ...schedule,
+            target: { integrationId: id, projectId },
+            cloudConfig: project.organization.cloudConfig,
+          },
+        ];
+      }
+      if (orgId && org) {
+        return [
+          {
+            ...schedule,
+            target: { integrationId: id, orgId },
+            cloudConfig: org.cloudConfig,
+          },
+        ];
+      }
+      return [];
+    },
+  );
 };
 
 export const handleBlobStorageIntegrationSchedule = async () => {

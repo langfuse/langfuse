@@ -121,7 +121,7 @@ describe("organization audit log export", () => {
 
     await createOrgExport({
       orgId,
-      exportFieldGroups: ["audit_changes"],
+      exportFieldGroups: ["audit_snapshots"],
       lastSyncAt: windowStart,
     });
 
@@ -258,7 +258,7 @@ describe("organization audit log export", () => {
         orgId,
         fileType,
         compressed,
-        exportFieldGroups: ["audit_changes", "audit_access"],
+        exportFieldGroups: ["audit_snapshots", "audit_query_details"],
         lastSyncAt: windowStart,
       });
 

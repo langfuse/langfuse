@@ -355,7 +355,13 @@ describe("handleBlobStorageIntegrationSchedule", () => {
             ? "cloud:enterprise"
             : "cloud:team",
       );
-      const orgRows = [
+      findMany.mockResolvedValue([
+        {
+          ...due,
+          id: "team",
+          projectId: "team",
+          ...withCloudConfig({ plan: "Team" }),
+        },
         {
           ...due,
           id: "bsi-ent",
@@ -368,20 +374,7 @@ describe("handleBlobStorageIntegrationSchedule", () => {
           orgId: "team-org",
           org: { cloudConfig: { plan: "Team" } },
         },
-      ];
-      findMany.mockImplementation(
-        async ({ where }: { where: { scope: string } }) =>
-          where.scope === "ORGANIZATION"
-            ? orgRows
-            : [
-                {
-                  ...due,
-                  id: "team",
-                  projectId: "team",
-                  ...withCloudConfig({ plan: "Team" }),
-                },
-              ],
-      );
+      ]);
       findUniqueOrganization.mockResolvedValue({
         cloudConfig: { plan: "Team" },
       });

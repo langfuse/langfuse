@@ -368,10 +368,13 @@ const AUDIT_LOG_ENTRY_COLUMNS = [
   "after",
 ] as const satisfies readonly (keyof AuditLogRecordInsertType)[];
 
+// Columns the audit log download and batch export read: the core columns and
+// every group's columns.
 const AUDIT_LOG_EXPORT_COLUMNS = [
-  ...AUDIT_LOG_ENTRY_COLUMNS,
-  "resource_refs",
-  "params",
+  ...AUDIT_LOG_EXPORT_CORE_FIELDS,
+  ...AUDIT_LOG_EXPORT_FIELD_GROUPS.flatMap(
+    (group) => AUDIT_LOG_EXPORT_GROUP_FIELDS[group],
+  ),
 ] as const satisfies readonly (keyof AuditLogRecordInsertType)[];
 
 type AuditLogEntryRow = Pick<

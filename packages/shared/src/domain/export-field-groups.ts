@@ -65,8 +65,8 @@ export const SCORE_EXPORT_GROUP_FIELDS = {
  * mix with the project export's groups.
  */
 export const AUDIT_LOG_EXPORT_FIELD_GROUPS = [
-  "audit_changes",
-  "audit_access",
+  "audit_snapshots",
+  "audit_query_details",
 ] as const;
 
 type AuditLogExportFieldGroup = (typeof AUDIT_LOG_EXPORT_FIELD_GROUPS)[number];
@@ -100,12 +100,13 @@ export const AUDIT_LOG_EXPORT_CORE_FIELDS = [
 
 /**
  * Columns each audit log group adds, appended after the core columns in
- * `AUDIT_LOG_EXPORT_FIELD_GROUPS` order. Changes hold the snapshots of a
- * changed resource; access holds what a read or export asked for and returned.
+ * `AUDIT_LOG_EXPORT_FIELD_GROUPS` order. Change events fill the snapshots;
+ * access events fill the query and its result count. Resource refs list the
+ * rows an event read or changed in bulk.
  */
 export const AUDIT_LOG_EXPORT_GROUP_FIELDS = {
-  audit_changes: ["before", "after"],
-  audit_access: ["params", "resource_refs", "result_count"],
+  audit_snapshots: ["before", "after"],
+  audit_query_details: ["params", "resource_refs", "result_count"],
 } as const satisfies Record<AuditLogExportFieldGroup, readonly string[]>;
 
 /**
