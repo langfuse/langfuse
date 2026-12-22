@@ -60,6 +60,24 @@ Widget reads adapt classic records without writing them and retain invalid widge
 
 Managed dashboard examples are read-only definitions from the code catalog. Copy their widget definitions into project-owned widgets before creating an editable dashboard. Existing legacy Home cards remain in place until explicitly converted with `convertDashboardPlacement`. Supply the expected placement from `getDashboard` and its explicit legacy `queryVersion` (`v1` or `v2`) for external calls, plus any required model or score selections. The API key does not identify which legacy read path the user sees; Halo infers it from its actual user. The tool replaces the card atomically with separate charts. New preset placements cannot be created through MCP. The curated catalog follows the deployment’s supported data version. On deployments without metrics tools, the guide explains that analytics results cannot be verified through MCP.
 
+## Halo (prototype)
+
+The `halo` toolset (`server/halo/`) lets external clients delegate an investigation to Halo. Halo runs as the API key's user (a user-scoped key's user, else the key's creator), in a conversation that appears in that user's Halo chats; Halo's own keys never see it.
+
+- `askHalo` starts a turn and answers only with a task, read with `tasks/get` and stopped with `tasks/cancel`. Clients that do not declare the MCP tasks extension are not offered it.
+- Halo's writes wait for the user's approval in Langfuse: the task stays `working`, with the conversation's URL in its status message.
+- MCP turns carry `run_source: mcp` in their trace metadata and count against Halo's usual run limits.
+
+### Task tools
+
+The SDK's `TasksExtension` serves the tasks protocol; `core/tasks.ts` gives it a store. A feature lists its `McpTaskKind`s in `taskKinds`, and the tool that starts the work answers with `await createTaskResult({ context, request, kind, ref })` when that returns a handle, else with its usual result. A task id encodes the kind, the project and the feature's own reference, so the work's durable record is the task's only store; every task request is authorized against the request's API key.
+
+| Task kind       | Tool                   | Reference                     |
+| --------------- | ---------------------- | ----------------------------- |
+| `halo`          | `askHalo` (tasks only) | The run that started the turn |
+| `batcheval`     | `runBatchEvaluation`   | The batch action              |
+| `topicsnapshot` | `createTopicSnapshot`  | The snapshot's map id         |
+
 ## Architecture
 
 MCP requests are limited to 4.5 MB and 50,000 object members/array elements combined.

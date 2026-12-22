@@ -64,6 +64,10 @@ minimumReleaseAgeExclude:
   - axios@1.22.0
   # CVE-2026-133937: grammar ReDoS fixes in 11.13.0.
   - highlight.js@11.13.0
+  # TEMPORARY: MCP SDK 2.6.0 (tasks extension). Remove after 2026-12-22T19:00Z, before merge.
+  - "@modelcontextprotocol/server@2.6.0"
+  - "@modelcontextprotocol/client@2.6.0"
+  - "@modelcontextprotocol/core@2.6.0"
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.

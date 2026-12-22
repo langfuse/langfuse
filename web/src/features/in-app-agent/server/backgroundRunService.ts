@@ -25,6 +25,7 @@ import {
   validateInAppAgentToolInputs,
   type AgUiContext,
   type InAppAgentApprovalMode,
+  type InAppAgentRunSource,
   type InAppAgentToolInputs,
 } from "@langfuse/shared/in-app-agent";
 import {
@@ -258,6 +259,8 @@ export async function startBackgroundRun(params: {
   aiTelemetryEnabled: boolean;
   /** Applied only when this run creates the conversation. */
   approvalMode?: InAppAgentApprovalMode;
+  /** Where the turn was started, when not in the Langfuse UI. */
+  source?: InAppAgentRunSource;
 }) {
   const conversation = await ensureOwnedConversation({
     prisma: params.prisma,
@@ -315,6 +318,7 @@ export async function startBackgroundRun(params: {
     request: {
       kind: "userMessage",
       context,
+      ...(params.source ? { source: params.source } : {}),
     },
     runStartedEvent: {
       type: EventType.RUN_STARTED,
