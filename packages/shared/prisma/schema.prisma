@@ -172,6 +172,7 @@ model Organization {
   gatewayMcpServers                GatewayMcpServer[]
   gatewayMcpUserCredentials        GatewayMcpUserCredential[]
   organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
+  topicConfig                      TopicConfig?
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
   groups                           Group[]
@@ -1040,7 +1041,11 @@ model LlmApiKeys {
   topicSummaryConfigs    TopicConfig[]     @relation("TopicConfigSummaryLlmApiKey")
   topicEmbeddingConfigs  TopicConfig[]     @relation("TopicConfigEmbeddingLlmApiKey")
   topicClusteringConfigs TopicConfig[]     @relation("TopicConfigClusteringLlmApiKey")
+  orgSummaryConfigs     TopicConfig[]     @relation("OrgTopicConfigSummaryKey")
+  orgEmbeddingConfigs   TopicConfig[]     @relation("OrgTopicConfigEmbeddingKey")
+  orgClusteringConfigs  TopicConfig[]     @relation("OrgTopicConfigClusteringKey")
 
+  @@unique([organizationId, id])
   @@unique([projectId, provider])
   @@unique([organizationId, provider])
   @@map("llm_api_keys")
@@ -2002,8 +2007,8 @@ model DefaultLlmModel {
   @@map("default_llm_models")
 }
 
-// Per-project Topics configuration: the switch, pause state, and the three model
-// slots, each referencing one of the project's LLM connections.
+// Exactly one owner. Projects own processing state; organizations can enforce
+// model choices and bounds on the maps their projects create.
 model TopicConfig {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now()) @map("created_at")
@@ -2014,8 +2019,20 @@ model TopicConfig {
   updatedBy     String? @map("updated_by")
   updatedByUser User?   @relation("UpdatedByUser", fields: [updatedBy], references: [id], onDelete: SetNull)
 
-  projectId String  @unique @map("project_id")
-  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId      String?       @unique @map("project_id")
+  project        Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  organizationId String?       @unique @map("organization_id")
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  maxSampling       Float?  @map("max_sampling")
+  requireFilter     Boolean @default(false) @map("require_filter")
+  maxSnapshotTraces Int?    @map("max_snapshot_traces")
+
+  // With an org owner, each slot must belong to that exact org. For project
+  // configs the null organization_id leaves the ordinary slot FKs in charge.
+  orgSummaryKey    LlmApiKeys? @relation("OrgTopicConfigSummaryKey", fields: [organizationId, summaryLlmApiKeyId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "topic_configs_org_summary_fkey")
+  orgEmbeddingKey  LlmApiKeys? @relation("OrgTopicConfigEmbeddingKey", fields: [organizationId, embeddingLlmApiKeyId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "topic_configs_org_embedding_fkey")
+  orgClusteringKey LlmApiKeys? @relation("OrgTopicConfigClusteringKey", fields: [organizationId, clusteringLlmApiKeyId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "topic_configs_org_clustering_fkey")
 
   // Kill switch for automatic trace processing; facet rules are kept while off.
   enabled      Boolean               @default(false)
