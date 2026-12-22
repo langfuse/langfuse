@@ -99,6 +99,7 @@ do not load dotenv files:
 | `LANGFUSE_AI_GATEWAY_REDIS_URL`                          | unset                                                            | `redis://` or `rediss://` URL, or comma-separated cluster node URLs, of the Redis that counts keys' spend and rate limits; see [Budgets](#budgets) and [Rate limits](#rate-limits). Without it, requests on a key with a budget return 503 and configured rate limit rules do not enforce |
 | `LANGFUSE_AI_GATEWAY_REDIS_CLUSTER_ENABLED`              | `false`                                                          | `true`, `false`; connect to `LANGFUSE_AI_GATEWAY_REDIS_URL` as a Redis Cluster                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `LANGFUSE_AI_GATEWAY_REDIS_AUTH`                         | unset                                                            | Password of the Redis at `LANGFUSE_AI_GATEWAY_REDIS_URL`, such as an ElastiCache auth token. A password in the URL takes precedence                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `LANGFUSE_REQUIRE_FIPS`                                  | `false`                                                          | `true`, `false` (empty/whitespace treated as unset); `true` restricts outbound TLS to FIPS-approved AES-GCM cipher suites and NIST P-256/P-384 key-exchange groups (with Extended Master Secret required), requires `https://` for `LANGFUSE_AI_GATEWAY_WEB_URL` (rejecting `LANGFUSE_AI_GATEWAY_ALLOW_HTTP_WEB_URL=true`) and outbound providers/MCP/guardrails, logs the AWS-LC-FIPS module identity, and fails closed at startup unless AWS-LC FIPS mode and a FIPS-approved rustls provider are active. Release Docker images build with `--features fips` (local FIPS builds need CMake, Go, and Perl); default local builds omit `fips` and fail closed when set to `true` |
 
 The gateway shares `LANGFUSE_LOG_LEVEL` with Web and worker. Values are lowercase;
 `fatal` maps to Rust's `error` level and therefore includes ordinary error logs.
@@ -251,8 +252,9 @@ reason (as `error.type`); it has an error status only for 5xx.
 Gateway-specific metrics:
 
 - `gateway.overhead.duration` (`http.route`, `gateway.provider`): time to response
-  headers minus the caller's upload and the provider's wait; recorded only for
-  requests that reached the provider.
+  headers minus the caller's upload, the provider's wait, and, for MCP, Web's wait on
+  the customer's login provider for an OAuth token; recorded only for requests that
+  reached the provider.
 - `http.server.request.body.size` (`http.route`, `gateway.provider`) and
   `http.server.response.body.size` (`gateway.provider`), in bytes: the buffered
   request body, and the bytes relayed from the provider, including truncated or

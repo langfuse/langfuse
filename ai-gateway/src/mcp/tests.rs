@@ -2621,11 +2621,7 @@ async fn hardens_sse_filtering_legacy_client_responses_version_downgrades_and_ga
         StatusCode::BAD_REQUEST
     );
 
-    // 3. Unsupported requested/negotiated versions, BOM SSE, null error, decoy id, empty/array/oversized/dup-sid.
-    assert_eq!(
-        read_json(mcp.init("lg_test_key", json!(2), "2025-06-18", None).await).await["error"]["code"],
-        -32022
-    );
+    // 3. Unsupported negotiated versions, BOM SSE, null error, decoy id, empty/array/oversized/dup-sid.
     for id in [
         "downgrade",
         "downgrade-sse",
@@ -2808,6 +2804,23 @@ async fn enforces_mcp_tool_access_policies_on_tools_list_and_tools_call() {
     let union_blocked = call_tool("lg_union", 7, "unannotated_tool").await.unwrap();
     assert_eq!(union_blocked.status(), StatusCode::OK);
     assert_eq!(read_json(union_blocked).await["error"]["code"], -32602);
+
+    // 6. Case-folded alias key (`Name`) in tools/call params is rejected before reaching upstream.
+    seen_calls.lock().unwrap().clear();
+    let alias_bypass = call(
+        "lg_filtered",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": {"name": "list_issues", "Name": "delete_issue", "arguments": {}}
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(alias_bypass.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(read_json(alias_bypass).await["error"]["code"], -32602);
+    assert!(seen_calls.lock().unwrap().is_empty());
 }
 
 fn json_ok(body: &Value) -> Response<Body> {
@@ -3481,6 +3494,64 @@ async fn mcp_virtual_live_sse_progress_followed_by_modernized_complete_result() 
         .await
         .expect("session DELETE")
         .unwrap();
+}
+
+#[tokio::test]
+async fn answers_older_initialize_versions_with_2025_11_25() {
+    let forwarded = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&forwarded);
+    let upstream = FakeServer::start(move |req| {
+        let seen = Arc::clone(&seen);
+        async move {
+            let bytes = req.into_body().collect().await.unwrap().to_bytes();
+            let rpc: Value = serde_json::from_slice(&bytes).unwrap();
+            seen.lock().unwrap().push(rpc["params"].clone());
+            json_ok(&json!({"jsonrpc": "2.0", "id": rpc["id"], "result": {
+                "protocolVersion": rpc["params"]["protocolVersion"], "capabilities": {"tools": {}}
+            }}))
+        }
+    })
+    .await;
+    let remote = mcp_resolve_payload(&upstream.url, &[], "full");
+    let sign_in = mcp_auth_resolve_payload(
+        &upstream.url,
+        "oauth_user",
+        "missing_user_credential",
+        None,
+        Some("https://app.example.com/setup"),
+    );
+    let virtual_server = virtual_resolve_payload("docs", &Value::Null, &json!([]), &json!([]));
+
+    for (payload, reaches_upstream) in [(remote, true), (sign_in, false), (virtual_server, false)] {
+        let web = FakeServer::start(move |_| std::future::ready(json_ok(&payload))).await;
+        let gateway = TestGateway::start(&web.url).await;
+        let params = |version| {
+            json!({
+                "protocolVersion": version,
+                "capabilities": {"elicitation": {"form": {}}},
+                "clientInfo": {"name": "older-client", "version": "1.0.0"}
+            })
+        };
+        let response = McpTestClient::new(&gateway.url)
+            .post(
+                "lg_test_key",
+                None,
+                None,
+                &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params("2025-06-18")}),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            read_json(response).await["result"]["protocolVersion"],
+            LEGACY
+        );
+        let expected: &[Value] = if reaches_upstream {
+            &[params(LEGACY)]
+        } else {
+            &[]
+        };
+        assert_eq!(std::mem::take(&mut *forwarded.lock().unwrap()), expected);
+    }
 }
 
 struct AnswerCase {

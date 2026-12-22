@@ -559,12 +559,15 @@ pub(super) async fn forward_mcp_request(
                 upstream_server,
                 inference.hop_token(),
             );
+            let body = parsed
+                .rewrite_initialize_version(&forward_body)
+                .map_or_else(|| forward_body.into(), UpstreamBody::Chunks);
             send_upstream(
                 inference,
                 reqwest::Method::POST,
                 upstream_url,
                 headers,
-                Some(forward_body.into()),
+                Some(body),
                 execution_limits.max_execution_time,
             )
             .await

@@ -232,7 +232,9 @@ export const TestCompactGroupEditing = meta.story({
     await userEvent.keyboard("{Escape}");
     const inlineValues = canvas.getByRole("button", { name: /Edit.*2 values/ });
     await waitFor(() => expect(inlineValues).toHaveFocus());
-    await expect(inlineValues).toHaveTextContent("(request-a OR request-b)");
+    await expect(inlineValues).toHaveTextContent("request-a");
+    await expect(inlineValues).toHaveTextContent("+1");
+    await expect(inlineValues).not.toHaveTextContent("OR");
     const valuesClipboard = new DataTransfer();
     inlineValues.dispatchEvent(
       new ClipboardEvent("copy", {

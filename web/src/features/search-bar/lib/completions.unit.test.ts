@@ -648,6 +648,28 @@ describe("planInputCompletions", () => {
     expect(picked.next).toBe('metadata.attempt:("12"');
   });
 
+  it("replaces only the value after a lowercase separator inside a group", () => {
+    const observed = {
+      ...OBSERVED,
+      traceTags: [{ value: "bar" }, { value: "baz" }],
+    };
+    for (const separator of ["or", "And"]) {
+      const text = `tags:(foo ${separator} ba`;
+      const p = plan(text, text.length, { observed });
+      expect(p?.stage, separator).toBe("value");
+      expect(text.slice(p!.from, p!.to), separator).toBe("ba");
+      const value = flattenOptions(p).find(
+        (option) => option.kind === "value" && option.value === "bar",
+      );
+      if (!value || value.kind !== "value") {
+        throw new Error(`Expected bar for ${separator}`);
+      }
+      expect(applyPick(value, text, p!).next, separator).toBe(
+        `tags:(foo ${separator} bar`,
+      );
+    }
+  });
+
   it("offers scoped full-text rewrites for free text, default scope first", () => {
     const p = plan("refund", 6);
     const opts = flattenOptions(p);
@@ -666,6 +688,42 @@ describe("planInputCompletions", () => {
       ),
     ).toBe(false);
     expect(validateQuery("all:refund").valid).toBe(true);
+  });
+
+  it("does not swallow a lowercase operator into a scope rewrite", () => {
+    const beside = plan("hello or world", 1);
+    const besideInput = flattenOptions(beside).find(
+      (option) => option.id === "scope:input",
+    );
+    expect(besideInput && "insert" in besideInput && besideInput.insert).toBe(
+      "input:hello",
+    );
+    expect(
+      besideInput && "replaceSpan" in besideInput && besideInput.replaceSpan,
+    ).toEqual({ from: 0, to: 5 });
+
+    const joined = "name:foo and hello";
+    const joinedPlan = plan(joined, joined.length);
+    const joinedInput = flattenOptions(joinedPlan).find(
+      (option) => option.id === "scope:input",
+    );
+    expect(joinedInput && "insert" in joinedInput && joinedInput.insert).toBe(
+      "input:hello",
+    );
+    expect(
+      joinedInput && "replaceSpan" in joinedInput && joinedInput.replaceSpan,
+    ).toEqual({ from: joined.indexOf("hello"), to: joined.length });
+
+    for (const phrase of ["terms and conditions", "Terms And Conditions"]) {
+      const phrasePlan = plan(phrase, 2);
+      const phraseInput = flattenOptions(phrasePlan).find(
+        (option) => option.id === "scope:input",
+      );
+      expect(
+        phraseInput && "insert" in phraseInput && phraseInput.insert,
+        phrase,
+      ).toBe(`input:"${phrase}"`);
+    }
   });
 
   it("scopes the WHOLE coalesced free-text run, not just the caret word", () => {

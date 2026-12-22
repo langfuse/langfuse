@@ -173,7 +173,7 @@ export { type NormalizedEvalRecord } from "./normalized-io/projections/eval-reco
 export { toEvalRecord } from "./normalized-io/projections/eval-record";
 export { toToolColumns } from "./normalized-io/projections/tool-call-columns";
 export { toEvalVariables } from "./transcript/eval-threads";
-export { type CodeEvalTraceThread } from "./transcript/eval-threads";
+export { type CodeEvalThread } from "./transcript/eval-threads";
 export { orderObservations } from "./transcript/ordering";
 export { assembleTranscript } from "./transcript/transcript";
 export { type TranscriptOptions } from "./transcript/types";
@@ -861,7 +861,6 @@ export * from "./utils/headerUtils";
 export * from "./utils/formatAuthProvider";
 export * from "./traceDeletionProcessor";
 export * from "./deletionGuard";
-export * from "./forceV3Experience";
 export * from "./v4/legacyApiUsage";
 export * from "./analytics-integrations/types";
 export {
