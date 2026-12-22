@@ -213,6 +213,7 @@ export function getGatewayPatternSuggestions<TMeta = undefined>(
 
   const matches = dedupeSuggestions(
     [
+      ...(options.matchItemNameOnly ? exactItems : []),
       ...itemNamePatterns,
       ...allMatch,
       ...sources,
