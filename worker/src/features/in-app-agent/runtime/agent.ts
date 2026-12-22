@@ -1259,18 +1259,14 @@ async function createMastraAdapter(params: {
           },
         },
       },
-      ...(env.LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL
-        ? {
-            langfuseDocs: {
-              url: new URL(env.LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL),
-              requestInit: {
-                headers: {
-                  "User-Agent": IN_APP_AGENT_MCP_USER_AGENT,
-                },
-              },
-            },
-          }
-        : {}),
+      langfuseDocs: {
+        url: new URL(env.LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL),
+        requestInit: {
+          headers: {
+            "User-Agent": IN_APP_AGENT_MCP_USER_AGENT,
+          },
+        },
+      },
     },
   });
 
