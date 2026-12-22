@@ -76,6 +76,7 @@ import {
 import type { InAppAgentSandbox } from "./sandbox/types";
 import { DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
+import { env } from "../../../env";
 
 import type { InAppAgentModelConfig } from "@langfuse/shared/in-app-agent/server/modelProvider";
 import { applyPromptCacheToCall } from "./promptCache";
@@ -98,7 +99,6 @@ const ASSISTANT_TITLE = "Langfuse Halo";
 // Agent filters match traced runs by this exact name, so keep it stable.
 const TRACED_AGENT_NAME = "halo";
 const IN_APP_AGENT_SYSTEM_PROMPT_NAME = "in-app-agent-system-prompt";
-const LANGFUSE_DOCS_MCP_URL = "https://langfuse.com/api/mcp";
 const IN_APP_AGENT_MCP_USER_AGENT = "langfuse-in-app-agent";
 
 function formatUserContext(context: AgUiRunAgentInput["context"]): string {
@@ -1259,14 +1259,18 @@ async function createMastraAdapter(params: {
           },
         },
       },
-      langfuseDocs: {
-        url: new URL(LANGFUSE_DOCS_MCP_URL),
-        requestInit: {
-          headers: {
-            "User-Agent": IN_APP_AGENT_MCP_USER_AGENT,
-          },
-        },
-      },
+      ...(env.LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL
+        ? {
+            langfuseDocs: {
+              url: new URL(env.LANGFUSE_IN_APP_AGENT_DOCS_MCP_URL),
+              requestInit: {
+                headers: {
+                  "User-Agent": IN_APP_AGENT_MCP_USER_AGENT,
+                },
+              },
+            },
+          }
+        : {}),
     },
   });
 
