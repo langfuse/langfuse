@@ -4,7 +4,7 @@ import { ArrowRight } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { AgentCardAction } from "./AgentCardAction";
-import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
+import { AgentSampleStatus } from "./AgentSampleStatus";
 import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
 import { agentHref } from "../lib/agentLinks";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
@@ -34,41 +34,9 @@ export function AgentRecentCalls({
   );
   return (
     <div className="mt-3 flex flex-col gap-3">
-      <p className="text-muted-foreground text-xs">
-        A bounded inspection of recent traces. Parent chains establish calls;
-        labels alone do not.
-      </p>
-      {query.isPending && (
-        <SkeletonGroup>
-          <div className="bg-skeleton h-24 rounded-md" />
-        </SkeletonGroup>
-      )}
-      {query.isError && (
-        <div role="status" className="flex items-center gap-3 text-sm">
-          Recent trace inspection failed.
-          <Button
-            text="Retry"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              query.refetch();
-            }}
-          />
-        </div>
-      )}
-      {query.data && !query.isError && (
+      <AgentSampleStatus sample={query} />
+      {query.data && (
         <>
-          <p className="text-muted-foreground text-xs" role="status">
-            {query.data.inspectedTraceCount} traces fully inspected ·{" "}
-            {query.data.skippedTraceCount} skipped or incomplete
-            {query.data.capped ? " · recent trace limit reached" : ""}
-          </p>
-          {query.data.calls.length === 0 && (
-            <p className="py-4 text-sm">
-              No calls found in {query.data.inspectedTraceCount} inspected
-              traces.
-            </p>
-          )}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {query.data.calls.map((edge) => (
               <div
@@ -145,12 +113,6 @@ export function AgentRecentCalls({
               </div>
             </Card>
           )}
-          <p className="text-muted-foreground text-xs">
-            Up to {query.data.budget.traces} recent traces,{" "}
-            {query.data.budget.spans.toLocaleString()} spans per trace and{" "}
-            {query.data.budget.milliseconds / 1000}s of inspection. Missing,
-            ambiguous and same-name endpoints are excluded.
-          </p>
         </>
       )}
       <TablePeekViewObservationDetail

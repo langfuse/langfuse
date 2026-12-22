@@ -206,6 +206,9 @@ export const MixpanelIntegrationProcessingEventSchema = z.object({
 export const BlobStorageIntegrationProcessingEventSchema = z.object({
   projectId: z.string(),
 });
+export const BlobStorageIntegrationOrgProcessingEventSchema = z.object({
+  orgId: z.string(),
+});
 export const ExperimentCreateEventSchema = z.object({
   projectId: z.string(),
   datasetId: z.string(),
@@ -500,6 +503,9 @@ export type BatchActionProcessingEventType = z.infer<
 export type BlobStorageIntegrationProcessingEventType = z.infer<
   typeof BlobStorageIntegrationProcessingEventSchema
 >;
+export type BlobStorageIntegrationOrgProcessingEventType = z.infer<
+  typeof BlobStorageIntegrationOrgProcessingEventSchema
+>;
 export type DeadLetterRetryQueueEventType = z.infer<
   typeof DeadLetterRetryQueueEventSchema
 >;
@@ -583,6 +589,7 @@ export enum QueueJobs {
   MixpanelIntegrationProcessingJob = "mixpanel-integration-processing-job",
   BlobStorageIntegrationJob = "blobstorage-integration-job",
   BlobStorageIntegrationProcessingJob = "blobstorage-integration-processing-job",
+  BlobStorageIntegrationOrgProcessingJob = "blobstorage-integration-org-processing-job",
   CoreDataS3ExportJob = "core-data-s3-export-job",
   MeteringDataPostgresExportJob = "metering-data-postgres-export-job",
   DataRetentionJob = "data-retention-job",
@@ -810,12 +817,21 @@ export type TQueueJobTypes = {
     payload: CreateEvalQueueEventType;
     name: QueueJobs.CreateEvalJob;
   };
-  [QueueName.BlobStorageIntegrationProcessingQueue]: {
-    timestamp: Date;
-    id: string;
-    payload: BlobStorageIntegrationProcessingEventType;
-    name: QueueJobs.BlobStorageIntegrationProcessingJob;
-  };
+  // Project exports and organization audit log exports share the queue; the
+  // job name selects the handler.
+  [QueueName.BlobStorageIntegrationProcessingQueue]:
+    | {
+        timestamp: Date;
+        id: string;
+        payload: BlobStorageIntegrationProcessingEventType;
+        name: QueueJobs.BlobStorageIntegrationProcessingJob;
+      }
+    | {
+        timestamp: Date;
+        id: string;
+        payload: BlobStorageIntegrationOrgProcessingEventType;
+        name: QueueJobs.BlobStorageIntegrationOrgProcessingJob;
+      };
   [QueueName.DeadLetterRetryQueue]: {
     timestamp: Date;
     id: string;

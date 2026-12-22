@@ -7,10 +7,21 @@ import { z } from "zod";
  * their AND. `{}` restricts nothing; an unknown key is rejected, never
  * dropped into `{}`. A client with no agent selected omits `agentScope`.
  */
-export const agentScopeSchema = z.strictObject({
-  name: z.string().min(1).optional(),
-  requireRun: z.boolean().optional(),
-});
+export const agentScopeSchema = z
+  .strictObject({
+    name: z.string().min(1).optional(),
+    requireRun: z.boolean().optional(),
+    // All starts or one named observation per trace without a start. Tracing's
+    // requireRun filter always means a recorded execution.
+    selection: z.literal("runs").optional(),
+  })
+  .refine(
+    (scope) => !scope.selection || (Boolean(scope.name) && !scope.requireRun),
+    {
+      message:
+        "Run selection requires one agent name and no recorded-only filter.",
+    },
+  );
 
 export type AgentScope = z.infer<typeof agentScopeSchema>;
 

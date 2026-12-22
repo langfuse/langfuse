@@ -43,7 +43,7 @@ import { deriveQueryTokens } from "@/src/features/search-bar/lib/fns/deriveQuery
 import { EVENTS_FIELD_REGISTRY } from "@/src/features/search-bar/lib/fields";
 import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
 
-import { formatIntervalSeconds } from "@/src/utils/dates";
+import { formatIntervalSeconds } from "@/src/fns/formatting/formatIntervalSeconds.pure";
 import { cn } from "@/src/utils/tailwind";
 
 const OBSERVATION_LIST_OVERSCAN = 5;
@@ -193,7 +193,7 @@ function ObservationListRows({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="text-muted-foreground hover:text-muted-foreground -my-1 -mr-0.5 h-8 w-8 shrink-0 hover:bg-transparent"
+                    className="text-muted-foreground hover:text-muted-foreground -my-1 -mr-0.5 h-7 w-7 shrink-0 hover:bg-transparent"
                     aria-label={`Actions for ${name}`}
                   >
                     <MoreHorizontal size="base" color="default" />

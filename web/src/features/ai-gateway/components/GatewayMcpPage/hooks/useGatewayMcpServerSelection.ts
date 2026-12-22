@@ -27,6 +27,7 @@ export function useGatewayMcpServerSelection(
   const matching = api.aiGateway.mcp.listMatching.useQuery(
     {
       orgId: organizationId,
+      type: table.type,
       searchQuery: table.matching.searchQuery,
     },
     { enabled: selectAll },

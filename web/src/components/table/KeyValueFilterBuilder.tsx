@@ -604,7 +604,7 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
                   variant="ghost"
                   size="sm"
                   onClick={() => handleRemoveFilter(index)}
-                  className="h-8 w-8 p-0"
+                  className="h-7 w-7 p-0"
                 >
                   <X size="base" color="default" />
                 </Button>

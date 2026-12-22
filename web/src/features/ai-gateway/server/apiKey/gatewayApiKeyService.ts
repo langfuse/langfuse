@@ -204,14 +204,14 @@ export class GatewayApiKeyService {
     if (!association) {
       throw new LangfuseNotFoundError("Gateway key not found");
     }
-    const [deleted] = await deleteApiKeys(
-      withPrisma(params.session, this.prisma),
-      {
+    const [deleted] = await deleteApiKeys({
+      ctx: withPrisma(params.session, this.prisma),
+      input: {
         id: params.apiKeyId,
         isInAppAgentKey: false,
         orgId: params.organizationId,
       },
-    );
+    });
     if (!deleted) {
       throw new LangfuseNotFoundError("Gateway API key not found");
     }

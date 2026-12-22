@@ -1,6 +1,6 @@
 {
   "name": "langfuse",
-  "version": "4.101.0",
+  "version": "4.102.0",
   "author": "engineering@langfuse.com",
   "license": "MIT",
   "private": true,
@@ -51,6 +51,7 @@
     "openapi:check": "pnpm run openapi:export && bash scripts/openapi/assert-generated-current.sh",
     "storybook": "pnpm --filter web run storybook",
     "test": "turbo run test",
+    "test:unit": "turbo run test:unit",
     "release": "bash ./scripts/release.sh",
     "release:cloud": "bash ./scripts/release-cloud.sh",
     "prepare": "husky"

@@ -467,6 +467,28 @@ export type ReportLinkContext = {
   basePath?: string;
 };
 
+export function buildReportDocumentUrl(params: {
+  reportPath: string;
+  documentId?: string;
+  revision?: number;
+  origin?: string;
+  basePath?: string;
+}): string {
+  const pathname = params.documentId
+    ? `${params.reportPath}/${encodeURIComponent(params.documentId)}`
+    : params.reportPath;
+  const href = appendProductPathQuery(pathname, {
+    revision:
+      params.revision !== undefined ? String(params.revision) : undefined,
+  });
+  if (!params.origin) return href;
+  let normalizedBasePath = params.basePath ?? "";
+  while (normalizedBasePath.endsWith("/")) {
+    normalizedBasePath = normalizedBasePath.slice(0, -1);
+  }
+  return `${params.origin}${normalizedBasePath}${href}`;
+}
+
 export type ParsedReportLink =
   | { kind: "document"; documentId: string; hash?: string }
   | { kind: "trace"; projectId: string; traceId: string; href: string }

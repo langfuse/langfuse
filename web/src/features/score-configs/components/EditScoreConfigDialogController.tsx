@@ -6,7 +6,7 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { UpsertScoreConfigDialogContent } from "@/src/features/score-configs/components/UpsertScoreConfigDialogContent";
 import { type UpdateConfig } from "@/src/features/score-configs/lib/upsertFormTypes";
-import { api } from "@/src/utils/api";
+import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 export function EditScoreConfigDialogController({
   projectId,
@@ -30,6 +30,7 @@ export function EditScoreConfigDialogController({
         utils.scoreConfigs.invalidate(),
         utils.annotationQueues.invalidate(),
       ]),
+    onError: (error) => reportTrpcErrorWithoutToast(error, "score-configs"),
   });
   const disabled = hasAccess
     ? undefined
@@ -57,7 +58,6 @@ export function EditScoreConfigDialogController({
             });
           }}
           onFormSuccess={closeDialog}
-          isSubmitting={mutation.isPending}
         />
       )}
     >

@@ -9,6 +9,7 @@ import { GATEWAY_ANALYTICS_TIME_RANGE_PRESETS } from "@/src/features/ai-gateway/
 import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
 import { GATEWAY_MCP_TABS } from "@/src/features/ai-gateway/constants/gatewayMcpTabs";
 import type { GatewayTimeSeriesInterval } from "@/src/features/ai-gateway/constants/gatewayTimeSeriesIntervals";
+import { buildGatewayMcpServerPath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayMcpServerPath";
 import { useGatewayMcpPageTab } from "@/src/features/ai-gateway/hooks/useGatewayMcpPageTab";
 import { useGatewayMcpServersTableState } from "@/src/features/ai-gateway/hooks/useGatewayMcpServersTableState";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
@@ -28,9 +29,9 @@ export type GatewayMcpPageProps = {
 
 /**
  * MCP Gateway list page with Calls time-series chart above a multi-select table
- * on the Servers tab, plus the Virtual servers empty-state tab. Organization
- * OWNER and ADMIN manage servers; members and AI_GATEWAY users view servers
- * and open Connect instructions.
+ * on the Servers and Virtual servers tabs, plus the Access policies tab.
+ * Organization OWNER and ADMIN manage servers; members and AI_GATEWAY users
+ * view servers and open Connect instructions.
  */
 export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
   const {
@@ -41,7 +42,11 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
     isSetupStatusPending,
   } = useGatewaySettingsAccess(organizationId);
   const activeTab = useGatewayMcpPageTab();
-  const table = useGatewayMcpServersTableState(organizationId);
+  const isVirtualTab = activeTab === GATEWAY_MCP_TABS.virtualServers;
+  const table = useGatewayMcpServersTableState(
+    organizationId,
+    isVirtualTab ? "VIRTUAL" : "REMOTE",
+  );
   const [interval, setInterval] = useState<GatewayTimeSeriesInterval>("day");
   const [timeRange, setTimeRange] = useState<TimeRange>({
     range: "last30Days",
@@ -57,17 +62,27 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
     return <ConnectedGatewayNotSetUpNotice />;
   }
 
-  if (activeTab === GATEWAY_MCP_TABS.virtualServers) {
-    return <GatewayMcpVirtualServersEmptyState />;
-  }
-
   if (activeTab === GATEWAY_MCP_TABS.policies && canManageGateway) {
     return <GatewayMcpAccessPoliciesTab organizationId={organizationId} />;
   }
 
   if (table.servers.isPending) return <McpPageSkeleton />;
 
-  if (table.servers.data?.organizationCount === 0) {
+  if (table.servers.data?.typeCount === 0) {
+    if (isVirtualTab) {
+      if (!canManageGateway) {
+        return <GatewayMcpVirtualServersEmptyState mode="readOnly" />;
+      }
+      return (
+        <GatewayMcpVirtualServersEmptyState
+          mode="manage"
+          createHref={buildGatewayMcpServerPath(organizationId, {
+            newVirtual: true,
+          })}
+        />
+      );
+    }
+
     if (!canManageGateway) {
       return <GatewayMcpServersEmptyState mode="readOnly" />;
     }
@@ -138,6 +153,7 @@ export function GatewayMcpPage({ organizationId }: GatewayMcpPageProps) {
         ) : null}
         <div className="flex min-h-64 flex-1 flex-col">
           <ConnectedGatewayMcpServersTable
+            key={table.type}
             organizationId={organizationId}
             canManage={canManageGateway}
             canConnect={showApiKeys}

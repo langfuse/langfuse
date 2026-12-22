@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -15,10 +14,21 @@ import {
   validateExportFieldGroups,
   validateRoleAuth,
 } from "@/src/features/blobstorage-integration/validation";
-import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
+import {
+  deleteBlobStorageIntegration,
+  upsertBlobStorageIntegration,
+  withProjectExportSource,
+} from "@/src/features/blobstorage-integration/service";
 import { runBlobStorageTestUpload } from "@/src/features/blobstorage-integration/testUpload";
+import {
+  auditBlobStorageAction,
+  toBlobStorageConfigResponse,
+  recordRunNowFailure,
+  recordValidationFailure,
+  toFormStorageData,
+  withDecryptedSecret,
+} from "@/src/features/blobstorage-integration/routerOutcomes";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
-import { toBlobStorageIntegrationAuditSnapshot } from "@/src/features/analytics-integrations/server/auditSnapshot";
 import { TRPCError } from "@trpc/server";
 import { type Session } from "next-auth";
 import { env } from "@/src/env.mjs";
@@ -27,9 +37,11 @@ import {
   BlobStorageIntegrationProcessingQueue,
   QueueJobs,
 } from "@langfuse/shared/src/server";
-import { CrossAccountRoleError } from "@langfuse/shared/src/server/ee/customerRoleAuth/customerRoleCredentials";
-import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
-import { canSessionUseStorageRoleAuth } from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
+import {
+  canPlanUseStorageRoleAuth,
+  getSessionPlanForProject,
+  getStorageRoleAuthAvailability,
+} from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
 import { randomUUID } from "crypto";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
@@ -37,40 +49,8 @@ import {
   BlobStorageIntegrationFileType,
   ForbiddenError,
   InvalidRequestError,
+  LangfuseNotFoundError,
 } from "@langfuse/shared";
-
-const getAuditLogErrorType = (error: unknown) => {
-  if (error instanceof TRPCError) {
-    return error.code;
-  }
-  if (error instanceof Error) {
-    return error.name;
-  }
-  return "UnknownError";
-};
-
-const formatRootCause = (err: Error): string => {
-  // SDK errors (e.g. S3, GCS) carry a descriptive name like
-  // "SignatureDoesNotMatch" while .message is often generic ("Invalid argument.").
-  const name = err.name && err.name !== "Error" ? err.name : "";
-  if (name && err.message) return `${name}: ${err.message}`;
-  return name || err.message;
-};
-
-const getErrorMessage = (error: unknown, fallback: string): string => {
-  if (!(error instanceof Error)) return fallback;
-  // Walk the full cause chain to find the deepest (most specific) error.
-  // StorageService wraps SDK errors in multiple layers of handleStorageError.
-  let deepest: Error = error;
-  while (deepest.cause instanceof Error) {
-    deepest = deepest.cause;
-  }
-  if (deepest !== error) {
-    const rootCause = formatRootCause(deepest);
-    if (rootCause) return `${error.message}: ${rootCause}`.slice(0, 500);
-  }
-  return error.message;
-};
 
 // Reading and deleting stay open without the entitlement, so an organization
 // that lost it can see why its export stopped and remove the credentials.
@@ -114,32 +94,15 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
             projectId: input.projectId,
           },
         });
-        // Never return the (encrypted) secret; only whether one is stored, so the
-        // form can tell a keyless GCS integration from one with a key.
-        let config = null;
-        if (row) {
-          const { secretAccessKey, externalId, ...rest } = row;
-          config = {
-            ...rest,
-            hasSecretAccessKey: Boolean(secretAccessKey),
-            // The external ID itself is only returned by getExternalId, on demand.
-            hasExternalId: Boolean(externalId),
-          };
-        }
-
-        const deploymentRoleArn = getCrossAccountRoleArn();
-        const planIncludesRoleAuth = canSessionUseStorageRoleAuth({
-          sessionUser: ctx.session.user,
-          projectId: input.projectId,
-        });
         return {
-          config,
+          config: row ? toBlobStorageConfigResponse(row) : null,
           writeMode: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
-          // Null when this deployment or the plan does not offer IAM role auth.
-          crossAccountRoleArn: planIncludesRoleAuth ? deploymentRoleArn : null,
-          // The deployment offers IAM role auth, but the plan does not.
-          roleAuthRequiresUpgrade:
-            deploymentRoleArn !== null && !planIncludesRoleAuth,
+          ...getStorageRoleAuthAvailability(
+            getSessionPlanForProject({
+              sessionUser: ctx.session.user,
+              projectId: input.projectId,
+            }),
+          ),
         };
       } catch (e) {
         logger.error(`Failed to get blob storage integration`, e);
@@ -201,44 +164,32 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           db: ctx.prisma,
           projectId: input.projectId,
           requestedExportSource: input.exportSource,
-          existingIntegration,
+          existingIntegration:
+            existingIntegration && withProjectExportSource(existingIntegration),
         });
 
         const { projectId, ...rest } = input;
 
-        return await upsertBlobStorageIntegration({
+        const saved = await upsertBlobStorageIntegration({
           prisma: ctx.prisma,
-          projectId,
-          createExportSource,
-          canUseRoleAuth: canSessionUseStorageRoleAuth({
-            sessionUser: ctx.session.user,
-            projectId,
-          }),
+          owner: { scope: "PROJECT", projectId, createExportSource },
+          canUseRoleAuth: canPlanUseStorageRoleAuth(
+            getSessionPlanForProject({
+              sessionUser: ctx.session.user,
+              projectId,
+            }),
+          ),
           audit: {
             actor: { session: ctx.session },
             request: getAuditRequestContext(ctx.headers),
           },
           data: {
-            type: rest.type,
-            bucketName: rest.bucketName,
-            endpoint: rest.endpoint || null,
-            region: rest.region,
-            authType: rest.authType,
-            accessKeyId: rest.accessKeyId ?? null,
-            secretAccessKey: rest.secretAccessKey ?? null,
-            roleArn: rest.roleArn ?? null,
-            prefix: rest.prefix ?? "",
-            exportFrequency: rest.exportFrequency,
-            enabled: rest.enabled,
-            forcePathStyle: rest.forcePathStyle,
-            fileType: rest.fileType,
-            exportMode: rest.exportMode,
-            exportStartDate: rest.exportStartDate ?? null,
+            ...toFormStorageData(rest),
             exportSource: rest.exportSource,
             exportFieldGroups: rest.exportFieldGroups,
-            compressed: rest.compressed,
           },
         });
+        return toBlobStorageConfigResponse(saved);
       } catch (e) {
         if (e instanceof TRPCError) {
           throw e;
@@ -268,26 +219,21 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           projectId: input.projectId,
           requireEntitlement: false,
         });
-        await ctx.prisma.$transaction(async (tx) => {
-          const deleted = await tx.blobStorageIntegration.delete({
-            where: {
-              projectId: input.projectId,
-            },
-          });
-          await auditLog(
-            {
-              session: ctx.session,
-              action: "delete",
-              resourceType: "blobStorageIntegration",
-              resourceId: input.projectId,
-              before: toBlobStorageIntegrationAuditSnapshot(deleted),
-              request: getAuditRequestContext(ctx.headers),
-            },
-            tx,
-          );
+        const deleted = await deleteBlobStorageIntegration({
+          prisma: ctx.prisma,
+          owner: { scope: "PROJECT", projectId: input.projectId },
+          audit: {
+            actor: { session: ctx.session },
+            request: getAuditRequestContext(ctx.headers),
+          },
         });
+        if (!deleted) {
+          throw new LangfuseNotFoundError(
+            "Blob storage integration not found for this project",
+          );
+        }
       } catch (e) {
-        if (e instanceof TRPCError) {
+        if (e instanceof TRPCError || e instanceof LangfuseNotFoundError) {
           throw e;
         }
         logger.error(`Failed to delete blob storage integration`, e);
@@ -301,6 +247,12 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
   runNow: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
     .mutation(async ({ input, ctx }) => {
+      const audit = {
+        session: ctx.session,
+        resourceId: input.projectId,
+        request: getAuditRequestContext(ctx.headers),
+        label: "blob storage integration",
+      };
       try {
         assertBlobStorageIntegrationAccess({
           session: ctx.session,
@@ -361,53 +313,28 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           `Manual blob storage integration job queued for project ${input.projectId}`,
         );
 
-        await auditLog({
-          session: ctx.session,
+        await auditBlobStorageAction({
+          ...audit,
           action: "runNow",
-          resourceType: "blobStorageIntegration",
-          resourceId: input.projectId,
-          after: {
-            outcome: "success",
-            jobId,
-          },
-        }).catch((auditLogError) => {
-          logger.error(
-            `Failed to create audit log for blob storage integration run`,
-            auditLogError,
-          );
+          after: { outcome: "success", jobId },
         });
 
         return { success: true, jobId };
       } catch (e) {
-        logger.error(`Failed to trigger blob storage integration run`, e);
-        await auditLog({
-          session: ctx.session,
-          action: "runNow",
-          resourceType: "blobStorageIntegration",
-          resourceId: input.projectId,
-          after: {
-            outcome: "failure",
-            error: getAuditLogErrorType(e),
-          },
-        }).catch((auditLogError) => {
-          logger.error(
-            `Failed to create audit log for blob storage integration run`,
-            auditLogError,
-          );
-        });
-        if (e instanceof TRPCError) {
-          throw e;
-        }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to trigger blob storage integration run",
-        });
+        throw await recordRunNowFailure(e, audit);
       }
     }),
 
   validate: protectedProjectProcedure
     .input(z.object({ projectId: z.string() }))
     .mutation(async ({ input, ctx }) => {
+      const audit = {
+        session: ctx.session,
+        resourceId: input.projectId,
+        request: getAuditRequestContext(ctx.headers),
+        label: "blob storage integration",
+        subject: `project ${input.projectId}`,
+      };
       try {
         assertBlobStorageIntegrationAccess({
           session: ctx.session,
@@ -422,7 +349,7 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           include: { project: { select: { orgId: true } } },
         });
 
-        if (!integration) {
+        if (!integration?.project) {
           throw new TRPCError({
             code: "NOT_FOUND",
             message:
@@ -433,14 +360,7 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
         const result = await runBlobStorageTestUpload({
           projectId: input.projectId,
           orgId: integration.project.orgId,
-          // The row's own secret, as the export uses it, not the save
-          // path's reuse rule.
-          config: {
-            ...integration,
-            secretAccessKey: integration.secretAccessKey
-              ? decrypt(integration.secretAccessKey)
-              : null,
-          },
+          config: withDecryptedSecret(integration),
           stored: integration,
         });
         if (result.outcome !== "success") {
@@ -452,20 +372,10 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           `Blob storage validation successful for project ${input.projectId}`,
         );
 
-        await auditLog({
-          session: ctx.session,
+        await auditBlobStorageAction({
+          ...audit,
           action: "validate",
-          resourceType: "blobStorageIntegration",
-          resourceId: input.projectId,
-          after: {
-            outcome: "success",
-            testFileName,
-          },
-        }).catch((auditLogError) => {
-          logger.error(
-            `Failed to create audit log for blob storage integration validation`,
-            auditLogError,
-          );
+          after: { outcome: "success", testFileName },
         });
 
         return {
@@ -475,46 +385,7 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           signedUrl,
         };
       } catch (e) {
-        const errorMessage = getErrorMessage(
-          e,
-          "Unknown error occurred during validation",
-        );
-
-        logger.error(
-          `Blob storage validation failed for project ${input.projectId}: ${errorMessage}`,
-          e,
-        );
-
-        await auditLog({
-          session: ctx.session,
-          action: "validate",
-          resourceType: "blobStorageIntegration",
-          resourceId: input.projectId,
-          after: {
-            outcome: "failure",
-            error: getAuditLogErrorType(e),
-          },
-        }).catch((auditLogError) => {
-          logger.error(
-            `Failed to create audit log for blob storage integration validation`,
-            auditLogError,
-          );
-        });
-
-        if (e instanceof TRPCError) {
-          throw e;
-        }
-        if (e instanceof CrossAccountRoleError) {
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Langfuse could not reach the storage. Try again later.",
-          });
-        }
-
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: `Validation failed: ${errorMessage}`,
-        });
+        throw await recordValidationFailure(e, audit);
       }
     }),
 });

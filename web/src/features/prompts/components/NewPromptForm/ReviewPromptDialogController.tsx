@@ -2,12 +2,15 @@ import React from "react";
 import { type Prompt } from "@langfuse/shared";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import DiffViewer from "@/src/components/DiffViewer";
 import { type NewPromptFormSchemaType } from "./validation";
 
 type ReviewPromptDialogControllerProps = {
   initialPrompt: Prompt;
   isLoading: boolean;
+  /** Why the last save failed, shown in the dialog because it covers the form. */
+  error: string | null;
   children: (control: { openDialog: () => void }) => React.ReactNode;
   onConfirm: () => void;
   getNewPromptValues: () => NewPromptFormSchemaType;
@@ -34,8 +37,14 @@ const formatMessages = (messages: any[], excludeKeys: string[] = []) => {
 export const ReviewPromptDialogController: React.FC<
   ReviewPromptDialogControllerProps
 > = (props) => {
-  const { initialPrompt, children, getNewPromptValues, onConfirm, isLoading } =
-    props;
+  const {
+    initialPrompt,
+    children,
+    getNewPromptValues,
+    onConfirm,
+    isLoading,
+    error,
+  } = props;
 
   return (
     <DialogController<NewPromptFormSchemaType>
@@ -88,6 +97,7 @@ export const ReviewPromptDialogController: React.FC<
                   newLabel="New config (draft)"
                 />
               </div>
+              <FormError announce message={error} />
             </Dialog.Body>
           </Dialog>
         );

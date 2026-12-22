@@ -122,6 +122,7 @@ function ProjectAuditLogsTable({ projectId }: { projectId: string }) {
   });
   const createExport = api.batchExport.create.useMutation({
     onSuccess: (_data, variables) => {
+      // oxlint-disable-next-line typescript/no-deprecated -- Queued off-screen export with destination link.
       showSuccessToast({
         operation: "audit_log.export",
         title: "Export queued",
@@ -208,7 +209,7 @@ function OrgAuditLogsTable({ orgId }: { orgId: string }) {
       toolbarActions={[
         exportAction({
           description:
-            "Downloads all organization-level audit logs. Project audit logs are exported from each project's settings.",
+            "Downloads the organization-level events shown in this table. Project audit logs are exported from each project's settings.",
           loading: isDownloading,
           onExport: download,
         }),

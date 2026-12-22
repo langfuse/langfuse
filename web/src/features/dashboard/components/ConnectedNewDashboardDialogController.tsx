@@ -1,6 +1,9 @@
 import { type ReactNode } from "react";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { useDashboardHaloComposer } from "@/src/features/dashboard/hooks/useDashboardHaloComposer";
+import {
+  useHaloComposer,
+  visibleHaloComposer,
+} from "@/src/features/in-app-agent/lib/useHaloComposer";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useNewDashboardActions } from "@/src/features/dashboard/hooks/useNewDashboardActions";
 import { dashboardTemplates } from "@/src/features/dashboard/utils/dashboardTemplates";
@@ -15,7 +18,7 @@ export function ConnectedNewDashboardDialogController({
   children: (control: { openDialog: () => void }) => ReactNode;
 }) {
   const capture = usePostHogClientCapture();
-  const halo = useDashboardHaloComposer();
+  const halo = useHaloComposer();
   const {
     isPending,
     hasCreated,
@@ -32,11 +35,7 @@ export function ConnectedNewDashboardDialogController({
       renderDialog={({ closeDialog }) => (
         <NewDashboardDialog
           pending={halo.status === "pending"}
-          halo={
-            halo.status === "ready" || halo.status === "aiFeaturesOff"
-              ? halo
-              : undefined
-          }
+          halo={visibleHaloComposer(halo)}
           templates={dashboardTemplates}
           disabled={isPending || hasCreated}
           error={error}

@@ -18,7 +18,6 @@ import {
   DEFAULT_TOPIC_FACET_OUTPUT_CONFIG,
   DEFAULT_TOPIC_FACETS,
   TOPICS_ANALYSIS_SAMPLING_SEED,
-  TOPICS_SLICE_MAX_TRACES,
   type TopicExecution,
   type TopicExecutionInput,
 } from "@langfuse/shared/topics";
@@ -33,7 +32,7 @@ const mocks = vi.hoisted(() => ({
   getTopicExecutionCosts: vi.fn(),
   getTopicRuleMapCosts: vi.fn(),
   getTopicExecutionNamingCosts: vi.fn(),
-  getTopicSummaryCounts: vi.fn(),
+  estimateTopicSummaryCounts: vi.fn(),
   listTopicExecutions: vi.fn(),
   listTopicFacets: vi.fn(),
   readLatestTopicAssignments: vi.fn(),
@@ -41,7 +40,6 @@ const mocks = vi.hoisted(() => ({
   hasStoredTopicSummaries: vi.fn(),
   getPublishedTopicRun: vi.fn(),
   getTopicRuleMap: vi.fn(),
-  getTopicFacetVersion: vi.fn(),
   createTopicFacet: vi.fn(),
   createTopicFacetVersion: vi.fn(),
   listTopicRules: vi.fn(),
@@ -118,9 +116,12 @@ const projectId = "project-a";
 const facetId = "facet-a";
 const facetVersion = 1;
 const selectedFacets = [{ facetId, version: facetVersion }];
+// facetResultWindow keeps a published cohort only while it sits inside the
+// last 93 days, and uses the last 7 days when the run has no cohort. A 10-day
+// cohort anchored to now stays inside the cap and cannot pass as that fallback.
 const timeRange = {
-  from: new Date("2026-09-16T00:00:00Z"),
-  to: new Date("2026-09-23T00:00:00Z"),
+  from: new Date(Date.now() - 10 * 86_400_000),
+  to: new Date(),
 };
 // A snapshot that summarizes traces before it groups them.
 const input: TopicExecutionInput = {
@@ -248,11 +249,14 @@ beforeEach(() => {
     summary: { model: "us.openai.gpt-5.6-luna" },
     embedding: { model: "eu.cohere.embed-v4:0", dimensions: 1024 },
   } as Awaited<ReturnType<typeof topicsServer.getTopicsModels>>);
-  mocks.getTopicFacetVersion.mockResolvedValue({
-    facetId,
-    version: facetVersion,
-    projectId,
-  });
+  mocks.listTopicFacets.mockResolvedValue([
+    {
+      id: facetId,
+      name: "Intent",
+      versions: [{ version: facetVersion }],
+      outputConfig,
+    },
+  ]);
   mocks.readTopicExecution.mockResolvedValue(execution());
   mocks.getTopicExecutionCosts.mockResolvedValue({});
   mocks.getLatestFacetSummaries.mockResolvedValue([summary]);
@@ -308,7 +312,7 @@ describe("Topics access without topics:read", () => {
     expect(mocks.getLatestFacetSummaries).not.toHaveBeenCalled();
     expect(mocks.readLatestTopicAssignments).not.toHaveBeenCalled();
     expect(mocks.readTopicMapAssignments).not.toHaveBeenCalled();
-    expect(mocks.getTopicSummaryCounts).not.toHaveBeenCalled();
+    expect(mocks.estimateTopicSummaryCounts).not.toHaveBeenCalled();
     expect(mocks.listTopicFacets).not.toHaveBeenCalled();
     expect(mocks.listTopicRules).not.toHaveBeenCalled();
     expect(mocks.listTopicExecutions).not.toHaveBeenCalled();
@@ -1346,7 +1350,7 @@ describe("Topics analyses", () => {
     value,
   });
 
-  it("previews and runs an analysis on the same seeded sample of summarized traces", async () => {
+  it("previews an analysis from estimates over the cohort its run clusters", async () => {
     const slice = {
       projectId,
       filter: [condition("environment", "production")],
@@ -1354,7 +1358,7 @@ describe("Topics analyses", () => {
       facets: selectedFacets,
     };
     mocks.queryClickhouse.mockResolvedValue([{ count: "250" }]);
-    mocks.getTopicSummaryCounts.mockResolvedValue([
+    mocks.estimateTopicSummaryCounts.mockResolvedValue([
       { facetId, facetVersion, count: 120 },
     ]);
     mocks.createTopicExecution.mockResolvedValue({
@@ -1367,21 +1371,21 @@ describe("Topics analyses", () => {
       ready: true,
     });
     await caller().startAnalysis({ ...slice, label: "Production" });
-    const sample = {
-      seed: TOPICS_ANALYSIS_SAMPLING_SEED,
-      limit: TOPICS_SLICE_MAX_TRACES,
-    };
+    // The matched count sizes the estimate's trace sample.
     expect(
-      mocks.getTopicSummaryCounts.mock.calls.map((call) => call[4].sample),
-    ).toEqual([sample, sample]);
-    expect(mocks.getTopicSummaryCounts.mock.calls[0][4].traces.query).toMatch(
-      /^SELECT DISTINCT id FROM \(/,
-    );
+      mocks.estimateTopicSummaryCounts.mock.calls.map(([call]) => call.cohort),
+    ).toEqual([
+      expect.objectContaining({
+        query: expect.stringMatching(/^SELECT id FROM \(/),
+        size: 250,
+      }),
+      expect.objectContaining({ size: 250 }),
+    ]);
     expect(mocks.createTopicExecution.mock.calls[0][0].analysis.seed).toBe(
       TOPICS_ANALYSIS_SAMPLING_SEED,
     );
     expect(mocks.queryClickhouse.mock.calls[0][0].query).toMatch(
-      /^SELECT count\(\) AS count FROM \(SELECT DISTINCT id FROM/,
+      /^SELECT uniqCombined\(id\) AS count FROM \(SELECT id FROM/,
     );
   });
 
@@ -1401,7 +1405,7 @@ describe("Topics analyses", () => {
     await expect(
       caller().startAnalysis({ ...slice, label: "Fifteen days" }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(mocks.getTopicSummaryCounts).not.toHaveBeenCalled();
+    expect(mocks.estimateTopicSummaryCounts).not.toHaveBeenCalled();
     expect(mocks.createTopicExecution).not.toHaveBeenCalled();
   });
 
@@ -1417,7 +1421,7 @@ describe("Topics analyses", () => {
       if (query.includes("last_ts")) throw new Error("Timeout exceeded");
       return [{ count: "250" }];
     });
-    mocks.getTopicSummaryCounts.mockResolvedValue([
+    mocks.estimateTopicSummaryCounts.mockResolvedValue([
       { facetId, facetVersion, count: 120 },
     ]);
     mocks.createTopicExecution.mockResolvedValue({

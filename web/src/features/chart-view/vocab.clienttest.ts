@@ -27,14 +27,29 @@ describe("coerceConfig", () => {
       metric: "bogus" as ChartViewConfig["metric"],
       aggregation: "nope" as ChartViewConfig["aggregation"],
       breakdown: "whoops" as ChartViewConfig["breakdown"],
-      chartType: "FOO" as ChartViewConfig["chartType"],
+      chartType: "FOO",
       timeGranularity: "century" as ChartViewConfig["timeGranularity"],
     });
     expect(coerced.metric).toBe("count");
     expect(coerced.aggregation).toBe("count");
     expect(coerced.breakdown).toBe("none");
-    expect(coerced.chartType).toBe("LINE_TIME_SERIES");
+    expect(coerced.chartType).toBe("BAR_TIME_SERIES");
     expect(coerced.timeGranularity).toBe("hour");
+  });
+
+  it.each([
+    ["count", "count", "BAR_TIME_SERIES"],
+    ["totalCost", "sum", "BAR_TIME_SERIES"],
+    ["totalCost", "avg", "LINE_TIME_SERIES"],
+    ["latency", "p95", "LINE_TIME_SERIES"],
+  ] as const)("defaults %s with %s to %s", (metric, aggregation, chartType) => {
+    const config = { ...DEFAULT_CONFIG, metric, aggregation };
+    expect(coerceConfig({ ...config, chartType: undefined }).chartType).toBe(
+      chartType,
+    );
+    expect(coerceConfig({ ...config, chartType: "FOO" }).chartType).toBe(
+      chartType,
+    );
   });
 });
 

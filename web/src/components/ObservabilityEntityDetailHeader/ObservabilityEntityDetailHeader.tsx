@@ -889,7 +889,7 @@ function EntityMetrics({ metrics }: { metrics: readonly HeaderMetric[] }) {
                     }}
                     placeholder="Search details"
                     aria-label="Search details"
-                    className="h-8 pl-8 text-xs"
+                    className="h-7 pl-8 text-xs"
                   />
                 </div>
                 <div
