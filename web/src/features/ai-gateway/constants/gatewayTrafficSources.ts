@@ -3,5 +3,6 @@ export const GATEWAY_TRAFFIC_SOURCES = [
   "Claude Code",
   "Claude Desktop",
   "Codex",
+  "OpenCode",
   "Your agents",
 ];
