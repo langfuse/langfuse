@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { RESERVED_PROMPT_NAMES } from "./constants";
+import { withFolderPathValidation } from "../folders/validation";
 import { PromptNameSchema } from "./validation";
 
 describe("PromptNameSchema", () => {
@@ -56,6 +58,25 @@ describe("PromptNameSchema", () => {
     expect(PromptNameSchema.safeParse("a/").success).toBe(false);
     expect(PromptNameSchema.safeParse("a//b").success).toBe(false);
     expect(PromptNameSchema.safeParse("").success).toBe(false);
+  });
+
+  it("rejects slashes hidden by surrounding whitespace", () => {
+    for (const name of [" /a", "a/ ", " / "]) {
+      expect(PromptNameSchema.safeParse(name).success).toBe(false);
+    }
+  });
+
+  it("reports only the empty-name error for whitespace-only names", () => {
+    const result = withFolderPathValidation(z.string()).safeParse("   ");
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+      "Name cannot be empty",
+    ]);
+  });
+
+  it("rejects names with a line break inside, as before", () => {
+    for (const name of ["a/\n/b", "a\nb"]) {
+      expect(PromptNameSchema.safeParse(name).success).toBe(false);
+    }
   });
 
   it("trims surrounding whitespace from valid names", () => {
