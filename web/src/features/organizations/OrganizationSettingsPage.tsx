@@ -227,7 +227,7 @@ const getOrganizationSettingsPages = ({
               title="Organization API Keys"
               help={{
                 description: "Learn more about organization API keys",
-                href: "https://langfuse.com/docs/api#org-scoped-routes",
+                href: "https://langfuse.com/docs/administration/scim-and-org-api",
               }}
             />
             <LockedPage id="admin-api" {...adminApiLock} />

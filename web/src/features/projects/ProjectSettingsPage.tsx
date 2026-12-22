@@ -550,7 +550,7 @@ const Integrations = (props: { projectId: string }) => {
             </LockedActionButton>
             <Button asChild variant="ghost">
               <Link
-                href="https://langfuse.com/docs/query-traces#blob-storage"
+                href="https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage"
                 target="_blank"
               >
                 Integration Docs ↗
